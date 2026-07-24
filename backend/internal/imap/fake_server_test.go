@@ -22,17 +22,39 @@ import (
 // command name so cancellation-path tests can assert the caller unwinds
 // cleanly instead of blocking forever.
 type fakeIMAPServer struct {
-	t   *testing.T
-	ln  net.Listener
+	t    *testing.T
+	ln   net.Listener
 	addr string
 
 	mu          sync.Mutex
 	rejectLogin bool
 	hangCmds    map[string]bool
+	folders     []fakeFolder
 
 	closed    chan struct{}
 	closeOnce sync.Once
 	wg        sync.WaitGroup
+}
+
+// fakeFolder describes one mailbox the fake server can report via LIST and
+// answer STATUS/SELECT/EXAMINE requests about, for tests that need more than
+// the default single-INBOX topology (T009 ListFolders and beyond).
+type fakeFolder struct {
+	// Name is the mailbox name as reported by LIST (raw, no UTF-7 encoding
+	// applied by the harness itself — tests supply already-encoded names if
+	// they want to exercise that).
+	Name string
+	// Delimiter is the hierarchy separator reported by LIST, e.g. "/".
+	Delimiter string
+	// Attributes are the IMAP mailbox attributes reported by LIST, e.g.
+	// []string{`\HasNoChildren`} or []string{`\Noselect`, `\HasChildren`}.
+	Attributes []string
+	// UIDValidity, Exists, Unseen are reported by STATUS (and by SELECT/
+	// EXAMINE's EXISTS/UIDVALIDITY untagged responses) when this folder is
+	// addressed.
+	UIDValidity uint32
+	Exists      uint32
+	Unseen      uint32
 }
 
 // fakeServerOption configures a fakeIMAPServer at construction time.
@@ -55,6 +77,16 @@ func withHangCommand(cmd string) fakeServerOption {
 	cmd = strings.ToUpper(strings.TrimSpace(cmd))
 	return func(s *fakeIMAPServer) {
 		s.hangCmds[cmd] = true
+	}
+}
+
+// withFolders configures the fake server's LIST/STATUS/SELECT/EXAMINE
+// handlers to report the given folder topology instead of the default
+// single hard-coded INBOX. Passing an empty/nil slice is equivalent to not
+// supplying the option at all (default single-INBOX behavior).
+func withFolders(folders []fakeFolder) fakeServerOption {
+	return func(s *fakeIMAPServer) {
+		s.folders = folders
 	}
 }
 
@@ -184,19 +216,21 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 			s.handleAuthenticate(r, w, tag, rest)
 
 		case "LIST":
-			writeLine(w, `* LIST (\HasNoChildren) "/" INBOX`)
-			writeLine(w, tag+" OK LIST completed")
-			w.Flush()
+			s.handleList(w, tag)
 
 		case "SELECT", "EXAMINE":
-			writeLine(w, "* 1 EXISTS")
+			folder := s.resolveFolder(firstToken(rest))
+			writeLine(w, fmt.Sprintf("* %d EXISTS", folder.Exists))
 			writeLine(w, "* 0 RECENT")
-			writeLine(w, `* OK [UIDVALIDITY 1] UIDs valid`)
+			writeLine(w, fmt.Sprintf(`* OK [UIDVALIDITY %d] UIDs valid`, folder.UIDValidity))
 			writeLine(w, `* OK [UIDNEXT 2] Predicted next UID`)
 			writeLine(w, `* FLAGS (\Seen \Answered \Flagged \Deleted \Draft)`)
 			writeLine(w, `* OK [PERMANENTFLAGS (\Seen \Answered \Flagged \Deleted \Draft \*)] Limited`)
 			writeLine(w, tag+" OK [READ-WRITE] "+cmdUpper+" completed")
 			w.Flush()
+
+		case "STATUS":
+			s.handleStatus(w, tag, rest)
 
 		case "FETCH", "UID":
 			s.handleFetch(w, tag)
@@ -247,6 +281,109 @@ func (s *fakeIMAPServer) handleAuthenticate(r *bufio.Reader, w *bufio.Writer, ta
 		writeLine(w, tag+" OK [CAPABILITY IMAP4rev1] AUTHENTICATE completed")
 	}
 	w.Flush()
+}
+
+// defaultFakeFolder is the single-INBOX topology used when no withFolders
+// option is supplied, matching the harness's original hard-coded behavior.
+func defaultFakeFolder() fakeFolder {
+	return fakeFolder{
+		Name:        "INBOX",
+		Delimiter:   "/",
+		Attributes:  []string{`\HasNoChildren`},
+		UIDValidity: 1,
+		Exists:      1,
+		Unseen:      0,
+	}
+}
+
+// handleList writes one untagged LIST response per configured folder (or
+// the single default INBOX line if no folders were configured), followed by
+// a tagged OK.
+func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag string) {
+	s.mu.Lock()
+	folders := s.folders
+	s.mu.Unlock()
+
+	if len(folders) == 0 {
+		folders = []fakeFolder{defaultFakeFolder()}
+	}
+
+	for _, f := range folders {
+		writeLine(w, fmt.Sprintf(`* LIST (%s) "%s" %s`, joinAttrs(f.Attributes), f.Delimiter, f.Name))
+	}
+	writeLine(w, tag+" OK LIST completed")
+	w.Flush()
+}
+
+// handleStatus writes an untagged STATUS response reporting the configured
+// (or default) MESSAGES/UNSEEN/UIDVALIDITY for the folder named in rest,
+// followed by a tagged OK.
+func (s *fakeIMAPServer) handleStatus(w *bufio.Writer, tag, rest string) {
+	name := firstToken(rest)
+	folder := s.resolveFolder(name)
+	writeLine(w, fmt.Sprintf(`* STATUS %q (MESSAGES %d UNSEEN %d UIDVALIDITY %d)`,
+		folder.Name, folder.Exists, folder.Unseen, folder.UIDValidity))
+	writeLine(w, tag+" OK STATUS completed")
+	w.Flush()
+}
+
+// resolveFolder looks up the configured folder matching name (as it would
+// appear unquoted), falling back to the default single-INBOX folder if no
+// folders are configured or no match is found.
+func (s *fakeIMAPServer) resolveFolder(name string) fakeFolder {
+	name = unquoteIMAPString(name)
+
+	s.mu.Lock()
+	folders := s.folders
+	s.mu.Unlock()
+
+	if len(folders) == 0 {
+		return defaultFakeFolder()
+	}
+	for _, f := range folders {
+		if f.Name == name {
+			return f
+		}
+	}
+	return defaultFakeFolder()
+}
+
+// joinAttrs formats a folder's IMAP attributes for a LIST response body,
+// e.g. []string{`\Noselect`, `\HasChildren`} -> `\Noselect \HasChildren`.
+func joinAttrs(attrs []string) string {
+	return strings.Join(attrs, " ")
+}
+
+// unquoteIMAPString strips a single layer of surrounding double quotes from
+// s, if present; otherwise returns s unchanged. Sufficient for this
+// harness's simplistic (non-literal-aware) command parsing.
+func unquoteIMAPString(s string) string {
+	s = strings.TrimSpace(s)
+	if len(s) >= 2 && s[0] == '"' && s[len(s)-1] == '"' {
+		return s[1 : len(s)-1]
+	}
+	return s
+}
+
+// firstToken extracts the leading whitespace-delimited token from rest,
+// honoring a quoted first token (which may itself contain spaces), and
+// ignoring anything after it (e.g. STATUS's parenthesized item list). This
+// is deliberately simplistic, matching parseCommandLine's approach.
+func firstToken(rest string) string {
+	rest = strings.TrimSpace(rest)
+	if rest == "" {
+		return ""
+	}
+	if rest[0] == '"' {
+		if end := strings.Index(rest[1:], `"`); end >= 0 {
+			return rest[:end+2]
+		}
+		return rest
+	}
+	if idx := strings.IndexAny(rest, " ("); idx >= 0 {
+		return rest[:idx]
+	}
+	return rest
 }
 
 // handleFetch responds to FETCH/UID FETCH with a single fake message whose
