@@ -7,6 +7,7 @@ import (
 	"net"
 	"sync"
 
+	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
@@ -76,14 +77,26 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: err})
 	}
 
-	if err := client.Login(cfg.Username, cfg.Secret).Wait(); err != nil {
+	if err := s.awaitLocked(ctx, client, func(c *imapclient.Client) error {
+		return c.Login(cfg.Username, cfg.Secret).Wait()
+	}); err != nil {
 		_ = client.Close()
+		if isCtxErr(err) {
+			return fmt.Errorf("imap: connect: login: %w", err)
+		}
 		return fmt.Errorf("imap: connect: login: %w", &ErrReauthRequired{Err: err})
 	}
 
-	capSet, err := client.Capability().Wait()
-	if err != nil {
+	var capSet imap.CapSet
+	if err := s.awaitLocked(ctx, client, func(c *imapclient.Client) error {
+		var err error
+		capSet, err = c.Capability().Wait()
+		return err
+	}); err != nil {
 		_ = client.Close()
+		if isCtxErr(err) {
+			return fmt.Errorf("imap: connect: capability: %w", err)
+		}
 		return fmt.Errorf("imap: connect: capability: %w", &ErrUnavailable{Err: err})
 	}
 
@@ -139,4 +152,71 @@ func (s *Session) Capabilities(ctx context.Context) (map[string]bool, error) {
 		caps[k] = v
 	}
 	return caps, nil
+}
+
+// runCommand is the cancellation-safe, per-session-serialized wrapper for
+// issuing a blocking IMAP command against the current connection, per
+// research.md §2 (serialize commands onto the single connection via s.mu)
+// and §3 (run the blocking call in a goroutine and select on ctx.Done() vs.
+// completion, closing the connection to unblock a stuck command on
+// cancellation and reconnecting lazily on the next call).
+//
+// fn is called with the live *imapclient.Client and should perform exactly
+// one blocking round trip (e.g. `return c.List(...).Wait()`); its error is
+// returned as-is on normal completion so callers can wrap it in the
+// Err*-sentinel taxonomy as appropriate for the specific command. Future
+// tasks (T014-T017: ListFolders/ListMessages/FetchBodyPart) issue their IMAP
+// commands through this method rather than touching s.conn directly.
+func (s *Session) runCommand(ctx context.Context, fn func(*imapclient.Client) error) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	s.mu.Lock()
+	defer s.mu.Unlock()
+
+	if s.conn == nil {
+		return fmt.Errorf("imap: command: %w", &ErrUnavailable{Err: errors.New("session not connected")})
+	}
+
+	return s.awaitLocked(ctx, s.conn, func(c *imapclient.Client) error {
+		return fn(c)
+	})
+}
+
+// awaitLocked runs fn(client) in a goroutine and blocks until either it
+// completes or ctx is done. It must be called with s.mu already held (the
+// name mirrors the "Locked" convention for methods requiring the caller to
+// hold the mutex). On cancellation it closes client to unblock the in-flight
+// blocking call (so the goroutine itself does not leak past this method
+// returning) and, if client is the session's current connection, clears
+// s.conn so the next call reconnects lazily rather than reusing a closed
+// connection.
+//
+// The done channel is buffered so the goroutine can always send its result
+// and exit even if awaitLocked has already returned via the ctx.Done() path.
+func (s *Session) awaitLocked(ctx context.Context, client *imapclient.Client, fn func(*imapclient.Client) error) error {
+	done := make(chan error, 1)
+	go func() {
+		done <- fn(client)
+	}()
+
+	select {
+	case err := <-done:
+		return err
+	case <-ctx.Done():
+		_ = client.Close()
+		if s.conn == client {
+			s.conn = nil
+		}
+		return ctx.Err()
+	}
+}
+
+// isCtxErr reports whether err is (or wraps) a context cancellation/deadline
+// error, distinguishing "the caller gave up waiting" from a genuine IMAP
+// protocol-level failure (e.g. auth rejection) so callers can avoid
+// misclassifying a cancellation as ErrReauthRequired/ErrUnavailable.
+func isCtxErr(err error) bool {
+	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
