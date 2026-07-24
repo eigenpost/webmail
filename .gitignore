@@ -1,0 +1,38 @@
+# --- Go (backend/) ---
+backend/imapio
+backend/*.exe
+**/*.test
+**/*.out
+**/coverage.html
+/bin/
+/dist/
+go.work
+go.work.sum
+
+# --- Node / frontend (frontend/) ---
+node_modules/
+frontend/dist/
+frontend/dist-ssr/
+frontend/*.tsbuildinfo
+frontend/.vite/
+
+# --- Env / secrets ---
+.env
+.env.*
+!.env.example
+
+# --- Editor / OS ---
+.vscode/*
+!.vscode/extensions.json
+.idea/
+*.swp
+.DS_Store
+Thumbs.db
+
+# --- Logs ---
+*.log
+npm-debug.log*
+pnpm-debug.log*
+
+# --- Claude / Specify local state ---
+.claude/settings.local.json
