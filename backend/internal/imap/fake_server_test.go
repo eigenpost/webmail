@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"strconv"
 	"strings"
 	"sync"
 	"testing"
@@ -26,10 +27,11 @@ type fakeIMAPServer struct {
 	ln   net.Listener
 	addr string
 
-	mu          sync.Mutex
-	rejectLogin bool
-	hangCmds    map[string]bool
-	folders     []fakeFolder
+	mu             sync.Mutex
+	rejectLogin    bool
+	hangCmds       map[string]bool
+	folders        []fakeFolder
+	selectedFolder string
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -55,6 +57,50 @@ type fakeFolder struct {
 	UIDValidity uint32
 	Exists      uint32
 	Unseen      uint32
+	// Messages configures this folder's FETCH/UID FETCH responses (T010:
+	// Session.ListMessages tests). When nil/empty, handleFetch falls back to
+	// the harness's original hard-coded single-message behavior so existing
+	// tests that don't configure Messages (fake_server_self_test.go's
+	// TestFakeServer_* and T009's folders_test.go, once T014 lands) keep
+	// passing unchanged.
+	Messages []fakeMessage
+}
+
+// fakeMessage describes one message a fake folder's FETCH/UID FETCH handler
+// can report, carrying just enough envelope/flag/size/body data for
+// Session.ListMessages tests (T010) to assert mapping into MessageSummary.
+type fakeMessage struct {
+	// UID is the message's IMAP UID. The message's IMAP sequence number is
+	// implied by its 1-based position within the owning fakeFolder.Messages
+	// slice (this harness does not model expunged/gappy sequence numbers).
+	UID uint32
+	// From/To are envelope address lists, each entry formatted as either
+	// "Name <user@host>" or plain "user@host".
+	From []string
+	To   []string
+	// Subject is the envelope subject.
+	Subject string
+	// Date is the envelope date.
+	Date time.Time
+	// MessageID is the envelope Message-ID (without surrounding angle
+	// brackets; they are added when formatting the wire response).
+	MessageID string
+	// Flags are the message's IMAP flags, e.g. []string{`\Seen`}.
+	Flags []string
+	// Body is the literal content returned for BODY[]/BODY.PEEK[]. Its
+	// length also determines RFC822.SIZE unless Size is explicitly set.
+	Body string
+	// Size overrides the reported RFC822.SIZE; if zero, len(Body) is used.
+	Size uint32
+}
+
+// size returns the RFC822 size to report for m: the explicit Size override
+// if set, else the length of Body.
+func (m fakeMessage) size() uint32 {
+	if m.Size != 0 {
+		return m.Size
+	}
+	return uint32(len(m.Body))
 }
 
 // fakeServerOption configures a fakeIMAPServer at construction time.
@@ -220,6 +266,9 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 
 		case "SELECT", "EXAMINE":
 			folder := s.resolveFolder(firstToken(rest))
+			s.mu.Lock()
+			s.selectedFolder = folder.Name
+			s.mu.Unlock()
 			writeLine(w, fmt.Sprintf("* %d EXISTS", folder.Exists))
 			writeLine(w, "* 0 RECENT")
 			writeLine(w, fmt.Sprintf(`* OK [UIDVALIDITY %d] UIDs valid`, folder.UIDValidity))
@@ -233,7 +282,7 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 			s.handleStatus(w, tag, rest)
 
 		case "FETCH", "UID":
-			s.handleFetch(w, tag)
+			s.handleFetch(w, tag, cmdUpper, rest)
 
 		case "NOOP":
 			writeLine(w, tag+" OK NOOP completed")
@@ -386,32 +435,240 @@ func firstToken(rest string) string {
 	return rest
 }
 
-// handleFetch responds to FETCH/UID FETCH with a single fake message whose
-// body is streamed as a multi-chunk IMAP literal, so tests can assert the
-// caller reads it incrementally rather than in one buffered gulp.
-func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag string) {
-	body := "Subject: fake\r\n\r\nHello, streaming world! This is a fake IMAP body.\r\n"
-
-	fmt.Fprintf(w, "* 1 FETCH (UID 1 BODY[] {%d}\r\n", len(body))
-	w.Flush()
-
-	// Write the literal in several small chunks with a short pause between
-	// each, so a real socket read on the other end observes multiple Read
-	// calls rather than the whole literal arriving as one packet.
-	const chunkSize = 8
-	for i := 0; i < len(body); i += chunkSize {
-		end := i + chunkSize
-		if end > len(body) {
-			end = len(body)
+// handleFetch responds to FETCH/UID FETCH. verb is "FETCH" (sequence-number
+// addressed) or "UID" (rest starts with "FETCH <uidset> (...)"). rest is the
+// remainder of the command line after the verb.
+//
+// When the currently-selected folder (tracked via SELECT/EXAMINE, see
+// s.selectedFolder) has configured fakeFolder.Messages, this iterates them
+// (sequence number = 1-based position in the slice), filters by the
+// requested sequence/UID set (parsed minimally by matchesSet below — this is
+// deliberately not a full IMAP sequence-set grammar, just enough to support
+// "N", "N:M", "N:*", and comma-separated combinations of those, which is all
+// T010's ListMessages/FetchWindow pagination tests need), and emits one
+// untagged FETCH response per match containing only the data items actually
+// present in the request's parenthesized item list (ENVELOPE, FLAGS,
+// RFC822.SIZE, BODY[]/BODY.PEEK[]).
+//
+// When no Messages are configured for the selected folder (including the
+// case where no folders were configured at all), it falls back to the
+// harness's original hard-coded single fake message (UID 1, streamed as a
+// multi-chunk BODY[] literal) so existing tests that predate T010 keep
+// passing unchanged.
+func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
+	isUID := verb == "UID"
+	if isUID {
+		trimmed := strings.TrimSpace(rest)
+		if len(trimmed) >= 5 && strings.EqualFold(trimmed[:5], "FETCH") {
+			rest = strings.TrimSpace(trimmed[5:])
 		}
-		w.WriteString(body[i:end])
-		w.Flush()
-		time.Sleep(time.Millisecond)
 	}
 
-	writeLine(w, ")")
+	setTok := firstToken(rest)
+	items := ""
+	if idx := strings.Index(rest, "("); idx >= 0 {
+		items = rest[idx:]
+	}
+	itemsUpper := strings.ToUpper(items)
+	wantEnvelope := strings.Contains(itemsUpper, "ENVELOPE")
+	wantFlags := strings.Contains(itemsUpper, "FLAGS")
+	wantSize := strings.Contains(itemsUpper, "RFC822.SIZE")
+	wantBody := strings.Contains(itemsUpper, "BODY[]") || strings.Contains(itemsUpper, "BODY.PEEK[]")
+
+	s.mu.Lock()
+	selected := s.selectedFolder
+	s.mu.Unlock()
+	folder := s.resolveFolder(selected)
+
+	if len(folder.Messages) == 0 {
+		s.writeFetchResponse(w, 1, fakeMessage{
+			UID:  1,
+			Body: "Subject: fake\r\n\r\nHello, streaming world! This is a fake IMAP body.\r\n",
+		}, false, false, false, true)
+		writeLine(w, tag+" OK FETCH completed")
+		w.Flush()
+		return
+	}
+
+	for i, m := range folder.Messages {
+		seq := uint32(i + 1)
+		value := seq
+		if isUID {
+			value = m.UID
+		}
+		if !matchesSet(setTok, value) {
+			continue
+		}
+		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody)
+	}
+
 	writeLine(w, tag+" OK FETCH completed")
 	w.Flush()
+}
+
+// matchesSet reports whether value falls within any comma-separated member
+// of set, where each member is "N" (exact match), "N:M", or "N:*" (M/"*"
+// meaning unbounded above). An empty or unparseable set matches everything,
+// so a minimal/malformed request degrades to "return everything" rather than
+// silently returning nothing.
+func matchesSet(set string, value uint32) bool {
+	set = strings.TrimSpace(set)
+	if set == "" {
+		return true
+	}
+	for _, member := range strings.Split(set, ",") {
+		member = strings.TrimSpace(member)
+		if member == "" {
+			continue
+		}
+		lo, hi, ok := parseSetMember(member)
+		if !ok {
+			continue
+		}
+		if value >= lo && value <= hi {
+			return true
+		}
+	}
+	return false
+}
+
+// parseSetMember parses one "N", "N:M", or "N:*" sequence/UID-set member
+// into an inclusive [lo, hi] range.
+func parseSetMember(member string) (lo, hi uint32, ok bool) {
+	if idx := strings.Index(member, ":"); idx >= 0 {
+		loStr, hiStr := member[:idx], member[idx+1:]
+		loVal, err := strconv.ParseUint(loStr, 10, 32)
+		if err != nil {
+			return 0, 0, false
+		}
+		if hiStr == "*" {
+			return uint32(loVal), ^uint32(0), true
+		}
+		hiVal, err := strconv.ParseUint(hiStr, 10, 32)
+		if err != nil {
+			return 0, 0, false
+		}
+		return uint32(loVal), uint32(hiVal), true
+	}
+	if member == "*" {
+		return 0, ^uint32(0), true
+	}
+	val, err := strconv.ParseUint(member, 10, 32)
+	if err != nil {
+		return 0, 0, false
+	}
+	return uint32(val), uint32(val), true
+}
+
+// writeFetchResponse writes one untagged "* <seq> FETCH (...)" response for
+// m, including only the data items requested via the want* flags. wantBody
+// streams m.Body as a multi-chunk IMAP literal (matching the harness's
+// original streaming behavior) so tests can assert incremental reads rather
+// than one buffered gulp.
+func (s *fakeIMAPServer) writeFetchResponse(w *bufio.Writer, seq uint32, m fakeMessage, wantEnvelope, wantFlags, wantSize, wantBody bool) {
+	var b strings.Builder
+	fmt.Fprintf(&b, "UID %d", m.UID)
+	if wantEnvelope {
+		b.WriteString(" ENVELOPE ")
+		b.WriteString(formatEnvelope(m))
+	}
+	if wantFlags {
+		fmt.Fprintf(&b, " FLAGS (%s)", strings.Join(m.Flags, " "))
+	}
+	if wantSize {
+		fmt.Fprintf(&b, " RFC822.SIZE %d", m.size())
+	}
+
+	fmt.Fprintf(w, "* %d FETCH (%s", seq, b.String())
+	if wantBody {
+		body := m.Body
+		fmt.Fprintf(w, " BODY[] {%d}\r\n", len(body))
+		w.Flush()
+
+		// Write the literal in several small chunks with a short pause
+		// between each, so a real socket read on the other end observes
+		// multiple Read calls rather than the whole literal arriving as one
+		// packet.
+		const chunkSize = 8
+		for i := 0; i < len(body); i += chunkSize {
+			end := i + chunkSize
+			if end > len(body) {
+				end = len(body)
+			}
+			w.WriteString(body[i:end])
+			w.Flush()
+			time.Sleep(time.Millisecond)
+		}
+		writeLine(w, ")")
+	} else {
+		writeLine(w, ")")
+	}
+	w.Flush()
+}
+
+// formatEnvelope renders m's envelope fields as an IMAP ENVELOPE literal per
+// RFC 3501 §7.4.2: (date subject from sender reply-to to cc bcc in-reply-to
+// message-id). This harness only models From/To (Sender/Reply-To mirror
+// From, Cc/Bcc/In-Reply-To are always NIL), which is all T010's tests need.
+func formatEnvelope(m fakeMessage) string {
+	dateStr := "NIL"
+	if !m.Date.IsZero() {
+		dateStr = fmt.Sprintf("%q", m.Date.Format(time.RFC1123Z))
+	}
+	subject := "NIL"
+	if m.Subject != "" {
+		subject = fmt.Sprintf("%q", m.Subject)
+	}
+	from := formatAddressList(m.From)
+	to := formatAddressList(m.To)
+	msgID := "NIL"
+	if m.MessageID != "" {
+		msgID = fmt.Sprintf("%q", "<"+m.MessageID+">")
+	}
+	return fmt.Sprintf("(%s %s %s %s %s %s NIL NIL NIL %s)",
+		dateStr, subject, from, from, from, to, msgID)
+}
+
+// formatAddressList renders addrs (each "Name <user@host>" or plain
+// "user@host") as an IMAP address-list: "(("name" NIL "mailbox" "host") ...)"
+// or "NIL" if empty.
+func formatAddressList(addrs []string) string {
+	if len(addrs) == 0 {
+		return "NIL"
+	}
+	var b strings.Builder
+	b.WriteString("(")
+	for i, addr := range addrs {
+		if i > 0 {
+			b.WriteString(" ")
+		}
+		name, mailbox, host := splitAddress(addr)
+		nameStr := "NIL"
+		if name != "" {
+			nameStr = fmt.Sprintf("%q", name)
+		}
+		fmt.Fprintf(&b, "(%s NIL %q %q)", nameStr, mailbox, host)
+	}
+	b.WriteString(")")
+	return b.String()
+}
+
+// splitAddress parses "Name <user@host>" or plain "user@host" into its
+// display name, mailbox (local part), and host parts.
+func splitAddress(addr string) (name, mailbox, host string) {
+	addr = strings.TrimSpace(addr)
+	if idx := strings.Index(addr, "<"); idx >= 0 {
+		name = strings.TrimSpace(addr[:idx])
+		rest := strings.TrimSuffix(strings.TrimSpace(addr[idx+1:]), ">")
+		addr = rest
+	}
+	if at := strings.Index(addr, "@"); at >= 0 {
+		mailbox = addr[:at]
+		host = addr[at+1:]
+	} else {
+		mailbox = addr
+	}
+	return name, mailbox, host
 }
 
 func writeLine(w *bufio.Writer, s string) {
