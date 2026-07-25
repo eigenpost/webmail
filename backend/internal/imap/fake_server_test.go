@@ -32,6 +32,7 @@ type fakeIMAPServer struct {
 	hangCmds       map[string]bool
 	folders        []fakeFolder
 	selectedFolder string
+	capabilities   []string
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -133,6 +134,21 @@ func withHangCommand(cmd string) fakeServerOption {
 func withFolders(folders []fakeFolder) fakeServerOption {
 	return func(s *fakeIMAPServer) {
 		s.folders = folders
+	}
+}
+
+// withCapabilities overrides the fake server's CAPABILITY response with the
+// given list of capability tokens (space-joined verbatim into the untagged
+// "* CAPABILITY ..." line), instead of the harness's default hard-coded set
+// ("IMAP4rev1 AUTH=PLAIN IDLE UIDPLUS MOVE", which notably does NOT include
+// CONDSTORE). This lets capability-degradation tests (tasks.md T012,
+// research.md §6) configure a server that DOES advertise an extension like
+// CONDSTORE, while every test that doesn't supply this option keeps
+// observing the original default set unchanged. Passing an empty/nil slice
+// is equivalent to not supplying the option at all.
+func withCapabilities(caps []string) fakeServerOption {
+	return func(s *fakeIMAPServer) {
+		s.capabilities = caps
 	}
 }
 
@@ -243,7 +259,14 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 
 		switch cmdUpper {
 		case "CAPABILITY":
-			writeLine(w, "* CAPABILITY IMAP4rev1 AUTH=PLAIN IDLE UIDPLUS MOVE")
+			s.mu.Lock()
+			caps := s.capabilities
+			s.mu.Unlock()
+			if len(caps) == 0 {
+				writeLine(w, "* CAPABILITY IMAP4rev1 AUTH=PLAIN IDLE UIDPLUS MOVE")
+			} else {
+				writeLine(w, "* CAPABILITY "+strings.Join(caps, " "))
+			}
 			writeLine(w, tag+" OK CAPABILITY completed")
 			w.Flush()
 
