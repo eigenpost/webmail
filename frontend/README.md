@@ -1,4 +1,16 @@
-# React + TypeScript + Vite
+# Imapio frontend
+
+Mailbox-viewing UI for User Story 1 (live folder/message viewing), consuming the Go
+backend's REST contract documented in
+[`specs/002-existing-mailso-protocol-core/contracts/rest-api.md`](../specs/002-existing-mailso-protocol-core/contracts/rest-api.md) —
+that document is the source of truth for every endpoint this app calls
+(`src/lib/api.ts`).
+
+Set `VITE_API_BASE_URL` (see `.env.development`) to the backend's base URL; defaults to
+`http://localhost:8080` for local development against `cmd/server` (see the backend's
+`quickstart.md` for how to start a backend + test IMAP server to point this at).
+
+## React + TypeScript + Vite
 
 This template provides a minimal setup to get React working in Vite with HMR and some Oxlint rules.
 
