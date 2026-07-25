@@ -6,6 +6,7 @@ import (
 	"net"
 	"runtime"
 	"strconv"
+	"strings"
 	"testing"
 	"time"
 
@@ -175,6 +176,126 @@ func goroutineCountSettled(t *testing.T) int {
 		last = current
 	}
 	return last
+}
+
+// TestSend_FullAccept proves that when every recipient is accepted by the
+// server, Client.Send returns a non-error SendResult listing every recipient
+// in Accepted and an empty Rejected map (research.md §12).
+func TestSend_FullAccept(t *testing.T) {
+	srv := newFakeSMTPServer(t)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cfg := testSMTPConfig(srv.Addr())
+	msg := OutgoingMessage{
+		From:     "sender@example.com",
+		To:       []string{"alice@example.com", "bob@example.com"},
+		Subject:  "Full accept",
+		TextBody: "hello everyone",
+	}
+
+	client := &Client{}
+	result, err := client.Send(ctx, cfg, msg)
+	if err != nil {
+		t.Fatalf("Send() error = %v, want nil", err)
+	}
+
+	if len(result.Rejected) != 0 {
+		t.Errorf("Rejected = %v, want empty", result.Rejected)
+	}
+
+	wantAccepted := map[string]bool{"alice@example.com": true, "bob@example.com": true}
+	if len(result.Accepted) != len(wantAccepted) {
+		t.Fatalf("Accepted = %v, want exactly %v", result.Accepted, wantAccepted)
+	}
+	for _, addr := range result.Accepted {
+		if !wantAccepted[addr] {
+			t.Errorf("Accepted contains unexpected address %q", addr)
+		}
+	}
+}
+
+// TestSend_PartialRejection proves that when some (but not all) recipients
+// are rejected by the server (via withRecipientOutcome), Client.Send returns
+// a non-error SendResult with both a non-empty Accepted and a non-empty
+// Rejected — a partial failure is not itself a Go error (research.md §12,
+// data-model.md "Error types (SMTP addition)").
+func TestSend_PartialRejection(t *testing.T) {
+	const rejectReason = "550 no such user"
+	srv := newFakeSMTPServer(t, withRecipientOutcome(map[string]string{
+		"rejected@example.com": rejectReason,
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cfg := testSMTPConfig(srv.Addr())
+	msg := OutgoingMessage{
+		From:     "sender@example.com",
+		To:       []string{"accepted@example.com", "rejected@example.com"},
+		Subject:  "Partial rejection",
+		TextBody: "hello",
+	}
+
+	client := &Client{}
+	result, err := client.Send(ctx, cfg, msg)
+	if err != nil {
+		t.Fatalf("Send() error = %v, want nil (partial rejection is not an error)", err)
+	}
+
+	if len(result.Accepted) != 1 || result.Accepted[0] != "accepted@example.com" {
+		t.Errorf("Accepted = %v, want [accepted@example.com]", result.Accepted)
+	}
+	if len(result.Rejected) != 1 {
+		t.Fatalf("Rejected = %v, want exactly one entry", result.Rejected)
+	}
+	reason, ok := result.Rejected["rejected@example.com"]
+	if !ok {
+		t.Fatalf("Rejected = %v, want an entry for rejected@example.com", result.Rejected)
+	}
+	if !strings.Contains(reason, "no such user") {
+		t.Errorf("Rejected[rejected@example.com] = %q, want it to contain the server-reported reason %q", reason, rejectReason)
+	}
+}
+
+// TestSend_AllRejected proves that when every recipient is rejected,
+// Client.Send returns a *SendRejected error (verifiable via errors.As)
+// carrying the per-recipient rejection detail, rather than a non-error
+// SendResult (research.md §12, data-model.md "Error types (SMTP addition)").
+func TestSend_AllRejected(t *testing.T) {
+	srv := newFakeSMTPServer(t, withRecipientOutcome(map[string]string{
+		"bad1@example.com": "550 no such user",
+		"bad2@example.com": "550 mailbox unavailable",
+	}))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cfg := testSMTPConfig(srv.Addr())
+	msg := OutgoingMessage{
+		From:     "sender@example.com",
+		To:       []string{"bad1@example.com", "bad2@example.com"},
+		Subject:  "All rejected",
+		TextBody: "hello",
+	}
+
+	client := &Client{}
+	_, err := client.Send(ctx, cfg, msg)
+	if err == nil {
+		t.Fatalf("Send() error = nil, want a *SendRejected error")
+	}
+
+	var rejected *SendRejected
+	if !errors.As(err, &rejected) {
+		t.Fatalf("Send() error = %v, want errors.As match for *SendRejected", err)
+	}
+	if len(rejected.Rejected) != 2 {
+		t.Errorf("SendRejected.Rejected = %v, want two entries (one per rejected recipient)", rejected.Rejected)
+	}
 }
 
 // testSMTPConfig builds an SMTPConfig pointed at addr with plaintext
