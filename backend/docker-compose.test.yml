@@ -7,5 +7,5 @@ services:
       GREENMAIL_OPTS: >-
         -Dgreenmail.setup.test.imap
         -Dgreenmail.hostname=0.0.0.0
-        -Dgreenmail.users=test@example.com:testpass
+        -Dgreenmail.users=test:testpass@example.com
         -Dgreenmail.verbose
