@@ -41,12 +41,12 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 	var uidSet imap.UIDSet
 	uidSet.AddRange(1, 0) // 0 = "*" (unbounded)
 
-	options := &imap.FetchOptions{
+	options := s.fetchOptionsFor(ctx, &imap.FetchOptions{
 		Envelope:   true,
 		Flags:      true,
 		RFC822Size: true,
 		UID:        true,
-	}
+	})
 
 	var buffers []*imapclient.FetchMessageBuffer
 	err = s.runCommand(ctx, func(c *imapclient.Client) error {
@@ -106,9 +106,11 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 		return nil, nil
 	}
 
+	selectOpts := s.selectOptionsFor(ctx)
+
 	var data *imap.SelectData
 	err := s.runCommand(ctx, func(c *imapclient.Client) error {
-		d, err := c.Select(folder, nil).Wait()
+		d, err := c.Select(folder, selectOpts).Wait()
 		if err != nil {
 			return err
 		}
