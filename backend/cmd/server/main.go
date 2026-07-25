@@ -61,7 +61,7 @@ func main() {
 		logger.Warn("could not resolve IMAP account config; IMAP routes will not be mounted",
 			"accountID", accountID, "error", err)
 	} else {
-		session = &imap.Session{}
+		session = &imap.Session{Logger: logger}
 
 		// Startup connect gets a bounded timeout so a hung/unreachable IMAP
 		// server can't stall server boot indefinitely. A failure here is

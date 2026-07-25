@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net"
 	"sync"
 
@@ -25,10 +26,30 @@ type Session struct {
 
 	secret string
 
+	// Logger receives structured connect/reconnect/degradation/error/
+	// cancellation log events for this session (tasks.md T021). It is
+	// optional: a nil Logger falls back to slog.Default() via the logger()
+	// helper below, so existing callers constructing &Session{} directly
+	// (as the pre-T021 test suite does throughout this package) keep
+	// working unchanged. Log calls in this package MUST NOT log s.secret
+	// or SessionConfig.Secret — only individual safe fields (Host, Port,
+	// AccountID, TLSMode, Username) are logged, never the whole struct.
+	Logger *slog.Logger
+
 	mu             sync.Mutex
 	conn           *imapclient.Client
 	capabilities   map[string]bool
 	selectedFolder string
+}
+
+// logger returns s.Logger, falling back to slog.Default() when unset, so
+// every log call site in this package can unconditionally call
+// s.logger().Info(...) etc. without a nil check.
+func (s *Session) logger() *slog.Logger {
+	if s.Logger != nil {
+		return s.Logger
+	}
+	return slog.Default()
 }
 
 // Connect establishes (or re-establishes) the IMAP connection and performs
@@ -52,12 +73,23 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 	s.capabilities = nil
 	s.selectedFolder = ""
 
+	wasConnected := s.conn != nil
+
 	s.AccountID = cfg.AccountID
 	s.Host = cfg.Host
 	s.Port = cfg.Port
 	s.TLSMode = cfg.TLSMode
 	s.Username = cfg.Username
 	s.secret = cfg.Secret
+
+	// Never log cfg.Secret/cfg.Username: only AccountID/Host/Port/TLSMode,
+	// individually, never the whole SessionConfig struct.
+	logAttrs := []any{"accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "tlsMode", cfg.TLSMode}
+	if wasConnected {
+		s.logger().Info("imap: reconnecting", logAttrs...)
+	} else {
+		s.logger().Info("imap: connecting", logAttrs...)
+	}
 
 	addr := net.JoinHostPort(cfg.Host, fmt.Sprintf("%d", cfg.Port))
 
@@ -74,6 +106,7 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 		return fmt.Errorf("imap: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
 	if err != nil {
+		s.logger().Error("imap: connect: dial failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: err})
 	}
 
@@ -82,8 +115,10 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 	}); err != nil {
 		_ = client.Close()
 		if isCtxErr(err) {
+			s.logger().Info("imap: connect: login canceled", "accountID", cfg.AccountID, "error", err)
 			return fmt.Errorf("imap: connect: login: %w", err)
 		}
+		s.logger().Error("imap: connect: login failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return fmt.Errorf("imap: connect: login: %w", &ErrReauthRequired{Err: err})
 	}
 
@@ -95,8 +130,10 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 	}); err != nil {
 		_ = client.Close()
 		if isCtxErr(err) {
+			s.logger().Info("imap: connect: capability discovery canceled", "accountID", cfg.AccountID, "error", err)
 			return fmt.Errorf("imap: connect: capability: %w", err)
 		}
+		s.logger().Error("imap: connect: capability discovery failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return fmt.Errorf("imap: connect: capability: %w", &ErrUnavailable{Err: err})
 	}
 
@@ -107,6 +144,8 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 
 	s.conn = client
 	s.capabilities = caps
+
+	s.logger().Info("imap: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "capabilityCount", len(caps))
 
 	return nil
 }
@@ -205,6 +244,7 @@ func (s *Session) awaitLocked(ctx context.Context, client *imapclient.Client, fn
 	case err := <-done:
 		return err
 	case <-ctx.Done():
+		s.logger().Info("imap: command canceled; closing connection to unblock", "accountID", s.AccountID, "error", ctx.Err())
 		_ = client.Close()
 		if s.conn == client {
 			s.conn = nil

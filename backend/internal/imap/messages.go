@@ -20,6 +20,9 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 
 	selectData, err := s.selectFolder(ctx, folder)
 	if err != nil {
+		if !isCtxErr(err) {
+			s.logger().Error("imap: list messages: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		}
 		return nil, fmt.Errorf("imap: list messages: select %q: %w", folder, err)
 	}
 
@@ -60,8 +63,10 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 	})
 	if err != nil {
 		if isCtxErr(err) {
+			s.logger().Info("imap: list messages: fetch canceled", "accountID", s.AccountID, "folder", folder, "error", err)
 			return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, err)
 		}
+		s.logger().Error("imap: list messages: FETCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
 		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, &ErrUnavailable{Err: err})
 	}
 
@@ -87,6 +92,8 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 	if window.Limit > 0 && len(summaries) > window.Limit {
 		summaries = summaries[:window.Limit]
 	}
+
+	s.logger().Debug("imap: listed messages", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
 
 	return summaries, nil
 }
@@ -119,8 +126,10 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 	})
 	if err != nil {
 		if isCtxErr(err) {
+			s.logger().Info("imap: select folder: canceled", "accountID", s.AccountID, "folder", folder, "error", err)
 			return nil, err
 		}
+		s.logger().Error("imap: select folder: SELECT failed", "accountID", s.AccountID, "folder", folder, "error", err)
 		return nil, &ErrUnavailable{Err: err}
 	}
 

@@ -59,8 +59,10 @@ func (s *Session) FetchBodyPart(ctx context.Context, folder string, uid uint32, 
 			return err
 		}); err != nil {
 			if isCtxErr(err) {
+				s.logger().Info("imap: fetch body part: select canceled", "accountID", s.AccountID, "folder", folder, "error", err)
 				return nil, BodyPartMeta{}, err
 			}
+			s.logger().Error("imap: fetch body part: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
 			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: select %q: %w", folder, &ErrUnavailable{Err: err})
 		}
 		s.selectedFolder = folder
@@ -104,6 +106,7 @@ func (s *Session) FetchBodyPart(ctx context.Context, folder string, uid uint32, 
 	case res := <-resultCh:
 		cmd, msgData = res.cmd, res.msgData
 	case <-ctx.Done():
+		s.logger().Info("imap: fetch body part: canceled; closing connection to unblock", "accountID", s.AccountID, "folder", folder, "uid", uid, "error", ctx.Err())
 		_ = s.conn.Close()
 		s.conn = nil
 		return nil, BodyPartMeta{}, ctx.Err()
@@ -146,6 +149,8 @@ func (s *Session) FetchBodyPart(ctx context.Context, folder string, uid uint32, 
 		Encoding: "7bit",
 		Size:     literal.Size(),
 	}
+
+	s.logger().Debug("imap: fetched body part", "accountID", s.AccountID, "folder", folder, "uid", uid, "size", meta.Size)
 
 	// Ownership of s.mu transfers to the returned reader; it is released in
 	// bodyPartReader.Close().

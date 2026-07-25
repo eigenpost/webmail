@@ -35,8 +35,10 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 		return nil
 	}); err != nil {
 		if isCtxErr(err) {
+			s.logger().Info("imap: list folders: canceled", "accountID", s.AccountID, "error", err)
 			return nil, fmt.Errorf("imap: list folders: %w", err)
 		}
+		s.logger().Error("imap: list folders: LIST failed", "accountID", s.AccountID, "error", err)
 		return nil, fmt.Errorf("imap: list folders: %w", &ErrUnavailable{Err: err})
 	}
 
@@ -77,8 +79,10 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 				return nil
 			}); err != nil {
 				if isCtxErr(err) {
+					s.logger().Info("imap: list folders: status canceled", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
 					return nil, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, err)
 				}
+				s.logger().Error("imap: list folders: STATUS failed", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
 				return nil, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, &ErrUnavailable{Err: err})
 			}
 
@@ -93,6 +97,8 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 
 		folders = append(folders, f)
 	}
+
+	s.logger().Debug("imap: listed folders", "accountID", s.AccountID, "count", len(folders))
 
 	return folders, nil
 }

@@ -64,8 +64,10 @@ func (s *Session) condstoreAvailable(ctx context.Context) bool {
 // documented in capabilities_test.go's ListMessages tests.
 func (s *Session) selectOptionsFor(ctx context.Context) *imap.SelectOptions {
 	if !s.condstoreAvailable(ctx) {
+		s.logger().Debug("imap: CONDSTORE not available; using baseline SELECT", "accountID", s.AccountID)
 		return nil
 	}
+	s.logger().Debug("imap: CONDSTORE available; enabling CondStore on SELECT", "accountID", s.AccountID)
 	return &imap.SelectOptions{CondStore: true}
 }
 
