@@ -1,0 +1,88 @@
+// Package smtp is the Go SMTP send engine (replacement for the legacy PHP
+// MailSo\Smtp client), sibling to backend/internal/imap. See
+// contracts/smtp-engine.go.md for the authoritative interface contract and
+// data-model.md's "Amendment (2026-07-25): SMTP entities" for field-level
+// documentation of the types below.
+package smtp
+
+import (
+	"context"
+	"io"
+
+	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+)
+
+// Sender is the SMTP-facing capability this package exposes. Callers obtain
+// a Sender per authenticated account (research.md §9, §11); all methods
+// respect ctx cancellation the same way internal/imap's Engine does
+// (research.md §3's pattern applies identically here — go-smtp's Client is
+// likewise not natively context-aware for in-flight commands).
+type Sender interface {
+	// Send composes msg into a MIME message (data-model.md
+	// "OutgoingMessage", research.md §10) and relays it via SMTP using cfg.
+	// Connects fresh (or reuses a short-lived connection — implementation
+	// detail, data-model.md "State transitions (SMTPConfig connection)"),
+	// authenticates, and issues MAIL FROM/RCPT TO/DATA.
+	//
+	// Returns a SendResult on any outcome where the server engaged with the
+	// message (data-model.md "SendResult") — including a partial-rejection
+	// outcome, which is NOT an error (research.md §12). Returns an error
+	// (ErrReauthRequired / ErrUnavailable / ErrUnsupported / SendRejected)
+	// only when delivery could not proceed at all.
+	Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) (SendResult, error)
+
+	// Capabilities returns the cached ESMTP extension set from the last
+	// connect (e.g. 8BITMIME, SMTPUTF8, AUTH mechanisms), mirroring
+	// internal/imap.Engine.Capabilities for API-layer diagnostics.
+	Capabilities(ctx context.Context, cfg SMTPConfig) (map[string]bool, error)
+}
+
+// SMTPConfig carries the connection/auth parameters for one account's
+// outgoing SMTP relay, structurally parallel to imap.SessionConfig
+// (research.md §11): same TLSMode enum, same credential shape, so the
+// account-config resolver (backend/internal/config) can source both from
+// one consistent shape.
+type SMTPConfig struct {
+	AccountID string
+	Host      string
+	Port      int
+	TLSMode   imap.TLSMode // reused enum, see research.md §11
+	Username  string
+	Secret    string // never logged; caller owns lifecycle/redaction upstream
+}
+
+// OutgoingMessage is the caller-supplied message to send, before MIME
+// composition (research.md §10).
+type OutgoingMessage struct {
+	From        string
+	To, Cc, Bcc []string
+	Subject     string
+	TextBody    string
+	HTMLBody    string // optional
+	Attachments []Attachment
+}
+
+// Attachment is one file attached to an OutgoingMessage. Content is streamed
+// into the MIME writer, never fully buffered by this package (mirrors
+// internal/imap's BodyPartMeta streaming contract on the fetch side).
+type Attachment struct {
+	Filename string
+	MIMEType string
+	Content  io.Reader
+}
+
+// SendResult is returned on a successful (possibly partial) send, per
+// research.md §12's per-recipient semantics.
+type SendResult struct {
+	// Accepted lists recipient addresses the server accepted (250 to RCPT
+	// TO, and the message body accepted via DATA).
+	Accepted []string
+	// Rejected maps recipient address -> server-reported rejection reason,
+	// for recipients the server refused individually; empty when every
+	// recipient was accepted.
+	Rejected map[string]string
+	// MessageID is the Message-Id header value this package generated and
+	// sent, for caller-side correlation/logging (SMTP itself does not echo
+	// it back).
+	MessageID string
+}
