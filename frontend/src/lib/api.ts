@@ -21,20 +21,25 @@ const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
 export class ApiError extends Error {
   readonly status: number
   readonly code: ApiErrorCode | undefined
+  /** Only set when the server returned a 422 `send_rejected` body's `rejected` map. */
+  readonly rejected: Record<string, string> | undefined
 
   constructor({
     status,
     code,
     message,
+    rejected,
   }: {
     status: number
     code: ApiErrorCode | undefined
     message: string
+    rejected?: Record<string, string>
   }) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
+    this.rejected = rejected
   }
 }
 
@@ -64,6 +69,7 @@ async function throwApiError(response: Response): Promise<never> {
       status: response.status,
       code: parsed.error,
       message: parsed.message ?? `Request failed with status ${response.status}`,
+      rejected: parsed.rejected,
     })
   }
 

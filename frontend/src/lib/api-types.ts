@@ -39,6 +39,8 @@ export type ApiErrorCode =
 export interface ApiErrorBody {
   error: ApiErrorCode
   message: string
+  /** Only present on a 422 `send_rejected` body — per-recipient rejection reasons. */
+  rejected?: Record<string, string>
 }
 
 /** Mirrors `contracts/rest-api.md`'s send-endpoint amendment request shape. */
