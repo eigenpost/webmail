@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, fetchBodyPartUrl, listFolders, listMessages } from '@/lib/api'
-import type { Folder, MessageSummary } from '@/lib/api-types'
+import { ApiError, fetchBodyPartUrl, listFolders, listMessages, sendMessage } from '@/lib/api'
+import type { Folder, MessageSummary, SendMessageResponse } from '@/lib/api-types'
 
 const BASE_URL = 'http://localhost:8080'
 
@@ -137,6 +137,121 @@ describe('api.ts', () => {
         status: 500,
         code: undefined,
       })
+    })
+  })
+
+  describe('sendMessage', () => {
+    // "hello" as bytes, for round-trip verification below.
+    const attachmentBytes = new TextEncoder().encode('hello attachment bytes')
+    const attachmentBlob = new Blob([attachmentBytes], { type: 'text/plain' })
+
+    function fullAcceptResponse(): SendMessageResponse {
+      return {
+        accepted: ['them@example.com'],
+        rejected: {},
+        messageId: '<abc@imapio>',
+      }
+    }
+
+    function partialRejectResponse(): SendMessageResponse {
+      return {
+        accepted: ['good@example.com'],
+        rejected: { 'bad@example.com': '550 no such user' },
+        messageId: '<def@imapio>',
+      }
+    }
+
+    it('POSTs the correctly-shaped request body, base64-encoding attachment content', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, fullAcceptResponse()))
+
+      await sendMessage(
+        'acct-1',
+        {
+          from: 'me@example.com',
+          to: ['them@example.com'],
+          cc: [],
+          bcc: [],
+          subject: 'Hi',
+          textBody: 'Hello!',
+          htmlBody: null,
+          attachments: [{ filename: 'notes.txt', mimeType: 'text/plain', content: attachmentBlob }],
+        },
+        BASE_URL,
+      )
+
+      expect(fetch).toHaveBeenCalledTimes(1)
+      const [url, init] = vi.mocked(fetch).mock.calls[0]
+      expect(url).toBe(`${BASE_URL}/api/v1/accounts/acct-1/messages`)
+      expect(init).toMatchObject({ method: 'POST', headers: { 'Content-Type': 'application/json' } })
+
+      const parsedBody = JSON.parse(init?.body as string) as {
+        from: string
+        to: string[]
+        cc: string[]
+        bcc: string[]
+        subject: string
+        textBody: string
+        htmlBody: string | null
+        attachments: { filename: string; mimeType: string; contentBase64: string }[]
+      }
+
+      expect(parsedBody).toMatchObject({
+        from: 'me@example.com',
+        to: ['them@example.com'],
+        cc: [],
+        bcc: [],
+        subject: 'Hi',
+        textBody: 'Hello!',
+        htmlBody: null,
+      })
+      expect(parsedBody.attachments).toHaveLength(1)
+      expect(parsedBody.attachments[0]).toMatchObject({
+        filename: 'notes.txt',
+        mimeType: 'text/plain',
+      })
+
+      // Round-trip: decode the base64 the wrapper produced and compare to the original bytes.
+      const decodedBinary = atob(parsedBody.attachments[0].contentBase64)
+      const decodedBytes = Array.from(decodedBinary, (char) => char.charCodeAt(0))
+      expect(decodedBytes).toEqual(Array.from(attachmentBytes))
+    })
+
+    it('resolves (not throws) on a 200 full-accept response', async () => {
+      const response = fullAcceptResponse()
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, response))
+
+      const result = await sendMessage('acct-1', { from: 'me@example.com', subject: 'Hi' }, BASE_URL)
+
+      expect(result).toEqual(response)
+    })
+
+    it('resolves (not throws) on a 200 partial-rejection response', async () => {
+      const response = partialRejectResponse()
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, response))
+
+      const result = await sendMessage('acct-1', { from: 'me@example.com', subject: 'Hi' }, BASE_URL)
+
+      expect(result).toEqual(response)
+      expect(result.rejected).toEqual({ 'bad@example.com': '550 no such user' })
+    })
+
+    it.each([
+      ['imap_unavailable', 502],
+      ['reauth_required', 401],
+      ['send_rejected', 422],
+      ['invalid_request', 400],
+    ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(status, { error: code, message: `details for ${code}` }))
+
+      let caught: unknown
+      try {
+        await sendMessage('acct-1', { from: 'me@example.com', subject: 'Hi' }, BASE_URL)
+      } catch (err) {
+        caught = err
+      }
+
+      expect(caught).toBeInstanceOf(ApiError)
+      expect(caught).toMatchObject({ status, code })
     })
   })
 })
