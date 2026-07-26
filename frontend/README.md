@@ -1,10 +1,10 @@
 # Imapio frontend
 
-Mailbox-viewing UI for User Story 1 (live folder/message viewing), consuming the Go
-backend's REST contract documented in
+Mailbox-viewing UI for User Story 1 (live folder/message viewing) and compose-and-send
+UI for User Story 2, consuming the Go backend's REST contract documented in
 [`specs/002-existing-mailso-protocol-core/contracts/rest-api.md`](../specs/002-existing-mailso-protocol-core/contracts/rest-api.md) —
 that document is the source of truth for every endpoint this app calls
-(`src/lib/api.ts`).
+(`src/lib/api.ts`), including the send-endpoint amendment `sendMessage` wraps.
 
 Set `VITE_API_BASE_URL` (see `.env.development`) to the backend's base URL; defaults to
 `http://localhost:8080` for local development against `cmd/server` (see the backend's
