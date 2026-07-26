@@ -33,3 +33,17 @@ services:
       # Username empty for its own in-package checks).
       MP_SMTP_AUTH_ACCEPT_ANY: "1"
       MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+
+  # dovecot-pigeonhole is a disposable ManageSieve (RFC 5804) server used by
+  # backend/internal/sieve/integration_test.go (tasks-sieve.md G023): a
+  # single hardcoded test/testpass user (matching greenmail's/mailpit's
+  # credentials) with only the ManageSieve protocol enabled, built from
+  # backend/docker/dovecot-pigeonhole/Dockerfile (see that file's comment
+  # for why a custom image was built instead of reusing a pre-built one).
+  # Host port 4190 is RFC 5804's registered ManageSieve port and matches
+  # quickstart.md's IMAPIO_ACCOUNT_TEST_SIEVE_PORT=4190.
+  dovecot-pigeonhole:
+    build:
+      context: ./docker/dovecot-pigeonhole
+    ports:
+      - "4190:4190"
