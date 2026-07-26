@@ -224,8 +224,14 @@ func (s *fakeSieveServer) handleConn(nc net.Conn) {
 		if err != nil {
 			return
 		}
-		line = strings.TrimSpace(line)
-		if line == "" {
+		// Only trim leading whitespace here: a command's own leading
+		// spaces are never meaningful, but for a command carrying a
+		// literal argument (PUTSCRIPT's content), the literal's own
+		// trailing bytes are appended verbatim to line by readLine and
+		// MUST be preserved exactly (e.g. a script's own trailing "\n"),
+		// so trailing whitespace is deliberately not touched.
+		line = strings.TrimLeft(line, " \t")
+		if strings.TrimSpace(line) == "" {
 			continue
 		}
 
