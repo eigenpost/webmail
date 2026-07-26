@@ -1,4 +1,5 @@
 import { useState } from 'react'
+import { ComposeButton } from '@/components/compose-button'
 import { FolderList } from '@/components/folder-list'
 import { MessageList } from '@/components/message-list'
 import { MessageView } from '@/components/message-view'
@@ -19,8 +20,9 @@ function App() {
 
   return (
     <div className="flex h-svh flex-col">
-      <header className="border-b px-4 py-3">
+      <header className="flex items-center justify-between border-b px-4 py-3">
         <h1 className="text-lg font-semibold">Imapio</h1>
+        <ComposeButton accountId={ACCOUNT_ID} />
       </header>
       <div className="grid min-h-0 flex-1 grid-cols-[16rem_20rem_1fr]">
         <aside className="min-h-0 overflow-y-auto border-r">
