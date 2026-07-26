@@ -12,6 +12,7 @@ import (
 	"github.com/jimmy-yazji/imapio/backend/internal/api"
 	"github.com/jimmy-yazji/imapio/backend/internal/config"
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/jimmy-yazji/imapio/backend/internal/smtp"
 )
 
 func main() {
@@ -90,6 +91,35 @@ func main() {
 		}
 
 		mux.Handle("/api/v1/accounts/", api.NewImapHandlers(session))
+	}
+
+	// --- SMTP Sender wiring (S019) ---
+	//
+	// Mirrors the IMAP wiring above: resolveConfig re-resolves the same
+	// IMAPIO_DEFAULT_ACCOUNT_ID's SMTP config (IMAPIO_ACCOUNT_<ID>_SMTP_* env
+	// vars, config.ResolveSMTPAccount) on every request rather than caching a
+	// live connection at startup — unlike imap.Session, smtp.Client is
+	// stateless/connects fresh per Send/Capabilities call (see Client's doc
+	// comment), so there is no long-lived connection to establish or guard
+	// at boot. If the account's SMTP config can't be resolved (e.g. the
+	// IMAPIO_ACCOUNT_<ID>_SMTP_* env vars are absent), we log a warning and
+	// don't mount the send route, matching the IMAP side's degrade-
+	// gracefully behavior: the process keeps running and /healthz keeps
+	// working; only POST /api/v1/accounts/*/messages is unavailable (a 404
+	// from the bare mux) until the operator supplies config and restarts.
+	if _, err := config.ResolveSMTPAccount(accountID); err != nil {
+		logger.Warn("could not resolve SMTP account config; send route will not be mounted",
+			"accountID", accountID, "error", err)
+	} else {
+		sender := &smtp.Client{Logger: logger}
+		// Registered as the exact method+path pattern (not the bare
+		// "/api/v1/accounts/" subtree prefix used above for the IMAP
+		// handlers) so the two mux.Handle registrations don't collide: Go's
+		// net/http.ServeMux rejects two registrations of the identical
+		// pattern string, but a specific "METHOD /path" pattern coexists
+		// fine alongside a broader subtree prefix, with the more specific
+		// pattern taking precedence for matching requests.
+		mux.Handle("POST /api/v1/accounts/{accountID}/messages", api.NewSmtpHandlers(sender, config.ResolveSMTPAccount))
 	}
 
 	addr := os.Getenv("IMAPIO_ADDR")
