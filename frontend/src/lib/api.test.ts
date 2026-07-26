@@ -1,6 +1,18 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError, fetchBodyPartUrl, listFolders, listMessages, sendMessage } from '@/lib/api'
-import type { Folder, MessageSummary, SendMessageResponse } from '@/lib/api-types'
+import {
+  activateScript,
+  ApiError,
+  deleteScript,
+  DEACTIVATE_ALL_SCRIPT_NAME,
+  fetchBodyPartUrl,
+  getScript,
+  listFolders,
+  listMessages,
+  listScripts,
+  putScript,
+  sendMessage,
+} from '@/lib/api'
+import type { Folder, MessageSummary, ScriptSummary, SendMessageResponse, SieveScript } from '@/lib/api-types'
 
 const BASE_URL = 'http://localhost:8080'
 
@@ -252,6 +264,168 @@ describe('api.ts', () => {
 
       expect(caught).toBeInstanceOf(ApiError)
       expect(caught).toMatchObject({ status, code })
+    })
+  })
+
+  describe('sieve wrappers', () => {
+    describe('listScripts', () => {
+      it('builds the correct URL and parses scripts from a 200 response', async () => {
+        const scripts: ScriptSummary[] = [
+          { name: 'my-filters', active: true },
+          { name: 'draft', active: false },
+        ]
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { scripts }))
+
+        const result = await listScripts('acct-1', BASE_URL)
+
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`)
+        expect(result).toEqual(scripts)
+      })
+    })
+
+    describe('getScript', () => {
+      it('builds the correct URL and parses a script from a 200 response', async () => {
+        const script: SieveScript = {
+          name: 'my-filters',
+          content: 'require ["fileinto"];\n',
+          active: true,
+        }
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, script))
+
+        const result = await getScript('acct-1', 'my-filters', BASE_URL)
+
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my-filters`)
+        expect(result).toEqual(script)
+      })
+
+      it('percent-encodes the script name', async () => {
+        const script: SieveScript = { name: 'my filters', content: '', active: false }
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, script))
+
+        await getScript('acct-1', 'my filters', BASE_URL)
+
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my%20filters`)
+      })
+
+      it('throws ApiError with code not_found on a 404 not_found body', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+          jsonResponse(404, { error: 'not_found', message: 'no such script' }),
+        )
+
+        await expect(getScript('acct-1', 'missing', BASE_URL)).rejects.toMatchObject({
+          status: 404,
+          code: 'not_found',
+        })
+      })
+    })
+
+    describe('putScript', () => {
+      it('PUTs the raw script text with Content-Type: application/sieve, not JSON', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+        const content = 'require ["fileinto"];\nif header :contains "subject" "spam" {\n  fileinto "Junk";\n}\n'
+        await putScript('acct-1', 'my-filters', content, BASE_URL)
+
+        expect(fetch).toHaveBeenCalledTimes(1)
+        const [url, init] = vi.mocked(fetch).mock.calls[0]
+        expect(url).toBe(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my-filters`)
+        expect(init).toMatchObject({
+          method: 'PUT',
+          headers: { 'Content-Type': 'application/sieve' },
+          body: content,
+        })
+      })
+
+      it('resolves (no return value) on a 204 response', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+        await expect(putScript('acct-1', 'my-filters', 'require [];', BASE_URL)).resolves.toBeUndefined()
+      })
+
+      it('throws ApiError with code script_rejected on a 422 response', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+          jsonResponse(422, { error: 'script_rejected', message: 'line 3: syntax error' }),
+        )
+
+        await expect(putScript('acct-1', 'my-filters', 'bogus', BASE_URL)).rejects.toMatchObject({
+          status: 422,
+          code: 'script_rejected',
+        })
+      })
+
+      it.each([
+        ['imap_unavailable', 502],
+        ['reauth_required', 401],
+        ['unsupported_extension', 404],
+        ['sieve_not_configured', 404],
+      ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(status, { error: code, message: `details for ${code}` }))
+
+        await expect(putScript('acct-1', 'my-filters', 'require [];', BASE_URL)).rejects.toMatchObject({
+          status,
+          code,
+        })
+      })
+    })
+
+    describe('deleteScript', () => {
+      it('DELETEs the correct URL', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+        await deleteScript('acct-1', 'my-filters', BASE_URL)
+
+        expect(fetch).toHaveBeenCalledWith(
+          `${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my-filters`,
+          { method: 'DELETE' },
+        )
+      })
+
+      it('throws ApiError with code script_rejected when deleting the active script', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+          jsonResponse(422, { error: 'script_rejected', message: 'cannot delete active script' }),
+        )
+
+        await expect(deleteScript('acct-1', 'my-filters', BASE_URL)).rejects.toMatchObject({
+          status: 422,
+          code: 'script_rejected',
+        })
+      })
+    })
+
+    describe('activateScript', () => {
+      it('POSTs to the correct activate URL for a named script', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+        await activateScript('acct-1', 'my-filters', BASE_URL)
+
+        expect(fetch).toHaveBeenCalledWith(
+          `${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my-filters/activate`,
+          { method: 'POST' },
+        )
+      })
+
+      it('sends the reserved "-" literal when name is empty (deactivate-all)', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+        await activateScript('acct-1', '', BASE_URL)
+
+        expect(DEACTIVATE_ALL_SCRIPT_NAME).toBe('-')
+        expect(fetch).toHaveBeenCalledWith(
+          `${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/-/activate`,
+          { method: 'POST' },
+        )
+      })
+
+      it('throws ApiError with code script_rejected on a 422 response', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+          jsonResponse(422, { error: 'script_rejected', message: 'cannot activate: quota exceeded' }),
+        )
+
+        await expect(activateScript('acct-1', 'my-filters', BASE_URL)).rejects.toMatchObject({
+          status: 422,
+          code: 'script_rejected',
+        })
+      })
     })
   })
 })
