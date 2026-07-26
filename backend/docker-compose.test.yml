@@ -9,3 +9,17 @@ services:
         -Dgreenmail.hostname=0.0.0.0
         -Dgreenmail.users=test:testpass@example.com
         -Dgreenmail.verbose
+
+  # mailpit is a disposable SMTP catcher used by
+  # backend/internal/smtp/integration_test.go (tasks-smtp.md S021): it
+  # accepts any SMTP send with no auth required and exposes a REST API to
+  # inspect what actually arrived, so the SMTP integration suite can assert
+  # real deliveries rather than only exercising the in-process fake server
+  # harness. Host ports are chosen to avoid colliding with greenmail's 3143:
+  # 3025 for SMTP (mailpit's container-internal default 1025) and 3080 for
+  # the REST API (mailpit's container-internal default 8025).
+  mailpit:
+    image: axllent/mailpit:latest
+    ports:
+      - "3025:1025"
+      - "3080:8025"
