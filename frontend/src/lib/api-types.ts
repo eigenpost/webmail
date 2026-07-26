@@ -27,14 +27,41 @@ export interface MessageSummary {
   size: number
 }
 
-/** The four documented `error` codes shared across all endpoints. */
+/** The documented `error` codes shared across all endpoints. */
 export type ApiErrorCode =
   | 'imap_unavailable'
   | 'reauth_required'
   | 'unsupported_extension'
   | 'not_found'
+  | 'send_rejected'
+  | 'invalid_request'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
   message: string
+}
+
+/** Mirrors `contracts/rest-api.md`'s send-endpoint amendment request shape. */
+export interface SendMessageAttachment {
+  filename: string
+  mimeType: string
+  contentBase64: string
+}
+
+export interface SendMessageRequest {
+  from: string
+  to?: string[]
+  cc?: string[]
+  bcc?: string[]
+  subject: string
+  textBody?: string
+  htmlBody?: string | null
+  attachments?: SendMessageAttachment[]
+}
+
+/** Mirrors `SendResult` — note `rejected` may be non-empty on a 200 (partial success). */
+export interface SendMessageResponse {
+  accepted: string[]
+  rejected: Record<string, string>
+  messageId: string
 }
