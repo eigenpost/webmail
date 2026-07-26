@@ -132,21 +132,22 @@ func main() {
 	// stateless/connects fresh per call, same as smtp.Client. Unlike the
 	// IMAP/SMTP wiring, whether an individual account has Sieve configured
 	// is normal per-account variation (config.ErrSieveNotConfigured, G011)
-	// rather than a boot-time-only degrade signal, so the routes are always
-	// mounted here — sieve_handlers.go's resolveSieveConfig maps that case
-	// to a 404 sieve_not_configured per-request response, not a missing
-	// route. This block only skips mounting the Sieve routes at all when
-	// IMAPIO_DEFAULT_ACCOUNT_ID itself can't resolve *any* Sieve config, log
-	// a warning either way so an operator can tell the two "no Sieve here"
-	// cases apart (process-wide vs. per-account), matching the graceful-
-	// degradation spirit of the IMAP/SMTP wiring.
+	// rather than a boot-time-only degrade signal, so — unlike the IMAP/SMTP
+	// blocks above — the Sieve routes are mounted unconditionally here,
+	// regardless of whether IMAPIO_DEFAULT_ACCOUNT_ID's own Sieve config
+	// happens to resolve at boot. sieve_handlers.go's resolveSieveConfig
+	// maps an unresolvable SieveConfig to a 404 sieve_not_configured
+	// per-request JSON response (contracts/rest-api.md's Sieve Amendment),
+	// which is the correct signal for "no Sieve here" on this protocol —
+	// a bare-mux 404 with no JSON body (what a boot-time skip would produce
+	// instead, as IMAP/SMTP's routes do) would be indistinguishable from a
+	// typo'd URL and defeat the whole point of the typed error taxonomy.
 	if _, err := config.ResolveSieveAccount(accountID); err != nil {
-		logger.Warn("could not resolve Sieve account config; Sieve routes will not be mounted",
+		logger.Warn("could not resolve Sieve account config for the default account; Sieve routes remain mounted and will report sieve_not_configured per-request",
 			"accountID", accountID, "error", err)
-	} else {
-		manager := &sieve.Client{Logger: logger}
-		mux.Handle("/api/v1/accounts/{accountID}/sieve/", api.NewSieveHandlers(manager, config.ResolveSieveAccount))
 	}
+	manager := &sieve.Client{Logger: logger}
+	mux.Handle("/api/v1/accounts/{accountID}/sieve/", api.NewSieveHandlers(manager, config.ResolveSieveAccount))
 
 	addr := os.Getenv("IMAPIO_ADDR")
 	if addr == "" {
