@@ -4,6 +4,8 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"io"
+	"log/slog"
 	"net"
 	"strconv"
 
@@ -25,34 +27,125 @@ const clientHelloName = "localhost"
 // selected-mailbox-equivalent state (unlike IMAP's SELECT), so connecting
 // fresh per Send/Capabilities call is the simplest correct implementation
 // and is explicitly permitted by the contract.
-type Client struct{}
+type Client struct {
+	// Logger receives structured connect/send/reject log events (S020),
+	// mirroring internal/imap.Session's Logger field: optional, falling back
+	// to slog.Default() via the logger() helper below. Log calls in this
+	// package MUST NOT log cfg.Secret/cfg.Username, message content, or full
+	// recipient addresses — only safe fields (AccountID, Host, Port,
+	// accepted/rejected *counts*, error values) are logged.
+	Logger *slog.Logger
+}
 
 var _ Sender = (*Client)(nil)
 
-// Send implements Sender. (Phase 3 tasks S013/S014 flesh this out with MIME
-// composition and the MAIL FROM/RCPT TO/DATA sequence; Phase 2 only
-// requires the connect/AUTH/cancellation machinery below to be solid.)
+// logger returns c.Logger, falling back to slog.Default() when unset.
+func (c *Client) logger() *slog.Logger {
+	if c.Logger != nil {
+		return c.Logger
+	}
+	return slog.Default()
+}
+
+// Send implements Sender: validates msg (S016), connects, composes msg via
+// composeMIME (S013), and issues MAIL FROM/RCPT TO/DATA (S014), honoring ctx
+// cancellation throughout via awaitCancelable exactly like connect() does.
 func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) (SendResult, error) {
+	if err := msg.validate(); err != nil {
+		return SendResult{}, err
+	}
+
 	conn, err := connect(ctx, cfg)
 	if err != nil {
+		c.logger().Error("smtp: send: connect failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return SendResult{}, err
 	}
 	defer conn.Close()
 
-	return SendResult{}, fmt.Errorf("smtp: Send: not yet implemented")
+	// Generate the Message-Id once here so composeMIME's header and the
+	// returned SendResult.MessageID report the exact same value.
+	if msg.messageID == "" {
+		msg.messageID = generateMessageID()
+	}
+
+	body, recipients, err := composeMIME(msg)
+	if err != nil {
+		c.logger().Error("smtp: send: compose failed", "accountID", cfg.AccountID, "error", err)
+		return SendResult{}, err
+	}
+
+	if err := awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
+		return cl.Mail(msg.From, nil)
+	}); err != nil {
+		if isCtxErr(err) {
+			c.logger().Info("smtp: send: MAIL FROM canceled", "accountID", cfg.AccountID, "error", err)
+			return SendResult{}, err
+		}
+		c.logger().Info("smtp: send: MAIL FROM rejected", "accountID", cfg.AccountID, "error", err)
+		return SendResult{}, &SendRejected{Err: err}
+	}
+
+	accepted := make([]string, 0, len(recipients))
+	rejected := make(map[string]string, len(recipients))
+	for _, rcpt := range recipients {
+		addr := rcpt
+		rcptErr := awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
+			return cl.Rcpt(addr, nil)
+		})
+		if rcptErr != nil {
+			if isCtxErr(rcptErr) {
+				c.logger().Info("smtp: send: RCPT TO canceled", "accountID", cfg.AccountID, "error", rcptErr)
+				return SendResult{}, rcptErr
+			}
+			rejected[addr] = rcptErr.Error()
+			continue
+		}
+		accepted = append(accepted, addr)
+	}
+
+	if len(accepted) == 0 {
+		c.logger().Info("smtp: send: all recipients rejected", "accountID", cfg.AccountID, "rejectedCount", len(rejected))
+		return SendResult{}, &SendRejected{Rejected: rejected}
+	}
+
+	if err := awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
+		dataCmd, dataErr := cl.Data()
+		if dataErr != nil {
+			return dataErr
+		}
+		if _, copyErr := io.Copy(dataCmd, body); copyErr != nil {
+			_ = dataCmd.Close()
+			return copyErr
+		}
+		return dataCmd.Close()
+	}); err != nil {
+		if isCtxErr(err) {
+			c.logger().Info("smtp: send: DATA canceled", "accountID", cfg.AccountID, "error", err)
+			return SendResult{}, err
+		}
+		c.logger().Info("smtp: send: DATA rejected", "accountID", cfg.AccountID, "error", err)
+		return SendResult{}, &SendRejected{Rejected: rejected, Err: err}
+	}
+
+	c.logger().Info("smtp: send: complete", "accountID", cfg.AccountID, "acceptedCount", len(accepted), "rejectedCount", len(rejected))
+
+	return SendResult{
+		Accepted:  accepted,
+		Rejected:  rejected,
+		MessageID: msg.messageID,
+	}, nil
 }
 
-// Capabilities implements Sender. (Phase 3 task S015 adds the full
-// extension-set mapping/caching; Phase 2 only requires connect/AUTH to
-// succeed so this can report *something* useful.)
+// Capabilities implements Sender by delegating to capabilities() (S015),
+// which connects fresh and reports the ESMTP extension set observed in the
+// EHLO response.
 func (c *Client) Capabilities(ctx context.Context, cfg SMTPConfig) (map[string]bool, error) {
-	conn, err := connect(ctx, cfg)
+	caps, err := capabilities(ctx, cfg)
 	if err != nil {
+		c.logger().Error("smtp: capabilities: failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return nil, err
 	}
-	defer conn.Close()
-
-	return nil, fmt.Errorf("smtp: Capabilities: not yet implemented")
+	return caps, nil
 }
 
 // connect dials cfg's host, negotiates TLS per cfg.TLSMode, issues EHLO, and
@@ -107,6 +200,8 @@ func connect(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 			return nil, fmt.Errorf("smtp: connect: auth: %w", &ErrReauthRequired{Err: err})
 		}
 	}
+
+	slog.Default().Debug("smtp: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port)
 
 	return client, nil
 }
