@@ -8,6 +8,7 @@ package smtp
 import (
 	"context"
 	"io"
+	"strings"
 
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
 )
@@ -60,6 +61,15 @@ type OutgoingMessage struct {
 	TextBody    string
 	HTMLBody    string // optional
 	Attachments []Attachment
+
+	// messageID is an internal correlation field: Send (S014) generates one
+	// Message-Id value and stashes it here before calling composeMIME
+	// (S013), so both the composed header and the returned SendResult.
+	// MessageID report the exact same value. Unexported (and therefore
+	// zero-valued for every caller outside this package, including
+	// composeMIME's own unit tests) — composeMIME falls back to generating
+	// its own id when this is empty.
+	messageID string
 }
 
 // Attachment is one file attached to an OutgoingMessage. Content is streamed
@@ -69,6 +79,41 @@ type Attachment struct {
 	Filename string
 	MIMEType string
 	Content  io.Reader
+}
+
+// ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight
+// validation rules (data-model.md "OutgoingMessage" validation rules: non-
+// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody)
+// before any SMTP connection was attempted (S016). The REST layer maps this
+// to 400 invalid_request (contracts/rest-api.md Amendment).
+type ErrInvalidMessage struct {
+	Reason string
+}
+
+func (e *ErrInvalidMessage) Error() string {
+	return "smtp: invalid message: " + e.Reason
+}
+
+// validate checks msg against data-model.md's OutgoingMessage validation
+// rules, returning a *ErrInvalidMessage describing every violated rule (not
+// just the first) when invalid, or nil when msg is valid.
+func (msg OutgoingMessage) validate() error {
+	var reasons []string
+
+	if strings.TrimSpace(msg.From) == "" {
+		reasons = append(reasons, "from is required")
+	}
+	if len(msg.To) == 0 && len(msg.Cc) == 0 && len(msg.Bcc) == 0 {
+		reasons = append(reasons, "at least one of to/cc/bcc is required")
+	}
+	if msg.TextBody == "" && msg.HTMLBody == "" {
+		reasons = append(reasons, "at least one of textBody/htmlBody is required")
+	}
+
+	if len(reasons) == 0 {
+		return nil
+	}
+	return &ErrInvalidMessage{Reason: strings.Join(reasons, "; ")}
 }
 
 // SendResult is returned on a successful (possibly partial) send, per
