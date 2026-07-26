@@ -6,7 +6,14 @@
  * Base URL defaults to `import.meta.env.VITE_API_BASE_URL` (see frontend/.env.development)
  * but can be overridden per-call, primarily for tests.
  */
-import type { ApiErrorBody, ApiErrorCode, Folder, MessageSummary } from '@/lib/api-types'
+import type {
+  ApiErrorBody,
+  ApiErrorCode,
+  Folder,
+  MessageSummary,
+  SendMessageRequest,
+  SendMessageResponse,
+} from '@/lib/api-types'
 
 const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
@@ -112,6 +119,83 @@ export async function listMessages(
  * caller). This function does not fetch — per Constitution Principle I, the client must
  * not buffer the body either.
  */
+/**
+ * Caller-facing input to `sendMessage`: same shape as `SendMessageRequest`, but
+ * attachment content is a raw `Blob`/`File` rather than pre-encoded base64 — encoding
+ * is `sendMessage`'s job, not the caller's.
+ */
+export interface OutgoingComposeMessage {
+  from: string
+  to?: string[]
+  cc?: string[]
+  bcc?: string[]
+  subject: string
+  textBody?: string
+  htmlBody?: string | null
+  attachments?: { filename: string; mimeType: string; content: Blob | File }[]
+}
+
+/** Chunk size (bytes) for building the base64 string, to avoid blowing the call-stack
+ * argument limit that a naive `String.fromCharCode(...bytes)` spread would hit on
+ * large attachments. */
+const BASE64_CHUNK_SIZE = 8192
+
+async function blobToBase64(blob: Blob | File): Promise<string> {
+  const buffer = await blob.arrayBuffer()
+  const bytes = new Uint8Array(buffer)
+  let binary = ''
+  for (let offset = 0; offset < bytes.length; offset += BASE64_CHUNK_SIZE) {
+    const chunk = bytes.subarray(offset, offset + BASE64_CHUNK_SIZE)
+    binary += String.fromCharCode(...chunk)
+  }
+  return btoa(binary)
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/messages
+ *
+ * Base64-encodes each attachment's `Blob`/`File` content client-side before placing it
+ * in the JSON body (browser JSON has no streaming upload primitive). Returns the parsed
+ * `SendMessageResponse` on 200, including the partial-rejection case — that's a
+ * documented success outcome, not a thrown error.
+ */
+export async function sendMessage(
+  accountId: string,
+  message: OutgoingComposeMessage,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<SendMessageResponse> {
+  const attachments = message.attachments
+    ? await Promise.all(
+        message.attachments.map(async (attachment) => ({
+          filename: attachment.filename,
+          mimeType: attachment.mimeType,
+          contentBase64: await blobToBase64(attachment.content),
+        })),
+      )
+    : undefined
+
+  const body: SendMessageRequest = {
+    from: message.from,
+    to: message.to,
+    cc: message.cc,
+    bcc: message.bcc,
+    subject: message.subject,
+    textBody: message.textBody,
+    htmlBody: message.htmlBody,
+    attachments,
+  }
+
+  const response = await fetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/messages`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SendMessageResponse
+}
+
 export function fetchBodyPartUrl(
   accountId: string,
   folder: string,
