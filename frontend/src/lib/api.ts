@@ -11,8 +11,10 @@ import type {
   ApiErrorCode,
   Folder,
   MessageSummary,
+  ScriptSummary,
   SendMessageRequest,
   SendMessageResponse,
+  SieveScript,
 } from '@/lib/api-types'
 
 const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
@@ -211,4 +213,106 @@ export function fetchBodyPartUrl(
 ): string {
   const resolvedPartPath = partPath === '' ? '-' : partPath
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/parts/${resolvedPartPath}`
+}
+
+/**
+ * Reserved literal name (matching `deactivateAllName` in
+ * `backend/internal/api/sieve_handlers.go`) that `activateScript` sends as `name` to
+ * mean "deactivate Sieve processing entirely" (RFC 5804's `SETACTIVE ""`).
+ */
+export const DEACTIVATE_ALL_SCRIPT_NAME = '-'
+
+function sieveScriptsUrl(accountId: string, baseUrl: string): string {
+  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/sieve/scripts`
+}
+
+/**
+ * GET /api/v1/accounts/{accountID}/sieve/scripts
+ */
+export async function listScripts(
+  accountId: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ScriptSummary[]> {
+  const response = await fetch(sieveScriptsUrl(accountId, baseUrl))
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { scripts: ScriptSummary[] }
+  return body.scripts
+}
+
+/**
+ * GET /api/v1/accounts/{accountID}/sieve/scripts/{name}
+ */
+export async function getScript(
+  accountId: string,
+  name: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<SieveScript> {
+  const response = await fetch(`${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SieveScript
+}
+
+/**
+ * PUT /api/v1/accounts/{accountID}/sieve/scripts/{name}
+ *
+ * Sends `content` as the raw request body with `Content-Type: application/sieve` — not
+ * JSON-wrapped, per contracts/rest-api.md's Sieve Amendment. Resolves on `204 No
+ * Content`; throws `ApiError` (`script_rejected` on `422`, among others) otherwise.
+ */
+export async function putScript(
+  accountId: string,
+  name: string,
+  content: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await fetch(`${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`, {
+    method: 'PUT',
+    headers: { 'Content-Type': 'application/sieve' },
+    body: content,
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * DELETE /api/v1/accounts/{accountID}/sieve/scripts/{name}
+ */
+export async function deleteScript(
+  accountId: string,
+  name: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await fetch(`${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`, {
+    method: 'DELETE',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/sieve/scripts/{name}/activate
+ *
+ * A falsy/empty `name` sends the reserved `DEACTIVATE_ALL_SCRIPT_NAME` ("-") literal,
+ * matching the backend's `deactivateAllName` convention for "deactivate Sieve
+ * processing entirely without deleting any script."
+ */
+export async function activateScript(
+  accountId: string,
+  name: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const resolvedName = name ? name : DEACTIVATE_ALL_SCRIPT_NAME
+  const response = await fetch(
+    `${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(resolvedName)}/activate`,
+    { method: 'POST' },
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
 }
