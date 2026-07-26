@@ -35,6 +35,8 @@ export type ApiErrorCode =
   | 'not_found'
   | 'send_rejected'
   | 'invalid_request'
+  | 'sieve_not_configured'
+  | 'script_rejected'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -66,4 +68,17 @@ export interface SendMessageResponse {
   accepted: string[]
   rejected: Record<string, string>
   messageId: string
+}
+
+/** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts` list entries. */
+export interface ScriptSummary {
+  name: string
+  active: boolean
+}
+
+/** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts/{name}` response. */
+export interface SieveScript {
+  name: string
+  content: string
+  active: boolean
 }
