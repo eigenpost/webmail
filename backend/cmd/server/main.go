@@ -12,6 +12,7 @@ import (
 	"github.com/jimmy-yazji/imapio/backend/internal/api"
 	"github.com/jimmy-yazji/imapio/backend/internal/config"
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/jimmy-yazji/imapio/backend/internal/sieve"
 	"github.com/jimmy-yazji/imapio/backend/internal/smtp"
 )
 
@@ -120,6 +121,31 @@ func main() {
 		// fine alongside a broader subtree prefix, with the more specific
 		// pattern taking precedence for matching requests.
 		mux.Handle("POST /api/v1/accounts/{accountID}/messages", api.NewSmtpHandlers(sender, config.ResolveSMTPAccount))
+	}
+
+	// --- Sieve Manager wiring (G021) ---
+	//
+	// Mirrors the SMTP wiring above: resolveConfig re-resolves the same
+	// IMAPIO_DEFAULT_ACCOUNT_ID's Sieve config (IMAPIO_ACCOUNT_<ID>_SIEVE_*
+	// env vars, config.ResolveSieveAccount) on every request rather than
+	// caching a live connection at startup — sieve.Client is
+	// stateless/connects fresh per call, same as smtp.Client. Unlike the
+	// IMAP/SMTP wiring, whether an individual account has Sieve configured
+	// is normal per-account variation (config.ErrSieveNotConfigured, G011)
+	// rather than a boot-time-only degrade signal, so the routes are always
+	// mounted here — sieve_handlers.go's resolveSieveConfig maps that case
+	// to a 404 sieve_not_configured per-request response, not a missing
+	// route. This block only skips mounting the Sieve routes at all when
+	// IMAPIO_DEFAULT_ACCOUNT_ID itself can't resolve *any* Sieve config, log
+	// a warning either way so an operator can tell the two "no Sieve here"
+	// cases apart (process-wide vs. per-account), matching the graceful-
+	// degradation spirit of the IMAP/SMTP wiring.
+	if _, err := config.ResolveSieveAccount(accountID); err != nil {
+		logger.Warn("could not resolve Sieve account config; Sieve routes will not be mounted",
+			"accountID", accountID, "error", err)
+	} else {
+		manager := &sieve.Client{Logger: logger}
+		mux.Handle("/api/v1/accounts/{accountID}/sieve/", api.NewSieveHandlers(manager, config.ResolveSieveAccount))
 	}
 
 	addr := os.Getenv("IMAPIO_ADDR")
