@@ -8,6 +8,7 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"log/slog"
 	"net"
 	"net/textproto"
 	"regexp"
@@ -348,6 +349,8 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 			return nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrReauthRequired{Err: err})
 		}
 	}
+
+	slog.Default().Debug("sieve: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port)
 
 	return c, caps, nil
 }
