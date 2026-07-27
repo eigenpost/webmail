@@ -1,0 +1,409 @@
+package api
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"net/http"
+	"net/http/httptest"
+	"strings"
+	"testing"
+	"time"
+
+	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+)
+
+// fakeAuthService is a test double implementing auth.Service, used by
+// auth_handlers_test.go (tasks.md T016) and auth_middleware_test.go. Each
+// *Func field, when non-nil, backs the corresponding method; calling a
+// method whose Func is unset panics, surfacing accidental/unexpected
+// invocations, mirroring fakeEngine/fakeSender/fakeManager's convention in
+// this package's other handler test files.
+type fakeAuthService struct {
+	LoginFunc                   func(req auth.LoginRequest) (auth.LoginResult, error)
+	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string) (auth.Session, error)
+	LogoutFunc                  func(token string) error
+	CurrentUserFunc             func(token string) (auth.User, error)
+	ListAccountsFunc            func(userID string) ([]auth.AccountSummary, error)
+	AddAccountFunc              func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error)
+	RemoveAccountFunc           func(userID string, accountID string) error
+	UpdateCredentialsFunc       func(userID string, accountID string, cfg auth.AccountConfig) error
+	EnrollTwoFactorFunc         func(userID string) (auth.TwoFactorEnrollment, error)
+	VerifyTwoFactorFunc         func(userID string, code string) ([]string, error)
+	DisableTwoFactorFunc        func(userID string) error
+	RegenerateRecoveryCodesFunc func(userID string) ([]string, error)
+	AdminDisableTwoFactorFunc   func(adminUserID, targetUserID string) error
+	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
+}
+
+func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {
+	if f.LoginFunc != nil {
+		return f.LoginFunc(req)
+	}
+	panic("fakeAuthService: LoginFunc not set")
+}
+
+func (f *fakeAuthService) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (auth.Session, error) {
+	if f.CompleteTwoFactorLoginFunc != nil {
+		return f.CompleteTwoFactorLoginFunc(pendingLoginToken, code)
+	}
+	panic("fakeAuthService: CompleteTwoFactorLoginFunc not set")
+}
+
+func (f *fakeAuthService) Logout(ctx context.Context, token string) error {
+	if f.LogoutFunc != nil {
+		return f.LogoutFunc(token)
+	}
+	panic("fakeAuthService: LogoutFunc not set")
+}
+
+func (f *fakeAuthService) CurrentUser(ctx context.Context, token string) (auth.User, error) {
+	if f.CurrentUserFunc != nil {
+		return f.CurrentUserFunc(token)
+	}
+	panic("fakeAuthService: CurrentUserFunc not set")
+}
+
+func (f *fakeAuthService) ListAccounts(ctx context.Context, userID string) ([]auth.AccountSummary, error) {
+	if f.ListAccountsFunc != nil {
+		return f.ListAccountsFunc(userID)
+	}
+	panic("fakeAuthService: ListAccountsFunc not set")
+}
+
+func (f *fakeAuthService) AddAccount(ctx context.Context, userID string, cfg auth.AccountConfig) (auth.AccountSummary, error) {
+	if f.AddAccountFunc != nil {
+		return f.AddAccountFunc(userID, cfg)
+	}
+	panic("fakeAuthService: AddAccountFunc not set")
+}
+
+func (f *fakeAuthService) RemoveAccount(ctx context.Context, userID string, accountID string) error {
+	if f.RemoveAccountFunc != nil {
+		return f.RemoveAccountFunc(userID, accountID)
+	}
+	panic("fakeAuthService: RemoveAccountFunc not set")
+}
+
+func (f *fakeAuthService) UpdateCredentials(ctx context.Context, userID string, accountID string, cfg auth.AccountConfig) error {
+	if f.UpdateCredentialsFunc != nil {
+		return f.UpdateCredentialsFunc(userID, accountID, cfg)
+	}
+	panic("fakeAuthService: UpdateCredentialsFunc not set")
+}
+
+func (f *fakeAuthService) EnrollTwoFactor(ctx context.Context, userID string) (auth.TwoFactorEnrollment, error) {
+	if f.EnrollTwoFactorFunc != nil {
+		return f.EnrollTwoFactorFunc(userID)
+	}
+	panic("fakeAuthService: EnrollTwoFactorFunc not set")
+}
+
+func (f *fakeAuthService) VerifyTwoFactor(ctx context.Context, userID string, code string) ([]string, error) {
+	if f.VerifyTwoFactorFunc != nil {
+		return f.VerifyTwoFactorFunc(userID, code)
+	}
+	panic("fakeAuthService: VerifyTwoFactorFunc not set")
+}
+
+func (f *fakeAuthService) DisableTwoFactor(ctx context.Context, userID string) error {
+	if f.DisableTwoFactorFunc != nil {
+		return f.DisableTwoFactorFunc(userID)
+	}
+	panic("fakeAuthService: DisableTwoFactorFunc not set")
+}
+
+func (f *fakeAuthService) RegenerateRecoveryCodes(ctx context.Context, userID string) ([]string, error) {
+	if f.RegenerateRecoveryCodesFunc != nil {
+		return f.RegenerateRecoveryCodesFunc(userID)
+	}
+	panic("fakeAuthService: RegenerateRecoveryCodesFunc not set")
+}
+
+func (f *fakeAuthService) AdminDisableTwoFactor(ctx context.Context, adminUserID string, targetUserID string) error {
+	if f.AdminDisableTwoFactorFunc != nil {
+		return f.AdminDisableTwoFactorFunc(adminUserID, targetUserID)
+	}
+	panic("fakeAuthService: AdminDisableTwoFactorFunc not set")
+}
+
+func (f *fakeAuthService) ListRecoveryActions(ctx context.Context, adminUserID string) ([]auth.RecoveryActionRecord, error) {
+	if f.ListRecoveryActionsFunc != nil {
+		return f.ListRecoveryActionsFunc(adminUserID)
+	}
+	panic("fakeAuthService: ListRecoveryActionsFunc not set")
+}
+
+var _ auth.Service = (*fakeAuthService)(nil)
+
+func loginRequestJSON() string {
+	return `{
+		"imapHost": "imap.example.com",
+		"imapPort": 993,
+		"imapTlsMode": "tls",
+		"imapUsername": "alice@example.com",
+		"imapPassword": "hunter2"
+	}`
+}
+
+func TestHandleLogin_OK_SetsSessionCookie(t *testing.T) {
+	expires := time.Now().Add(time.Hour)
+	svc := &fakeAuthService{
+		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
+			if req.IMAPHost != "imap.example.com" || req.IMAPUsername != "alice@example.com" || req.IMAPSecret != "hunter2" {
+				t.Errorf("Login got req = %+v, unexpected", req)
+			}
+			return auth.LoginResult{Session: auth.Session{
+				Token:     "sesstoken",
+				UserID:    "user-1",
+				ExpiresAt: expires,
+			}}, nil
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var body struct {
+		Status string `json:"status"`
+		UserID string `json:"userId"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Status != "ok" || body.UserID != "user-1" {
+		t.Fatalf("body = %+v, want status=ok userId=user-1", body)
+	}
+
+	res := rec.Result()
+	var found *http.Cookie
+	for _, c := range res.Cookies() {
+		if c.Name == "imapio_session" {
+			found = c
+		}
+	}
+	if found == nil {
+		t.Fatalf("expected a session cookie to be set")
+	}
+	if found.Value != "sesstoken" {
+		t.Errorf("cookie value = %q, want %q", found.Value, "sesstoken")
+	}
+	if !found.HttpOnly || !found.Secure {
+		t.Errorf("cookie must be HttpOnly and Secure")
+	}
+}
+
+func TestHandleLogin_TwoFactorRequired_NoCookieSet(t *testing.T) {
+	svc := &fakeAuthService{
+		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
+			return auth.LoginResult{}, &auth.ErrTwoFactorRequired{PendingLoginToken: "pending-token-123"}
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var body struct {
+		Status            string `json:"status"`
+		PendingLoginToken string `json:"pendingLoginToken"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Status != "two_factor_required" || body.PendingLoginToken != "pending-token-123" {
+		t.Fatalf("body = %+v, want status=two_factor_required pendingLoginToken=pending-token-123", body)
+	}
+
+	if len(rec.Result().Cookies()) != 0 {
+		t.Errorf("expected no cookie to be set when 2FA is required")
+	}
+}
+
+func TestHandleLogin_InvalidCredentials(t *testing.T) {
+	svc := &fakeAuthService{
+		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
+			return auth.LoginResult{}, auth.ErrInvalidCredentials
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusUnauthorized, rec.Body.String())
+	}
+
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "invalid_credentials" {
+		t.Errorf("error code = %q, want %q", body.Error, "invalid_credentials")
+	}
+}
+
+func TestHandleLogin_IMAPUnavailable(t *testing.T) {
+	svc := &fakeAuthService{
+		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
+			return auth.LoginResult{}, &imap.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadGateway, rec.Body.String())
+	}
+
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "imap_unavailable" {
+		t.Errorf("error code = %q, want %q", body.Error, "imap_unavailable")
+	}
+}
+
+func TestHandleLogout_NoContent_ClearsCookie(t *testing.T) {
+	var gotToken string
+	svc := &fakeAuthService{
+		LogoutFunc: func(token string) error {
+			gotToken = token
+			return nil
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	req.AddCookie(&http.Cookie{Name: "imapio_session", Value: "sesstoken"})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+	if gotToken != "sesstoken" {
+		t.Errorf("Logout got token = %q, want %q", gotToken, "sesstoken")
+	}
+
+	var cleared *http.Cookie
+	for _, c := range rec.Result().Cookies() {
+		if c.Name == "imapio_session" {
+			cleared = c
+		}
+	}
+	if cleared == nil {
+		t.Fatalf("expected the session cookie to be cleared")
+	}
+	if cleared.Value != "" || cleared.MaxAge >= 0 {
+		t.Errorf("cleared cookie = %+v, want empty value and negative MaxAge", cleared)
+	}
+}
+
+func TestHandleLogout_Idempotent_NoCookiePresent(t *testing.T) {
+	svc := &fakeAuthService{
+		LogoutFunc: func(token string) error {
+			t.Fatalf("Logout should not be called when no session cookie is present")
+			return nil
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d", rec.Code, http.StatusNoContent)
+	}
+}
+
+func TestHandleGetSession_OK(t *testing.T) {
+	svc := &fakeAuthService{
+		CurrentUserFunc: func(token string) (auth.User, error) {
+			if token != "sesstoken" {
+				t.Errorf("CurrentUser got token = %q, want %q", token, "sesstoken")
+			}
+			return auth.User{ID: "user-1", IsAdministrator: true, TwoFactorEnabled: true}, nil
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
+	req.AddCookie(&http.Cookie{Name: "imapio_session", Value: "sesstoken"})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var body struct {
+		UserID           string `json:"userId"`
+		IsAdministrator  bool   `json:"isAdministrator"`
+		TwoFactorEnabled bool   `json:"twoFactorEnabled"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.UserID != "user-1" || !body.IsAdministrator || !body.TwoFactorEnabled {
+		t.Fatalf("body = %+v, unexpected", body)
+	}
+}
+
+func TestHandleGetSession_Unauthenticated_NoCookie(t *testing.T) {
+	svc := &fakeAuthService{}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusUnauthorized, rec.Body.String())
+	}
+
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "unauthenticated" {
+		t.Errorf("error code = %q, want %q", body.Error, "unauthenticated")
+	}
+}
+
+func TestHandleGetSession_Unauthenticated_InvalidSession(t *testing.T) {
+	svc := &fakeAuthService{
+		CurrentUserFunc: func(token string) (auth.User, error) {
+			return auth.User{}, auth.ErrUnauthenticated
+		},
+	}
+	handler := NewAuthHandlers(svc)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
+	req.AddCookie(&http.Cookie{Name: "imapio_session", Value: "bogus"})
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusUnauthorized {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusUnauthorized, rec.Body.String())
+	}
+}

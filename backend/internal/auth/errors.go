@@ -1,0 +1,82 @@
+package auth
+
+import "fmt"
+
+// ErrInvalidCredentials is returned by Login/AddAccount/UpdateCredentials
+// when a live connect attempt fails for a credentials reason (bad username
+// or bad password) rather than an infrastructure reason. Deliberately
+// generic across "bad username" and "bad password" (FR-015) -- callers must
+// not attempt to distinguish the two from this error alone.
+var ErrInvalidCredentials = fmt.Errorf("auth: invalid credentials")
+
+// ErrTwoFactorRequired is returned by Login when the matched/created User
+// has an active Two-Factor Credential: no Session is issued yet, and the
+// caller must call CompleteTwoFactorLogin with the PendingLoginToken
+// carried by this error (see PendingLoginToken field below).
+type ErrTwoFactorRequired struct {
+	// PendingLoginToken must be presented to CompleteTwoFactorLogin along
+	// with a TOTP or recovery code to finish the login.
+	PendingLoginToken string
+}
+
+func (e *ErrTwoFactorRequired) Error() string {
+	return "auth: two-factor authentication required"
+}
+
+// ErrPrimaryAccountImmutable is returned by RemoveAccount when accountID is
+// the caller's primary Mail Account (FR-008). Unconditional -- there is no
+// force/override path.
+var ErrPrimaryAccountImmutable = fmt.Errorf("auth: primary mail account cannot be removed")
+
+// ErrNotAdministrator is returned by AdminDisableTwoFactor/
+// ListRecoveryActions when the calling User does not have the
+// administrator role (FR-019).
+var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
+
+// ErrUnauthenticated is returned by CurrentUser (and, by extension, any
+// caller resolving a session) when token does not map to a live, unexpired
+// Session row (data-model.md "Session" validation rules). Missing and
+// expired sessions are treated identically -- both simply "not logged in".
+var ErrUnauthenticated = fmt.Errorf("auth: unauthenticated")
+
+// ErrInvalidAccount is returned by AddAccount/UpdateCredentials (tasks.md
+// T025/T030) when cfg's live pre-flight connectivity check fails for any of
+// its configured protocols (IMAP required, SMTP/Sieve optional) -- FR-016,
+// mirroring internal/smtp.ErrInvalidMessage's "a struct type wrapping the
+// specific validation failure" shape (tasks.md T023's "ErrInvalidMessage-
+// style pre-flight" note) and mapping to contracts/auth-api.md's 422
+// invalid_account response at the handler layer.
+type ErrInvalidAccount struct {
+	// Err is the underlying live-check failure -- typically an
+	// *imap.ErrUnavailable/*imap.ErrReauthRequired, or the smtp/sieve
+	// package's equivalents, propagated as-is via Unwrap so callers can
+	// still errors.As into the specific protocol failure if needed.
+	Err error
+}
+
+func (e *ErrInvalidAccount) Error() string {
+	return fmt.Sprintf("auth: invalid account configuration: %v", e.Err)
+}
+
+// Unwrap allows errors.Is/errors.As to reach the wrapped live-check error.
+func (e *ErrInvalidAccount) Unwrap() error {
+	return e.Err
+}
+
+// ErrInvalidCode is returned by VerifyTwoFactor (a wrong code from the
+// authenticator app during enrollment, or no enrollment currently pending)
+// and by CompleteTwoFactorLogin's handler-level mapping of a wrong/missing
+// TOTP or recovery code (contracts/auth-api.md's 422 invalid_code response
+// for POST /api/v1/auth/2fa/verify; CompleteTwoFactorLogin itself returns
+// the shared ErrInvalidCredentials for its own wrong-code case, per
+// contracts/auth-api.md's "same generic code as the first step" note for
+// POST /api/v1/auth/login/2fa).
+var ErrInvalidCode = fmt.Errorf("auth: invalid two-factor code")
+
+// ErrTwoFactorNotEnabled is returned by RegenerateRecoveryCodes when userID
+// has no active Two-Factor Credential to regenerate recovery codes for.
+// Not part of contracts/auth-engine.go.md's explicit error list; mapped at
+// the handler layer to the existing 404 not_found code (research.md §9's
+// "reuse existing codes rather than invent a new one" precedent) since
+// there is nothing to regenerate, mirroring "doesn't exist" semantics.
+var ErrTwoFactorNotEnabled = fmt.Errorf("auth: two-factor authentication is not enabled")

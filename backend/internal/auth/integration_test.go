@@ -1,0 +1,325 @@
+//go:build integration
+
+package auth
+
+// Integration test suite for tasks.md T047, exercising the real
+// postgres_store.go Store implementation (rather than fake_store_test.go's
+// in-memory fake) through the full login -> add-second-account -> switch ->
+// update-stale-credentials -> enable-2FA -> admin-disables-2FA flow
+// (quickstart.md §2), proving the schema/queries created by
+// backend/migrations/0001_account_management.up.sql actually work against a
+// real PostgreSQL database.
+//
+// This file is guarded by the `integration` build tag (mirroring
+// backend/internal/imap/internal/smtp/internal/sieve's own
+// integration_test.go pattern) so it is excluded from the default
+// `go test ./...` loop: running it requires a live, migrated PostgreSQL
+// instance reachable via IMAPIO_TEST_DATABASE_URL (quickstart.md §2), which
+// is not available in every dev/CI environment. The suite skips cleanly
+// (via integrationStore's t.Skip) rather than failing when that env var is
+// unset, so `go test -tags integration ./...` is still safe to run without
+// Docker/a live database present -- it just skips.
+//
+// Live IMAP/SMTP/Sieve connectivity itself is NOT re-verified here -- that
+// is already covered by internal/imap/internal/smtp/internal/sieve's own
+// integration suites against Greenmail/Mailpit/Dovecot Pigeonhole. This
+// suite injects fake connectIMAP/connectSMTP/connectSieve funcs (same seam
+// service_test.go's newTestService uses for the fake-store unit suite) so
+// it exercises exactly one variable at a time: the real Store, not a second
+// copy of protocol-connectivity testing.
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"net/url"
+	"os"
+	"testing"
+	"time"
+
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/jimmy-yazji/imapio/backend/internal/sieve"
+	"github.com/jimmy-yazji/imapio/backend/internal/smtp"
+	"github.com/pquerna/otp/totp"
+)
+
+// integrationStore reads IMAPIO_TEST_DATABASE_URL (quickstart.md §2) and
+// returns a *PostgresStore backed by a fresh connection pool, plus a
+// cleanup func. It skips the calling test (rather than failing) when the
+// env var is unset, matching the sibling packages' integration_test.go
+// convention.
+func integrationStore(t *testing.T) *PostgresStore {
+	t.Helper()
+
+	dbURL := os.Getenv("IMAPIO_TEST_DATABASE_URL")
+	if dbURL == "" {
+		t.Skip("set IMAPIO_TEST_DATABASE_URL to run integration tests against a real PostgreSQL database (see quickstart.md §2); migrations must already be applied")
+	}
+
+	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
+	defer cancel()
+
+	pool, err := pgxpool.New(ctx, dbURL)
+	if err != nil {
+		t.Fatalf("pgxpool.New: %v", err)
+	}
+	if err := pool.Ping(ctx); err != nil {
+		pool.Close()
+		t.Fatalf("pool.Ping: %v (is the postgres container from backend/docker-compose.test.yml running and migrated -- backend/migrations/0001_account_management.up.sql?)", err)
+	}
+	t.Cleanup(pool.Close)
+
+	return NewPostgresStore(pool)
+}
+
+// integrationService builds a *service directly (bypassing NewService, same
+// as service_test.go's newTestService) so this suite can inject fake
+// connectIMAP/connectSMTP/connectSieve funcs while still using the real
+// PostgresStore -- see this file's package doc comment for why live
+// protocol connectivity is deliberately not re-exercised here.
+func integrationService(t *testing.T, store *PostgresStore, connectIMAP imapConnectFunc) *service {
+	t.Helper()
+
+	enc, err := NewEncryptor(testKey(t))
+	if err != nil {
+		t.Fatalf("NewEncryptor: %v", err)
+	}
+
+	return &service{
+		store:           store,
+		encryptor:       enc,
+		sessionDuration: time.Hour,
+		now:             time.Now,
+		connectIMAP:     connectIMAP,
+		connectSMTP:     func(ctx context.Context, cfg smtp.SMTPConfig) error { return nil },
+		connectSieve:    func(ctx context.Context, cfg sieve.SieveConfig) error { return nil },
+		pending:         make(map[string]pendingLogin),
+	}
+}
+
+// alwaysOKConnect is a connectIMAP seam that always reports success --
+// used everywhere in this suite that isn't specifically testing the
+// stale-credentials rejection branch.
+func alwaysOKConnect(ctx context.Context, cfg imap.SessionConfig) error { return nil }
+
+// integrationExtractTOTPSecret mirrors service_test.go's
+// extractTOTPSecret -- duplicated rather than shared across a _test.go/
+// integration_test.go build-tag boundary (both are package auth, but
+// service_test.go's helper is itself only compiled into the default,
+// non-integration-tagged test binary).
+func integrationExtractTOTPSecret(t *testing.T, provisioningURI string) string {
+	t.Helper()
+	u, err := url.Parse(provisioningURI)
+	if err != nil {
+		t.Fatalf("url.Parse(%q): %v", provisioningURI, err)
+	}
+	secret := u.Query().Get("secret")
+	if secret == "" {
+		t.Fatalf("provisioning URI %q has no secret query parameter", provisioningURI)
+	}
+	return secret
+}
+
+// TestService_Integration exercises the full login -> add-second-account ->
+// switch -> update-stale-credentials -> enable-2FA ->
+// admin-disables-2FA-for-lockout-recovery flow (quickstart.md §2) against a
+// real PostgreSQL database, proving postgres_store.go's schema/queries
+// actually work end-to-end, not just the fake-store-backed unit suite.
+func TestService_Integration(t *testing.T) {
+	store := integrationStore(t)
+	ctx := context.Background()
+
+	// Unique per run (rather than a fixed username) so this suite can be
+	// re-run repeatedly against a database that already has rows from a
+	// prior run, without tripping the (owner_user_id, imap_host,
+	// imap_username) uniqueness constraint (data-model.md).
+	runID := time.Now().UnixNano()
+
+	// --- Login (first-time) creates a new User + primary Mail Account. ---
+	svc := integrationService(t, store, alwaysOKConnect)
+
+	loginReq := LoginRequest{
+		IMAPHost:     "integration-test.example.com",
+		IMAPPort:     993,
+		IMAPTLSMode:  imap.TLSModeTLS,
+		IMAPUsername: fmt.Sprintf("alice-integration-%d", runID),
+		IMAPSecret:   "alicepass",
+	}
+	loginResult, err := svc.Login(ctx, loginReq)
+	if err != nil {
+		t.Fatalf("Login (first-time) error = %v, want nil", err)
+	}
+	if loginResult.Session.Token == "" {
+		t.Fatalf("Login (first-time) returned an empty Session.Token")
+	}
+
+	user, err := svc.CurrentUser(ctx, loginResult.Session.Token)
+	if err != nil {
+		t.Fatalf("CurrentUser error = %v, want nil", err)
+	}
+	if user.PrimaryAccountID == "" {
+		t.Fatalf("CurrentUser() PrimaryAccountID is empty, want the newly-created primary Mail Account's ID")
+	}
+
+	// Repeat login re-validates against the STORED settings rather than
+	// creating a second User (research.md §6).
+	loginResult2, err := svc.Login(ctx, loginReq)
+	if err != nil {
+		t.Fatalf("Login (repeat) error = %v, want nil", err)
+	}
+	user2, err := svc.CurrentUser(ctx, loginResult2.Session.Token)
+	if err != nil {
+		t.Fatalf("CurrentUser (repeat) error = %v, want nil", err)
+	}
+	if user2.ID != user.ID {
+		t.Fatalf("repeat Login created a distinct User (%q != %q), want the same User re-validated", user2.ID, user.ID)
+	}
+
+	// --- Add a second, non-primary account. ---
+	secondCfg := AccountConfig{
+		IMAP: IMAPConnectionConfig{
+			Host:     "integration-test-2.example.com",
+			Port:     993,
+			TLSMode:  imap.TLSModeTLS,
+			Username: fmt.Sprintf("alice-second-integration-%d", runID),
+			Secret:   "secondpass",
+		},
+	}
+	second, err := svc.AddAccount(ctx, user.ID, secondCfg)
+	if err != nil {
+		t.Fatalf("AddAccount error = %v, want nil", err)
+	}
+	if second.IsPrimary {
+		t.Fatalf("AddAccount() returned IsPrimary = true, want false")
+	}
+
+	// --- List/switch: both accounts show up, scoped to this User. ---
+	accounts, err := svc.ListAccounts(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("ListAccounts error = %v, want nil", err)
+	}
+	if len(accounts) != 2 {
+		t.Fatalf("ListAccounts() returned %d accounts, want 2", len(accounts))
+	}
+
+	// --- Update-stale-credentials: a rejected re-validation leaves the
+	// account needs_update; a correct update restores ok. ---
+	svcRejecting := integrationService(t, store, func(ctx context.Context, cfg imap.SessionConfig) error {
+		return ErrInvalidCredentials
+	})
+	err = svcRejecting.UpdateCredentials(ctx, user.ID, second.ID, secondCfg)
+	var invalidAccount *ErrInvalidAccount
+	if !errors.As(err, &invalidAccount) {
+		t.Fatalf("UpdateCredentials (rejected) error = %v, want *ErrInvalidAccount", err)
+	}
+
+	updatedCfg := secondCfg
+	updatedCfg.IMAP.Secret = "newsecondpass"
+	if err := svc.UpdateCredentials(ctx, user.ID, second.ID, updatedCfg); err != nil {
+		t.Fatalf("UpdateCredentials (accepted) error = %v, want nil", err)
+	}
+	accounts, err = svc.ListAccounts(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("ListAccounts (after update) error = %v, want nil", err)
+	}
+	for _, a := range accounts {
+		if a.ID == second.ID && a.CredentialStatus != CredentialStatusOK {
+			t.Fatalf("account %q CredentialStatus = %q after successful UpdateCredentials, want %q", a.ID, a.CredentialStatus, CredentialStatusOK)
+		}
+	}
+
+	// --- Enable 2FA: enroll, verify (real TOTP code computed via
+	// pquerna/otp, not oathtool -- see this file's package comment and
+	// tasks.md T049's note), and confirm login now requires a second
+	// factor. ---
+	enrollment, err := svc.EnrollTwoFactor(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("EnrollTwoFactor error = %v, want nil", err)
+	}
+	secret := integrationExtractTOTPSecret(t, enrollment.ProvisioningURI)
+	code, err := totp.GenerateCode(secret, time.Now().UTC())
+	if err != nil {
+		t.Fatalf("totp.GenerateCode: %v", err)
+	}
+	if _, err := svc.VerifyTwoFactor(ctx, user.ID, code); err != nil {
+		t.Fatalf("VerifyTwoFactor error = %v, want nil", err)
+	}
+
+	if _, err := svc.Login(ctx, loginReq); err == nil {
+		t.Fatalf("Login after enabling 2FA succeeded outright, want ErrTwoFactorRequired")
+	} else {
+		var twoFactorRequired *ErrTwoFactorRequired
+		if !errors.As(err, &twoFactorRequired) {
+			t.Fatalf("Login after enabling 2FA error = %v, want *ErrTwoFactorRequired", err)
+		}
+
+		completeCode, err := totp.GenerateCode(secret, time.Now().UTC())
+		if err != nil {
+			t.Fatalf("totp.GenerateCode: %v", err)
+		}
+		if _, err := svc.CompleteTwoFactorLogin(ctx, twoFactorRequired.PendingLoginToken, completeCode); err != nil {
+			t.Fatalf("CompleteTwoFactorLogin error = %v, want nil", err)
+		}
+	}
+
+	// --- Admin disables 2FA for lockout recovery. ---
+	adminUsername := fmt.Sprintf("admin-integration-%d", runID)
+	adminLoginReq := LoginRequest{
+		IMAPHost:     "integration-test-admin.example.com",
+		IMAPPort:     993,
+		IMAPTLSMode:  imap.TLSModeTLS,
+		IMAPUsername: adminUsername,
+		IMAPSecret:   "adminpass",
+	}
+	adminLoginResult, err := svc.Login(ctx, adminLoginReq)
+	if err != nil {
+		t.Fatalf("Login (admin) error = %v, want nil", err)
+	}
+	adminUser, err := svc.CurrentUser(ctx, adminLoginResult.Session.Token)
+	if err != nil {
+		t.Fatalf("CurrentUser (admin) error = %v, want nil", err)
+	}
+
+	promoted, err := store.PromoteAdministratorByIMAPUsername(ctx, adminUsername)
+	if err != nil {
+		t.Fatalf("PromoteAdministratorByIMAPUsername error = %v, want nil", err)
+	}
+	if !promoted {
+		t.Fatalf("PromoteAdministratorByIMAPUsername(%q) = false, want true", adminUsername)
+	}
+
+	// A non-administrator (alice) cannot perform the admin action.
+	if err := svc.AdminDisableTwoFactor(ctx, user.ID, user.ID); !errors.Is(err, ErrNotAdministrator) {
+		t.Fatalf("AdminDisableTwoFactor by non-administrator error = %v, want ErrNotAdministrator", err)
+	}
+
+	if err := svc.AdminDisableTwoFactor(ctx, adminUser.ID, user.ID); err != nil {
+		t.Fatalf("AdminDisableTwoFactor (by real administrator) error = %v, want nil", err)
+	}
+
+	// 2FA is now cleared -- login succeeds directly again, with no
+	// ErrTwoFactorRequired branch.
+	finalLogin, err := svc.Login(ctx, loginReq)
+	if err != nil {
+		t.Fatalf("Login after admin-disable-2FA error = %v, want nil", err)
+	}
+	if finalLogin.Session.Token == "" {
+		t.Fatalf("Login after admin-disable-2FA returned an empty Session.Token")
+	}
+
+	actions, err := svc.ListRecoveryActions(ctx, adminUser.ID)
+	if err != nil {
+		t.Fatalf("ListRecoveryActions error = %v, want nil", err)
+	}
+	foundRecord := false
+	for _, a := range actions {
+		if a.AdministratorUserID == adminUser.ID && a.AffectedUserID == user.ID && a.Action == RecoveryActionDisableTwoFactor {
+			foundRecord = true
+			break
+		}
+	}
+	if !foundRecord {
+		t.Fatalf("ListRecoveryActions() = %+v, want a record for administrator %q disabling user %q's 2FA", actions, adminUser.ID, user.ID)
+	}
+}

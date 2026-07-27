@@ -47,3 +47,26 @@ services:
       context: ./docker/dovecot-pigeonhole
     ports:
       - "4190:4190"
+
+  # postgres is the disposable relational store for feature 003 (Account
+  # Management): backend/internal/auth/integration_test.go (tasks.md T047)
+  # runs the real postgres_store.go implementation and the end-to-end
+  # login -> add-account -> 2FA -> admin-recovery flow against this
+  # container, applying backend/migrations/0001_account_management.up.sql
+  # first (quickstart.md Prerequisites). Fixed test database/user/password,
+  # host port 5432 (Postgres's registered default), matching this project's
+  # existing convention of fixed, well-known test credentials for every
+  # other disposable service in this file.
+  postgres:
+    image: postgres:16-alpine
+    ports:
+      - "5432:5432"
+    environment:
+      POSTGRES_DB: imapio_test
+      POSTGRES_USER: imapio_test
+      POSTGRES_PASSWORD: imapio_test
+    healthcheck:
+      test: ["CMD-SHELL", "pg_isready -U imapio_test -d imapio_test"]
+      interval: 2s
+      timeout: 2s
+      retries: 15

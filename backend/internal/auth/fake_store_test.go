@@ -1,0 +1,393 @@
+package auth
+
+import (
+	"context"
+	"crypto/rand"
+	"encoding/hex"
+	"fmt"
+	"sync"
+)
+
+// fakeStore is an in-memory Store implementation used by this package's
+// unit tests, mirroring the fake-server precedent from
+// internal/imap/internal/smtp/internal/sieve (there, an in-process fake
+// protocol server; here, an in-process fake of the storage interface --
+// research.md §10's explicit choice of an interface-level fake over a
+// SQL-mocking library). Every method reproduces the owner-scoping
+// discipline the real postgres_store.go enforces at the query level, so
+// tests written against fakeStore genuinely exercise the same isolation
+// contract Service depends on.
+type fakeStore struct {
+	mu sync.Mutex
+
+	users         map[string]User
+	mailAccounts  map[string]MailAccount         // by account ID
+	twoFactor     map[string]TwoFactorCredential // by user ID
+	recoveryCodes map[string][]RecoveryCode      // by user ID
+	sessions      map[string]Session             // by token
+	recoveryLog   []RecoveryActionRecord
+}
+
+func newFakeStore() *fakeStore {
+	return &fakeStore{
+		users:         make(map[string]User),
+		mailAccounts:  make(map[string]MailAccount),
+		twoFactor:     make(map[string]TwoFactorCredential),
+		recoveryCodes: make(map[string][]RecoveryCode),
+		sessions:      make(map[string]Session),
+	}
+}
+
+var _ Store = (*fakeStore)(nil)
+
+// fakeID generates a short random hex identifier -- fakeStore's stand-in
+// for the database's UUID generation, not required to be a real UUID.
+func fakeID() string {
+	buf := make([]byte, 16)
+	_, _ = rand.Read(buf)
+	return hex.EncodeToString(buf)
+}
+
+func (f *fakeStore) CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error) {
+	if err := ctx.Err(); err != nil {
+		return User{}, MailAccount{}, err
+	}
+
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	userID := fakeID()
+	accountID := fakeID()
+
+	account.ID = accountID
+	account.OwnerUserID = userID
+	account.IsPrimary = true
+	if account.CredentialStatus == "" {
+		account.CredentialStatus = CredentialStatusOK
+	}
+
+	user := User{
+		ID:               userID,
+		PrimaryAccountID: accountID,
+		IsAdministrator:  false,
+	}
+
+	f.users[userID] = user
+	f.mailAccounts[accountID] = account
+
+	return user, account, nil
+}
+
+func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
+	if err := ctx.Err(); err != nil {
+		return User{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	u, ok := f.users[id]
+	if !ok {
+		return User{}, fmt.Errorf("auth: fakeStore: user %q not found", id)
+	}
+	return u, nil
+}
+
+func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error) {
+	if err := ctx.Err(); err != nil {
+		return User{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, u := range f.users {
+		account, ok := f.mailAccounts[u.PrimaryAccountID]
+		if !ok {
+			continue
+		}
+		if account.IMAPHost == imapHost && account.IMAPUsername == imapUsername {
+			return u, nil
+		}
+	}
+	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s", imapUsername, imapHost)
+}
+
+func (f *fakeStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	var accounts []MailAccount
+	for _, a := range f.mailAccounts {
+		if a.OwnerUserID == ownerUserID {
+			accounts = append(accounts, a)
+		}
+	}
+	return accounts, nil
+}
+
+func (f *fakeStore) GetMailAccount(ctx context.Context, ownerUserID string, accountID string) (MailAccount, error) {
+	if err := ctx.Err(); err != nil {
+		return MailAccount{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	a, ok := f.mailAccounts[accountID]
+	if !ok || a.OwnerUserID != ownerUserID {
+		return MailAccount{}, fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+	}
+	return a, nil
+}
+
+func (f *fakeStore) InsertMailAccount(ctx context.Context, account MailAccount) (MailAccount, error) {
+	if err := ctx.Err(); err != nil {
+		return MailAccount{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	account.ID = fakeID()
+	account.IsPrimary = false
+	if account.CredentialStatus == "" {
+		account.CredentialStatus = CredentialStatusOK
+	}
+	f.mailAccounts[account.ID] = account
+	return account, nil
+}
+
+func (f *fakeStore) DeleteMailAccount(ctx context.Context, ownerUserID string, accountID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	a, ok := f.mailAccounts[accountID]
+	if !ok || a.OwnerUserID != ownerUserID {
+		return fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+	}
+	if a.IsPrimary {
+		return fmt.Errorf("auth: fakeStore: cannot delete primary mail account %q", accountID)
+	}
+	delete(f.mailAccounts, accountID)
+	return nil
+}
+
+func (f *fakeStore) UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+	}
+
+	existing.IMAPSecretEncrypted = account.IMAPSecretEncrypted
+	existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+	existing.SieveSecretEncrypted = account.SieveSecretEncrypted
+	if account.CredentialStatus != "" {
+		existing.CredentialStatus = account.CredentialStatus
+	} else {
+		existing.CredentialStatus = CredentialStatusOK
+	}
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+	}
+	existing.CredentialStatus = status
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) GetTwoFactorCredential(ctx context.Context, userID string) (TwoFactorCredential, bool, error) {
+	if err := ctx.Err(); err != nil {
+		return TwoFactorCredential{}, false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	c, ok := f.twoFactor[userID]
+	return c, ok, nil
+}
+
+func (f *fakeStore) UpsertTwoFactorCredential(ctx context.Context, cred TwoFactorCredential) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.twoFactor[cred.UserID] = cred
+	return nil
+}
+
+func (f *fakeStore) DeleteTwoFactorCredential(ctx context.Context, userID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.twoFactor, userID)
+	delete(f.recoveryCodes, userID)
+	return nil
+}
+
+func (f *fakeStore) ReplaceRecoveryCodes(ctx context.Context, userID string, codes []RecoveryCode) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	out := make([]RecoveryCode, len(codes))
+	for i, c := range codes {
+		if c.ID == "" {
+			c.ID = fakeID()
+		}
+		c.UserID = userID
+		out[i] = c
+	}
+	f.recoveryCodes[userID] = out
+	return nil
+}
+
+func (f *fakeStore) ListRecoveryCodes(ctx context.Context, userID string) ([]RecoveryCode, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]RecoveryCode(nil), f.recoveryCodes[userID]...), nil
+}
+
+func (f *fakeStore) ConsumeRecoveryCode(ctx context.Context, userID string, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	codes := f.recoveryCodes[userID]
+	for i, c := range codes {
+		if c.ID == id {
+			if c.Consumed {
+				return fmt.Errorf("auth: fakeStore: recovery code %q already consumed", id)
+			}
+			codes[i].Consumed = true
+			return nil
+		}
+	}
+	return fmt.Errorf("auth: fakeStore: recovery code %q not found for user %q", id, userID)
+}
+
+func (f *fakeStore) CreateSession(ctx context.Context, session Session) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	f.sessions[session.Token] = session
+	return nil
+}
+
+func (f *fakeStore) GetSession(ctx context.Context, token string) (Session, error) {
+	if err := ctx.Err(); err != nil {
+		return Session{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	s, ok := f.sessions[token]
+	if !ok {
+		return Session{}, fmt.Errorf("auth: fakeStore: session not found")
+	}
+	return s, nil
+}
+
+func (f *fakeStore) DeleteSession(ctx context.Context, token string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.sessions, token)
+	return nil
+}
+
+func (f *fakeStore) DeleteSessionsForUser(ctx context.Context, userID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for token, s := range f.sessions {
+		if s.UserID == userID {
+			delete(f.sessions, token)
+		}
+	}
+	return nil
+}
+
+func (f *fakeStore) InsertRecoveryActionRecord(ctx context.Context, record RecoveryActionRecord) (RecoveryActionRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return RecoveryActionRecord{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	record.ID = fakeID()
+	f.recoveryLog = append(f.recoveryLog, record)
+	return record, nil
+}
+
+func (f *fakeStore) ListRecoveryActionRecords(ctx context.Context) ([]RecoveryActionRecord, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	return append([]RecoveryActionRecord(nil), f.recoveryLog...), nil
+}
+
+func (f *fakeStore) PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (bool, error) {
+	if err := ctx.Err(); err != nil {
+		return false, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, account := range f.mailAccounts {
+		if account.IsPrimary && account.IMAPUsername == imapUsername {
+			u, ok := f.users[account.OwnerUserID]
+			if !ok {
+				continue
+			}
+			u.IsAdministrator = true
+			f.users[account.OwnerUserID] = u
+			return true, nil
+		}
+	}
+	return false, nil
+}

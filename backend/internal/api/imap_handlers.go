@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"encoding/json"
 	"errors"
 	"io"
@@ -10,17 +11,29 @@ import (
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
 )
 
+// ImapResolver maps a request's {accountID} path value to the live
+// imap.Engine that should serve it (tasks.md T021, matching
+// NewSmtpHandlers/NewSieveHandlers's existing resolveConfig-closure shape,
+// research.md §9). cmd/server/main.go's real resolver (tasks.md T022)
+// decrypts that specific Mail Account's stored connection settings and
+// connects a fresh *imap.Session per request; *imap.Session implements
+// imap.Engine, so this resolver returns the interface type (not the
+// concrete struct) to keep NewImapHandlers testable against a fake, exactly
+// like NewSmtpHandlers/NewSieveHandlers already are against smtp.Sender/
+// sieve.Manager.
+type ImapResolver func(ctx context.Context, accountID string) (imap.Engine, error)
+
 // NewImapHandlers builds an http.Handler serving the three REST endpoints
-// from contracts/rest-api.md for User Story 1, backed by the given Engine.
-// Per-account Engine resolution (accountID -> live Session/Engine) is T020's
-// concern (wiring in cmd/server/main.go); this handler set uses a single
-// Engine regardless of the {accountID} path value.
-func NewImapHandlers(engine imap.Engine) http.Handler {
+// from contracts/rest-api.md for User Story 1, backed by resolve. Per-
+// account Engine resolution (accountID -> live Session/Engine) is now a
+// per-request concern (cmd/server/main.go, tasks.md T022) rather than one
+// Engine fixed at construction time -- see ImapResolver's doc comment.
+func NewImapHandlers(resolve ImapResolver) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders", handleListFolders(engine))
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(engine))
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(engine))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders", handleListFolders(resolve))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
 
 	return mux
 }
@@ -52,8 +65,21 @@ type messageResponse struct {
 	Size     uint32           `json:"size"`
 }
 
-func handleListFolders(engine imap.Engine) http.HandlerFunc {
+func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		// resolve connects a fresh Engine per request (tasks.md T022's
+		// resolver, since there is no per-account connection pool yet --
+		// research.md §9 defers that as a future optimization); close it
+		// once this request is done with it so the connection isn't
+		// leaked.
+		defer func() { _ = engine.Close(r.Context()) }()
+
 		folders, err := engine.ListFolders(r.Context())
 		if err != nil {
 			writeImapError(w, err)
@@ -76,8 +102,9 @@ func handleListFolders(engine imap.Engine) http.HandlerFunc {
 	}
 }
 
-func handleListMessages(engine imap.Engine) http.HandlerFunc {
+func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
 		folder := r.PathValue("folder")
 
 		window := imap.FetchWindow{}
@@ -105,6 +132,13 @@ func handleListMessages(engine imap.Engine) http.HandlerFunc {
 			window.Before = uint32(before)
 		}
 
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
 		messages, err := engine.ListMessages(r.Context(), folder, window)
 		if err != nil {
 			writeImapError(w, err)
@@ -131,8 +165,9 @@ func handleListMessages(engine imap.Engine) http.HandlerFunc {
 	}
 }
 
-func handleFetchBodyPart(engine imap.Engine) http.HandlerFunc {
+func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
 		folder := r.PathValue("folder")
 		uidStr := r.PathValue("uid")
 		partPath := r.PathValue("partPath")
@@ -153,11 +188,21 @@ func handleFetchBodyPart(engine imap.Engine) http.HandlerFunc {
 			partPath = ""
 		}
 
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+
 		body, meta, err := engine.FetchBodyPart(r.Context(), folder, uid, partPath)
 		if err != nil {
 			writeImapError(w, err)
 			return
 		}
+		// Close the body stream before the underlying Engine connection --
+		// the streamed literal depends on that connection staying open
+		// until fully read (research.md §4, feature 002).
+		defer func() { _ = engine.Close(r.Context()) }()
 		defer body.Close()
 
 		w.Header().Set("Content-Type", meta.MIMEType)

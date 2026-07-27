@@ -1,0 +1,242 @@
+// See doc.go for this package's package-level overview.
+package auth
+
+import (
+	"context"
+	"time"
+
+	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+)
+
+// User is one distinct logged-in identity (data-model.md "User").
+type User struct {
+	ID               string
+	PrimaryAccountID string
+	IsAdministrator  bool
+	CreatedAt        time.Time
+
+	// TwoFactorEnabled is a computed, not-persisted convenience field: true
+	// when this User has an active (not merely pending) Two-Factor
+	// Credential. It is populated by Service.CurrentUser (and left false by
+	// Store methods, which have no notion of it) so contracts/auth-api.md's
+	// GET /api/v1/auth/session response can report it without a second
+	// round trip at the handler layer -- an intentional, additive extension
+	// beyond contracts/auth-engine.go.md's minimal User shape, not a
+	// deviation from any documented field list.
+	TwoFactorEnabled bool
+}
+
+// MailAccount is one configured IMAP/SMTP/Sieve connection profile
+// (data-model.md "Mail Account"). Secret fields are always the encrypted
+// form -- Store implementations never decrypt on the caller's behalf;
+// encryption/decryption is Service's/crypto.go's responsibility, never
+// Store's, so a Store implementation can never accidentally leak plaintext.
+type MailAccount struct {
+	ID          string
+	OwnerUserID string
+	IsPrimary   bool
+
+	IMAPHost            string
+	IMAPPort            int
+	IMAPTLSMode         imap.TLSMode
+	IMAPUsername        string
+	IMAPSecretEncrypted []byte
+
+	SMTPHost            *string
+	SMTPPort            *int
+	SMTPTLSMode         *imap.TLSMode
+	SMTPUsername        *string
+	SMTPSecretEncrypted []byte
+
+	SieveHost            *string
+	SievePort            *int
+	SieveTLSMode         *imap.TLSMode
+	SieveUsername        *string
+	SieveSecretEncrypted []byte
+
+	// CredentialStatus is "ok" or "needs_update" (data-model.md's
+	// CredentialStatus state machine). Use the CredentialStatus* constants
+	// below rather than string literals.
+	CredentialStatus string
+
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
+// CredentialStatus values for MailAccount.CredentialStatus
+// (data-model.md "Mail Account" CredentialStatus state machine).
+const (
+	CredentialStatusOK          = "ok"
+	CredentialStatusNeedsUpdate = "needs_update"
+)
+
+// TwoFactorCredential is present only while a User has two-factor
+// authentication enabled (data-model.md "Two-Factor Credential"). Exactly
+// one of TOTPSecretEncrypted/PendingSecretEncrypted is expected to be
+// non-nil at a time per the entity's Pending/Active state machine, though
+// the type itself does not enforce that -- Service is responsible for the
+// transitions.
+type TwoFactorCredential struct {
+	UserID                 string
+	TOTPSecretEncrypted    []byte // non-nil once Active
+	PendingSecretEncrypted []byte // non-nil while enrollment is Pending
+	CreatedAt              time.Time
+	UpdatedAt              time.Time
+}
+
+// RecoveryCode is one single-use recovery code's salted hash
+// (data-model.md "Two-Factor Credential" RecoveryCodeHashes, stored as a
+// child-table row per this package's chosen implementation).
+type RecoveryCode struct {
+	ID        string
+	UserID    string
+	CodeHash  []byte
+	Consumed  bool
+	CreatedAt time.Time
+}
+
+// Session is a bounded-lifetime authenticated login session
+// (data-model.md "Session").
+type Session struct {
+	Token     string
+	UserID    string
+	CreatedAt time.Time
+	ExpiresAt time.Time
+}
+
+// RecoveryActionRecord is a write-only audit entry for an administrator's
+// recovery action on another User's account (data-model.md "Recovery
+// Action Record", FR-020).
+type RecoveryActionRecord struct {
+	ID                  string
+	AdministratorUserID string
+	AffectedUserID      string
+	Action              string
+	CreatedAt           time.Time
+}
+
+// RecoveryAction values for RecoveryActionRecord.Action.
+const (
+	RecoveryActionDisableTwoFactor = "disable_two_factor"
+)
+
+// Store is the persistence boundary Service depends on (research.md §10).
+// Every method that concerns a specific User's data takes that User's ID as
+// an explicit parameter and MUST scope its underlying query by it
+// (research.md §7) -- there is deliberately no unscoped "list all" method
+// anywhere on this interface.
+//
+// Two concrete implementations exist: postgres_store.go (the real,
+// pgx-backed implementation) and fake_store_test.go (an in-memory fake used
+// by this package's unit tests, mirroring the fake-server precedent from
+// internal/imap/internal/smtp/internal/sieve).
+type Store interface {
+	// CreateUserWithPrimaryAccount atomically creates a new User row and
+	// its primary Mail Account row (data-model.md's atomicity requirement,
+	// FR-002), returning both with their generated IDs and
+	// User.PrimaryAccountID set.
+	CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error)
+
+	// GetUserByID returns the User identified by id.
+	GetUserByID(ctx context.Context, id string) (User, error)
+
+	// FindUserByPrimaryIMAP looks up the User (if any) whose primary Mail
+	// Account matches (imapHost, imapUsername) -- the login-time lookup
+	// key (research.md §6). This is the one place a query spans across
+	// Users rather than being scoped to a single owner, by necessity: at
+	// login time the caller does not yet know which User (if any) they
+	// are.
+	FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error)
+
+	// ListMailAccounts returns every Mail Account owned by ownerUserID
+	// (research.md §7).
+	ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error)
+
+	// GetMailAccount returns the Mail Account identified by id, scoped to
+	// ownerUserID -- returns an error if accountID exists but is not owned
+	// by ownerUserID, never leaking its existence.
+	GetMailAccount(ctx context.Context, ownerUserID string, accountID string) (MailAccount, error)
+
+	// InsertMailAccount creates a new, non-primary Mail Account row.
+	InsertMailAccount(ctx context.Context, account MailAccount) (MailAccount, error)
+
+	// DeleteMailAccount deletes the (non-primary) Mail Account identified
+	// by accountID, scoped to ownerUserID.
+	DeleteMailAccount(ctx context.Context, ownerUserID string, accountID string) error
+
+	// UpdateMailAccountCredentials replaces the stored, encrypted
+	// connection secret(s) for accountID (scoped to ownerUserID) and sets
+	// its CredentialStatus.
+	UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
+
+	// SetMailAccountCredentialStatus updates only CredentialStatus for
+	// accountID, scoped to ownerUserID (used when a live connect attempt
+	// against a stored secret succeeds or fails, independent of an
+	// explicit credential-update call).
+	SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error
+
+	// GetTwoFactorCredential returns userID's Two-Factor Credential, if
+	// any.
+	GetTwoFactorCredential(ctx context.Context, userID string) (TwoFactorCredential, bool, error)
+
+	// UpsertTwoFactorCredential creates or replaces userID's Two-Factor
+	// Credential row.
+	UpsertTwoFactorCredential(ctx context.Context, cred TwoFactorCredential) error
+
+	// DeleteTwoFactorCredential removes userID's Two-Factor Credential
+	// entirely, along with its recovery codes (FR-013, data-model.md's
+	// Active -> (no row) transition).
+	DeleteTwoFactorCredential(ctx context.Context, userID string) error
+
+	// ReplaceRecoveryCodes atomically replaces userID's existing recovery
+	// codes with codes, invalidating the old ones.
+	ReplaceRecoveryCodes(ctx context.Context, userID string, codes []RecoveryCode) error
+
+	// ListRecoveryCodes returns userID's current recovery codes (consumed
+	// and unconsumed alike, so the caller can check/mark single-use
+	// consumption).
+	ListRecoveryCodes(ctx context.Context, userID string) ([]RecoveryCode, error)
+
+	// ConsumeRecoveryCode marks the recovery code identified by id
+	// (scoped to userID) as consumed. Returns an error if it was already
+	// consumed (single-use enforcement).
+	ConsumeRecoveryCode(ctx context.Context, userID string, id string) error
+
+	// CreateSession creates a new Session row.
+	CreateSession(ctx context.Context, session Session) error
+
+	// GetSession returns the Session identified by token, or an error if
+	// no such row exists.
+	GetSession(ctx context.Context, token string) (Session, error)
+
+	// DeleteSession deletes the Session identified by token (idempotent --
+	// deleting an already-absent token is not an error).
+	DeleteSession(ctx context.Context, token string) error
+
+	// DeleteSessionsForUser deletes every Session belonging to userID
+	// (used by AdminDisableTwoFactor's session-invalidation step,
+	// research.md §4).
+	DeleteSessionsForUser(ctx context.Context, userID string) error
+
+	// InsertRecoveryActionRecord appends a new audit entry
+	// (data-model.md "Recovery Action Record" -- write-only, no
+	// update/delete path).
+	InsertRecoveryActionRecord(ctx context.Context, record RecoveryActionRecord) (RecoveryActionRecord, error)
+
+	// ListRecoveryActionRecords returns the full audit trail (FR-020,
+	// restricted to administrators at the Service layer, not here --
+	// Store itself has no notion of "who is calling").
+	ListRecoveryActionRecords(ctx context.Context) ([]RecoveryActionRecord, error)
+
+	// PromoteAdministratorByIMAPUsername sets IsAdministrator = true for the
+	// User whose primary Mail Account's IMAPUsername matches imapUsername
+	// (cmd/server/main.go's IMAPIO_BOOTSTRAP_ADMIN_EMAIL startup mechanism,
+	// tasks.md T046, FR-017's "not self-service-settable" note -- this is
+	// the one operator-driven exception, deliberately absent from Service's
+	// interface so no HTTP-reachable path can grant the role). Idempotent:
+	// promoting an already-administrator User is a no-op. Returns
+	// promoted=false (no error) if no User's primary Mail Account currently
+	// has this IMAPUsername -- e.g. the operator's chosen person hasn't
+	// logged in yet.
+	PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (promoted bool, err error)
+}

@@ -1,0 +1,267 @@
+package api
+
+import (
+	"encoding/json"
+	"errors"
+	"net/http"
+
+	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+)
+
+// NewAccountsHandlers builds an http.Handler serving the account-management
+// endpoints from contracts/auth-api.md: GET/POST /api/v1/accounts,
+// DELETE /api/v1/accounts/{accountID}, and
+// PUT /api/v1/accounts/{accountID}/credentials. Every handler requires an
+// authenticated caller (UserFromContext, set by RequireSession -- see
+// cmd/server/main.go's wiring, tasks.md T027/T033); userID scoping for all
+// four is enforced by auth.Service itself (research.md §7), not
+// re-derived here.
+func NewAccountsHandlers(service auth.Service) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("GET /api/v1/accounts", handleListAccounts(service))
+	mux.HandleFunc("POST /api/v1/accounts", handleAddAccount(service))
+	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}", handleRemoveAccount(service))
+	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/credentials", handleUpdateCredentials(service))
+
+	return mux
+}
+
+// accountSummaryResponse mirrors one entry of contracts/auth-api.md's
+// GET /api/v1/accounts list shape (also used standalone as
+// POST /api/v1/accounts's 201 Created body).
+type accountSummaryResponse struct {
+	ID               string `json:"id"`
+	IMAPUsername     string `json:"imapUsername"`
+	IsPrimary        bool   `json:"isPrimary"`
+	CredentialStatus string `json:"credentialStatus"`
+}
+
+func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
+	return accountSummaryResponse{
+		ID:               a.ID,
+		IMAPUsername:     a.IMAPUsername,
+		IsPrimary:        a.IsPrimary,
+		CredentialStatus: a.CredentialStatus,
+	}
+}
+
+func handleListAccounts(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+
+		accounts, err := service.ListAccounts(r.Context(), user.ID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error":   "internal_error",
+				"message": err.Error(),
+			})
+			return
+		}
+
+		out := make([]accountSummaryResponse, 0, len(accounts))
+		for _, a := range accounts {
+			out = append(out, toAccountSummaryResponse(a))
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"accounts": out})
+	}
+}
+
+// connectionConfigRequestBody mirrors one of contracts/auth-api.md's
+// POST /api/v1/accounts request's "imap"/"smtp"/"sieve" sub-objects.
+type connectionConfigRequestBody struct {
+	Host     string `json:"host"`
+	Port     int    `json:"port"`
+	TLSMode  string `json:"tlsMode"`
+	Username string `json:"username"`
+	Secret   string `json:"secret"` // never logged
+}
+
+// accountConfigRequestBody mirrors contracts/auth-api.md's
+// POST /api/v1/accounts request shape: IMAP required, SMTP/Sieve optional
+// (nil/omitted if not configured for this account).
+type accountConfigRequestBody struct {
+	IMAP  connectionConfigRequestBody  `json:"imap"`
+	SMTP  *connectionConfigRequestBody `json:"smtp"`
+	Sieve *connectionConfigRequestBody `json:"sieve"`
+}
+
+// decodeAccountConfigRequestBody parses and validates an
+// accountConfigRequestBody from r's body into an auth.AccountConfig, shared
+// by handleAddAccount and handleUpdateCredentials since
+// PUT /api/v1/accounts/{accountID}/credentials uses "the same request shape
+// as POST /api/v1/accounts" (contracts/auth-api.md). On failure it writes
+// the 400 invalid_request response itself and returns ok=false so the
+// caller can simply return.
+func decodeAccountConfigRequestBody(w http.ResponseWriter, r *http.Request) (auth.AccountConfig, bool) {
+	var req accountConfigRequestBody
+	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": "malformed JSON request body: " + err.Error(),
+		})
+		return auth.AccountConfig{}, false
+	}
+
+	imapTLSMode, err := parseTLSMode(req.IMAP.TLSMode)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": err.Error()})
+		return auth.AccountConfig{}, false
+	}
+
+	cfg := auth.AccountConfig{
+		IMAP: auth.IMAPConnectionConfig{
+			Host:     req.IMAP.Host,
+			Port:     req.IMAP.Port,
+			TLSMode:  imapTLSMode,
+			Username: req.IMAP.Username,
+			Secret:   req.IMAP.Secret,
+		},
+	}
+
+	if req.SMTP != nil {
+		tlsMode, err := parseTLSMode(req.SMTP.TLSMode)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": err.Error()})
+			return auth.AccountConfig{}, false
+		}
+		cfg.SMTP = &auth.SMTPConnectionConfig{
+			Host:     req.SMTP.Host,
+			Port:     req.SMTP.Port,
+			TLSMode:  tlsMode,
+			Username: req.SMTP.Username,
+			Secret:   req.SMTP.Secret,
+		}
+	}
+
+	if req.Sieve != nil {
+		tlsMode, err := parseTLSMode(req.Sieve.TLSMode)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": err.Error()})
+			return auth.AccountConfig{}, false
+		}
+		cfg.Sieve = &auth.SieveConnectionConfig{
+			Host:     req.Sieve.Host,
+			Port:     req.Sieve.Port,
+			TLSMode:  tlsMode,
+			Username: req.Sieve.Username,
+			Secret:   req.Sieve.Secret,
+		}
+	}
+
+	return cfg, true
+}
+
+func handleAddAccount(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+
+		cfg, ok := decodeAccountConfigRequestBody(w, r)
+		if !ok {
+			return
+		}
+
+		summary, err := service.AddAccount(r.Context(), user.ID, cfg)
+		if err != nil {
+			var invalid *auth.ErrInvalidAccount
+			if errors.As(err, &invalid) {
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+					"error":   "invalid_account",
+					"message": err.Error(),
+				})
+				return
+			}
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error":   "internal_error",
+				"message": err.Error(),
+			})
+			return
+		}
+
+		writeJSON(w, http.StatusCreated, toAccountSummaryResponse(summary))
+	}
+}
+
+// handleUpdateCredentials implements PUT /api/v1/accounts/{accountID}/credentials
+// (contracts/auth-api.md, tasks.md T032): same request shape as
+// POST /api/v1/accounts, 204 No Content on success (CredentialStatus reset
+// to "ok"), 422 invalid_account on a failed live re-validation, 404
+// not_found for any other failure (account doesn't exist or isn't the
+// caller's -- same "don't confirm existence to a non-owner" rule
+// handleRemoveAccount already follows, research.md §9).
+func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+
+		accountID := r.PathValue("accountID")
+
+		cfg, ok := decodeAccountConfigRequestBody(w, r)
+		if !ok {
+			return
+		}
+
+		err := service.UpdateCredentials(r.Context(), user.ID, accountID, cfg)
+		if err != nil {
+			var invalid *auth.ErrInvalidAccount
+			if errors.As(err, &invalid) {
+				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+					"error":   "invalid_account",
+					"message": err.Error(),
+				})
+				return
+			}
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"error":   "not_found",
+				"message": "account not found",
+			})
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func handleRemoveAccount(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+
+		accountID := r.PathValue("accountID")
+
+		err := service.RemoveAccount(r.Context(), user.ID, accountID)
+		if err != nil {
+			if errors.Is(err, auth.ErrPrimaryAccountImmutable) {
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error":   "primary_account_immutable",
+					"message": err.Error(),
+				})
+				return
+			}
+			// Not the caller's account, or doesn't exist -- same 404 for
+			// both (research.md §9), so a mismatched accountID never
+			// confirms existence to a non-owner.
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"error":   "not_found",
+				"message": "account not found",
+			})
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}

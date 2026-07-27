@@ -10,4 +10,14 @@
 // filter management endpoints (list/get/put/delete/activate scripts under
 // /api/v1/accounts/{accountID}/sieve/scripts) documented in
 // contracts/rest-api.md's Sieve Amendment.
+//
+// auth_handlers.go, accounts_handlers.go, twofactor_handlers.go, and
+// admin_handlers.go expose internal/auth's Service as feature 003 (Account
+// Management)'s REST surface -- login/logout/session, account CRUD and
+// credential updates, TOTP two-factor enrollment/verification/recovery, and
+// administrator-assisted 2FA recovery -- documented in
+// contracts/auth-api.md; auth_middleware.go's RequireSession/
+// RequireAccountOwnership gate every other handler set in this package
+// (and this file's own IMAP/SMTP/Sieve handlers) behind a valid session and
+// per-account ownership.
 package api

@@ -1,0 +1,470 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+
+	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
+	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+)
+
+// PostgresStore is the pgx-backed Store implementation against the schema
+// created by backend/migrations/0001_account_management.up.sql. Every
+// query touching a User-owned table is parameterized by that owning User's
+// ID as part of the SQL itself (research.md §7) -- never fetched unscoped
+// and filtered in Go.
+type PostgresStore struct {
+	pool *pgxpool.Pool
+}
+
+// NewPostgresStore wraps an already-configured connection pool.
+func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
+	return &PostgresStore{pool: pool}
+}
+
+var _ Store = (*PostgresStore)(nil)
+
+func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error) {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	var userID string
+	if err := tx.QueryRow(ctx,
+		`INSERT INTO users (is_administrator) VALUES (false) RETURNING id`,
+	).Scan(&userID); err != nil {
+		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: %w", err)
+	}
+
+	account.OwnerUserID = userID
+	account.IsPrimary = true
+
+	var accountID string
+	if err := tx.QueryRow(ctx, insertMailAccountSQL,
+		account.OwnerUserID, account.IsPrimary,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
+		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
+		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
+		credentialStatusOrDefault(account.CredentialStatus),
+	).Scan(&accountID); err != nil {
+		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create primary mail account: %w", err)
+	}
+
+	if _, err := tx.Exec(ctx,
+		`UPDATE users SET primary_account_id = $1 WHERE id = $2`,
+		accountID, userID,
+	); err != nil {
+		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: set primary account: %w", err)
+	}
+
+	if err := tx.Commit(ctx); err != nil {
+		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: commit: %w", err)
+	}
+
+	user, err := s.GetUserByID(ctx, userID)
+	if err != nil {
+		return User{}, MailAccount{}, err
+	}
+	mailAccount, err := s.GetMailAccount(ctx, userID, accountID)
+	if err != nil {
+		return User{}, MailAccount{}, err
+	}
+	return user, mailAccount, nil
+}
+
+func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error) {
+	row := s.pool.QueryRow(ctx,
+		`SELECT id, COALESCE(primary_account_id::text, ''), is_administrator, created_at
+		 FROM users WHERE id = $1`, id)
+	var u User
+	if err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, fmt.Errorf("auth: postgres: user %q not found", id)
+		}
+		return User{}, fmt.Errorf("auth: postgres: get user: %w", err)
+	}
+	return u, nil
+}
+
+func (s *PostgresStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error) {
+	row := s.pool.QueryRow(ctx,
+		`SELECT u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at
+		 FROM users u
+		 JOIN mail_accounts m ON m.id = u.primary_account_id
+		 WHERE m.imap_host = $1 AND m.imap_username = $2`,
+		imapHost, imapUsername,
+	)
+	var u User
+	if err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, fmt.Errorf("auth: postgres: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, pgx.ErrNoRows)
+		}
+		return User{}, fmt.Errorf("auth: postgres: find user by primary imap: %w", err)
+	}
+	return u, nil
+}
+
+const mailAccountColumns = `
+	id, owner_user_id, is_primary,
+	imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
+	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
+	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
+	credential_status, created_at, updated_at`
+
+func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+mailAccountColumns+` FROM mail_accounts WHERE owner_user_id = $1 ORDER BY created_at`,
+		ownerUserID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list mail accounts: %w", err)
+	}
+	defer rows.Close()
+
+	var accounts []MailAccount
+	for rows.Next() {
+		a, err := scanMailAccountRow(rows)
+		if err != nil {
+			return nil, fmt.Errorf("auth: postgres: list mail accounts: scan: %w", err)
+		}
+		accounts = append(accounts, a)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list mail accounts: %w", err)
+	}
+	return accounts, nil
+}
+
+// scanMailAccountRow scans one mail_accounts row selected via
+// mailAccountColumns, in that exact column order.
+func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
+	var m MailAccount
+	var imapTLS string
+	var smtpTLS, sieveTLS *string
+	if err := row.Scan(
+		&m.ID, &m.OwnerUserID, &m.IsPrimary,
+		&m.IMAPHost, &m.IMAPPort, &imapTLS, &m.IMAPUsername, &m.IMAPSecretEncrypted,
+		&m.SMTPHost, &m.SMTPPort, &smtpTLS, &m.SMTPUsername, &m.SMTPSecretEncrypted,
+		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
+		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt,
+	); err != nil {
+		return MailAccount{}, err
+	}
+	m.IMAPTLSMode = imap.TLSMode(imapTLS)
+	if smtpTLS != nil {
+		mode := imap.TLSMode(*smtpTLS)
+		m.SMTPTLSMode = &mode
+	}
+	if sieveTLS != nil {
+		mode := imap.TLSMode(*sieveTLS)
+		m.SieveTLSMode = &mode
+	}
+	return m, nil
+}
+
+func (s *PostgresStore) GetMailAccount(ctx context.Context, ownerUserID string, accountID string) (MailAccount, error) {
+	row := s.pool.QueryRow(ctx,
+		`SELECT `+mailAccountColumns+` FROM mail_accounts WHERE owner_user_id = $1 AND id = $2`,
+		ownerUserID, accountID,
+	)
+	m, err := scanMailAccountRow(row)
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return MailAccount{}, fmt.Errorf("auth: postgres: mail account %q not found for user %q", accountID, ownerUserID)
+		}
+		return MailAccount{}, fmt.Errorf("auth: postgres: get mail account: %w", err)
+	}
+	return m, nil
+}
+
+const insertMailAccountSQL = `
+	INSERT INTO mail_accounts (
+		owner_user_id, is_primary,
+		imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
+		smtp_tls_mode, smtp_host, smtp_port, smtp_username, smtp_secret_encrypted,
+		sieve_tls_mode, sieve_host, sieve_port, sieve_username, sieve_secret_encrypted,
+		credential_status
+	) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18)
+	RETURNING id`
+
+func nullableTLSMode(mode *imap.TLSMode) *string {
+	if mode == nil {
+		return nil
+	}
+	s := string(*mode)
+	return &s
+}
+
+func credentialStatusOrDefault(status string) string {
+	if status == "" {
+		return CredentialStatusOK
+	}
+	return status
+}
+
+func (s *PostgresStore) InsertMailAccount(ctx context.Context, account MailAccount) (MailAccount, error) {
+	var accountID string
+	err := s.pool.QueryRow(ctx, insertMailAccountSQL,
+		account.OwnerUserID, false,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername, account.IMAPSecretEncrypted,
+		nullableTLSMode(account.SMTPTLSMode), account.SMTPHost, account.SMTPPort, account.SMTPUsername, account.SMTPSecretEncrypted,
+		nullableTLSMode(account.SieveTLSMode), account.SieveHost, account.SievePort, account.SieveUsername, account.SieveSecretEncrypted,
+		credentialStatusOrDefault(account.CredentialStatus),
+	).Scan(&accountID)
+	if err != nil {
+		return MailAccount{}, fmt.Errorf("auth: postgres: insert mail account: %w", err)
+	}
+	return s.GetMailAccount(ctx, account.OwnerUserID, accountID)
+}
+
+func (s *PostgresStore) DeleteMailAccount(ctx context.Context, ownerUserID string, accountID string) error {
+	tag, err := s.pool.Exec(ctx,
+		`DELETE FROM mail_accounts WHERE owner_user_id = $1 AND id = $2 AND is_primary = false`,
+		ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: delete mail account: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: delete mail account: no matching non-primary account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			imap_secret_encrypted = $1,
+			smtp_secret_encrypted = $2,
+			sieve_secret_encrypted = $3,
+			credential_status = $4,
+			updated_at = now()
+		 WHERE owner_user_id = $5 AND id = $6`,
+		account.IMAPSecretEncrypted, account.SMTPSecretEncrypted, account.SieveSecretEncrypted,
+		credentialStatusOrDefault(account.CredentialStatus),
+		ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: update mail account credentials: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: update mail account credentials: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET credential_status = $1, updated_at = now() WHERE owner_user_id = $2 AND id = $3`,
+		status, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set mail account credential status: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set mail account credential status: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) GetTwoFactorCredential(ctx context.Context, userID string) (TwoFactorCredential, bool, error) {
+	row := s.pool.QueryRow(ctx,
+		`SELECT user_id, totp_secret_encrypted, pending_secret_encrypted, created_at, updated_at
+		 FROM two_factor_credentials WHERE user_id = $1`,
+		userID,
+	)
+	var c TwoFactorCredential
+	if err := row.Scan(&c.UserID, &c.TOTPSecretEncrypted, &c.PendingSecretEncrypted, &c.CreatedAt, &c.UpdatedAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return TwoFactorCredential{}, false, nil
+		}
+		return TwoFactorCredential{}, false, fmt.Errorf("auth: postgres: get two-factor credential: %w", err)
+	}
+	return c, true, nil
+}
+
+func (s *PostgresStore) UpsertTwoFactorCredential(ctx context.Context, cred TwoFactorCredential) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO two_factor_credentials (user_id, totp_secret_encrypted, pending_secret_encrypted)
+		 VALUES ($1, $2, $3)
+		 ON CONFLICT (user_id) DO UPDATE SET
+			totp_secret_encrypted = EXCLUDED.totp_secret_encrypted,
+			pending_secret_encrypted = EXCLUDED.pending_secret_encrypted,
+			updated_at = now()`,
+		cred.UserID, cred.TOTPSecretEncrypted, cred.PendingSecretEncrypted,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: upsert two-factor credential: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) DeleteTwoFactorCredential(ctx context.Context, userID string) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM two_factor_recovery_codes WHERE user_id = $1`, userID); err != nil {
+		return fmt.Errorf("auth: postgres: delete two-factor credential: recovery codes: %w", err)
+	}
+	if _, err := s.pool.Exec(ctx, `DELETE FROM two_factor_credentials WHERE user_id = $1`, userID); err != nil {
+		return fmt.Errorf("auth: postgres: delete two-factor credential: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) ReplaceRecoveryCodes(ctx context.Context, userID string, codes []RecoveryCode) error {
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: replace recovery codes: begin: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+
+	if _, err := tx.Exec(ctx, `DELETE FROM two_factor_recovery_codes WHERE user_id = $1`, userID); err != nil {
+		return fmt.Errorf("auth: postgres: replace recovery codes: delete: %w", err)
+	}
+	for _, c := range codes {
+		if _, err := tx.Exec(ctx,
+			`INSERT INTO two_factor_recovery_codes (user_id, code_hash, consumed) VALUES ($1, $2, $3)`,
+			userID, c.CodeHash, c.Consumed,
+		); err != nil {
+			return fmt.Errorf("auth: postgres: replace recovery codes: insert: %w", err)
+		}
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return fmt.Errorf("auth: postgres: replace recovery codes: commit: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) ListRecoveryCodes(ctx context.Context, userID string) ([]RecoveryCode, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, user_id, code_hash, consumed, created_at FROM two_factor_recovery_codes WHERE user_id = $1`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list recovery codes: %w", err)
+	}
+	defer rows.Close()
+
+	var codes []RecoveryCode
+	for rows.Next() {
+		var c RecoveryCode
+		if err := rows.Scan(&c.ID, &c.UserID, &c.CodeHash, &c.Consumed, &c.CreatedAt); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list recovery codes: scan: %w", err)
+		}
+		codes = append(codes, c)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list recovery codes: %w", err)
+	}
+	return codes, nil
+}
+
+func (s *PostgresStore) ConsumeRecoveryCode(ctx context.Context, userID string, id string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE two_factor_recovery_codes SET consumed = true WHERE user_id = $1 AND id = $2 AND consumed = false`,
+		userID, id,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: consume recovery code: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: consume recovery code: already consumed or not found")
+	}
+	return nil
+}
+
+func (s *PostgresStore) CreateSession(ctx context.Context, session Session) error {
+	_, err := s.pool.Exec(ctx,
+		`INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)`,
+		session.Token, session.UserID, session.ExpiresAt,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: create session: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, error) {
+	row := s.pool.QueryRow(ctx,
+		`SELECT token, user_id, created_at, expires_at FROM sessions WHERE token = $1`,
+		token,
+	)
+	var sess Session
+	if err := row.Scan(&sess.Token, &sess.UserID, &sess.CreatedAt, &sess.ExpiresAt); err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return Session{}, fmt.Errorf("auth: postgres: session not found: %w", pgx.ErrNoRows)
+		}
+		return Session{}, fmt.Errorf("auth: postgres: get session: %w", err)
+	}
+	return sess, nil
+}
+
+func (s *PostgresStore) DeleteSession(ctx context.Context, token string) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token = $1`, token); err != nil {
+		return fmt.Errorf("auth: postgres: delete session: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) DeleteSessionsForUser(ctx context.Context, userID string) error {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1`, userID); err != nil {
+		return fmt.Errorf("auth: postgres: delete sessions for user: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) InsertRecoveryActionRecord(ctx context.Context, record RecoveryActionRecord) (RecoveryActionRecord, error) {
+	row := s.pool.QueryRow(ctx,
+		`INSERT INTO recovery_action_records (administrator_user_id, affected_user_id, action)
+		 VALUES ($1, $2, $3)
+		 RETURNING id, administrator_user_id, affected_user_id, action, created_at`,
+		record.AdministratorUserID, record.AffectedUserID, record.Action,
+	)
+	var r RecoveryActionRecord
+	if err := row.Scan(&r.ID, &r.AdministratorUserID, &r.AffectedUserID, &r.Action, &r.CreatedAt); err != nil {
+		return RecoveryActionRecord{}, fmt.Errorf("auth: postgres: insert recovery action record: %w", err)
+	}
+	return r, nil
+}
+
+func (s *PostgresStore) ListRecoveryActionRecords(ctx context.Context) ([]RecoveryActionRecord, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT id, administrator_user_id, affected_user_id, action, created_at
+		 FROM recovery_action_records ORDER BY created_at`,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list recovery action records: %w", err)
+	}
+	defer rows.Close()
+
+	var records []RecoveryActionRecord
+	for rows.Next() {
+		var r RecoveryActionRecord
+		if err := rows.Scan(&r.ID, &r.AdministratorUserID, &r.AffectedUserID, &r.Action, &r.CreatedAt); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list recovery action records: scan: %w", err)
+		}
+		records = append(records, r)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list recovery action records: %w", err)
+	}
+	return records, nil
+}
+
+func (s *PostgresStore) PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (bool, error) {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE users SET is_administrator = true
+		 WHERE id = (
+		     SELECT owner_user_id FROM mail_accounts
+		     WHERE is_primary AND imap_username = $1
+		     LIMIT 1
+		 )`,
+		imapUsername,
+	)
+	if err != nil {
+		return false, fmt.Errorf("auth: postgres: promote administrator: %w", err)
+	}
+	return tag.RowsAffected() > 0, nil
+}

@@ -15,9 +15,9 @@ import (
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
 )
 
-// This file assumes T018 exposes the REST handlers for User Story 1 via:
+// This file assumes T021 exposes the REST handlers for User Story 1 via:
 //
-//	func NewImapHandlers(engine imap.Engine) http.Handler
+//	func NewImapHandlers(resolve ImapResolver) http.Handler
 //
 // returning a single http.Handler (expected to be built on an http.ServeMux
 // using Go 1.22+ method+wildcard patterns) that serves all three routes from
@@ -27,9 +27,21 @@ import (
 //	GET /api/v1/accounts/{accountID}/folders/{folder}/messages
 //	GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}
 //
-// Per-account Engine resolution (accountID -> live Session/Engine) is T020's
-// concern (wiring in cmd/server/main.go); at this handler-test layer a single
-// fakeEngine stands in regardless of accountID in the path.
+// Per-account Engine resolution (accountID -> live Session/Engine) is a
+// real, per-request concern wired in cmd/server/main.go (tasks.md T022); at
+// this handler-test layer, fixedImapResolver wraps a single fakeEngine so
+// existing tests can ignore accountID entirely, while
+// TestImapResolverError_MapsThroughWriteImapError exercises the resolver's
+// own error path.
+
+// fixedImapResolver returns an ImapResolver that always resolves to engine,
+// regardless of accountID -- the account-ownership/ID-to-Engine mapping
+// itself is cmd/server/main.go's concern (T022), not this handler layer's.
+func fixedImapResolver(engine imap.Engine) ImapResolver {
+	return func(ctx context.Context, accountID string) (imap.Engine, error) {
+		return engine, nil
+	}
+}
 
 // fakeEngine is a test double implementing imap.Engine. Each *Func field,
 // when non-nil, backs the corresponding method; calling a method whose Func
@@ -127,7 +139,7 @@ func TestListFolders_OK(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewImapHandlers(engine)
+	handler := NewImapHandlers(fixedImapResolver(engine))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
 	rec := httptest.NewRecorder()
@@ -184,7 +196,7 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewImapHandlers(engine)
+	handler := NewImapHandlers(fixedImapResolver(engine))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages?limit=20&before=100", nil)
 	rec := httptest.NewRecorder()
@@ -247,7 +259,7 @@ func TestFetchBodyPart_OK_Streaming(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewImapHandlers(engine)
+	handler := NewImapHandlers(fixedImapResolver(engine))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages/991/parts/1", nil)
 	rec := httptest.NewRecorder()
@@ -288,7 +300,7 @@ func TestFetchBodyPart_OK_UnknownSizeOmitsContentLength(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewImapHandlers(engine)
+	handler := NewImapHandlers(fixedImapResolver(engine))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages/991/parts/2", nil)
 	rec := httptest.NewRecorder()
@@ -345,7 +357,7 @@ func TestErrorMapping(t *testing.T) {
 					return nil, tt.err
 				},
 			}
-			handler := NewImapHandlers(engine)
+			handler := NewImapHandlers(fixedImapResolver(engine))
 
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
 			rec := httptest.NewRecorder()
@@ -377,7 +389,7 @@ func TestErrorMapping_NotFoundOnMessagesEndpoint(t *testing.T) {
 			return nil, errMailboxNotFound
 		},
 	}
-	handler := NewImapHandlers(engine)
+	handler := NewImapHandlers(fixedImapResolver(engine))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/NoSuchFolder/messages", nil)
 	rec := httptest.NewRecorder()
@@ -393,5 +405,33 @@ func TestErrorMapping_NotFoundOnMessagesEndpoint(t *testing.T) {
 	}
 	if body.Error != "not_found" {
 		t.Errorf("error code = %q, want %q", body.Error, "not_found")
+	}
+}
+
+func TestImapResolverError_MapsThroughWriteImapError(t *testing.T) {
+	// A resolver failure (e.g. account ownership/decryption/connect
+	// failure in cmd/server/main.go's real resolver, tasks.md T022) must be
+	// mapped through the same writeImapError taxonomy as an Engine-level
+	// failure, since ImapResolver's error is surfaced before any Engine
+	// method is even called.
+	resolve := func(ctx context.Context, accountID string) (imap.Engine, error) {
+		return nil, &imap.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}
+	}
+	handler := NewImapHandlers(resolve)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadGateway, rec.Body.String())
+	}
+
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "imap_unavailable" {
+		t.Errorf("error code = %q, want %q", body.Error, "imap_unavailable")
 	}
 }
