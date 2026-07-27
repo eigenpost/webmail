@@ -1,18 +1,44 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   activateScript,
+  addAccount,
+  adminDisableTwoFactor,
   ApiError,
+  completeTwoFactorLogin,
   deleteScript,
   DEACTIVATE_ALL_SCRIPT_NAME,
+  disableTwoFactor,
+  enrollTwoFactor,
   fetchBodyPartUrl,
   getScript,
+  getSession,
+  listAccounts,
   listFolders,
   listMessages,
+  listRecoveryActions,
   listScripts,
+  login,
+  logout,
   putScript,
+  regenerateRecoveryCodes,
+  removeAccount,
   sendMessage,
+  updateAccountCredentials,
+  verifyTwoFactor,
 } from '@/lib/api'
-import type { Folder, MessageSummary, ScriptSummary, SendMessageResponse, SieveScript } from '@/lib/api-types'
+import type {
+  AccountConfigRequest,
+  AccountListItem,
+  Folder,
+  LoginRequest,
+  LoginResult,
+  MessageSummary,
+  RecoveryActionRow,
+  ScriptSummary,
+  SendMessageResponse,
+  SessionResponse,
+  SieveScript,
+} from '@/lib/api-types'
 
 const BASE_URL = 'http://localhost:8080'
 
@@ -425,6 +451,440 @@ describe('api.ts', () => {
           status: 422,
           code: 'script_rejected',
         })
+      })
+    })
+  })
+
+  describe('getSession', () => {
+    it('GETs with credentials: include and parses a 200 SessionResponse', async () => {
+      const session: SessionResponse = {
+        userId: 'user-1',
+        isAdministrator: false,
+        twoFactorEnabled: true,
+      }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, session))
+
+      const result = await getSession(BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/session`, {
+        credentials: 'include',
+      })
+      expect(result).toEqual(session)
+    })
+
+    it('throws ApiError with status 401 when unauthenticated', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(401, { error: 'unauthenticated', message: 'no active session' }),
+      )
+
+      await expect(getSession(BASE_URL)).rejects.toMatchObject({ status: 401 })
+    })
+  })
+
+  describe('login', () => {
+    const request: LoginRequest = {
+      imapHost: 'imap.example.com',
+      imapPort: 993,
+      imapTlsMode: 'tls',
+      imapUsername: 'alice@example.com',
+      imapPassword: 'hunter2',
+    }
+
+    it('POSTs the request with credentials: include and parses an "ok" result', async () => {
+      const result: LoginResult = { status: 'ok', userId: 'user-1' }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, result))
+
+      const returned = await login(request, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/login`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      })
+      expect(returned).toEqual(result)
+    })
+
+    it('parses a "two_factor_required" result', async () => {
+      const result: LoginResult = { status: 'two_factor_required', pendingLoginToken: 'token-1' }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, result))
+
+      const returned = await login(request, BASE_URL)
+
+      expect(returned).toEqual(result)
+    })
+
+    it('throws ApiError with status 401 and code invalid_credentials on rejected credentials', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(401, { error: 'invalid_credentials', message: 'invalid credentials' }),
+      )
+
+      await expect(login(request, BASE_URL)).rejects.toMatchObject({
+        status: 401,
+        code: 'invalid_credentials',
+      })
+    })
+
+    it('throws ApiError with status 502 and code imap_unavailable when the mail server is unreachable', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(502, { error: 'imap_unavailable', message: 'server unreachable' }),
+      )
+
+      await expect(login(request, BASE_URL)).rejects.toMatchObject({
+        status: 502,
+        code: 'imap_unavailable',
+      })
+    })
+  })
+
+  describe('completeTwoFactorLogin', () => {
+    it('POSTs pendingLoginToken/code with credentials: include and parses an "ok" result', async () => {
+      const result: LoginResult = { status: 'ok', userId: 'user-1' }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, result))
+
+      const returned = await completeTwoFactorLogin({ pendingLoginToken: 'token-1', code: '123456' }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/login/2fa`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ pendingLoginToken: 'token-1', code: '123456' }),
+      })
+      expect(returned).toEqual(result)
+    })
+
+    it('throws ApiError with status 401 and code invalid_credentials on a wrong/expired code', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(401, { error: 'invalid_credentials', message: 'invalid code' }),
+      )
+
+      await expect(
+        completeTwoFactorLogin({ pendingLoginToken: 'token-1', code: '000000' }, BASE_URL),
+      ).rejects.toMatchObject({ status: 401, code: 'invalid_credentials' })
+    })
+  })
+
+  describe('logout', () => {
+    it('POSTs with credentials: include and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(logout(BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/logout`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+    })
+
+    it('is idempotent — resolves without throwing on a repeat call', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(logout(BASE_URL)).resolves.toBeUndefined()
+      await expect(logout(BASE_URL)).resolves.toBeUndefined()
+    })
+  })
+
+  describe('listAccounts', () => {
+    it('GETs with credentials: include and parses accounts from a 200 response', async () => {
+      const accounts: AccountListItem[] = [
+        { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
+        { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
+      ]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { accounts }))
+
+      const result = await listAccounts(BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts`, { credentials: 'include' })
+      expect(result).toEqual(accounts)
+    })
+  })
+
+  describe('addAccount', () => {
+    const cfg: AccountConfigRequest = {
+      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'hunter2' },
+      smtp: { host: 'mail.hobby.example', port: 587, tlsMode: 'starttls', username: 'alice@hobby.example', secret: 'hunter2' },
+      sieve: null,
+    }
+
+    it('POSTs the config with credentials: include and parses the created account on 201', async () => {
+      const created: AccountListItem = {
+        id: 'acct-2',
+        imapUsername: 'alice@hobby.example',
+        isPrimary: false,
+        credentialStatus: 'ok',
+      }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, created))
+
+      const result = await addAccount(cfg, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      })
+      expect(result).toEqual(created)
+    })
+
+    it('throws ApiError with status 422 and code invalid_account when the live check fails', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(422, { error: 'invalid_account', message: 'could not connect' }),
+      )
+
+      await expect(addAccount(cfg, BASE_URL)).rejects.toMatchObject({
+        status: 422,
+        code: 'invalid_account',
+      })
+    })
+  })
+
+  describe('removeAccount', () => {
+    it('DELETEs the correct URL with credentials: include and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(removeAccount('acct-2', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-2`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+    })
+
+    it('percent-encodes the account id', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await removeAccount('acct 2', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct%202`, {
+        method: 'DELETE',
+        credentials: 'include',
+      })
+    })
+
+    it('throws ApiError with status 400 and code primary_account_immutable when removing the primary account', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(400, { error: 'primary_account_immutable', message: 'cannot remove primary account' }),
+      )
+
+      await expect(removeAccount('acct-1', BASE_URL)).rejects.toMatchObject({
+        status: 400,
+        code: 'primary_account_immutable',
+      })
+    })
+
+    it('throws ApiError with status 404 and code not_found for an unknown/foreign account', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(404, { error: 'not_found', message: 'no such account' }),
+      )
+
+      await expect(removeAccount('acct-missing', BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'not_found',
+      })
+    })
+  })
+
+  describe('updateAccountCredentials', () => {
+    const cfg: AccountConfigRequest = {
+      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'newpass' },
+      smtp: null,
+      sieve: null,
+    }
+
+    it('PUTs the config with credentials: include and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(updateAccountCredentials('acct-2', cfg, BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-2/credentials`, {
+        method: 'PUT',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(cfg),
+      })
+    })
+
+    it('percent-encodes the account id', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await updateAccountCredentials('acct 2', cfg, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct%202/credentials`,
+        expect.objectContaining({ method: 'PUT' }),
+      )
+    })
+
+    it('throws ApiError with status 422 and code invalid_account when the corrected details still fail live verification', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(422, { error: 'invalid_account', message: 'could not connect' }),
+      )
+
+      await expect(updateAccountCredentials('acct-2', cfg, BASE_URL)).rejects.toMatchObject({
+        status: 422,
+        code: 'invalid_account',
+      })
+    })
+
+    it('throws ApiError with status 404 and code not_found for an unknown/foreign account', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(404, { error: 'not_found', message: 'no such account' }),
+      )
+
+      await expect(updateAccountCredentials('acct-missing', cfg, BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'not_found',
+      })
+    })
+  })
+
+  describe('enrollTwoFactor', () => {
+    it('POSTs with credentials: include and parses provisioningUri from a 200 response', async () => {
+      const provisioningUri = 'otpauth://totp/Imapio:alice@example.com?secret=ABC&issuer=Imapio'
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { provisioningUri }))
+
+      const result = await enrollTwoFactor(BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/enroll`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+      expect(result).toEqual({ provisioningUri })
+    })
+  })
+
+  describe('verifyTwoFactor', () => {
+    it('POSTs the code with credentials: include and parses recoveryCodes from a 200 response', async () => {
+      const recoveryCodes = ['ABCD-1234', 'EFGH-5678']
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { recoveryCodes }))
+
+      const result = await verifyTwoFactor('123456', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/verify`, {
+        method: 'POST',
+        credentials: 'include',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: '123456' }),
+      })
+      expect(result).toEqual({ recoveryCodes })
+    })
+
+    it('throws ApiError with status 422 and code invalid_code on a wrong code', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(422, { error: 'invalid_code', message: 'wrong code' }),
+      )
+
+      await expect(verifyTwoFactor('000000', BASE_URL)).rejects.toMatchObject({
+        status: 422,
+        code: 'invalid_code',
+      })
+    })
+  })
+
+  describe('disableTwoFactor', () => {
+    it('POSTs with credentials: include and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(disableTwoFactor(BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/disable`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+    })
+  })
+
+  describe('regenerateRecoveryCodes', () => {
+    it('POSTs with credentials: include and parses recoveryCodes from a 200 response', async () => {
+      const recoveryCodes = ['WXYZ-9999']
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { recoveryCodes }))
+
+      const result = await regenerateRecoveryCodes(BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/recovery-codes/regenerate`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+      expect(result).toEqual({ recoveryCodes })
+    })
+  })
+
+  describe('adminDisableTwoFactor', () => {
+    it('POSTs to the correct URL with credentials: include and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(adminDisableTwoFactor('user-1', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/admin/users/user-1/2fa/disable`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+    })
+
+    it('percent-encodes the user id', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await adminDisableTwoFactor('user 1', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/admin/users/user%201/2fa/disable`, {
+        method: 'POST',
+        credentials: 'include',
+      })
+    })
+
+    it('throws ApiError with status 403 and code administrator_required for a non-administrator caller', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(403, { error: 'administrator_required', message: 'not an administrator' }),
+      )
+
+      await expect(adminDisableTwoFactor('user-1', BASE_URL)).rejects.toMatchObject({
+        status: 403,
+        code: 'administrator_required',
+      })
+    })
+
+    it('throws ApiError with status 404 and code not_found for an unknown user id', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(404, { error: 'not_found', message: 'no such user' }),
+      )
+
+      await expect(adminDisableTwoFactor('missing', BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'not_found',
+      })
+    })
+  })
+
+  describe('listRecoveryActions', () => {
+    it('GETs with credentials: include and parses actions from a 200 response', async () => {
+      const actions: RecoveryActionRow[] = [
+        {
+          id: 'action-1',
+          administratorUserId: 'admin-1',
+          affectedUserId: 'user-1',
+          action: 'disable_two_factor',
+          createdAt: '2026-07-27T10:00:00Z',
+        },
+      ]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { actions }))
+
+      const result = await listRecoveryActions(BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/admin/recovery-actions`, {
+        credentials: 'include',
+      })
+      expect(result).toEqual(actions)
+    })
+
+    it('throws ApiError with status 403 and code administrator_required for a non-administrator caller', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(403, { error: 'administrator_required', message: 'not an administrator' }),
+      )
+
+      await expect(listRecoveryActions(BASE_URL)).rejects.toMatchObject({
+        status: 403,
+        code: 'administrator_required',
       })
     })
   })

@@ -7,14 +7,22 @@
  * but can be overridden per-call, primarily for tests.
  */
 import type {
+  AccountConfigRequest,
+  AccountListItem,
   ApiErrorBody,
   ApiErrorCode,
   Folder,
+  LoginRequest,
+  LoginResult,
   MessageSummary,
+  RecoveryActionRow,
+  RecoveryCodesResponse,
   ScriptSummary,
   SendMessageRequest,
   SendMessageResponse,
+  SessionResponse,
   SieveScript,
+  TwoFactorEnrollResponse,
 } from '@/lib/api-types'
 
 const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
@@ -315,4 +323,293 @@ export async function activateScript(
   if (!response.ok) {
     await throwApiError(response)
   }
+}
+
+/**
+ * GET /api/v1/auth/session
+ *
+ * Per `specs/004-account-management-frontend/contracts/frontend-api.md`'s Auth
+ * section — `credentials: 'include'` is required for the `HttpOnly` session cookie to
+ * be sent cross-origin (`frontend/.env.development`'s `VITE_API_BASE_URL`). Throws
+ * `ApiError` with `status: 401` when unauthenticated; callers (`use-session.ts`) catch
+ * this specifically to transition to `'unauthenticated'` rather than treating it as an
+ * unexpected error.
+ */
+export async function getSession(baseUrl: string = DEFAULT_BASE_URL): Promise<SessionResponse> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/session`, {
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SessionResponse
+}
+
+/**
+ * POST /api/v1/auth/login
+ *
+ * Validates mailbox credentials live and, on success, sets the session cookie
+ * (`credentials: 'include'` per contracts/frontend-api.md's Auth section). Resolves
+ * with either `{status: 'ok', userId}` or `{status: 'two_factor_required',
+ * pendingLoginToken}` — both are documented success outcomes, not thrown errors.
+ * Throws `ApiError{status: 401, code: 'invalid_credentials'}` or
+ * `ApiError{status: 502, code: 'imap_unavailable'}` per
+ * specs/003-account-management/contracts/auth-api.md.
+ */
+export async function login(req: LoginRequest, baseUrl: string = DEFAULT_BASE_URL): Promise<LoginResult> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as LoginResult
+}
+
+/**
+ * POST /api/v1/auth/login/2fa
+ *
+ * Completes a login that returned `two_factor_required`. Sets the session cookie on
+ * success. Throws `ApiError{status: 401, code: 'invalid_credentials'}` on an
+ * invalid/expired `pendingLoginToken` or a wrong/missing code (same generic code as
+ * the first step, per FR-015 applying to the second factor too).
+ */
+export async function completeTwoFactorLogin(
+  req: { pendingLoginToken: string; code: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<LoginResult> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/login/2fa`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(req),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as LoginResult
+}
+
+/**
+ * POST /api/v1/auth/logout — 204 No Content, idempotent (succeeds even if already
+ * logged out, per contracts/frontend-api.md's Auth section, so this never throws on
+ * a repeat call as long as the server responds 2xx).
+ */
+export async function logout(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * GET /api/v1/accounts
+ *
+ * Lists the caller's own Mail Accounts, unwrapping the `{ accounts: [...] }` envelope
+ * per contracts/frontend-api.md's Accounts section. `credentials: 'include'` per that
+ * document's universal-cookie requirement.
+ */
+export async function listAccounts(baseUrl: string = DEFAULT_BASE_URL): Promise<AccountListItem[]> {
+  const response = await fetch(`${baseUrl}/api/v1/accounts`, {
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { accounts: AccountListItem[] }
+  return body.accounts
+}
+
+/**
+ * POST /api/v1/accounts
+ *
+ * Adds a new, non-primary Mail Account, validated live before being saved. Resolves
+ * with the created `AccountListItem` on `201`. Throws
+ * `ApiError{status: 422, code: 'invalid_account'}` when the connection details fail
+ * live verification.
+ */
+export async function addAccount(
+  cfg: AccountConfigRequest,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AccountListItem> {
+  const response = await fetch(`${baseUrl}/api/v1/accounts`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AccountListItem
+}
+
+/**
+ * DELETE /api/v1/accounts/{accountID}
+ *
+ * Removes a non-primary account. Resolves on `204`. Throws
+ * `ApiError{status: 400, code: 'primary_account_immutable'}` when `accountId` is the
+ * caller's primary account, or `ApiError{status: 404, code: 'not_found'}` when it
+ * doesn't exist or doesn't belong to the caller.
+ */
+export async function removeAccount(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}`, {
+    method: 'DELETE',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * PUT /api/v1/accounts/{accountID}/credentials
+ *
+ * Updates the stored connection secret(s) for an account (primary or additional),
+ * re-validated live before being accepted. Resolves on `204`, resetting the
+ * account's `credentialStatus` to `'ok'` server-side. Throws
+ * `ApiError{status: 422, code: 'invalid_account'}` when the corrected details fail
+ * live verification, or `ApiError{status: 404, code: 'not_found'}` when the account
+ * doesn't exist or doesn't belong to the caller.
+ */
+export async function updateAccountCredentials(
+  accountId: string,
+  cfg: AccountConfigRequest,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/credentials`, {
+    method: 'PUT',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(cfg),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * POST /api/v1/auth/2fa/enroll
+ *
+ * Starts 2FA enrollment (FR-011) — resolves with the `otpauth://` `provisioningUri`
+ * to be rendered client-side as a QR code (research.md §4). `credentials: 'include'`
+ * per contracts/frontend-api.md's universal-cookie requirement.
+ */
+export async function enrollTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Promise<TwoFactorEnrollResponse> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/enroll`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as TwoFactorEnrollResponse
+}
+
+/**
+ * POST /api/v1/auth/2fa/verify
+ *
+ * Confirms enrollment with a real code from the authenticator app; activates 2FA and
+ * resolves with the one-time-displayed recovery codes (SC-009). Throws
+ * `ApiError{status: 422, code: 'invalid_code'}` on a wrong code.
+ */
+export async function verifyTwoFactor(
+  code: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<RecoveryCodesResponse> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/verify`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ code }),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as RecoveryCodesResponse
+}
+
+/**
+ * POST /api/v1/auth/2fa/disable
+ *
+ * Disables 2FA for the caller's own account (FR-013). Resolves on `204`.
+ */
+export async function disableTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/disable`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * POST /api/v1/auth/2fa/recovery-codes/regenerate
+ *
+ * Replaces the caller's recovery codes (FR-013), resolving with the new set —
+ * displayed exactly once (SC-009), same as `verifyTwoFactor`'s response.
+ */
+export async function regenerateRecoveryCodes(
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<RecoveryCodesResponse> {
+  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/recovery-codes/regenerate`, {
+    method: 'POST',
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as RecoveryCodesResponse
+}
+
+/**
+ * POST /api/v1/admin/users/{userID}/2fa/disable
+ *
+ * Administrator-only recovery action (FR-018, FR-020): disables `userId`'s
+ * two-factor authentication. Resolves on `204`, recording a Recovery Action Record
+ * server-side. Throws `ApiError{status: 403, code: 'administrator_required'}` for a
+ * non-administrator caller, or `ApiError{status: 404, code: 'not_found'}` when
+ * `userId` doesn't exist.
+ */
+export async function adminDisableTwoFactor(
+  userId: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await fetch(
+    `${baseUrl}/api/v1/admin/users/${encodeURIComponent(userId)}/2fa/disable`,
+    {
+      method: 'POST',
+      credentials: 'include',
+    },
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * GET /api/v1/admin/recovery-actions
+ *
+ * Administrator-only audit trail listing (FR-020, FR-021), unwrapping the
+ * `{ actions: [...] }` envelope. Throws `ApiError{status: 403, code:
+ * 'administrator_required'}` for a non-administrator caller.
+ */
+export async function listRecoveryActions(
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<RecoveryActionRow[]> {
+  const response = await fetch(`${baseUrl}/api/v1/admin/recovery-actions`, {
+    credentials: 'include',
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { actions: RecoveryActionRow[] }
+  return body.actions
 }

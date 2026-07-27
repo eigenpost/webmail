@@ -1,0 +1,107 @@
+/**
+ * `SessionProvider` owns the app-wide "am I logged in" state, per
+ * specs/004-account-management-frontend/data-model.md's `SessionState` union and
+ * transition table. It bootstraps by calling `getSession` exactly once on mount
+ * (research.md §2) and exposes setters that later phases' login-form/two-factor-
+ * challenge/account-switcher components call to drive the remaining transitions
+ * (`unauthenticated -> two-factor-pending`, `-> authenticated`, `authenticated ->
+ * unauthenticated`, etc.) — this module itself only performs the bootstrap call.
+ */
+import { createContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { getSession } from '@/lib/api'
+import { ApiError } from '@/lib/api'
+
+export type SessionState =
+  | { status: 'loading' }
+  | { status: 'unauthenticated' }
+  | { status: 'two-factor-pending'; pendingLoginToken: string }
+  | { status: 'authenticated'; userId: string; isAdministrator: boolean; twoFactorEnabled: boolean }
+
+export interface SessionContextValue {
+  session: SessionState
+  /** Which account's mail is currently being viewed — UI-only selection state, per
+   * data-model.md's "Client-side derived state" note. `null` until a later phase
+   * (account list/primary-account data) initializes it. */
+  activeAccountId: string | null
+  /** Transitions `session` to `authenticated` (login success, or 2FA completion). */
+  setAuthenticated: (userId: string, isAdministrator: boolean, twoFactorEnabled: boolean) => void
+  /** Transitions `session` to `two-factor-pending` (login's first step returned
+   * `status: 'two_factor_required'`). */
+  setTwoFactorPending: (pendingLoginToken: string) => void
+  /** Transitions `session` to `unauthenticated` (logout, pending-token rejection, or
+   * any subsequent request discovering a 401). */
+  setUnauthenticated: () => void
+  /** Updates which account's mail is currently being viewed (FR-011's account
+   * switcher). */
+  setActiveAccountId: (id: string | null) => void
+  /** Updates only the `authenticated` session's `twoFactorEnabled` flag in place —
+   * called by `two-factor-settings.tsx` after a successful enroll/disable so
+   * `two-factor-challenge.tsx` (via a fresh `getSession` on the next login) reflects
+   * the current state without requiring a full re-authentication round-trip. A no-op
+   * if `session.status` isn't currently `authenticated` (defensive; this setter is
+   * only ever called from an already-authenticated settings screen). */
+  setTwoFactorEnabled: (enabled: boolean) => void
+}
+
+export const SessionContext = createContext<SessionContextValue | undefined>(undefined)
+
+export function SessionProvider({ children }: { children: ReactNode }) {
+  const [session, setSession] = useState<SessionState>({ status: 'loading' })
+  const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+
+    getSession()
+      .then((response) => {
+        if (cancelled) return
+        setSession({
+          status: 'authenticated',
+          userId: response.userId,
+          isAdministrator: response.isAdministrator,
+          twoFactorEnabled: response.twoFactorEnabled,
+        })
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        if (err instanceof ApiError && err.status === 401) {
+          setSession({ status: 'unauthenticated' })
+          return
+        }
+        // Any other bootstrap failure (network error, unexpected 5xx, etc.) also
+        // fails closed to unauthenticated, per FR-008's "protected content must fail
+        // closed" requirement — this is not a distinct error state in the union.
+        setSession({ status: 'unauthenticated' })
+      })
+
+    return () => {
+      cancelled = true
+    }
+  }, [])
+
+  const value = useMemo<SessionContextValue>(
+    () => ({
+      session,
+      activeAccountId,
+      setAuthenticated: (userId, isAdministrator, twoFactorEnabled) => {
+        setSession({ status: 'authenticated', userId, isAdministrator, twoFactorEnabled })
+      },
+      setTwoFactorPending: (pendingLoginToken) => {
+        setSession({ status: 'two-factor-pending', pendingLoginToken })
+      },
+      setUnauthenticated: () => {
+        setSession({ status: 'unauthenticated' })
+        setActiveAccountId(null)
+      },
+      setActiveAccountId: (id) => {
+        setActiveAccountId(id)
+      },
+      setTwoFactorEnabled: (enabled) => {
+        setSession((prev) => (prev.status === 'authenticated' ? { ...prev, twoFactorEnabled: enabled } : prev))
+      },
+    }),
+    [session, activeAccountId],
+  )
+
+  return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>
+}

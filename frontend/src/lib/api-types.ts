@@ -37,6 +37,12 @@ export type ApiErrorCode =
   | 'invalid_request'
   | 'sieve_not_configured'
   | 'script_rejected'
+  | 'invalid_credentials'
+  | 'unauthenticated'
+  | 'invalid_account'
+  | 'primary_account_immutable'
+  | 'invalid_code'
+  | 'administrator_required'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -81,4 +87,97 @@ export interface SieveScript {
   name: string
   content: string
   active: boolean
+}
+
+/**
+ * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s Auth
+ * section — the response shape of `GET /api/v1/auth/session`.
+ */
+export interface SessionResponse {
+  userId: string
+  isAdministrator: boolean
+  twoFactorEnabled: boolean
+}
+
+/**
+ * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s Auth
+ * section — the request shape of `POST /api/v1/auth/login`. `imapPassword` is
+ * write-only: it is never echoed back in any response type, and it is held only in
+ * transient component-local form state, never persisted client-side.
+ */
+export interface LoginRequest {
+  imapHost: string
+  imapPort: number
+  imapTlsMode: 'none' | 'starttls' | 'tls'
+  imapUsername: string
+  imapPassword: string
+}
+
+/**
+ * Mirrors `POST /api/v1/auth/login` and `POST /api/v1/auth/login/2fa`'s `200 OK`
+ * response shapes — a discriminated union on `status`.
+ */
+export type LoginResult =
+  | { status: 'ok'; userId: string }
+  | { status: 'two_factor_required'; pendingLoginToken: string }
+
+/**
+ * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
+ * Accounts section / data-model.md's `AccountListItem` — one entry of
+ * `GET /api/v1/accounts`'s list (and `POST /api/v1/accounts`'s `201` response). Never
+ * carries a secret field, per data-model.md's cross-entity invariant.
+ */
+export interface AccountListItem {
+  id: string
+  imapUsername: string
+  isPrimary: boolean
+  credentialStatus: 'ok' | 'needs_update'
+}
+
+/**
+ * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
+ * Accounts section — the request shape of `POST /api/v1/accounts`,
+ * `DELETE /api/v1/accounts/{accountID}`'s counterpart add, and
+ * `PUT /api/v1/accounts/{accountID}/credentials`. `secret` fields are write-only:
+ * never echoed back in any response type, held only in transient component-local form
+ * state, never persisted client-side.
+ */
+export interface AccountConfigRequest {
+  imap: { host: string; port: number; tlsMode: string; username: string; secret: string }
+  smtp?: { host: string; port: number; tlsMode: string; username: string; secret: string } | null
+  sieve?: { host: string; port: number; tlsMode: string; username: string; secret: string } | null
+}
+
+/**
+ * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
+ * Two-factor section — the response shape of `POST /api/v1/auth/2fa/enroll`. The
+ * `otpauth://` URI is rendered client-side into a QR code (research.md §4) — never
+ * sent anywhere but this app's own backend.
+ */
+export interface TwoFactorEnrollResponse {
+  provisioningUri: string
+}
+
+/**
+ * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
+ * Two-factor section — the response shape of both `POST /api/v1/auth/2fa/verify` and
+ * `POST /api/v1/auth/2fa/recovery-codes/regenerate`. Recovery codes are displayed
+ * exactly once (SC-009) — never persisted client-side.
+ */
+export interface RecoveryCodesResponse {
+  recoveryCodes: string[]
+}
+
+/**
+ * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s Admin
+ * section / data-model.md's `RecoveryActionRow` — one entry of
+ * `GET /api/v1/admin/recovery-actions`'s list. Read-only from the interface's
+ * perspective (FR-021) — no edit/delete UI exists or is needed for this type.
+ */
+export interface RecoveryActionRow {
+  id: string
+  administratorUserId: string
+  affectedUserId: string
+  action: string
+  createdAt: string
 }

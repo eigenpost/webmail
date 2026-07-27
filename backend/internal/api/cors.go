@@ -1,25 +1,70 @@
 package api
 
-import "net/http"
+import (
+	"net/http"
+	"os"
+	"slices"
+	"strings"
+)
 
-// WithCORS wraps h with permissive CORS headers so the frontend (served from
-// Vite's dev origin, e.g. http://localhost:5173, distinct from this server's
-// origin) can call the REST endpoints from a browser. Reflects the request's
-// Origin (or "*" when absent) rather than a fixed origin, since the frontend
-// dev server's port isn't fixed (Vite picks the next free port when 5173 is
-// taken). Safe to leave permissive: every endpoint here is an unauthenticated
-// GET (per spec.md's Assumptions, the login/auth flow is out of scope for
-// this feature) with no cookie/credential-based session, so there is no
-// cross-origin credential leakage this could enable.
+// defaultAllowedOrigin is the Vite dev server's default origin, used when
+// IMAPIO_ALLOWED_ORIGINS is unset (local development).
+const defaultAllowedOrigin = "http://localhost:5173"
+
+// allowedOrigins returns the configured CORS allowlist, read from the
+// comma-separated IMAPIO_ALLOWED_ORIGINS env var, falling back to the Vite
+// dev origin when unset.
+func allowedOrigins() []string {
+	raw := os.Getenv("IMAPIO_ALLOWED_ORIGINS")
+	if raw == "" {
+		return []string{defaultAllowedOrigin}
+	}
+
+	var origins []string
+	for o := range strings.SplitSeq(raw, ",") {
+		o = strings.TrimSpace(o)
+		if o != "" {
+			origins = append(origins, o)
+		}
+	}
+	if len(origins) == 0 {
+		return []string{defaultAllowedOrigin}
+	}
+	return origins
+}
+
+func isAllowedOrigin(origin string, allowed []string) bool {
+	return slices.Contains(allowed, origin)
+}
+
+// WithCORS wraps h with CORS headers so the frontend (served from Vite's dev
+// origin, e.g. http://localhost:5173, distinct from this server's origin)
+// can call the REST endpoints from a browser, including credentialed
+// requests carrying the HttpOnly session cookie established by
+// 003-account-management's auth endpoints.
+//
+// Only origins in an explicit allowlist (IMAPIO_ALLOWED_ORIGINS, comma-
+// separated, defaulting to the Vite dev origin) are ever reflected back in
+// Access-Control-Allow-Origin. Reflecting any request Origin verbatim — the
+// prior behavior — is safe only when responses carry no credentials; now
+// that Access-Control-Allow-Credentials must be true for the session cookie
+// to work cross-origin, reflecting an arbitrary Origin would let any site
+// make authenticated, cookie-carrying requests against this server. Origins
+// outside the allowlist receive no Access-Control-Allow-Origin header and
+// so are refused credentialed (or any cross-origin) access by the browser.
 func WithCORS(h http.Handler) http.Handler {
+	allowed := allowedOrigins()
+
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		origin := r.Header.Get("Origin")
-		if origin == "" {
-			origin = "*"
-		}
-		w.Header().Set("Access-Control-Allow-Origin", origin)
 		w.Header().Set("Vary", "Origin")
-		w.Header().Set("Access-Control-Allow-Methods", "GET, OPTIONS")
+
+		if origin != "" && isAllowedOrigin(origin, allowed) {
+			w.Header().Set("Access-Control-Allow-Origin", origin)
+			w.Header().Set("Access-Control-Allow-Credentials", "true")
+		}
+
+		w.Header().Set("Access-Control-Allow-Methods", "GET, POST, PUT, DELETE, OPTIONS")
 		w.Header().Set("Access-Control-Allow-Headers", "Content-Type")
 
 		if r.Method == http.MethodOptions {
