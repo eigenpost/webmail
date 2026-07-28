@@ -62,11 +62,13 @@ describe('LoginForm', () => {
 
   it('submits the connection-details form and calls login with the expected shape', async () => {
     stubSession()
-    mockedLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1' })
+    mockedLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1', accessToken: 'token-abc', accessTokenExpiresAt: '2026-07-28T10:20:00Z' })
     mockedGetSession.mockResolvedValueOnce({
       userId: 'user-1',
       isAdministrator: false,
       twoFactorEnabled: false,
+      accessToken: 'token-abc',
+      accessTokenExpiresAt: '2026-07-28T10:20:00Z',
     })
 
     renderAt('/login')
@@ -128,11 +130,13 @@ describe('LoginForm', () => {
   it('reads the returnTo query param and navigates there after a successful login', async () => {
     const setAuthenticated = vi.fn()
     stubSession({ setAuthenticated })
-    mockedLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1' })
+    mockedLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1', accessToken: 'token-abc', accessTokenExpiresAt: '2026-07-28T10:20:00Z' })
     mockedGetSession.mockResolvedValueOnce({
       userId: 'user-1',
       isAdministrator: false,
       twoFactorEnabled: false,
+      accessToken: 'token-abc',
+      accessTokenExpiresAt: '2026-07-28T10:20:00Z',
     })
 
     render(

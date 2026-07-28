@@ -97,6 +97,13 @@ export interface SessionResponse {
   userId: string
   isAdministrator: boolean
   twoFactorEnabled: boolean
+  /** Short-lived (10-minute) signed bearer token, presented as `Authorization: Bearer
+   * <accessToken>` on every resource endpoint (folders/messages/sieve, accounts CRUD,
+   * 2FA management, admin) — see backend/internal/auth/access_token.go. Held only in
+   * `lib/api.ts`'s in-memory token store, never persisted client-side. */
+  accessToken: string
+  /** RFC3339 timestamp of `accessToken`'s expiry. */
+  accessTokenExpiresAt: string
 }
 
 /**
@@ -118,7 +125,7 @@ export interface LoginRequest {
  * response shapes — a discriminated union on `status`.
  */
 export type LoginResult =
-  | { status: 'ok'; userId: string }
+  | { status: 'ok'; userId: string; accessToken: string; accessTokenExpiresAt: string }
   | { status: 'two_factor_required'; pendingLoginToken: string }
 
 /**

@@ -6,6 +6,7 @@ import (
 	"fmt"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jimmy-yazji/imapio/backend/internal/auth"
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
@@ -13,12 +14,16 @@ import (
 
 // NewAuthHandlers builds an http.Handler serving the login/logout/session
 // endpoints from contracts/auth-api.md, backed by the given auth.Service.
-func NewAuthHandlers(service auth.Service) http.Handler {
+// secureCookies controls the session cookie's Secure attribute -- pass true
+// in any real deployment; false is only for local development over plain
+// HTTP, where a Secure cookie would otherwise be silently discarded by the
+// browser (see auth.NewSessionCookie's doc comment).
+func NewAuthHandlers(service auth.Service, secureCookies bool) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service))
-	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service))
-	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service))
+	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service, secureCookies))
+	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service, secureCookies))
+	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
 	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service))
 
 	return mux
@@ -34,7 +39,7 @@ type loginRequestBody struct {
 	IMAPPassword string `json:"imapPassword"` // never logged
 }
 
-func handleLogin(service auth.Service) http.HandlerFunc {
+func handleLogin(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req loginRequestBody
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -89,10 +94,12 @@ func handleLogin(service auth.Service) http.HandlerFunc {
 			return
 		}
 
-		http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt))
+		http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status": "ok",
-			"userId": result.Session.UserID,
+			"status":               "ok",
+			"userId":               result.Session.UserID,
+			"accessToken":          result.AccessToken,
+			"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
 		})
 	}
 }
@@ -110,7 +117,7 @@ type completeTwoFactorLoginRequestBody struct {
 // it authenticates via the pendingLoginToken carried in the request body
 // instead of a session cookie (tasks.md T040), exactly like
 // POST /api/v1/auth/login itself.
-func handleCompleteTwoFactorLogin(service auth.Service) http.HandlerFunc {
+func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req completeTwoFactorLoginRequestBody
 		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
@@ -121,7 +128,7 @@ func handleCompleteTwoFactorLogin(service auth.Service) http.HandlerFunc {
 			return
 		}
 
-		session, err := service.CompleteTwoFactorLogin(r.Context(), req.PendingLoginToken, req.Code)
+		result, err := service.CompleteTwoFactorLogin(r.Context(), req.PendingLoginToken, req.Code)
 		if err != nil {
 			// Deliberately generic (FR-015 applies to the second factor too,
 			// contracts/auth-api.md): invalid/expired pendingLoginToken and
@@ -133,15 +140,17 @@ func handleCompleteTwoFactorLogin(service auth.Service) http.HandlerFunc {
 			return
 		}
 
-		http.SetCookie(w, auth.NewSessionCookie(session.Token, session.ExpiresAt))
+		http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
 		writeJSON(w, http.StatusOK, map[string]any{
-			"status": "ok",
-			"userId": session.UserID,
+			"status":               "ok",
+			"userId":               result.Session.UserID,
+			"accessToken":          result.AccessToken,
+			"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
 		})
 	}
 }
 
-func handleLogout(service auth.Service) http.HandlerFunc {
+func handleLogout(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil {
 			// Best-effort: Logout is idempotent, and logout must succeed
@@ -149,11 +158,17 @@ func handleLogout(service auth.Service) http.HandlerFunc {
 			// token was already invalid/expired.
 			_ = service.Logout(r.Context(), cookie.Value)
 		}
-		http.SetCookie(w, auth.ExpiredSessionCookie())
+		http.SetCookie(w, auth.ExpiredSessionCookie(secureCookies))
 		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
+// handleGetSession implements GET /api/v1/auth/session, which deliberately
+// does double duty (contracts/auth-api.md): it's both "am I logged in, and
+// what's my profile" (the pre-existing cookie-based identity check) AND
+// "give me a fresh access token" (this endpoint is the two-tier auth
+// design's only refresh mechanism -- there is no separate /auth/refresh
+// endpoint, by design).
 func handleGetSession(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(auth.SessionCookieName)
@@ -168,10 +183,21 @@ func handleGetSession(service auth.Service) http.HandlerFunc {
 			return
 		}
 
+		accessToken, accessTokenExpiresAt, err := service.MintAccessToken(r.Context(), user)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{
+				"error":   "internal_error",
+				"message": "failed to mint access token",
+			})
+			return
+		}
+
 		writeJSON(w, http.StatusOK, map[string]any{
-			"userId":           user.ID,
-			"isAdministrator":  user.IsAdministrator,
-			"twoFactorEnabled": user.TwoFactorEnabled,
+			"userId":               user.ID,
+			"isAdministrator":      user.IsAdministrator,
+			"twoFactorEnabled":     user.TwoFactorEnabled,
+			"accessToken":          accessToken,
+			"accessTokenExpiresAt": accessTokenExpiresAt.Format(time.RFC3339),
 		})
 	}
 }

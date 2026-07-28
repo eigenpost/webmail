@@ -20,7 +20,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useSession } from '@/hooks/use-session'
-import { completeTwoFactorLogin, getSession } from '@/lib/api'
+import { completeTwoFactorLogin, getSession, setAccessToken } from '@/lib/api'
 
 export interface TwoFactorChallengeProps {
   pendingLoginToken: string
@@ -45,6 +45,7 @@ export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProp
       await completeTwoFactorLogin({ pendingLoginToken, code: code.trim() })
 
       const session = await getSession()
+      setAccessToken(session.accessToken)
       setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled)
 
       const returnTo = searchParams.get('returnTo')

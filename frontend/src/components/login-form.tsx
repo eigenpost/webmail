@@ -24,7 +24,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useSession } from '@/hooks/use-session'
-import { ApiError, getSession, login } from '@/lib/api'
+import { ApiError, getSession, login, setAccessToken } from '@/lib/api'
 import type { LoginRequest } from '@/lib/api-types'
 
 const initialFormState = {
@@ -68,6 +68,7 @@ export function LoginForm() {
 
       // result.status === 'ok' — fetch the full session (see module doc comment).
       const session = await getSession()
+      setAccessToken(session.accessToken)
       setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled)
 
       const returnTo = searchParams.get('returnTo')

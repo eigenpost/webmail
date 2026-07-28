@@ -282,8 +282,8 @@ func TestServiceLogin_ConcurrentPendingLoginMap(t *testing.T) {
 				t.Errorf("CompleteTwoFactorLogin (goroutine %d) error = %v, want nil", i, err)
 				return
 			}
-			if session.UserID != users[i].userID {
-				t.Errorf("CompleteTwoFactorLogin (goroutine %d) session.UserID = %q, want %q", i, session.UserID, users[i].userID)
+			if session.Session.UserID != users[i].userID {
+				t.Errorf("CompleteTwoFactorLogin (goroutine %d) session.UserID = %q, want %q", i, session.Session.UserID, users[i].userID)
 			}
 		}(i)
 	}
@@ -1074,7 +1074,7 @@ func TestServiceCompleteTwoFactorLogin_ValidTOTPCode(t *testing.T) {
 	if err != nil {
 		t.Fatalf("CompleteTwoFactorLogin: %v", err)
 	}
-	if session.UserID != userID || session.Token == "" {
+	if session.Session.UserID != userID || session.Session.Token == "" {
 		t.Fatalf("CompleteTwoFactorLogin session = %+v, want a non-empty token for user %q", session, userID)
 	}
 }
@@ -1128,8 +1128,8 @@ func TestServiceCompleteTwoFactorLogin_RecoveryCodeSingleUseConsumption(t *testi
 	if err != nil {
 		t.Fatalf("CompleteTwoFactorLogin(recovery code): %v", err)
 	}
-	if session.UserID != userID {
-		t.Fatalf("session.UserID = %q, want %q", session.UserID, userID)
+	if session.Session.UserID != userID {
+		t.Fatalf("session.UserID = %q, want %q", session.Session.UserID, userID)
 	}
 
 	// Re-using the same recovery code on a fresh pending login must fail

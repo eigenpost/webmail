@@ -22,7 +22,7 @@ import (
 // this package's other handler test files.
 type fakeAuthService struct {
 	LoginFunc                   func(req auth.LoginRequest) (auth.LoginResult, error)
-	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string) (auth.Session, error)
+	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string) (auth.LoginResult, error)
 	LogoutFunc                  func(token string) error
 	CurrentUserFunc             func(token string) (auth.User, error)
 	ListAccountsFunc            func(userID string) ([]auth.AccountSummary, error)
@@ -35,6 +35,7 @@ type fakeAuthService struct {
 	RegenerateRecoveryCodesFunc func(userID string) ([]string, error)
 	AdminDisableTwoFactorFunc   func(adminUserID, targetUserID string) error
 	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
+	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
 }
 
 func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {
@@ -44,7 +45,7 @@ func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (aut
 	panic("fakeAuthService: LoginFunc not set")
 }
 
-func (f *fakeAuthService) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (auth.Session, error) {
+func (f *fakeAuthService) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (auth.LoginResult, error) {
 	if f.CompleteTwoFactorLoginFunc != nil {
 		return f.CompleteTwoFactorLoginFunc(pendingLoginToken, code)
 	}
@@ -135,6 +136,13 @@ func (f *fakeAuthService) ListRecoveryActions(ctx context.Context, adminUserID s
 	panic("fakeAuthService: ListRecoveryActionsFunc not set")
 }
 
+func (f *fakeAuthService) MintAccessToken(ctx context.Context, user auth.User) (string, time.Time, error) {
+	if f.MintAccessTokenFunc != nil {
+		return f.MintAccessTokenFunc(user)
+	}
+	panic("fakeAuthService: MintAccessTokenFunc not set")
+}
+
 var _ auth.Service = (*fakeAuthService)(nil)
 
 func loginRequestJSON() string {
@@ -161,7 +169,7 @@ func TestHandleLogin_OK_SetsSessionCookie(t *testing.T) {
 			}}, nil
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
 	rec := httptest.NewRecorder()
@@ -206,7 +214,7 @@ func TestHandleLogin_TwoFactorRequired_NoCookieSet(t *testing.T) {
 			return auth.LoginResult{}, &auth.ErrTwoFactorRequired{PendingLoginToken: "pending-token-123"}
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
 	rec := httptest.NewRecorder()
@@ -238,7 +246,7 @@ func TestHandleLogin_InvalidCredentials(t *testing.T) {
 			return auth.LoginResult{}, auth.ErrInvalidCredentials
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
 	rec := httptest.NewRecorder()
@@ -263,7 +271,7 @@ func TestHandleLogin_IMAPUnavailable(t *testing.T) {
 			return auth.LoginResult{}, &imap.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(loginRequestJSON()))
 	rec := httptest.NewRecorder()
@@ -290,7 +298,7 @@ func TestHandleLogout_NoContent_ClearsCookie(t *testing.T) {
 			return nil
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
 	req.AddCookie(&http.Cookie{Name: "imapio_session", Value: "sesstoken"})
@@ -325,7 +333,7 @@ func TestHandleLogout_Idempotent_NoCookiePresent(t *testing.T) {
 			return nil
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/logout", nil)
 	rec := httptest.NewRecorder()
@@ -337,6 +345,7 @@ func TestHandleLogout_Idempotent_NoCookiePresent(t *testing.T) {
 }
 
 func TestHandleGetSession_OK(t *testing.T) {
+	expires := time.Now().Add(auth.AccessTokenTTL)
 	svc := &fakeAuthService{
 		CurrentUserFunc: func(token string) (auth.User, error) {
 			if token != "sesstoken" {
@@ -344,8 +353,14 @@ func TestHandleGetSession_OK(t *testing.T) {
 			}
 			return auth.User{ID: "user-1", IsAdministrator: true, TwoFactorEnabled: true}, nil
 		},
+		MintAccessTokenFunc: func(user auth.User) (string, time.Time, error) {
+			if user.ID != "user-1" {
+				t.Errorf("MintAccessToken got user.ID = %q, want %q", user.ID, "user-1")
+			}
+			return "fresh-access-token", expires, nil
+		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
 	req.AddCookie(&http.Cookie{Name: "imapio_session", Value: "sesstoken"})
@@ -357,9 +372,11 @@ func TestHandleGetSession_OK(t *testing.T) {
 	}
 
 	var body struct {
-		UserID           string `json:"userId"`
-		IsAdministrator  bool   `json:"isAdministrator"`
-		TwoFactorEnabled bool   `json:"twoFactorEnabled"`
+		UserID               string `json:"userId"`
+		IsAdministrator      bool   `json:"isAdministrator"`
+		TwoFactorEnabled     bool   `json:"twoFactorEnabled"`
+		AccessToken          string `json:"accessToken"`
+		AccessTokenExpiresAt string `json:"accessTokenExpiresAt"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
 		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
@@ -367,11 +384,17 @@ func TestHandleGetSession_OK(t *testing.T) {
 	if body.UserID != "user-1" || !body.IsAdministrator || !body.TwoFactorEnabled {
 		t.Fatalf("body = %+v, unexpected", body)
 	}
+	if body.AccessToken != "fresh-access-token" {
+		t.Errorf("accessToken = %q, want %q", body.AccessToken, "fresh-access-token")
+	}
+	if body.AccessTokenExpiresAt == "" {
+		t.Errorf("expected a non-empty accessTokenExpiresAt")
+	}
 }
 
 func TestHandleGetSession_Unauthenticated_NoCookie(t *testing.T) {
 	svc := &fakeAuthService{}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
 	rec := httptest.NewRecorder()
@@ -396,7 +419,7 @@ func TestHandleGetSession_Unauthenticated_InvalidSession(t *testing.T) {
 			return auth.User{}, auth.ErrUnauthenticated
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
 	req.AddCookie(&http.Cookie{Name: "imapio_session", Value: "bogus"})

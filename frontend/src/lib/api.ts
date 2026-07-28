@@ -53,6 +53,104 @@ export class ApiError extends Error {
   }
 }
 
+/**
+ * In-memory access-token store (module-level, not React state — `api.ts` is a plain
+ * module with no access to context). `session-context.tsx` calls `setAccessToken`
+ * whenever it obtains a fresh token (initial bootstrap `getSession()`, `login`/
+ * `login/2fa` completion) and `setAccessToken(null)` on logout/unauthenticated, so
+ * this module-level value stays in sync with React's session state without either
+ * side needing to import the other's internals.
+ */
+let currentAccessToken: string | null = null
+
+export function setAccessToken(token: string | null): void {
+  currentAccessToken = token
+}
+
+export function getAccessToken(): string | null {
+  return currentAccessToken
+}
+
+/**
+ * Injectable hooks letting `authorizedFetch`'s silent-refresh-on-401 logic (below)
+ * reach back into `session-context.tsx`'s React state — mirroring the same
+ * "plain module synced from React via an explicit setter" pattern as the token store
+ * itself, rather than a generic pub/sub mechanism (this only ever has one subscriber:
+ * the single `SessionProvider` mounted for the app). `session-context.tsx` calls
+ * `setSessionRefreshHandlers` once on mount and `setSessionRefreshHandlers(null)` on
+ * unmount.
+ */
+export interface SessionRefreshHandlers {
+  /** Called with the fresh `SessionResponse` once a silent refresh succeeds, so
+   * React state reflecting fields like `isAdministrator`/`twoFactorEnabled` (not just
+   * the raw token, which this module already tracks itself) stays current too. */
+  onRefreshed: (session: SessionResponse) => void
+  /** Called when the silent refresh itself reveals the session is gone (the
+   * refreshing `getSession()` call also 401s) — `session-context.tsx` uses this to
+   * transition back to `unauthenticated`. */
+  onExpired: () => void
+}
+
+let sessionRefreshHandlers: SessionRefreshHandlers | null = null
+
+export function setSessionRefreshHandlers(handlers: SessionRefreshHandlers | null): void {
+  sessionRefreshHandlers = handlers
+}
+
+function withAuthHeader(init: RequestInit): RequestInit {
+  if (currentAccessToken === null) {
+    return init
+  }
+  return {
+    ...init,
+    headers: {
+      ...(init.headers as Record<string, string> | undefined),
+      Authorization: `Bearer ${currentAccessToken}`,
+    },
+  }
+}
+
+/**
+ * Shared low-level request helper for every bearer-token-protected resource endpoint
+ * (folders/messages/sieve, accounts CRUD, 2FA management, admin) — attaches
+ * `Authorization: Bearer <currentAccessToken>` (when present) and, on a `401`, makes
+ * exactly one silent refresh attempt: calls the cookie-authenticated `getSession()` for
+ * a fresh token, updates the token store, and retries the original request once with
+ * the new token. If the refresh call itself fails, or the retried request also 401s,
+ * this returns that response/propagates that failure as-is — it never loops or retries
+ * more than once per original call. `login`, `completeTwoFactorLogin`, `logout`, and
+ * `getSession` do not go through this helper: they predate having a token (or manage
+ * the cookie itself) and stay on plain `fetch` with `credentials: 'include'`.
+ *
+ * `baseUrl` is only used for the internal refresh's `getSession()` call (so it hits
+ * the same origin as `url` — mirroring every other wrapper's per-call `baseUrl`
+ * override, primarily for tests); it defaults to `DEFAULT_BASE_URL` like every other
+ * exported function in this module.
+ */
+export async function authorizedFetch(
+  url: string,
+  init: RequestInit = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Response> {
+  const response = await fetch(url, withAuthHeader(init))
+  if (response.status !== 401) {
+    return response
+  }
+
+  let refreshed: SessionResponse
+  try {
+    refreshed = await getSession(baseUrl)
+  } catch {
+    sessionRefreshHandlers?.onExpired()
+    return response
+  }
+
+  setAccessToken(refreshed.accessToken)
+  sessionRefreshHandlers?.onRefreshed(refreshed)
+
+  return fetch(url, withAuthHeader(init))
+}
+
 function isApiErrorBody(value: unknown): value is ApiErrorBody {
   return (
     typeof value === 'object' &&
@@ -94,7 +192,11 @@ async function throwApiError(response: Response): Promise<never> {
  * GET /api/v1/accounts/{accountID}/folders
  */
 export async function listFolders(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Folder[]> {
-  const response = await fetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders`)
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders`,
+    {},
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -121,7 +223,7 @@ export async function listMessages(
   const query = params.toString()
   const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages${query ? `?${query}` : ''}`
 
-  const response = await fetch(url)
+  const response = await authorizedFetch(url, {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -201,11 +303,15 @@ export async function sendMessage(
     attachments,
   }
 
-  const response = await fetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/messages`, {
-    method: 'POST',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(body),
-  })
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/messages`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+    },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -241,7 +347,7 @@ export async function listScripts(
   accountId: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<ScriptSummary[]> {
-  const response = await fetch(sieveScriptsUrl(accountId, baseUrl))
+  const response = await authorizedFetch(sieveScriptsUrl(accountId, baseUrl), {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -257,7 +363,11 @@ export async function getScript(
   name: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<SieveScript> {
-  const response = await fetch(`${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`)
+  const response = await authorizedFetch(
+    `${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`,
+    {},
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -277,11 +387,15 @@ export async function putScript(
   content: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
-  const response = await fetch(`${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`, {
-    method: 'PUT',
-    headers: { 'Content-Type': 'application/sieve' },
-    body: content,
-  })
+  const response = await authorizedFetch(
+    `${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/sieve' },
+      body: content,
+    },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -295,9 +409,11 @@ export async function deleteScript(
   name: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
-  const response = await fetch(`${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`, {
-    method: 'DELETE',
-  })
+  const response = await authorizedFetch(
+    `${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(name)}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -316,9 +432,10 @@ export async function activateScript(
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
   const resolvedName = name ? name : DEACTIVATE_ALL_SCRIPT_NAME
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${sieveScriptsUrl(accountId, baseUrl)}/${encodeURIComponent(resolvedName)}/activate`,
     { method: 'POST' },
+    baseUrl,
   )
   if (!response.ok) {
     await throwApiError(response)
@@ -412,13 +529,11 @@ export async function logout(baseUrl: string = DEFAULT_BASE_URL): Promise<void> 
  * GET /api/v1/accounts
  *
  * Lists the caller's own Mail Accounts, unwrapping the `{ accounts: [...] }` envelope
- * per contracts/frontend-api.md's Accounts section. `credentials: 'include'` per that
- * document's universal-cookie requirement.
+ * per contracts/frontend-api.md's Accounts section. Goes through `authorizedFetch` —
+ * bearer-token-authenticated, per the access-token hardening amendment.
  */
 export async function listAccounts(baseUrl: string = DEFAULT_BASE_URL): Promise<AccountListItem[]> {
-  const response = await fetch(`${baseUrl}/api/v1/accounts`, {
-    credentials: 'include',
-  })
+  const response = await authorizedFetch(`${baseUrl}/api/v1/accounts`, {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -438,12 +553,15 @@ export async function addAccount(
   cfg: AccountConfigRequest,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<AccountListItem> {
-  const response = await fetch(`${baseUrl}/api/v1/accounts`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cfg),
-  })
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -459,10 +577,11 @@ export async function addAccount(
  * doesn't exist or doesn't belong to the caller.
  */
 export async function removeAccount(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}`, {
-    method: 'DELETE',
-    credentials: 'include',
-  })
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -483,12 +602,15 @@ export async function updateAccountCredentials(
   cfg: AccountConfigRequest,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/credentials`, {
-    method: 'PUT',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify(cfg),
-  })
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/credentials`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(cfg),
+    },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -498,14 +620,12 @@ export async function updateAccountCredentials(
  * POST /api/v1/auth/2fa/enroll
  *
  * Starts 2FA enrollment (FR-011) — resolves with the `otpauth://` `provisioningUri`
- * to be rendered client-side as a QR code (research.md §4). `credentials: 'include'`
- * per contracts/frontend-api.md's universal-cookie requirement.
+ * to be rendered client-side as a QR code (research.md §4). Goes through
+ * `authorizedFetch` — bearer-token-authenticated, per the access-token hardening
+ * amendment.
  */
 export async function enrollTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Promise<TwoFactorEnrollResponse> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/enroll`, {
-    method: 'POST',
-    credentials: 'include',
-  })
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/2fa/enroll`, { method: 'POST' }, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -523,12 +643,15 @@ export async function verifyTwoFactor(
   code: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<RecoveryCodesResponse> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/verify`, {
-    method: 'POST',
-    credentials: 'include',
-    headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({ code }),
-  })
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/2fa/verify`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -541,10 +664,7 @@ export async function verifyTwoFactor(
  * Disables 2FA for the caller's own account (FR-013). Resolves on `204`.
  */
 export async function disableTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/disable`, {
-    method: 'POST',
-    credentials: 'include',
-  })
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/2fa/disable`, { method: 'POST' }, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -559,10 +679,11 @@ export async function disableTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Prom
 export async function regenerateRecoveryCodes(
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<RecoveryCodesResponse> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/2fa/recovery-codes/regenerate`, {
-    method: 'POST',
-    credentials: 'include',
-  })
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/2fa/recovery-codes/regenerate`,
+    { method: 'POST' },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -582,12 +703,10 @@ export async function adminDisableTwoFactor(
   userId: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
-  const response = await fetch(
+  const response = await authorizedFetch(
     `${baseUrl}/api/v1/admin/users/${encodeURIComponent(userId)}/2fa/disable`,
-    {
-      method: 'POST',
-      credentials: 'include',
-    },
+    { method: 'POST' },
+    baseUrl,
   )
   if (!response.ok) {
     await throwApiError(response)
@@ -604,9 +723,7 @@ export async function adminDisableTwoFactor(
 export async function listRecoveryActions(
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<RecoveryActionRow[]> {
-  const response = await fetch(`${baseUrl}/api/v1/admin/recovery-actions`, {
-    credentials: 'include',
-  })
+  const response = await authorizedFetch(`${baseUrl}/api/v1/admin/recovery-actions`, {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }

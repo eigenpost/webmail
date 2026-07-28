@@ -32,30 +32,39 @@ func GenerateSessionToken() (string, error) {
 	return base64.RawURLEncoding.EncodeToString(buf), nil
 }
 
-// NewSessionCookie builds the HttpOnly/Secure/SameSite=Lax cookie
-// (research.md §4) carrying token, expiring at expiresAt.
-func NewSessionCookie(token string, expiresAt time.Time) *http.Cookie {
+// NewSessionCookie builds the HttpOnly/SameSite=Strict cookie (research.md
+// §4) carrying token, expiring at expiresAt. secure controls the cookie's
+// Secure attribute -- callers MUST pass true in any real deployment
+// (the browser refuses to store a Secure cookie set over a plain HTTP
+// response), and MAY pass false only for local development over plain
+// HTTP (e.g. a Vite dev server on http://localhost), where the browser
+// would otherwise silently discard the cookie and every subsequent
+// request would appear unauthenticated.
+func NewSessionCookie(token string, expiresAt time.Time, secure bool) *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    token,
 		Path:     "/",
 		Expires:  expiresAt,
 		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
 	}
 }
 
 // ExpiredSessionCookie builds a cookie that immediately clears any existing
-// session cookie in the browser (used on Logout).
-func ExpiredSessionCookie() *http.Cookie {
+// session cookie in the browser (used on Logout). secure has the same
+// meaning as NewSessionCookie's -- it MUST match whatever value the
+// session cookie being cleared was originally set with, or the browser
+// will treat this as a different cookie and fail to clear it.
+func ExpiredSessionCookie(secure bool) *http.Cookie {
 	return &http.Cookie{
 		Name:     SessionCookieName,
 		Value:    "",
 		Path:     "/",
 		MaxAge:   -1,
 		HttpOnly: true,
-		Secure:   true,
-		SameSite: http.SameSiteLaxMode,
+		Secure:   secure,
+		SameSite: http.SameSiteStrictMode,
 	}
 }

@@ -14,7 +14,7 @@
  * iframe approach could not observe at all.
  */
 import { useEffect, useRef, useState } from 'react'
-import { fetchBodyPartUrl } from '@/lib/api'
+import { authorizedFetch, fetchBodyPartUrl } from '@/lib/api'
 import type { ApiErrorBody, ApiErrorCode } from '@/lib/api-types'
 
 export interface MessageViewProps {
@@ -47,7 +47,7 @@ export function MessageView({ accountId, folder, uid }: MessageViewProps) {
     async function run() {
       try {
         const url = fetchBodyPartUrl(accountId, folder as string, uid as number, '')
-        const response = await fetch(url, { signal: controller.signal })
+        const response = await authorizedFetch(url, { signal: controller.signal })
 
         if (!response.ok) {
           let body: Partial<ApiErrorBody> = {}

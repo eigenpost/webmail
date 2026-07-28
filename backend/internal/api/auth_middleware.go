@@ -4,27 +4,39 @@ import (
 	"context"
 	"net/http"
 	"strings"
+	"time"
 
 	"github.com/jimmy-yazji/imapio/backend/internal/auth"
 )
 
-// userContextKey is the unexported context key RequireSession stores the
-// authenticated auth.User under, retrievable via UserFromContext.
+// userContextKey is the unexported context key RequireSession/
+// RequireAccessToken store the authenticated auth.User under, retrievable
+// via UserFromContext.
 type userContextKey struct{}
 
-// UserFromContext returns the auth.User set by RequireSession for this
-// request, if any.
+// UserFromContext returns the auth.User set by RequireSession or
+// RequireAccessToken for this request, if any.
 func UserFromContext(ctx context.Context) (auth.User, bool) {
 	u, ok := ctx.Value(userContextKey{}).(auth.User)
 	return u, ok
 }
 
+// withUserContext attaches user to ctx under userContextKey{} -- the one
+// place RequireSession and RequireAccessToken share this line, so
+// UserFromContext/RequireAccountOwnership/every downstream handler works
+// unchanged regardless of which middleware authenticated the request.
+func withUserContext(ctx context.Context, user auth.User) context.Context {
+	return context.WithValue(ctx, userContextKey{}, user)
+}
+
 // RequireSession is HTTP middleware enforcing that a request carries a
-// valid session cookie, resolved via service.CurrentUser
-// (contracts/auth-api.md: "All endpoints below ... require a valid session
-// cookie (401 unauthenticated otherwise)"). On success, the authenticated
-// auth.User is attached to the request context (UserFromContext) for
-// downstream handlers/middleware (e.g. RequireAccountOwnership) to use.
+// valid session cookie, resolved via service.CurrentUser. Its only
+// remaining mount point is GET /api/v1/auth/session (contracts/auth-api.md)
+// -- every other protected resource endpoint now authorizes via
+// RequireAccessToken instead (see that middleware's doc comment for why).
+// On success, the authenticated auth.User is attached to the request
+// context (UserFromContext) for downstream handlers/middleware (e.g.
+// RequireAccountOwnership) to use.
 func RequireSession(service auth.Service) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -40,8 +52,48 @@ func RequireSession(service auth.Service) func(http.Handler) http.Handler {
 				return
 			}
 
-			ctx := context.WithValue(r.Context(), userContextKey{}, user)
-			next.ServeHTTP(w, r.WithContext(ctx))
+			next.ServeHTTP(w, r.WithContext(withUserContext(r.Context(), user)))
+		})
+	}
+}
+
+// bearerPrefix is the required Authorization header prefix RequireAccessToken
+// accepts -- anything else (missing header, wrong scheme, etc.) is rejected
+// as unauthenticated.
+const bearerPrefix = "Bearer "
+
+// RequireAccessToken is HTTP middleware enforcing that a request carries a
+// valid `Authorization: Bearer <token>` access token (encryptor.
+// VerifyAccessToken), the two-tier auth design's second tier: this is now
+// the sole authorization mechanism for every protected resource endpoint
+// (folders/messages/sieve, accounts CRUD, 2FA management, admin) -- the
+// session cookie alone no longer authorizes anything except
+// GET /api/v1/auth/session (RequireSession, above). On success, the
+// authenticated auth.User (reconstructed from the token's claims) is
+// attached to the request context via the same mechanism RequireSession
+// uses, so UserFromContext/RequireAccountOwnership/every existing
+// downstream handler keeps working unchanged. Any failure (missing header,
+// malformed token, invalid signature, expired token) responds with the same
+// generic 401 shape as RequireSession's -- deliberately not distinguishing
+// "expired" from "invalid" to the client.
+func RequireAccessToken(encryptor *auth.Encryptor) func(http.Handler) http.Handler {
+	return func(next http.Handler) http.Handler {
+		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+			header := r.Header.Get("Authorization")
+			if !strings.HasPrefix(header, bearerPrefix) {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+				return
+			}
+			token := strings.TrimPrefix(header, bearerPrefix)
+
+			claims, err := encryptor.VerifyAccessToken(token, time.Now())
+			if err != nil {
+				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+				return
+			}
+
+			user := auth.User{ID: claims.UserID, IsAdministrator: claims.IsAdministrator}
+			next.ServeHTTP(w, r.WithContext(withUserContext(r.Context(), user)))
 		})
 	}
 }

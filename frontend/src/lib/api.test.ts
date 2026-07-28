@@ -10,6 +10,7 @@ import {
   disableTwoFactor,
   enrollTwoFactor,
   fetchBodyPartUrl,
+  getAccessToken,
   getScript,
   getSession,
   listAccounts,
@@ -23,6 +24,8 @@ import {
   regenerateRecoveryCodes,
   removeAccount,
   sendMessage,
+  setAccessToken,
+  setSessionRefreshHandlers,
   updateAccountCredentials,
   verifyTwoFactor,
 } from '@/lib/api'
@@ -52,10 +55,14 @@ function jsonResponse(status: number, body: unknown): Response {
 describe('api.ts', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())
+    setAccessToken(null)
+    setSessionRefreshHandlers(null)
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    setAccessToken(null)
+    setSessionRefreshHandlers(null)
   })
 
   describe('listFolders', () => {
@@ -74,7 +81,7 @@ describe('api.ts', () => {
 
       const result = await listFolders('acct-1', BASE_URL)
 
-      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders`)
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {})
       expect(result).toEqual(folders)
     })
   })
@@ -101,6 +108,7 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(
         `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?limit=25&before=100`,
+        {},
       )
       expect(result).toEqual(messages)
     })
@@ -110,7 +118,7 @@ describe('api.ts', () => {
 
       const result = await listMessages('acct-1', 'INBOX', {}, BASE_URL)
 
-      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages`)
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages`, {})
       expect(result).toEqual(messages)
     })
 
@@ -121,6 +129,7 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(
         `${BASE_URL}/api/v1/accounts/acct-1/folders/Sent%20Items/messages`,
+        {},
       )
     })
   })
@@ -304,7 +313,7 @@ describe('api.ts', () => {
 
         const result = await listScripts('acct-1', BASE_URL)
 
-        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`)
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`, {})
         expect(result).toEqual(scripts)
       })
     })
@@ -320,7 +329,7 @@ describe('api.ts', () => {
 
         const result = await getScript('acct-1', 'my-filters', BASE_URL)
 
-        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my-filters`)
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my-filters`, {})
         expect(result).toEqual(script)
       })
 
@@ -330,7 +339,7 @@ describe('api.ts', () => {
 
         await getScript('acct-1', 'my filters', BASE_URL)
 
-        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my%20filters`)
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts/my%20filters`, {})
       })
 
       it('throws ApiError with code not_found on a 404 not_found body', async () => {
@@ -461,6 +470,8 @@ describe('api.ts', () => {
         userId: 'user-1',
         isAdministrator: false,
         twoFactorEnabled: true,
+        accessToken: 'token-abc',
+        accessTokenExpiresAt: '2026-07-28T10:10:00Z',
       }
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, session))
 
@@ -491,7 +502,12 @@ describe('api.ts', () => {
     }
 
     it('POSTs the request with credentials: include and parses an "ok" result', async () => {
-      const result: LoginResult = { status: 'ok', userId: 'user-1' }
+      const result: LoginResult = {
+        status: 'ok',
+        userId: 'user-1',
+        accessToken: 'token-abc',
+        accessTokenExpiresAt: '2026-07-28T10:10:00Z',
+      }
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, result))
 
       const returned = await login(request, BASE_URL)
@@ -539,7 +555,12 @@ describe('api.ts', () => {
 
   describe('completeTwoFactorLogin', () => {
     it('POSTs pendingLoginToken/code with credentials: include and parses an "ok" result', async () => {
-      const result: LoginResult = { status: 'ok', userId: 'user-1' }
+      const result: LoginResult = {
+        status: 'ok',
+        userId: 'user-1',
+        accessToken: 'token-abc',
+        accessTokenExpiresAt: '2026-07-28T10:10:00Z',
+      }
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, result))
 
       const returned = await completeTwoFactorLogin({ pendingLoginToken: 'token-1', code: '123456' }, BASE_URL)
@@ -586,16 +607,19 @@ describe('api.ts', () => {
   })
 
   describe('listAccounts', () => {
-    it('GETs with credentials: include and parses accounts from a 200 response', async () => {
+    it('GETs with a bearer Authorization header and parses accounts from a 200 response', async () => {
       const accounts: AccountListItem[] = [
         { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
         { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
       ]
+      setAccessToken('token-abc')
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { accounts }))
 
       const result = await listAccounts(BASE_URL)
 
-      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts`, { credentials: 'include' })
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts`, {
+        headers: { Authorization: 'Bearer token-abc' },
+      })
       expect(result).toEqual(accounts)
     })
   })
@@ -607,7 +631,8 @@ describe('api.ts', () => {
       sieve: null,
     }
 
-    it('POSTs the config with credentials: include and parses the created account on 201', async () => {
+    it('POSTs the config with a bearer Authorization header and parses the created account on 201', async () => {
+      setAccessToken('token-abc')
       const created: AccountListItem = {
         id: 'acct-2',
         imapUsername: 'alice@hobby.example',
@@ -620,8 +645,7 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts`, {
         method: 'POST',
-        credentials: 'include',
-        headers: { 'Content-Type': 'application/json' },
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-abc' },
         body: JSON.stringify(cfg),
       })
       expect(result).toEqual(created)
@@ -640,14 +664,13 @@ describe('api.ts', () => {
   })
 
   describe('removeAccount', () => {
-    it('DELETEs the correct URL with credentials: include and resolves on 204', async () => {
+    it('DELETEs the correct URL and resolves on 204', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
       await expect(removeAccount('acct-2', BASE_URL)).resolves.toBeUndefined()
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-2`, {
         method: 'DELETE',
-        credentials: 'include',
       })
     })
 
@@ -658,7 +681,6 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct%202`, {
         method: 'DELETE',
-        credentials: 'include',
       })
     })
 
@@ -692,14 +714,13 @@ describe('api.ts', () => {
       sieve: null,
     }
 
-    it('PUTs the config with credentials: include and resolves on 204', async () => {
+    it('PUTs the config and resolves on 204', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
       await expect(updateAccountCredentials('acct-2', cfg, BASE_URL)).resolves.toBeUndefined()
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-2/credentials`, {
         method: 'PUT',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(cfg),
       })
@@ -740,7 +761,7 @@ describe('api.ts', () => {
   })
 
   describe('enrollTwoFactor', () => {
-    it('POSTs with credentials: include and parses provisioningUri from a 200 response', async () => {
+    it('POSTs and parses provisioningUri from a 200 response', async () => {
       const provisioningUri = 'otpauth://totp/Imapio:alice@example.com?secret=ABC&issuer=Imapio'
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { provisioningUri }))
 
@@ -748,14 +769,13 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/enroll`, {
         method: 'POST',
-        credentials: 'include',
       })
       expect(result).toEqual({ provisioningUri })
     })
   })
 
   describe('verifyTwoFactor', () => {
-    it('POSTs the code with credentials: include and parses recoveryCodes from a 200 response', async () => {
+    it('POSTs the code and parses recoveryCodes from a 200 response', async () => {
       const recoveryCodes = ['ABCD-1234', 'EFGH-5678']
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { recoveryCodes }))
 
@@ -763,7 +783,6 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/verify`, {
         method: 'POST',
-        credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify({ code: '123456' }),
       })
@@ -783,20 +802,19 @@ describe('api.ts', () => {
   })
 
   describe('disableTwoFactor', () => {
-    it('POSTs with credentials: include and resolves on 204', async () => {
+    it('POSTs and resolves on 204', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
       await expect(disableTwoFactor(BASE_URL)).resolves.toBeUndefined()
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/disable`, {
         method: 'POST',
-        credentials: 'include',
       })
     })
   })
 
   describe('regenerateRecoveryCodes', () => {
-    it('POSTs with credentials: include and parses recoveryCodes from a 200 response', async () => {
+    it('POSTs and parses recoveryCodes from a 200 response', async () => {
       const recoveryCodes = ['WXYZ-9999']
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { recoveryCodes }))
 
@@ -804,21 +822,19 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/recovery-codes/regenerate`, {
         method: 'POST',
-        credentials: 'include',
       })
       expect(result).toEqual({ recoveryCodes })
     })
   })
 
   describe('adminDisableTwoFactor', () => {
-    it('POSTs to the correct URL with credentials: include and resolves on 204', async () => {
+    it('POSTs to the correct URL and resolves on 204', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
       await expect(adminDisableTwoFactor('user-1', BASE_URL)).resolves.toBeUndefined()
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/admin/users/user-1/2fa/disable`, {
         method: 'POST',
-        credentials: 'include',
       })
     })
 
@@ -829,7 +845,6 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/admin/users/user%201/2fa/disable`, {
         method: 'POST',
-        credentials: 'include',
       })
     })
 
@@ -857,7 +872,7 @@ describe('api.ts', () => {
   })
 
   describe('listRecoveryActions', () => {
-    it('GETs with credentials: include and parses actions from a 200 response', async () => {
+    it('GETs and parses actions from a 200 response', async () => {
       const actions: RecoveryActionRow[] = [
         {
           id: 'action-1',
@@ -871,9 +886,7 @@ describe('api.ts', () => {
 
       const result = await listRecoveryActions(BASE_URL)
 
-      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/admin/recovery-actions`, {
-        credentials: 'include',
-      })
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/admin/recovery-actions`, {})
       expect(result).toEqual(actions)
     })
 
@@ -886,6 +899,136 @@ describe('api.ts', () => {
         status: 403,
         code: 'administrator_required',
       })
+    })
+  })
+
+  describe('access-token store', () => {
+    it('attaches no Authorization header when no token has been set', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { folders: [] }))
+
+      await listFolders('acct-1', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {})
+      expect(getAccessToken()).toBeNull()
+    })
+
+    it('attaches an Authorization: Bearer header once a token is set', async () => {
+      setAccessToken('token-abc')
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { folders: [] }))
+
+      await listFolders('acct-1', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {
+        headers: { Authorization: 'Bearer token-abc' },
+      })
+      expect(getAccessToken()).toBe('token-abc')
+    })
+
+    it('clears the token when set to null', () => {
+      setAccessToken('token-abc')
+      setAccessToken(null)
+
+      expect(getAccessToken()).toBeNull()
+    })
+  })
+
+  describe('authorizedFetch — silent refresh-and-retry on 401', () => {
+    const url = `${BASE_URL}/api/v1/accounts/acct-1/folders`
+
+    it('refreshes the token exactly once via getSession and retries the original request', async () => {
+      setAccessToken('stale-token')
+
+      vi.mocked(fetch)
+        // 1) original request, attached with the stale token, comes back 401.
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+        // 2) the internal getSession() refresh call succeeds with a fresh token.
+        .mockResolvedValueOnce(
+          jsonResponse(200, {
+            userId: 'user-1',
+            isAdministrator: false,
+            twoFactorEnabled: false,
+            accessToken: 'fresh-token',
+            accessTokenExpiresAt: '2026-07-28T10:20:00Z',
+          }),
+        )
+        // 3) the retried original request, now with the fresh token, succeeds.
+        .mockResolvedValueOnce(jsonResponse(200, { folders: [] }))
+
+      const result = await listFolders('acct-1', BASE_URL)
+
+      expect(result).toEqual([])
+      expect(fetch).toHaveBeenCalledTimes(3)
+      expect(fetch).toHaveBeenNthCalledWith(1, url, { headers: { Authorization: 'Bearer stale-token' } })
+      expect(fetch).toHaveBeenNthCalledWith(2, `${BASE_URL}/api/v1/auth/session`, { credentials: 'include' })
+      expect(fetch).toHaveBeenNthCalledWith(3, url, { headers: { Authorization: 'Bearer fresh-token' } })
+      expect(getAccessToken()).toBe('fresh-token')
+    })
+
+    it('notifies the registered onRefreshed handler with the fresh SessionResponse', async () => {
+      setAccessToken('stale-token')
+      const onRefreshed = vi.fn()
+      const onExpired = vi.fn()
+      setSessionRefreshHandlers({ onRefreshed, onExpired })
+
+      const freshSession = {
+        userId: 'user-1',
+        isAdministrator: true,
+        twoFactorEnabled: true,
+        accessToken: 'fresh-token',
+        accessTokenExpiresAt: '2026-07-28T10:20:00Z',
+      }
+
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+        .mockResolvedValueOnce(jsonResponse(200, freshSession))
+        .mockResolvedValueOnce(jsonResponse(200, { folders: [] }))
+
+      await listFolders('acct-1', BASE_URL)
+
+      expect(onRefreshed).toHaveBeenCalledTimes(1)
+      expect(onRefreshed).toHaveBeenCalledWith(freshSession)
+      expect(onExpired).not.toHaveBeenCalled()
+    })
+
+    it('does not loop — a retried request that 401s again is propagated as-is', async () => {
+      setAccessToken('stale-token')
+
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+        .mockResolvedValueOnce(
+          jsonResponse(200, {
+            userId: 'user-1',
+            isAdministrator: false,
+            twoFactorEnabled: false,
+            accessToken: 'fresh-token',
+            accessTokenExpiresAt: '2026-07-28T10:20:00Z',
+          }),
+        )
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'still expired' }))
+
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({
+        status: 401,
+        code: 'unauthenticated',
+      })
+      expect(fetch).toHaveBeenCalledTimes(3)
+    })
+
+    it('propagates the original 401 without looping when the refresh call itself fails', async () => {
+      setAccessToken('stale-token')
+      const onExpired = vi.fn()
+      setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired })
+
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+        .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'no active session' }))
+
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({
+        status: 401,
+        code: 'unauthenticated',
+      })
+      // Exactly 2 calls: the original attempt and the failed refresh — no retry attempted.
+      expect(fetch).toHaveBeenCalledTimes(2)
+      expect(onExpired).toHaveBeenCalledTimes(1)
     })
   })
 })

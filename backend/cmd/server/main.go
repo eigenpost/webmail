@@ -49,20 +49,24 @@ func main() {
 	if ok {
 		defer pool.Close()
 
-		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService))
+		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies()))
 
 		// --- Two-factor authentication wiring (tasks.md T040) ---
 		//
 		// Every 2FA endpoint the caller manages for their own account
-		// (enroll/verify/disable/regenerate) requires RequireSession, same
-		// as GET/POST /api/v1/accounts above -- auth.Service's own methods
-		// are scoped to the authenticated userID (research.md §7).
+		// (enroll/verify/disable/regenerate) requires RequireAccessToken,
+		// same as GET/POST /api/v1/accounts above -- auth.Service's own
+		// methods are scoped to the authenticated userID (research.md §7).
+		// RequireSession remains mounted only on GET /api/v1/auth/session
+		// (registered inside NewAuthHandlers) -- the two-tier auth design's
+		// deliberate exception, since that endpoint is the sole means of
+		// refreshing an access token and so must stay cookie-authenticated.
 		// POST /api/v1/auth/login/2fa is deliberately NOT wrapped here: it
 		// authenticates via the pending-login token carried in its own
 		// request body (contracts/auth-api.md), not a session cookie, and
 		// is registered inside NewAuthHandlers alongside login/logout/
 		// session instead.
-		twoFactorHandler := api.RequireSession(authService)(api.NewTwoFactorHandlers(authService))
+		twoFactorHandler := api.RequireAccessToken(encryptor)(api.NewTwoFactorHandlers(authService))
 		mux.Handle("POST /api/v1/auth/2fa/enroll", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/verify", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
@@ -71,7 +75,7 @@ func main() {
 		// --- Account management wiring (tasks.md T027) ---
 		//
 		// GET/POST /api/v1/accounts and DELETE /api/v1/accounts/{accountID}
-		// need only RequireSession, not the RequireAccountOwnership check
+		// need only RequireAccessToken, not the RequireAccountOwnership check
 		// below: auth.Service.ListAccounts/AddAccount/RemoveAccount are
 		// already scoped/owner-checked internally (research.md §7;
 		// RemoveAccount's own store.GetMailAccount(ctx, userID, accountID)
@@ -88,7 +92,7 @@ func main() {
 		// UpdateCredentials is itself scoped to (userID, accountID)
 		// (contracts/auth-engine.go.md), exactly like AddAccount/
 		// RemoveAccount above.
-		accountsHandler := api.RequireSession(authService)(api.NewAccountsHandlers(authService))
+		accountsHandler := api.RequireAccessToken(encryptor)(api.NewAccountsHandlers(authService))
 		mux.Handle("GET /api/v1/accounts", accountsHandler)
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
@@ -96,15 +100,15 @@ func main() {
 
 		// --- Administrator recovery wiring (tasks.md T045) ---
 		//
-		// Both admin endpoints need only RequireSession, same reasoning as
-		// the account-management routes above: auth.Service.
+		// Both admin endpoints need only RequireAccessToken, same reasoning
+		// as the account-management routes above: auth.Service.
 		// AdminDisableTwoFactor/ListRecoveryActions themselves re-verify the
 		// caller's administrator role (contracts/auth-engine.go.md,
 		// ErrNotAdministrator) rather than trusting anything derived here,
 		// so no separate "require administrator" middleware exists --
 		// admin_handlers.go's own error mapping is the only enforcement
 		// point needed at this layer.
-		adminHandler := api.RequireSession(authService)(api.NewAdminHandlers(authService))
+		adminHandler := api.RequireAccessToken(encryptor)(api.NewAdminHandlers(authService))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
 
@@ -158,7 +162,7 @@ func main() {
 		}
 
 		requireAuth := func(h http.Handler) http.Handler {
-			return api.RequireSession(authService)(api.RequireAccountOwnership(checkOwnership)(h))
+			return api.RequireAccessToken(encryptor)(api.RequireAccountOwnership(checkOwnership)(h))
 		}
 
 		resolveIMAPEngine := func(ctx context.Context, accountID string) (imap.Engine, error) {
@@ -319,6 +323,18 @@ func main() {
 // degrade-gracefully convention for the IMAP/SMTP/Sieve account wiring this
 // supersedes: the process keeps running and /healthz keeps working, only
 // the authenticated routes are left unmounted.
+// secureCookies reports whether the session cookie's Secure attribute
+// should be set, read from IMAPIO_COOKIE_SECURE (default true -- any real
+// deployment MUST leave this at the default). Set to "false" only for
+// local development, where the frontend is served over plain HTTP (e.g.
+// a Vite dev server on http://localhost): browsers silently discard a
+// Secure cookie set over a non-HTTPS response, which otherwise makes every
+// login appear to succeed while every subsequent request comes back
+// unauthenticated.
+func secureCookies() bool {
+	return os.Getenv("IMAPIO_COOKIE_SECURE") != "false"
+}
+
 func setupAuth(logger *slog.Logger) (pool *pgxpool.Pool, service auth.Service, store auth.Store, encryptor *auth.Encryptor, ok bool) {
 	dbURL := os.Getenv("IMAPIO_DATABASE_URL")
 	if dbURL == "" {

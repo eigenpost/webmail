@@ -35,7 +35,7 @@ func TestGenerateSessionTokenUniquenessAndLength(t *testing.T) {
 
 func TestNewSessionCookieAttributes(t *testing.T) {
 	expires := time.Now().Add(time.Hour)
-	cookie := NewSessionCookie("some-token", expires)
+	cookie := NewSessionCookie("some-token", expires, true)
 
 	if cookie.Name != SessionCookieName {
 		t.Fatalf("cookie name = %q, want %q", cookie.Name, SessionCookieName)
@@ -47,18 +47,26 @@ func TestNewSessionCookieAttributes(t *testing.T) {
 		t.Fatalf("cookie must be HttpOnly")
 	}
 	if !cookie.Secure {
-		t.Fatalf("cookie must be Secure")
+		t.Fatalf("cookie must be Secure when secure=true")
 	}
-	if cookie.SameSite != http.SameSiteLaxMode {
-		t.Fatalf("cookie SameSite = %v, want Lax", cookie.SameSite)
+	if cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("cookie SameSite = %v, want Strict", cookie.SameSite)
 	}
 	if !cookie.Expires.Equal(expires) {
 		t.Fatalf("cookie Expires = %v, want %v", cookie.Expires, expires)
 	}
 }
 
+func TestNewSessionCookieInsecureForLocalDevelopment(t *testing.T) {
+	cookie := NewSessionCookie("some-token", time.Now().Add(time.Hour), false)
+
+	if cookie.Secure {
+		t.Fatalf("cookie must not be Secure when secure=false, or a plain-HTTP browser silently discards it")
+	}
+}
+
 func TestExpiredSessionCookieClearsToken(t *testing.T) {
-	cookie := ExpiredSessionCookie()
+	cookie := ExpiredSessionCookie(true)
 
 	if cookie.Value != "" {
 		t.Fatalf("expired cookie value = %q, want empty", cookie.Value)
@@ -66,7 +74,7 @@ func TestExpiredSessionCookieClearsToken(t *testing.T) {
 	if cookie.MaxAge >= 0 {
 		t.Fatalf("expired cookie MaxAge = %d, want negative (delete immediately)", cookie.MaxAge)
 	}
-	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteLaxMode {
-		t.Fatalf("expired cookie must retain HttpOnly/Secure/SameSite=Lax attributes")
+	if !cookie.HttpOnly || !cookie.Secure || cookie.SameSite != http.SameSiteStrictMode {
+		t.Fatalf("expired cookie must retain HttpOnly/Secure/SameSite=Strict attributes when secure=true")
 	}
 }

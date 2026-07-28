@@ -12,7 +12,7 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
-import { ApiError, getSession } from '@/lib/api'
+import { ApiError, getAccessToken, getSession, setAccessToken } from '@/lib/api'
 
 function wrapper({ children }: { children: ReactNode }) {
   return createElement(SessionProvider, null, children)
@@ -21,10 +21,12 @@ function wrapper({ children }: { children: ReactNode }) {
 describe('useSession / SessionProvider', () => {
   beforeEach(() => {
     vi.mocked(getSession).mockReset()
+    setAccessToken(null)
   })
 
   afterEach(() => {
     vi.restoreAllMocks()
+    setAccessToken(null)
   })
 
   it('throws when used outside a SessionProvider', () => {
@@ -49,6 +51,7 @@ describe('useSession / SessionProvider', () => {
 
     expect(result.current.session).toEqual({ status: 'unauthenticated' })
     expect(result.current.activeAccountId).toBeNull()
+    expect(getAccessToken()).toBeNull()
   })
 
   it('bootstraps to authenticated on a 200 getSession response, exposing parsed fields', async () => {
@@ -56,6 +59,8 @@ describe('useSession / SessionProvider', () => {
       userId: 'user-1',
       isAdministrator: true,
       twoFactorEnabled: false,
+      accessToken: 'token-abc',
+      accessTokenExpiresAt: '2026-07-28T10:20:00Z',
     })
 
     const { result } = renderHook(() => useSession(), { wrapper })
@@ -68,5 +73,6 @@ describe('useSession / SessionProvider', () => {
       isAdministrator: true,
       twoFactorEnabled: false,
     })
+    expect(getAccessToken()).toBe('token-abc')
   })
 })

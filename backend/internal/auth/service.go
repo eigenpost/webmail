@@ -24,9 +24,16 @@ type LoginRequest struct {
 	IMAPSecret   string // never logged
 }
 
-// LoginResult is returned by a successful (non-2FA-pending) Login.
+// LoginResult is returned by a successful (non-2FA-pending) Login, and by
+// CompleteTwoFactorLogin. AccessToken/AccessTokenExpiresAt are this
+// package's short-lived, stateless, self-verifying bearer token (see
+// access_token.go) -- the two-tier auth design's second tier, minted
+// alongside the session cookie on every successful login so the caller
+// never needs a separate round trip to get one.
 type LoginResult struct {
-	Session Session
+	Session              Session
+	AccessToken          string
+	AccessTokenExpiresAt time.Time
 }
 
 // AccountSummary is the caller-facing view of a Mail Account -- never
@@ -104,8 +111,10 @@ type Service interface {
 
 	// CompleteTwoFactorLogin finishes a login that returned
 	// ErrTwoFactorRequired, given the PendingLoginToken and a TOTP code (or
-	// an unused recovery code). Returns a Session on success.
-	CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (Session, error)
+	// an unused recovery code). Returns a LoginResult (Session + a freshly
+	// minted access token) on success, exactly like Login's own successful
+	// return shape.
+	CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (LoginResult, error)
 
 	// Logout deletes the Session identified by token, if any (idempotent).
 	Logout(ctx context.Context, token string) error
@@ -165,6 +174,16 @@ type Service interface {
 	// ListRecoveryActions returns the audit trail (FR-020), restricted to
 	// administrators (ErrNotAdministrator otherwise).
 	ListRecoveryActions(ctx context.Context, adminUserID string) ([]RecoveryActionRecord, error)
+
+	// MintAccessToken mints a fresh, short-lived (AccessTokenTTL) bearer
+	// access token embedding user's identity/administrator role -- the
+	// two-tier auth design's second tier (access_token.go). Called by Login/
+	// CompleteTwoFactorLogin on every successful login, and by
+	// GET /api/v1/auth/session on every call (its "silent refresh" dual
+	// role, contracts/auth-api.md). Does no I/O, but still respects ctx
+	// cancellation like every other Service method, for interface
+	// consistency (Constitution Principle I).
+	MintAccessToken(ctx context.Context, user User) (token string, expiresAt time.Time, err error)
 }
 
 // imapConnectFunc abstracts internal/imap.Session.Connect for test
@@ -361,7 +380,42 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: issue session: %w", err)
 	}
-	return LoginResult{Session: session}, nil
+
+	accessToken, accessTokenExpiresAt, err := s.mintAccessToken(user)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("auth: login: mint access token: %w", err)
+	}
+
+	return LoginResult{
+		Session:              session,
+		AccessToken:          accessToken,
+		AccessTokenExpiresAt: accessTokenExpiresAt,
+	}, nil
+}
+
+// mintAccessToken is the shared, unexported implementation both
+// Service.MintAccessToken and Login/CompleteTwoFactorLogin's own
+// access-token-minting step go through -- no parallel embed-and-sign logic.
+func (s *service) mintAccessToken(user User) (token string, expiresAt time.Time, err error) {
+	expiresAt = s.now().Add(AccessTokenTTL)
+	claims := AccessTokenClaims{
+		UserID:          user.ID,
+		IsAdministrator: user.IsAdministrator,
+		ExpiresAt:       expiresAt,
+	}
+	token, err = s.encryptor.MintAccessToken(claims)
+	if err != nil {
+		return "", time.Time{}, err
+	}
+	return token, expiresAt, nil
+}
+
+// MintAccessToken implements Service.MintAccessToken.
+func (s *service) MintAccessToken(ctx context.Context, user User) (string, time.Time, error) {
+	if err := ctx.Err(); err != nil {
+		return "", time.Time{}, err
+	}
+	return s.mintAccessToken(user)
 }
 
 // beginPendingLogin records a new pending two-factor login for userID and
@@ -410,14 +464,14 @@ func (s *service) issueSession(ctx context.Context, userID string) (Session, err
 // validates code as either a current TOTP code or an unused recovery code,
 // and, on success, issues a Session exactly like Login's own
 // session-issuance path (issueSession).
-func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (Session, error) {
+func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (LoginResult, error) {
 	if err := ctx.Err(); err != nil {
-		return Session{}, err
+		return LoginResult{}, err
 	}
 
 	userID, ok := s.lookupPendingLogin(pendingLoginToken)
 	if !ok {
-		return Session{}, ErrInvalidCredentials
+		return LoginResult{}, ErrInvalidCredentials
 	}
 
 	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, userID)
@@ -425,19 +479,33 @@ func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken 
 		// The pending login was for a User whose Two-Factor Credential has
 		// since been removed (e.g. an administrator's recovery action) --
 		// no code can complete it.
-		return Session{}, ErrInvalidCredentials
+		return LoginResult{}, ErrInvalidCredentials
 	}
 
 	if s.verifyTOTPOrRecoveryCode(ctx, userID, cred, code) {
 		s.consumePendingLogin(pendingLoginToken)
 		session, err := s.issueSession(ctx, userID)
 		if err != nil {
-			return Session{}, fmt.Errorf("auth: complete two-factor login: issue session: %w", err)
+			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: issue session: %w", err)
 		}
-		return session, nil
+
+		user, err := s.store.GetUserByID(ctx, userID)
+		if err != nil {
+			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: %w", err)
+		}
+		accessToken, accessTokenExpiresAt, err := s.mintAccessToken(user)
+		if err != nil {
+			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: mint access token: %w", err)
+		}
+
+		return LoginResult{
+			Session:              session,
+			AccessToken:          accessToken,
+			AccessTokenExpiresAt: accessTokenExpiresAt,
+		}, nil
 	}
 
-	return Session{}, ErrInvalidCredentials
+	return LoginResult{}, ErrInvalidCredentials
 }
 
 // lookupPendingLogin returns the userID a still-valid (unexpired)

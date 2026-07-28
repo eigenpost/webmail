@@ -55,11 +55,13 @@ describe('TwoFactorChallenge', () => {
 
   it('submits a code and calls completeTwoFactorLogin with the pending token', async () => {
     stubSession()
-    mockedCompleteTwoFactorLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1' })
+    mockedCompleteTwoFactorLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1', accessToken: 'token-abc', accessTokenExpiresAt: '2026-07-28T10:20:00Z' })
     mockedGetSession.mockResolvedValueOnce({
       userId: 'user-1',
       isAdministrator: false,
       twoFactorEnabled: true,
+      accessToken: 'token-abc',
+      accessTokenExpiresAt: '2026-07-28T10:20:00Z',
     })
 
     renderChallenge()
@@ -94,11 +96,13 @@ describe('TwoFactorChallenge', () => {
   it('completes login on success', async () => {
     const setAuthenticated = vi.fn()
     stubSession({ setAuthenticated })
-    mockedCompleteTwoFactorLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1' })
+    mockedCompleteTwoFactorLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1', accessToken: 'token-abc', accessTokenExpiresAt: '2026-07-28T10:20:00Z' })
     mockedGetSession.mockResolvedValueOnce({
       userId: 'user-1',
       isAdministrator: true,
       twoFactorEnabled: true,
+      accessToken: 'token-abc',
+      accessTokenExpiresAt: '2026-07-28T10:20:00Z',
     })
 
     renderChallenge()

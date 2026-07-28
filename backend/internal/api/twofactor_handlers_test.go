@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/jimmy-yazji/imapio/backend/internal/auth"
 )
@@ -256,14 +257,18 @@ func TestHandleRegenerateRecoveryCodes_Unauthenticated(t *testing.T) {
 
 func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
 	svc := &fakeAuthService{
-		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.Session, error) {
+		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.LoginResult, error) {
 			if pendingLoginToken != "pending-token-123" || code != "123456" {
 				t.Errorf("CompleteTwoFactorLogin got (token, code) = (%q, %q)", pendingLoginToken, code)
 			}
-			return auth.Session{Token: "sesstoken", UserID: "user-1"}, nil
+			return auth.LoginResult{
+				Session:              auth.Session{Token: "sesstoken", UserID: "user-1"},
+				AccessToken:          "access-token-abc",
+				AccessTokenExpiresAt: time.Now().Add(auth.AccessTokenTTL),
+			}, nil
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/2fa", strings.NewReader(`{"pendingLoginToken":"pending-token-123","code":"123456"}`))
 	rec := httptest.NewRecorder()
@@ -297,11 +302,11 @@ func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
 
 func TestHandleCompleteTwoFactorLogin_InvalidCredentials_401(t *testing.T) {
 	svc := &fakeAuthService{
-		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.Session, error) {
-			return auth.Session{}, errors.New("boom") // handler must not distinguish the reason (FR-015)
+		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.LoginResult, error) {
+			return auth.LoginResult{}, errors.New("boom") // handler must not distinguish the reason (FR-015)
 		},
 	}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/2fa", strings.NewReader(`{"pendingLoginToken":"bad","code":"000000"}`))
 	rec := httptest.NewRecorder()
@@ -326,7 +331,7 @@ func TestHandleCompleteTwoFactorLogin_InvalidCredentials_401(t *testing.T) {
 
 func TestHandleCompleteTwoFactorLogin_MalformedJSON(t *testing.T) {
 	svc := &fakeAuthService{}
-	handler := NewAuthHandlers(svc)
+	handler := NewAuthHandlers(svc, true)
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login/2fa", strings.NewReader(`{not-json`))
 	rec := httptest.NewRecorder()

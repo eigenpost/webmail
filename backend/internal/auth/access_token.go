@@ -1,0 +1,137 @@
+package auth
+
+import (
+	"crypto/hmac"
+	"crypto/sha256"
+	"crypto/subtle"
+	"encoding/base64"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// AccessTokenTTL is how long a minted access token remains valid (see this
+// file's package doc note in service.go/auth_handlers.go: short-lived,
+// stateless, self-verifying, distinct from the much longer-lived session
+// cookie -- the two-tier auth design this package now implements).
+const AccessTokenTTL = 10 * time.Minute
+
+// accessTokenHMACInfo is the domain-separation string used to derive a
+// dedicated HMAC subkey from the master key, so this access-token signing
+// use is cryptographically distinct from crypto.go's AES-256-GCM use of the
+// same master key (both are HMAC-SHA256(masterKey, accessTokenHMACInfo)
+// derivations -- standard HKDF-like domain separation via a fixed label,
+// not a second independently-managed secret).
+const accessTokenHMACInfo = "imapio-access-token-v1"
+
+// accessTokenSubkey derives the HMAC signing key for access tokens from
+// masterKey, domain-separated from crypto.go's AES-256-GCM use of the same
+// key via accessTokenHMACInfo.
+func accessTokenSubkey(masterKey []byte) []byte {
+	mac := hmac.New(sha256.New, masterKey)
+	// hmac.Hash.Write never returns an error (crypto/hmac's documented
+	// contract).
+	_, _ = mac.Write([]byte(accessTokenHMACInfo))
+	return mac.Sum(nil)
+}
+
+// AccessTokenClaims is the payload MintAccessToken/VerifyAccessToken embed
+// in an access token -- deliberately minimal, mirroring auth.User's fields
+// a downstream handler actually needs from request context (UserFromContext).
+type AccessTokenClaims struct {
+	UserID          string
+	IsAdministrator bool
+	ExpiresAt       time.Time
+}
+
+// encodeAccessTokenPayload renders claims into the compact, deterministic
+// form MintAccessToken signs and VerifyAccessToken parses back.
+func encodeAccessTokenPayload(claims AccessTokenClaims) []byte {
+	payload := claims.UserID + "|" + strconv.FormatBool(claims.IsAdministrator) + "|" + strconv.FormatInt(claims.ExpiresAt.Unix(), 10)
+	return []byte(payload)
+}
+
+// MintAccessToken signs claims into an opaque, self-verifying bearer token:
+// base64url(payload) + "." + base64url(HMAC-SHA256(subkey, payload)). Never
+// logs the token, the master key, or the payload.
+func (e *Encryptor) MintAccessToken(claims AccessTokenClaims) (string, error) {
+	payload := encodeAccessTokenPayload(claims)
+
+	mac := hmac.New(sha256.New, accessTokenSubkey(e.key))
+	_, _ = mac.Write(payload)
+	signature := mac.Sum(nil)
+
+	return base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(signature), nil
+}
+
+// VerifyAccessToken verifies token's signature (constant-time comparison,
+// matching this package's existing TOTP/recovery-code verification
+// convention) and, if valid, parses its payload -- returning
+// ErrInvalidAccessToken for any malformed/unsigned/tampered token, or
+// ErrAccessTokenExpired if the signature checks out but claims.ExpiresAt is
+// in the past relative to now. Both map to the same externally-visible 401,
+// but are kept distinguishable in Go code per this package's existing
+// errors.go taxonomy style.
+func (e *Encryptor) VerifyAccessToken(token string, now time.Time) (AccessTokenClaims, error) {
+	parts := strings.SplitN(token, ".", 2)
+	if len(parts) != 2 {
+		return AccessTokenClaims{}, ErrInvalidAccessToken
+	}
+
+	payload, err := base64.RawURLEncoding.DecodeString(parts[0])
+	if err != nil {
+		return AccessTokenClaims{}, ErrInvalidAccessToken
+	}
+	signature, err := base64.RawURLEncoding.DecodeString(parts[1])
+	if err != nil {
+		return AccessTokenClaims{}, ErrInvalidAccessToken
+	}
+
+	mac := hmac.New(sha256.New, accessTokenSubkey(e.key))
+	_, _ = mac.Write(payload)
+	expectedSignature := mac.Sum(nil)
+
+	if len(signature) != len(expectedSignature) || subtle.ConstantTimeCompare(signature, expectedSignature) != 1 {
+		return AccessTokenClaims{}, ErrInvalidAccessToken
+	}
+
+	claims, ok := parseAccessTokenPayload(string(payload))
+	if !ok {
+		return AccessTokenClaims{}, ErrInvalidAccessToken
+	}
+
+	if now.After(claims.ExpiresAt) {
+		return AccessTokenClaims{}, ErrAccessTokenExpired
+	}
+
+	return claims, nil
+}
+
+// parseAccessTokenPayload reverses encodeAccessTokenPayload.
+func parseAccessTokenPayload(payload string) (AccessTokenClaims, bool) {
+	parts := strings.SplitN(payload, "|", 3)
+	if len(parts) != 3 {
+		return AccessTokenClaims{}, false
+	}
+
+	userID := parts[0]
+	if userID == "" {
+		return AccessTokenClaims{}, false
+	}
+
+	isAdministrator, err := strconv.ParseBool(parts[1])
+	if err != nil {
+		return AccessTokenClaims{}, false
+	}
+
+	expiresAtUnix, err := strconv.ParseInt(parts[2], 10, 64)
+	if err != nil {
+		return AccessTokenClaims{}, false
+	}
+
+	return AccessTokenClaims{
+		UserID:          userID,
+		IsAdministrator: isAdministrator,
+		ExpiresAt:       time.Unix(expiresAtUnix, 0),
+	}, true
+}

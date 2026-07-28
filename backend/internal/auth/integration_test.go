@@ -322,4 +322,45 @@ func TestService_Integration(t *testing.T) {
 	if !foundRecord {
 		t.Fatalf("ListRecoveryActions() = %+v, want a record for administrator %q disabling user %q's 2FA", actions, adminUser.ID, user.ID)
 	}
+
+	// --- Two-tier auth: the access token minted alongside a real login's
+	// Session round-trips against the real User fetched from the real
+	// store, and an expired-claims token is rejected. ---
+	if finalLogin.AccessToken == "" {
+		t.Fatalf("Login (after admin-disable-2FA) returned an empty AccessToken -- want the two-tier auth design's bearer token minted alongside every successful login")
+	}
+
+	claims, err := svc.encryptor.VerifyAccessToken(finalLogin.AccessToken, time.Now())
+	if err != nil {
+		t.Fatalf("VerifyAccessToken(finalLogin.AccessToken) error = %v, want nil", err)
+	}
+	if claims.UserID != user.ID {
+		t.Fatalf("VerifyAccessToken claims.UserID = %q, want %q", claims.UserID, user.ID)
+	}
+
+	mintedToken, mintedExpiresAt, err := svc.MintAccessToken(ctx, user)
+	if err != nil {
+		t.Fatalf("MintAccessToken error = %v, want nil", err)
+	}
+	if mintedExpiresAt.Before(time.Now()) {
+		t.Fatalf("MintAccessToken() expiresAt = %v, want a time in the future", mintedExpiresAt)
+	}
+	roundTripClaims, err := svc.encryptor.VerifyAccessToken(mintedToken, time.Now())
+	if err != nil {
+		t.Fatalf("VerifyAccessToken(MintAccessToken's own token) error = %v, want nil", err)
+	}
+	if roundTripClaims.UserID != user.ID {
+		t.Fatalf("VerifyAccessToken(MintAccessToken's token) claims.UserID = %q, want %q", roundTripClaims.UserID, user.ID)
+	}
+
+	expiredToken, err := svc.encryptor.MintAccessToken(AccessTokenClaims{
+		UserID:    user.ID,
+		ExpiresAt: time.Now().Add(-time.Minute),
+	})
+	if err != nil {
+		t.Fatalf("MintAccessToken (expired claims) error = %v, want nil", err)
+	}
+	if _, err := svc.encryptor.VerifyAccessToken(expiredToken, time.Now()); !errors.Is(err, ErrAccessTokenExpired) {
+		t.Fatalf("VerifyAccessToken(expired token) error = %v, want ErrAccessTokenExpired", err)
+	}
 }
