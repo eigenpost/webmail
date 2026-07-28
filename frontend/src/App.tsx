@@ -1,72 +1,16 @@
 import { useEffect, useState } from 'react'
-import { BrowserRouter, Link, Route, Routes } from 'react-router'
-import { AccountSwitcher } from '@/components/account-switcher'
+import { BrowserRouter, Route, Routes } from 'react-router'
 import { AdminRecoveryView } from '@/components/admin-recovery-view'
-import { Button, buttonVariants } from '@/components/ui/button'
-import { ComposeButton } from '@/components/compose-button'
-import { FiltersButton } from '@/components/filters-button'
-import { FolderList } from '@/components/folder-list'
+import { AppSidebar } from '@/components/app-sidebar'
 import { LoginForm } from '@/components/login-form'
 import { MessageList } from '@/components/message-list'
 import { MessageView } from '@/components/message-view'
 import { AdminRoute, ProtectedRoute } from '@/components/protected-route'
 import { TwoFactorChallenge } from '@/components/two-factor-challenge'
-import { TwoFactorSettings } from '@/components/two-factor-settings'
+import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
-import { logout } from '@/lib/api'
-
-/**
- * Explicit sign-out action (FR-007, FR-008): calls `logout`, then clears
- * `session-context.tsx`'s state via `setUnauthenticated` regardless of the network
- * outcome — `logout` is documented idempotent/204 on the backend side, and even if
- * the request itself fails (e.g. offline), clearing local session state is still the
- * correct fail-safe so `ProtectedRoute` redirects to `/login` and no stale mail data
- * remains reachable (FR-008's "MUST clear any previously displayed mail data from
- * view").
- */
-function SignOutButton() {
-  const { setUnauthenticated } = useSession()
-  const [signingOut, setSigningOut] = useState(false)
-
-  async function handleSignOut() {
-    setSigningOut(true)
-    try {
-      await logout()
-    } catch {
-      // Fail-safe: clear local session state regardless (see doc comment above).
-    } finally {
-      setUnauthenticated()
-      setSigningOut(false)
-    }
-  }
-
-  return (
-    <Button type="button" variant="outline" onClick={handleSignOut} disabled={signingOut}>
-      {signingOut ? 'Signing out…' : 'Sign out'}
-    </Button>
-  )
-}
-
-/**
- * Nav entry to `/admin`, shown only when `session-context.tsx`'s `isAdministrator` is
- * true (FR-019) — hiding it for anyone else is purely a UX nicety, since `AdminRoute`
- * already enforces the real "genuinely inaccessible" guarantee on the route itself;
- * showing this link to everyone would still be safe, but hiding it avoids a
- * misleadingly reachable-looking link for people who can't use it.
- */
-function AdminNavLink() {
-  const { session } = useSession()
-  if (session.status !== 'authenticated' || !session.isAdministrator) {
-    return null
-  }
-  return (
-    <Link to="/admin" className={buttonVariants({ variant: 'outline' })}>
-      Admin recovery
-    </Link>
-  )
-}
 
 /**
  * Once a person is authenticated, `session-context.tsx`'s `activeAccountId` starts out
@@ -125,41 +69,32 @@ function MailboxView() {
   }
 
   const accountId = activeAccountId
+  const imapUsername = accounts?.find((account) => account.id === accountId)?.imapUsername ?? accountId
 
   return (
-    <div className="flex h-svh flex-col">
-      <header className="flex items-center justify-between border-b px-4 py-3">
-        <h1 className="text-lg font-semibold">Imapio</h1>
-        <div className="flex items-center gap-2">
-          <AccountSwitcher />
-          <FiltersButton accountId={accountId} />
-          <TwoFactorSettings />
-          <AdminNavLink />
-          <ComposeButton accountId={accountId} />
-          <SignOutButton />
+    <SidebarProvider className="h-svh">
+      <AppSidebar
+        accountId={accountId}
+        imapUsername={imapUsername}
+        selectedFolder={selectedFolder}
+        onSelectFolder={handleSelectFolder}
+      />
+      <SidebarInset>
+        <div className="grid min-h-0 flex-1 grid-cols-[20rem_1fr]">
+          <section className="min-h-0 overflow-y-auto border-r">
+            <MessageList
+              accountId={accountId}
+              folder={selectedFolder}
+              selectedUid={selectedUid}
+              onSelectMessage={setSelectedUid}
+            />
+          </section>
+          <main className="flex min-h-0 flex-col">
+            <MessageView accountId={accountId} folder={selectedFolder} uid={selectedUid} />
+          </main>
         </div>
-      </header>
-      <div className="grid min-h-0 flex-1 grid-cols-[16rem_20rem_1fr]">
-        <aside className="min-h-0 overflow-y-auto border-r">
-          <FolderList
-            accountId={accountId}
-            selectedFolder={selectedFolder}
-            onSelectFolder={handleSelectFolder}
-          />
-        </aside>
-        <section className="min-h-0 overflow-y-auto border-r">
-          <MessageList
-            accountId={accountId}
-            folder={selectedFolder}
-            selectedUid={selectedUid}
-            onSelectMessage={setSelectedUid}
-          />
-        </section>
-        <main className="flex min-h-0 flex-col">
-          <MessageView accountId={accountId} folder={selectedFolder} uid={selectedUid} />
-        </main>
-      </div>
-    </div>
+      </SidebarInset>
+    </SidebarProvider>
   )
 }
 
