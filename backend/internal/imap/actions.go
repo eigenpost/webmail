@@ -1,0 +1,207 @@
+package imap
+
+import (
+	"context"
+	"fmt"
+	"strings"
+
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
+)
+
+// trashCandidates/archiveCandidates are the case-insensitive built-in name
+// fallback lists ResolveSpecialFolder consults when no folder advertises the
+// corresponding SPECIAL-USE attribute (contracts/engine.go.md). Greenmail,
+// this project's own dev/test IMAP server
+// (backend/scripts/seed-dev-folders.py), creates plain "Trash"/"Archive" via
+// raw IMAP CREATE with no SPECIAL-USE attribute, so this fallback path is the
+// one actually exercised there.
+var (
+	trashCandidates   = []string{"Trash", "Deleted Items"}
+	archiveCandidates = []string{"Archive", "All Mail"}
+)
+
+// SetFlags adds/removes IMAP flags on one message (e.g. `add: ["\Seen"]` to
+// mark read, `remove: ["\Seen"]` to mark unread). Implements
+// Engine.SetFlags (contracts/engine.go.md). Per the contract this is a live
+// STORE round trip; no optimistic/cached flag state is kept by this package.
+func (s *Session) SetFlags(ctx context.Context, folder string, uid uint32, add, remove []string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	if _, err := s.selectFolder(ctx, folder); err != nil {
+		if !isCtxErr(err) {
+			s.logger().Error("imap: set flags: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		}
+		return fmt.Errorf("imap: set flags: select %q: %w", folder, err)
+	}
+
+	var uidSet imap.UIDSet
+	uidSet.AddNum(imap.UID(uid))
+
+	if len(add) > 0 {
+		if err := s.storeFlags(ctx, uidSet, imap.StoreFlagsAdd, add); err != nil {
+			return fmt.Errorf("imap: set flags: add %v on uid %d in %q: %w", add, uid, folder, err)
+		}
+	}
+	if len(remove) > 0 {
+		if err := s.storeFlags(ctx, uidSet, imap.StoreFlagsDel, remove); err != nil {
+			return fmt.Errorf("imap: set flags: remove %v on uid %d in %q: %w", remove, uid, folder, err)
+		}
+	}
+
+	s.logger().Debug("imap: set flags", "accountID", s.AccountID, "folder", folder, "uid", uid, "add", add, "remove", remove)
+
+	return nil
+}
+
+// storeFlags issues one STORE (silent) command against numSet with the given
+// op, fully draining the resulting FetchCommand (STORE re-uses the FETCH
+// wire response shape in go-imap/v2) before returning.
+func (s *Session) storeFlags(ctx context.Context, numSet imap.NumSet, op imap.StoreFlagsOp, flagNames []string) error {
+	flags := make([]imap.Flag, 0, len(flagNames))
+	for _, f := range flagNames {
+		flags = append(flags, imap.Flag(f))
+	}
+
+	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		cmd := c.Store(numSet, &imap.StoreFlags{Op: op, Silent: true, Flags: flags}, nil)
+		_, err := cmd.Collect()
+		return err
+	})
+	if err != nil {
+		if isCtxErr(err) {
+			s.logger().Info("imap: store flags: canceled", "accountID", s.AccountID, "error", err)
+			return err
+		}
+		s.logger().Error("imap: store flags: STORE failed", "accountID", s.AccountID, "error", err)
+		// Per contracts/engine.go.md's Move doc (same taxonomy note applies
+		// here): a STORE failure most commonly means the UID no longer
+		// exists in the selected folder, not that the server is
+		// unreachable -- return a plain wrapped error (no sentinel type) so
+		// writeImapError's default branch maps it to 404 not_found.
+		return err
+	}
+	return nil
+}
+
+// ResolveSpecialFolder finds the real folder name for a well-known mailbox
+// role. Implements Engine.ResolveSpecialFolder (contracts/engine.go.md).
+// Per the contract this re-lists folders live on every call (via
+// ListFolders) rather than caching a resolved name, so a folder created or
+// renamed mid-session is picked up on the next call.
+func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	folders, err := s.ListFolders(ctx)
+	if err != nil {
+		return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, err)
+	}
+
+	var specialUseAttr string
+	var candidates []string
+	switch kind {
+	case SpecialFolderTrash:
+		specialUseAttr = string(imap.MailboxAttrTrash)
+		candidates = trashCandidates
+	case SpecialFolderArchive:
+		specialUseAttr = string(imap.MailboxAttrArchive)
+		candidates = archiveCandidates
+	default:
+		return "", fmt.Errorf("imap: resolve special folder: %w", &ErrUnsupported{Capability: fmt.Sprintf("special-folder-kind:%s", kind)})
+	}
+
+	// (1) Server-declared SPECIAL-USE attribute takes priority.
+	for _, f := range folders {
+		for _, attr := range f.Attributes {
+			if strings.EqualFold(attr, specialUseAttr) {
+				return f.Name, nil
+			}
+		}
+	}
+
+	// (2) Case-insensitive name match against the built-in candidate list.
+	for _, candidate := range candidates {
+		for _, f := range folders {
+			if strings.EqualFold(f.Name, candidate) {
+				return f.Name, nil
+			}
+		}
+	}
+
+	return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, &ErrUnsupported{Capability: fmt.Sprintf("special-use:%s", specialUseAttr)})
+}
+
+// Move relocates one message from folder to destFolder. Implements
+// Engine.Move (contracts/engine.go.md): delegates directly to go-imap/v2's
+// own Client.Move, which already implements the UID-MOVE-vs-COPY+STORE+
+// EXPUNGE branching internally (RFC 6851/4315) -- this package does not
+// re-implement that branching. Per the contract the fallback path is not
+// atomic: a cancellation mid-sequence can leave the message copied to
+// destFolder but not yet expunged from folder.
+//
+// newUID/ok surface the destination UID from the server's COPYUID response
+// code (RFC 4315 UIDPLUS), present on both the native MOVE and fallback COPY
+// paths when the server supports it -- ok is false (newUID meaningless) when
+// it doesn't, since there is then no reliable way to learn the message's new
+// identity in destFolder.
+func (s *Session) Move(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error) {
+	if err := ctx.Err(); err != nil {
+		return 0, false, err
+	}
+
+	if _, err := s.selectFolder(ctx, folder); err != nil {
+		if !isCtxErr(err) {
+			s.logger().Error("imap: move: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		}
+		return 0, false, fmt.Errorf("imap: move: select %q: %w", folder, err)
+	}
+
+	var uidSet imap.UIDSet
+	uidSet.AddNum(imap.UID(uid))
+
+	var data *imapclient.MoveData
+	moveErr := s.runCommand(ctx, func(c *imapclient.Client) error {
+		var err error
+		data, err = c.Move(uidSet, destFolder).Wait()
+		return err
+	})
+	if moveErr != nil {
+		if isCtxErr(moveErr) {
+			s.logger().Info("imap: move: canceled", "accountID", s.AccountID, "error", moveErr)
+			return 0, false, moveErr
+		}
+		s.logger().Error("imap: move: failed", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "error", moveErr)
+		// Per contracts/engine.go.md: e.g. a nonexistent destFolder returns a
+		// plain wrapped error (no sentinel type), which writeImapError's
+		// default branch maps to 404 not_found -- same as any other "no such
+		// mailbox" NO response elsewhere in this package.
+		return 0, false, fmt.Errorf("imap: move: uid %d from %q to %q: %w", uid, folder, destFolder, moveErr)
+	}
+
+	newUID, ok = destUIDFromMoveData(data)
+	s.logger().Debug("imap: moved message", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "newUID", newUID, "newUIDKnown", ok)
+	return newUID, ok, nil
+}
+
+// destUIDFromMoveData extracts the single destination UID from a
+// *imapclient.MoveData's DestUIDs (populated only when the server returned a
+// COPYUID response code, i.e. only when it supports UIDPLUS). Returns
+// ok == false whenever that data isn't present/usable, rather than guessing.
+func destUIDFromMoveData(data *imapclient.MoveData) (newUID uint32, ok bool) {
+	if data == nil || data.DestUIDs == nil {
+		return 0, false
+	}
+	uidSet, isUIDSet := data.DestUIDs.(imap.UIDSet)
+	if !isUIDSet {
+		return 0, false
+	}
+	nums, dynamicOK := uidSet.Nums()
+	if !dynamicOK || len(nums) != 1 {
+		return 0, false
+	}
+	return uint32(nums[0]), true
+}

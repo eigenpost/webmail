@@ -96,7 +96,7 @@ func TestWithCORS_PreflightReturnsNoContentWithExpandedMethods(t *testing.T) {
 	}
 
 	methods := rr.Header().Get("Access-Control-Allow-Methods")
-	for _, want := range []string{"GET", "POST", "PUT", "DELETE", "OPTIONS"} {
+	for _, want := range []string{"GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"} {
 		if !containsToken(methods, want) {
 			t.Errorf("Access-Control-Allow-Methods = %q, want it to include %q", methods, want)
 		}

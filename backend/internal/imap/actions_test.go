@@ -1,0 +1,389 @@
+package imap
+
+import (
+	"context"
+	"errors"
+	"testing"
+	"time"
+)
+
+// TestSetFlags_AddRemove proves Session.SetFlags issues a STORE that adds
+// and/or removes flags on the target UID (contracts/engine.go.md: "add:
+// [\"\\Seen\"] to mark read, remove: [\"\\Seen\"] to mark unread").
+func TestSetFlags_AddRemove(t *testing.T) {
+	tests := []struct {
+		name       string
+		initial    []string
+		add        []string
+		remove     []string
+		wantFlags  []string
+		wantAbsent []string
+	}{
+		{
+			name:      "mark read (add \\Seen)",
+			initial:   nil,
+			add:       []string{`\Seen`},
+			remove:    nil,
+			wantFlags: []string{`\Seen`},
+		},
+		{
+			name:       "mark unread (remove \\Seen)",
+			initial:    []string{`\Seen`},
+			add:        nil,
+			remove:     []string{`\Seen`},
+			wantAbsent: []string{`\Seen`},
+		},
+		{
+			name:       "add and remove different flags in one call",
+			initial:    []string{`\Flagged`},
+			add:        []string{`\Seen`},
+			remove:     []string{`\Flagged`},
+			wantFlags:  []string{`\Seen`},
+			wantAbsent: []string{`\Flagged`},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			folders := []fakeFolder{
+				{
+					Name:        "INBOX",
+					Delimiter:   "/",
+					Attributes:  []string{`\HasNoChildren`},
+					UIDValidity: 1,
+					Exists:      1,
+					Messages: []fakeMessage{
+						{UID: 1, Subject: "hi", Body: "body", Flags: append([]string{}, tt.initial...)},
+					},
+				},
+			}
+			srv := newFakeIMAPServer(t, withFolders(folders))
+			defer srv.Close()
+
+			s := &Session{}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+				t.Fatalf("Connect() error = %v, want nil", err)
+			}
+			defer s.Close(context.Background())
+
+			if err := s.SetFlags(ctx, "INBOX", 1, tt.add, tt.remove); err != nil {
+				t.Fatalf("SetFlags() error = %v, want nil", err)
+			}
+
+			got, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+			if err != nil {
+				t.Fatalf("ListMessages() error = %v, want nil", err)
+			}
+			if len(got) != 1 {
+				t.Fatalf("ListMessages() returned %d messages, want 1", len(got))
+			}
+
+			for _, want := range tt.wantFlags {
+				if !containsFold(got[0].Flags, want) {
+					t.Errorf("Flags = %v, want to contain %q", got[0].Flags, want)
+				}
+			}
+			for _, notWant := range tt.wantAbsent {
+				if containsFold(got[0].Flags, notWant) {
+					t.Errorf("Flags = %v, want %q absent", got[0].Flags, notWant)
+				}
+			}
+		})
+	}
+}
+
+// TestResolveSpecialFolder_SpecialUseAttribute proves ResolveSpecialFolder
+// prefers the server-declared SPECIAL-USE attribute over name matching
+// (contracts/engine.go.md resolution order (1)).
+func TestResolveSpecialFolder_SpecialUseAttribute(t *testing.T) {
+	folders := []fakeFolder{
+		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+		{Name: "MyTrashCan", Delimiter: "/", Attributes: []string{`\HasNoChildren`, `\Trash`}, UIDValidity: 1},
+		{Name: "MyArchive", Delimiter: "/", Attributes: []string{`\HasNoChildren`, `\Archive`}, UIDValidity: 1},
+	}
+	srv := newFakeIMAPServer(t, withFolders(folders))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	trash, err := s.ResolveSpecialFolder(ctx, SpecialFolderTrash)
+	if err != nil {
+		t.Fatalf("ResolveSpecialFolder(trash) error = %v, want nil", err)
+	}
+	if trash != "MyTrashCan" {
+		t.Errorf("ResolveSpecialFolder(trash) = %q, want %q", trash, "MyTrashCan")
+	}
+
+	archive, err := s.ResolveSpecialFolder(ctx, SpecialFolderArchive)
+	if err != nil {
+		t.Fatalf("ResolveSpecialFolder(archive) error = %v, want nil", err)
+	}
+	if archive != "MyArchive" {
+		t.Errorf("ResolveSpecialFolder(archive) = %q, want %q", archive, "MyArchive")
+	}
+}
+
+// TestResolveSpecialFolder_NameFallback proves ResolveSpecialFolder falls
+// back to case-insensitive name matching when no folder advertises the
+// SPECIAL-USE attribute -- the path this project's own dev Greenmail
+// instance actually exercises (backend/scripts/seed-dev-folders.py creates
+// plain "Trash"/"Archive" via raw IMAP CREATE with no SPECIAL-USE
+// attribute).
+func TestResolveSpecialFolder_NameFallback(t *testing.T) {
+	folders := []fakeFolder{
+		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+		{Name: "trash", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+		{Name: "ARCHIVE", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+	}
+	srv := newFakeIMAPServer(t, withFolders(folders))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	trash, err := s.ResolveSpecialFolder(ctx, SpecialFolderTrash)
+	if err != nil {
+		t.Fatalf("ResolveSpecialFolder(trash) error = %v, want nil", err)
+	}
+	if trash != "trash" {
+		t.Errorf("ResolveSpecialFolder(trash) = %q, want %q", trash, "trash")
+	}
+
+	archive, err := s.ResolveSpecialFolder(ctx, SpecialFolderArchive)
+	if err != nil {
+		t.Fatalf("ResolveSpecialFolder(archive) error = %v, want nil", err)
+	}
+	if archive != "ARCHIVE" {
+		t.Errorf("ResolveSpecialFolder(archive) = %q, want %q", archive, "ARCHIVE")
+	}
+}
+
+// TestResolveSpecialFolder_Unresolved proves ResolveSpecialFolder returns
+// ErrUnsupported when neither SPECIAL-USE nor name-fallback resolves a
+// candidate (contracts/engine.go.md: "Returns ErrUnsupported if neither
+// resolves").
+func TestResolveSpecialFolder_Unresolved(t *testing.T) {
+	folders := []fakeFolder{
+		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+		{Name: "Random", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+	}
+	srv := newFakeIMAPServer(t, withFolders(folders))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	_, err := s.ResolveSpecialFolder(ctx, SpecialFolderTrash)
+	if err == nil {
+		t.Fatalf("ResolveSpecialFolder(trash) error = nil, want ErrUnsupported")
+	}
+	var unsupported *ErrUnsupported
+	if !errors.As(err, &unsupported) {
+		t.Errorf("ResolveSpecialFolder(trash) error = %v, want ErrUnsupported", err)
+	}
+}
+
+// TestMove_UIDMove proves Session.Move uses a single UID MOVE round trip
+// when the connected server advertises the MOVE capability
+// (contracts/engine.go.md).
+func TestMove_UIDMove(t *testing.T) {
+	folders := []fakeFolder{
+		{
+			Name:        "INBOX",
+			Delimiter:   "/",
+			Attributes:  []string{`\HasNoChildren`},
+			UIDValidity: 1,
+			Messages: []fakeMessage{
+				{UID: 1, Subject: "keep", Body: "keep-body"},
+				{UID: 2, Subject: "move-me", Body: "move-body"},
+			},
+		},
+		{Name: "Trash", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+	}
+	// Default fake server capabilities include MOVE.
+	srv := newFakeIMAPServer(t, withFolders(folders))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		t.Fatalf("Capabilities() error = %v, want nil", err)
+	}
+	if !hasCapability(caps, "MOVE") {
+		t.Fatalf("Capabilities() = %v, want MOVE present for this test's premise", caps)
+	}
+
+	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Trash")
+	if err != nil {
+		t.Fatalf("Move() error = %v, want nil", err)
+	}
+	// The fake server's Trash folder starts empty, so its first assigned UID
+	// is 1 -- distinct from the source UID (2), proving Move surfaces the
+	// *destination* UID rather than echoing the source one back.
+	if !ok || newUID != 1 {
+		t.Errorf("Move() = (newUID=%d, ok=%v), want (newUID=1, ok=true)", newUID, ok)
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1})
+	assertFolderMessageUIDs(t, srv, "Trash", []uint32{newUID})
+}
+
+// TestMove_CopyStoreExpungeFallback proves Session.Move falls back to
+// COPY + STORE \Deleted + EXPUNGE when the connected server does not
+// advertise MOVE (contracts/engine.go.md).
+func TestMove_CopyStoreExpungeFallback(t *testing.T) {
+	folders := []fakeFolder{
+		{
+			Name:        "INBOX",
+			Delimiter:   "/",
+			Attributes:  []string{`\HasNoChildren`},
+			UIDValidity: 1,
+			Messages: []fakeMessage{
+				{UID: 1, Subject: "keep", Body: "keep-body"},
+				{UID: 2, Subject: "archive-me", Body: "archive-body"},
+			},
+		},
+		{Name: "Archive", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+	}
+	srv := newFakeIMAPServer(t,
+		withFolders(folders),
+		withCapabilities([]string{"IMAP4rev1", "AUTH=PLAIN", "IDLE", "UIDPLUS"}), // no MOVE
+	)
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		t.Fatalf("Capabilities() error = %v, want nil", err)
+	}
+	if hasCapability(caps, "MOVE") {
+		t.Fatalf("Capabilities() = %v, want MOVE absent for this test's premise", caps)
+	}
+
+	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	if err != nil {
+		t.Fatalf("Move() error = %v, want nil", err)
+	}
+	// UIDPLUS is present even though MOVE isn't (this test's premise), so the
+	// fallback's COPY step still yields a COPYUID-derived destination UID.
+	if !ok || newUID != 1 {
+		t.Errorf("Move() = (newUID=%d, ok=%v), want (newUID=1, ok=true)", newUID, ok)
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1})
+	assertFolderMessageUIDs(t, srv, "Archive", []uint32{newUID})
+}
+
+// TestMove_DestFolderNotFound_PlainError proves Move's contract that a
+// nonexistent destFolder returns a plain wrapped error (none of the three
+// sentinel types), so writeImapError's default branch maps it to 404
+// not_found.
+func TestMove_DestFolderNotFound_PlainError(t *testing.T) {
+	folders := []fakeFolder{
+		{
+			Name:        "INBOX",
+			Delimiter:   "/",
+			Attributes:  []string{`\HasNoChildren`},
+			UIDValidity: 1,
+			Messages:    []fakeMessage{{UID: 1, Subject: "hi", Body: "body"}},
+		},
+	}
+	srv := newFakeIMAPServer(t, withFolders(folders))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	_, ok, err := s.Move(ctx, "INBOX", 1, "NoSuchFolder")
+	if err == nil {
+		t.Fatalf("Move() error = nil, want a plain wrapped error")
+	}
+	if ok {
+		t.Errorf("Move() ok = true on error, want false")
+	}
+
+	var unavailable *ErrUnavailable
+	var reauth *ErrReauthRequired
+	var unsupported *ErrUnsupported
+	if errors.As(err, &unavailable) || errors.As(err, &reauth) || errors.As(err, &unsupported) {
+		t.Errorf("Move() error = %v, want none of the three sentinel types", err)
+	}
+}
+
+// assertFolderMessageUIDs asserts the fake server's current in-memory state
+// for folder contains exactly the given set of UIDs (order-independent),
+// proving Move actually mutated the server-side folder contents rather than
+// just returning success.
+func assertFolderMessageUIDs(t *testing.T, srv *fakeIMAPServer, folder string, want []uint32) {
+	t.Helper()
+
+	srv.mu.Lock()
+	idx := srv.findFolderIndexLocked(folder)
+	var got []uint32
+	if idx >= 0 {
+		for _, m := range srv.folders[idx].Messages {
+			got = append(got, m.UID)
+		}
+	}
+	srv.mu.Unlock()
+
+	if len(got) != len(want) {
+		t.Fatalf("folder %q messages = %v, want %v", folder, got, want)
+	}
+	for _, w := range want {
+		found := false
+		for _, g := range got {
+			if g == w {
+				found = true
+				break
+			}
+		}
+		if !found {
+			t.Errorf("folder %q messages = %v, want to contain UID %d", folder, got, w)
+		}
+	}
+}

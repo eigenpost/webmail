@@ -152,6 +152,25 @@ func withCapabilities(caps []string) fakeServerOption {
 	}
 }
 
+// defaultFakeCapabilities is what the harness reports (and any capability
+// check below observes) when no withCapabilities override is supplied --
+// callers must hold s.mu.
+var defaultFakeCapabilities = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE", "UIDPLUS", "MOVE"}
+
+// effectiveCapabilitiesLocked returns s.capabilities, or
+// defaultFakeCapabilities when no override was configured -- the single
+// source of truth both the CAPABILITY command handler and any other
+// capability-gated behavior in this harness (e.g. whether to emit a COPYUID
+// response code) must consult, so the two can never silently disagree the
+// way an inline duplicate of the default list would risk. Callers must hold
+// s.mu.
+func (s *fakeIMAPServer) effectiveCapabilitiesLocked() []string {
+	if len(s.capabilities) == 0 {
+		return defaultFakeCapabilities
+	}
+	return s.capabilities
+}
+
 // newFakeIMAPServer starts listening on 127.0.0.1:0 and begins accepting
 // connections in the background. The caller must defer s.Close().
 func newFakeIMAPServer(t *testing.T, opts ...fakeServerOption) *fakeIMAPServer {
@@ -260,13 +279,9 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 		switch cmdUpper {
 		case "CAPABILITY":
 			s.mu.Lock()
-			caps := s.capabilities
+			caps := s.effectiveCapabilitiesLocked()
 			s.mu.Unlock()
-			if len(caps) == 0 {
-				writeLine(w, "* CAPABILITY IMAP4rev1 AUTH=PLAIN IDLE UIDPLUS MOVE")
-			} else {
-				writeLine(w, "* CAPABILITY "+strings.Join(caps, " "))
-			}
+			writeLine(w, "* CAPABILITY "+strings.Join(caps, " "))
 			writeLine(w, tag+" OK CAPABILITY completed")
 			w.Flush()
 
@@ -304,8 +319,23 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 		case "STATUS":
 			s.handleStatus(w, tag, rest)
 
-		case "FETCH", "UID":
+		case "FETCH":
 			s.handleFetch(w, tag, cmdUpper, rest)
+
+		case "UID":
+			s.handleUID(w, tag, rest)
+
+		case "STORE":
+			s.handleStore(w, tag, false, rest)
+
+		case "COPY":
+			s.handleCopyOrMove(w, tag, false, false, rest)
+
+		case "MOVE":
+			s.handleCopyOrMove(w, tag, false, true, rest)
+
+		case "EXPUNGE":
+			s.handleExpunge(w, tag, false, "")
 
 		case "NOOP":
 			writeLine(w, tag+" OK NOOP completed")
@@ -527,6 +557,255 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 
 	writeLine(w, tag+" OK FETCH completed")
 	w.Flush()
+}
+
+// handleUID dispatches a "UID <subcommand> ..." request (rest is everything
+// after the "UID" token) to the matching handler, so message-actions'
+// UID STORE/UID COPY/UID MOVE/UID EXPUNGE requests (Session.SetFlags/Move)
+// are handled alongside the pre-existing UID FETCH support.
+func (s *fakeIMAPServer) handleUID(w *bufio.Writer, tag, rest string) {
+	trimmed := strings.TrimSpace(rest)
+	subVerb := firstToken(trimmed)
+	subVerbUpper := strings.ToUpper(subVerb)
+	remainder := strings.TrimSpace(trimmed[len(subVerb):])
+
+	switch subVerbUpper {
+	case "FETCH":
+		s.handleFetch(w, tag, "UID", trimmed)
+	case "STORE":
+		s.handleStore(w, tag, true, remainder)
+	case "COPY":
+		s.handleCopyOrMove(w, tag, true, false, remainder)
+	case "MOVE":
+		s.handleCopyOrMove(w, tag, true, true, remainder)
+	case "EXPUNGE":
+		s.handleExpunge(w, tag, true, remainder)
+	default:
+		writeLine(w, tag+" BAD unrecognized UID subcommand")
+		w.Flush()
+	}
+}
+
+// findFolderIndexLocked returns the index into s.folders of the folder named
+// name, or -1 if not found (including when no folders are configured at
+// all, i.e. the harness's default single-INBOX topology, which this set of
+// handlers -- unlike LIST/STATUS/SELECT/FETCH -- does not attempt to
+// synthesize a mutable stand-in for). Callers must hold s.mu.
+func (s *fakeIMAPServer) findFolderIndexLocked(name string) int {
+	for i, f := range s.folders {
+		if f.Name == name {
+			return i
+		}
+	}
+	return -1
+}
+
+// handleStore responds to STORE/UID STORE, mutating the matching messages'
+// Flags in the currently-selected folder's fakeFolder.Messages according to
+// the +FLAGS/-FLAGS/FLAGS operation and flag list parsed from rest (rest is
+// everything after the "STORE"/"UID STORE" verb, e.g.
+// "1 +FLAGS.SILENT (\Seen)"). This is deliberately minimal (no untagged FETCH
+// responses are emitted, matching Session.storeFlags always requesting
+// .SILENT) -- enough for T0xx's SetFlags/Move(fallback-path) tests.
+func (s *fakeIMAPServer) handleStore(w *bufio.Writer, tag string, isUID bool, rest string) {
+	setTok := firstToken(rest)
+	remainder := strings.TrimSpace(rest[len(setTok):])
+
+	op := "SET"
+	switch {
+	case strings.HasPrefix(remainder, "+"):
+		op = "ADD"
+		remainder = remainder[1:]
+	case strings.HasPrefix(remainder, "-"):
+		op = "DEL"
+		remainder = remainder[1:]
+	}
+
+	flags := parseParenList(remainder)
+
+	s.mu.Lock()
+	idx := s.findFolderIndexLocked(s.selectedFolder)
+	if idx >= 0 {
+		for i := range s.folders[idx].Messages {
+			m := &s.folders[idx].Messages[i]
+			value := uint32(i + 1)
+			if isUID {
+				value = m.UID
+			}
+			if !matchesSet(setTok, value) {
+				continue
+			}
+			switch op {
+			case "ADD":
+				for _, f := range flags {
+					if !containsFold(m.Flags, f) {
+						m.Flags = append(m.Flags, f)
+					}
+				}
+			case "DEL":
+				m.Flags = removeFold(m.Flags, flags)
+			case "SET":
+				m.Flags = append([]string{}, flags...)
+			}
+		}
+	}
+	s.mu.Unlock()
+
+	writeLine(w, tag+" OK STORE completed")
+	w.Flush()
+}
+
+// handleCopyOrMove responds to COPY/UID COPY and MOVE/UID MOVE, appending
+// the matching messages from the currently-selected folder into the named
+// destination folder's fakeFolder.Messages (and, when isMove is true, also
+// removing them from the source folder, modeling MOVE's atomic
+// copy-then-remove semantics for the UID-MOVE-capable path -- the
+// COPY+STORE+EXPUNGE fallback path instead drives this handler with
+// isMove=false, followed by separate STORE/EXPUNGE requests, matching
+// Session.Move's fallback implementation). rest is everything after the
+// verb, e.g. `1 "Trash"`. Responds NO [TRYCREATE] if destFolder doesn't
+// exist, so Session.Move's "destFolder doesn't exist" contract case is
+// exercisable against this harness.
+func (s *fakeIMAPServer) handleCopyOrMove(w *bufio.Writer, tag string, isUID, isMove bool, rest string) {
+	setTok := firstToken(rest)
+	destName := unquoteIMAPString(strings.TrimSpace(rest[len(setTok):]))
+
+	s.mu.Lock()
+	srcIdx := s.findFolderIndexLocked(s.selectedFolder)
+	destIdx := s.findFolderIndexLocked(destName)
+
+	if srcIdx < 0 || destIdx < 0 {
+		s.mu.Unlock()
+		writeLine(w, tag+` NO [TRYCREATE] mailbox does not exist`)
+		w.Flush()
+		return
+	}
+
+	// Real IMAP UIDs are only unique within one mailbox: appending a copied
+	// message to destIdx must assign it a *new* UID there (this harness
+	// previously kept the source UID verbatim, which masked a real UID-reuse
+	// bug in Session.Move's callers -- never do that again). nextDestUID
+	// tracks per destination-folder allocation across possibly multiple
+	// matched messages in this one command.
+	nextDestUID := s.nextUIDLocked(destIdx)
+	var srcUIDs, destUIDs []uint32
+	var kept []fakeMessage
+	for i, m := range s.folders[srcIdx].Messages {
+		value := uint32(i + 1)
+		if isUID {
+			value = m.UID
+		}
+		if matchesSet(setTok, value) {
+			copied := m
+			copied.UID = nextDestUID
+			srcUIDs = append(srcUIDs, m.UID)
+			destUIDs = append(destUIDs, nextDestUID)
+			nextDestUID++
+			s.folders[destIdx].Messages = append(s.folders[destIdx].Messages, copied)
+			if isMove {
+				continue // dropped from source below
+			}
+		}
+		kept = append(kept, m)
+	}
+	if isMove {
+		s.folders[srcIdx].Messages = kept
+	}
+	uidplus := containsFold(s.effectiveCapabilitiesLocked(), "UIDPLUS")
+	s.mu.Unlock()
+
+	verb := "COPY"
+	if isMove {
+		verb = "MOVE"
+	}
+	// RFC 4315 COPYUID response code: only emitted for a UID-addressed
+	// command against a UIDPLUS-advertising server, and only meaningful for
+	// exactly the single-message case Session.Move issues -- this harness
+	// doesn't attempt to model COPYUID's multi-range compaction syntax for
+	// larger sets, since nothing in this package's tests needs that.
+	if isUID && uidplus && len(srcUIDs) == 1 {
+		writeLine(w, fmt.Sprintf("%s OK [COPYUID %d %d %d] %s completed",
+			tag, s.folders[destIdx].UIDValidity, srcUIDs[0], destUIDs[0], verb))
+		w.Flush()
+		return
+	}
+	writeLine(w, tag+" OK "+verb+" completed")
+	w.Flush()
+}
+
+// nextUIDLocked returns the next UID to assign within folders[idx] (max
+// existing UID + 1, or 1 for an empty folder) -- callers must hold s.mu.
+func (s *fakeIMAPServer) nextUIDLocked(idx int) uint32 {
+	var max uint32
+	for _, m := range s.folders[idx].Messages {
+		if m.UID > max {
+			max = m.UID
+		}
+	}
+	return max + 1
+}
+
+// handleExpunge responds to EXPUNGE/UID EXPUNGE by removing any message
+// flagged \Deleted from the currently-selected folder's fakeFolder.Messages
+// (uidSet, when isUID, further restricts removal to the given UID set,
+// matching UID EXPUNGE's RFC 4315 semantics; plain EXPUNGE removes every
+// \Deleted message regardless of uidSet).
+func (s *fakeIMAPServer) handleExpunge(w *bufio.Writer, tag string, isUID bool, uidSet string) {
+	s.mu.Lock()
+	idx := s.findFolderIndexLocked(s.selectedFolder)
+	if idx >= 0 {
+		var kept []fakeMessage
+		for _, m := range s.folders[idx].Messages {
+			deleted := containsFold(m.Flags, `\Deleted`)
+			if deleted && (!isUID || matchesSet(uidSet, m.UID)) {
+				continue
+			}
+			kept = append(kept, m)
+		}
+		s.folders[idx].Messages = kept
+	}
+	s.mu.Unlock()
+
+	writeLine(w, tag+" OK EXPUNGE completed")
+	w.Flush()
+}
+
+// parseParenList extracts and space-splits the contents of the first
+// "(...)" group in s, e.g. "(\\Seen \\Flagged)" -> ["\\Seen", "\\Flagged"].
+// Returns nil if s has no parenthesized group.
+func parseParenList(s string) []string {
+	start := strings.Index(s, "(")
+	if start < 0 {
+		return nil
+	}
+	end := strings.LastIndex(s, ")")
+	if end <= start {
+		return nil
+	}
+	return strings.Fields(s[start+1 : end])
+}
+
+// containsFold reports whether list contains value using a case-insensitive
+// match (IMAP flags are case-insensitive per RFC 3501).
+func containsFold(list []string, value string) bool {
+	for _, v := range list {
+		if strings.EqualFold(v, value) {
+			return true
+		}
+	}
+	return false
+}
+
+// removeFold returns list with every element matching (case-insensitively)
+// any entry in remove filtered out.
+func removeFold(list []string, remove []string) []string {
+	kept := make([]string, 0, len(list))
+	for _, v := range list {
+		if !containsFold(remove, v) {
+			kept = append(kept, v)
+		}
+	}
+	return kept
 }
 
 // matchesSet reports whether value falls within any comma-separated member

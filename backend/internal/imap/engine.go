@@ -36,7 +36,54 @@ type Engine interface {
 	// Capabilities returns the cached capability set from the last connect,
 	// for API-layer diagnostics / feature-gating decisions (Research §6).
 	Capabilities(ctx context.Context) (map[string]bool, error)
+
+	// SetFlags adds/removes IMAP flags on one message (e.g. `add: ["\Seen"]`
+	// to mark read, `remove: ["\Seen"]` to mark unread). Either slice may be
+	// empty but not both.
+	SetFlags(ctx context.Context, folder string, uid uint32, add, remove []string) error
+
+	// ResolveSpecialFolder finds the real folder name for a well-known
+	// mailbox role, for API-layer feature-gating (message-actions plan) and
+	// Move's destFolder argument below. Resolution order: (1) the
+	// server-declared SPECIAL-USE attribute (`\Trash`/`\Archive`) from
+	// ListFolders; (2) case-insensitive name match against a short built-in
+	// candidate list (Trash: "Trash", "Deleted Items"; Archive: "Archive",
+	// "All Mail") -- most real servers, including the dev Greenmail instance
+	// (backend/scripts/seed-dev-folders.py creates plain "Trash"/"Archive"
+	// via raw IMAP CREATE with no SPECIAL-USE attribute), only support (2).
+	// Returns ErrUnsupported if neither resolves.
+	ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error)
+
+	// Move relocates one message from folder to destFolder, delegating to
+	// go-imap/v2's own Client.Move (UID-MOVE-vs-COPY+STORE+EXPUNGE branching
+	// per RFC 6851/4315 -- not re-implemented by hand here). destFolder is a
+	// real folder name (typically the result of ResolveSpecialFolder), not a
+	// symbolic role -- this keeps Move general enough to reuse for a future
+	// "move to any folder" feature. If destFolder doesn't exist, returns a
+	// plain wrapped error (none of the three sentinel types) -- same as any
+	// other "no such mailbox" IMAP `NO` response elsewhere in this package --
+	// which writeImapError's default branch already maps to 404 not_found.
+	//
+	// IMAP UIDs are unique only within one mailbox: the moved message gets a
+	// *new* UID in destFolder, unrelated to uid. newUID/ok surface that new
+	// UID from the server's COPYUID response code (RFC 4315 UIDPLUS) when
+	// present; ok is false when the server doesn't support it, meaning there
+	// is no reliable way to learn the new UID (callers -- e.g. an "undo"
+	// affordance -- MUST NOT guess it, and MUST re-list destFolder instead).
+	Move(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error)
 }
+
+// SpecialFolder identifies a well-known mailbox role for
+// ResolveSpecialFolder.
+type SpecialFolder string
+
+const (
+	// SpecialFolderTrash identifies the mailbox role used for
+	// delete-as-move-to-trash.
+	SpecialFolderTrash SpecialFolder = "trash"
+	// SpecialFolderArchive identifies the mailbox role used for archiving.
+	SpecialFolderArchive SpecialFolder = "archive"
+)
 
 // TLSMode selects the transport security mode used when connecting to an IMAP
 // server. Per data-model.md: None is only permitted for explicit local/dev

@@ -47,20 +47,27 @@ func fixedImapResolver(engine imap.Engine) ImapResolver {
 // when non-nil, backs the corresponding method; calling a method whose Func
 // is unset panics, surfacing accidental/unexpected invocations.
 type fakeEngine struct {
-	ConnectFunc       func(cfg imap.SessionConfig) error
-	CloseFunc         func() error
-	ListFoldersFunc   func() ([]imap.Folder, error)
-	ListMessagesFunc  func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error)
-	FetchBodyPartFunc func(folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error)
-	CapabilitiesFunc  func() (map[string]bool, error)
+	ConnectFunc              func(cfg imap.SessionConfig) error
+	CloseFunc                func() error
+	ListFoldersFunc          func() ([]imap.Folder, error)
+	ListMessagesFunc         func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error)
+	FetchBodyPartFunc        func(folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error)
+	CapabilitiesFunc         func() (map[string]bool, error)
+	SetFlagsFunc             func(folder string, uid uint32, add, remove []string) error
+	ResolveSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
+	MoveFunc                 func(folder string, uid uint32, destFolder string) (uint32, bool, error)
 
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
-	gotWindow   imap.FetchWindow
-	gotFolder   string
-	gotUID      uint32
-	gotPartPath string
+	gotWindow      imap.FetchWindow
+	gotFolder      string
+	gotUID         uint32
+	gotPartPath    string
+	gotAdd         []string
+	gotRemove      []string
+	gotDestFolder  string
+	gotSpecialKind imap.SpecialFolder
 }
 
 func (f *fakeEngine) Connect(ctx context.Context, cfg imap.SessionConfig) error {
@@ -110,6 +117,35 @@ func (f *fakeEngine) Capabilities(ctx context.Context) (map[string]bool, error) 
 	panic("fakeEngine: CapabilitiesFunc not set")
 }
 
+func (f *fakeEngine) SetFlags(ctx context.Context, folder string, uid uint32, add, remove []string) error {
+	f.gotFolder = folder
+	f.gotUID = uid
+	f.gotAdd = add
+	f.gotRemove = remove
+	if f.SetFlagsFunc != nil {
+		return f.SetFlagsFunc(folder, uid, add, remove)
+	}
+	panic("fakeEngine: SetFlagsFunc not set")
+}
+
+func (f *fakeEngine) ResolveSpecialFolder(ctx context.Context, kind imap.SpecialFolder) (string, error) {
+	f.gotSpecialKind = kind
+	if f.ResolveSpecialFolderFunc != nil {
+		return f.ResolveSpecialFolderFunc(kind)
+	}
+	panic("fakeEngine: ResolveSpecialFolderFunc not set")
+}
+
+func (f *fakeEngine) Move(ctx context.Context, folder string, uid uint32, destFolder string) (uint32, bool, error) {
+	f.gotFolder = folder
+	f.gotUID = uid
+	f.gotDestFolder = destFolder
+	if f.MoveFunc != nil {
+		return f.MoveFunc(folder, uid, destFolder)
+	}
+	panic("fakeEngine: MoveFunc not set")
+}
+
 // errMailboxNotFound simulates a generic (non-sentinel) error surfaced by the
 // Engine layer for a nonexistent mailbox, e.g. wrapping a raw \Noselect/NO
 // IMAP response. None of imap.ErrUnavailable / ErrReauthRequired /
@@ -138,6 +174,12 @@ func TestListFolders_OK(t *testing.T) {
 				},
 			}, nil
 		},
+		ResolveSpecialFolderFunc: func(kind imap.SpecialFolder) (string, error) {
+			if kind == imap.SpecialFolderTrash {
+				return "Trash", nil
+			}
+			return "", &imap.ErrUnsupported{Capability: "special-use:" + string(kind)}
+		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -161,6 +203,10 @@ func TestListFolders_OK(t *testing.T) {
 			Exists      uint32   `json:"exists"`
 			Unseen      uint32   `json:"unseen"`
 		} `json:"folders"`
+		SpecialFolders struct {
+			Trash   *string `json:"trash"`
+			Archive *string `json:"archive"`
+		} `json:"specialFolders"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
@@ -174,6 +220,12 @@ func TestListFolders_OK(t *testing.T) {
 	}
 	if len(f.Attributes) != 1 || f.Attributes[0] != `\HasNoChildren` {
 		t.Errorf("attributes = %v, want [\\HasNoChildren]", f.Attributes)
+	}
+	if got.SpecialFolders.Trash == nil || *got.SpecialFolders.Trash != "Trash" {
+		t.Errorf("specialFolders.trash = %v, want \"Trash\"", got.SpecialFolders.Trash)
+	}
+	if got.SpecialFolders.Archive != nil {
+		t.Errorf("specialFolders.archive = %v, want null", *got.SpecialFolders.Archive)
 	}
 }
 
@@ -433,5 +485,244 @@ func TestImapResolverError_MapsThroughWriteImapError(t *testing.T) {
 	}
 	if body.Error != "imap_unavailable" {
 		t.Errorf("error code = %q, want %q", body.Error, "imap_unavailable")
+	}
+}
+
+func TestListFolders_SpecialFoldersBothNull(t *testing.T) {
+	// contracts/rest-api.md: "null when neither SPECIAL-USE nor
+	// name-fallback resolves a candidate" -- both kinds unresolved.
+	engine := &fakeEngine{
+		ListFoldersFunc: func() ([]imap.Folder, error) {
+			return []imap.Folder{{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}}}, nil
+		},
+		ResolveSpecialFolderFunc: func(kind imap.SpecialFolder) (string, error) {
+			return "", &imap.ErrUnsupported{Capability: "special-use:" + string(kind)}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var got struct {
+		SpecialFolders struct {
+			Trash   *string `json:"trash"`
+			Archive *string `json:"archive"`
+		} `json:"specialFolders"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if got.SpecialFolders.Trash != nil {
+		t.Errorf("specialFolders.trash = %v, want null", *got.SpecialFolders.Trash)
+	}
+	if got.SpecialFolders.Archive != nil {
+		t.Errorf("specialFolders.archive = %v, want null", *got.SpecialFolders.Archive)
+	}
+}
+
+func TestSetFlags_OK_NoContent(t *testing.T) {
+	engine := &fakeEngine{
+		SetFlagsFunc: func(folder string, uid uint32, add, remove []string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"add": ["\\Seen"], "remove": []}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/INBOX/messages/991/flags", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if engine.gotFolder != "INBOX" {
+		t.Errorf("Engine.SetFlags folder = %q, want %q", engine.gotFolder, "INBOX")
+	}
+	if engine.gotUID != 991 {
+		t.Errorf("Engine.SetFlags uid = %d, want 991", engine.gotUID)
+	}
+	if len(engine.gotAdd) != 1 || engine.gotAdd[0] != `\Seen` {
+		t.Errorf("Engine.SetFlags add = %v, want [\\Seen]", engine.gotAdd)
+	}
+	if len(engine.gotRemove) != 0 {
+		t.Errorf("Engine.SetFlags remove = %v, want empty", engine.gotRemove)
+	}
+}
+
+func TestSetFlags_MarkUnread_RemoveSeen(t *testing.T) {
+	engine := &fakeEngine{
+		SetFlagsFunc: func(folder string, uid uint32, add, remove []string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"add": [], "remove": ["\\Seen"]}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/INBOX/messages/991/flags", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if len(engine.gotAdd) != 0 {
+		t.Errorf("Engine.SetFlags add = %v, want empty", engine.gotAdd)
+	}
+	if len(engine.gotRemove) != 1 || engine.gotRemove[0] != `\Seen` {
+		t.Errorf("Engine.SetFlags remove = %v, want [\\Seen]", engine.gotRemove)
+	}
+}
+
+func TestSetFlags_NotFound(t *testing.T) {
+	// contracts/rest-api.md: "404 Not Found if folder/uid doesn't resolve".
+	engine := &fakeEngine{
+		SetFlagsFunc: func(folder string, uid uint32, add, remove []string) error {
+			return errMailboxNotFound
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"add": ["\\Seen"], "remove": []}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/NoSuchFolder/messages/991/flags", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "not_found" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "not_found")
+	}
+}
+
+func TestSetFlags_InvalidUID_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"add": ["\\Seen"], "remove": []}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/INBOX/messages/not-a-number/flags", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
+func TestMoveMessage_OK_ReturnsNewUID(t *testing.T) {
+	engine := &fakeEngine{
+		MoveFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
+			return 1042, true, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"destFolder": "Trash"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders/INBOX/messages/991/move", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var respBody struct {
+		NewUID *uint32 `json:"newUid"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.NewUID == nil || *respBody.NewUID != 1042 {
+		t.Errorf("newUid = %v, want 1042", respBody.NewUID)
+	}
+	if engine.gotFolder != "INBOX" {
+		t.Errorf("Engine.Move folder = %q, want %q", engine.gotFolder, "INBOX")
+	}
+	if engine.gotUID != 991 {
+		t.Errorf("Engine.Move uid = %d, want 991", engine.gotUID)
+	}
+	if engine.gotDestFolder != "Trash" {
+		t.Errorf("Engine.Move destFolder = %q, want %q", engine.gotDestFolder, "Trash")
+	}
+}
+
+func TestMoveMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
+	// contracts/rest-api.md: newUid is null (not a guessed/stale value) when
+	// the server doesn't support UIDPLUS, i.e. Engine.Move's ok == false.
+	engine := &fakeEngine{
+		MoveFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
+			return 0, false, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"destFolder": "Trash"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders/INBOX/messages/991/move", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var respBody struct {
+		NewUID *uint32 `json:"newUid"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.NewUID != nil {
+		t.Errorf("newUid = %v, want null", *respBody.NewUID)
+	}
+}
+
+func TestMoveMessage_DestFolderNotFound(t *testing.T) {
+	// contracts/rest-api.md: "404 Not Found if folder/uid/destFolder doesn't
+	// resolve", and contracts/engine.go.md: a nonexistent destFolder returns
+	// a plain wrapped (non-sentinel) error from Engine.Move.
+	engine := &fakeEngine{
+		MoveFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
+			return 0, false, errMailboxNotFound
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"destFolder": "NoSuchFolder"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders/INBOX/messages/991/move", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "not_found" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "not_found")
+	}
+}
+
+func TestMoveMessage_InvalidUID_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"destFolder": "Trash"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders/INBOX/messages/not-a-number/move", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
 	}
 }

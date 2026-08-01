@@ -34,6 +34,8 @@ func NewImapHandlers(resolve ImapResolver) http.Handler {
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders", handleListFolders(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
+	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/flags", handleSetFlags(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
 
 	return mux
 }
@@ -98,7 +100,149 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 			})
 		}
 
-		writeJSON(w, http.StatusOK, map[string]any{"folders": out})
+		// specialFolders (message-actions plan, contracts/rest-api.md):
+		// resolved on this same live call via Engine.ResolveSpecialFolder,
+		// no extra round trip from the caller's perspective. ErrUnsupported
+		// (neither SPECIAL-USE nor name-fallback resolves) is the expected,
+		// non-error outcome represented as a null value here -- not
+		// propagated as a request failure, since the whole point of this
+		// field is to let the frontend degrade gracefully (hide the
+		// Archive/Delete actions) rather than treat an unresolved special
+		// folder as a hard error. Any other error (e.g. ErrUnavailable/
+		// ErrReauthRequired) is a genuine failure of this request, though,
+		// and is surfaced via writeImapError same as ListFolders' own error.
+		trash, err := resolveSpecialFolderOrNil(r.Context(), engine, imap.SpecialFolderTrash)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		archive, err := resolveSpecialFolderOrNil(r.Context(), engine, imap.SpecialFolderArchive)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{
+			"folders": out,
+			"specialFolders": map[string]any{
+				"trash":   trash,
+				"archive": archive,
+			},
+		})
+	}
+}
+
+// resolveSpecialFolderOrNil resolves kind via engine.ResolveSpecialFolder,
+// translating the expected "no candidate resolves" outcome (ErrUnsupported)
+// into a nil *string rather than propagating it as a request failure --
+// contracts/rest-api.md's specialFolders field is `null` for that case, not
+// an error. Any other error is returned as-is for the caller to map via
+// writeImapError.
+func resolveSpecialFolderOrNil(ctx context.Context, engine imap.Engine, kind imap.SpecialFolder) (*string, error) {
+	name, err := engine.ResolveSpecialFolder(ctx, kind)
+	if err != nil {
+		var unsupported *imap.ErrUnsupported
+		if errors.As(err, &unsupported) {
+			return nil, nil
+		}
+		return nil, err
+	}
+	return &name, nil
+}
+
+func handleSetFlags(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		folder := r.PathValue("folder")
+		uidStr := r.PathValue("uid")
+
+		uid64, err := strconv.ParseUint(uidStr, 10, 32)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid uid path parameter: " + err.Error(),
+			})
+			return
+		}
+		uid := uint32(uid64)
+
+		var body struct {
+			Add    []string `json:"add"`
+			Remove []string `json:"remove"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid request body: " + err.Error(),
+			})
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.SetFlags(r.Context(), folder, uid, body.Add, body.Remove); err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+func handleMoveMessage(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		folder := r.PathValue("folder")
+		uidStr := r.PathValue("uid")
+
+		uid64, err := strconv.ParseUint(uidStr, 10, 32)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid uid path parameter: " + err.Error(),
+			})
+			return
+		}
+		uid := uint32(uid64)
+
+		var body struct {
+			DestFolder string `json:"destFolder"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid request body: " + err.Error(),
+			})
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		newUID, ok, err := engine.Move(r.Context(), folder, uid, body.DestFolder)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		// contracts/rest-api.md: 200 (not 204) -- the body carries the moved
+		// message's new UID in destFolder, since IMAP UIDs are only unique
+		// within one mailbox. null when the server didn't report one
+		// (ok == false, no UIDPLUS) -- never a guessed/stale value.
+		var newUIDJSON any
+		if ok {
+			newUIDJSON = newUID
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"newUid": newUIDJSON})
 	}
 }
 
