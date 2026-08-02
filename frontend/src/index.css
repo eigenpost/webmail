@@ -72,7 +72,7 @@
     --chart-3: oklch(0.439 0 0);
     --chart-4: oklch(0.371 0 0);
     --chart-5: oklch(0.269 0 0);
-    --radius: 0.625rem;
+    --radius: 0.25rem;
     --sidebar: oklch(0.985 0 0);
     --sidebar-foreground: oklch(0.145 0 0);
     --sidebar-primary: oklch(0.205 0 0);
@@ -126,5 +126,104 @@
     }
   html {
     @apply font-sans;
+    }
+}
+
+/*
+ * Auth surface world (login + two-factor) — see DESIGN.md "The Buzzer Panel".
+ * Scoped to `.auth-scene` so the rest of the app keeps its default tokens until
+ * a later pass extends this world further.
+ */
+.auth-scene {
+    --background: oklch(0.965 0.006 180);
+    --foreground: oklch(0.2 0.014 180);
+    --card: oklch(0.9 0.012 180);
+    --card-foreground: oklch(0.2 0.014 180);
+    --primary: oklch(0.47 0.09 180);
+    --primary-foreground: oklch(0.98 0.006 180);
+    --secondary: oklch(0.86 0.01 180);
+    --secondary-foreground: oklch(0.2 0.014 180);
+    --muted: oklch(0.9 0.01 180);
+    --muted-foreground: oklch(0.42 0.012 180);
+    --accent: oklch(0.64 0.13 58);
+    --accent-foreground: oklch(0.98 0.006 58);
+    --border: oklch(0.8 0.012 180);
+    --input: oklch(0.8 0.012 180);
+    --ring: oklch(0.6 0.05 180);
+    --auth-bevel-hi: oklch(1 0 0 / 35%);
+    --auth-bevel-lo: oklch(0 0 0 / 12%);
+    --auth-led-off: var(--border);
+    --auth-led-busy: var(--primary);
+    --auth-led-error: var(--destructive);
+}
+
+.dark .auth-scene {
+    --background: oklch(0.1 0.008 180);
+    --foreground: oklch(0.95 0.006 180);
+    --card: oklch(0.17 0.014 180);
+    --card-foreground: oklch(0.95 0.006 180);
+    --primary: oklch(0.66 0.1 180);
+    --primary-foreground: oklch(0.97 0.006 180);
+    --secondary: oklch(0.24 0.014 180);
+    --secondary-foreground: oklch(0.95 0.006 180);
+    --muted: oklch(0.22 0.012 180);
+    --muted-foreground: oklch(0.68 0.012 180);
+    --accent: oklch(0.7 0.13 58);
+    --accent-foreground: oklch(0.97 0.01 58);
+    --border: oklch(1 0 0 / 12%);
+    --input: oklch(1 0 0 / 16%);
+    --ring: oklch(0.55 0.06 180);
+    --auth-bevel-hi: oklch(1 0 0 / 8%);
+    --auth-bevel-lo: oklch(0 0 0 / 45%);
+}
+
+.auth-panel-bevel {
+    box-shadow:
+        inset 0 1px 0 var(--auth-bevel-hi),
+        inset 0 -1px 0 var(--auth-bevel-lo);
+}
+
+.auth-rivet {
+    position: absolute;
+    width: 6px;
+    height: 6px;
+    border-radius: 9999px;
+    background: var(--border);
+    box-shadow: inset 0 1px 0 var(--auth-bevel-hi);
+}
+.auth-rivet-tl { top: 12px; left: 12px; }
+.auth-rivet-tr { top: 12px; right: 12px; }
+.auth-rivet-bl { bottom: 12px; left: 12px; }
+.auth-rivet-br { bottom: 12px; right: 12px; }
+
+.auth-led {
+    display: inline-block;
+    flex-shrink: 0;
+    width: 8px;
+    height: 8px;
+    border-radius: 9999px;
+    background: var(--auth-led-off);
+    box-shadow: inset 0 0 0 1px var(--auth-bevel-lo);
+}
+.auth-led-busy {
+    background: var(--auth-led-busy);
+}
+.auth-led-error {
+    background: var(--auth-led-error);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+    .auth-led-busy {
+        animation: auth-led-pulse 1.1s ease-in-out infinite;
+    }
+    @keyframes auth-led-pulse {
+        0%, 100% {
+            opacity: 1;
+            box-shadow: 0 0 0 0 color-mix(in oklch, var(--auth-led-busy), transparent 60%);
+        }
+        50% {
+            opacity: 0.55;
+            box-shadow: 0 0 6px 2px color-mix(in oklch, var(--auth-led-busy), transparent 40%);
+        }
     }
 }

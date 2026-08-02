@@ -16,11 +16,15 @@
  */
 import { useId, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
+import { AuthShell } from '@/components/auth-shell'
+import { AuthStatusLed } from '@/components/auth-status-led'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useSession } from '@/hooks/use-session'
 import { completeTwoFactorLogin, getSession, setAccessToken } from '@/lib/api'
+
+const nameplateLabel = 'text-[0.6875rem] font-semibold tracking-[0.1em] text-muted-foreground uppercase'
 
 export interface TwoFactorChallengeProps {
   pendingLoginToken: string
@@ -64,40 +68,42 @@ export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProp
   }
 
   return (
-    <div className="flex h-svh items-center justify-center">
-      <div className="w-full max-w-sm">
-        <h1 className="mb-2 text-center text-lg font-semibold">Two-factor verification</h1>
-        <p className="mb-6 text-center text-sm text-muted-foreground">
-          Enter the verification code from your authenticator app, or a recovery code.
-        </p>
+    <AuthShell
+      title="Two-factor verification"
+      subtitle="Enter the verification code from your authenticator app, or a recovery code."
+    >
+      {errorMessage && (
+        <div role="alert" className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          {errorMessage}
+        </div>
+      )}
 
-        {errorMessage && (
-          <div role="alert" className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-            {errorMessage}
-          </div>
-        )}
-
-        <form id={formId} className="flex flex-col gap-3" onSubmit={handleSubmit}>
-          <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${formId}-code`}>Verification or recovery code</Label>
-            <Input
-              id={`${formId}-code`}
-              required
-              autoFocus
-              value={code}
-              onChange={(event) => setCode(event.target.value)}
-              disabled={submitting}
-              autoComplete="one-time-code"
-            />
-          </div>
-          <Button type="submit" disabled={submitting} className="mt-2">
+      <form id={formId} className="flex flex-col gap-3" onSubmit={handleSubmit}>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${formId}-code`} className={nameplateLabel}>
+            Verification or recovery code
+          </Label>
+          <Input
+            id={`${formId}-code`}
+            required
+            autoFocus
+            className="font-mono tabular-nums"
+            value={code}
+            onChange={(event) => setCode(event.target.value)}
+            disabled={submitting}
+            autoComplete="one-time-code"
+          />
+        </div>
+        <div className="mt-2 flex items-center gap-3">
+          <AuthStatusLed status={submitting ? 'busy' : errorMessage ? 'error' : 'idle'} />
+          <Button type="submit" disabled={submitting} className="flex-1">
             {submitting ? 'Verifying…' : 'Verify'}
           </Button>
-          <Button type="button" variant="ghost" onClick={handleStartOver} disabled={submitting}>
-            Start over
-          </Button>
-        </form>
-      </div>
-    </div>
+        </div>
+        <Button type="button" variant="ghost" onClick={handleStartOver} disabled={submitting}>
+          Start over
+        </Button>
+      </form>
+    </AuthShell>
   )
 }

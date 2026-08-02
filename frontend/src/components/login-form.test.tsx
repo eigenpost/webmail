@@ -48,10 +48,13 @@ function renderAt(path: string) {
 }
 
 function fillConnectionDetails() {
+  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'alice@example.com' } })
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2' } })
+  // Host/port/security are real, required fields, just tucked behind the closed-by-
+  // default "Advanced" disclosure — see login-form.tsx's module doc comment.
+  fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
   fireEvent.change(screen.getByLabelText('Mail server host'), { target: { value: 'imap.example.com' } })
   fireEvent.change(screen.getByLabelText('Port'), { target: { value: '993' } })
-  fireEvent.change(screen.getByLabelText('Username'), { target: { value: 'alice@example.com' } })
-  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2' } })
 }
 
 describe('LoginForm', () => {
