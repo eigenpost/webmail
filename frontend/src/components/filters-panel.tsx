@@ -8,6 +8,7 @@ import { useEffect, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { FilterEditor } from '@/components/filter-editor'
 import { Input } from '@/components/ui/input'
+import { Skeleton } from '@/components/ui/skeleton'
 import {
   Sheet,
   SheetContent,
@@ -78,7 +79,14 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
         </SheetHeader>
 
         <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
-          {status === 'loading' && <p className="text-sm text-muted-foreground">Loading…</p>}
+          {status === 'loading' && (
+            <div className="flex flex-col gap-1.5" role="status">
+              <span className="sr-only">Loading filters…</span>
+              {Array.from({ length: 4 }).map((_, i) => (
+                <Skeleton key={i} className="h-8 rounded-lg" />
+              ))}
+            </div>
+          )}
 
           {status === 'not-configured' && (
             <p className="text-sm text-muted-foreground">

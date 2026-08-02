@@ -1,44 +1,88 @@
 /**
- * `FolderList` renders the live folder list for an account (via `useFolders`),
- * highlighting the selected folder and surfacing an unseen-count badge. Error states are
- * distinguished per `ApiErrorCode` (contracts/rest-api.md) rather than shown as one
- * generic message, since "server unreachable" and "please sign in again" call for
- * different user reactions.
+ * `FolderList` renders a column of icon-only `SidebarMenu` buttons on the icon rail
+ * (`app-sidebar.tsx`) from the live folder list its parent (`App.tsx`) fetches via
+ * `useFolders` — an icon per folder (guessed from its name; IMAP servers don't
+ * reliably expose SPECIAL-USE attributes this app can depend on), an unseen-count
+ * badge, and a hover tooltip carrying the actual name, since the rail never shows
+ * text. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
+ * rather than shown as one generic message, since "server unreachable" and "please
+ * sign in again" call for different user reactions.
+ *
+ * Deliberately does *not* call `useFolders` itself: it used to, independently of
+ * `App.tsx`'s own call for `specialFolders`, which meant the two could never observe
+ * each other's `refetch()` — e.g. marking a message read in `message-list.tsx` had no
+ * way to make *this* component's unseen-count badge update, since it was reading from
+ * a completely separate fetch. `App.tsx` is now the one live `useFolders` call this
+ * account's whole mailbox shell shares.
  */
+import {
+  ArchiveIcon,
+  FileTextIcon,
+  FolderIcon,
+  InboxIcon,
+  SendIcon,
+  ShieldAlertIcon,
+  Trash2Icon,
+} from 'lucide-react'
 import { ApiError } from '@/lib/api'
-import { useFolders } from '@/hooks/use-folders'
-import { cn } from '@/lib/utils'
+import type { Folder } from '@/lib/api-types'
+import { Skeleton } from '@/components/ui/skeleton'
+import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 
 export interface FolderListProps {
-  accountId: string
+  folders: Folder[] | null
+  loading: boolean
+  error: ApiError | Error | null
   selectedFolder: string | null
   onSelectFolder: (folderName: string) => void
 }
 
-export function FolderList({ accountId, selectedFolder, onSelectFolder }: FolderListProps) {
-  const { data, error, loading } = useFolders(accountId)
+/** Best-effort icon guess from a folder's name — real servers vary wildly in naming
+ * ("Trash" vs "Deleted Items" vs "Deleted Messages"), so this matches loosely rather
+ * than relying on any single canonical name. */
+function iconForFolder(name: string) {
+  const lower = name.toLowerCase()
+  if (lower === 'inbox') return InboxIcon
+  if (lower.includes('sent')) return SendIcon
+  if (lower.includes('draft')) return FileTextIcon
+  if (lower.includes('trash') || lower.includes('deleted')) return Trash2Icon
+  if (lower.includes('junk') || lower.includes('spam')) return ShieldAlertIcon
+  if (lower.includes('archive')) return ArchiveIcon
+  return FolderIcon
+}
 
-  if (loading) {
-    return (
-      <div className="p-3 text-sm text-muted-foreground" role="status">
-        Loading folders…
-      </div>
-    )
-  }
-
-  if (error) {
-    const code = error instanceof ApiError ? error.code : undefined
-    let message = 'Something went wrong loading folders.'
-    if (code === 'imap_unavailable') {
-      message = 'Mail server unreachable. There is a problem connecting to IMAP right now.'
-    } else if (code === 'reauth_required') {
-      message = 'Please sign in again to view your folders.'
+export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
+  // `loading`/`error` are only checked when there's no `data` yet: once a folder list
+  // has loaded once, a `refetch()` (fired after every mark-read/unread, archive, or
+  // delete, so the unseen badges below stay current) revalidates silently — it must
+  // never flash the whole rail back to a loading skeleton, and a transient refetch
+  // failure must not blank out an otherwise-good, already-visible rail either.
+  if (!data) {
+    if (loading) {
+      return (
+        <div className="flex flex-col items-center gap-2" role="status">
+          <span className="sr-only">Loading folders…</span>
+          {Array.from({ length: 5 }).map((_, i) => (
+            <Skeleton key={i} className="size-9 shrink-0 rounded-md" />
+          ))}
+        </div>
+      )
     }
-    return (
-      <div className="p-3 text-sm text-destructive" role="alert">
-        {message}
-      </div>
-    )
+
+    if (error) {
+      const code = error instanceof ApiError ? error.code : undefined
+      let message = 'Something went wrong loading folders.'
+      if (code === 'imap_unavailable') {
+        message = 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+      } else if (code === 'reauth_required') {
+        message = 'Please sign in again to view your folders.'
+      }
+      return (
+        <div className="p-3 text-sm text-destructive" role="alert">
+          {message}
+        </div>
+      )
+    }
   }
 
   if (!data || data.length === 0) {
@@ -46,30 +90,30 @@ export function FolderList({ accountId, selectedFolder, onSelectFolder }: Folder
   }
 
   return (
-    <ul className="flex flex-col" aria-label="Folders">
+    <SidebarMenu aria-label="Folders">
       {data.map((folder) => {
         const isSelected = folder.name === selectedFolder
+        const Icon = iconForFolder(folder.name)
         return (
-          <li key={folder.name}>
-            <button
-              type="button"
-              onClick={() => onSelectFolder(folder.name)}
+          <SidebarMenuItem key={folder.name}>
+            <SidebarMenuButton
+              isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              className={cn(
-                'flex w-full items-center justify-between gap-2 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted',
-                isSelected && 'bg-muted font-medium text-foreground',
-              )}
+              aria-label={folder.name}
+              onClick={() => onSelectFolder(folder.name)}
+              tooltip={{ children: folder.name, hidden: false }}
+              className="size-9 justify-center p-0"
             >
-              <span className="truncate">{folder.name}</span>
-              {folder.unseen > 0 && (
-                <span className="inline-flex min-w-5 items-center justify-center rounded-full bg-primary px-1.5 py-0.5 text-xs font-medium text-primary-foreground">
-                  {folder.unseen}
-                </span>
-              )}
-            </button>
-          </li>
+              <Icon />
+            </SidebarMenuButton>
+            {folder.unseen > 0 && (
+              <span className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
+                {folder.unseen > 99 ? '99+' : folder.unseen}
+              </span>
+            )}
+          </SidebarMenuItem>
         )
       })}
-    </ul>
+    </SidebarMenu>
   )
 }

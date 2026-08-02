@@ -1,103 +1,99 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { FolderList } from '@/components/folder-list'
+import { FolderList, type FolderListProps } from '@/components/folder-list'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import { ApiError } from '@/lib/api'
-import type { UseFoldersResult } from '@/hooks/use-folders'
 import type { Folder } from '@/lib/api-types'
 
-vi.mock('@/hooks/use-folders', () => ({
-  useFolders: vi.fn(),
-}))
-
-import { useFolders } from '@/hooks/use-folders'
-
-const mockedUseFolders = vi.mocked(useFolders)
+// FolderList's rows are SidebarMenuButtons, which require the sidebar context they
+// get from app-sidebar.tsx in the real app.
+function renderFolderList(props: Partial<FolderListProps>) {
+  const defaults: FolderListProps = {
+    folders: null,
+    loading: false,
+    error: null,
+    selectedFolder: null,
+    onSelectFolder: vi.fn(),
+  }
+  return render(
+    <SidebarProvider>
+      <FolderList {...defaults} {...props} />
+    </SidebarProvider>,
+  )
+}
 
 const folders: Folder[] = [
   { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3 },
   { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
 ]
 
-function makeResult(overrides: Partial<UseFoldersResult>): UseFoldersResult {
-  return {
-    data: null,
-    error: null,
-    loading: false,
-    refetch: vi.fn(),
-    ...overrides,
-  }
-}
-
 describe('FolderList', () => {
-  it('renders folder names and unseen-count badges from data', () => {
-    mockedUseFolders.mockReturnValue(makeResult({ data: folders }))
+  it('renders an icon-only button per folder (accessible name) with unseen-count badges', () => {
+    renderFolderList({ folders })
 
-    render(<FolderList accountId="test" selectedFolder={null} onSelectFolder={vi.fn()} />)
-
-    expect(screen.getByText('INBOX')).toBeInTheDocument()
-    expect(screen.getByText('Sent')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
   })
 
   it('calls onSelectFolder with the folder name when clicked', () => {
-    mockedUseFolders.mockReturnValue(makeResult({ data: folders }))
     const onSelectFolder = vi.fn()
 
-    render(<FolderList accountId="test" selectedFolder={null} onSelectFolder={onSelectFolder} />)
-    fireEvent.click(screen.getByText('INBOX'))
+    renderFolderList({ folders, onSelectFolder })
+    fireEvent.click(screen.getByRole('button', { name: 'INBOX' }))
 
     expect(onSelectFolder).toHaveBeenCalledWith('INBOX')
   })
 
   it('highlights the selected folder', () => {
-    mockedUseFolders.mockReturnValue(makeResult({ data: folders }))
+    renderFolderList({ folders, selectedFolder: 'Sent' })
 
-    render(<FolderList accountId="test" selectedFolder="Sent" onSelectFolder={vi.fn()} />)
-
-    const sentButton = screen.getByText('Sent').closest('button')
-    expect(sentButton).toHaveAttribute('aria-current', 'true')
+    expect(screen.getByRole('button', { name: 'Sent' })).toHaveAttribute('aria-current', 'true')
   })
 
-  it('renders a loading indicator', () => {
-    mockedUseFolders.mockReturnValue(makeResult({ loading: true }))
-
-    render(<FolderList accountId="test" selectedFolder={null} onSelectFolder={vi.fn()} />)
+  it('renders a loading indicator when there is no data yet', () => {
+    renderFolderList({ loading: true })
 
     expect(screen.getByRole('status')).toBeInTheDocument()
   })
 
-  it('renders an empty state when there are zero folders', () => {
-    mockedUseFolders.mockReturnValue(makeResult({ data: [] }))
+  it('keeps rendering existing folders during a background revalidation instead of flashing a loading skeleton', () => {
+    // loading:true here models a refetch() firing while folders are already on
+    // screen (e.g. right after marking a message read) — this must not replace the
+    // rail with a loading skeleton.
+    renderFolderList({ folders, loading: true })
 
-    render(<FolderList accountId="test" selectedFolder={null} onSelectFolder={vi.fn()} />)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+  })
+
+  it('keeps rendering existing folders when a background revalidation fails, instead of showing an error', () => {
+    renderFolderList({ folders, error: new Error('boom') })
+
+    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
+  })
+
+  it('renders an empty state when there are zero folders', () => {
+    renderFolderList({ folders: [] })
 
     expect(screen.getByText('No folders')).toBeInTheDocument()
   })
 
   it('renders a distinct message for imap_unavailable', () => {
-    mockedUseFolders.mockReturnValue(
-      makeResult({ error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }) }),
-    )
-
-    render(<FolderList accountId="test" selectedFolder={null} onSelectFolder={vi.fn()} />)
+    renderFolderList({ error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }) })
 
     expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument()
   })
 
   it('renders a distinct message for reauth_required', () => {
-    mockedUseFolders.mockReturnValue(
-      makeResult({ error: new ApiError({ status: 401, code: 'reauth_required', message: 'x' }) }),
-    )
-
-    render(<FolderList accountId="test" selectedFolder={null} onSelectFolder={vi.fn()} />)
+    renderFolderList({ error: new ApiError({ status: 401, code: 'reauth_required', message: 'x' }) })
 
     expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
   })
 
   it('renders a generic fallback for unknown/other errors', () => {
-    mockedUseFolders.mockReturnValue(makeResult({ error: new Error('boom') }))
-
-    render(<FolderList accountId="test" selectedFolder={null} onSelectFolder={vi.fn()} />)
+    renderFolderList({ error: new Error('boom') })
 
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument()
     expect(screen.queryByText(/mail server unreachable/i)).not.toBeInTheDocument()

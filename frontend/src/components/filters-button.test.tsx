@@ -1,8 +1,19 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { FiltersButton } from '@/components/filters-button'
+import { SidebarProvider } from '@/components/ui/sidebar'
 import type { UseSieveScriptsResult } from '@/hooks/use-sieve-scripts'
 import type { FiltersPanelProps } from '@/components/filters-panel'
+
+// FiltersButton's trigger is a SidebarMenuButton, which requires the sidebar
+// context it gets from app-sidebar.tsx in the real app.
+function renderFiltersButton(accountId: string) {
+  return render(
+    <SidebarProvider>
+      <FiltersButton accountId={accountId} />
+    </SidebarProvider>,
+  )
+}
 
 vi.mock('@/hooks/use-sieve-scripts', () => ({
   useSieveScripts: vi.fn(),
@@ -39,7 +50,7 @@ describe('FiltersButton', () => {
   it('renders a trigger button and passes accountId through, initially closed', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({}))
 
-    render(<FiltersButton accountId="test" />)
+    renderFiltersButton('test')
 
     expect(screen.getByRole('button', { name: /filters/i })).toBeInTheDocument()
     expect(screen.getByTestId('filters-panel')).toHaveAttribute('data-open', 'false')
@@ -49,7 +60,7 @@ describe('FiltersButton', () => {
   it('opens the panel when the trigger is clicked', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({}))
 
-    render(<FiltersButton accountId="test" />)
+    renderFiltersButton('test')
 
     fireEvent.click(screen.getByRole('button', { name: /filters/i }))
 
@@ -59,7 +70,7 @@ describe('FiltersButton', () => {
   it('closes the panel when onOpenChange(false) is invoked', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({}))
 
-    render(<FiltersButton accountId="test" />)
+    renderFiltersButton('test')
 
     fireEvent.click(screen.getByRole('button', { name: /filters/i }))
     expect(screen.getByTestId('filters-panel')).toHaveAttribute('data-open', 'true')
@@ -71,7 +82,7 @@ describe('FiltersButton', () => {
   it('renders the trigger and panel for other statuses (e.g. ready, loading)', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ status: 'loading' }))
 
-    render(<FiltersButton accountId="test" />)
+    renderFiltersButton('test')
 
     expect(screen.getByRole('button', { name: /filters/i })).toBeInTheDocument()
   })
@@ -79,11 +90,10 @@ describe('FiltersButton', () => {
   it('is entirely absent from the DOM when status is not-configured', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ status: 'not-configured' }))
 
-    const { container } = render(<FiltersButton accountId="test" />)
+    renderFiltersButton('test')
 
     expect(screen.queryByRole('button', { name: /filters/i })).not.toBeInTheDocument()
     expect(screen.queryByText(/filters/i)).not.toBeInTheDocument()
     expect(screen.queryByTestId('filters-panel')).not.toBeInTheDocument()
-    expect(container).toBeEmptyDOMElement()
   })
 })
