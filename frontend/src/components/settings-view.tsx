@@ -1,0 +1,76 @@
+/**
+ * `SettingsView` is the account settings page, routed at `/settings` behind
+ * `protected-route.tsx`'s `ProtectedRoute` (any authenticated person — the Recovery
+ * tab below is what's administrator-gated, not the route). It's the one destination
+ * everything that used to be its own rail icon/`Sheet` now lives behind: full account
+ * management (`account-settings-section.tsx`), two-factor authentication
+ * (`two-factor-settings.tsx`), and — for administrators only — account recovery
+ * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
+ * enforcement stays server-side; this is UX, matching the former `/admin` route's
+ * FR-019 comment). Quick account switching stays in `nav-user.tsx`'s account menu for
+ * one-click access without leaving the mailbox — this page is where "everything else"
+ * lives, per that split.
+ */
+import { useState } from 'react'
+import { Link } from 'react-router'
+import { ArrowLeftIcon } from 'lucide-react'
+import { AccountRecoverySection } from '@/components/account-recovery-section'
+import { AccountSettingsSection } from '@/components/account-settings-section'
+import { TwoFactorSettings } from '@/components/two-factor-settings'
+import { Button } from '@/components/ui/button'
+import { useSession } from '@/hooks/use-session'
+import { cn } from '@/lib/utils'
+
+type SettingsTab = 'accounts' | 'security' | 'recovery'
+
+export function SettingsView() {
+  const { session } = useSession()
+  const isAdministrator = session.status === 'authenticated' && session.isAdministrator
+  const [tab, setTab] = useState<SettingsTab>('accounts')
+
+  const tabs: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'accounts', label: 'Accounts' },
+    { id: 'security', label: 'Security' },
+    ...(isAdministrator ? [{ id: 'recovery' as const, label: 'Recovery' }] : []),
+  ]
+
+  return (
+    <div className="flex h-svh flex-col">
+      <header className="flex items-center gap-3 border-b p-4">
+        <Button type="button" variant="ghost" size="sm" render={<Link to="/" />}>
+          <ArrowLeftIcon />
+          Back to Mail
+        </Button>
+        <h1 className="text-sm font-semibold">Settings</h1>
+      </header>
+
+      <div className="flex min-h-0 flex-1">
+        <nav className="w-48 shrink-0 border-r p-3" aria-label="Settings sections">
+          <ul className="flex flex-col gap-0.5">
+            {tabs.map((t) => (
+              <li key={t.id}>
+                <button
+                  type="button"
+                  onClick={() => setTab(t.id)}
+                  aria-current={tab === t.id ? 'page' : undefined}
+                  className={cn(
+                    'w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted',
+                    tab === t.id && 'bg-muted font-medium text-foreground',
+                  )}
+                >
+                  {t.label}
+                </button>
+              </li>
+            ))}
+          </ul>
+        </nav>
+
+        <main className="min-h-0 flex-1 overflow-y-auto p-6">
+          {tab === 'accounts' && <AccountSettingsSection />}
+          {tab === 'security' && <TwoFactorSettings />}
+          {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
+        </main>
+      </div>
+    </div>
+  )
+}

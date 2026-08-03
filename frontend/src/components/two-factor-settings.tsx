@@ -1,8 +1,9 @@
 /**
- * `TwoFactorSettings` is a small trigger (mailbox header placement, alongside
- * `AccountSwitcher`/`FiltersButton`) that owns a `Sheet` for managing the caller's
- * own two-factor authentication (FR-016–FR-018), mirroring `filters-button.tsx`'s
- * trigger-owns-panel-state pattern.
+ * `TwoFactorSettings` is the Security section of `/settings` (`settings-view.tsx`) —
+ * no longer a rail-icon-triggered `Sheet` (moved off the rail per the account-menu
+ * overhaul; see `app-sidebar.tsx`/`nav-user.tsx`). It manages the caller's own
+ * two-factor authentication (FR-016–FR-018) and is always "open": there is no
+ * trigger/panel state to own now, just the state machine below rendered inline.
  *
  * State machine mirrors data-model.md's `TwoFactorEnrollmentState`:
  * - `inactive` (session's `twoFactorEnabled` is `false`): offers "Enable two-factor
@@ -21,21 +22,16 @@
  * Recovery codes returned by a successful `verifyTwoFactor`/`regenerateRecoveryCodes`
  * call are held only in this component's local state, shown exactly once (SC-009),
  * and are never logged to the console, written to `localStorage`/`sessionStorage`, or
- * refetchable after leaving this screen — closing the sheet clears them, and there is
- * no code path that requests them again.
+ * refetchable after leaving this screen. Since there's no "close" affordance anymore,
+ * the codes stay visible until superseded by a fresh `handleVerify`/`handleRegenerate`
+ * call or the component unmounts (navigating away from `/settings`) — the guarantee
+ * is "never refetchable," not "hidden after N seconds."
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
 import { useSession } from '@/hooks/use-session'
 import {
   ApiError,
@@ -51,7 +47,6 @@ export function TwoFactorSettings() {
   const { session, setTwoFactorEnabled } = useSession()
   const isEnabled = session.status === 'authenticated' && session.twoFactorEnabled
 
-  const [open, setOpen] = useState(false)
   const [status, setStatus] = useState<EnrollmentStatus>(isEnabled ? 'active' : 'inactive')
   const [provisioningUri, setProvisioningUri] = useState<string | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
@@ -60,16 +55,6 @@ export function TwoFactorSettings() {
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
-
-  // Keep this screen's local status in sync with the session's current
-  // twoFactorEnabled flag whenever the sheet is (re)opened, without disturbing an
-  // in-progress `enrolling` step.
-  useEffect(() => {
-    if (open && status !== 'enrolling') {
-      setStatus(isEnabled ? 'active' : 'inactive')
-    }
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [open])
 
   useEffect(() => {
     if (!provisioningUri) {
@@ -95,16 +80,6 @@ export function TwoFactorSettings() {
     setCode('')
     setRecoveryCodes(null)
     setErrorMessage(null)
-  }
-
-  function handleOpenChange(nextOpen: boolean) {
-    if (!nextOpen) {
-      // Closing the sheet drops any not-yet-verified enrollment and, per SC-009,
-      // discards any displayed recovery codes for good — they are never re-shown.
-      resetTransientState()
-      setStatus(isEnabled ? 'active' : 'inactive')
-    }
-    setOpen(nextOpen)
   }
 
   async function handleStartEnroll() {
@@ -174,103 +149,95 @@ export function TwoFactorSettings() {
   }
 
   return (
-    <>
-      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
-        Security
-      </Button>
-      <Sheet open={open} onOpenChange={handleOpenChange}>
-        <SheetContent side="right" className="w-full sm:max-w-md">
-          <SheetHeader>
-            <SheetTitle>Two-factor authentication</SheetTitle>
-            <SheetDescription>
-              Add a second step to your login using an authenticator app.
-            </SheetDescription>
-          </SheetHeader>
+    <div className="flex flex-col gap-4">
+      <header>
+        <h2 className="text-base font-semibold">Two-factor authentication</h2>
+        <p className="text-sm text-muted-foreground">
+          Add a second step to your login using an authenticator app.
+        </p>
+      </header>
 
-          <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
-            {errorMessage && (
-              <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-                {errorMessage}
-              </div>
-            )}
+      {errorMessage && (
+        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          {errorMessage}
+        </div>
+      )}
 
-            {status === 'inactive' && (
-              <div className="flex flex-col gap-3">
-                <p className="text-sm text-muted-foreground">
-                  Two-factor authentication is currently off.
-                </p>
-                <Button type="button" onClick={handleStartEnroll} disabled={busy}>
-                  {busy ? 'Starting…' : 'Enable two-factor authentication'}
-                </Button>
-              </div>
-            )}
+      {status === 'inactive' && (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">Two-factor authentication is currently off.</p>
+          <Button type="button" onClick={handleStartEnroll} disabled={busy} className="self-start">
+            {busy ? 'Starting…' : 'Enable two-factor authentication'}
+          </Button>
+        </div>
+      )}
 
-            {status === 'enrolling' && provisioningUri && (
-              <div className="flex flex-col gap-4">
-                <p className="text-sm text-muted-foreground">
-                  Scan this code with your authenticator app, or enter the setup key manually.
-                </p>
-                {qrDataUrl && (
-                  <img
-                    src={qrDataUrl}
-                    alt="Scannable authenticator setup QR code"
-                    className="mx-auto h-48 w-48"
-                  />
-                )}
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-setup-key`}>Setup key (manual entry)</Label>
-                  <Input id={`${formId}-setup-key`} readOnly value={provisioningUri} onFocus={(event) => event.target.select()} />
-                </div>
-
-                <form id={formId} className="flex flex-col gap-3" onSubmit={handleVerify}>
-                  <div className="flex flex-col gap-1.5">
-                    <Label htmlFor={`${formId}-code`}>Verification code</Label>
-                    <Input
-                      id={`${formId}-code`}
-                      required
-                      autoFocus
-                      value={code}
-                      onChange={(event) => setCode(event.target.value)}
-                      disabled={busy}
-                      autoComplete="one-time-code"
-                    />
-                  </div>
-                  <Button type="submit" disabled={busy}>
-                    {busy ? 'Verifying…' : 'Verify and enable'}
-                  </Button>
-                </form>
-              </div>
-            )}
-
-            {status === 'active' && (
-              <div className="flex flex-col gap-3">
-                <p className="text-sm text-muted-foreground">Two-factor authentication is on.</p>
-                <Button type="button" variant="outline" onClick={handleRegenerate} disabled={busy}>
-                  {busy ? 'Regenerating…' : 'Regenerate recovery codes'}
-                </Button>
-                <Button type="button" variant="destructive" onClick={handleDisable} disabled={busy}>
-                  {busy ? 'Disabling…' : 'Disable two-factor authentication'}
-                </Button>
-              </div>
-            )}
-
-            {recoveryCodes && (
-              <div className="flex flex-col gap-2 rounded-lg border p-3">
-                <p className="text-sm font-medium">Save your recovery codes</p>
-                <p className="text-sm text-muted-foreground">
-                  Each code can be used once if you lose access to your authenticator app. These
-                  codes are shown only this once — store them somewhere safe now.
-                </p>
-                <ul className="grid grid-cols-2 gap-1 font-mono text-sm select-all">
-                  {recoveryCodes.map((recoveryCode) => (
-                    <li key={recoveryCode}>{recoveryCode}</li>
-                  ))}
-                </ul>
-              </div>
-            )}
+      {status === 'enrolling' && provisioningUri && (
+        <div className="flex max-w-sm flex-col gap-4">
+          <p className="text-sm text-muted-foreground">
+            Scan this code with your authenticator app, or enter the setup key manually.
+          </p>
+          {qrDataUrl && (
+            <img src={qrDataUrl} alt="Scannable authenticator setup QR code" className="mx-auto h-48 w-48" />
+          )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${formId}-setup-key`}>Setup key (manual entry)</Label>
+            <Input
+              id={`${formId}-setup-key`}
+              readOnly
+              value={provisioningUri}
+              onFocus={(event) => event.target.select()}
+            />
           </div>
-        </SheetContent>
-      </Sheet>
-    </>
+
+          <form id={formId} className="flex flex-col gap-3" onSubmit={handleVerify}>
+            <div className="flex flex-col gap-1.5">
+              <Label htmlFor={`${formId}-code`}>Verification code</Label>
+              <Input
+                id={`${formId}-code`}
+                required
+                autoFocus
+                value={code}
+                onChange={(event) => setCode(event.target.value)}
+                disabled={busy}
+                autoComplete="one-time-code"
+              />
+            </div>
+            <Button type="submit" disabled={busy} className="self-start">
+              {busy ? 'Verifying…' : 'Verify and enable'}
+            </Button>
+          </form>
+        </div>
+      )}
+
+      {status === 'active' && (
+        <div className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">Two-factor authentication is on.</p>
+          <div className="flex gap-2">
+            <Button type="button" variant="outline" onClick={handleRegenerate} disabled={busy}>
+              {busy ? 'Regenerating…' : 'Regenerate recovery codes'}
+            </Button>
+            <Button type="button" variant="destructive" onClick={handleDisable} disabled={busy}>
+              {busy ? 'Disabling…' : 'Disable two-factor authentication'}
+            </Button>
+          </div>
+        </div>
+      )}
+
+      {recoveryCodes && (
+        <div className="flex max-w-sm flex-col gap-2 rounded-lg border p-3">
+          <p className="text-sm font-medium">Save your recovery codes</p>
+          <p className="text-sm text-muted-foreground">
+            Each code can be used once if you lose access to your authenticator app. These codes
+            are shown only this once — store them somewhere safe now.
+          </p>
+          <ul className="grid grid-cols-2 gap-1 font-mono text-sm select-all">
+            {recoveryCodes.map((recoveryCode) => (
+              <li key={recoveryCode}>{recoveryCode}</li>
+            ))}
+          </ul>
+        </div>
+      )}
+    </div>
   )
 }

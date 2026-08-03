@@ -2,7 +2,7 @@ import { render, screen } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import type { ReactElement } from 'react'
-import { AdminRoute, ProtectedRoute } from '@/components/protected-route'
+import { ProtectedRoute } from '@/components/protected-route'
 import type { SessionState } from '@/context/session-context'
 
 vi.mock('@/hooks/use-session', () => ({
@@ -81,62 +81,5 @@ describe('ProtectedRoute', () => {
 
     expect(screen.queryByText('Protected content')).not.toBeInTheDocument()
     expect(screen.getByText(/loading/i)).toBeInTheDocument()
-  })
-})
-
-describe('AdminRoute', () => {
-  it('blocks a non-administrator authenticated session (redirects to mailbox root)', () => {
-    stubSession({
-      status: 'authenticated',
-      userId: 'user-1',
-      isAdministrator: false,
-      twoFactorEnabled: false,
-    })
-
-    render(
-      <MemoryRouter initialEntries={['/admin']}>
-        <Routes>
-          <Route path="/" element={<div>Mailbox root</div>} />
-          <Route
-            path="/admin"
-            element={
-              <AdminRoute>
-                <div>Admin content</div>
-              </AdminRoute>
-            }
-          />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    expect(screen.getByText('Mailbox root')).toBeInTheDocument()
-    expect(screen.queryByText('Admin content')).not.toBeInTheDocument()
-  })
-
-  it('renders children for an administrator authenticated session', () => {
-    stubSession({
-      status: 'authenticated',
-      userId: 'user-1',
-      isAdministrator: true,
-      twoFactorEnabled: false,
-    })
-
-    render(
-      <MemoryRouter initialEntries={['/admin']}>
-        <Routes>
-          <Route path="/" element={<div>Mailbox root</div>} />
-          <Route
-            path="/admin"
-            element={
-              <AdminRoute>
-                <div>Admin content</div>
-              </AdminRoute>
-            }
-          />
-        </Routes>
-      </MemoryRouter>,
-    )
-
-    expect(screen.getByText('Admin content')).toBeInTheDocument()
   })
 })

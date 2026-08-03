@@ -1,19 +1,27 @@
 /**
- * Route guards reading `useSession` (research.md §2): `ProtectedRoute` gates any
- * route that requires an authenticated session; `AdminRoute` additionally requires
- * `isAdministrator` (FR-019). Neither performs its own network call — both trust the
- * single bootstrap `SessionProvider` already issued.
+ * `ProtectedRoute` gates any route that requires an authenticated session, reading
+ * `useSession` (research.md §2). It performs no network call of its own — it trusts
+ * the single bootstrap `SessionProvider` already issued. (The former `AdminRoute`,
+ * which additionally required `isAdministrator` for the standalone `/admin` route,
+ * is gone along with that route — `settings-view.tsx`'s Recovery tab is now gated
+ * inline on `session.isAdministrator` instead, since it's one section of the
+ * `/settings` page rather than its own destination.)
  */
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
+import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/hooks/use-session'
 
 /** Neutral loading state shown while the session bootstrap call is in flight, per
- * research.md §2's "avoids a flash of unauthenticated content on page refresh." */
+ * research.md §2's "avoids a flash of unauthenticated content on page refresh." Kept
+ * to a single centered mark rather than a layout-shaped skeleton: at this point the
+ * destination (login, mailbox, settings) isn't known yet, so there's no real shape to
+ * mimic. */
 function SessionLoading() {
   return (
-    <div className="flex h-svh items-center justify-center text-sm text-muted-foreground">
-      Loading…
+    <div className="flex h-svh items-center justify-center" role="status">
+      <span className="sr-only">Loading…</span>
+      <Skeleton className="size-10 rounded-lg" />
     </div>
   )
 }
@@ -40,29 +48,4 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
   }
 
   return <>{children}</>
-}
-
-/**
- * Wraps `ProtectedRoute`'s authenticated check and additionally requires
- * `isAdministrator`. A non-administrator authenticated session is redirected to the
- * mailbox root (`/`) rather than `/login`, since they ARE authenticated, just not
- * authorized for this specific route (FR-019's "genuinely inaccessible, not merely
- * hidden" — enforced here as UX; real enforcement remains server-side).
- */
-export function AdminRoute({ children }: { children: ReactNode }) {
-  return (
-    <ProtectedRoute>
-      <AdminGate>{children}</AdminGate>
-    </ProtectedRoute>
-  )
-}
-
-function AdminGate({ children }: { children: ReactNode }) {
-  const { session } = useSession()
-
-  if (session.status === 'authenticated' && session.isAdministrator) {
-    return <>{children}</>
-  }
-
-  return <Navigate to="/" replace />
 }

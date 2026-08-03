@@ -28,6 +28,7 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { ApiError, updateAccountCredentials } from '@/lib/api'
 import type { AccountConfigRequest } from '@/lib/api-types'
 
@@ -43,6 +44,12 @@ export interface CredentialUpdateDialogProps {
 }
 
 type TlsMode = 'none' | 'starttls' | 'tls'
+
+const TLS_MODE_LABELS: Record<TlsMode, string> = {
+  tls: 'TLS',
+  starttls: 'STARTTLS',
+  none: 'None',
+}
 
 interface ProtocolFormState {
   host: string
@@ -60,6 +67,32 @@ const initialFormState = {
   smtp: emptyProtocol,
   sieveEnabled: false,
   sieve: emptyProtocol,
+}
+
+/** Shared by the IMAP/SMTP/Sieve fieldsets — identical control, different id/value. */
+function TlsModeSelect({
+  id,
+  value,
+  onValueChange,
+  disabled,
+}: {
+  id: string
+  value: TlsMode
+  onValueChange: (value: TlsMode) => void
+  disabled: boolean
+}) {
+  return (
+    <Select value={value} onValueChange={(next) => onValueChange(next as TlsMode)} disabled={disabled}>
+      <SelectTrigger id={id} className="w-full">
+        <SelectValue>{(v: TlsMode) => TLS_MODE_LABELS[v]}</SelectValue>
+      </SelectTrigger>
+      <SelectContent>
+        <SelectItem value="tls">TLS</SelectItem>
+        <SelectItem value="starttls">STARTTLS</SelectItem>
+        <SelectItem value="none">None</SelectItem>
+      </SelectContent>
+    </Select>
+  )
 }
 
 function toConfig(protocol: ProtocolFormState): AccountConfigRequest['imap'] {
@@ -167,19 +200,12 @@ export function CredentialUpdateDialog({
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${formId}-imap-tls-mode`}>Security</Label>
-              <select
+              <TlsModeSelect
                 id={`${formId}-imap-tls-mode`}
-                className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
                 value={form.imap.tlsMode}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, imap: { ...prev.imap, tlsMode: event.target.value as TlsMode } }))
-                }
+                onValueChange={(value) => setForm((prev) => ({ ...prev, imap: { ...prev.imap, tlsMode: value } }))}
                 disabled={submitting}
-              >
-                <option value="tls">TLS</option>
-                <option value="starttls">STARTTLS</option>
-                <option value="none">None</option>
-              </select>
+              />
             </div>
             <div className="flex flex-col gap-1.5">
               <Label htmlFor={`${formId}-imap-username`}>Username</Label>
@@ -250,19 +276,12 @@ export function CredentialUpdateDialog({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={`${formId}-smtp-tls-mode`}>Security</Label>
-                  <select
+                  <TlsModeSelect
                     id={`${formId}-smtp-tls-mode`}
-                    className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
                     value={form.smtp.tlsMode}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, smtp: { ...prev.smtp, tlsMode: event.target.value as TlsMode } }))
-                    }
+                    onValueChange={(value) => setForm((prev) => ({ ...prev, smtp: { ...prev.smtp, tlsMode: value } }))}
                     disabled={submitting}
-                  >
-                    <option value="tls">TLS</option>
-                    <option value="starttls">STARTTLS</option>
-                    <option value="none">None</option>
-                  </select>
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={`${formId}-smtp-username`}>Username</Label>
@@ -335,22 +354,14 @@ export function CredentialUpdateDialog({
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={`${formId}-sieve-tls-mode`}>Security</Label>
-                  <select
+                  <TlsModeSelect
                     id={`${formId}-sieve-tls-mode`}
-                    className="h-8 w-full rounded-lg border border-input bg-transparent px-2.5 py-1 text-base outline-none focus-visible:border-ring focus-visible:ring-3 focus-visible:ring-ring/50 disabled:cursor-not-allowed disabled:opacity-50 md:text-sm"
                     value={form.sieve.tlsMode}
-                    onChange={(event) =>
-                      setForm((prev) => ({
-                        ...prev,
-                        sieve: { ...prev.sieve, tlsMode: event.target.value as TlsMode },
-                      }))
+                    onValueChange={(value) =>
+                      setForm((prev) => ({ ...prev, sieve: { ...prev.sieve, tlsMode: value } }))
                     }
                     disabled={submitting}
-                  >
-                    <option value="tls">TLS</option>
-                    <option value="starttls">STARTTLS</option>
-                    <option value="none">None</option>
-                  </select>
+                  />
                 </div>
                 <div className="flex flex-col gap-1.5">
                   <Label htmlFor={`${formId}-sieve-username`}>Username</Label>
