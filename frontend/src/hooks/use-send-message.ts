@@ -2,7 +2,7 @@
  * `useSendMessage` wraps `sendMessage` from `@/lib/api` with UI-friendly status tracking.
  * A 200 response — including the partial-rejection case where `result.rejected` is
  * non-empty — lands in `'sent'` status; only a thrown `ApiError` lands in `'error'`.
- * `reset()` returns the hook to its initial `'idle'` state so a `ComposeDialog` can be
+ * `reset()` returns the hook to its initial `'idle'` state so a `ComposeView` can be
  * reused for a second send without remounting.
  */
 import { useCallback, useState } from 'react'

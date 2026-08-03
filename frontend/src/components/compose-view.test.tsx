@@ -1,6 +1,6 @@
 import { render, screen, fireEvent } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
-import { ComposeDialog } from '@/components/compose-dialog'
+import { ComposeView } from '@/components/compose-view'
 import { ApiError } from '@/lib/api'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 
@@ -30,15 +30,14 @@ function fillRequiredFields() {
   fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Body text' } })
 }
 
-describe('ComposeDialog', () => {
+describe('ComposeView', () => {
   it('submits with To/Cc/Bcc split, trimmed, and empty entries filtered out', () => {
     const send = vi.fn()
     mockedUseSendMessage.mockReturnValue(makeResult({ send }))
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     fillRequiredFields()
-    // Cc/Bcc left blank entirely.
     fireEvent.click(screen.getByRole('button', { name: /send/i }))
 
     expect(send).toHaveBeenCalledWith({
@@ -52,16 +51,32 @@ describe('ComposeDialog', () => {
     })
   })
 
-  it('maps selected files into attachments with filename/mimeType/content', () => {
+  it('reveals Cc/Bcc fields on demand', () => {
+    mockedUseSendMessage.mockReturnValue(makeResult({}))
+
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
+
+    expect(screen.queryByLabelText('Cc')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Cc'))
+    expect(screen.getByLabelText('Cc')).toBeInTheDocument()
+
+    expect(screen.queryByLabelText('Bcc')).not.toBeInTheDocument()
+    fireEvent.click(screen.getByText('Bcc'))
+    expect(screen.getByLabelText('Bcc')).toBeInTheDocument()
+  })
+
+  it('maps files selected via the attach toolbar button into attachments', () => {
     const send = vi.fn()
     mockedUseSendMessage.mockReturnValue(makeResult({ send }))
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
     fillRequiredFields()
 
     const file = new File(['hello'], 'greeting.txt', { type: 'text/plain' })
     const fileInput = screen.getByLabelText('Attachments') as HTMLInputElement
     fireEvent.change(fileInput, { target: { files: [file] } })
+
+    expect(screen.getByText('greeting.txt')).toBeInTheDocument()
 
     fireEvent.click(screen.getByRole('button', { name: /send/i }))
 
@@ -70,10 +85,24 @@ describe('ComposeDialog', () => {
     expect(message.attachments).toEqual([{ filename: 'greeting.txt', mimeType: 'text/plain', content: file }])
   })
 
+  it('removes an attachment when its remove control is clicked', () => {
+    mockedUseSendMessage.mockReturnValue(makeResult({}))
+
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
+
+    const file = new File(['hello'], 'greeting.txt', { type: 'text/plain' })
+    const fileInput = screen.getByLabelText('Attachments') as HTMLInputElement
+    fireEvent.change(fileInput, { target: { files: [file] } })
+    expect(screen.getByText('greeting.txt')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: /remove greeting.txt/i }))
+    expect(screen.queryByText('greeting.txt')).not.toBeInTheDocument()
+  })
+
   it('disables the submit button and shows a pending indicator while sending', () => {
     mockedUseSendMessage.mockReturnValue(makeResult({ status: 'sending' }))
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     expect(screen.getByRole('button', { name: /sending/i })).toBeDisabled()
   })
@@ -86,7 +115,7 @@ describe('ComposeDialog', () => {
       }),
     )
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     expect(screen.getByRole('status')).toHaveTextContent(/sent successfully/i)
     expect(screen.getByRole('status')).toHaveTextContent('a@example.com')
@@ -105,7 +134,7 @@ describe('ComposeDialog', () => {
       }),
     )
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     const alert = screen.getByRole('alert')
     expect(alert).toHaveTextContent(/not to everyone/i)
@@ -122,7 +151,7 @@ describe('ComposeDialog', () => {
       }),
     )
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     expect(screen.getByText(/server is unreachable/i)).toBeInTheDocument()
   })
@@ -135,7 +164,7 @@ describe('ComposeDialog', () => {
       }),
     )
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
   })
@@ -148,7 +177,7 @@ describe('ComposeDialog', () => {
       }),
     )
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     expect(screen.getByText('subject is required')).toBeInTheDocument()
   })
@@ -161,7 +190,7 @@ describe('ComposeDialog', () => {
       }),
     )
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     expect(screen.getByText('all recipients rejected')).toBeInTheDocument()
   })
@@ -179,20 +208,78 @@ describe('ComposeDialog', () => {
       }),
     )
 
-    render(<ComposeDialog accountId="test" open onOpenChange={vi.fn()} />)
+    render(<ComposeView accountId="test" onClose={vi.fn()} />)
 
     expect(screen.getByText('bad@example.com: 550 no such user')).toBeInTheDocument()
   })
 
-  it('calls reset() when the dialog is closed', () => {
+  it('calls reset() and onClose() when discarded', () => {
     const reset = vi.fn()
-    const onOpenChange = vi.fn()
+    const onClose = vi.fn()
     mockedUseSendMessage.mockReturnValue(makeResult({ reset }))
 
-    render(<ComposeDialog accountId="test" open onOpenChange={onOpenChange} />)
-    fireEvent.click(screen.getByRole('button', { name: /close/i }))
+    render(<ComposeView accountId="test" onClose={onClose} />)
+    fireEvent.click(screen.getByRole('button', { name: /discard/i }))
 
     expect(reset).toHaveBeenCalled()
-    expect(onOpenChange).toHaveBeenCalledWith(false)
+    expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  describe('initialValues (reply pre-fill)', () => {
+    it('pre-fills To/Subject/Message from initialValues', () => {
+      mockedUseSendMessage.mockReturnValue(makeResult({}))
+
+      render(
+        <ComposeView
+          accountId="test"
+          onClose={vi.fn()}
+          initialValues={{
+            to: 'sender@example.com',
+            subject: 'Re: Hello',
+            body: 'On 1/1, sender@example.com wrote:\n> Hi',
+          }}
+        />,
+      )
+
+      expect(screen.getByLabelText('To')).toHaveValue('sender@example.com')
+      expect(screen.getByLabelText('Subject')).toHaveValue('Re: Hello')
+      expect(screen.getByLabelText('Message')).toHaveValue('On 1/1, sender@example.com wrote:\n> Hi')
+    })
+
+    it('leaves fields blank when no initialValues are given (plain compose, not reply)', () => {
+      mockedUseSendMessage.mockReturnValue(makeResult({}))
+
+      render(<ComposeView accountId="test" onClose={vi.fn()} />)
+
+      expect(screen.getByLabelText('To')).toHaveValue('')
+      expect(screen.getByLabelText('Subject')).toHaveValue('')
+      expect(screen.getByLabelText('Message')).toHaveValue('')
+    })
+
+    it('submits the pre-filled values unchanged when sent without edits', () => {
+      const send = vi.fn()
+      mockedUseSendMessage.mockReturnValue(makeResult({ send }))
+
+      render(
+        <ComposeView
+          accountId="test"
+          onClose={vi.fn()}
+          initialValues={{ to: 'sender@example.com', subject: 'Re: Hello', body: 'quoted body' }}
+        />,
+      )
+
+      fireEvent.change(screen.getByLabelText('From'), { target: { value: 'me@example.com' } })
+      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+
+      expect(send).toHaveBeenCalledWith({
+        from: 'me@example.com',
+        to: ['sender@example.com'],
+        cc: [],
+        bcc: [],
+        subject: 'Re: Hello',
+        textBody: 'quoted body',
+        attachments: [],
+      })
+    })
   })
 })
