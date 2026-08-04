@@ -49,3 +49,15 @@ type ErrUnsupported struct {
 func (e *ErrUnsupported) Error() string {
 	return fmt.Sprintf("imap: unsupported capability: %s", e.Capability)
 }
+
+// ErrProtectedFolder indicates a RenameFolder/DeleteFolder call targeted a
+// system/special-use folder (FR-008). The API layer maps this to 409
+// conflict (contracts/search-folder-api.md).
+type ErrProtectedFolder struct {
+	// Folder is the protected mailbox name that was targeted.
+	Folder string
+}
+
+func (e *ErrProtectedFolder) Error() string {
+	return fmt.Sprintf("imap: folder is protected: %s", e.Folder)
+}
