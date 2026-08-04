@@ -1,0 +1,32 @@
+# Dev-only image for docker-compose.dev.yml's `frontend` service: runs Vite's own dev
+# server, which already hot-reloads (HMR) on any source change — no extra tooling
+# needed beyond `--host` so the container's port binding is actually reachable. Not
+# used by `make build-frontend`/`make build` (`vite build`) or any CI/test path.
+#
+# Built with the repo root as context (docker-compose.dev.yml sets `context: .`,
+# `dockerfile: frontend/Dockerfile.dev`) because this is a pnpm workspace
+# (pnpm-workspace.yaml at the repo root) — `pnpm install` here needs the root
+# pnpm-lock.yaml, not just frontend/package.json, to resolve the same way
+# `make dev-frontend` (`pnpm --filter frontend dev` from the repo root) does.
+FROM node:22-alpine
+
+RUN corepack enable
+
+WORKDIR /app
+
+COPY pnpm-workspace.yaml pnpm-lock.yaml ./
+COPY frontend/package.json frontend/package.json
+RUN pnpm install --frozen-lockfile
+
+COPY frontend frontend
+
+WORKDIR /app/frontend
+
+EXPOSE 5173
+
+# Invokes vite directly (not `pnpm dev -- --host 0.0.0.0`) — pnpm's `--` forwarding
+# passed the `--` through to vite literally instead of stripping it, so vite never saw
+# a real --host flag and fell back to its default (localhost, which resolves to ::1 —
+# IPv6 loopback only, unreachable from outside the container despite the port mapping
+# looking correct).
+CMD ["pnpm", "exec", "vite", "--host", "0.0.0.0"]

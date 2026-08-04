@@ -1,0 +1,27 @@
+# Dev-only image for docker-compose.dev.yml's `backend` service: hot-reloads on any
+# .go file change via `air` (github.com/air-verse/air), per .air.toml. Not used by
+# `make build-backend`/`make build` (plain `go build`) or any CI/test path — this
+# Dockerfile exists solely to make `docker compose -f docker-compose.dev.yml up`
+# self-contained, so contributors don't need a local Go toolchain to run the app.
+FROM golang:1.25-alpine
+
+RUN apk add --no-cache git
+
+# air's go.mod tracks Go quite aggressively and can require a newer toolchain than
+# this base image ships (go.mod here stays on 1.25.4 — no reason to bump the whole
+# image just to install a dev tool); GOTOOLCHAIN=auto lets this one command fetch
+# whatever toolchain it needs without affecting the backend module's own build later.
+RUN GOTOOLCHAIN=auto go install github.com/air-verse/air@latest
+
+WORKDIR /app
+
+# Cached separately from the full source copy so `go mod download` only reruns when
+# go.mod/go.sum actually change, not on every source edit.
+COPY go.mod go.sum ./
+RUN go mod download
+
+COPY . .
+
+EXPOSE 8080
+
+CMD ["air", "-c", ".air.toml"]

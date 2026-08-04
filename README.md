@@ -34,3 +34,30 @@ make build   # build both backend binary and frontend bundle
 make test    # run backend tests
 make lint    # vet backend, lint frontend
 ```
+
+### Docker (full stack, no local Go/Node/Postgres needed)
+
+```sh
+make dev-docker       # builds and starts everything, foreground with logs
+make dev-docker-down  # stop and remove the containers (data persists in named volumes)
+```
+
+Starts Postgres, a disposable Greenmail IMAP server (pre-seeded with the default
+folder set and sample messages), and the backend + frontend themselves — backend and
+frontend both hot-reload on source changes, same as `make dev-backend`/`dev-frontend`.
+Frontend at http://localhost:5173, backend at http://localhost:8080, IMAP at
+`localhost:3143` (`test`/`testpass`). See
+[docker-compose.dev.yml](docker-compose.dev.yml) for details; it's dev-only — not used
+by tests or CI.
+
+### Local IMAP test server
+
+`backend/docker-compose.test.yml`'s `greenmail` service is a disposable IMAP server
+for local dev (`docker compose -f backend/docker-compose.test.yml up -d greenmail`;
+plaintext IMAP on `localhost:3143`, account `test`/`testpass`). It only provisions
+`INBOX` for that account — real accounts show whatever folders their actual mail
+server has, and Imapio doesn't create folders itself, so a fresh Greenmail login has
+just the one folder. Run `make seed` once after starting it to create the usual
+`Sent`/`Drafts`/`Trash`/`Junk`/`Archive` set and populate a handful of sample
+messages (idempotent — safe to re-run; `FORCE=1 make seed` reseeds messages into
+folders that already have some).

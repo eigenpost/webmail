@@ -1,0 +1,33 @@
+# Applies to any build using ./backend as context (backend/Dockerfile.dev's `backend`
+# and `seed` services in docker-compose.dev.yml). Keeps real secrets and build
+# artifacts out of the image — dev bind-mounts backend/ over /app anyway, so none of
+# this is needed at runtime, only at `docker build` time.
+
+# Real local secrets (make dev-backend's own `set -a && . ./.env` source) — never
+# belongs in an image layer.
+.env
+.env.*
+
+# Compiled binaries — air builds its own into tmp/ at container start; anything here
+# is a stale local artifact (e.g. `go build -o seed ./cmd/seed` run by hand).
+imapio
+seed
+*.exe
+tmp/
+bin/
+
+# Test/coverage output, never needed to build or run.
+*.test
+*.out
+coverage.html
+
+# Test-only compose file and its sibling Dockerfile context — irrelevant to the app
+# image and not referenced by backend/Dockerfile.dev.
+docker-compose.test.yml
+docker/
+
+# Editor/OS cruft.
+.vscode/
+.idea/
+*.swp
+.DS_Store

@@ -1,0 +1,20 @@
+# Hot-reload config for `air` (github.com/air-verse/air), used by
+# backend/Dockerfile.dev / docker-compose.dev.yml's `backend` service. Not used by
+# `make dev-backend` (plain `go run`) or any test/build path — dev-container only.
+root = "."
+tmp_dir = "tmp"
+
+[build]
+cmd = "go build -o ./tmp/main ./cmd/server"
+bin = "./tmp/main"
+include_ext = ["go"]
+exclude_dir = ["tmp", "docker", "migrations"]
+exclude_regex = ["_test\\.go$"]
+delay = 300
+stop_on_error = true
+
+[log]
+time = false
+
+[misc]
+clean_on_exit = true
