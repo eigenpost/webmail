@@ -20,11 +20,13 @@ import {
   listScripts,
   login,
   logout,
+  moveMessage,
   putScript,
   regenerateRecoveryCodes,
   removeAccount,
   sendMessage,
   setAccessToken,
+  setMessageFlags,
   setSessionRefreshHandlers,
   updateAccountCredentials,
   verifyTwoFactor,
@@ -66,7 +68,7 @@ describe('api.ts', () => {
   })
 
   describe('listFolders', () => {
-    it('builds the correct URL and parses folders from a 200 response', async () => {
+    it('builds the correct URL and parses folders + specialFolders from a 200 response', async () => {
       const folders: Folder[] = [
         {
           name: 'INBOX',
@@ -77,12 +79,73 @@ describe('api.ts', () => {
           unseen: 3,
         },
       ]
-      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { folders }))
+      const specialFolders = { trash: 'Trash', archive: null }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { folders, specialFolders }))
 
       const result = await listFolders('acct-1', BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {})
-      expect(result).toEqual(folders)
+      expect(result).toEqual({ folders, specialFolders })
+    })
+  })
+
+  describe('setMessageFlags', () => {
+    it('sends a PATCH with the add/remove flag arrays to the percent-encoded folder URL', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await setMessageFlags('acct-1', 'Sub Folder', 991, ['\\Seen'], [], BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders/Sub%20Folder/messages/991/flags`,
+        {
+          method: 'PATCH',
+          headers: { 'Content-Type': 'application/json' },
+          body: JSON.stringify({ add: ['\\Seen'], remove: [] }),
+        },
+      )
+    })
+
+    it('throws a distinguishable ApiError for not_found', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'gone' }))
+
+      await expect(setMessageFlags('acct-1', 'INBOX', 991, [], ['\\Seen'], BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'not_found',
+      })
+    })
+  })
+
+  describe('moveMessage', () => {
+    it('sends a POST with destFolder to the percent-encoded folder/uid URL and returns newUid', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ newUid: 1042 }), { status: 200 }),
+      )
+
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/991/move`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ destFolder: 'Trash' }),
+      })
+      expect(result).toEqual({ newUid: 1042 })
+    })
+
+    it('returns a null newUid when the server does not support UIDPLUS', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: null }), { status: 200 }))
+
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)
+
+      expect(result).toEqual({ newUid: null })
+    })
+
+    it('throws a distinguishable ApiError for imap_unavailable', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
+
+      await expect(moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)).rejects.toMatchObject({
+        status: 502,
+        code: 'imap_unavailable',
+      })
     })
   })
 
@@ -956,7 +1019,7 @@ describe('api.ts', () => {
 
       const result = await listFolders('acct-1', BASE_URL)
 
-      expect(result).toEqual([])
+      expect(result).toEqual({ folders: [] })
       expect(fetch).toHaveBeenCalledTimes(3)
       expect(fetch).toHaveBeenNthCalledWith(1, url, { headers: { Authorization: 'Bearer stale-token' } })
       expect(fetch).toHaveBeenNthCalledWith(2, `${BASE_URL}/api/v1/auth/session`, { credentials: 'include' })

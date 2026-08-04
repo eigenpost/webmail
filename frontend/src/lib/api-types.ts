@@ -13,6 +13,24 @@ export interface Folder {
   unseen: number
 }
 
+/**
+ * Mirrors `GET .../folders`'s `specialFolders` field (message-actions plan) — the
+ * real folder name to use as a move destination for "Trash"/"Archive", or `null` when
+ * the server has neither a SPECIAL-USE nor name-fallback candidate for that role. The
+ * frontend uses this to decide whether to show the Archive/Delete actions at all
+ * (hide, not disable) rather than re-deriving the resolution logic client-side.
+ */
+export interface SpecialFolders {
+  trash: string | null
+  archive: string | null
+}
+
+/** Mirrors `GET .../folders`'s full `200 OK` response shape. */
+export interface FoldersResponse {
+  folders: Folder[]
+  specialFolders: SpecialFolders
+}
+
 export interface Envelope {
   from: string[]
   to: string[]
@@ -25,6 +43,28 @@ export interface MessageSummary {
   envelope: Envelope
   flags: string[]
   size: number
+}
+
+/** Mirrors `PATCH .../messages/{uid}/flags`'s request body (message-actions plan). */
+export interface SetFlagsRequest {
+  add: string[]
+  remove: string[]
+}
+
+/** Mirrors `POST .../messages/{uid}/move`'s request body (message-actions plan). */
+export interface MoveMessageRequest {
+  destFolder: string
+}
+
+/**
+ * Mirrors `POST .../messages/{uid}/move`'s `200 OK` response body (message-actions
+ * plan). `newUid` is the moved message's UID in `destFolder` — IMAP UIDs are unique
+ * only within one mailbox, so this is *not* the same as the UID passed in the
+ * request path — or `null` when the server doesn't support UIDPLUS and so never told
+ * us the new UID.
+ */
+export interface MoveMessageResult {
+  newUid: number | null
 }
 
 /** The documented `error` codes shared across all endpoints. */

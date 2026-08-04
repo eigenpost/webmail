@@ -1,6 +1,23 @@
-import { render, screen, waitFor } from '@testing-library/react'
+import { render, screen, waitFor, fireEvent } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageView } from '@/components/message-view'
+import type { SpecialFolders } from '@/lib/api-types'
+
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+  return {
+    ...actual,
+    setMessageFlags: vi.fn(),
+    moveMessage: vi.fn(),
+  }
+})
+
+import { moveMessage, setMessageFlags } from '@/lib/api'
+
+const mockedSetMessageFlags = vi.mocked(setMessageFlags)
+const mockedMoveMessage = vi.mocked(moveMessage)
+
+const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
 
 function textResponse(status: number, body: string, contentType = 'message/rfc822'): Response {
   return new Response(body, { status, headers: { 'Content-Type': contentType } })
@@ -16,6 +33,8 @@ function jsonErrorResponse(status: number, body: unknown): Response {
 describe('MessageView', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())
+    mockedSetMessageFlags.mockReset()
+    mockedMoveMessage.mockReset()
   })
 
   afterEach(() => {
@@ -35,7 +54,7 @@ describe('MessageView', () => {
     expect(screen.getByText(/select a message to view/i)).toBeInTheDocument()
   })
 
-  it('streams and renders the message body text for the given uid', async () => {
+  it('streams, parses, and renders the decoded plain-text body (not the raw headers)', async () => {
     vi.mocked(fetch).mockResolvedValueOnce(
       textResponse(200, 'From: a@example.com\nSubject: Hi\n\nHello world.'),
     )
@@ -47,7 +66,160 @@ describe('MessageView', () => {
       expect.objectContaining({ signal: expect.anything() }),
     )
 
-    await waitFor(() => expect(screen.getByText(/hello world/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('Hello world.')).toBeInTheDocument())
+    // The raw header block is not shown as if it were message content.
+    expect(screen.queryByText(/from: a@example\.com/i)).not.toBeInTheDocument()
+  })
+
+  it('prefers the envelope prop for the header block over the raw header block', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      textResponse(200, 'From: raw@example.com\nSubject: Raw Subject\n\nBody text.'),
+    )
+
+    render(
+      <MessageView
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        envelope={{
+          from: ['envelope@example.com'],
+          to: ['recipient@example.com'],
+          subject: 'Envelope Subject',
+          date: '2026-07-24T10:00:00Z',
+        }}
+      />,
+    )
+
+    await waitFor(() => expect(screen.getByText('Envelope Subject')).toBeInTheDocument())
+    expect(screen.getByText(/envelope@example\.com/)).toBeInTheDocument()
+    expect(screen.queryByText('Raw Subject')).not.toBeInTheDocument()
+  })
+
+  it('decodes RFC 2047 encoded-word subjects when falling back to the raw header', async () => {
+    const encodedSubject = `=?UTF-8?B?${Buffer.from('Café Meeting').toString('base64')}?=`
+    vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, `Subject: ${encodedSubject}\n\nBody.`))
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    await waitFor(() => expect(screen.getByText('Café Meeting')).toBeInTheDocument())
+  })
+
+  it('renders an HTML body inside a sandboxed iframe, not injected into the page DOM', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      textResponse(
+        200,
+        'Content-Type: text/html; charset=utf-8\n\n<p>Hello <b>HTML</b> world.</p>',
+      ),
+    )
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    const iframe = await screen.findByTitle('Message content')
+    expect(iframe.tagName).toBe('IFRAME')
+    expect(iframe.getAttribute('sandbox')).toBe('allow-popups allow-popups-to-escape-sandbox')
+    expect(iframe).toHaveAttribute('srcdoc', expect.stringContaining('Hello'))
+    // The HTML lives only as the iframe's own srcdoc string, isolated in its own
+    // document — never as live elements in the outer page's DOM.
+    expect(document.querySelector('b')).not.toBeInTheDocument()
+  })
+
+  it('preserves inline styles and <style> blocks in an HTML body (the sandboxed iframe isolates them)', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      textResponse(
+        200,
+        'Content-Type: text/html; charset=utf-8\n\n' +
+          '<style>.big { font-size: 2em; }</style>' +
+          '<p style="color: red;">Styled paragraph.</p>',
+      ),
+    )
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    const iframe = await screen.findByTitle('Message content')
+    const srcDoc = iframe.getAttribute('srcdoc') ?? ''
+    expect(srcDoc).toContain('style="color: red;"')
+    expect(srcDoc).toContain('<style>.big { font-size: 2em; }</style>')
+  })
+
+  it('strips script tags from an HTML body before handing it to the iframe', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      textResponse(
+        200,
+        'Content-Type: text/html; charset=utf-8\n\n<p>Hi</p><script>alert(1)</script>',
+      ),
+    )
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    const iframe = await screen.findByTitle('Message content')
+    expect(iframe.getAttribute('srcdoc')).not.toContain('<script>')
+  })
+
+  it('lists attachments with a download link built from the part path', async () => {
+    const boundary = 'BOUNDARY'
+    const pdfBase64 = btoa('not a real pdf')
+    const raw = [
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'See attached.',
+      `--${boundary}`,
+      'Content-Type: application/pdf; name="report.pdf"',
+      'Content-Disposition: attachment; filename="report.pdf"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      pdfBase64,
+      `--${boundary}--`,
+      '',
+    ].join('\n')
+    vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, raw))
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    await waitFor(() => expect(screen.getByText('See attached.')).toBeInTheDocument())
+    const link = screen.getByText('report.pdf').closest('a')
+    expect(link).toHaveAttribute(
+      'href',
+      `${import.meta.env.VITE_API_BASE_URL}/api/v1/accounts/test/folders/INBOX/messages/42/parts/2`,
+    )
+  })
+
+  it('lists an unnamed non-text part as a downloadable attachment rather than dropping it', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      textResponse(200, 'Content-Type: application/octet-stream\n\nirrelevant'),
+    )
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    await waitFor(() => expect(screen.getByText(/no readable text/i)).toBeInTheDocument())
+    expect(screen.getByText(/Attachment \(application\/octet-stream\)/)).toBeInTheDocument()
+  })
+
+  it('shows an empty-body message when a multipart message resolves to zero usable parts', async () => {
+    vi.mocked(fetch).mockResolvedValueOnce(
+      textResponse(200, 'Content-Type: multipart/mixed; boundary="B1"\r\n\r\n--B1--\r\n'),
+    )
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    await waitFor(() => expect(screen.getByText(/this message has no text content/i)).toBeInTheDocument())
+  })
+
+  it('toggles a raw-source view of the untouched wire bytes from the overflow menu', async () => {
+    const raw = 'Subject: Hi\n\nHello world.'
+    vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, raw))
+
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+    await waitFor(() => expect(screen.getByText('Hello world.')).toBeInTheDocument())
+    expect(screen.queryByText(/Subject: Hi/)).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: /view raw source/i }))
+
+    await waitFor(() => expect(screen.getByText(/Subject: Hi/)).toBeInTheDocument())
   })
 
   it('percent-encodes the folder name in the request URL', async () => {
@@ -82,5 +254,227 @@ describe('MessageView', () => {
     render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
     await waitFor(() => expect(screen.getByText(/message not found/i)).toBeInTheDocument())
+  })
+
+  describe('header actions', () => {
+    it('renders Reply, Archive, Delete, and Mark unread in that order when both special folders resolve', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+
+      // Icon-only buttons: accessible name comes from aria-label, not visible text.
+      const buttons = screen
+        .getAllByRole('button')
+        .filter((b) => ['Reply', 'Archive', 'Delete', 'Mark unread'].includes(b.getAttribute('aria-label') ?? ''))
+      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Reply', 'Archive', 'Delete', 'Mark unread'])
+    })
+
+    it('hides Archive when specialFolders.archive is null', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={1}
+          specialFolders={{ trash: 'Trash', archive: null }}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    })
+
+    it('hides Delete when specialFolders.trash is null', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={1}
+          specialFolders={{ trash: null, archive: 'Archive' }}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    })
+
+    it('hides both Archive and Delete when specialFolders is not provided', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    })
+
+    it('shows Unarchive instead of Archive when viewing the Archive folder itself, moving the message to INBOX', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+
+      render(
+        <MessageView accountId="test" folder="Archive" uid={42} specialFolders={bothSpecialFolders} />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 42, 'INBOX'))
+    })
+
+    it('archives the open message via move, calls onMessageMoved, and notifies onFoldersChanged', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+      const onMessageMoved = vi.fn()
+      const onFoldersChanged = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={42}
+          specialFolders={bothSpecialFolders}
+          onMessageMoved={onMessageMoved}
+          onFoldersChanged={onFoldersChanged}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Archive'))
+      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith(42))
+      await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
+    })
+
+    it('deletes (moves to trash) the open message via move', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+      const onMessageMoved = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={42}
+          specialFolders={bothSpecialFolders}
+          onMessageMoved={onMessageMoved}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Trash'))
+      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith(42))
+    })
+
+    it('marks the open message unread via PATCH flags and notifies onFoldersChanged', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      mockedSetMessageFlags.mockResolvedValueOnce(undefined)
+      const onFoldersChanged = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={42}
+          specialFolders={bothSpecialFolders}
+          onFoldersChanged={onFoldersChanged}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+
+      await waitFor(() =>
+        expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 42, [], ['\\Seen']),
+      )
+      await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
+    })
+
+    it('renders a distinct message for imap_unavailable action failures', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      const { ApiError } = await import('@/lib/api')
+      mockedMoveMessage.mockRejectedValueOnce(
+        new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }),
+      )
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+    })
+
+    it('renders a distinct message for reauth_required action failures', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      const { ApiError } = await import('@/lib/api')
+      mockedSetMessageFlags.mockRejectedValueOnce(
+        new ApiError({ status: 401, code: 'reauth_required', message: 'x' }),
+      )
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+
+      await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
+    })
+  })
+
+  describe('reply pre-fill', () => {
+    it('calls onReply with To (sender), a Re:-prefixed subject, and a quoted plain-text body', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        textResponse(200, 'From: sender@example.com\nSubject: Hello\n\nOriginal line one.\nOriginal line two.'),
+      )
+      const onReply = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={1}
+          envelope={{
+            from: ['sender@example.com'],
+            to: ['me@example.com'],
+            subject: 'Hello',
+            date: '2026-07-24T10:00:00Z',
+          }}
+          onReply={onReply}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText(/Original line one\./)).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+
+      expect(onReply).toHaveBeenCalledTimes(1)
+      const initialValues = onReply.mock.calls[0][0]
+      expect(initialValues.to).toBe('sender@example.com')
+      expect(initialValues.subject).toBe('Re: Hello')
+      expect(initialValues.body).toContain('sender@example.com wrote:')
+      expect(initialValues.body).toContain('> Original line one.')
+      expect(initialValues.body).toContain('> Original line two.')
+    })
+
+    it('does not double-prefix an already-"Re:" subject', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Re: Hello\n\nBody.'))
+      const onReply = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+
+      expect(onReply.mock.calls[0][0].subject).toBe('Re: Hello')
+    })
   })
 })

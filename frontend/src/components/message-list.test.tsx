@@ -1,17 +1,30 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
-import { MessageList } from '@/components/message-list'
+import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { createRef } from 'react'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { ApiError } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageSummary, SpecialFolders } from '@/lib/api-types'
 
 vi.mock('@/hooks/use-messages', () => ({
   useMessages: vi.fn(),
 }))
 
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+  return {
+    ...actual,
+    setMessageFlags: vi.fn(),
+    moveMessage: vi.fn(),
+  }
+})
+
 import { useMessages } from '@/hooks/use-messages'
+import { moveMessage, setMessageFlags } from '@/lib/api'
 
 const mockedUseMessages = vi.mocked(useMessages)
+const mockedSetMessageFlags = vi.mocked(setMessageFlags)
+const mockedMoveMessage = vi.mocked(moveMessage)
 
 function makeResult(overrides: Partial<UseMessagesResult>): UseMessagesResult {
   return {
@@ -35,7 +48,24 @@ function summary(uid: number, subject: string, seen: boolean): MessageSummary {
 const page1: MessageSummary[] = [summary(10, 'Newest', true), summary(9, 'Middle', false)]
 const page2: MessageSummary[] = [summary(8, 'Oldest', true)]
 
+// A full 50-message page (PAGE_SIZE) so the "has more" heuristic (page length ==
+// PAGE_SIZE means there may be another page) keeps "Load more" visible for the
+// pagination tests below — page1 above is intentionally short and used only by tests
+// that don't care about Load more's visibility.
+const fullPage: MessageSummary[] = [
+  summary(60, 'Newest', true),
+  ...Array.from({ length: 48 }, (_, i) => summary(59 - i, `Filler ${i}`, true)),
+  summary(9, 'Middle', false),
+]
+
+const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
+
 describe('MessageList', () => {
+  beforeEach(() => {
+    mockedSetMessageFlags.mockReset()
+    mockedMoveMessage.mockReset()
+  })
+
   it('renders a placeholder when no folder is selected', () => {
     mockedUseMessages.mockReturnValue(makeResult({}))
 
@@ -43,6 +73,16 @@ describe('MessageList', () => {
       <MessageList accountId="test" folder={null} selectedUid={null} onSelectMessage={vi.fn()} />,
     )
     expect(screen.getByText(/select a folder/i)).toBeInTheDocument()
+  })
+
+  it('renders a disabled search placeholder above the messages', () => {
+    mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+    render(
+      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+    )
+
+    expect(screen.getByRole('searchbox', { name: /search mail/i })).toBeDisabled()
   })
 
   it('renders message subjects/from/date from data', () => {
@@ -67,7 +107,7 @@ describe('MessageList', () => {
     expect(screen.getAllByLabelText('unread').length).toBe(1)
   })
 
-  it('calls onSelectMessage with the uid when a message is clicked', () => {
+  it('calls onSelectMessage with the full message when a message is clicked', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
     const onSelectMessage = vi.fn()
 
@@ -81,7 +121,7 @@ describe('MessageList', () => {
     )
     fireEvent.click(screen.getByText('Newest'))
 
-    expect(onSelectMessage).toHaveBeenCalledWith(10)
+    expect(onSelectMessage).toHaveBeenCalledWith(page1[0])
   })
 
   it('highlights the selected message', () => {
@@ -98,7 +138,7 @@ describe('MessageList', () => {
   it('loads and appends the next page using the oldest loaded uid as the before cursor', () => {
     mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) => {
       if (win.before === undefined) {
-        return makeResult({ data: page1 })
+        return makeResult({ data: fullPage })
       }
       return makeResult({ data: page2 })
     })
@@ -115,6 +155,32 @@ describe('MessageList', () => {
     expect(mockedUseMessages).toHaveBeenLastCalledWith('test', 'INBOX', { limit: 50, before: 9 })
     expect(screen.getByText('Newest')).toBeInTheDocument()
     expect(screen.getByText('Oldest')).toBeInTheDocument()
+  })
+
+  it('hides Load more once a page comes back shorter than the page size', () => {
+    mockedUseMessages.mockReturnValue(makeResult({ data: [summary(1, 'Only one', true)] }))
+
+    render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+    expect(screen.getByText('Only one')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
+  })
+
+  it('hides Load more after the last page is exhausted mid-pagination', () => {
+    mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) => {
+      if (win.before === undefined) {
+        return makeResult({ data: fullPage })
+      }
+      return makeResult({ data: page2 })
+    })
+
+    render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+    expect(screen.getByRole('button', { name: /load more/i })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /load more/i }))
+
+    expect(screen.getByText('Oldest')).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
   })
 
   it('renders a loading indicator on initial load', () => {
@@ -181,5 +247,362 @@ describe('MessageList', () => {
     )
 
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument()
+  })
+
+  describe('row actions', () => {
+    it('reveals the action cluster on hover/focus via group-hover/group-focus-within classes', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      const cluster = screen.getAllByRole('button', { name: 'Archive' })[0].parentElement
+      expect(cluster?.className).toContain('opacity-0')
+      expect(cluster?.className).toContain('group-hover:opacity-100')
+      expect(cluster?.className).toContain('group-focus-within:opacity-100')
+    })
+
+    it('hides Archive when specialFolders.archive is null', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={{ trash: 'Trash', archive: null }}
+        />,
+      )
+
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Delete' }).length).toBeGreaterThan(0)
+    })
+
+    it('hides Delete when specialFolders.trash is null', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={{ trash: null, archive: 'Archive' }}
+        />,
+      )
+
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    })
+
+    it('hides both Archive and Delete when specialFolders is not provided', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+    })
+
+    it('shows Unarchive instead of Archive when viewing the Archive folder itself, moving the message to INBOX', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Archive"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      expect(screen.queryAllByRole('button', { name: 'Archive' })).toHaveLength(0)
+      fireEvent.click(screen.getAllByRole('button', { name: 'Unarchive' })[0])
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 10, 'INBOX'))
+      await waitFor(() => expect(screen.getByText(/message moved to inbox/i)).toBeInTheDocument())
+    })
+
+    it('marks a message read via PATCH flags, does not trigger row selection, and notifies onFoldersChanged', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSetMessageFlags.mockResolvedValueOnce(undefined)
+      const onSelectMessage = vi.fn()
+      const onFoldersChanged = vi.fn()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={onSelectMessage}
+          specialFolders={bothSpecialFolders}
+          onFoldersChanged={onFoldersChanged}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
+
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], []))
+      expect(onSelectMessage).not.toHaveBeenCalled()
+      // Marking read/unread changes a folder's unseen count — the sidebar rail's
+      // badge (App.tsx's shared useFolders call) has no other way to learn that.
+      await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
+    })
+
+    it('marks a message unread via PATCH flags', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSetMessageFlags.mockResolvedValueOnce(undefined)
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Mark as unread' })[0])
+
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 10, [], ['\\Seen']))
+    })
+
+    it('archives a message via move, removes it from the list, shows undo, and notifies onFoldersChanged', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+      const onFoldersChanged = vi.fn()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          onFoldersChanged={onFoldersChanged}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Archive' })[0])
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive'))
+      await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
+      expect(screen.getByText(/message archived/i)).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+      // Archiving removes the message from this folder's unseen count (if it was
+      // unread) and adds it to the destination's — the sidebar rail needs to know.
+      await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
+    })
+
+    it('deletes (moves to trash) a message via move and removes it from the list', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 502 })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0])
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash'))
+      await waitFor(() => expect(screen.getByText(/message moved to trash/i)).toBeInTheDocument())
+    })
+
+    it('undo moves the message back using its destination-folder UID, not the stale original UID', async () => {
+      // IMAP UIDs are only unique within one mailbox: message 10 becomes UID 501 once
+      // archived into "Archive". Undo MUST address it there as 501, never as 10 --
+      // reusing 10 could hit a completely different message that now holds that UID
+      // number in "Archive".
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 }).mockResolvedValueOnce({ newUid: 10 })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Archive' })[0])
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument())
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX'))
+      await waitFor(() => expect(screen.getByText('Newest')).toBeInTheDocument())
+    })
+
+    it('does not offer Undo when the server does not report a destination UID (no UIDPLUS)', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: null })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Archive' })[0])
+
+      await waitFor(() => expect(screen.getByText(/message archived/i)).toBeInTheDocument())
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    })
+
+    it('calls onMessageRemoved with the next message when the removed message was selected', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 503 })
+      const onMessageRemoved = vi.fn()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={10}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          onMessageRemoved={onMessageRemoved}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Archive' })[0])
+
+      await waitFor(() => expect(onMessageRemoved).toHaveBeenCalledWith(page1[1]))
+    })
+
+    it('renders a distinct message for imap_unavailable action failures', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockRejectedValueOnce(
+        new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }),
+      )
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Archive' })[0])
+
+      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+    })
+
+    it('renders a distinct message for reauth_required action failures', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSetMessageFlags.mockRejectedValueOnce(
+        new ApiError({ status: 401, code: 'reauth_required', message: 'x' }),
+      )
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Mark as read' })[0])
+
+      await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
+    })
+
+    it('renders a distinct message for not_found action failures', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockRejectedValueOnce(new ApiError({ status: 404, code: 'not_found', message: 'x' }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0])
+
+      await waitFor(() => expect(screen.getByText(/message not found/i)).toBeInTheDocument())
+    })
+  })
+
+  describe('imperative handle (removeMessage)', () => {
+    it('removes the given uid from the list and returns the next sensible message', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const ref = createRef<MessageListHandle>()
+
+      render(
+        <MessageList
+          ref={ref}
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      expect(screen.getByText('Newest')).toBeInTheDocument()
+      expect(screen.getByText('Middle')).toBeInTheDocument()
+
+      let next: MessageSummary | null | undefined
+      act(() => {
+        next = ref.current?.removeMessage(10)
+      })
+
+      expect(next).toEqual(page1[1])
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+    })
+
+    it('returns null when removing the last remaining message', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: [summary(1, 'Only one', true)] }))
+      const ref = createRef<MessageListHandle>()
+
+      render(
+        <MessageList
+          ref={ref}
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      let next: MessageSummary | null | undefined
+      act(() => {
+        next = ref.current?.removeMessage(1)
+      })
+
+      expect(next).toBeNull()
+    })
   })
 })

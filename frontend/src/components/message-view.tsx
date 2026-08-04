@@ -1,48 +1,279 @@
 /**
- * `MessageView` renders the body of the selected message by streaming it directly from
- * the backend rather than buffering it into a JS string first (Constitution Principle I,
- * applied at the UI layer per plan.md's Frontend Slice amendment).
+ * `MessageView` streams the raw message body directly from the backend rather than
+ * buffering it into a JS string first (Constitution Principle I, applied at the UI
+ * layer per plan.md's Frontend Slice amendment), then parses it client-side with
+ * `lib/mime.ts` before rendering — the backend has no endpoint that returns a parsed
+ * `BODYSTRUCTURE`, only `GET .../parts/-` streaming the whole `message/rfc822` byte
+ * stream (contracts/rest-api.md), so turning that into a readable message (decoded
+ * text/HTML body, a real header block, a listed set of attachments) is this
+ * component's job, not the backend's.
  *
- * Approach: `fetch` + a `ReadableStream` reader, decoding and appending chunks to a
- * growing text state as they arrive, rendered in a `<pre>`. An `<iframe src=...>` was
- * tried first (simpler, zero JS buffering) but does not actually work for this
- * endpoint: the backend serves `Content-Type: message/rfc822` (confirmed against a live
- * backend/Greenmail instance), which browsers do not render inline in a frame — the pane
- * stayed blank despite a successful 200 response. Streaming via `fetch` sidesteps that
- * (any content-type can be decoded as text) and, as a side benefit, restores the same
- * distinct-per-ApiError-code error states that FolderList/MessageList have, which the
- * iframe approach could not observe at all.
+ * Streaming is read as raw bytes (`Uint8Array` chunks), not decoded to UTF-8 text as
+ * they arrive: the previous implementation decoded every chunk as UTF-8 immediately,
+ * which silently corrupted non-UTF-8 bodies (ISO-8859-1, Windows-1252, base64
+ * attachment bytes, ...) and rendered literal MIME boundaries/headers as if they were
+ * the message. Bytes are concatenated and, once the stream completes, decoded once as
+ * a byte-safe binary string for `parseMimeMessage` to work with (see lib/mime.ts's
+ * module doc for why that's necessary) — there is no meaningful "progressive parse"
+ * of a MIME tree, so the skeleton stays up for the whole fetch instead of streaming
+ * partial (and structurally meaningless) parsed output.
+ *
+ * An `<iframe src=...>` pointed straight at the endpoint was tried first (simpler,
+ * zero JS buffering) but does not work at all: the backend serves
+ * `Content-Type: message/rfc822`, which browsers never render inline in a frame — the
+ * pane stayed blank despite a successful 200 response, and it couldn't observe the
+ * per-`ApiErrorCode` error states FolderList/MessageList already have either.
  */
-import { useEffect, useRef, useState } from 'react'
-import { authorizedFetch, fetchBodyPartUrl } from '@/lib/api'
-import type { ApiErrorBody, ApiErrorCode } from '@/lib/api-types'
+import { useEffect, useMemo, useRef, useState } from 'react'
+import DOMPurify from 'dompurify'
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  ChevronLeftIcon,
+  ChevronRightIcon,
+  MailIcon,
+  MoreVerticalIcon,
+  PaperclipIcon,
+  ReplyIcon,
+  Trash2Icon,
+  XIcon,
+} from 'lucide-react'
+import { ApiError, authorizedFetch, fetchBodyPartUrl, moveMessage, setMessageFlags } from '@/lib/api'
+import { decodeEncodedWords, formatBytes, headerText, parseMimeMessage, type ParsedMessage } from '@/lib/mime'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import type { ComposeInitialValues } from '@/components/compose-view'
+import type { ApiErrorBody, ApiErrorCode, Envelope, SpecialFolders } from '@/lib/api-types'
+
+/** Icon-only header button + its tooltip, in one place — the toolbar below has seven
+ * of these and every one needs the same label to double as both the tooltip text and
+ * the accessible name (there's no visible text otherwise). */
+function ToolbarIconButton({
+  label,
+  onClick,
+  disabled,
+  children,
+}: {
+  label: string
+  onClick?: () => void
+  disabled?: boolean
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={onClick}
+            disabled={disabled}
+            aria-label={label}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
+}
 
 export interface MessageViewProps {
   accountId: string
   folder: string | null
   uid: number | null
+  /**
+   * The envelope IMAP already parsed server-side (`MessageSummary.envelope`, threaded
+   * down from `use-messages.ts` via `message-list.tsx`). Preferred over re-deriving
+   * Subject/From/To/Date from the raw header block below when available, since it's
+   * already correctly decoded and doesn't depend on this component's own parsing.
+   */
+  envelope?: Envelope
+  /** Which real folder names "Trash"/"Archive" resolve to for this account (from
+   * `App.tsx`'s one shared `useFolders` call) — Archive/Delete only render when the
+   * corresponding entry is non-null (hidden, not disabled). */
+  specialFolders?: SpecialFolders | null
+  /** Called with pre-filled `to`/`subject`/`body` when Reply is clicked — `App.tsx`
+   * forwards this straight into `ComposeView`'s `initialValues`. */
+  onReply?: (initialValues: ComposeInitialValues) => void
+  /** Called after a successful archive/delete of the currently open message, so
+   * `App.tsx` can settle the selection on a sensible next message instead of leaving
+   * the reading pane pointed at a message that no longer exists in this folder. */
+  onMessageMoved?: (uid: number) => void
+  /** Called after a successful "Mark unread" — `App.tsx` uses this to sync
+   * `message-list.tsx`'s accumulated row state, which this action has no other way
+   * to reach (unlike the row's own mark-read/unread toggle, which updates that state
+   * directly). Without this, the row keeps showing read/no-dot indefinitely, and a
+   * stale row flowing back through `onSelectMessage` could re-trigger auto-mark-read
+   * and silently undo the very thing this button just did. */
+  onMarkedUnread?: (uid: number) => void
+  /** Called after any successful mark-unread/archive/delete — these can change a
+   * folder's unseen count or message membership, which `App.tsx`'s shared
+   * `useFolders` call (and so the sidebar rail's unseen badges) has no other way to
+   * learn about. */
+  onFoldersChanged?: () => void
+  /** Steps to the previous/next message in `App.tsx`'s current list ordering —
+   * `hasPrevious`/`hasNext` (rather than this component checking on its own) are
+   * driven by `App.tsx` since it owns that ordering, not this component. */
+  onPrevious?: () => void
+  onNext?: () => void
+  hasPrevious?: boolean
+  hasNext?: boolean
+  /** "1 of 149"-style readout for the header — pre-formatted by `App.tsx` (it owns
+   * the position/total, this component just renders whatever string it's given). */
+  positionLabel?: string
+}
+
+/** Distinct-per-`ApiErrorCode` copy for the archive/delete/mark-unread actions below —
+ * matches the same pattern already used for this component's own body-load error
+ * state (and folder-list.tsx/message-list.tsx's equivalents). */
+function describeActionError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'imap_unavailable':
+        return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+      case 'reauth_required':
+        return 'Please sign in again to continue.'
+      case 'not_found':
+        return 'Message not found — it may have already been moved.'
+      default:
+        return err.message || 'Something went wrong performing that action.'
+    }
+  }
+  return err instanceof Error ? err.message : 'Something went wrong performing that action.'
 }
 
 type ViewState =
-  | { status: 'loading'; text: string }
-  | { status: 'done'; text: string }
+  | { status: 'loading' }
+  | { status: 'done'; parsed: ParsedMessage; raw: string }
   | { status: 'error'; code: ApiErrorCode | undefined; message: string }
 
-export function MessageView({ accountId, folder, uid }: MessageViewProps) {
-  const [state, setState] = useState<ViewState>({ status: 'loading', text: '' })
+function concatChunks(chunks: Uint8Array[]): Uint8Array {
+  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
+  const out = new Uint8Array(total)
+  let offset = 0
+  for (const chunk of chunks) {
+    out.set(chunk, offset)
+    offset += chunk.length
+  }
+  return out
+}
+
+/** Forces mail-body links to open in a new tab rather than trying to navigate the
+ * sandboxed iframe itself (which has no `allow-top-navigation`). */
+function hardenLinkAttributes(node: Element) {
+  if (node.tagName === 'A') {
+    node.setAttribute('target', '_blank')
+    node.setAttribute('rel', 'noopener noreferrer')
+  }
+}
+
+DOMPurify.addHook('afterSanitizeAttributes', hardenLinkAttributes)
+
+const INITIAL_IFRAME_HEIGHT = 200
+
+function SandboxedHtml({ html }: { html: string }) {
+  const iframeRef = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(INITIAL_IFRAME_HEIGHT)
+
+  const sanitized = useMemo(
+    () =>
+      DOMPurify.sanitize(html, {
+        // `true` here, not `false`: DOMPurify's fragment mode always drops <style>
+        // elements outright regardless of FORBID_TAGS (they're only kept in a real
+        // <head>). WHOLE_DOCUMENT wraps a bare fragment in html/head/body (harmless —
+        // the iframe below is a full document context anyway) and, for mail that's
+        // already a full document, sanitizes it as one — either way <style> blocks and
+        // inline `style` attributes survive, which real HTML mail (newsletters,
+        // receipts, notifications) relies on for layout almost universally. The
+        // sandboxed iframe gives that CSS its own isolated document, so there's no
+        // reason to make every styled email render as unstyled tag soup.
+        WHOLE_DOCUMENT: true,
+        FORBID_TAGS: ['script'],
+      }),
+    [html],
+  )
+
+  // Reset to the loading-height guess as soon as a *different* message's HTML comes
+  // in, before `onLoad` fires for it — otherwise the iframe keeps the previous
+  // message's height for a beat, which reads as a layout glitch when switching
+  // between two HTML messages of very different lengths.
+  useEffect(() => {
+    setHeight(INITIAL_IFRAME_HEIGHT)
+  }, [html])
+
+  function handleLoad() {
+    const doc = iframeRef.current?.contentDocument
+    if (doc?.body) {
+      setHeight(Math.max(doc.body.scrollHeight + 16, 80))
+    }
+  }
+
+  return (
+    <iframe
+      ref={iframeRef}
+      title="Message content"
+      srcDoc={sanitized}
+      onLoad={handleLoad}
+      // No `allow-scripts`, even though DOMPurify already strips <script>/handlers —
+      // this is the second, independent layer of defense a sanitizer bypass can't get
+      // past. `allow-popups` only lets the forced target="_blank" links above open a
+      // normal new tab; `allow-popups-to-escape-sandbox` keeps that new tab from
+      // inheriting this iframe's own restrictions (without it, every link in a mail
+      // body would open a script-disabled, sandboxed copy of the destination page —
+      // that flag is what makes the opened tab behave like any other normal tab).
+      sandbox="allow-popups allow-popups-to-escape-sandbox"
+      className="w-full border-0"
+      style={{ height }}
+    />
+  )
+}
+
+export function MessageView({
+  accountId,
+  folder,
+  uid,
+  envelope,
+  specialFolders,
+  onReply,
+  onMessageMoved,
+  onMarkedUnread,
+  onFoldersChanged,
+  onPrevious,
+  onNext,
+  hasPrevious,
+  hasNext,
+  positionLabel,
+}: MessageViewProps) {
+  const [state, setState] = useState<ViewState>({ status: 'loading' })
+  const [showRaw, setShowRaw] = useState(false)
+  const [actionPending, setActionPending] = useState(false)
+  const [actionError, setActionError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
     abortRef.current?.abort()
+    setShowRaw(false)
+    setActionPending(false)
+    setActionError(null)
 
     if (uid === null || folder === null) {
-      setState({ status: 'loading', text: '' })
+      setState({ status: 'loading' })
       return
     }
 
     const controller = new AbortController()
     abortRef.current = controller
-    setState({ status: 'loading', text: '' })
+    setState({ status: 'loading' })
 
     async function run() {
       try {
@@ -64,23 +295,22 @@ export function MessageView({ accountId, folder, uid }: MessageViewProps) {
           return
         }
 
-        if (!response.body) {
-          const text = await response.text()
-          setState({ status: 'done', text })
-          return
+        const chunks: Uint8Array[] = []
+        if (response.body) {
+          const reader = response.body.getReader()
+          for (;;) {
+            const { done, value } = await reader.read()
+            if (done) break
+            if (value) chunks.push(value)
+          }
+        } else {
+          chunks.push(new Uint8Array(await response.arrayBuffer()))
         }
 
-        const reader = response.body.getReader()
-        const decoder = new TextDecoder()
-        let text = ''
-        for (;;) {
-          const { done, value } = await reader.read()
-          if (done) break
-          text += decoder.decode(value, { stream: true })
-          setState({ status: 'loading', text })
-        }
-        text += decoder.decode()
-        setState({ status: 'done', text })
+        const bytes = concatChunks(chunks)
+        // Byte-safe binary string: see lib/mime.ts's module doc comment.
+        const raw = new TextDecoder('iso-8859-1').decode(bytes)
+        setState({ status: 'done', parsed: parseMimeMessage(raw), raw })
       } catch (err) {
         if (controller.signal.aborted) return
         setState({
@@ -102,33 +332,280 @@ export function MessageView({ accountId, folder, uid }: MessageViewProps) {
     return <div className="p-3 text-sm text-muted-foreground">Select a message to view</div>
   }
 
-  if (state.status === 'error') {
-    let message = 'Something went wrong loading this message.'
-    if (state.code === 'imap_unavailable') {
-      message = 'Mail server unreachable. There is a problem connecting to IMAP right now.'
-    } else if (state.code === 'reauth_required') {
-      message = 'Please sign in again to view this message.'
-    } else if (state.code === 'not_found') {
-      message = 'Message not found.'
-    }
-    return (
-      <div className="p-3 text-sm text-destructive" role="alert">
-        {message}
-      </div>
-    )
+  // The header/toolbar below renders regardless of `state.status` — it only needs
+  // `folder`/`uid` (always non-null here) and `envelope` (already fetched by
+  // `message-list.tsx` before this component ever mounts), not the raw body fetch
+  // this effect is doing. Previously the whole pane — toolbar included — was
+  // replaced by a skeleton/error block while that fetch was in flight, which hid
+  // Reply/Archive/Delete/Previous/Next for no reason tied to their own readiness.
+  const currentFolder = folder as string
+  const currentUid = uid as number
+
+  const parsedHeaders = state.status === 'done' ? state.parsed.headers : null
+  const subject = envelope?.subject || (parsedHeaders && headerText(parsedHeaders, 'subject')) || '(no subject)'
+  const from = envelope
+    ? envelope.from.join(', ')
+    : ((parsedHeaders && headerText(parsedHeaders, 'from')) ?? '(unknown sender)')
+  const to = envelope ? envelope.to.join(', ') : (parsedHeaders && headerText(parsedHeaders, 'to'))
+  let dateLabel = envelope?.date ?? (parsedHeaders && headerText(parsedHeaders, 'date')) ?? ''
+  const parsedDate = new Date(dateLabel)
+  if (dateLabel && !Number.isNaN(parsedDate.getTime())) {
+    dateLabel = parsedDate.toLocaleString()
   }
 
-  if (state.status === 'loading' && state.text === '') {
-    return (
-      <div className="p-3 text-sm text-muted-foreground" role="status">
-        Loading message…
-      </div>
-    )
+  // Viewing the Archive folder itself: Archive becomes Unarchive (move back to
+  // INBOX) — archiving an already-archived message isn't a real action.
+  const isViewingArchive = specialFolders?.archive !== undefined && currentFolder === specialFolders.archive
+
+  async function handleArchiveToggle() {
+    const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
+    if (!destFolder) return
+    setActionPending(true)
+    setActionError(null)
+    try {
+      await moveMessage(accountId, currentFolder, currentUid, destFolder)
+      onMessageMoved?.(currentUid)
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!specialFolders?.trash) return
+    setActionPending(true)
+    setActionError(null)
+    try {
+      await moveMessage(accountId, currentFolder, currentUid, specialFolders.trash)
+      onMessageMoved?.(currentUid)
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  async function handleMarkUnread() {
+    setActionPending(true)
+    setActionError(null)
+    try {
+      await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'])
+      onMarkedUnread?.(currentUid)
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  function handleReply() {
+    const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`
+    const replyTo = envelope?.from[0] ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
+    // Quoting needs the decoded body, so it's only available once the fetch above
+    // has actually finished — clicking Reply while still loading (or on error) just
+    // pre-fills To/Subject with no quoted text, same as a text-less message today.
+    const textPart = state.status === 'done' ? state.parsed.textPart : null
+    const quotedBody = textPart
+      ? `On ${dateLabel || 'an earlier date'}, ${decodeEncodedWords(from)} wrote:\n${(textPart.text ?? '')
+          .split(/\r?\n/)
+          .map((line) => `> ${line}`)
+          .join('\n')}`
+      : ''
+    onReply?.({
+      to: replyTo,
+      subject: replySubject,
+      body: quotedBody ? `\n\n${quotedBody}` : '',
+    })
   }
 
   return (
-    <pre className="h-full flex-1 overflow-auto whitespace-pre-wrap wrap-break-word p-3 text-sm">
-      {state.text}
-    </pre>
+    <div className="flex h-full flex-col overflow-auto">
+      <div className="flex flex-col gap-1 border-b p-3">
+        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
+          {/* Empty spacer: with the two outer tracks pinned to equal `1fr` widths,
+              the nav cluster in the middle track sits truly centered on the bar's
+              full width, regardless of how wide the action-icon group on the right
+              ends up being. */}
+          <div />
+          <div className="flex items-center justify-self-center gap-0.5">
+            <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
+              <ChevronLeftIcon />
+            </ToolbarIconButton>
+            {positionLabel && (
+              <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground">{positionLabel}</span>
+            )}
+            <ToolbarIconButton label="Next message" onClick={onNext} disabled={!hasNext}>
+              <ChevronRightIcon />
+            </ToolbarIconButton>
+          </div>
+          <div className="flex items-center justify-self-end gap-0.5">
+            <ToolbarIconButton label="Reply" onClick={handleReply}>
+              <ReplyIcon />
+            </ToolbarIconButton>
+            {specialFolders?.archive &&
+              (isViewingArchive ? (
+                <ToolbarIconButton
+                  label="Unarchive"
+                  onClick={() => void handleArchiveToggle()}
+                  disabled={actionPending}
+                >
+                  <ArchiveRestoreIcon />
+                </ToolbarIconButton>
+              ) : (
+                <ToolbarIconButton
+                  label="Archive"
+                  onClick={() => void handleArchiveToggle()}
+                  disabled={actionPending}
+                >
+                  <ArchiveIcon />
+                </ToolbarIconButton>
+              ))}
+            {specialFolders?.trash && (
+              <ToolbarIconButton label="Delete" onClick={() => void handleDelete()} disabled={actionPending}>
+                <Trash2Icon />
+              </ToolbarIconButton>
+            )}
+            <ToolbarIconButton label="Mark unread" onClick={() => void handleMarkUnread()} disabled={actionPending}>
+              <MailIcon />
+            </ToolbarIconButton>
+            <DropdownMenu>
+              <Tooltip>
+                <TooltipTrigger
+                  render={
+                    <DropdownMenuTrigger
+                      render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />}
+                    />
+                  }
+                >
+                  <MoreVerticalIcon />
+                </TooltipTrigger>
+                <TooltipContent>More actions</TooltipContent>
+              </Tooltip>
+              <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => setShowRaw(true)}>View raw source</DropdownMenuItem>
+              </DropdownMenuContent>
+            </DropdownMenu>
+          </div>
+        </div>
+        {actionError && (
+          <div role="alert" className="text-xs text-destructive">
+            {actionError}
+          </div>
+        )}
+        <h1 className="text-base font-semibold wrap-break-word">{decodeEncodedWords(subject)}</h1>
+        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
+          <span className="wrap-break-word">
+            <span className="font-medium text-foreground">From:</span> {decodeEncodedWords(from)}
+          </span>
+          {to && (
+            <span className="wrap-break-word">
+              <span className="font-medium text-foreground">To:</span> {decodeEncodedWords(to)}
+            </span>
+          )}
+          {dateLabel && <span>{dateLabel}</span>}
+        </div>
+      </div>
+
+      {state.status === 'loading' && (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
+          <span className="sr-only">Loading message…</span>
+          {/* Two loose "paragraphs" of varied-width bars — reads as body text still
+              streaming in, rather than the old single uniform block that made sense
+              when this replaced the whole pane (header/subject were skeletons too
+              back then) but just looks like leftover filler now that the header
+              renders for real above this immediately. */}
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-5/6" />
+            <Skeleton className="h-3 w-full" />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+        </div>
+      )}
+
+      {state.status === 'error' && (
+        <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
+          {state.code === 'imap_unavailable'
+            ? 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+            : state.code === 'reauth_required'
+              ? 'Please sign in again to view this message.'
+              : state.code === 'not_found'
+                ? 'Message not found.'
+                : 'Something went wrong loading this message.'}
+        </div>
+      )}
+
+      {state.status === 'done' && (
+        <>
+          <div className="min-h-0 flex-1 p-3">
+            {state.parsed.htmlPart ? (
+              <SandboxedHtml html={state.parsed.htmlPart.text ?? ''} />
+            ) : state.parsed.textPart ? (
+              <div className="text-sm whitespace-pre-wrap wrap-break-word">{state.parsed.textPart.text}</div>
+            ) : state.parsed.htmlPart === null && state.parsed.textPart === null && state.parsed.attachments.length > 0 ? (
+              <p className="text-sm text-muted-foreground">
+                This message has no readable text — see the attachment
+                {state.parsed.attachments.length > 1 ? 's' : ''} below.
+              </p>
+            ) : (
+              <p className="text-sm text-muted-foreground">This message has no text content.</p>
+            )}
+          </div>
+
+          {state.parsed.attachments.length > 0 && (
+            <div className="flex flex-col gap-1.5 border-t p-3">
+              <h2 className="text-xs font-medium text-muted-foreground">
+                {state.parsed.attachments.length} attachment{state.parsed.attachments.length > 1 ? 's' : ''}
+              </h2>
+              <ul className="flex flex-col gap-1">
+                {state.parsed.attachments.map((attachment) => (
+                  <li key={attachment.partPath}>
+                    <a
+                      href={fetchBodyPartUrl(accountId, folder, uid, attachment.partPath)}
+                      download={attachment.filename ?? undefined}
+                      className="flex items-center gap-1.5 text-sm text-primary hover:underline"
+                    >
+                      <PaperclipIcon className="size-3.5 shrink-0" aria-hidden="true" />
+                      <span className="truncate">
+                        {attachment.filename ?? `Attachment (${attachment.mimeType})`}
+                      </span>
+                      <span className="shrink-0 text-xs text-muted-foreground">
+                        {formatBytes(attachment.approxSize)}
+                      </span>
+                    </a>
+                  </li>
+                ))}
+              </ul>
+            </div>
+          )}
+
+          {showRaw && (
+            <div className="border-t">
+              <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
+                <span className="text-xs font-medium text-muted-foreground">Raw source</span>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-sm"
+                  onClick={() => setShowRaw(false)}
+                  aria-label="Close raw source"
+                >
+                  <XIcon />
+                </Button>
+              </div>
+              <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{state.raw}</pre>
+            </div>
+          )}
+        </>
+      )}
+    </div>
   )
 }

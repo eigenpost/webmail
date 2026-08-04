@@ -11,10 +11,11 @@ import type {
   AccountListItem,
   ApiErrorBody,
   ApiErrorCode,
-  Folder,
+  FoldersResponse,
   LoginRequest,
   LoginResult,
   MessageSummary,
+  MoveMessageResult,
   RecoveryActionRow,
   RecoveryCodesResponse,
   ScriptSummary,
@@ -190,8 +191,16 @@ async function throwApiError(response: Response): Promise<never> {
 
 /**
  * GET /api/v1/accounts/{accountID}/folders
+ *
+ * Returns the full `FoldersResponse` (folders + `specialFolders`) rather than just the
+ * `folders` array — `specialFolders` (message-actions plan) is computed server-side on
+ * this same live call, so callers (`use-folders.ts`) get both without an extra round
+ * trip and without re-deriving the SPECIAL-USE-or-name-fallback resolution client-side.
  */
-export async function listFolders(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Folder[]> {
+export async function listFolders(
+  accountId: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<FoldersResponse> {
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders`,
     {},
@@ -200,8 +209,80 @@ export async function listFolders(accountId: string, baseUrl: string = DEFAULT_B
   if (!response.ok) {
     await throwApiError(response)
   }
-  const body = (await response.json()) as { folders: Folder[] }
-  return body.folders
+  return (await response.json()) as FoldersResponse
+}
+
+function messageActionUrl(accountId: string, folder: string, uid: number, action: string, baseUrl: string): string {
+  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/${action}`
+}
+
+/**
+ * PATCH /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/flags
+ *
+ * Adds/removes IMAP flags on one message — the message-actions plan's mark
+ * read/unread (`add: ["\\Seen"]` for read, `remove: ["\\Seen"]` for unread). Resolves
+ * on `204 No Content`; throws `ApiError` otherwise (same taxonomy as `listMessages`).
+ */
+export async function setMessageFlags(
+  accountId: string,
+  folder: string,
+  uid: number,
+  add: string[],
+  remove: string[],
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    messageActionUrl(accountId, folder, uid, 'flags', baseUrl),
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ add, remove }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move
+ *
+ * Relocates one message to `destFolder` — the message-actions plan's archive/
+ * delete-as-move-to-trash, where `destFolder` is a real folder name (typically one of
+ * the `specialFolders` values from `listFolders`, not a symbolic role). Resolves with
+ * `{ newUid }` on `200 OK`; throws `ApiError` otherwise (same taxonomy as
+ * `listMessages`).
+ *
+ * IMPORTANT: IMAP UIDs are unique only within one mailbox — the moved message gets a
+ * *new* UID in `destFolder`, unrelated to the `uid` passed in here. Any caller that
+ * needs to act on the message again afterward (e.g. an "undo"/move-back affordance)
+ * MUST use the returned `newUid`, never the original `uid` — that would either 404 or,
+ * worse, silently address a *different* message that now happens to hold that UID
+ * number in `destFolder`. `newUid` is `null` when the server doesn't support UIDPLUS
+ * (rare) and so never told us the new UID; there is then no reliable way to reference
+ * this message by UID in `destFolder` afterward.
+ */
+export async function moveMessage(
+  accountId: string,
+  folder: string,
+  uid: number,
+  destFolder: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<MoveMessageResult> {
+  const response = await authorizedFetch(
+    messageActionUrl(accountId, folder, uid, 'move', baseUrl),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ destFolder }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MoveMessageResult
 }
 
 /**
