@@ -71,6 +71,136 @@ type Engine interface {
 	// is no reliable way to learn the new UID (callers -- e.g. an "undo"
 	// affordance -- MUST NOT guess it, and MUST re-list destFolder instead).
 	Move(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error)
+
+	// Search returns messages matching q, using the same MessageSummary
+	// shape as ListMessages (FR-003). folder is the base folder for
+	// q.Scope == SearchScopeFolder; for SearchScopeAllFolders, folder is
+	// ignored (every selectable folder is searched) -- research.md §1-§3.
+	// Windowing (q.Window) is applied to the cheap UID-search result before
+	// the expensive envelope FETCH, not after (research.md §3).
+	Search(ctx context.Context, folder string, q SearchQuery) ([]SearchResult, error)
+
+	// CreateFolder creates a new mailbox, optionally nested under parent
+	// (empty parent = top-level). Minimal validation only (non-empty name,
+	// sensible length) -- deeper naming rules are left to the server
+	// (research.md §4, Clarifications); a server rejection surfaces as a
+	// plain wrapped error, mapped to 400/409 by the API layer per the
+	// server's response.
+	CreateFolder(ctx context.Context, parent, name string) error
+
+	// RenameFolder renames folder to newName. Returns ErrProtectedFolder
+	// without issuing any IMAP command if IsProtectedFolder(folder's
+	// current Folder value) is true (FR-008, data-model.md).
+	RenameFolder(ctx context.Context, folder, newName string) error
+
+	// DeleteFolder deletes folder. Returns ErrProtectedFolder without
+	// issuing any IMAP command if IsProtectedFolder is true (FR-008).
+	// Deleting a folder that still contains messages or has subfolders is
+	// permitted at this layer -- the warn-before-delete requirement (FR-017)
+	// is a frontend confirmation-copy concern (research.md §9), not an
+	// engine-level restriction.
+	DeleteFolder(ctx context.Context, folder string) error
+
+	// SubscribeFolder marks folder as subscribed (shown in the default
+	// folder list, FR-009).
+	SubscribeFolder(ctx context.Context, folder string) error
+
+	// UnsubscribeFolder marks folder as unsubscribed (hidden from the
+	// default folder list, FR-009).
+	UnsubscribeFolder(ctx context.Context, folder string) error
+
+	// Copy copies one message into destFolder, leaving the original in
+	// folder untouched (FR-010). Same three-value return contract as the
+	// existing Move method: newUID/ok surface the COPYUID-reported new UID
+	// when the server supports UIDPLUS; ok is false (and newUID must not be
+	// guessed) otherwise (research.md §6).
+	Copy(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error)
+
+	// PermanentDelete permanently removes one message that is already in
+	// the account's Trash folder (FR-011, Clarifications). Takes no folder
+	// argument -- Trash is resolved internally via ResolveSpecialFolder, so
+	// this method cannot be used to hard-delete from any other folder
+	// (data-model.md). Returns ErrUnsupported if Trash cannot be resolved
+	// (mirrors ResolveSpecialFolder's own contract).
+	PermanentDelete(ctx context.Context, uid uint32) error
+
+	// EmptyTrash permanently removes every message in the account's Trash
+	// folder (FR-012). Same Trash-only scoping as PermanentDelete.
+	EmptyTrash(ctx context.Context) error
+
+	// BulkSetFlags applies the same add/remove flag change as SetFlags to
+	// every target, grouped by folder to minimize SELECT round trips
+	// (research.md §8). One BulkResult per target, in the same order as
+	// targets; a target's own SELECT/STORE failure does not abort
+	// processing of the remaining targets (FR-015).
+	BulkSetFlags(ctx context.Context, targets []BulkTarget, add, remove []string) []BulkResult
+
+	// BulkMove moves every target to destFolder, grouped by source folder
+	// (research.md §8). Each successful BulkResult carries the same
+	// NewUID/NewUIDKnown contract as the single-message Move method.
+	BulkMove(ctx context.Context, targets []BulkTarget, destFolder string) []BulkResult
+
+	// BulkDelete moves every target to the account's Trash folder (the
+	// existing move-to-Trash delete semantics, FR-011's "every other
+	// folder's delete still just moves to Trash" -- this is NOT
+	// PermanentDelete/EmptyTrash's hard-delete path). Grouped by source
+	// folder (research.md §8).
+	BulkDelete(ctx context.Context, targets []BulkTarget) []BulkResult
+}
+
+// SearchScope selects how far a Search call looks.
+type SearchScope string
+
+const (
+	// SearchScopeFolder searches only the folder named in the request path.
+	SearchScopeFolder SearchScope = "folder"
+	// SearchScopeAllFolders searches every selectable folder.
+	SearchScopeAllFolders SearchScope = "all_folders"
+)
+
+// SearchQuery (data-model.md).
+type SearchQuery struct {
+	Keyword string
+	Scope   SearchScope
+	Window  FetchWindow // reused unchanged from engine.go
+}
+
+// SearchResult (data-model.md) -- one match, tagged with the folder it was
+// found in (always the request's folder for SearchScopeFolder).
+type SearchResult struct {
+	Folder  string
+	Message MessageSummary // reused unchanged from engine.go
+}
+
+// BulkTarget (data-model.md) -- one (folder, uid) pair for a bulk method.
+type BulkTarget struct {
+	Folder string
+	UID    uint32
+}
+
+// BulkResult (data-model.md) -- one outcome per BulkTarget, same order as
+// the request. Err is nil on success. NewUID/NewUIDKnown are only
+// meaningful for BulkMove results.
+type BulkResult struct {
+	Folder      string
+	UID         uint32
+	Err         error
+	NewUID      uint32
+	NewUIDKnown bool
+}
+
+// IsProtectedFolder reports whether f is a system/special-use folder that
+// RenameFolder/DeleteFolder must refuse to act on (FR-008, data-model.md,
+// research.md §5). Pure function, no IMAP round trip -- callers already
+// have a Folder value from a prior ListFolders call.
+//
+// TODO(T012): implement per data-model.md -- true when f.Name
+// case-insensitively equals "INBOX", or f.Attributes contains any of
+// \Sent/\Drafts/\Trash/\Junk/\Archive/\All/\Important, or f.Name
+// case-insensitively matches the short name-fallback list (Trash, Deleted
+// Items, Archive, All Mail, Sent, Sent Items, Drafts, Junk, Spam).
+func IsProtectedFolder(f Folder) bool {
+	panic("IsProtectedFolder not implemented (see TODO(T012))")
 }
 
 // SpecialFolder identifies a well-known mailbox role for
