@@ -36,6 +36,7 @@ func NewImapHandlers(resolve ImapResolver) http.Handler {
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
 	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/flags", handleSetFlags(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/search", handleSearch(resolve))
 
 	return mux
 }
@@ -306,6 +307,106 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{"messages": out})
+	}
+}
+
+// searchResultResponse mirrors one entry of contracts/search-folder-api.md's
+// GET .../search "results" array shape.
+type searchResultResponse struct {
+	Folder  string          `json:"folder"`
+	Message messageResponse `json:"message"`
+}
+
+func handleSearch(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+
+		q := r.URL.Query()
+
+		keyword := q.Get("q")
+		if keyword == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "missing required query parameter: q",
+			})
+			return
+		}
+
+		scope := imap.SearchScopeFolder
+		if v := q.Get("scope"); v != "" {
+			scope = imap.SearchScope(v)
+		}
+
+		folder := q.Get("folder")
+		if scope == imap.SearchScopeFolder && folder == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "missing required query parameter: folder (required when scope=folder)",
+			})
+			return
+		}
+
+		window := imap.FetchWindow{}
+		if v := q.Get("limit"); v != "" {
+			limit, err := strconv.Atoi(v)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error":   "bad_request",
+					"message": "invalid limit query parameter: " + err.Error(),
+				})
+				return
+			}
+			window.Limit = limit
+		}
+		if v := q.Get("before"); v != "" {
+			before, err := strconv.ParseUint(v, 10, 32)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error":   "bad_request",
+					"message": "invalid before query parameter: " + err.Error(),
+				})
+				return
+			}
+			window.Before = uint32(before)
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		results, err := engine.Search(r.Context(), folder, imap.SearchQuery{
+			Keyword: keyword,
+			Scope:   scope,
+			Window:  window,
+		})
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		out := make([]searchResultResponse, 0, len(results))
+		for _, res := range results {
+			out = append(out, searchResultResponse{
+				Folder: res.Folder,
+				Message: messageResponse{
+					UID: res.Message.UID,
+					Envelope: envelopeResponse{
+						From:    res.Message.Envelope.From,
+						To:      res.Message.Envelope.To,
+						Cc:      res.Message.Envelope.Cc,
+						Subject: res.Message.Envelope.Subject,
+						Date:    res.Message.Envelope.Date.Format("2006-01-02T15:04:05Z07:00"),
+					},
+					Flags: res.Message.Flags,
+					Size:  res.Message.Size,
+				},
+			})
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{"results": out})
 	}
 }
 
