@@ -33,6 +33,13 @@ type fakeIMAPServer struct {
 	folders        []fakeFolder
 	selectedFolder string
 	capabilities   []string
+	// fetchedUIDs records, in order, the UID of every message actually
+	// included in a FETCH/UID FETCH response written by writeFetchResponse
+	// (across every command on this server, ListMessages and Search alike).
+	// Search's windowing tests (search_test.go, tasks.md T004) use this to
+	// assert that FETCH is only ever issued for the windowed subset of a
+	// search's matched UIDs, not the full match set.
+	fetchedUIDs []uint32
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -203,6 +210,16 @@ func (s *fakeIMAPServer) Addr() string {
 	return s.addr
 }
 
+// FetchedUIDs returns a copy of every UID that has been included in a
+// FETCH/UID FETCH response so far (see fakeIMAPServer.fetchedUIDs).
+func (s *fakeIMAPServer) FetchedUIDs() []uint32 {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]uint32, len(s.fetchedUIDs))
+	copy(out, s.fetchedUIDs)
+	return out
+}
+
 // Close stops accepting new connections, unblocks any hung command
 // goroutines, and waits for background goroutines to finish.
 func (s *fakeIMAPServer) Close() {
@@ -321,6 +338,9 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 
 		case "FETCH":
 			s.handleFetch(w, tag, cmdUpper, rest)
+
+		case "SEARCH":
+			s.handleSearch(w, tag, false, rest)
 
 		case "UID":
 			s.handleUID(w, tag, rest)
@@ -572,6 +592,8 @@ func (s *fakeIMAPServer) handleUID(w *bufio.Writer, tag, rest string) {
 	switch subVerbUpper {
 	case "FETCH":
 		s.handleFetch(w, tag, "UID", trimmed)
+	case "SEARCH":
+		s.handleSearch(w, tag, true, remainder)
 	case "STORE":
 		s.handleStore(w, tag, true, remainder)
 	case "COPY":
@@ -584,6 +606,331 @@ func (s *fakeIMAPServer) handleUID(w *bufio.Writer, tag, rest string) {
 		writeLine(w, tag+" BAD unrecognized UID subcommand")
 		w.Flush()
 	}
+}
+
+// handleSearch responds to SEARCH/UID SEARCH (isUID selects which). rest is
+// everything after the verb, e.g. `OR (SUBJECT "kw") (FROM "kw") OR (FROM
+// "kw") (BODY "kw")` -- the wire form go-imap/v2's imapclient encodes for an
+// imap.SearchCriteria built from Header{Subject,From}/Body fields combined
+// via Or (research.md §1, see search.go's searchCriteriaFor). Supports the
+// HEADER/SUBJECT/FROM/TO/BODY/TEXT/ALL search keys, "(" ")" grouping, and OR,
+// which is all Session.Search (search.go) and this package's tests need --
+// deliberately not a full IMAP search-key grammar (no SINCE/FLAG/sequence-set
+// keys; those are unused by this feature). Writes one untagged
+// "* SEARCH <n1> <n2> ..." response (sequence numbers for plain SEARCH, UIDs
+// for UID SEARCH, per RFC 3501 §7.2.5), preserving the matched messages'
+// order within the currently-selected folder's fakeFolder.Messages slice.
+func (s *fakeIMAPServer) handleSearch(w *bufio.Writer, tag string, isUID bool, rest string) {
+	tokens := tokenizeSearchKeys(rest)
+	pred, _, err := parseSearchKeySeq(tokens, 0)
+	if err != nil {
+		writeLine(w, tag+" BAD "+err.Error())
+		w.Flush()
+		return
+	}
+
+	s.mu.Lock()
+	selected := s.selectedFolder
+	s.mu.Unlock()
+	folder := s.resolveFolder(selected)
+
+	var matches []uint32
+	for i, m := range folder.Messages {
+		if !pred(m) {
+			continue
+		}
+		if isUID {
+			matches = append(matches, m.UID)
+		} else {
+			matches = append(matches, uint32(i+1))
+		}
+	}
+
+	var b strings.Builder
+	b.WriteString("* SEARCH")
+	for _, v := range matches {
+		fmt.Fprintf(&b, " %d", v)
+	}
+	writeLine(w, b.String())
+
+	verb := "SEARCH"
+	if isUID {
+		verb = "UID SEARCH"
+	}
+	writeLine(w, tag+" OK "+verb+" completed")
+	w.Flush()
+}
+
+// searchPredicate reports whether a fakeMessage matches one parsed IMAP
+// search key (or combination thereof).
+type searchPredicate func(fakeMessage) bool
+
+// searchToken is one token from tokenizeSearchKeys: either a bare atom
+// (keyword like OR/HEADER/SUBJECT, or a paren) or a quoted string value.
+type searchToken struct {
+	text   string
+	quoted bool
+}
+
+// tokenizeSearchKeys splits a raw SEARCH command's argument string into
+// atoms, parens, and quoted-string values. It only needs to understand
+// double-quoted strings (go-imap/v2's imapwire.Encoder.String always quotes
+// short ASCII values, which is all this harness's tests send) -- it does not
+// handle IMAP literal syntax ("{n}\r\n...").
+func tokenizeSearchKeys(s string) []searchToken {
+	var tokens []searchToken
+	n := len(s)
+	i := 0
+	for i < n {
+		c := s[i]
+		switch {
+		case c == ' ' || c == '\t':
+			i++
+		case c == '(' || c == ')':
+			tokens = append(tokens, searchToken{text: string(c)})
+			i++
+		case c == '"':
+			j := i + 1
+			for j < n {
+				if s[j] == '\\' && j+1 < n {
+					j += 2
+					continue
+				}
+				if s[j] == '"' {
+					break
+				}
+				j++
+			}
+			raw := s[i+1 : j]
+			tokens = append(tokens, searchToken{text: unescapeQuoted(raw), quoted: true})
+			i = j + 1
+		default:
+			j := i
+			for j < n && s[j] != ' ' && s[j] != '\t' && s[j] != '(' && s[j] != ')' {
+				j++
+			}
+			tokens = append(tokens, searchToken{text: s[i:j]})
+			i = j
+		}
+	}
+	return tokens
+}
+
+// unescapeQuoted reverses imapwire.Encoder.Quoted's backslash-escaping of
+// '"' and '\\' within a quoted string's raw contents.
+func unescapeQuoted(s string) string {
+	var b strings.Builder
+	for i := 0; i < len(s); i++ {
+		c := s[i]
+		if c == '\\' && i+1 < len(s) {
+			i++
+			b.WriteByte(s[i])
+			continue
+		}
+		b.WriteByte(c)
+	}
+	return b.String()
+}
+
+// parseSearchKeySeq parses a (possibly empty) sequence of search keys
+// starting at pos, implicitly AND-ing them together (RFC 3501 §6.4.4: a
+// space-separated list of search keys is their intersection), stopping at
+// end of input or at an unconsumed ")" (used by parseParenGroup/OR to find
+// the end of one grouped operand). Returns the combined predicate and the
+// position just past the last consumed token.
+func parseSearchKeySeq(tokens []searchToken, pos int) (searchPredicate, int, error) {
+	var preds []searchPredicate
+	for pos < len(tokens) && !(tokens[pos].text == ")" && !tokens[pos].quoted) {
+		pred, next, err := parseSearchKey(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		preds = append(preds, pred)
+		pos = next
+	}
+	return func(m fakeMessage) bool {
+		for _, p := range preds {
+			if !p(m) {
+				return false
+			}
+		}
+		return true
+	}, pos, nil
+}
+
+// parseSearchKey parses exactly one search key at pos (HEADER/SUBJECT/FROM/
+// TO/BODY/TEXT/ALL/OR/a parenthesized group) and returns its predicate and
+// the position just past it.
+func parseSearchKey(tokens []searchToken, pos int) (searchPredicate, int, error) {
+	if pos >= len(tokens) {
+		return nil, pos, fmt.Errorf("fakeIMAPServer: SEARCH: unexpected end of search key")
+	}
+	tok := tokens[pos]
+	if tok.quoted {
+		return nil, pos, fmt.Errorf("fakeIMAPServer: SEARCH: unexpected string %q, want a search key", tok.text)
+	}
+
+	switch strings.ToUpper(tok.text) {
+	case "(":
+		return parseParenGroup(tokens, pos)
+	case "OR":
+		left, next, err := parseParenGroup(tokens, pos+1)
+		if err != nil {
+			return nil, pos, err
+		}
+		right, next2, err := parseParenGroup(tokens, next)
+		if err != nil {
+			return nil, pos, err
+		}
+		return func(m fakeMessage) bool {
+			return left(m) || right(m)
+		}, next2, nil
+	case "HEADER":
+		field, value, next, err := searchKeyStringArgs(tokens, pos, 2)
+		if err != nil {
+			return nil, pos, err
+		}
+		return headerSearchPredicate(field, value), next, nil
+	case "SUBJECT":
+		value, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		return headerSearchPredicate("subject", value), next, nil
+	case "FROM":
+		value, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		return headerSearchPredicate("from", value), next, nil
+	case "TO":
+		value, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		return headerSearchPredicate("to", value), next, nil
+	case "CC", "BCC":
+		// Not modeled by fakeMessage -- never matches, rather than erroring,
+		// since this harness's tests never exercise these fields.
+		_, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		return func(fakeMessage) bool { return false }, next, nil
+	case "BODY":
+		value, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		return bodySearchPredicate(value), next, nil
+	case "TEXT":
+		value, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		return textSearchPredicate(value), next, nil
+	case "ALL":
+		return func(fakeMessage) bool { return true }, pos + 1, nil
+	default:
+		return nil, pos, fmt.Errorf("fakeIMAPServer: SEARCH: unsupported search key %q", tok.text)
+	}
+}
+
+// parseParenGroup expects tokens[pos] == "(", parses the sequence of search
+// keys up to (and consuming) the matching ")", and returns the combined
+// predicate.
+func parseParenGroup(tokens []searchToken, pos int) (searchPredicate, int, error) {
+	if pos >= len(tokens) || tokens[pos].quoted || tokens[pos].text != "(" {
+		return nil, pos, fmt.Errorf("fakeIMAPServer: SEARCH: expected '(' at position %d", pos)
+	}
+	inner, next, err := parseSearchKeySeq(tokens, pos+1)
+	if err != nil {
+		return nil, pos, err
+	}
+	if next >= len(tokens) || tokens[next].quoted || tokens[next].text != ")" {
+		return nil, pos, fmt.Errorf("fakeIMAPServer: SEARCH: expected ')' at position %d", next)
+	}
+	return inner, next + 1, nil
+}
+
+// searchKeyStringArg reads a single string-valued argument (e.g. SUBJECT's
+// value) following tokens[pos] (the keyword itself).
+func searchKeyStringArg(tokens []searchToken, pos int) (value string, next int, err error) {
+	if pos+1 >= len(tokens) {
+		return "", pos, fmt.Errorf("fakeIMAPServer: SEARCH: %q: missing value", tokens[pos].text)
+	}
+	return tokens[pos+1].text, pos + 2, nil
+}
+
+// searchKeyStringArgs reads n string-valued arguments following tokens[pos]
+// (the keyword itself, e.g. HEADER's field then value), returning the first
+// two as field/value (only HEADER uses n == 2 today).
+func searchKeyStringArgs(tokens []searchToken, pos, n int) (field, value string, next int, err error) {
+	if pos+n >= len(tokens) {
+		return "", "", pos, fmt.Errorf("fakeIMAPServer: SEARCH: %q: missing arguments", tokens[pos].text)
+	}
+	return tokens[pos+1].text, tokens[pos+2].text, pos + 1 + n, nil
+}
+
+// headerSearchPredicate matches a case-insensitive substring of value
+// against the named header field on a fakeMessage. Only subject/from/to are
+// modeled (fakeMessage's fields); any other field name never matches.
+func headerSearchPredicate(field, value string) searchPredicate {
+	field = strings.ToLower(strings.TrimSpace(field))
+	needle := strings.ToLower(value)
+	return func(m fakeMessage) bool {
+		switch field {
+		case "subject":
+			return strings.Contains(strings.ToLower(m.Subject), needle)
+		case "from":
+			return searchAddressListContainsFold(m.From, needle)
+		case "to":
+			return searchAddressListContainsFold(m.To, needle)
+		default:
+			return false
+		}
+	}
+}
+
+// bodySearchPredicate matches a case-insensitive substring of value against
+// a fakeMessage's Body.
+func bodySearchPredicate(value string) searchPredicate {
+	needle := strings.ToLower(value)
+	return func(m fakeMessage) bool {
+		return strings.Contains(strings.ToLower(m.Body), needle)
+	}
+}
+
+// textSearchPredicate matches a case-insensitive substring of value against
+// a fakeMessage's Subject, From, To, or Body (the full-message TEXT key).
+func textSearchPredicate(value string) searchPredicate {
+	needle := strings.ToLower(value)
+	return func(m fakeMessage) bool {
+		if strings.Contains(strings.ToLower(m.Subject), needle) {
+			return true
+		}
+		if strings.Contains(strings.ToLower(m.Body), needle) {
+			return true
+		}
+		if searchAddressListContainsFold(m.From, needle) {
+			return true
+		}
+		if searchAddressListContainsFold(m.To, needle) {
+			return true
+		}
+		return false
+	}
+}
+
+// searchAddressListContainsFold reports whether any entry of addrs contains
+// needle as a case-insensitive substring (needle is already lowercased).
+func searchAddressListContainsFold(addrs []string, needle string) bool {
+	for _, a := range addrs {
+		if strings.Contains(strings.ToLower(a), needle) {
+			return true
+		}
+	}
+	return false
 }
 
 // findFolderIndexLocked returns the index into s.folders of the folder named
@@ -868,6 +1215,10 @@ func parseSetMember(member string) (lo, hi uint32, ok bool) {
 // original streaming behavior) so tests can assert incremental reads rather
 // than one buffered gulp.
 func (s *fakeIMAPServer) writeFetchResponse(w *bufio.Writer, seq uint32, m fakeMessage, wantEnvelope, wantFlags, wantSize, wantBody bool) {
+	s.mu.Lock()
+	s.fetchedUIDs = append(s.fetchedUIDs, m.UID)
+	s.mu.Unlock()
+
 	var b strings.Builder
 	fmt.Fprintf(&b, "UID %d", m.UID)
 	if wantEnvelope {
