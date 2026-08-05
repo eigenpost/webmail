@@ -57,6 +57,22 @@ type fakeEngine struct {
 	ResolveSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
 	MoveFunc                 func(folder string, uid uint32, destFolder string) (uint32, bool, error)
 
+	// specs/005-search-and-folder-management additions (contracts/
+	// search-folder-engine.go.md). Story-specific tests set the *Func field
+	// they need; an unset field panics on call, same convention as above.
+	SearchFunc            func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error)
+	CreateFolderFunc      func(parent, name string) error
+	RenameFolderFunc      func(folder, newName string) error
+	DeleteFolderFunc      func(folder string) error
+	SubscribeFolderFunc   func(folder string) error
+	UnsubscribeFolderFunc func(folder string) error
+	CopyFunc              func(folder string, uid uint32, destFolder string) (uint32, bool, error)
+	PermanentDeleteFunc   func(uid uint32) error
+	EmptyTrashFunc        func() error
+	BulkSetFlagsFunc      func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult
+	BulkMoveFunc          func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult
+	BulkDeleteFunc        func(targets []imap.BulkTarget) []imap.BulkResult
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -68,6 +84,13 @@ type fakeEngine struct {
 	gotRemove      []string
 	gotDestFolder  string
 	gotSpecialKind imap.SpecialFolder
+
+	// specs/005-search-and-folder-management additions.
+	gotSearchQuery imap.SearchQuery
+	gotParent      string
+	gotName        string
+	gotNewName     string
+	gotTargets     []imap.BulkTarget
 }
 
 func (f *fakeEngine) Connect(ctx context.Context, cfg imap.SessionConfig) error {
@@ -144,6 +167,111 @@ func (f *fakeEngine) Move(ctx context.Context, folder string, uid uint32, destFo
 		return f.MoveFunc(folder, uid, destFolder)
 	}
 	panic("fakeEngine: MoveFunc not set")
+}
+
+// specs/005-search-and-folder-management additions.
+
+func (f *fakeEngine) Search(ctx context.Context, folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+	f.gotFolder = folder
+	f.gotSearchQuery = q
+	if f.SearchFunc != nil {
+		return f.SearchFunc(folder, q)
+	}
+	panic("fakeEngine: SearchFunc not set")
+}
+
+func (f *fakeEngine) CreateFolder(ctx context.Context, parent, name string) error {
+	f.gotParent = parent
+	f.gotName = name
+	if f.CreateFolderFunc != nil {
+		return f.CreateFolderFunc(parent, name)
+	}
+	panic("fakeEngine: CreateFolderFunc not set")
+}
+
+func (f *fakeEngine) RenameFolder(ctx context.Context, folder, newName string) error {
+	f.gotFolder = folder
+	f.gotNewName = newName
+	if f.RenameFolderFunc != nil {
+		return f.RenameFolderFunc(folder, newName)
+	}
+	panic("fakeEngine: RenameFolderFunc not set")
+}
+
+func (f *fakeEngine) DeleteFolder(ctx context.Context, folder string) error {
+	f.gotFolder = folder
+	if f.DeleteFolderFunc != nil {
+		return f.DeleteFolderFunc(folder)
+	}
+	panic("fakeEngine: DeleteFolderFunc not set")
+}
+
+func (f *fakeEngine) SubscribeFolder(ctx context.Context, folder string) error {
+	f.gotFolder = folder
+	if f.SubscribeFolderFunc != nil {
+		return f.SubscribeFolderFunc(folder)
+	}
+	panic("fakeEngine: SubscribeFolderFunc not set")
+}
+
+func (f *fakeEngine) UnsubscribeFolder(ctx context.Context, folder string) error {
+	f.gotFolder = folder
+	if f.UnsubscribeFolderFunc != nil {
+		return f.UnsubscribeFolderFunc(folder)
+	}
+	panic("fakeEngine: UnsubscribeFolderFunc not set")
+}
+
+func (f *fakeEngine) Copy(ctx context.Context, folder string, uid uint32, destFolder string) (uint32, bool, error) {
+	f.gotFolder = folder
+	f.gotUID = uid
+	f.gotDestFolder = destFolder
+	if f.CopyFunc != nil {
+		return f.CopyFunc(folder, uid, destFolder)
+	}
+	panic("fakeEngine: CopyFunc not set")
+}
+
+func (f *fakeEngine) PermanentDelete(ctx context.Context, uid uint32) error {
+	f.gotUID = uid
+	if f.PermanentDeleteFunc != nil {
+		return f.PermanentDeleteFunc(uid)
+	}
+	panic("fakeEngine: PermanentDeleteFunc not set")
+}
+
+func (f *fakeEngine) EmptyTrash(ctx context.Context) error {
+	if f.EmptyTrashFunc != nil {
+		return f.EmptyTrashFunc()
+	}
+	panic("fakeEngine: EmptyTrashFunc not set")
+}
+
+func (f *fakeEngine) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
+	f.gotTargets = targets
+	f.gotAdd = add
+	f.gotRemove = remove
+	if f.BulkSetFlagsFunc != nil {
+		return f.BulkSetFlagsFunc(targets, add, remove)
+	}
+	panic("fakeEngine: BulkSetFlagsFunc not set")
+}
+
+func (f *fakeEngine) BulkMove(ctx context.Context, targets []imap.BulkTarget, destFolder string) []imap.BulkResult {
+	f.gotTargets = targets
+	f.gotDestFolder = destFolder
+	if f.BulkMoveFunc != nil {
+		return f.BulkMoveFunc(targets, destFolder)
+	}
+	panic("fakeEngine: BulkMoveFunc not set")
+}
+
+func (f *fakeEngine) BulkDelete(ctx context.Context, targets []imap.BulkTarget) []imap.BulkResult {
+	f.gotTargets = targets
+	if f.BulkDeleteFunc != nil {
+		return f.BulkDeleteFunc(targets)
+	}
+	panic("fakeEngine: BulkDeleteFunc not set")
 }
 
 // errMailboxNotFound simulates a generic (non-sentinel) error surfaced by the
