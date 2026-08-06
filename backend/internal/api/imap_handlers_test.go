@@ -841,6 +841,247 @@ func TestMoveMessage_DestFolderNotFound(t *testing.T) {
 	}
 }
 
+func TestSearch_MissingQ_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?folder=INBOX", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "bad_request" {
+		t.Errorf("error code = %q, want %q", body.Error, "bad_request")
+	}
+}
+
+func TestSearch_MissingFolder_FolderScope_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	// scope omitted -- defaults to "folder" per contracts/search-folder-api.md,
+	// so a missing folder must still be rejected.
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=invoice", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "bad_request" {
+		t.Errorf("error code = %q, want %q", body.Error, "bad_request")
+	}
+}
+
+func TestSearch_MissingFolder_ExplicitFolderScope_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=invoice&scope=folder", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
+func TestSearch_FolderScope_OK(t *testing.T) {
+	sampleDate := time.Date(2026, 7, 1, 10, 0, 0, 0, time.UTC)
+	engine := &fakeEngine{
+		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+			return []imap.SearchResult{
+				{
+					Folder: "INBOX",
+					Message: imap.MessageSummary{
+						UID: 42,
+						Envelope: imap.Envelope{
+							From:    []string{"a@example.com"},
+							To:      []string{"b@example.com"},
+							Subject: "Invoice",
+							Date:    sampleDate,
+						},
+						Flags: []string{`\Seen`},
+						Size:  4096,
+					},
+				},
+			}, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=invoice&folder=INBOX", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	if engine.gotFolder != "INBOX" {
+		t.Errorf("Engine.Search folder = %q, want %q", engine.gotFolder, "INBOX")
+	}
+	if engine.gotSearchQuery.Keyword != "invoice" {
+		t.Errorf("Engine.Search query.Keyword = %q, want %q", engine.gotSearchQuery.Keyword, "invoice")
+	}
+	if engine.gotSearchQuery.Scope != imap.SearchScopeFolder {
+		t.Errorf("Engine.Search query.Scope = %q, want %q", engine.gotSearchQuery.Scope, imap.SearchScopeFolder)
+	}
+
+	var got struct {
+		Results []struct {
+			Folder  string `json:"folder"`
+			Message struct {
+				UID      uint32 `json:"uid"`
+				Envelope struct {
+					From    []string `json:"from"`
+					Subject string   `json:"subject"`
+				} `json:"envelope"`
+				Flags []string `json:"flags"`
+				Size  uint32   `json:"size"`
+			} `json:"message"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 1 {
+		t.Fatalf("len(results) = %d, want 1", len(got.Results))
+	}
+	res := got.Results[0]
+	if res.Folder != "INBOX" {
+		t.Errorf("results[0].folder = %q, want %q", res.Folder, "INBOX")
+	}
+	if res.Message.UID != 42 || res.Message.Size != 4096 {
+		t.Errorf("results[0].message = %+v, want uid=42 size=4096", res.Message)
+	}
+	if res.Message.Envelope.Subject != "Invoice" {
+		t.Errorf("results[0].message.envelope.subject = %q, want %q", res.Message.Envelope.Subject, "Invoice")
+	}
+}
+
+func TestSearch_AllFoldersScope_OK(t *testing.T) {
+	engine := &fakeEngine{
+		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+			return []imap.SearchResult{
+				{Folder: "INBOX", Message: imap.MessageSummary{UID: 1, Envelope: imap.Envelope{Subject: "project"}}},
+				{Folder: "Archive", Message: imap.MessageSummary{UID: 5, Envelope: imap.Envelope{Subject: "project notes"}}},
+			}, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=project&scope=all_folders", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if engine.gotSearchQuery.Scope != imap.SearchScopeAllFolders {
+		t.Errorf("Engine.Search query.Scope = %q, want %q", engine.gotSearchQuery.Scope, imap.SearchScopeAllFolders)
+	}
+
+	var got struct {
+		Results []struct {
+			Folder string `json:"folder"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(got.Results))
+	}
+}
+
+func TestSearch_EmptyResults(t *testing.T) {
+	engine := &fakeEngine{
+		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+			return []imap.SearchResult{}, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=nonexistent&folder=INBOX", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var got struct {
+		Results []any `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if got.Results == nil {
+		t.Errorf("results = nil, want empty array (not null)")
+	}
+	if len(got.Results) != 0 {
+		t.Errorf("len(results) = %d, want 0", len(got.Results))
+	}
+}
+
+func TestSearch_WindowMapping(t *testing.T) {
+	engine := &fakeEngine{
+		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+			return []imap.SearchResult{}, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=invoice&folder=INBOX&limit=10&before=500", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if engine.gotSearchQuery.Window.Limit != 10 {
+		t.Errorf("Window.Limit = %d, want 10", engine.gotSearchQuery.Window.Limit)
+	}
+	if engine.gotSearchQuery.Window.Before != 500 {
+		t.Errorf("Window.Before = %d, want 500", engine.gotSearchQuery.Window.Before)
+	}
+}
+
+func TestSearch_EngineError_MapsThroughWriteImapError(t *testing.T) {
+	engine := &fakeEngine{
+		SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+			return nil, errMailboxNotFound
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=invoice&folder=NoSuchFolder", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "not_found" {
+		t.Errorf("error code = %q, want %q", body.Error, "not_found")
+	}
+}
+
 func TestMoveMessage_InvalidUID_BadRequest(t *testing.T) {
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
