@@ -72,6 +72,14 @@ type fakeFolder struct {
 	// TestFakeServer_* and T009's folders_test.go, once T014 lands) keep
 	// passing unchanged.
 	Messages []fakeMessage
+	// Subscribed tracks this folder's subscription state, toggled by
+	// SUBSCRIBE/UNSUBSCRIBE (tasks.md T009) and surfaced dynamically as a
+	// "\Subscribed" attribute on LIST responses (research.md §4) -- kept
+	// separate from the static Attributes slice above since it is the one
+	// piece of folder state this harness mutates via a dedicated
+	// SUBSCRIBE/UNSUBSCRIBE command pair, rather than being part of a test's
+	// initial withFolders topology.
+	Subscribed bool
 }
 
 // fakeMessage describes one message a fake folder's FETCH/UID FETCH handler
@@ -357,6 +365,21 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 		case "EXPUNGE":
 			s.handleExpunge(w, tag, false, "")
 
+		case "CREATE":
+			s.handleCreate(w, tag, rest)
+
+		case "RENAME":
+			s.handleRename(w, tag, rest)
+
+		case "DELETE":
+			s.handleDelete(w, tag, rest)
+
+		case "SUBSCRIBE":
+			s.handleSubscribe(w, tag, rest)
+
+		case "UNSUBSCRIBE":
+			s.handleUnsubscribe(w, tag, rest)
+
 		case "NOOP":
 			writeLine(w, tag+" OK NOOP completed")
 			w.Flush()
@@ -420,7 +443,14 @@ func defaultFakeFolder() fakeFolder {
 
 // handleList writes one untagged LIST response per configured folder (or
 // the single default INBOX line if no folders were configured), followed by
-// a tagged OK.
+// a tagged OK. This harness doesn't parse LIST's own command arguments (the
+// dispatch switch in handleConn discards rest for LIST entirely), so a
+// RETURN (SUBSCRIBED) option (tasks.md T017, research.md §4) has no wire
+// effect to detect here -- instead, "\Subscribed" is unconditionally
+// appended for any folder whose Subscribed state is true, which is
+// sufficient for every test this harness serves (none configure a LIST call
+// that must observe the *absence* of RETURN (SUBSCRIBED) suppressing
+// "\Subscribed").
 func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag string) {
 	s.mu.Lock()
 	folders := s.folders
@@ -431,7 +461,18 @@ func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag string) {
 	}
 
 	for _, f := range folders {
-		writeLine(w, fmt.Sprintf(`* LIST (%s) "%s" %s`, joinAttrs(f.Attributes), f.Delimiter, f.Name))
+		attrs := f.Attributes
+		if f.Subscribed {
+			attrs = append(append([]string{}, attrs...), `\Subscribed`)
+		}
+		// The mailbox name is always quoted (%q, matching handleStatus's own
+		// mailbox-name formatting below) rather than written as a bare atom
+		// -- a name containing a space (e.g. "Old Project") is not valid
+		// IMAP atom syntax and would otherwise be misparsed by the client's
+		// wire decoder as multiple tokens. Go's %q escaping (backslash and
+		// double-quote) matches IMAP quoted-string escaping closely enough
+		// for this harness's plain-ASCII test fixture names.
+		writeLine(w, fmt.Sprintf(`* LIST (%s) "%s" %q`, joinAttrs(attrs), f.Delimiter, f.Name))
 	}
 	writeLine(w, tag+" OK LIST completed")
 	w.Flush()
@@ -1090,6 +1131,116 @@ func (s *fakeIMAPServer) nextUIDLocked(idx int) uint32 {
 		}
 	}
 	return max + 1
+}
+
+// handleCreate responds to CREATE <mailbox>, appending a new fakeFolder
+// named per rest to s.folders (research.md §4, tasks.md T009). Responds NO
+// if a folder with that name already exists, mirroring real IMAP server
+// CREATE rejection behavior -- exercised by Session.CreateFolder's "server
+// rejects the name" contract case (contracts/search-folder-api.md's 409
+// conflict).
+func (s *fakeIMAPServer) handleCreate(w *bufio.Writer, tag, rest string) {
+	name := unquoteIMAPString(firstToken(rest))
+
+	s.mu.Lock()
+	if s.findFolderIndexLocked(name) >= 0 {
+		s.mu.Unlock()
+		writeLine(w, tag+" NO [ALREADYEXISTS] mailbox already exists")
+		w.Flush()
+		return
+	}
+	s.folders = append(s.folders, fakeFolder{
+		Name:        name,
+		Delimiter:   "/",
+		Attributes:  []string{`\HasNoChildren`},
+		UIDValidity: 1,
+	})
+	s.mu.Unlock()
+
+	writeLine(w, tag+" OK CREATE completed")
+	w.Flush()
+}
+
+// handleRename responds to RENAME <mailbox> <newmailbox>, renaming a
+// fakeFolder in place -- preserving its Messages/Attributes/UIDValidity/
+// Subscribed state under the new name (research.md §4, tasks.md T009).
+// Responds NO if mailbox doesn't exist, matching real IMAP server RENAME
+// behavior.
+func (s *fakeIMAPServer) handleRename(w *bufio.Writer, tag, rest string) {
+	oldTok := firstToken(rest)
+	oldName := unquoteIMAPString(oldTok)
+	newName := unquoteIMAPString(strings.TrimSpace(rest[len(oldTok):]))
+
+	s.mu.Lock()
+	idx := s.findFolderIndexLocked(oldName)
+	if idx < 0 {
+		s.mu.Unlock()
+		writeLine(w, tag+" NO [NONEXISTENT] mailbox does not exist")
+		w.Flush()
+		return
+	}
+	s.folders[idx].Name = newName
+	if s.selectedFolder == oldName {
+		s.selectedFolder = newName
+	}
+	s.mu.Unlock()
+
+	writeLine(w, tag+" OK RENAME completed")
+	w.Flush()
+}
+
+// handleDelete responds to DELETE <mailbox>, removing the matching
+// fakeFolder from s.folders. Responds NO if the folder doesn't exist,
+// matching real IMAP server DELETE behavior (tasks.md T009).
+func (s *fakeIMAPServer) handleDelete(w *bufio.Writer, tag, rest string) {
+	name := unquoteIMAPString(firstToken(rest))
+
+	s.mu.Lock()
+	idx := s.findFolderIndexLocked(name)
+	if idx < 0 {
+		s.mu.Unlock()
+		writeLine(w, tag+" NO [NONEXISTENT] mailbox does not exist")
+		w.Flush()
+		return
+	}
+	s.folders = append(s.folders[:idx], s.folders[idx+1:]...)
+	s.mu.Unlock()
+
+	writeLine(w, tag+" OK DELETE completed")
+	w.Flush()
+}
+
+// handleSubscribe/handleUnsubscribe respond to SUBSCRIBE/UNSUBSCRIBE
+// <mailbox>, toggling the matching fakeFolder's Subscribed state so a
+// subsequent LIST (RETURN (SUBSCRIBED), tasks.md T017) reports "\Subscribed"
+// accordingly (research.md §4, tasks.md T009). Real IMAP servers permit
+// SUBSCRIBE/UNSUBSCRIBE against a mailbox name the server doesn't otherwise
+// recognize (RFC 3501 §6.3.6/§6.3.7 place no existence requirement on it),
+// so this harness always responds OK, whether or not the named folder is
+// currently configured -- setSubscribedLocked is simply a no-op in that
+// case.
+func (s *fakeIMAPServer) handleSubscribe(w *bufio.Writer, tag, rest string) {
+	name := unquoteIMAPString(firstToken(rest))
+	s.mu.Lock()
+	if idx := s.findFolderIndexLocked(name); idx >= 0 {
+		s.folders[idx].Subscribed = true
+	}
+	s.mu.Unlock()
+
+	writeLine(w, tag+" OK SUBSCRIBE completed")
+	w.Flush()
+}
+
+func (s *fakeIMAPServer) handleUnsubscribe(w *bufio.Writer, tag, rest string) {
+	name := unquoteIMAPString(firstToken(rest))
+	s.mu.Lock()
+	if idx := s.findFolderIndexLocked(name); idx >= 0 {
+		s.folders[idx].Subscribed = false
+	}
+	s.mu.Unlock()
+
+	writeLine(w, tag+" OK UNSUBSCRIBE completed")
+	w.Flush()
 }
 
 // handleExpunge responds to EXPUNGE/UID EXPUNGE by removing any message
