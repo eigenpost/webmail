@@ -3,6 +3,7 @@ package imap
 import (
 	"context"
 	"io"
+	"strings"
 	"time"
 )
 
@@ -189,18 +190,61 @@ type BulkResult struct {
 	NewUIDKnown bool
 }
 
+// protectedFolderAttrs are the SPECIAL-USE imap.MailboxAttr values
+// (data-model.md, research.md §5) that make a folder protected regardless
+// of its name.
+var protectedFolderAttrs = []string{
+	`\Sent`, `\Drafts`, `\Trash`, `\Junk`, `\Archive`, `\All`, `\Important`,
+}
+
+// protectedFolderNameFallback is the case-insensitive name-fallback list
+// (research.md §5: "reuses the exact resolution precedence already
+// established and documented for Trash/Archive... extended with the
+// equivalent conventional names for Sent/Drafts/Junk") consulted when a
+// folder carries no SPECIAL-USE attribute at all -- the common case for
+// this project's own dev/test IMAP server (backend/scripts/
+// seed-dev-folders.py creates plain "Trash"/"Archive" etc. via raw IMAP
+// CREATE with no SPECIAL-USE attribute, same rationale as
+// trashCandidates/archiveCandidates in actions.go).
+var protectedFolderNameFallback = []string{
+	"Trash", "Deleted Items",
+	"Archive", "All Mail",
+	"Sent", "Sent Items",
+	"Drafts",
+	"Junk", "Spam",
+}
+
 // IsProtectedFolder reports whether f is a system/special-use folder that
 // RenameFolder/DeleteFolder must refuse to act on (FR-008, data-model.md,
 // research.md §5). Pure function, no IMAP round trip -- callers already
 // have a Folder value from a prior ListFolders call.
 //
-// TODO(T012): implement per data-model.md -- true when f.Name
-// case-insensitively equals "INBOX", or f.Attributes contains any of
-// \Sent/\Drafts/\Trash/\Junk/\Archive/\All/\Important, or f.Name
-// case-insensitively matches the short name-fallback list (Trash, Deleted
-// Items, Archive, All Mail, Sent, Sent Items, Drafts, Junk, Spam).
+// Returns true when f.Name case-insensitively equals "INBOX" (the one name
+// IMAP itself reserves, RFC 3501 §5.1), or f.Attributes contains any of
+// \Sent/\Drafts/\Trash/\Junk/\Archive/\All/\Important, or -- per research.md
+// §5's explicit no-SPECIAL-USE-server rationale -- f.Name case-insensitively
+// matches the short name-fallback list (Trash, Deleted Items, Archive, All
+// Mail, Sent, Sent Items, Drafts, Junk, Spam).
 func IsProtectedFolder(f Folder) bool {
-	panic("IsProtectedFolder not implemented (see TODO(T012))")
+	if strings.EqualFold(f.Name, "INBOX") {
+		return true
+	}
+
+	for _, attr := range f.Attributes {
+		for _, protected := range protectedFolderAttrs {
+			if strings.EqualFold(attr, protected) {
+				return true
+			}
+		}
+	}
+
+	for _, candidate := range protectedFolderNameFallback {
+		if strings.EqualFold(f.Name, candidate) {
+			return true
+		}
+	}
+
+	return false
 }
 
 // SpecialFolder identifies a well-known mailbox role for
