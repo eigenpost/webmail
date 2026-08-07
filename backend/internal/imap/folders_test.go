@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"testing"
 	"time"
 )
@@ -229,4 +230,472 @@ func stringSlicesEqual(a, b []string) bool {
 		}
 	}
 	return true
+}
+
+// TestIsProtectedFolder is a table-driven test for the pure IsProtectedFolder
+// helper (tasks.md T010, research.md §5, data-model.md).
+//
+// research.md §5 is explicit that the no-SPECIAL-USE name-fallback list
+// *does* apply to IsProtectedFolder (unlike a stricter "SPECIAL-USE
+// attributes only" design that was explicitly considered and rejected --
+// research.md §5's "Alternatives considered" -- specifically because this
+// project's own dev seed data, backend/scripts/seed-dev-folders.py, creates
+// plain "Trash"/"Sent"/etc. folders with no SPECIAL-USE attribute at all, so
+// relying on SPECIAL-USE alone would make FR-008's protection silently inert
+// in local dev). So a plainly-named "Trash" folder with no SPECIAL-USE
+// attribute at all IS expected to be reported as protected here, per the
+// fallback list data-model.md spells out: Trash ("Trash", "Deleted Items"),
+// Archive ("Archive", "All Mail"), Sent ("Sent", "Sent Items"), Drafts
+// ("Drafts"), Junk ("Junk", "Spam").
+func TestIsProtectedFolder(t *testing.T) {
+	tests := []struct {
+		name string
+		f    Folder
+		want bool
+	}{
+		{
+			name: "INBOX exact case is protected",
+			f:    Folder{Name: "INBOX"},
+			want: true,
+		},
+		{
+			name: "inbox lowercase is protected (case-insensitive)",
+			f:    Folder{Name: "inbox"},
+			want: true,
+		},
+		{
+			name: "InBoX mixed case is protected (case-insensitive)",
+			f:    Folder{Name: "InBoX"},
+			want: true,
+		},
+		{
+			name: "\\Trash SPECIAL-USE attribute is protected regardless of name",
+			f:    Folder{Name: "Corbeille", Attributes: []string{`\HasNoChildren`, `\Trash`}},
+			want: true,
+		},
+		{
+			name: "\\Archive SPECIAL-USE attribute is protected regardless of name",
+			f:    Folder{Name: "Archives 2024", Attributes: []string{`\Archive`}},
+			want: true,
+		},
+		{
+			name: "\\Sent SPECIAL-USE attribute is protected regardless of name",
+			f:    Folder{Name: "Envoyes", Attributes: []string{`\Sent`}},
+			want: true,
+		},
+		{
+			name: "\\Drafts SPECIAL-USE attribute is protected regardless of name",
+			f:    Folder{Name: "Brouillons", Attributes: []string{`\Drafts`}},
+			want: true,
+		},
+		{
+			name: "\\Junk SPECIAL-USE attribute is protected regardless of name",
+			f:    Folder{Name: "Pourriel", Attributes: []string{`\Junk`}},
+			want: true,
+		},
+		{
+			name: "plain-named Trash folder with NO SPECIAL-USE attribute is still protected (name-fallback list, research.md §5)",
+			f:    Folder{Name: "Trash", Attributes: []string{`\HasNoChildren`}},
+			want: true,
+		},
+		{
+			name: "\"Deleted Items\" name-fallback (Trash candidate) is protected",
+			f:    Folder{Name: "Deleted Items"},
+			want: true,
+		},
+		{
+			name: "\"All Mail\" name-fallback (Archive candidate) is protected",
+			f:    Folder{Name: "All Mail"},
+			want: true,
+		},
+		{
+			name: "\"Sent Items\" name-fallback (Sent candidate) is protected",
+			f:    Folder{Name: "Sent Items"},
+			want: true,
+		},
+		{
+			name: "\"Spam\" name-fallback (Junk candidate) is protected",
+			f:    Folder{Name: "Spam"},
+			want: true,
+		},
+		{
+			name: "name-fallback match is case-insensitive",
+			f:    Folder{Name: "trash"},
+			want: true,
+		},
+		{
+			name: "an ordinary user-created folder is not protected",
+			f:    Folder{Name: "Receipts", Attributes: []string{`\HasNoChildren`}},
+			want: false,
+		},
+		{
+			name: "a folder merely containing \"trash\" as a substring is not protected (exact name match only)",
+			f:    Folder{Name: "Trash Talk"},
+			want: false,
+		},
+		{
+			name: "\\Noselect/\\HasChildren attributes alone are not protected",
+			f:    Folder{Name: "[Gmail]", Attributes: []string{`\Noselect`, `\HasChildren`}},
+			want: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := IsProtectedFolder(tt.f); got != tt.want {
+				t.Errorf("IsProtectedFolder(%+v) = %v, want %v", tt.f, got, tt.want)
+			}
+		})
+	}
+}
+
+// TestCreateFolder is a table-driven test for Session.CreateFolder against
+// the fake IMAP server harness (tasks.md T010).
+func TestCreateFolder(t *testing.T) {
+	tests := []struct {
+		name        string
+		initial     []fakeFolder
+		parent      string
+		folderName  string
+		wantErr     bool
+		wantMailbox string // expected mailbox name observable via a follow-up ListFolders
+	}{
+		{
+			name:        "top-level folder (empty parent)",
+			initial:     []fakeFolder{{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1}},
+			parent:      "",
+			folderName:  "Receipts",
+			wantMailbox: "Receipts",
+		},
+		{
+			name: "nested folder uses parent's reported delimiter",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+				{Name: "Archive", Delimiter: ".", Attributes: []string{`\HasChildren`}, UIDValidity: 1},
+			},
+			parent:      "Archive",
+			folderName:  "2024",
+			wantMailbox: "Archive.2024",
+		},
+		{
+			name:       "empty name is rejected client-side",
+			initial:    []fakeFolder{{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1}},
+			folderName: "",
+			wantErr:    true,
+		},
+		{
+			name:       "server rejects an already-existing name",
+			initial:    []fakeFolder{{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1}},
+			folderName: "INBOX",
+			wantErr:    true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newFakeIMAPServer(t, withFolders(tt.initial))
+			defer srv.Close()
+
+			s := &Session{}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+				t.Fatalf("Connect() error = %v, want nil", err)
+			}
+			defer s.Close(context.Background())
+
+			err := s.CreateFolder(ctx, tt.parent, tt.folderName)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("CreateFolder() error = %v, wantErr %v", err, tt.wantErr)
+			}
+			if tt.wantErr {
+				return
+			}
+
+			folders, err := s.ListFolders(ctx)
+			if err != nil {
+				t.Fatalf("ListFolders() error = %v, want nil", err)
+			}
+			found := false
+			for _, f := range folders {
+				if f.Name == tt.wantMailbox {
+					found = true
+					break
+				}
+			}
+			if !found {
+				t.Errorf("CreateFolder() did not create mailbox %q; got folders %+v", tt.wantMailbox, folders)
+			}
+		})
+	}
+}
+
+// TestRenameFolder is a table-driven test for Session.RenameFolder against
+// the fake IMAP server harness (tasks.md T010).
+func TestRenameFolder(t *testing.T) {
+	tests := []struct {
+		name            string
+		initial         []fakeFolder
+		folder          string
+		newName         string
+		wantProtected   bool
+		wantErr         bool
+		wantRenamed     bool
+		wantMessageKept bool // when true, verifies the folder's messages survived the rename
+	}{
+		{
+			name: "ordinary folder renames successfully, preserving contents",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+				{Name: "Projects", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 5, Exists: 1, Messages: []fakeMessage{{UID: 1, Subject: "kept"}}},
+			},
+			folder:          "Projects",
+			newName:         "Projects 2026",
+			wantRenamed:     true,
+			wantMessageKept: true,
+		},
+		{
+			name: "renaming INBOX is refused as protected, no IMAP command issued",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+			},
+			folder:        "INBOX",
+			newName:       "MyInbox",
+			wantProtected: true,
+			wantErr:       true,
+		},
+		{
+			name: "renaming a \\Sent SPECIAL-USE folder is refused as protected",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+				{Name: "Envoyes", Delimiter: "/", Attributes: []string{`\Sent`}, UIDValidity: 1},
+			},
+			folder:        "Envoyes",
+			newName:       "Old Sent",
+			wantProtected: true,
+			wantErr:       true,
+		},
+		{
+			name: "renaming a nonexistent folder surfaces the server's NO as a plain error",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+			},
+			folder:  "NoSuchFolder",
+			newName: "Whatever",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newFakeIMAPServer(t, withFolders(tt.initial))
+			defer srv.Close()
+
+			s := &Session{}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+				t.Fatalf("Connect() error = %v, want nil", err)
+			}
+			defer s.Close(context.Background())
+
+			err := s.RenameFolder(ctx, tt.folder, tt.newName)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("RenameFolder() error = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			if tt.wantProtected {
+				var protectedErr *ErrProtectedFolder
+				if !errors.As(err, &protectedErr) {
+					t.Fatalf("RenameFolder() error = %v, want errors.As match for *ErrProtectedFolder", err)
+				}
+			}
+
+			if tt.wantRenamed {
+				folders, err := s.ListFolders(ctx)
+				if err != nil {
+					t.Fatalf("ListFolders() error = %v, want nil", err)
+				}
+				var renamed *Folder
+				for i := range folders {
+					if folders[i].Name == tt.newName {
+						renamed = &folders[i]
+					}
+					if folders[i].Name == tt.folder {
+						t.Errorf("old folder name %q still present after rename", tt.folder)
+					}
+				}
+				if renamed == nil {
+					t.Fatalf("renamed folder %q not found; got %+v", tt.newName, folders)
+				}
+			}
+
+			if tt.wantMessageKept {
+				messages, err := s.ListMessages(ctx, tt.newName, FetchWindow{})
+				if err != nil {
+					t.Fatalf("ListMessages(%q) error = %v, want nil", tt.newName, err)
+				}
+				if len(messages) != 1 || messages[0].UID != 1 {
+					t.Errorf("ListMessages(%q) = %+v, want the original single message preserved under the new name", tt.newName, messages)
+				}
+			}
+		})
+	}
+}
+
+// TestDeleteFolder is a table-driven test for Session.DeleteFolder against
+// the fake IMAP server harness (tasks.md T010).
+func TestDeleteFolder(t *testing.T) {
+	tests := []struct {
+		name          string
+		initial       []fakeFolder
+		folder        string
+		wantProtected bool
+		wantErr       bool
+		wantDeleted   bool
+	}{
+		{
+			name: "ordinary folder deletes successfully",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+				{Name: "Old Project", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+			},
+			folder:      "Old Project",
+			wantDeleted: true,
+		},
+		{
+			name: "deleting INBOX is refused as protected, no IMAP command issued",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+			},
+			folder:        "INBOX",
+			wantProtected: true,
+			wantErr:       true,
+		},
+		{
+			name: "deleting a name-fallback Trash folder (no SPECIAL-USE attribute) is refused as protected",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+				{Name: "Trash", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+			},
+			folder:        "Trash",
+			wantProtected: true,
+			wantErr:       true,
+		},
+		{
+			name: "deleting a nonexistent folder surfaces the server's NO as a plain error",
+			initial: []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+			},
+			folder:  "NoSuchFolder",
+			wantErr: true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newFakeIMAPServer(t, withFolders(tt.initial))
+			defer srv.Close()
+
+			s := &Session{}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+				t.Fatalf("Connect() error = %v, want nil", err)
+			}
+			defer s.Close(context.Background())
+
+			err := s.DeleteFolder(ctx, tt.folder)
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("DeleteFolder() error = %v, wantErr %v", err, tt.wantErr)
+			}
+
+			if tt.wantProtected {
+				var protectedErr *ErrProtectedFolder
+				if !errors.As(err, &protectedErr) {
+					t.Fatalf("DeleteFolder() error = %v, want errors.As match for *ErrProtectedFolder", err)
+				}
+			}
+
+			if tt.wantDeleted {
+				folders, err := s.ListFolders(ctx)
+				if err != nil {
+					t.Fatalf("ListFolders() error = %v, want nil", err)
+				}
+				for _, f := range folders {
+					if f.Name == tt.folder {
+						t.Errorf("folder %q still present after DeleteFolder()", tt.folder)
+					}
+				}
+			}
+		})
+	}
+}
+
+// TestSubscribeUnsubscribeFolder covers Session.SubscribeFolder/
+// UnsubscribeFolder end to end against the fake IMAP server harness,
+// confirming subscription state round-trips through a follow-up
+// ListFolders' "\Subscribed" attribute (tasks.md T010, T017).
+func TestSubscribeUnsubscribeFolder(t *testing.T) {
+	initial := []fakeFolder{
+		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+		{Name: "Newsletters", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+	}
+	srv := newFakeIMAPServer(t, withFolders(initial))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	// Not subscribed initially.
+	folders, err := s.ListFolders(ctx)
+	if err != nil {
+		t.Fatalf("ListFolders() error = %v, want nil", err)
+	}
+	if folderHasAttr(folders, "Newsletters", `\Subscribed`) {
+		t.Fatalf("Newsletters unexpectedly \\Subscribed before SubscribeFolder()")
+	}
+
+	if err := s.SubscribeFolder(ctx, "Newsletters"); err != nil {
+		t.Fatalf("SubscribeFolder() error = %v, want nil", err)
+	}
+
+	folders, err = s.ListFolders(ctx)
+	if err != nil {
+		t.Fatalf("ListFolders() error = %v, want nil", err)
+	}
+	if !folderHasAttr(folders, "Newsletters", `\Subscribed`) {
+		t.Fatalf("Newsletters not \\Subscribed after SubscribeFolder(); got %+v", folders)
+	}
+
+	if err := s.UnsubscribeFolder(ctx, "Newsletters"); err != nil {
+		t.Fatalf("UnsubscribeFolder() error = %v, want nil", err)
+	}
+
+	folders, err = s.ListFolders(ctx)
+	if err != nil {
+		t.Fatalf("ListFolders() error = %v, want nil", err)
+	}
+	if folderHasAttr(folders, "Newsletters", `\Subscribed`) {
+		t.Fatalf("Newsletters still \\Subscribed after UnsubscribeFolder(); got %+v", folders)
+	}
+}
+
+func folderHasAttr(folders []Folder, name, attr string) bool {
+	for _, f := range folders {
+		if f.Name != name {
+			continue
+		}
+		for _, a := range f.Attributes {
+			if a == attr {
+				return true
+			}
+		}
+	}
+	return false
 }
