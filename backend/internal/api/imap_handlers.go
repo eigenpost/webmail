@@ -38,8 +38,35 @@ func NewImapHandlers(resolve ImapResolver) http.Handler {
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/search", handleSearch(resolve))
 
+	// specs/005-search-and-folder-management User Story 2 (folder
+	// management, contracts/search-folder-api.md). PATCH/DELETE use the
+	// Go 1.22+ "{folder...}" wildcard suffix, since {folder} is the final
+	// path segment for those two routes and a folder name may itself
+	// contain the hierarchy delimiter (e.g. "Archive/2024") -- the same
+	// reasoning already applied to {partPath...} above. The subscribe/
+	// unsubscribe routes below keep the plain (non-wildcard) "{folder}"
+	// this file already uses everywhere {folder} isn't the last segment
+	// (e.g. ".../folders/{folder}/messages"), since Go's ServeMux only
+	// allows a wildcard in the final segment -- this is an existing,
+	// unchanged limitation of every non-terminal {folder} route in this
+	// file, not something new introduced here.
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders", handleCreateFolder(resolve))
+	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/folders/{folder...}", handleRenameFolder(resolve))
+	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}/folders/{folder...}", handleDeleteFolder(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/subscribe", handleSubscribeFolder(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/unsubscribe", handleUnsubscribeFolder(resolve))
+
 	return mux
 }
+
+// maxCreateFolderNameLength mirrors internal/imap's maxFolderNameLength --
+// this handler-layer check is the "client-side minimal check" contracts/
+// search-folder-api.md documents as producing 400 bad_request, distinct
+// from internal/imap.CreateFolder's own defense-in-depth validation (which,
+// if ever reached with an invalid name by some other caller, surfaces as a
+// plain wrapped error mapped to 409 conflict instead -- see
+// writeFolderMutationError).
+const maxCreateFolderNameLength = 255
 
 // folderResponse / messageResponse mirror the JSON shapes documented in
 // contracts/rest-api.md.
@@ -410,6 +437,170 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 	}
 }
 
+// handleCreateFolder implements POST /api/v1/accounts/{accountID}/folders
+// (contracts/search-folder-api.md, FR-005). name's non-empty/length check is
+// the "client-side minimal check" the contract documents as a 400
+// bad_request, performed here before any Engine call -- mirroring this
+// file's existing uid/limit/q param validation pattern.
+func handleCreateFolder(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+
+		var body struct {
+			Parent string `json:"parent"`
+			Name   string `json:"name"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid request body: " + err.Error(),
+			})
+			return
+		}
+
+		if body.Name == "" || len(body.Name) > maxCreateFolderNameLength {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "name must be non-empty and at most 255 characters",
+			})
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.CreateFolder(r.Context(), body.Parent, body.Name); err != nil {
+			writeFolderMutationError(w, err)
+			return
+		}
+
+		// contracts/search-folder-api.md: 201 Created with the same
+		// folderResponse shape as GET .../folders. Engine.CreateFolder
+		// returns only an error (no Folder value for the newly created
+		// mailbox), so this reports the request-known name with every
+		// other field at its zero value (matching the contract's own
+		// illustrative example: a freshly created folder has zero
+		// exists/unseen and no attributes yet) rather than issuing an
+		// extra ListFolders round trip this endpoint's contract doesn't
+		// call for.
+		writeJSON(w, http.StatusCreated, folderResponse{
+			Name:       body.Name,
+			Attributes: []string{},
+		})
+	}
+}
+
+// handleRenameFolder implements
+// PATCH /api/v1/accounts/{accountID}/folders/{folder...} (contracts/
+// search-folder-api.md, FR-006/FR-008).
+func handleRenameFolder(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		folder := r.PathValue("folder")
+
+		var body struct {
+			NewName string `json:"newName"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid request body: " + err.Error(),
+			})
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.RenameFolder(r.Context(), folder, body.NewName); err != nil {
+			writeFolderMutationError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleDeleteFolder implements
+// DELETE /api/v1/accounts/{accountID}/folders/{folder...} (contracts/
+// search-folder-api.md, FR-007/FR-008).
+func handleDeleteFolder(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		folder := r.PathValue("folder")
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.DeleteFolder(r.Context(), folder); err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleSubscribeFolder implements
+// POST /api/v1/accounts/{accountID}/folders/{folder}/subscribe (contracts/
+// search-folder-api.md, FR-009).
+func handleSubscribeFolder(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		folder := r.PathValue("folder")
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.SubscribeFolder(r.Context(), folder); err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleUnsubscribeFolder implements
+// POST /api/v1/accounts/{accountID}/folders/{folder}/unsubscribe
+// (contracts/search-folder-api.md, FR-009).
+func handleUnsubscribeFolder(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		folder := r.PathValue("folder")
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.UnsubscribeFolder(r.Context(), folder); err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
 func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID := r.PathValue("accountID")
@@ -467,6 +658,7 @@ func writeImapError(w http.ResponseWriter, err error) {
 	var unavailable *imap.ErrUnavailable
 	var reauth *imap.ErrReauthRequired
 	var unsupported *imap.ErrUnsupported
+	var protected *imap.ErrProtectedFolder
 
 	switch {
 	case errors.As(err, &unavailable):
@@ -484,9 +676,46 @@ func writeImapError(w http.ResponseWriter, err error) {
 			"error":   "unsupported_extension",
 			"message": err.Error(),
 		})
+	case errors.As(err, &protected):
+		// contracts/search-folder-api.md: RenameFolder/DeleteFolder targeting
+		// a system/special-use folder (FR-008) -- 409 conflict with the
+		// "protected_folder" code, distinct from the generic "conflict" code
+		// writeFolderMutationError's fallback branch below uses.
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   "protected_folder",
+			"message": err.Error(),
+		})
 	default:
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"error":   "not_found",
+			"message": err.Error(),
+		})
+	}
+}
+
+// writeFolderMutationError maps errors from CreateFolder/RenameFolder --
+// endpoints whose contract (contracts/search-folder-api.md) treats any
+// error that isn't one of the three sentinel types or ErrProtectedFolder as
+// a naming conflict (409 conflict, e.g. "already exists" or a server-side
+// policy rejection) rather than writeImapError's own shared default of 404
+// not_found. That 404 default fits DeleteFolder and every other IMAP
+// endpoint's "target doesn't exist" semantics, but not create/rename's
+// "server rejected this name" case -- so Create/RenameFolder's handlers use
+// this instead of writeImapError directly, while DeleteFolder keeps using
+// writeImapError unchanged (contracts/search-folder-api.md documents no
+// special non-protected-folder DeleteFolder error case).
+func writeFolderMutationError(w http.ResponseWriter, err error) {
+	var unavailable *imap.ErrUnavailable
+	var reauth *imap.ErrReauthRequired
+	var unsupported *imap.ErrUnsupported
+	var protected *imap.ErrProtectedFolder
+
+	switch {
+	case errors.As(err, &unavailable), errors.As(err, &reauth), errors.As(err, &unsupported), errors.As(err, &protected):
+		writeImapError(w, err)
+	default:
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   "conflict",
 			"message": err.Error(),
 		})
 	}
