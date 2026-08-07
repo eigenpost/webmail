@@ -1082,6 +1082,377 @@ func TestSearch_EngineError_MapsThroughWriteImapError(t *testing.T) {
 	}
 }
 
+func TestCreateFolder_OK_Created(t *testing.T) {
+	engine := &fakeEngine{
+		CreateFolderFunc: func(parent, name string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"parent": "", "name": "Receipts"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusCreated, rec.Body.String())
+	}
+	if engine.gotParent != "" {
+		t.Errorf("Engine.CreateFolder parent = %q, want empty", engine.gotParent)
+	}
+	if engine.gotName != "Receipts" {
+		t.Errorf("Engine.CreateFolder name = %q, want %q", engine.gotName, "Receipts")
+	}
+
+	var respBody struct {
+		Name string `json:"name"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Name != "Receipts" {
+		t.Errorf("name = %q, want %q", respBody.Name, "Receipts")
+	}
+}
+
+func TestCreateFolder_NestedUnderParent(t *testing.T) {
+	engine := &fakeEngine{
+		CreateFolderFunc: func(parent, name string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"parent": "Archive", "name": "2026"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusCreated, rec.Body.String())
+	}
+	if engine.gotParent != "Archive" {
+		t.Errorf("Engine.CreateFolder parent = %q, want %q", engine.gotParent, "Archive")
+	}
+	if engine.gotName != "2026" {
+		t.Errorf("Engine.CreateFolder name = %q, want %q", engine.gotName, "2026")
+	}
+}
+
+func TestCreateFolder_EmptyName_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"parent": "", "name": ""}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "bad_request" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "bad_request")
+	}
+}
+
+func TestCreateFolder_OversizedName_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	oversized := strings.Repeat("a", 256)
+	body := strings.NewReader(`{"parent": "", "name": "` + oversized + `"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
+func TestCreateFolder_ServerRejectsName_ConflictNotNotFound(t *testing.T) {
+	// contracts/search-folder-api.md: a plain (non-sentinel) error from
+	// Engine.CreateFolder -- e.g. "already exists" -- maps to 409 conflict,
+	// not writeImapError's shared 404 not_found default.
+	engine := &fakeEngine{
+		CreateFolderFunc: func(parent, name string) error {
+			return errors.New("imap: NO [ALREADYEXISTS] mailbox already exists")
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"parent": "", "name": "INBOX"}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "conflict" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "conflict")
+	}
+}
+
+func TestRenameFolder_OK_NoContent(t *testing.T) {
+	engine := &fakeEngine{
+		RenameFolderFunc: func(folder, newName string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"newName": "Receipts 2026"}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/Receipts", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if engine.gotFolder != "Receipts" {
+		t.Errorf("Engine.RenameFolder folder = %q, want %q", engine.gotFolder, "Receipts")
+	}
+	if engine.gotNewName != "Receipts 2026" {
+		t.Errorf("Engine.RenameFolder newName = %q, want %q", engine.gotNewName, "Receipts 2026")
+	}
+}
+
+func TestRenameFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
+	// PATCH's {folder...} route must capture a folder name containing the
+	// hierarchy delimiter (e.g. "Archive/2024") as a single path value, not
+	// stop at the first "/".
+	engine := &fakeEngine{
+		RenameFolderFunc: func(folder, newName string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"newName": "Archive/2025"}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/Archive/2024", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if engine.gotFolder != "Archive/2024" {
+		t.Errorf("Engine.RenameFolder folder = %q, want %q", engine.gotFolder, "Archive/2024")
+	}
+}
+
+func TestRenameFolder_ProtectedFolder_Conflict(t *testing.T) {
+	// contracts/search-folder-api.md: 409 conflict with "error":
+	// "protected_folder" when {folder} is a system/special-use folder
+	// (FR-008).
+	engine := &fakeEngine{
+		RenameFolderFunc: func(folder, newName string) error {
+			return &imap.ErrProtectedFolder{Folder: folder}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"newName": "MyInbox"}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/INBOX", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "protected_folder" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "protected_folder")
+	}
+}
+
+func TestRenameFolder_ServerRejectsNewName_Conflict(t *testing.T) {
+	engine := &fakeEngine{
+		RenameFolderFunc: func(folder, newName string) error {
+			return errors.New("imap: NO [ALREADYEXISTS] mailbox already exists")
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"newName": "INBOX"}`)
+	req := httptest.NewRequest(http.MethodPatch, "/api/v1/accounts/acct1/folders/Receipts", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "conflict" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "conflict")
+	}
+}
+
+func TestDeleteFolder_OK_NoContent(t *testing.T) {
+	engine := &fakeEngine{
+		DeleteFolderFunc: func(folder string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/accounts/acct1/folders/OldProject", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if engine.gotFolder != "OldProject" {
+		t.Errorf("Engine.DeleteFolder folder = %q, want %q", engine.gotFolder, "OldProject")
+	}
+}
+
+func TestDeleteFolder_NestedFolderPath_WildcardCapturesSlash(t *testing.T) {
+	engine := &fakeEngine{
+		DeleteFolderFunc: func(folder string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/accounts/acct1/folders/Archive/2024", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if engine.gotFolder != "Archive/2024" {
+		t.Errorf("Engine.DeleteFolder folder = %q, want %q", engine.gotFolder, "Archive/2024")
+	}
+}
+
+func TestDeleteFolder_ProtectedFolder_Conflict(t *testing.T) {
+	// contracts/search-folder-api.md: 409 conflict with "error":
+	// "protected_folder" when {folder} is a system/special-use folder
+	// (FR-008).
+	engine := &fakeEngine{
+		DeleteFolderFunc: func(folder string) error {
+			return &imap.ErrProtectedFolder{Folder: folder}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/accounts/acct1/folders/INBOX", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "protected_folder" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "protected_folder")
+	}
+}
+
+func TestDeleteFolder_NotFound(t *testing.T) {
+	engine := &fakeEngine{
+		DeleteFolderFunc: func(folder string) error {
+			return errMailboxNotFound
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodDelete, "/api/v1/accounts/acct1/folders/NoSuchFolder", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNotFound {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNotFound, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "not_found" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "not_found")
+	}
+}
+
+func TestSubscribeFolder_OK_NoContent(t *testing.T) {
+	engine := &fakeEngine{
+		SubscribeFolderFunc: func(folder string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders/Newsletters/subscribe", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if engine.gotFolder != "Newsletters" {
+		t.Errorf("Engine.SubscribeFolder folder = %q, want %q", engine.gotFolder, "Newsletters")
+	}
+}
+
+func TestUnsubscribeFolder_OK_NoContent(t *testing.T) {
+	engine := &fakeEngine{
+		UnsubscribeFolderFunc: func(folder string) error {
+			return nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders/Newsletters/unsubscribe", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusNoContent {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
+	}
+	if engine.gotFolder != "Newsletters" {
+		t.Errorf("Engine.UnsubscribeFolder folder = %q, want %q", engine.gotFolder, "Newsletters")
+	}
+}
+
+func TestSubscribeFolder_EngineError_MapsThroughWriteImapError(t *testing.T) {
+	engine := &fakeEngine{
+		SubscribeFolderFunc: func(folder string) error {
+			return &imap.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/folders/Newsletters/subscribe", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadGateway {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadGateway, rec.Body.String())
+	}
+}
+
 func TestMoveMessage_InvalidUID_BadRequest(t *testing.T) {
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
