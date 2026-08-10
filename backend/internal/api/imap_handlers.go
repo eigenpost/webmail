@@ -56,6 +56,15 @@ func NewImapHandlers(resolve ImapResolver) http.Handler {
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/subscribe", handleSubscribeFolder(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/unsubscribe", handleUnsubscribeFolder(resolve))
 
+	// specs/005-search-and-folder-management User Story 3 (copy/permanent
+	// delete/empty trash, contracts/search-folder-api.md). The trash routes
+	// are deliberately not nested under .../folders/{folder}/... -- Trash is
+	// always resolved internally by Engine.PermanentDelete/EmptyTrash, never
+	// a caller-supplied folder (data-model.md, spec.md Clarifications).
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/copy", handleCopyMessage(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/trash/messages/{uid}/permanent-delete", handlePermanentDelete(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/trash/empty", handleEmptyTrash(resolve))
+
 	return mux
 }
 
@@ -271,6 +280,126 @@ func handleMoveMessage(resolve ImapResolver) http.HandlerFunc {
 			newUIDJSON = newUID
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"newUid": newUIDJSON})
+	}
+}
+
+// handleCopyMessage implements
+// POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/copy
+// (contracts/search-folder-api.md, FR-010). Mirrors handleMoveMessage's
+// response shape exactly, except the original message is left in place in
+// {folder} (Engine.Copy, unlike Engine.Move).
+func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		folder := r.PathValue("folder")
+		uidStr := r.PathValue("uid")
+
+		uid64, err := strconv.ParseUint(uidStr, 10, 32)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid uid path parameter: " + err.Error(),
+			})
+			return
+		}
+		uid := uint32(uid64)
+
+		var body struct {
+			DestFolder string `json:"destFolder"`
+		}
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid request body: " + err.Error(),
+			})
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		newUID, ok, err := engine.Copy(r.Context(), folder, uid, body.DestFolder)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		// contracts/search-folder-api.md: 200 (not 204) -- the body carries
+		// the copied message's new UID in destFolder, null when the server
+		// didn't report one (ok == false, no UIDPLUS) -- never a guessed/
+		// stale value, same contract as the existing move endpoint.
+		var newUIDJSON any
+		if ok {
+			newUIDJSON = newUID
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"newUid": newUIDJSON})
+	}
+}
+
+// handlePermanentDelete implements
+// POST /api/v1/accounts/{accountID}/trash/messages/{uid}/permanent-delete
+// (contracts/search-folder-api.md, FR-011). {uid} is the message's UID
+// *within Trash* -- Engine.PermanentDelete takes no folder argument and
+// always resolves Trash internally (data-model.md), so this endpoint's path
+// itself makes that scoping visible rather than accepting an arbitrary
+// {folder}.
+func handlePermanentDelete(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		uidStr := r.PathValue("uid")
+
+		uid64, err := strconv.ParseUint(uidStr, 10, 32)
+		if err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid uid path parameter: " + err.Error(),
+			})
+			return
+		}
+		uid := uint32(uid64)
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.PermanentDelete(r.Context(), uid); err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleEmptyTrash implements
+// POST /api/v1/accounts/{accountID}/trash/empty (contracts/
+// search-folder-api.md, FR-012). No request body; Engine.EmptyTrash
+// resolves Trash internally and reports success even when Trash was already
+// empty (no-op).
+func handleEmptyTrash(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		if err := engine.EmptyTrash(r.Context()); err != nil {
+			writeImapError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
 	}
 }
 
