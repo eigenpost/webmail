@@ -635,13 +635,20 @@ func TestDeleteFolder(t *testing.T) {
 // TestSubscribeUnsubscribeFolder covers Session.SubscribeFolder/
 // UnsubscribeFolder end to end against the fake IMAP server harness,
 // confirming subscription state round-trips through a follow-up
-// ListFolders' "\Subscribed" attribute (tasks.md T010, T017).
+// ListFolders' "\Subscribed" attribute (tasks.md T010, T017). Requires
+// LIST-EXTENDED (capabilities.go's listExtendedAvailable gate) since
+// ListFolders only requests ReturnSubscribed when the server advertises it
+// -- discovered live against Greenmail, which doesn't (see
+// TestListFolders_NoListExtended_OmitsSubscribedAttribute below for the
+// degrade-gracefully path this test's capability override deliberately
+// steers around).
 func TestSubscribeUnsubscribeFolder(t *testing.T) {
 	initial := []fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 		{Name: "Newsletters", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 	}
-	srv := newFakeIMAPServer(t, withFolders(initial))
+	srv := newFakeIMAPServer(t, withFolders(initial),
+		withCapabilities(append(append([]string{}, defaultFakeCapabilities...), "LIST-EXTENDED")))
 	defer srv.Close()
 
 	s := &Session{}
@@ -683,6 +690,42 @@ func TestSubscribeUnsubscribeFolder(t *testing.T) {
 	}
 	if folderHasAttr(folders, "Newsletters", `\Subscribed`) {
 		t.Fatalf("Newsletters still \\Subscribed after UnsubscribeFolder(); got %+v", folders)
+	}
+}
+
+// TestListFolders_NoListExtended_OmitsSubscribedAttribute reproduces (in
+// this package's hermetic fake-server suite) a regression found only by
+// live quickstart.md validation against Greenmail: Greenmail's real
+// CAPABILITY response (IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA) has
+// no LIST-EXTENDED, and go-imap/v2's Client.List rejects any non-nil
+// *imap.ListOptions on such a connection at the wire level (RFC 5258).
+// defaultFakeCapabilities (fake_server_test.go) already matches that
+// reality -- no LIST-EXTENDED -- so this test uses the fake server's
+// default capabilities (no override) to confirm ListFolders still succeeds
+// and simply omits "\Subscribed" from every folder's Attributes, rather
+// than requesting an option the server can't handle (capabilities.go's
+// listExtendedAvailable gate).
+func TestListFolders_NoListExtended_OmitsSubscribedAttribute(t *testing.T) {
+	initial := []fakeFolder{
+		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Subscribed: true},
+	}
+	srv := newFakeIMAPServer(t, withFolders(initial)) // no withCapabilities: defaults have no LIST-EXTENDED
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	folders, err := s.ListFolders(ctx)
+	if err != nil {
+		t.Fatalf("ListFolders() error = %v, want nil (must not fail just because LIST-EXTENDED is unavailable)", err)
+	}
+	if folderHasAttr(folders, "INBOX", `\Subscribed`) {
+		t.Fatalf("INBOX unexpectedly \\Subscribed with no LIST-EXTENDED support; got %+v", folders)
 	}
 }
 

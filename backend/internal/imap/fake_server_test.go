@@ -325,7 +325,7 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 			s.handleAuthenticate(r, w, tag, rest)
 
 		case "LIST":
-			s.handleList(w, tag)
+			s.handleList(w, tag, rest)
 
 		case "SELECT", "EXAMINE":
 			folder := s.resolveFolder(firstToken(rest))
@@ -451,7 +451,21 @@ func defaultFakeFolder() fakeFolder {
 // sufficient for every test this harness serves (none configure a LIST call
 // that must observe the *absence* of RETURN (SUBSCRIBED) suppressing
 // "\Subscribed").
-func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag string) {
+// handleList writes LIST responses for the configured folders. rest is the
+// raw command text after "LIST" (e.g. `"" "*" RETURN (SUBSCRIBED)`) --
+// "\Subscribed" is only included in a folder's attributes when rest
+// actually contains a RETURN (SUBSCRIBED) clause (RFC 5258 LIST-EXTENDED),
+// matching real IMAP server behavior: a plain LIST with no RETURN clause
+// never reports subscription state, regardless of a folder's underlying
+// subscribed bookkeeping. This distinction is what a live quickstart.md
+// run against Greenmail caught: Session.ListFolders (folders.go) must not
+// send a RETURN clause at all when the server hasn't advertised
+// LIST-EXTENDED, and this harness needs to actually reflect that choice
+// back in its response to make the distinction testable.
+func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag, rest string) {
+	returnSubscribed := strings.Contains(strings.ToUpper(rest), "RETURN") &&
+		strings.Contains(strings.ToUpper(rest), "SUBSCRIBED")
+
 	s.mu.Lock()
 	folders := s.folders
 	s.mu.Unlock()
@@ -462,7 +476,7 @@ func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag string) {
 
 	for _, f := range folders {
 		attrs := f.Attributes
-		if f.Subscribed {
+		if f.Subscribed && returnSubscribed {
 			attrs = append(append([]string{}, attrs...), `\Subscribed`)
 		}
 		// The mailbox name is always quoted (%q, matching handleStatus's own
