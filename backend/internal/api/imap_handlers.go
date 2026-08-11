@@ -65,6 +65,12 @@ func NewImapHandlers(resolve ImapResolver) http.Handler {
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/trash/messages/{uid}/permanent-delete", handlePermanentDelete(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/trash/empty", handleEmptyTrash(resolve))
 
+	// specs/005-search-and-folder-management User Story 4 (bulk actions,
+	// contracts/search-folder-api.md). A single account-level endpoint (not
+	// nested under one folder) since targets may span multiple folders
+	// (all-folders search results, Clarifications).
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/messages/bulk", handleBulkAction(resolve))
+
 	return mux
 }
 
@@ -777,6 +783,136 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 		w.WriteHeader(http.StatusOK)
 
 		_, _ = io.Copy(w, body)
+	}
+}
+
+// maxBulkTargets is the request-shape cap FR-018/Clarifications document:
+// enforced here at the handler layer (not inside internal/imap -- research.md
+// §8's "Batch cap" note), before any Engine call, so a caller submitting an
+// over-cap batch gets a clean 400 rejection with nothing touched, rather
+// than internal/imap's Bulk* methods (which accept whatever target list
+// they're given) silently processing part of an oversized request.
+const maxBulkTargets = 500
+
+// bulkActionRequest mirrors the request body shape documented in
+// contracts/search-folder-api.md's POST .../messages/bulk endpoint. add/
+// remove are only meaningful for action == "set_flags"; destFolder is only
+// meaningful for action == "move" (action == "delete" always targets the
+// account's resolved Trash folder, same as the existing move-to-Trash
+// semantics -- Engine.BulkDelete takes no destFolder argument at all).
+type bulkActionRequest struct {
+	Action     string              `json:"action"`
+	Targets    []bulkTargetRequest `json:"targets"`
+	Add        []string            `json:"add"`
+	Remove     []string            `json:"remove"`
+	DestFolder string              `json:"destFolder"`
+}
+
+// bulkTargetRequest mirrors one entry of the request body's "targets" array.
+type bulkTargetRequest struct {
+	Folder string `json:"folder"`
+	UID    uint32 `json:"uid"`
+}
+
+// handleBulkAction implements POST /api/v1/accounts/{accountID}/messages/bulk
+// (contracts/search-folder-api.md, FR-013-FR-015/FR-018). Dispatches on the
+// request body's "action" field to Engine.BulkSetFlags/BulkMove/BulkDelete
+// and maps each per-target imap.BulkResult to the contract's "results"
+// response shape -- always a 200 OK with a per-item error field, never a
+// single ambiguous request-level success/failure (FR-015), except for the
+// request-shape rejections below (empty/oversized targets, unknown action),
+// which are all validated before any Engine/resolve call is made.
+func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+
+		var body bulkActionRequest
+		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid request body: " + err.Error(),
+			})
+			return
+		}
+
+		if len(body.Targets) == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "targets must be non-empty",
+			})
+			return
+		}
+		// FR-018: reject before any Engine call so nothing is touched.
+		if len(body.Targets) > maxBulkTargets {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "batch_too_large",
+				"message": "targets must not exceed " + strconv.Itoa(maxBulkTargets) + " entries",
+			})
+			return
+		}
+
+		switch body.Action {
+		case "set_flags", "move", "delete":
+			// valid -- handled below.
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "unknown action: " + body.Action,
+			})
+			return
+		}
+
+		targets := make([]imap.BulkTarget, len(body.Targets))
+		for i, t := range body.Targets {
+			targets[i] = imap.BulkTarget{Folder: t.Folder, UID: t.UID}
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeImapError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		var results []imap.BulkResult
+		switch body.Action {
+		case "set_flags":
+			results = engine.BulkSetFlags(r.Context(), targets, body.Add, body.Remove)
+		case "move":
+			results = engine.BulkMove(r.Context(), targets, body.DestFolder)
+		case "delete":
+			results = engine.BulkDelete(r.Context(), targets)
+		}
+
+		// contracts/search-folder-api.md: "newUid" is only present for
+		// action == "move" results -- built via map[string]any (rather than a
+		// fixed struct) for the same reason handleMoveMessage/
+		// handleCopyMessage already do: a present-but-null field (no UIDPLUS)
+		// must render as JSON null, not be silently omitted, which a
+		// pointer+omitempty struct field can't distinguish from "this action
+		// doesn't have this field at all".
+		out := make([]map[string]any, 0, len(results))
+		for _, res := range results {
+			var errJSON any
+			if res.Err != nil {
+				errJSON = res.Err.Error()
+			}
+			item := map[string]any{
+				"folder": res.Folder,
+				"uid":    res.UID,
+				"error":  errJSON,
+			}
+			if body.Action == "move" {
+				var newUIDJSON any
+				if res.NewUIDKnown {
+					newUIDJSON = res.NewUID
+				}
+				item["newUid"] = newUIDJSON
+			}
+			out = append(out, item)
+		}
+
+		writeJSON(w, http.StatusOK, map[string]any{"results": out})
 	}
 }
 
