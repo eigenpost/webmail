@@ -1680,3 +1680,330 @@ func TestEmptyTrash_TrashUnresolved_MapsThroughWriteImapError(t *testing.T) {
 		t.Errorf("error code = %q, want %q", respBody.Error, "unsupported_extension")
 	}
 }
+
+// bulkResultBody mirrors one entry of contracts/search-folder-api.md's
+// POST .../messages/bulk "results" array shape.
+type bulkResultBody struct {
+	Folder string  `json:"folder"`
+	UID    uint32  `json:"uid"`
+	Error  *string `json:"error"`
+	NewUID *uint32 `json:"newUid"`
+}
+
+func TestBulkAction_SetFlags_OK(t *testing.T) {
+	engine := &fakeEngine{
+		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
+			results := make([]imap.BulkResult, len(targets))
+			for i, tgt := range targets {
+				results[i] = imap.BulkResult{Folder: tgt.Folder, UID: tgt.UID}
+			}
+			return results
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{
+		"action": "set_flags",
+		"targets": [{"folder": "INBOX", "uid": 101}, {"folder": "Receipts", "uid": 55}],
+		"add": ["\\Seen"],
+		"remove": []
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	if len(engine.gotTargets) != 2 {
+		t.Fatalf("Engine.BulkSetFlags targets len = %d, want 2", len(engine.gotTargets))
+	}
+	if engine.gotTargets[0] != (imap.BulkTarget{Folder: "INBOX", UID: 101}) {
+		t.Errorf("Engine.BulkSetFlags targets[0] = %+v, want {INBOX 101}", engine.gotTargets[0])
+	}
+	if engine.gotTargets[1] != (imap.BulkTarget{Folder: "Receipts", UID: 55}) {
+		t.Errorf("Engine.BulkSetFlags targets[1] = %+v, want {Receipts 55}", engine.gotTargets[1])
+	}
+	if len(engine.gotAdd) != 1 || engine.gotAdd[0] != `\Seen` {
+		t.Errorf("Engine.BulkSetFlags add = %v, want [\\Seen]", engine.gotAdd)
+	}
+
+	var got struct {
+		Results []bulkResultBody `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(got.Results))
+	}
+	for i, r := range got.Results {
+		if r.Error != nil {
+			t.Errorf("results[%d].error = %q, want null", i, *r.Error)
+		}
+		if r.NewUID != nil {
+			t.Errorf("results[%d].newUid = %v, want absent/null for set_flags", i, *r.NewUID)
+		}
+	}
+	if got.Results[0].Folder != "INBOX" || got.Results[0].UID != 101 {
+		t.Errorf("results[0] = %+v, want folder=INBOX uid=101", got.Results[0])
+	}
+	if got.Results[1].Folder != "Receipts" || got.Results[1].UID != 55 {
+		t.Errorf("results[1] = %+v, want folder=Receipts uid=55", got.Results[1])
+	}
+}
+
+func TestBulkAction_Move_OK_ReturnsNewUidPerTarget(t *testing.T) {
+	engine := &fakeEngine{
+		BulkMoveFunc: func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult {
+			return []imap.BulkResult{
+				{Folder: targets[0].Folder, UID: targets[0].UID, NewUID: 900, NewUIDKnown: true},
+				{Folder: targets[1].Folder, UID: targets[1].UID, NewUIDKnown: false},
+			}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{
+		"action": "move",
+		"targets": [{"folder": "INBOX", "uid": 101}, {"folder": "INBOX", "uid": 102}],
+		"destFolder": "Archive"
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if engine.gotDestFolder != "Archive" {
+		t.Errorf("Engine.BulkMove destFolder = %q, want %q", engine.gotDestFolder, "Archive")
+	}
+
+	var got struct {
+		Results []bulkResultBody `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(got.Results))
+	}
+	if got.Results[0].NewUID == nil || *got.Results[0].NewUID != 900 {
+		t.Errorf("results[0].newUid = %v, want 900", got.Results[0].NewUID)
+	}
+	if got.Results[1].NewUID != nil {
+		t.Errorf("results[1].newUid = %v, want null (NewUIDKnown=false, no UIDPLUS)", *got.Results[1].NewUID)
+	}
+}
+
+func TestBulkAction_Delete_OK_MovesToTrash(t *testing.T) {
+	engine := &fakeEngine{
+		BulkDeleteFunc: func(targets []imap.BulkTarget) []imap.BulkResult {
+			results := make([]imap.BulkResult, len(targets))
+			for i, tgt := range targets {
+				results[i] = imap.BulkResult{Folder: tgt.Folder, UID: tgt.UID}
+			}
+			return results
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{
+		"action": "delete",
+		"targets": [{"folder": "INBOX", "uid": 101}, {"folder": "INBOX", "uid": 102}]
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if len(engine.gotTargets) != 2 {
+		t.Fatalf("Engine.BulkDelete targets len = %d, want 2", len(engine.gotTargets))
+	}
+
+	var got struct {
+		Results []bulkResultBody `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(got.Results))
+	}
+	// contracts/search-folder-api.md's delete example doesn't document a
+	// "newUid" field for delete results -- only "move" gets it.
+	for i, r := range got.Results {
+		if r.NewUID != nil {
+			t.Errorf("results[%d].newUid = %v, want absent for delete", i, *r.NewUID)
+		}
+	}
+}
+
+func TestBulkAction_PerTargetError_StillReturns200(t *testing.T) {
+	// contracts/search-folder-api.md: "A 200 OK is returned even when every
+	// individual target failed -- the per-item error field is how failure is
+	// represented, not the HTTP status" (FR-015).
+	engine := &fakeEngine{
+		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
+			return []imap.BulkResult{
+				{Folder: "INBOX", UID: 101, Err: nil},
+				{Folder: "Receipts", UID: 55, Err: errMailboxNotFound},
+			}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{
+		"action": "set_flags",
+		"targets": [{"folder": "INBOX", "uid": 101}, {"folder": "Receipts", "uid": 55}],
+		"add": ["\\Seen"]
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var got struct {
+		Results []bulkResultBody `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(got.Results))
+	}
+	if got.Results[0].Error != nil {
+		t.Errorf("results[0].error = %q, want null", *got.Results[0].Error)
+	}
+	if got.Results[1].Error == nil || *got.Results[1].Error == "" {
+		t.Errorf("results[1].error = %v, want non-empty failure message", got.Results[1].Error)
+	}
+}
+
+func TestBulkAction_EmptyTargets_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"action": "set_flags", "targets": [], "add": ["\\Seen"]}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "bad_request" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "bad_request")
+	}
+}
+
+func TestBulkAction_TooManyTargets_BatchTooLarge(t *testing.T) {
+	// engine has no *Func fields set at all -- if the handler mistakenly
+	// called any Bulk* method despite the 501-target cap, the fakeEngine
+	// would panic, failing this test.
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	targets := make([]map[string]any, 501)
+	for i := range targets {
+		targets[i] = map[string]any{"folder": "INBOX", "uid": i + 1}
+	}
+	reqBody, err := json.Marshal(map[string]any{
+		"action":  "set_flags",
+		"targets": targets,
+		"add":     []string{`\Seen`},
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", strings.NewReader(string(reqBody)))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "batch_too_large" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "batch_too_large")
+	}
+	if respBody.Message == "" {
+		t.Errorf("message = %q, want a non-empty explanation stating the 500 cap", respBody.Message)
+	}
+}
+
+func TestBulkAction_ExactlyAtCap_500Targets_OK(t *testing.T) {
+	// The cap is ">500", so exactly 500 must still be accepted.
+	engine := &fakeEngine{
+		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
+			results := make([]imap.BulkResult, len(targets))
+			for i, tgt := range targets {
+				results[i] = imap.BulkResult{Folder: tgt.Folder, UID: tgt.UID}
+			}
+			return results
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	targets := make([]map[string]any, 500)
+	for i := range targets {
+		targets[i] = map[string]any{"folder": "INBOX", "uid": i + 1}
+	}
+	reqBody, err := json.Marshal(map[string]any{
+		"action":  "set_flags",
+		"targets": targets,
+		"add":     []string{`\Seen`},
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", strings.NewReader(string(reqBody)))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if len(engine.gotTargets) != 500 {
+		t.Errorf("Engine.BulkSetFlags targets len = %d, want 500", len(engine.gotTargets))
+	}
+}
+
+func TestBulkAction_UnknownAction_BadRequest(t *testing.T) {
+	// engine has no *Func fields set -- an unrecognized action must never
+	// reach the Engine layer.
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{"action": "archive", "targets": [{"folder": "INBOX", "uid": 1}]}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+	var respBody apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if respBody.Error != "bad_request" {
+		t.Errorf("error code = %q, want %q", respBody.Error, "bad_request")
+	}
+}
