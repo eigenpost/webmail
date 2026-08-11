@@ -11,6 +11,32 @@ import (
 // CHANGEDSINCE/MODSEQ machinery this file branches on.
 const condstoreCapability = "CONDSTORE"
 
+// listExtendedCapability is the IMAP capability token (RFC 5258) that gates
+// passing a non-nil *imap.ListOptions to Client.List -- per that method's
+// own doc comment, "a non-zero options value requires support for IMAP4rev2
+// or the LIST-EXTENDED extension". Greenmail (this project's dev/test IMAP
+// server) advertises neither, so ListFolders' ReturnSubscribed option
+// (folders.go) must be capability-gated the same way selectOptionsFor gates
+// CondStore below, rather than always requested.
+const listExtendedCapability = "LIST-EXTENDED"
+
+// imap4rev2Capability folds LIST-EXTENDED in, per RFC 9051 -- a server
+// advertising IMAP4rev2 supports ListOptions without separately advertising
+// LIST-EXTENDED.
+const imap4rev2Capability = "IMAP4rev2"
+
+// listExtendedAvailable reports whether the connected server supports
+// passing a non-nil *imap.ListOptions to Client.List (RFC 5258 LIST-
+// EXTENDED, or IMAP4rev2 which folds it in). Same "unavailable" ==
+// "capability lookup failed" treatment as condstoreAvailable.
+func (s *Session) listExtendedAvailable(ctx context.Context) bool {
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		return false
+	}
+	return hasCapability(caps, listExtendedCapability) || hasCapability(caps, imap4rev2Capability)
+}
+
 // hasCapability reports whether caps contains name, matched
 // case-insensitively per RFC 3501 (capability tokens are case-insensitive).
 func hasCapability(caps map[string]bool, name string) bool {

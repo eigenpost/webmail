@@ -35,14 +35,27 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 		return nil, err
 	}
 
+	// ReturnSubscribed (RFC 5258 LIST-EXTENDED "RETURN (SUBSCRIBED)",
+	// research.md §4) surfaces "\Subscribed" in each ListData.Attrs alongside
+	// the attributes already collected below, so Folder.Attributes carries
+	// subscription state without a second LSUB round trip -- but per
+	// Client.List's own doc comment, any non-nil *imap.ListOptions requires
+	// LIST-EXTENDED (or IMAP4rev2) support, which not every server
+	// advertises (e.g. this project's own dev/test Greenmail instance:
+	// CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA -- no
+	// LIST-EXTENDED, discovered live against docker-compose.dev.yml). Same
+	// degrade-gracefully pattern as selectOptionsFor/fetchOptionsFor
+	// (capabilities.go): request it only when supported; unsupported servers
+	// simply don't get "\Subscribed" in Folder.Attributes, rather than every
+	// LIST call failing outright.
+	var listOptions *imap.ListOptions
+	if s.listExtendedAvailable(ctx) {
+		listOptions = &imap.ListOptions{ReturnSubscribed: true}
+	}
+
 	var listData []*imap.ListData
 	if err := s.runCommand(ctx, func(c *imapclient.Client) error {
-		// ReturnSubscribed (RFC 5258 LIST-EXTENDED "RETURN (SUBSCRIBED)",
-		// research.md §4) surfaces "\Subscribed" in each ListData.Attrs
-		// alongside the attributes already collected below, so
-		// Folder.Attributes carries subscription state without a second
-		// LSUB round trip.
-		data, err := c.List("", "*", &imap.ListOptions{ReturnSubscribed: true}).Collect()
+		data, err := c.List("", "*", listOptions).Collect()
 		if err != nil {
 			return err
 		}
