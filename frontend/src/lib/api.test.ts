@@ -24,6 +24,7 @@ import {
   putScript,
   regenerateRecoveryCodes,
   removeAccount,
+  searchMessages,
   sendMessage,
   setAccessToken,
   setMessageFlags,
@@ -40,6 +41,7 @@ import type {
   MessageSummary,
   RecoveryActionRow,
   ScriptSummary,
+  SearchResult,
   SendMessageResponse,
   SessionResponse,
   SieveScript,
@@ -194,6 +196,100 @@ describe('api.ts', () => {
         `${BASE_URL}/api/v1/accounts/acct-1/folders/Sent%20Items/messages`,
         {},
       )
+    })
+  })
+
+  describe('searchMessages', () => {
+    const results: SearchResult[] = [
+      {
+        folder: 'INBOX',
+        message: {
+          uid: 42,
+          envelope: {
+            from: ['a@example.com'],
+            to: ['b@example.com'],
+            subject: 'Invoice',
+            date: '2026-07-01T10:00:00Z',
+          },
+          flags: ['\\Seen'],
+          size: 4096,
+        },
+      },
+    ]
+
+    it('always sends q, and includes scope/folder/limit/before only when provided', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
+
+      const result = await searchMessages(
+        'acct-1',
+        { q: 'invoice', scope: 'all_folders', folder: 'INBOX', limit: 25, before: 100 },
+        BASE_URL,
+      )
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/search?q=invoice&scope=all_folders&folder=INBOX&limit=25&before=100`,
+        {},
+      )
+      expect(result).toEqual({ results })
+    })
+
+    it('omits scope/folder/limit/before from the query string when not provided', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+
+      const result = await searchMessages('acct-1', { q: 'invoice' }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/search?q=invoice`, {})
+      expect(result).toEqual({ results: [] })
+    })
+
+    it('percent-encodes q and folder', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+
+      await searchMessages('acct-1', { q: 'a b', folder: 'Sub Folder' }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/search?q=a+b&folder=Sub+Folder`,
+        {},
+      )
+    })
+
+    it('resolves with an empty results array on a 200 with no matches', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+
+      const result = await searchMessages('acct-1', { q: 'nomatch' }, BASE_URL)
+
+      expect(result).toEqual({ results: [] })
+    })
+
+    it('throws a distinguishable ApiError for imap_unavailable', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
+
+      await expect(searchMessages('acct-1', { q: 'invoice' }, BASE_URL)).rejects.toMatchObject({
+        status: 502,
+        code: 'imap_unavailable',
+      })
+    })
+
+    it('throws a distinguishable ApiError for reauth_required', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(401, { error: 'reauth_required', message: 'expired' }),
+      )
+
+      await expect(searchMessages('acct-1', { q: 'invoice' }, BASE_URL)).rejects.toMatchObject({
+        status: 401,
+        code: 'reauth_required',
+      })
+    })
+
+    it('throws a distinguishable ApiError for unsupported_extension', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(404, { error: 'unsupported_extension', message: 'no SEARCH' }),
+      )
+
+      await expect(searchMessages('acct-1', { q: 'invoice' }, BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'unsupported_extension',
+      })
     })
   })
 
