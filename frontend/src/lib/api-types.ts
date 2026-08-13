@@ -67,6 +67,36 @@ export interface MoveMessageResult {
   newUid: number | null
 }
 
+/**
+ * Mirrors `specs/005-search-and-folder-management/contracts/search-folder-api.md`'s
+ * `GET .../search` query parameters (`006-search-and-folder-management-frontend`'s
+ * `contracts/frontend-api.md`). `folder` is required server-side when `scope` is
+ * `'folder'` or omitted, ignored when `scope` is `'all_folders'`.
+ */
+export type SearchScope = 'folder' | 'all_folders'
+
+export interface SearchParams {
+  q: string
+  scope?: SearchScope
+  folder?: string
+  limit?: number
+  before?: number
+}
+
+/** One entry of `GET .../search`'s `results` array — `message` reuses the existing
+ * `MessageSummary` shape unchanged, alongside the folder it was found in (always
+ * meaningful, but only rendered in the UI when `scope: 'all_folders'`). */
+export interface SearchResult {
+  folder: string
+  message: MessageSummary
+}
+
+/** Mirrors `GET .../search`'s full `200 OK` response shape. An empty `results: []` is
+ * a valid response representing "no matches," not an error. */
+export interface SearchResponse {
+  results: SearchResult[]
+}
+
 /** The documented `error` codes shared across all endpoints. */
 export type ApiErrorCode =
   | 'imap_unavailable'
