@@ -19,6 +19,8 @@ import type {
   RecoveryActionRow,
   RecoveryCodesResponse,
   ScriptSummary,
+  SearchParams,
+  SearchResponse,
   SendMessageRequest,
   SendMessageResponse,
   SessionResponse,
@@ -310,6 +312,47 @@ export async function listMessages(
   }
   const body = (await response.json()) as { messages: MessageSummary[] }
   return body.messages
+}
+
+/**
+ * GET /api/v1/accounts/{accountID}/search?q=&scope=&folder=&limit=&before=
+ *
+ * Backed by `specs/005-search-and-folder-management`'s `Engine.Search`. `params.q` is
+ * always sent (callers must never call this with an empty query — `useMessageSearch`
+ * enforces that, mirroring the backend's own `400 bad_request` on empty `q`); `scope`/
+ * `folder`/`limit`/`before` are included in the query string only when set. Resolves
+ * with the parsed `SearchResponse` on `200 OK` — `results: []` is a valid "no matches"
+ * response, not an error. Throws `ApiError` otherwise (same taxonomy as `listMessages`:
+ * `502 imap_unavailable`, `401 reauth_required`, `404 unsupported_extension`).
+ */
+export async function searchMessages(
+  accountId: string,
+  params: SearchParams,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<SearchResponse> {
+  const query = new URLSearchParams()
+  query.set('q', params.q)
+  if (params.scope !== undefined) {
+    query.set('scope', params.scope)
+  }
+  if (params.folder !== undefined) {
+    query.set('folder', params.folder)
+  }
+  if (params.limit !== undefined) {
+    query.set('limit', String(params.limit))
+  }
+  if (params.before !== undefined) {
+    query.set('before', String(params.before))
+  }
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/search?${query.toString()}`,
+    {},
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SearchResponse
 }
 
 /**
