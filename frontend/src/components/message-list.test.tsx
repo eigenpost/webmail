@@ -1,10 +1,10 @@
 import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { createRef } from 'react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { ApiError } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
-import type { MessageSummary, SpecialFolders } from '@/lib/api-types'
+import type { MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
 
 vi.mock('@/hooks/use-messages', () => ({
   useMessages: vi.fn(),
@@ -16,15 +16,17 @@ vi.mock('@/lib/api', async () => {
     ...actual,
     setMessageFlags: vi.fn(),
     moveMessage: vi.fn(),
+    searchMessages: vi.fn(),
   }
 })
 
 import { useMessages } from '@/hooks/use-messages'
-import { moveMessage, setMessageFlags } from '@/lib/api'
+import { moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
 
 const mockedUseMessages = vi.mocked(useMessages)
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
+const mockedSearchMessages = vi.mocked(searchMessages)
 
 function makeResult(overrides: Partial<UseMessagesResult>): UseMessagesResult {
   return {
@@ -64,6 +66,7 @@ describe('MessageList', () => {
   beforeEach(() => {
     mockedSetMessageFlags.mockReset()
     mockedMoveMessage.mockReset()
+    mockedSearchMessages.mockReset()
   })
 
   it('renders a placeholder when no folder is selected', () => {
@@ -75,14 +78,14 @@ describe('MessageList', () => {
     expect(screen.getByText(/select a folder/i)).toBeInTheDocument()
   })
 
-  it('renders a disabled search placeholder above the messages', () => {
+  it('renders an enabled search input above the messages', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
     render(
       <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
     )
 
-    expect(screen.getByRole('searchbox', { name: /search mail/i })).toBeDisabled()
+    expect(screen.getByRole('searchbox', { name: /search mail/i })).toBeEnabled()
   })
 
   it('renders message subjects/from/date from data', () => {
@@ -551,6 +554,160 @@ describe('MessageList', () => {
       fireEvent.click(screen.getAllByRole('button', { name: 'Delete' })[0])
 
       await waitFor(() => expect(screen.getByText(/message not found/i)).toBeInTheDocument())
+    })
+  })
+
+  describe('search', () => {
+    function makeSearchResult(uid: number, subject: string, folder: string, seen: boolean): SearchResult {
+      return { folder, message: summary(uid, subject, seen) }
+    }
+
+    // With fake timers active, `waitFor`'s own internal polling (built on the same
+    // faked `setTimeout`) never fires on its own — so instead of `waitFor`, every
+    // interaction below is followed by an explicit flush: `advanceTimersByTimeAsync`
+    // both advances any pending debounce timer *and* drains the microtask queue
+    // (needed for the already-mocked-resolved `searchMessages`/`setMessageFlags`/
+    // `moveMessage` promises to actually settle and commit their state updates).
+    async function flush(ms = 0) {
+      await act(async () => {
+        await vi.advanceTimersByTimeAsync(ms)
+      })
+    }
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it('debounces the search input rather than firing a request per keystroke', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValue({ results: [] })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      const input = screen.getByRole('searchbox', { name: /search mail/i })
+      fireEvent.change(input, { target: { value: 'i' } })
+      fireEvent.change(input, { target: { value: 'in' } })
+      fireEvent.change(input, { target: { value: 'inv' } })
+
+      expect(mockedSearchMessages).not.toHaveBeenCalled()
+
+      await flush(300)
+
+      expect(mockedSearchMessages).toHaveBeenCalledTimes(1)
+      expect(mockedSearchMessages).toHaveBeenCalledWith('test', { q: 'inv', scope: 'folder', folder: 'INBOX' })
+    })
+
+    it('toggling the scope switch re-queries with scope: all_folders', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValue({ results: [] })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'invoice' } })
+      await flush(300)
+      expect(mockedSearchMessages).toHaveBeenCalledTimes(1)
+
+      fireEvent.click(screen.getByRole('switch'))
+      await flush()
+
+      expect(mockedSearchMessages).toHaveBeenLastCalledWith('test', {
+        q: 'invoice',
+        scope: 'all_folders',
+        folder: 'INBOX',
+      })
+    })
+
+    it('renders a distinct empty-results state when a search matches nothing', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValueOnce({ results: [] })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'nomatch' } })
+      await flush(300)
+
+      expect(screen.getByText(/no messages match/i)).toBeInTheDocument()
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+    })
+
+    it('clearing the search input returns to the normal unfiltered folder view', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValueOnce({
+        results: [makeSearchResult(77, 'Found it', 'INBOX', true)],
+      })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      const input = screen.getByRole('searchbox', { name: /search mail/i })
+      fireEvent.change(input, { target: { value: 'found' } })
+      await flush(300)
+
+      expect(screen.getByText('Found it')).toBeInTheDocument()
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+
+      fireEvent.change(input, { target: { value: '' } })
+      await flush(300)
+
+      expect(screen.getByText('Newest')).toBeInTheDocument()
+      expect(screen.queryByText('Found it')).not.toBeInTheDocument()
+    })
+
+    it('shows each result labeled with its source folder once scoped to all folders', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValue({
+        results: [makeSearchResult(77, 'Found it', 'Projects', true)],
+      })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+      await flush(300)
+      expect(screen.getByText('Found it')).toBeInTheDocument()
+      expect(screen.queryByText('Projects')).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('switch'))
+      await flush()
+
+      expect(screen.getByText('Projects')).toBeInTheDocument()
+    })
+
+    it('a rendered search result supports the existing mark-read/archive/delete row actions, acting on the result’s own folder', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValueOnce({
+        results: [makeSearchResult(77, 'Found it', 'Projects', false)],
+      })
+      mockedSetMessageFlags.mockResolvedValueOnce(undefined)
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 900 })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+      await flush(300)
+      expect(screen.getByText('Found it')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
+      await flush()
+
+      expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'Projects', 77, ['\\Seen'], [])
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      await flush()
+
+      expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 77, 'Trash')
+      expect(screen.queryByText('Found it')).not.toBeInTheDocument()
+      expect(screen.getByText(/message moved to trash/i)).toBeInTheDocument()
     })
   })
 
