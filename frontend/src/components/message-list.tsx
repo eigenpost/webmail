@@ -34,6 +34,7 @@ import {
   XIcon,
 } from 'lucide-react'
 import { ApiError, moveMessage, setMessageFlags } from '@/lib/api'
+import { formatCompactTimestamp } from '@/lib/format-date'
 import { useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type { MessageSummary, SearchResult, SearchScope, SpecialFolders } from '@/lib/api-types'
@@ -413,11 +414,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const isSelected = message.uid === selectedUid
     const isUnread = !message.flags.includes('\\Seen')
     const from = message.envelope.from[0] ?? '(unknown sender)'
-    let dateLabel = message.envelope.date
-    const parsed = new Date(message.envelope.date)
-    if (!Number.isNaN(parsed.getTime())) {
-      dateLabel = parsed.toLocaleString()
-    }
+    const dateLabel = formatCompactTimestamp(message.envelope.date)
     return (
       <li key={isSearchRow ? `${rowFolder}:${message.uid}` : message.uid} className="group relative">
         <button
@@ -436,24 +433,26 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
                 className="inline-block size-2 shrink-0 rounded-full bg-primary"
               />
             )}
-            <span className={cn('truncate', isUnread && 'font-semibold')}>
+            <span className={cn('min-w-0 flex-1 truncate', isUnread && 'font-semibold')}>
               {message.envelope.subject || '(no subject)'}
             </span>
             {folderLabel && (
-              <span className="ml-auto shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
                 {folderLabel}
               </span>
             )}
+            <span className="shrink-0 text-xs tabular-nums text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
+              {dateLabel}
+            </span>
           </span>
-          <span className="truncate text-xs text-muted-foreground">{from}</span>
-          <span className="text-xs text-muted-foreground">{dateLabel}</span>
+          <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{from}</span>
         </button>
-        <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-md bg-background p-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+        <div className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded-md border border-border/50 bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
           <button
             type="button"
             aria-label={isUnread ? 'Mark as read' : 'Mark as unread'}
             onClick={(event) => void handleToggleRead(message, rowFolder, isSearchRow, event)}
-            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
           >
             {isUnread ? <MailOpenIcon className="size-3.5" /> : <MailIcon className="size-3.5" />}
           </button>
@@ -462,7 +461,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
               type="button"
               aria-label="Unarchive"
               onClick={(event) => void handleMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow, event)}
-              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <ArchiveRestoreIcon className="size-3.5" />
             </button>
@@ -474,7 +473,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
                 onClick={(event) =>
                   void handleMove(message, rowFolder, specialFolders.archive as string, 'archived', isSearchRow, event)
                 }
-                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+                className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
               >
                 <ArchiveIcon className="size-3.5" />
               </button>
@@ -487,7 +486,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
               onClick={(event) =>
                 void handleMove(message, rowFolder, specialFolders.trash as string, 'deleted', isSearchRow, event)
               }
-              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
             >
               <Trash2Icon className="size-3.5" />
             </button>
