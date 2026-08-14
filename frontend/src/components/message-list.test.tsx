@@ -557,6 +557,92 @@ describe('MessageList', () => {
     })
   })
 
+  describe('row redesign (US2)', () => {
+    const NOW = new Date(2026, 6, 31, 14, 30, 0) // Jul 31 2026, 2:30 PM local
+
+    beforeEach(() => {
+      vi.useFakeTimers()
+      vi.setSystemTime(NOW)
+    })
+
+    afterEach(() => {
+      vi.useRealTimers()
+    })
+
+    it("shows a compact time-only timestamp for a message received earlier today", () => {
+      const earlierToday = new Date(2026, 6, 31, 9, 41, 0).toISOString()
+      const todays: MessageSummary[] = [
+        {
+          uid: 1,
+          envelope: { from: ['a@example.com'], to: ['b@example.com'], subject: 'Today', date: earlierToday },
+          flags: ['\\Seen'],
+          size: 100,
+        },
+      ]
+      mockedUseMessages.mockReturnValue(makeResult({ data: todays }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      // Compact time-only (e.g. "9:41 AM"), never the old full verbose date-and-time
+      // string `Date.prototype.toLocaleString()` used to produce.
+      expect(screen.getByText(/^\d{1,2}:\d{2}\s?[AP]M$/i)).toBeInTheDocument()
+      expect(screen.queryByText(/2026/)).not.toBeInTheDocument()
+    })
+
+    it('truncates a very long subject with an ellipsis instead of wrapping or overflowing the row', () => {
+      const longSubject =
+        'This is an extremely long subject line that would otherwise wrap to a second line or overflow the row if it were not truncated cleanly with an ellipsis'
+      const longSubjectData: MessageSummary[] = [
+        {
+          uid: 1,
+          envelope: { from: ['a@example.com'], to: ['b@example.com'], subject: longSubject, date: '2026-07-24T10:00:00Z' },
+          flags: ['\\Seen'],
+          size: 100,
+        },
+      ]
+      mockedUseMessages.mockReturnValue(makeResult({ data: longSubjectData }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      const subjectEl = screen.getByText(longSubject)
+      // `truncate` (Tailwind's overflow-hidden/text-ellipsis/whitespace-nowrap) only
+      // actually ellipsizes a flex child when the flex chain constrains its width —
+      // `min-w-0` overrides the browser's default `min-width: auto` flex-item floor
+      // that would otherwise let long text force the row wider instead of clipping.
+      expect(subjectEl.className).toContain('truncate')
+      expect(subjectEl.className).toContain('min-w-0')
+      expect(subjectEl.className).not.toMatch(/whitespace-normal|break-words/)
+    })
+
+    it('renders the hover/focus action-button cluster with clean, non-overlapping spacing', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      const markAsReadButton = screen.getAllByRole('button', { name: 'Mark as read' })[0]
+      const cluster = markAsReadButton.parentElement as HTMLElement
+      // Every button in the cluster gets a real gap between it and its neighbors —
+      // not just touching icons — so the group never reads as cramped/overlapping.
+      expect(cluster.className).toContain('gap-1')
+      expect(cluster.children.length).toBeGreaterThan(1)
+      // The compact timestamp fades out exactly as the cluster fades in (both driven
+      // by the same group-hover/group-focus-within state), so the revealed buttons
+      // never render on top of visible timestamp text.
+      const row = cluster.closest('li')
+      const timestamp = row?.querySelector('.tabular-nums')
+      expect(timestamp?.className).toContain('group-hover:opacity-0')
+      expect(timestamp?.className).toContain('group-focus-within:opacity-0')
+    })
+  })
+
   describe('search', () => {
     function makeSearchResult(uid: number, subject: string, folder: string, seen: boolean): SearchResult {
       return { folder, message: summary(uid, subject, seen) }
