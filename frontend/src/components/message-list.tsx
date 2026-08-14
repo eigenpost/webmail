@@ -14,15 +14,34 @@
  * re-derives that resolution itself. When the folder being *viewed* is itself the
  * Archive folder, the Archive action becomes Unarchive (move back to `INBOX`)
  * instead — archiving an already-archived message isn't a real action.
+ *
+ * The header's search input (`useMessageSearch`, debounced via `useDebouncedValue`,
+ * `specs/006-search-and-folder-management-frontend`) searches either the open folder
+ * or every folder (a scope toggle) and renders `SearchResult[]` through the exact same
+ * row markup as the normal accumulated list — each row's action handlers use the
+ * *result's own* folder (which may differ from the folder currently open) rather than
+ * assuming every visible row lives in `folder`, since an all-folders search result can
+ * belong to any folder.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
-import { ArchiveIcon, ArchiveRestoreIcon, MailIcon, MailOpenIcon, SearchIcon, Trash2Icon } from 'lucide-react'
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  MailIcon,
+  MailOpenIcon,
+  SearchIcon,
+  Trash2Icon,
+  XIcon,
+} from 'lucide-react'
 import { ApiError, moveMessage, setMessageFlags } from '@/lib/api'
 import { useMessages, type MessageWindow } from '@/hooks/use-messages'
-import type { MessageSummary, SpecialFolders } from '@/lib/api-types'
+import { useMessageSearch } from '@/hooks/use-message-search'
+import type { MessageSummary, SearchResult, SearchScope, SpecialFolders } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
 
 export interface MessageListProps {
@@ -97,10 +116,31 @@ function describeActionError(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong performing that action.'
 }
 
+/** Distinct-per-`ApiErrorCode` copy for a failed search request. */
+function describeSearchError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'imap_unavailable':
+        return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+      case 'reauth_required':
+        return 'Please sign in again to search your messages.'
+      case 'unsupported_extension':
+        return 'Search is not supported by this mail server.'
+      default:
+        return err.message || 'Something went wrong searching your messages.'
+    }
+  }
+  return err instanceof Error ? err.message : 'Something went wrong searching your messages.'
+}
+
 interface PendingUndo {
   message: MessageSummary
   index: number
   kind: 'archived' | 'unarchived' | 'deleted'
+  /** The folder the message was moved *from* — needed so Undo can move it back.
+   * Distinct from the `folder` prop when the action originated from a search result
+   * whose message lived in a different folder than the one currently open. */
+  sourceFolder: string
   destFolder: string
   /** The message's UID in `destFolder`, from `moveMessage`'s result — IMAP UIDs are
    * unique only within one mailbox, so `message.uid` (its UID back in the *original*
@@ -108,6 +148,10 @@ interface PendingUndo {
    * server didn't report a new UID (no UIDPLUS support) — Undo is unavailable in that
    * case (see `handleUndo`), since there's no reliable way to address the message. */
   uidInDestFolder: number | null
+  /** True when this action originated from a rendered `SearchResult` row rather than
+   * the normal accumulated folder list — Undo then restores into the search results
+   * list instead of the accumulated one. */
+  fromSearch: boolean
 }
 
 export const MessageList = forwardRef<MessageListHandle, MessageListProps>(function MessageList(
@@ -135,7 +179,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const [actionError, setActionError] = useState<string | null>(null)
   const [undo, setUndo] = useState<PendingUndo | null>(null)
 
-  // Reset accumulated pages and the fetch window whenever the folder changes.
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchScope, setSearchScope] = useState<SearchScope>('folder')
+  const [searchResultsList, setSearchResultsList] = useState<SearchResult[]>([])
+
+  // Reset accumulated pages, the fetch window, and any active search whenever the
+  // folder changes — none of this view-scoped state should survive a folder switch.
   useEffect(() => {
     isLoadMoreRef.current = false
     setWin({ limit: PAGE_SIZE })
@@ -143,9 +192,25 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setHasMore(true)
     setActionError(null)
     setUndo(null)
+    setSearchQuery('')
+    setSearchScope('folder')
   }, [folder])
 
   const { data, error, loading } = useMessages(accountId, folder, win)
+  const {
+    hasActiveSearch,
+    results: searchResultsData,
+    error: searchError,
+    loading: searchLoading,
+  } = useMessageSearch(accountId, searchQuery, searchScope, folder)
+
+  // Mirrors the hook's latest results into locally-owned state so row actions
+  // (mark read/unread, archive, delete) can update it optimistically the same way
+  // `accumulated` is updated for the normal folder view — the hook itself only ever
+  // reflects the *last fetched* response.
+  useEffect(() => {
+    setSearchResultsList(searchResultsData)
+  }, [searchResultsData])
 
   // Mirrors `accumulated` out to `App.tsx` (via a `setState` prop, referentially
   // stable — safe to omit from the deps below) purely so `message-view.tsx`'s
@@ -210,28 +275,53 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     markUnread: markUnreadInList,
   }))
 
-  async function handleToggleRead(message: MessageSummary, event: React.MouseEvent) {
+  /** Toggles read/unread for `message`, which lives in `messageFolder` — the
+   * currently-open `folder` prop for a normal row, or the result's own `folder` field
+   * for a search-result row (`isSearchRow`), since those can differ. */
+  async function handleToggleRead(
+    message: MessageSummary,
+    messageFolder: string,
+    isSearchRow: boolean,
+    event: React.MouseEvent,
+  ) {
     event.stopPropagation()
     event.preventDefault()
-    if (folder === null) return
     const isUnread = !message.flags.includes('\\Seen')
     try {
       if (isUnread) {
-        await setMessageFlags(accountId, folder, message.uid, ['\\Seen'], [])
+        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Seen'], [])
       } else {
-        await setMessageFlags(accountId, folder, message.uid, [], ['\\Seen'])
+        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Seen'])
       }
       setActionError(null)
-      setAccumulated((prev) =>
-        prev.map((m) =>
-          m.uid === message.uid
-            ? {
-                ...m,
-                flags: isUnread ? [...m.flags, '\\Seen'] : m.flags.filter((f) => f !== '\\Seen'),
-              }
-            : m,
-        ),
-      )
+      if (isSearchRow) {
+        setSearchResultsList((prev) =>
+          prev.map((r) =>
+            r.folder === messageFolder && r.message.uid === message.uid
+              ? {
+                  ...r,
+                  message: {
+                    ...r.message,
+                    flags: isUnread
+                      ? [...r.message.flags, '\\Seen']
+                      : r.message.flags.filter((f) => f !== '\\Seen'),
+                  },
+                }
+              : r,
+          ),
+        )
+      } else {
+        setAccumulated((prev) =>
+          prev.map((m) =>
+            m.uid === message.uid
+              ? {
+                  ...m,
+                  flags: isUnread ? [...m.flags, '\\Seen'] : m.flags.filter((f) => f !== '\\Seen'),
+                }
+              : m,
+          ),
+        )
+      }
       // `isUnread` is the *pre*-toggle state, so the row is now the opposite — tell
       // `App.tsx` which way this went so it can keep its explicit-unread protection
       // set in sync with this row toggle too, not just `message-view.tsx`'s button.
@@ -242,24 +332,35 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
+  /** Moves `message` (living in `messageFolder`) to `destFolder` — same
+   * normal-row-vs-search-row distinction as `handleToggleRead` above. */
   async function handleMove(
     message: MessageSummary,
+    messageFolder: string,
     destFolder: string,
     kind: 'archived' | 'unarchived' | 'deleted',
+    isSearchRow: boolean,
     event: React.MouseEvent,
   ) {
     event.stopPropagation()
     event.preventDefault()
-    if (folder === null) return
-    const index = accumulated.findIndex((m) => m.uid === message.uid)
+    const index = isSearchRow
+      ? searchResultsList.findIndex((r) => r.folder === messageFolder && r.message.uid === message.uid)
+      : accumulated.findIndex((m) => m.uid === message.uid)
     try {
-      const { newUid } = await moveMessage(accountId, folder, message.uid, destFolder)
+      const { newUid } = await moveMessage(accountId, messageFolder, message.uid, destFolder)
       setActionError(null)
-      const next = removeFromList(message.uid)
-      setUndo({ message, index, kind, destFolder, uidInDestFolder: newUid })
-      if (message.uid === selectedUid) {
-        onMessageRemoved?.(next)
+      if (isSearchRow) {
+        setSearchResultsList((prev) =>
+          prev.filter((r) => !(r.folder === messageFolder && r.message.uid === message.uid)),
+        )
+      } else {
+        const next = removeFromList(message.uid)
+        if (message.uid === selectedUid) {
+          onMessageRemoved?.(next)
+        }
       }
+      setUndo({ message, index, kind, sourceFolder: messageFolder, destFolder, uidInDestFolder: newUid, fromSearch: isSearchRow })
       onFoldersChanged?.()
     } catch (err) {
       setActionError(describeActionError(err))
@@ -272,20 +373,23 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     // to move back — moving undo.message.uid would address whatever message now
     // happens to hold that UID number in destFolder, which is not necessarily (or
     // even likely) the same message.
-    if (!undo || undo.uidInDestFolder === null || folder === null) return
+    if (!undo || undo.uidInDestFolder === null) return
     try {
-      const { newUid } = await moveMessage(accountId, undo.destFolder, undo.uidInDestFolder, folder)
+      const { newUid } = await moveMessage(accountId, undo.destFolder, undo.uidInDestFolder, undo.sourceFolder)
       setActionError(null)
-      setAccumulated((prev) => {
-        const restored = [...prev]
-        // The restored message gets yet another new UID back in `folder` (moving
-        // it back is still a move) — reflect that rather than resurrecting the
-        // stale pre-move UID, which would desync this row from what's really in
-        // the mailbox.
-        const restoredMessage = newUid !== null ? { ...undo.message, uid: newUid } : undo.message
-        restored.splice(Math.min(undo.index, restored.length), 0, restoredMessage)
-        return restored
-      })
+      // The restored message gets yet another new UID back in `sourceFolder` (moving
+      // it back is still a move) — reflect that rather than resurrecting the stale
+      // pre-move UID, which would desync this row from what's really in the mailbox.
+      const restoredMessage = newUid !== null ? { ...undo.message, uid: newUid } : undo.message
+      if (undo.fromSearch) {
+        setSearchResultsList((prev) => [...prev, { folder: undo.sourceFolder, message: restoredMessage }])
+      } else {
+        setAccumulated((prev) => {
+          const restored = [...prev]
+          restored.splice(Math.min(undo.index, restored.length), 0, restoredMessage)
+          return restored
+        })
+      }
       setUndo(null)
       onFoldersChanged?.()
     } catch (err) {
@@ -293,13 +397,109 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
+  /** Shared row markup for both the normal accumulated folder list and rendered
+   * `SearchResult`s — `rowFolder` is the folder this particular message actually
+   * lives in (always `folder` for a normal row, but the result's own folder for a
+   * search row, which can differ from `folder`), so every action handler below acts
+   * on the right mailbox regardless of which list produced the row. `folderLabel`,
+   * when provided, renders a small badge naming the source folder (only meaningful
+   * for an all-folders search). */
+  function renderMessageRow(
+    message: MessageSummary,
+    rowFolder: string,
+    isSearchRow: boolean,
+    folderLabel: string | undefined,
+  ) {
+    const isSelected = message.uid === selectedUid
+    const isUnread = !message.flags.includes('\\Seen')
+    const from = message.envelope.from[0] ?? '(unknown sender)'
+    let dateLabel = message.envelope.date
+    const parsed = new Date(message.envelope.date)
+    if (!Number.isNaN(parsed.getTime())) {
+      dateLabel = parsed.toLocaleString()
+    }
+    return (
+      <li key={isSearchRow ? `${rowFolder}:${message.uid}` : message.uid} className="group relative">
+        <button
+          type="button"
+          onClick={() => onSelectMessage(message)}
+          aria-current={isSelected ? 'true' : undefined}
+          className={cn(
+            'flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted',
+            isSelected && 'bg-muted',
+          )}
+        >
+          <span className="flex w-full items-center gap-1.5">
+            {isUnread && (
+              <span
+                aria-label="unread"
+                className="inline-block size-2 shrink-0 rounded-full bg-primary"
+              />
+            )}
+            <span className={cn('truncate', isUnread && 'font-semibold')}>
+              {message.envelope.subject || '(no subject)'}
+            </span>
+            {folderLabel && (
+              <span className="ml-auto shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {folderLabel}
+              </span>
+            )}
+          </span>
+          <span className="truncate text-xs text-muted-foreground">{from}</span>
+          <span className="text-xs text-muted-foreground">{dateLabel}</span>
+        </button>
+        <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-md bg-background p-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
+          <button
+            type="button"
+            aria-label={isUnread ? 'Mark as read' : 'Mark as unread'}
+            onClick={(event) => void handleToggleRead(message, rowFolder, isSearchRow, event)}
+            className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+          >
+            {isUnread ? <MailOpenIcon className="size-3.5" /> : <MailIcon className="size-3.5" />}
+          </button>
+          {specialFolders?.archive && rowFolder === specialFolders.archive ? (
+            <button
+              type="button"
+              aria-label="Unarchive"
+              onClick={(event) => void handleMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow, event)}
+              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <ArchiveRestoreIcon className="size-3.5" />
+            </button>
+          ) : (
+            specialFolders?.archive && (
+              <button
+                type="button"
+                aria-label="Archive"
+                onClick={(event) =>
+                  void handleMove(message, rowFolder, specialFolders.archive as string, 'archived', isSearchRow, event)
+                }
+                className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+              >
+                <ArchiveIcon className="size-3.5" />
+              </button>
+            )
+          )}
+          {specialFolders?.trash && (
+            <button
+              type="button"
+              aria-label="Delete"
+              onClick={(event) =>
+                void handleMove(message, rowFolder, specialFolders.trash as string, 'deleted', isSearchRow, event)
+              }
+              className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
+            >
+              <Trash2Icon className="size-3.5" />
+            </button>
+          )}
+        </div>
+      </li>
+    )
+  }
+
   // The rail is icon-only now (folder-list.tsx) — this header is the only place the
   // selected folder's actual name is visible outside a tooltip.
-  //
-  // The search input below is a placeholder: there is no search endpoint anywhere in
-  // the backend yet (no IMAP SEARCH usage, no REST route), so it's disabled rather
-  // than wired to a no-op — it exists to reserve the spot in the layout, not to imply
-  // working functionality.
+  const trimmedSearchQuery = searchQuery.trim()
   const header = folder !== null && (
     <div className="flex flex-col gap-2 border-b p-3">
       <h2 className="text-sm font-semibold">{folder}</h2>
@@ -307,18 +507,82 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
           type="search"
-          placeholder="Search mail (coming soon)"
-          disabled
-          className="pl-8"
+          placeholder="Search mail"
+          value={searchQuery}
+          onChange={(event) => setSearchQuery(event.target.value)}
+          className="pr-7 pl-8"
           aria-label="Search mail"
         />
+        {searchQuery !== '' && (
+          <button
+            type="button"
+            aria-label="Clear search"
+            onClick={() => setSearchQuery('')}
+            className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+          >
+            <XIcon className="size-4" />
+          </button>
+        )}
       </div>
+      {trimmedSearchQuery !== '' && (
+        <div className="flex items-center gap-2">
+          <Switch
+            id="search-scope-toggle"
+            size="sm"
+            checked={searchScope === 'all_folders'}
+            onCheckedChange={(checked) => setSearchScope(checked ? 'all_folders' : 'folder')}
+          />
+          <Label htmlFor="search-scope-toggle" className="text-xs font-normal text-muted-foreground">
+            Search all folders
+          </Label>
+        </div>
+      )}
     </div>
   )
 
   let body: ReactNode
   if (folder === null) {
     body = <div className="p-3 text-sm text-muted-foreground">Select a folder</div>
+  } else if (hasActiveSearch) {
+    if (searchError) {
+      body = (
+        <div className="p-3 text-sm text-destructive" role="alert">
+          {describeSearchError(searchError)}
+        </div>
+      )
+    } else if (searchLoading && searchResultsList.length === 0) {
+      body = (
+        <div className="flex flex-col gap-1 p-2" role="status">
+          <span className="sr-only">Searching…</span>
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+          ))}
+        </div>
+      )
+    } else if (searchResultsList.length === 0) {
+      body = (
+        <div className="p-3 text-sm text-muted-foreground">No messages match &quot;{trimmedSearchQuery}&quot;</div>
+      )
+    } else {
+      body = (
+        <div className="flex flex-col">
+          <ul className="flex flex-col" aria-label="Search results">
+            {searchResultsList.map((result) =>
+              renderMessageRow(
+                result.message,
+                result.folder,
+                true,
+                searchScope === 'all_folders' ? result.folder : undefined,
+              ),
+            )}
+          </ul>
+        </div>
+      )
+    }
   } else if (error) {
     const code = error instanceof ApiError ? error.code : undefined
     let message = 'Something went wrong loading messages.'
@@ -353,88 +617,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     body = (
       <div className="flex flex-col">
         <ul className="flex flex-col" aria-label="Messages">
-          {accumulated.map((message) => {
-            const isSelected = message.uid === selectedUid
-            const isUnread = !message.flags.includes('\\Seen')
-            const from = message.envelope.from[0] ?? '(unknown sender)'
-            let dateLabel = message.envelope.date
-            const parsed = new Date(message.envelope.date)
-            if (!Number.isNaN(parsed.getTime())) {
-              dateLabel = parsed.toLocaleString()
-            }
-            return (
-              <li key={message.uid} className="group relative">
-                <button
-                  type="button"
-                  onClick={() => onSelectMessage(message)}
-                  aria-current={isSelected ? 'true' : undefined}
-                  className={cn(
-                    'flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted',
-                    isSelected && 'bg-muted',
-                  )}
-                >
-                  <span className="flex w-full items-center gap-1.5">
-                    {isUnread && (
-                      <span
-                        aria-label="unread"
-                        className="inline-block size-2 shrink-0 rounded-full bg-primary"
-                      />
-                    )}
-                    <span className={cn('truncate', isUnread && 'font-semibold')}>
-                      {message.envelope.subject || '(no subject)'}
-                    </span>
-                  </span>
-                  <span className="truncate text-xs text-muted-foreground">{from}</span>
-                  <span className="text-xs text-muted-foreground">{dateLabel}</span>
-                </button>
-                <div className="absolute top-1.5 right-1.5 flex items-center gap-0.5 rounded-md bg-background p-0.5 opacity-0 group-focus-within:opacity-100 group-hover:opacity-100">
-                  <button
-                    type="button"
-                    aria-label={isUnread ? 'Mark as read' : 'Mark as unread'}
-                    onClick={(event) => void handleToggleRead(message, event)}
-                    className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                  >
-                    {isUnread ? <MailOpenIcon className="size-3.5" /> : <MailIcon className="size-3.5" />}
-                  </button>
-                  {specialFolders?.archive && folder === specialFolders.archive ? (
-                    <button
-                      type="button"
-                      aria-label="Unarchive"
-                      onClick={(event) => void handleMove(message, 'INBOX', 'unarchived', event)}
-                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    >
-                      <ArchiveRestoreIcon className="size-3.5" />
-                    </button>
-                  ) : (
-                    specialFolders?.archive && (
-                      <button
-                        type="button"
-                        aria-label="Archive"
-                        onClick={(event) =>
-                          void handleMove(message, specialFolders.archive as string, 'archived', event)
-                        }
-                        className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                      >
-                        <ArchiveIcon className="size-3.5" />
-                      </button>
-                    )
-                  )}
-                  {specialFolders?.trash && (
-                    <button
-                      type="button"
-                      aria-label="Delete"
-                      onClick={(event) =>
-                        void handleMove(message, specialFolders.trash as string, 'deleted', event)
-                      }
-                      className="rounded p-1 text-muted-foreground hover:bg-muted hover:text-foreground"
-                    >
-                      <Trash2Icon className="size-3.5" />
-                    </button>
-                  )}
-                </div>
-              </li>
-            )
-          })}
+          {accumulated.map((message) => renderMessageRow(message, folder, false, undefined))}
         </ul>
         {hasMore && (
           <div className="p-2">
