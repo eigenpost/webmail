@@ -5,6 +5,8 @@ import {
   adminDisableTwoFactor,
   ApiError,
   completeTwoFactorLogin,
+  createFolder,
+  deleteFolder,
   deleteScript,
   DEACTIVATE_ALL_SCRIPT_NAME,
   disableTwoFactor,
@@ -24,11 +26,14 @@ import {
   putScript,
   regenerateRecoveryCodes,
   removeAccount,
+  renameFolder,
   searchMessages,
   sendMessage,
   setAccessToken,
   setMessageFlags,
   setSessionRefreshHandlers,
+  subscribeFolder,
+  unsubscribeFolder,
   updateAccountCredentials,
   verifyTwoFactor,
 } from '@/lib/api'
@@ -88,6 +93,157 @@ describe('api.ts', () => {
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {})
       expect(result).toEqual({ folders, specialFolders })
+    })
+  })
+
+  describe('createFolder', () => {
+    it('POSTs { parent, name } to the folders URL and returns the created Folder on 201', async () => {
+      const created: Folder = {
+        name: 'Receipts',
+        delimiter: '/',
+        attributes: [],
+        uidValidity: 123,
+        exists: 0,
+        unseen: 0,
+      }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, created))
+
+      const result = await createFolder('acct-1', '', 'Receipts', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ parent: '', name: 'Receipts' }),
+      })
+      expect(result).toEqual(created)
+    })
+
+    it('sends a non-empty parent for a nested folder', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(201, { name: 'Receipts/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }),
+      )
+
+      await createFolder('acct-1', 'Receipts', '2026', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders`,
+        expect.objectContaining({ body: JSON.stringify({ parent: 'Receipts', name: '2026' }) }),
+      )
+    })
+
+    it('throws ApiError with code conflict when the server rejects the name', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'conflict', message: 'a folder named Receipts already exists' }),
+      )
+
+      await expect(createFolder('acct-1', '', 'Receipts', BASE_URL)).rejects.toMatchObject({
+        status: 409,
+        code: 'conflict',
+        message: 'a folder named Receipts already exists',
+      })
+    })
+
+    it('throws ApiError with code bad_request for an empty/oversized name', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: 'bad_request', message: 'name is required' }))
+
+      await expect(createFolder('acct-1', '', '', BASE_URL)).rejects.toMatchObject({
+        status: 400,
+        code: 'bad_request',
+      })
+    })
+  })
+
+  describe('renameFolder', () => {
+    it('PATCHes { newName } to the percent-encoded folder URL and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(renameFolder('acct-1', 'Sub Folder', 'Renamed', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/Sub%20Folder`, {
+        method: 'PATCH',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ newName: 'Renamed' }),
+      })
+    })
+
+    it('throws ApiError with code protected_folder for a system/special-use folder', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'protected_folder', message: 'INBOX cannot be renamed' }),
+      )
+
+      await expect(renameFolder('acct-1', 'INBOX', 'My Inbox', BASE_URL)).rejects.toMatchObject({
+        status: 409,
+        code: 'protected_folder',
+        message: 'INBOX cannot be renamed',
+      })
+    })
+
+    it('throws ApiError with code conflict when the server rejects the new name', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'conflict', message: 'a folder named Renamed already exists' }),
+      )
+
+      await expect(renameFolder('acct-1', 'Receipts', 'Renamed', BASE_URL)).rejects.toMatchObject({
+        status: 409,
+        code: 'conflict',
+      })
+    })
+  })
+
+  describe('deleteFolder', () => {
+    it('DELETEs the percent-encoded folder URL and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(deleteFolder('acct-1', 'Sub Folder', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/Sub%20Folder`, {
+        method: 'DELETE',
+      })
+    })
+
+    it('throws ApiError with code protected_folder for a system/special-use folder', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'protected_folder', message: 'Trash cannot be deleted' }),
+      )
+
+      await expect(deleteFolder('acct-1', 'Trash', BASE_URL)).rejects.toMatchObject({
+        status: 409,
+        code: 'protected_folder',
+        message: 'Trash cannot be deleted',
+      })
+    })
+  })
+
+  describe('subscribeFolder', () => {
+    it('POSTs to the percent-encoded folder/subscribe URL and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(subscribeFolder('acct-1', 'Sub Folder', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/Sub%20Folder/subscribe`, {
+        method: 'POST',
+      })
+    })
+  })
+
+  describe('unsubscribeFolder', () => {
+    it('POSTs to the percent-encoded folder/unsubscribe URL and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(unsubscribeFolder('acct-1', 'Sub Folder', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/Sub%20Folder/unsubscribe`, {
+        method: 'POST',
+      })
+    })
+
+    it('throws a distinguishable ApiError when the folder does not exist', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'no such folder' }))
+
+      await expect(unsubscribeFolder('acct-1', 'Missing', BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'not_found',
+      })
     })
   })
 
