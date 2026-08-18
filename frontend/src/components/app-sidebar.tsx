@@ -15,6 +15,7 @@ import * as React from 'react'
 import { MailIcon, PenSquareIcon } from 'lucide-react'
 import { FiltersButton } from '@/components/filters-button'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
+import type { SpecialFolders } from '@/lib/api-types'
 import { NavUser } from '@/components/nav-user'
 import {
   Sidebar,
@@ -33,6 +34,15 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   folders: FolderListProps['folders']
   foldersLoading: FolderListProps['loading']
   foldersError: FolderListProps['error']
+  /** From `App.tsx`'s shared `useFolders` call — forwarded to `FolderList` so it can
+   * derive protected-folder status (research.md §3, `specs/006-search-and-folder-
+   * management-frontend`). */
+  specialFolders?: SpecialFolders | null
+  /** `App.tsx`'s `refetchFolders`, forwarded to `FolderList` as its `refetch` prop so
+   * a successful create/rename/delete/subscribe/unsubscribe updates the rail. Reuses
+   * the same `onFoldersChanged` name `MessageList`/`MessageView` already use for this
+   * exact callback. */
+  onFoldersChanged?: () => void
   selectedFolder: string | null
   onSelectFolder: (folderName: string) => void
   onCompose: () => void
@@ -43,6 +53,8 @@ export function AppSidebar({
   folders,
   foldersLoading,
   foldersError,
+  specialFolders,
+  onFoldersChanged,
   selectedFolder,
   onSelectFolder,
   onCompose,
@@ -85,9 +97,12 @@ export function AppSidebar({
         <SidebarGroup>
           <SidebarGroupContent>
             <FolderList
+              accountId={accountId}
               folders={folders}
               loading={foldersLoading}
               error={foldersError}
+              specialFolders={specialFolders}
+              refetch={onFoldersChanged}
               selectedFolder={selectedFolder}
               onSelectFolder={onSelectFolder}
             />
