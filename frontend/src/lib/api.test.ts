@@ -5,11 +5,13 @@ import {
   adminDisableTwoFactor,
   ApiError,
   completeTwoFactorLogin,
+  copyMessage,
   createFolder,
   deleteFolder,
   deleteScript,
   DEACTIVATE_ALL_SCRIPT_NAME,
   disableTwoFactor,
+  emptyTrash,
   enrollTwoFactor,
   fetchBodyPartUrl,
   getAccessToken,
@@ -23,6 +25,7 @@ import {
   login,
   logout,
   moveMessage,
+  permanentlyDeleteMessage,
   putScript,
   regenerateRecoveryCodes,
   removeAccount,
@@ -303,6 +306,98 @@ describe('api.ts', () => {
       await expect(moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)).rejects.toMatchObject({
         status: 502,
         code: 'imap_unavailable',
+      })
+    })
+  })
+
+  describe('copyMessage', () => {
+    it('sends a POST with destFolder to the percent-encoded folder/uid copy URL and returns newUid', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: 17 }), { status: 200 }))
+
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/991/copy`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ destFolder: 'Receipts' }),
+      })
+      expect(result).toEqual({ newUid: 17 })
+    })
+
+    it('returns a null newUid when the server does not support UIDPLUS', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: null }), { status: 200 }))
+
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)
+
+      expect(result).toEqual({ newUid: null })
+    })
+
+    it('percent-encodes the folder name in the request URL', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: 1 }), { status: 200 }))
+
+      await copyMessage('acct-1', 'Sub Folder', 7, 'Receipts', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(expect.stringContaining('Sub%20Folder'), expect.anything())
+    })
+
+    it('throws a distinguishable ApiError for imap_unavailable', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
+
+      await expect(copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)).rejects.toMatchObject({
+        status: 502,
+        code: 'imap_unavailable',
+      })
+    })
+  })
+
+  describe('permanentlyDeleteMessage', () => {
+    it('sends a POST with no body to the trash permanent-delete URL', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await permanentlyDeleteMessage('acct-1', 42, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/messages/42/permanent-delete`, {
+        method: 'POST',
+      })
+    })
+
+    it('throws a distinguishable ApiError for unsupported_extension when Trash cannot be resolved', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(404, { error: 'unsupported_extension', message: 'no trash' }),
+      )
+
+      await expect(permanentlyDeleteMessage('acct-1', 42, BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'unsupported_extension',
+      })
+    })
+  })
+
+  describe('emptyTrash', () => {
+    it('sends a POST with no body to the trash empty URL', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await emptyTrash('acct-1', BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/empty`, {
+        method: 'POST',
+      })
+    })
+
+    it('resolves successfully even when Trash is already empty (204 no-op)', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(emptyTrash('acct-1', BASE_URL)).resolves.toBeUndefined()
+    })
+
+    it('throws a distinguishable ApiError for unsupported_extension when Trash cannot be resolved', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(404, { error: 'unsupported_extension', message: 'no trash' }),
+      )
+
+      await expect(emptyTrash('acct-1', BASE_URL)).rejects.toMatchObject({
+        status: 404,
+        code: 'unsupported_extension',
       })
     })
   })
