@@ -11,6 +11,7 @@ import type {
   AccountListItem,
   ApiErrorBody,
   ApiErrorCode,
+  CopyMessageResponse,
   Folder,
   FoldersResponse,
   LoginRequest,
@@ -416,6 +417,84 @@ export async function moveMessage(
     await throwApiError(response)
   }
   return (await response.json()) as MoveMessageResult
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/copy
+ *
+ * Copies one message into `destFolder`, leaving the original in `folder` untouched
+ * (User Story 4, `specs/006-search-and-folder-management-frontend`'s
+ * contracts/frontend-api.md — mirrors `moveMessage` exactly except the source message
+ * is never removed). Resolves with `{ newUid }` on `200 OK` — the copy's UID in
+ * `destFolder`, `null` when the server doesn't support UIDPLUS and so never told us
+ * the new UID (same "caller must not guess" contract as `moveMessage`'s
+ * `MoveMessageResult`). Throws `ApiError` otherwise (same taxonomy as `listMessages`).
+ */
+export async function copyMessage(
+  accountId: string,
+  folder: string,
+  uid: number,
+  destFolder: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<CopyMessageResponse> {
+  const response = await authorizedFetch(
+    messageActionUrl(accountId, folder, uid, 'copy', baseUrl),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ destFolder }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as CopyMessageResponse
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/trash/messages/{uid}/permanent-delete
+ *
+ * Permanently removes one message that already lives in Trash — deliberately not
+ * nested under `.../folders/{folder}/...` (no `folder` parameter): the underlying
+ * `Engine` method always targets the account's resolved Trash folder, so `{uid}` is
+ * the message's UID *within Trash*. Callers (`message-view.tsx`) MUST only ever offer
+ * this while the currently-open folder resolves to `specialFolders.trash` (FR-015) —
+ * this function itself performs no such check. Resolves on `204 No Content`. Throws
+ * `ApiError` with code `unsupported_extension` if Trash can't be resolved for this
+ * account.
+ */
+export async function permanentlyDeleteMessage(
+  accountId: string,
+  uid: number,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/trash/messages/${uid}/permanent-delete`,
+    { method: 'POST' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/trash/empty
+ *
+ * Permanently removes every message currently in Trash — no request body. Resolves
+ * on `204 No Content`, including the already-empty case (a no-op success, not an
+ * error). Throws `ApiError` otherwise, same taxonomy as `permanentlyDeleteMessage`.
+ */
+export async function emptyTrash(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/trash/empty`,
+    { method: 'POST' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
 }
 
 /**
