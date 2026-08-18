@@ -97,6 +97,18 @@ export interface SearchResponse {
   results: SearchResult[]
 }
 
+/**
+ * Mirrors `specs/005-search-and-folder-management/contracts/search-folder-api.md`'s
+ * `POST .../folders/{folder}/messages/{uid}/copy`'s `200 OK` response body
+ * (`006-search-and-folder-management-frontend`'s `contracts/frontend-api.md`).
+ * `newUid` is the copy's UID in the destination folder — the same nullable-when-no-
+ * UIDPLUS contract as `MoveMessageResult`. Permanent-delete and empty-trash have no
+ * response body of their own (`204 No Content`), so no type is needed for those.
+ */
+export interface CopyMessageResponse {
+  newUid: number | null
+}
+
 /** The documented `error` codes shared across all endpoints. */
 export type ApiErrorCode =
   | 'imap_unavailable'
