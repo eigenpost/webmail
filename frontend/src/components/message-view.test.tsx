@@ -1,4 +1,5 @@
 import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageView } from '@/components/message-view'
 import type { SpecialFolders } from '@/lib/api-types'
@@ -9,15 +10,26 @@ vi.mock('@/lib/api', async () => {
     ...actual,
     setMessageFlags: vi.fn(),
     moveMessage: vi.fn(),
+    copyMessage: vi.fn(),
+    permanentlyDeleteMessage: vi.fn(),
   }
 })
 
-import { moveMessage, setMessageFlags } from '@/lib/api'
+import { copyMessage, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
+import type { Folder } from '@/lib/api-types'
 
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
+const mockedCopyMessage = vi.mocked(copyMessage)
+const mockedPermanentlyDeleteMessage = vi.mocked(permanentlyDeleteMessage)
 
 const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
+
+function folder(name: string): Folder {
+  return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }
+}
+
+const allFolders: Folder[] = [folder('INBOX'), folder('Trash'), folder('Receipts')]
 
 function textResponse(status: number, body: string, contentType = 'message/rfc822'): Response {
   return new Response(body, { status, headers: { 'Content-Type': contentType } })
@@ -35,6 +47,8 @@ describe('MessageView', () => {
     vi.stubGlobal('fetch', vi.fn())
     mockedSetMessageFlags.mockReset()
     mockedMoveMessage.mockReset()
+    mockedCopyMessage.mockReset()
+    mockedPermanentlyDeleteMessage.mockReset()
   })
 
   afterEach(() => {
@@ -475,6 +489,122 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
 
       expect(onReply.mock.calls[0][0].subject).toBe('Re: Hello')
+    })
+  })
+
+  describe('copy to folder and permanent delete', () => {
+    it('always shows "Copy to folder" in the overflow menu, regardless of the open folder', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      expect(await screen.findByRole('menuitem', { name: /copy to folder/i })).toBeInTheDocument()
+    })
+
+    it('opens the copy-to-folder dialog and copies the message on confirm', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      mockedCopyMessage.mockResolvedValueOnce({ newUid: 99 })
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={42}
+          specialFolders={bothSpecialFolders}
+          folders={allFolders}
+        />,
+      )
+
+      const user = userEvent.setup()
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /copy to folder/i }))
+
+      expect(await screen.findByText('Copy to folder')).toBeInTheDocument()
+      // A realistic pointerdown/pointerup/click sequence (`userEvent`, not a raw
+      // `fireEvent.click`) — `@base-ui/react`'s Select popup only commits a selection
+      // from that fuller interaction sequence (see copy-to-folder-dialog.test.tsx).
+      await user.click(screen.getByRole('combobox', { name: /destination folder/i }))
+      await user.click(await screen.findByRole('option', { name: 'Receipts' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+
+      await waitFor(() => expect(mockedCopyMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Receipts'))
+    })
+
+    it('hides "Permanently delete" when the open folder is not Trash', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      await screen.findByRole('menuitem', { name: /copy to folder/i })
+      expect(screen.queryByRole('menuitem', { name: /permanently delete/i })).not.toBeInTheDocument()
+    })
+
+    it('shows "Permanently delete" behind a confirmation when viewing Trash, and does nothing on cancel', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(<MessageView accountId="test" folder="Trash" uid={1} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
+
+      expect(await screen.findByText('Permanently delete this message?')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() =>
+        expect(screen.queryByText('Permanently delete this message?')).not.toBeInTheDocument(),
+      )
+      expect(mockedPermanentlyDeleteMessage).not.toHaveBeenCalled()
+    })
+
+    it('permanently deletes the open message on confirm and notifies onMessageMoved/onFoldersChanged', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      mockedPermanentlyDeleteMessage.mockResolvedValueOnce(undefined)
+      const onMessageMoved = vi.fn()
+      const onFoldersChanged = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="Trash"
+          uid={42}
+          specialFolders={bothSpecialFolders}
+          onMessageMoved={onMessageMoved}
+          onFoldersChanged={onFoldersChanged}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+
+      await waitFor(() => expect(mockedPermanentlyDeleteMessage).toHaveBeenCalledWith('test', 42))
+      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith(42))
+      await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
+    })
+
+    it('surfaces a permanent-delete failure inline and keeps the confirmation open', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      const { ApiError } = await import('@/lib/api')
+      mockedPermanentlyDeleteMessage.mockRejectedValueOnce(
+        new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }),
+      )
+
+      render(<MessageView accountId="test" folder="Trash" uid={42} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+
+      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+      expect(screen.getByText('Permanently delete this message?')).toBeInTheDocument()
     })
   })
 })
