@@ -1,4 +1,4 @@
-import { act, render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
@@ -17,16 +17,18 @@ vi.mock('@/lib/api', async () => {
     setMessageFlags: vi.fn(),
     moveMessage: vi.fn(),
     searchMessages: vi.fn(),
+    emptyTrash: vi.fn(),
   }
 })
 
 import { useMessages } from '@/hooks/use-messages'
-import { moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
+import { emptyTrash, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
 
 const mockedUseMessages = vi.mocked(useMessages)
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
 const mockedSearchMessages = vi.mocked(searchMessages)
+const mockedEmptyTrash = vi.mocked(emptyTrash)
 
 function makeResult(overrides: Partial<UseMessagesResult>): UseMessagesResult {
   return {
@@ -67,6 +69,7 @@ describe('MessageList', () => {
     mockedSetMessageFlags.mockReset()
     mockedMoveMessage.mockReset()
     mockedSearchMessages.mockReset()
+    mockedEmptyTrash.mockReset()
   })
 
   it('renders a placeholder when no folder is selected', () => {
@@ -846,6 +849,94 @@ describe('MessageList', () => {
       })
 
       expect(next).toBeNull()
+    })
+  })
+
+  describe('empty trash', () => {
+    it('shows "Empty trash" only while viewing the folder specialFolders.trash resolves to', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      const { rerender } = render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+      expect(screen.queryByRole('button', { name: /empty trash/i })).not.toBeInTheDocument()
+
+      rerender(
+        <MessageList
+          accountId="test"
+          folder="Trash"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+      expect(screen.getByRole('button', { name: /empty trash/i })).toBeInTheDocument()
+    })
+
+    it('empties trash on confirm, clearing the list, and does nothing on cancel', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedEmptyTrash.mockResolvedValueOnce(undefined)
+      const onFoldersChanged = vi.fn()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Trash"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          onFoldersChanged={onFoldersChanged}
+        />,
+      )
+
+      expect(screen.getByText('Newest')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: /empty trash/i }))
+      expect(await screen.findByText('Empty trash?')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+      await waitFor(() => expect(screen.queryByText('Empty trash?')).not.toBeInTheDocument())
+      expect(mockedEmptyTrash).not.toHaveBeenCalled()
+      expect(screen.getByText('Newest')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: /empty trash/i }))
+      const dialog = await screen.findByRole('alertdialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Empty trash' }))
+
+      await waitFor(() => expect(mockedEmptyTrash).toHaveBeenCalledWith('test'))
+      await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
+      expect(screen.getByText(/no messages in this folder/i)).toBeInTheDocument()
+      expect(onFoldersChanged).toHaveBeenCalled()
+    })
+
+    it('surfaces an empty-trash failure inline and keeps the confirmation open', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedEmptyTrash.mockRejectedValueOnce(
+        new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }),
+      )
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Trash"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: /empty trash/i }))
+      const dialog = await screen.findByRole('alertdialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Empty trash' }))
+
+      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
     })
   })
 })
