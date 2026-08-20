@@ -31,6 +31,7 @@ import {
   ArchiveRestoreIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
+  CopyIcon,
   MailIcon,
   MoreVerticalIcon,
   PaperclipIcon,
@@ -38,19 +39,38 @@ import {
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
-import { ApiError, authorizedFetch, fetchBodyPartUrl, moveMessage, setMessageFlags } from '@/lib/api'
+import {
+  ApiError,
+  authorizedFetch,
+  fetchBodyPartUrl,
+  moveMessage,
+  permanentlyDeleteMessage,
+  setMessageFlags,
+} from '@/lib/api'
 import { decodeEncodedWords, formatBytes, headerText, parseMimeMessage, type ParsedMessage } from '@/lib/mime'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
 import {
   DropdownMenu,
   DropdownMenuContent,
   DropdownMenuItem,
+  DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import type { ApiErrorBody, ApiErrorCode, Envelope, SpecialFolders } from '@/lib/api-types'
+import type { ApiErrorBody, ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -100,8 +120,24 @@ export interface MessageViewProps {
   envelope?: Envelope
   /** Which real folder names "Trash"/"Archive" resolve to for this account (from
    * `App.tsx`'s one shared `useFolders` call) — Archive/Delete only render when the
-   * corresponding entry is non-null (hidden, not disabled). */
+   * corresponding entry is non-null (hidden, not disabled). Also used to determine
+   * whether the currently-open folder *is* Trash, gating "Permanently delete"
+   * (FR-015 — never offered outside Trash). */
   specialFolders?: SpecialFolders | null
+  /**
+   * The full account-wide folder list (User Story 4, `copy-to-folder-dialog.tsx`'s
+   * destination picker, research.md §8) — the same `Folder[]` `App.tsx`'s one shared
+   * `useFolders` call already fetches, passed down rather than re-fetched here.
+   *
+   * Optional (defaults to `null`, under which the copy dialog shows a "no
+   * destinations available" state rather than failing to render) purely so this
+   * component keeps type-checking against `App.tsx`'s current call site without
+   * editing that file — same wiring-gap convention `folder-list.tsx`'s `accountId`/
+   * `specialFolders` props already document. Once `App.tsx` passes its own
+   * already-fetched `folders` through (a one-line change), "Copy to folder" becomes
+   * fully live with real destinations.
+   */
+  folders?: Folder[] | null
   /** Called with pre-filled `to`/`subject`/`body` when Reply is clicked — `App.tsx`
    * forwards this straight into `ComposeView`'s `initialValues`. */
   onReply?: (initialValues: ComposeInitialValues) => void
@@ -244,6 +280,7 @@ export function MessageView({
   uid,
   envelope,
   specialFolders,
+  folders = null,
   onReply,
   onMessageMoved,
   onMarkedUnread,
@@ -258,6 +295,10 @@ export function MessageView({
   const [showRaw, setShowRaw] = useState(false)
   const [actionPending, setActionPending] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false)
+  const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
+  const [permanentDeletePending, setPermanentDeletePending] = useState(false)
+  const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -265,6 +306,10 @@ export function MessageView({
     setShowRaw(false)
     setActionPending(false)
     setActionError(null)
+    setCopyDialogOpen(false)
+    setPermanentDeleteOpen(false)
+    setPermanentDeletePending(false)
+    setPermanentDeleteError(null)
 
     if (uid === null || folder === null) {
       setState({ status: 'loading' })
@@ -357,6 +402,12 @@ export function MessageView({
   // INBOX) — archiving an already-archived message isn't a real action.
   const isViewingArchive = specialFolders?.archive !== undefined && currentFolder === specialFolders.archive
 
+  // FR-015: "Permanently delete" is only ever offered while viewing Trash itself —
+  // determined by comparing the open folder against specialFolders.trash, same
+  // resolved-name source every other Archive/Delete affordance in this component
+  // already reads from (research.md §3's "derive from the server, don't guess").
+  const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
+
   async function handleArchiveToggle() {
     const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
     if (!destFolder) return
@@ -385,6 +436,36 @@ export function MessageView({
       setActionError(describeActionError(err))
     } finally {
       setActionPending(false)
+    }
+  }
+
+  /** Permanently removes the open message from Trash (FR-014/FR-015) — distinct from
+   * `handleDelete` above, which only ever moves a message *into* Trash. The caller
+   * (the AlertDialog confirmation below) is responsible for the confirmation step
+   * BEFORE this runs; this function performs no confirmation of its own, matching
+   * `deleteFolder`/`renameFolder`'s existing convention. Uses its own pending/error
+   * state (rather than the header's shared `actionPending`/`actionError`) so the
+   * confirmation dialog can show "Deleting…" and surface a failure inline, without
+   * closing over an unrelated action's state. */
+  async function handlePermanentDeleteConfirm() {
+    setPermanentDeletePending(true)
+    setPermanentDeleteError(null)
+    try {
+      await permanentlyDeleteMessage(accountId, currentUid)
+      setPermanentDeleteOpen(false)
+      onMessageMoved?.(currentUid)
+      onFoldersChanged?.()
+    } catch (err) {
+      setPermanentDeleteError(describeActionError(err))
+    } finally {
+      setPermanentDeletePending(false)
+    }
+  }
+
+  function handlePermanentDeleteOpenChange(nextOpen: boolean) {
+    setPermanentDeleteOpen(nextOpen)
+    if (!nextOpen) {
+      setPermanentDeleteError(null)
     }
   }
 
@@ -487,6 +568,17 @@ export function MessageView({
               </Tooltip>
               <DropdownMenuContent align="end">
                 <DropdownMenuItem onClick={() => setShowRaw(true)}>View raw source</DropdownMenuItem>
+                <DropdownMenuSeparator />
+                <DropdownMenuItem onClick={() => setCopyDialogOpen(true)}>
+                  <CopyIcon />
+                  Copy to folder
+                </DropdownMenuItem>
+                {isViewingTrash && (
+                  <DropdownMenuItem variant="destructive" onClick={() => setPermanentDeleteOpen(true)}>
+                    <Trash2Icon />
+                    Permanently delete
+                  </DropdownMenuItem>
+                )}
               </DropdownMenuContent>
             </DropdownMenu>
           </div>
@@ -606,6 +698,41 @@ export function MessageView({
           )}
         </>
       )}
+
+      <CopyToFolderDialog
+        open={copyDialogOpen}
+        onOpenChange={setCopyDialogOpen}
+        accountId={accountId}
+        folder={currentFolder}
+        uid={currentUid}
+        folders={folders}
+      />
+
+      <AlertDialog open={permanentDeleteOpen} onOpenChange={handlePermanentDeleteOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Permanently delete this message?</AlertDialogTitle>
+            <AlertDialogDescription>
+              This cannot be undone — unlike Delete, which just moves a message to Trash, this removes it entirely.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {permanentDeleteError && (
+            <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              {permanentDeleteError}
+            </div>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={permanentDeletePending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={permanentDeletePending}
+              onClick={() => void handlePermanentDeleteConfirm()}
+            >
+              {permanentDeletePending ? 'Deleting…' : 'Permanently delete'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
