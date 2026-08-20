@@ -22,6 +22,13 @@
  * *result's own* folder (which may differ from the folder currently open) rather than
  * assuming every visible row lives in `folder`, since an all-folders search result can
  * belong to any folder.
+ *
+ * User Story 4's "Empty trash" (FR-014) lives in this header, not `folder-list.tsx`'s
+ * sidebar rail or `message-view.tsx`'s per-message toolbar: it's a whole-folder action
+ * that only makes sense while *viewing* Trash, and it needs to be reachable even with
+ * no message currently open (unlike "Permanently delete," which acts on one already-
+ * open message and so lives in `message-view.tsx`'s menu instead). This header already
+ * carries the folder's name and is the one place always visible while Trash is open.
  */
 import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type ReactNode } from 'react'
 import {
@@ -33,11 +40,21 @@ import {
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
-import { ApiError, moveMessage, setMessageFlags } from '@/lib/api'
+import { ApiError, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type { MessageSummary, SearchResult, SearchScope, SpecialFolders } from '@/lib/api-types'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -184,6 +201,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const [searchScope, setSearchScope] = useState<SearchScope>('folder')
   const [searchResultsList, setSearchResultsList] = useState<SearchResult[]>([])
 
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false)
+  const [emptyTrashPending, setEmptyTrashPending] = useState(false)
+  const [emptyTrashError, setEmptyTrashError] = useState<string | null>(null)
+
   // Reset accumulated pages, the fetch window, and any active search whenever the
   // folder changes — none of this view-scoped state should survive a folder switch.
   useEffect(() => {
@@ -195,6 +216,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setUndo(null)
     setSearchQuery('')
     setSearchScope('folder')
+    setEmptyTrashOpen(false)
+    setEmptyTrashPending(false)
+    setEmptyTrashError(null)
   }, [folder])
 
   const { data, error, loading } = useMessages(accountId, folder, win)
@@ -398,6 +422,38 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
+  /** Empties Trash entirely (FR-014) — distinct from every other action here, which
+   * only ever removes/relocates one message. On success the accumulated list is
+   * cleared locally (the folder really is now empty) rather than waiting on a
+   * refetch, matching this component's existing "update local state immediately on a
+   * confirmed server success" pattern for every other action. */
+  async function handleEmptyTrashConfirm() {
+    if (folder === null) return
+    setEmptyTrashPending(true)
+    setEmptyTrashError(null)
+    try {
+      await emptyTrash(accountId)
+      setEmptyTrashOpen(false)
+      setAccumulated([])
+      setHasMore(false)
+      if (selectedUid !== null) {
+        onMessageRemoved?.(null)
+      }
+      onFoldersChanged?.()
+    } catch (err) {
+      setEmptyTrashError(describeActionError(err))
+    } finally {
+      setEmptyTrashPending(false)
+    }
+  }
+
+  function handleEmptyTrashOpenChange(nextOpen: boolean) {
+    setEmptyTrashOpen(nextOpen)
+    if (!nextOpen) {
+      setEmptyTrashError(null)
+    }
+  }
+
   /** Shared row markup for both the normal accumulated folder list and rendered
    * `SearchResult`s — `rowFolder` is the folder this particular message actually
    * lives in (always `folder` for a normal row, but the result's own folder for a
@@ -499,9 +555,24 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // The rail is icon-only now (folder-list.tsx) — this header is the only place the
   // selected folder's actual name is visible outside a tooltip.
   const trimmedSearchQuery = searchQuery.trim()
+  const isViewingTrash = folder !== null && specialFolders?.trash === folder
   const header = folder !== null && (
     <div className="flex flex-col gap-2 border-b p-3">
-      <h2 className="text-sm font-semibold">{folder}</h2>
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-semibold">{folder}</h2>
+        {isViewingTrash && (
+          <Button
+            type="button"
+            variant="ghost"
+            size="xs"
+            className="text-muted-foreground hover:text-destructive"
+            onClick={() => setEmptyTrashOpen(true)}
+          >
+            <Trash2Icon />
+            Empty trash
+          </Button>
+        )}
+      </div>
       <div className="relative">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
@@ -656,6 +727,32 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         </div>
       )}
       <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+
+      <AlertDialog open={emptyTrashOpen} onOpenChange={handleEmptyTrashOpenChange}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Empty trash?</AlertDialogTitle>
+            <AlertDialogDescription>
+              Every message in Trash is permanently deleted. This cannot be undone.
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          {emptyTrashError && (
+            <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+              {emptyTrashError}
+            </div>
+          )}
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={emptyTrashPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              disabled={emptyTrashPending}
+              onClick={() => void handleEmptyTrashConfirm()}
+            >
+              {emptyTrashPending ? 'Emptying…' : 'Empty trash'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 })
