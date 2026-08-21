@@ -258,8 +258,6 @@ function MailboxView() {
         folders={folders}
         foldersLoading={foldersLoading}
         foldersError={foldersError}
-        specialFolders={specialFolders}
-        onFoldersChanged={refetchFolders}
         selectedFolder={selectedFolder}
         onSelectFolder={handleSelectFolder}
         onCompose={handleCompose}
