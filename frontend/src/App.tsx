@@ -292,6 +292,7 @@ function MailboxView() {
                     uid={selectedMessage?.uid ?? null}
                     envelope={selectedMessage?.envelope}
                     specialFolders={specialFolders}
+                    folders={folders}
                     onReply={handleReply}
                     onMessageMoved={handleMessageMovedFromView}
                     onMarkedUnread={(uid) => {
