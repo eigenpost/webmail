@@ -1,0 +1,344 @@
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { FolderSettingsSection } from '@/components/folder-settings-section'
+import type { UseFoldersResult } from '@/hooks/use-folders'
+import type { SessionContextValue } from '@/context/session-context'
+import { ApiError } from '@/lib/api'
+import type { ApiErrorCode, Folder } from '@/lib/api-types'
+
+/**
+ * `specs/005-search-and-folder-management/contracts/search-folder-api.md` defines
+ * `protected_folder`/`conflict` as real server error codes for the folder-mutation
+ * endpoints, but `api-types.ts`'s `ApiErrorCode` union (out of scope for this feature
+ * to extend — see `use-folder-actions.test.ts`'s matching note) predates them. This
+ * narrow cast is test-only scaffolding to construct a realistic `ApiError` for these
+ * codes without widening the shared type.
+ */
+function folderApiError(code: string, message: string, status = 409): ApiError {
+  return new ApiError({ status, code: code as ApiErrorCode, message })
+}
+
+vi.mock('@/hooks/use-folders', () => ({
+  useFolders: vi.fn(),
+}))
+vi.mock('@/hooks/use-session', () => ({
+  useSession: vi.fn(),
+}))
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+  return {
+    ...actual,
+    createFolder: vi.fn(),
+    renameFolder: vi.fn(),
+    deleteFolder: vi.fn(),
+    subscribeFolder: vi.fn(),
+    unsubscribeFolder: vi.fn(),
+  }
+})
+
+import { useFolders } from '@/hooks/use-folders'
+import { useSession } from '@/hooks/use-session'
+import { createFolder, deleteFolder, renameFolder, subscribeFolder, unsubscribeFolder } from '@/lib/api'
+
+const mockedUseFolders = vi.mocked(useFolders)
+const mockedUseSession = vi.mocked(useSession)
+
+function makeFoldersResult(overrides: Partial<UseFoldersResult>): UseFoldersResult {
+  return {
+    data: [],
+    specialFolders: { trash: null, archive: null },
+    error: null,
+    loading: false,
+    refetch: vi.fn(),
+    ...overrides,
+  }
+}
+
+function makeSessionResult(overrides: Partial<SessionContextValue>): SessionContextValue {
+  return {
+    session: { status: 'authenticated', userId: 'user-1', isAdministrator: false, twoFactorEnabled: false },
+    activeAccountId: 'acct-1',
+    setAuthenticated: vi.fn(),
+    setTwoFactorPending: vi.fn(),
+    setUnauthenticated: vi.fn(),
+    setActiveAccountId: vi.fn(),
+    setTwoFactorEnabled: vi.fn(),
+    ...overrides,
+  }
+}
+
+const folders: Folder[] = [
+  { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3 },
+  { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
+  { name: 'Receipts', delimiter: '/', attributes: ['\\Subscribed'], uidValidity: 1, exists: 0, unseen: 0 },
+]
+
+describe('FolderSettingsSection', () => {
+  beforeEach(() => {
+    vi.mocked(createFolder).mockReset()
+    vi.mocked(renameFolder).mockReset()
+    vi.mocked(deleteFolder).mockReset()
+    vi.mocked(subscribeFolder).mockReset()
+    vi.mocked(unsubscribeFolder).mockReset()
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('renders a folder name per row with a subscribed toggle reflecting its state', () => {
+    mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+    render(<FolderSettingsSection />)
+
+    expect(screen.getByText('INBOX')).toBeInTheDocument()
+    expect(screen.getByText('Sent')).toBeInTheDocument()
+    expect(screen.getByText('Receipts')).toBeInTheDocument()
+
+    // Receipts carries \Subscribed; INBOX/Sent don't.
+    const switches = screen.getAllByRole('switch')
+    expect(switches).toHaveLength(3)
+    expect(switches[0]).not.toBeChecked()
+    expect(switches[2]).toBeChecked()
+  })
+
+  it('shows loading skeletons while the initial fetch is pending', () => {
+    mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
+
+    render(<FolderSettingsSection />)
+
+    expect(screen.getByRole('status')).toBeInTheDocument()
+  })
+
+  it('shows the fetch error', () => {
+    mockedUseFolders.mockReturnValue(
+      makeFoldersResult({ data: null, error: new Error('Could not reach the mail server') }),
+    )
+
+    render(<FolderSettingsSection />)
+
+    expect(screen.getByRole('alert')).toHaveTextContent('Could not reach the mail server')
+  })
+
+  describe('subscribe / unsubscribe', () => {
+    it('subscribes a folder when its toggle is switched on', async () => {
+      vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
+      const refetch = vi.fn()
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
+
+      render(<FolderSettingsSection />)
+      const sentRow = screen.getByText('Sent').closest('li')!
+      fireEvent.click(sentRow.querySelector('[role="switch"]')!)
+
+      await waitFor(() => expect(subscribeFolder).toHaveBeenCalledWith('acct-1', 'Sent'))
+      await waitFor(() => expect(refetch).toHaveBeenCalled())
+    })
+
+    it('unsubscribes a folder when its toggle is switched off', async () => {
+      vi.mocked(unsubscribeFolder).mockResolvedValueOnce(undefined)
+      const refetch = vi.fn()
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
+
+      render(<FolderSettingsSection />)
+      const receiptsRow = screen.getByText('Receipts').closest('li')!
+      fireEvent.click(receiptsRow.querySelector('[role="switch"]')!)
+
+      await waitFor(() => expect(unsubscribeFolder).toHaveBeenCalledWith('acct-1', 'Receipts'))
+      await waitFor(() => expect(refetch).toHaveBeenCalled())
+    })
+
+    it('shows the server rejection as a dismissible banner and lets it be dismissed', async () => {
+      vi.mocked(subscribeFolder).mockRejectedValueOnce(folderApiError('conflict', 'folder is already subscribed'))
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      const sentRow = screen.getByText('Sent').closest('li')!
+      fireEvent.click(sentRow.querySelector('[role="switch"]')!)
+
+      const banner = await screen.findByText('folder is already subscribed')
+      expect(banner.closest('[role="alert"]')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
+      await waitFor(() => expect(screen.queryByText('folder is already subscribed')).not.toBeInTheDocument())
+    })
+  })
+
+  describe('create folder', () => {
+    it('opens a dialog from "Add folder" and creates a top-level folder on submit', async () => {
+      vi.mocked(createFolder).mockResolvedValueOnce({
+        name: 'Receipts 2',
+        delimiter: '/',
+        attributes: [],
+        uidValidity: 1,
+        exists: 0,
+        unseen: 0,
+      })
+      vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
+      const refetch = vi.fn()
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
+
+      render(<FolderSettingsSection />)
+      fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+
+      const nameInput = await screen.findByLabelText('Name')
+      fireEvent.change(nameInput, { target: { value: 'Receipts 2' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Create folder' }))
+
+      await waitFor(() => expect(createFolder).toHaveBeenCalledWith('acct-1', '', 'Receipts 2'))
+      await waitFor(() => expect(refetch).toHaveBeenCalled())
+      await waitFor(() => expect(screen.queryByLabelText('Name')).not.toBeInTheDocument())
+    })
+
+    it('shows the server error verbatim and keeps the dialog open on a 409 conflict', async () => {
+      vi.mocked(createFolder).mockRejectedValueOnce(
+        folderApiError('conflict', 'a folder named Receipts already exists'),
+      )
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+
+      const nameInput = await screen.findByLabelText('Name')
+      fireEvent.change(nameInput, { target: { value: 'Receipts' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Create folder' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('a folder named Receipts already exists')
+      expect(screen.getByLabelText('Name')).toBeInTheDocument()
+    })
+  })
+
+  describe('rename folder', () => {
+    it('renames a non-protected folder via its Rename button', async () => {
+      vi.mocked(renameFolder).mockResolvedValueOnce(undefined)
+      const refetch = vi.fn()
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
+
+      render(<FolderSettingsSection />)
+      const receiptsRow = screen.getByText('Receipts').closest('li')!
+      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Rename Receipts' }))
+
+      const input = await screen.findByLabelText('New name')
+      expect(input).toHaveValue('Receipts')
+      fireEvent.change(input, { target: { value: 'Receipts 2026' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+      await waitFor(() => expect(renameFolder).toHaveBeenCalledWith('acct-1', 'Receipts', 'Receipts 2026'))
+      await waitFor(() => expect(refetch).toHaveBeenCalled())
+    })
+
+    it('shows the server error verbatim and keeps the dialog open on a 409 conflict', async () => {
+      vi.mocked(renameFolder).mockRejectedValueOnce(folderApiError('conflict', 'a folder named Sent already exists'))
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      const receiptsRow = screen.getByText('Receipts').closest('li')!
+      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Rename Receipts' }))
+
+      const input = await screen.findByLabelText('New name')
+      fireEvent.change(input, { target: { value: 'Sent' } })
+      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('a folder named Sent already exists')
+    })
+
+    it('disables Rename and Delete for INBOX', () => {
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      const inboxRow = screen.getByText('INBOX').closest('li')!
+
+      expect(within(inboxRow).getByRole('button', { name: 'Rename INBOX' })).toBeDisabled()
+      expect(within(inboxRow).getByRole('button', { name: 'Delete INBOX' })).toBeDisabled()
+
+      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Rename INBOX' }))
+      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Delete INBOX' }))
+      expect(renameFolder).not.toHaveBeenCalled()
+      expect(deleteFolder).not.toHaveBeenCalled()
+    })
+
+    it('explains why on focus, for a keyboard user who can\'t hover', async () => {
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      const inboxRow = screen.getByText('INBOX').closest('li')!
+      fireEvent.focus(within(inboxRow).getByRole('button', { name: 'Delete INBOX' }))
+
+      expect(await screen.findByText("This is a protected folder and can't be deleted.")).toBeInTheDocument()
+    })
+
+    it('disables Rename and Delete for the special-use Trash folder', () => {
+      const foldersWithTrash: Folder[] = [
+        ...folders,
+        { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+      ]
+      mockedUseFolders.mockReturnValue(
+        makeFoldersResult({ data: foldersWithTrash, specialFolders: { trash: 'Deleted Items', archive: null } }),
+      )
+
+      render(<FolderSettingsSection />)
+      const trashRow = screen.getByText('Deleted Items').closest('li')!
+
+      expect(within(trashRow).getByRole('button', { name: 'Rename Deleted Items' })).toBeDisabled()
+      expect(within(trashRow).getByRole('button', { name: 'Delete Deleted Items' })).toBeDisabled()
+    })
+  })
+
+  describe('delete folder', () => {
+    it('requires confirmation before deleting, and does nothing on cancel', async () => {
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      const receiptsRow = screen.getByText('Receipts').closest('li')!
+      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Delete Receipts' }))
+
+      expect(await screen.findByRole('alertdialog')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(deleteFolder).not.toHaveBeenCalled()
+    })
+
+    it('deletes the folder after confirming', async () => {
+      vi.mocked(deleteFolder).mockResolvedValueOnce(undefined)
+      const refetch = vi.fn()
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
+
+      render(<FolderSettingsSection />)
+      const receiptsRow = screen.getByText('Receipts').closest('li')!
+      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Delete Receipts' }))
+
+      await screen.findByRole('alertdialog')
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+      await waitFor(() => expect(deleteFolder).toHaveBeenCalledWith('acct-1', 'Receipts'))
+      await waitFor(() => expect(refetch).toHaveBeenCalled())
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    })
+
+    it('shows the server error verbatim and keeps the confirmation open on failure', async () => {
+      vi.mocked(deleteFolder).mockRejectedValueOnce(folderApiError('protected_folder', 'Sent cannot be deleted'))
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      const sentRow = screen.getByText('Sent').closest('li')!
+      fireEvent.click(within(sentRow).getByRole('button', { name: 'Delete Sent' }))
+
+      await screen.findByRole('alertdialog')
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent('Sent cannot be deleted')
+      expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    })
+  })
+
+  it('shows a message instead of the list when there is no active account', () => {
+    mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: false }))
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: null }))
+
+    render(<FolderSettingsSection />)
+
+    expect(screen.getByText(/select an account/i)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Add folder' })).not.toBeInTheDocument()
+  })
+})
