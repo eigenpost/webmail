@@ -3,7 +3,9 @@
  * `protected-route.tsx`'s `ProtectedRoute` (any authenticated person — the Recovery
  * tab below is what's administrator-gated, not the route). It's the one destination
  * everything that used to be its own rail icon/`Sheet` now lives behind: full account
- * management (`account-settings-section.tsx`), two-factor authentication
+ * management (`account-settings-section.tsx`), folder create/rename/delete/subscribe
+ * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
+ * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`two-factor-settings.tsx`), and — for administrators only — account recovery
  * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
  * enforcement stays server-side; this is UX, matching the former `/admin` route's
@@ -16,12 +18,13 @@ import { Link } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
+import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { TwoFactorSettings } from '@/components/two-factor-settings'
 import { Button } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
 
-type SettingsTab = 'accounts' | 'security' | 'recovery'
+type SettingsTab = 'accounts' | 'folders' | 'security' | 'recovery'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -30,6 +33,7 @@ export function SettingsView() {
 
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'accounts', label: 'Accounts' },
+    { id: 'folders', label: 'Folders' },
     { id: 'security', label: 'Security' },
     ...(isAdministrator ? [{ id: 'recovery' as const, label: 'Recovery' }] : []),
   ]
@@ -67,6 +71,7 @@ export function SettingsView() {
 
         <main className="min-h-0 flex-1 overflow-y-auto p-6">
           {tab === 'accounts' && <AccountSettingsSection />}
+          {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'security' && <TwoFactorSettings />}
           {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
         </main>
