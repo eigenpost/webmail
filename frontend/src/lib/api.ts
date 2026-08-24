@@ -11,6 +11,8 @@ import type {
   AccountListItem,
   ApiErrorBody,
   ApiErrorCode,
+  BulkActionRequest,
+  BulkActionResponse,
   CopyMessageResponse,
   Folder,
   FoldersResponse,
@@ -563,6 +565,50 @@ export async function searchMessages(
     await throwApiError(response)
   }
   return (await response.json()) as SearchResponse
+}
+
+/**
+ * The backend's own per-request bulk-action cap (`specs/005-search-and-folder-
+ * management`'s FR-018, mirrored exactly — see `search-folder-api.md`'s
+ * `400 batch_too_large`). Callers of `bulkMessageAction` below MUST check
+ * `request.targets.length` against this constant BEFORE calling it (research.md §5,
+ * FR-019) — `bulkMessageAction` itself performs no such check, it only sends the
+ * request. Kept here (not re-derived from a server response) since there is no
+ * discovery endpoint for it.
+ */
+export const BULK_ACTION_MAX_TARGETS = 500
+
+/**
+ * POST /api/v1/accounts/{accountID}/messages/bulk
+ *
+ * Backed by `specs/005-search-and-folder-management`'s `Engine.BulkSetFlags`/
+ * `BulkMove`/`BulkDelete` (FR-013–FR-015, FR-018). A single account-level endpoint
+ * (not nested under one folder) since `request.targets` may each live in a different
+ * folder (e.g. all-folders search results). Resolves with `{ results }` on `200 OK`
+ * even when every individual target's `error` is non-null (FR-015) — callers MUST
+ * inspect each `BulkActionResultItem.error`, never infer overall success from the HTTP
+ * status alone. Throws `ApiError` otherwise, including `400 bad_request` with code
+ * `batch_too_large` as a defense-in-depth fallback if a caller skips the
+ * `BULK_ACTION_MAX_TARGETS` check above or the constant ever drifts from the backend's.
+ */
+export async function bulkMessageAction(
+  accountId: string,
+  request: BulkActionRequest,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<BulkActionResponse> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/messages/bulk`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as BulkActionResponse
 }
 
 /**
