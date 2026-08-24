@@ -14,7 +14,7 @@
  * in isn't a meaningful action (spec.md's Edge Cases), so this dialog prevents it by
  * construction instead of sending a confusing request.
  */
-import { useId, useState } from 'react'
+import { useId, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import {
   Dialog,
@@ -93,7 +93,8 @@ export function CopyToFolderDialog({
     onOpenChange(nextOpen)
   }
 
-  async function handleCopy() {
+  async function handleCopy(event?: FormEvent) {
+    event?.preventDefault()
     if (!destFolder) return
     setState({ status: 'pending' })
     try {
@@ -129,7 +130,7 @@ export function CopyToFolderDialog({
             Copied to &quot;{state.destFolder}&quot;.
           </div>
         ) : (
-          <div className="flex flex-col gap-1.5">
+          <form id={formId} onSubmit={(event) => void handleCopy(event)} className="flex flex-col gap-1.5">
             <Label htmlFor={`${formId}-dest-folder`}>Destination folder</Label>
             {noDestinationsAvailable ? (
               <p className="text-sm text-muted-foreground">No other folders are available to copy into.</p>
@@ -147,7 +148,7 @@ export function CopyToFolderDialog({
                 </SelectContent>
               </Select>
             )}
-          </div>
+          </form>
         )}
 
         <DialogFooter>
@@ -156,11 +157,7 @@ export function CopyToFolderDialog({
               Done
             </Button>
           ) : (
-            <Button
-              type="button"
-              onClick={() => void handleCopy()}
-              disabled={pending || !destFolder || noDestinationsAvailable}
-            >
+            <Button type="submit" form={formId} disabled={pending || !destFolder || noDestinationsAvailable}>
               {pending ? 'Copying…' : 'Copy'}
             </Button>
           )}

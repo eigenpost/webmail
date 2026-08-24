@@ -130,12 +130,10 @@ export interface MessageViewProps {
    * `useFolders` call already fetches, passed down rather than re-fetched here.
    *
    * Optional (defaults to `null`, under which the copy dialog shows a "no
-   * destinations available" state rather than failing to render) purely so this
-   * component keeps type-checking against `App.tsx`'s current call site without
-   * editing that file — same wiring-gap convention `folder-list.tsx`'s `accountId`/
-   * `specialFolders` props already document. Once `App.tsx` passes its own
-   * already-fetched `folders` through (a one-line change), "Copy to folder" becomes
-   * fully live with real destinations.
+   * destinations available" state rather than failing to render) so this component
+   * degrades gracefully if ever rendered without it — `App.tsx` already passes its
+   * own already-fetched `folders` through, so "Copy to folder" is fully live with
+   * real destinations in the running app.
    */
   folders?: Folder[] | null
   /** Called with pre-filled `to`/`subject`/`body` when Reply is clicked — `App.tsx`
@@ -574,10 +572,13 @@ export function MessageView({
                   Copy to folder
                 </DropdownMenuItem>
                 {isViewingTrash && (
-                  <DropdownMenuItem variant="destructive" onClick={() => setPermanentDeleteOpen(true)}>
-                    <Trash2Icon />
-                    Permanently delete
-                  </DropdownMenuItem>
+                  <>
+                    <DropdownMenuSeparator />
+                    <DropdownMenuItem variant="destructive" onClick={() => setPermanentDeleteOpen(true)}>
+                      <Trash2Icon />
+                      Permanently delete
+                    </DropdownMenuItem>
+                  </>
                 )}
               </DropdownMenuContent>
             </DropdownMenu>
