@@ -7,6 +7,9 @@ import type { SessionContextValue } from '@/context/session-context'
 vi.mock('@/components/account-settings-section', () => ({
   AccountSettingsSection: () => <div>Accounts section content</div>,
 }))
+vi.mock('@/components/folder-settings-section', () => ({
+  FolderSettingsSection: () => <div>Folders section content</div>,
+}))
 vi.mock('@/components/two-factor-settings', () => ({
   TwoFactorSettings: () => <div>Security section content</div>,
 }))
@@ -53,6 +56,16 @@ describe('SettingsView', () => {
 
     expect(screen.getByText('Accounts section content')).toBeInTheDocument()
     expect(screen.queryByText('Security section content')).not.toBeInTheDocument()
+  })
+
+  it('switches to the Folders section', () => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+
+    renderSettingsView()
+    fireEvent.click(screen.getByRole('button', { name: 'Folders' }))
+
+    expect(screen.getByText('Folders section content')).toBeInTheDocument()
+    expect(screen.queryByText('Accounts section content')).not.toBeInTheDocument()
   })
 
   it('switches to the Security section', () => {
