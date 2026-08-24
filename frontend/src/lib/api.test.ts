@@ -4,6 +4,8 @@ import {
   addAccount,
   adminDisableTwoFactor,
   ApiError,
+  BULK_ACTION_MAX_TARGETS,
+  bulkMessageAction,
   completeTwoFactorLogin,
   copyMessage,
   createFolder,
@@ -43,6 +45,8 @@ import {
 import type {
   AccountConfigRequest,
   AccountListItem,
+  BulkActionRequest,
+  BulkActionResultItem,
   Folder,
   LoginRequest,
   LoginResult,
@@ -541,6 +545,133 @@ describe('api.ts', () => {
         status: 404,
         code: 'unsupported_extension',
       })
+    })
+  })
+
+  describe('bulkMessageAction', () => {
+    it('exports BULK_ACTION_MAX_TARGETS matching the backend cap (specs/005 FR-018)', () => {
+      expect(BULK_ACTION_MAX_TARGETS).toBe(500)
+    })
+
+    it('sends a set_flags bulk request as-is and returns per-target results', async () => {
+      const results: BulkActionResultItem[] = [
+        { folder: 'INBOX', uid: 101, error: null },
+        { folder: 'Receipts', uid: 55, error: null },
+      ]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
+
+      const request: BulkActionRequest = {
+        action: 'set_flags',
+        targets: [
+          { folder: 'INBOX', uid: 101 },
+          { folder: 'Receipts', uid: 55 },
+        ],
+        add: ['\\Seen'],
+        remove: [],
+      }
+      const result = await bulkMessageAction('acct-1', request, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/messages/bulk`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(request),
+      })
+      expect(result).toEqual({ results })
+    })
+
+    it('sends a move bulk request and returns results carrying newUid', async () => {
+      const results: BulkActionResultItem[] = [{ folder: 'INBOX', uid: 101, error: null, newUid: 900 }]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
+
+      const request: BulkActionRequest = {
+        action: 'move',
+        targets: [{ folder: 'INBOX', uid: 101 }],
+        destFolder: 'Archive',
+      }
+      const result = await bulkMessageAction('acct-1', request, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/messages/bulk`,
+        expect.objectContaining({ body: JSON.stringify(request) }),
+      )
+      expect(result).toEqual({ results })
+    })
+
+    it('sends a delete bulk request with no extra fields beyond action/targets', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(200, {
+          results: [
+            { folder: 'INBOX', uid: 101, error: null },
+            { folder: 'INBOX', uid: 102, error: null },
+          ],
+        }),
+      )
+
+      const request: BulkActionRequest = {
+        action: 'delete',
+        targets: [
+          { folder: 'INBOX', uid: 101 },
+          { folder: 'INBOX', uid: 102 },
+        ],
+      }
+      await bulkMessageAction('acct-1', request, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/messages/bulk`,
+        expect.objectContaining({ body: JSON.stringify(request) }),
+      )
+    })
+
+    it('resolves with a 200 even when every target failed, surfacing each error individually', async () => {
+      const results: BulkActionResultItem[] = [
+        { folder: 'INBOX', uid: 101, error: 'not_found: message no longer exists' },
+        { folder: 'Receipts', uid: 55, error: 'imap_unavailable: connection reset' },
+      ]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
+
+      const result = await bulkMessageAction(
+        'acct-1',
+        { action: 'delete', targets: [{ folder: 'INBOX', uid: 101 }, { folder: 'Receipts', uid: 55 }] },
+        BASE_URL,
+      )
+
+      expect(result.results.every((r) => r.error !== null)).toBe(true)
+      expect(result).toEqual({ results })
+    })
+
+    it('resolves with a mixed success/failure results array on a 200', async () => {
+      const results: BulkActionResultItem[] = [
+        { folder: 'INBOX', uid: 101, error: null },
+        { folder: 'INBOX', uid: 102, error: 'not_found: message no longer exists' },
+      ]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
+
+      const result = await bulkMessageAction(
+        'acct-1',
+        { action: 'delete', targets: [{ folder: 'INBOX', uid: 101 }, { folder: 'INBOX', uid: 102 }] },
+        BASE_URL,
+      )
+
+      expect(result.results.filter((r) => r.error === null)).toHaveLength(1)
+      expect(result.results.filter((r) => r.error !== null)).toHaveLength(1)
+    })
+
+    it('throws a distinguishable ApiError for batch_too_large (defense-in-depth 400)', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(400, { error: 'batch_too_large', message: 'at most 500 targets per request' }),
+      )
+
+      await expect(
+        bulkMessageAction('acct-1', { action: 'delete', targets: [{ folder: 'INBOX', uid: 1 }] }, BASE_URL),
+      ).rejects.toMatchObject({ status: 400, code: 'batch_too_large' })
+    })
+
+    it('throws a distinguishable ApiError for imap_unavailable', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
+
+      await expect(
+        bulkMessageAction('acct-1', { action: 'delete', targets: [{ folder: 'INBOX', uid: 1 }] }, BASE_URL),
+      ).rejects.toMatchObject({ status: 502, code: 'imap_unavailable' })
     })
   })
 
