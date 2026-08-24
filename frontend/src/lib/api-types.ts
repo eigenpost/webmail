@@ -109,6 +109,45 @@ export interface CopyMessageResponse {
   newUid: number | null
 }
 
+/**
+ * Mirrors `specs/005-search-and-folder-management/contracts/search-folder-api.md`'s
+ * `POST .../messages/bulk` request/response shapes
+ * (`006-search-and-folder-management-frontend`'s `contracts/frontend-api.md`, User
+ * Story 5). One entry of a `BulkActionRequest`'s `targets` array — a message address
+ * spanning both `folder` and `uid` since bulk targets (especially from an all-folders
+ * search) can live in different folders, unlike the single-message endpoints which take
+ * `folder` as a separate path segment.
+ */
+export interface BulkTarget {
+  folder: string
+  uid: number
+}
+
+/** Mirrors `POST .../messages/bulk`'s request body — a discriminated union on
+ * `action`. `'delete'` moves each target to Trash (the existing move-to-Trash
+ * semantics, resolved server-side); it is not the permanent-delete endpoint. */
+export type BulkActionRequest =
+  | { action: 'set_flags'; targets: BulkTarget[]; add: string[]; remove: string[] }
+  | { action: 'move'; targets: BulkTarget[]; destFolder: string }
+  | { action: 'delete'; targets: BulkTarget[] }
+
+/** One entry of `POST .../messages/bulk`'s `200 OK` `results` array — per-target
+ * outcome, never inferred from the overall HTTP status (a `200 OK` is returned even
+ * when every target's `error` is non-null). `newUid` is only ever present for
+ * `action: 'move'` results, mirroring `MoveMessageResult`'s nullable-when-no-UIDPLUS
+ * contract. */
+export interface BulkActionResultItem {
+  folder: string
+  uid: number
+  error: string | null
+  newUid?: number | null
+}
+
+/** Mirrors `POST .../messages/bulk`'s full `200 OK` response shape. */
+export interface BulkActionResponse {
+  results: BulkActionResultItem[]
+}
+
 /** The documented `error` codes shared across all endpoints. */
 export type ApiErrorCode =
   | 'imap_unavailable'
