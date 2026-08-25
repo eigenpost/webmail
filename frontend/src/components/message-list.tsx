@@ -34,17 +34,29 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type Reac
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  FlagIcon,
+  FlagOffIcon,
+  FolderInputIcon,
   MailIcon,
   MailOpenIcon,
   SearchIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
-import { ApiError, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
+import { ApiError, BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
-import type { MessageSummary, SearchResult, SearchScope, SpecialFolders } from '@/lib/api-types'
+import type {
+  BulkActionRequest,
+  BulkActionResultItem,
+  BulkTarget,
+  Folder,
+  MessageSummary,
+  SearchResult,
+  SearchScope,
+  SpecialFolders,
+} from '@/lib/api-types'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -56,8 +68,10 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { cn } from '@/lib/utils'
@@ -68,6 +82,12 @@ export interface MessageListProps {
   selectedUid: number | null
   onSelectMessage: (message: MessageSummary) => void
   specialFolders?: SpecialFolders | null
+  /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
+   * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
+   * `copy-to-folder-dialog.tsx` uses) — `null`/`undefined`/empty is treated as "no
+   * destinations available yet," which hides the bulk Move control entirely rather
+   * than rendering a broken/empty picker. */
+  folders?: Folder[] | null
   /** Called only when the message that was just archived/deleted was the one
    * currently selected — `nextMessage` is the sensible replacement selection (the
    * next-oldest remaining message, or `null` if the folder is now empty), so
@@ -151,6 +171,40 @@ function describeSearchError(err: unknown): string {
   return err instanceof Error ? err.message : 'Something went wrong searching your messages.'
 }
 
+/** Keyed by `${folder}:${uid}` (data-model.md's `MessageSelection`) — carries both
+ * fields, not just `uid`, because search-across-folders results (and, in principle,
+ * the normal accumulated list and a search view together) can hold colliding uids
+ * that only differ by which folder they actually live in. Scoped to whatever is
+ * currently rendered (loaded/paginated-in), never "every message in the folder"
+ * (spec.md's Edge Cases) — see `visibleTargets` below for what "select all visible"
+ * actually iterates. */
+type MessageSelection = Map<string, BulkTarget>
+
+/** User Story 5's five bulk actions — each maps to one `BulkActionRequest` shape
+ * (`buildBulkRequest` below). `mark_read`/`mark_unread` and `flag`/`unflag` are two
+ * pairs of `set_flags` requests rather than a single context-dependent toggle (like the
+ * per-row Mark read/unread button uses) because a multi-message selection can contain
+ * a mix of read and unread (or flagged/unflagged) messages with no single "opposite"
+ * to toggle to. */
+type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete'
+
+function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], destFolder?: string): BulkActionRequest {
+  switch (kind) {
+    case 'mark_read':
+      return { action: 'set_flags', targets, add: ['\\Seen'], remove: [] }
+    case 'mark_unread':
+      return { action: 'set_flags', targets, add: [], remove: ['\\Seen'] }
+    case 'flag':
+      return { action: 'set_flags', targets, add: ['\\Flagged'], remove: [] }
+    case 'unflag':
+      return { action: 'set_flags', targets, add: [], remove: ['\\Flagged'] }
+    case 'move':
+      return { action: 'move', targets, destFolder: destFolder ?? '' }
+    case 'delete':
+      return { action: 'delete', targets }
+  }
+}
+
 interface PendingUndo {
   message: MessageSummary
   index: number
@@ -179,6 +233,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     selectedUid,
     onSelectMessage,
     specialFolders,
+    folders,
     onMessageRemoved,
     onFoldersChanged,
     onMessagesChanged,
@@ -205,6 +260,20 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const [emptyTrashPending, setEmptyTrashPending] = useState(false)
   const [emptyTrashError, setEmptyTrashError] = useState<string | null>(null)
 
+  // User Story 5 (bulk actions) — see `MessageSelection`'s own doc comment for the
+  // keying rule. `bulkMoveDest` is the Move `Select`'s own controlled value, reset
+  // after every bulk attempt so a repeat Move always starts from the placeholder
+  // rather than silently reusing the last destination. `bulkError` covers both the
+  // client-side batch-cap guard (FR-019) and any thrown request failure; `bulkFailures`
+  // holds the last request's per-target failures (FR-018) — populated independently of
+  // `bulkError` since a bulk request can resolve `200 OK` with individual failures
+  // rather than throwing at all.
+  const [selection, setSelection] = useState<MessageSelection>(new Map())
+  const [bulkPending, setBulkPending] = useState(false)
+  const [bulkMoveDest, setBulkMoveDest] = useState('')
+  const [bulkError, setBulkError] = useState<string | null>(null)
+  const [bulkFailures, setBulkFailures] = useState<BulkActionResultItem[]>([])
+
   // Reset accumulated pages, the fetch window, and any active search whenever the
   // folder changes — none of this view-scoped state should survive a folder switch.
   useEffect(() => {
@@ -219,6 +288,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setEmptyTrashOpen(false)
     setEmptyTrashPending(false)
     setEmptyTrashError(null)
+    // Selection is scoped to messages currently rendered — a fresh folder invalidates
+    // every previously-selected row (data-model.md's "cleared on folder navigation").
+    setSelection(new Map())
+    setBulkError(null)
+    setBulkFailures([])
   }, [folder])
 
   const { data, error, loading } = useMessages(accountId, folder, win)
@@ -454,6 +528,127 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
+  function toggleSelected(rowFolder: string, uid: number) {
+    const key = `${rowFolder}:${uid}`
+    setSelection((prev) => {
+      const next = new Map(prev)
+      if (next.has(key)) {
+        next.delete(key)
+      } else {
+        next.set(key, { folder: rowFolder, uid })
+      }
+      return next
+    })
+  }
+
+  function handleClearSelection() {
+    setSelection(new Map())
+    setBulkError(null)
+    setBulkFailures([])
+  }
+
+  /** Applies a bulk request's *successful* per-target results to whichever of
+   * `accumulated`/`searchResultsList` currently holds each affected message —
+   * mirrors `handleToggleRead`/`handleMove`'s "update local state immediately on a
+   * confirmed server success" pattern, just across every succeeded target at once
+   * instead of one message. Failed targets are left completely untouched in both
+   * lists (their rows keep whatever state they already had) — only `bulkFailures`
+   * reflects them, per FR-018. */
+  function applyBulkSuccess(kind: BulkActionKind, succeeded: BulkActionResultItem[], currentFolder: string) {
+    if (succeeded.length === 0) return
+    const successKeys = new Set(succeeded.map((r) => `${r.folder}:${r.uid}`))
+
+    if (kind === 'move' || kind === 'delete') {
+      let selectedWasRemoved = false
+      let nextSelection: MessageSummary | null = null
+      const remaining = accumulated.filter((m, index) => {
+        const match = successKeys.has(`${currentFolder}:${m.uid}`)
+        if (match && m.uid === selectedUid) {
+          selectedWasRemoved = true
+          nextSelection = accumulated[index + 1] ?? accumulated[index - 1] ?? null
+        }
+        return !match
+      })
+      setAccumulated(remaining)
+      setSearchResultsList((prev) => prev.filter((r) => !successKeys.has(`${r.folder}:${r.message.uid}`)))
+      if (selectedWasRemoved) {
+        onMessageRemoved?.(nextSelection)
+      }
+      return
+    }
+
+    // The four `set_flags`-derived kinds: apply the same add/remove pair every
+    // successful target got, to every row (in either list) that target names.
+    const addFlag = kind === 'mark_read' ? '\\Seen' : kind === 'flag' ? '\\Flagged' : null
+    const removeFlag = kind === 'mark_unread' ? '\\Seen' : kind === 'unflag' ? '\\Flagged' : null
+    const applyFlags = (flags: string[]) => {
+      let next = flags
+      if (removeFlag) next = next.filter((f) => f !== removeFlag)
+      if (addFlag && !next.includes(addFlag)) next = [...next, addFlag]
+      return next
+    }
+    setAccumulated((prev) =>
+      prev.map((m) => (successKeys.has(`${currentFolder}:${m.uid}`) ? { ...m, flags: applyFlags(m.flags) } : m)),
+    )
+    setSearchResultsList((prev) =>
+      prev.map((r) =>
+        successKeys.has(`${r.folder}:${r.message.uid}`)
+          ? { ...r, message: { ...r.message, flags: applyFlags(r.message.flags) } }
+          : r,
+      ),
+    )
+    if (kind === 'mark_read' || kind === 'mark_unread') {
+      // Same reasoning as `handleToggleRead`'s own call: keeps `App.tsx`'s
+      // explicit-unread protection set in sync with every row this bulk action
+      // actually changed in the currently-open folder (a search result belonging to a
+      // different folder doesn't affect this folder's own unread bookkeeping).
+      succeeded.forEach((r) => {
+        if (r.folder === currentFolder) onReadStateChanged?.(r.uid, kind === 'mark_read')
+      })
+    }
+  }
+
+  /** Runs one bulk action against the whole current selection (FR-017). Enforces the
+   * client-side batch-cap guard (FR-019, research.md §5) BEFORE ever calling
+   * `bulkMessageAction` — the server's own `400 batch_too_large` stays as a
+   * defense-in-depth fallback the `catch` below still handles cleanly, but the normal
+   * path never reaches it. On a fully-successful response the selection clears
+   * (FR-017); on any per-target failure it's left alone so the person can see exactly
+   * what failed and retry without having to re-select everything (FR-018). */
+  async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
+    if (folder === null) return
+    const targets = Array.from(selection.values())
+    if (targets.length === 0) return
+    if (targets.length > BULK_ACTION_MAX_TARGETS) {
+      setBulkError(
+        `You can act on up to ${BULK_ACTION_MAX_TARGETS} messages at once — ${targets.length} are currently selected. Narrow your selection and try again.`,
+      )
+      return
+    }
+    setBulkError(null)
+    setBulkFailures([])
+    setBulkPending(true)
+    try {
+      const request = buildBulkRequest(kind, targets, destFolder)
+      const { results } = await bulkMessageAction(accountId, request)
+      const succeeded = results.filter((r) => r.error === null)
+      const failed = results.filter((r) => r.error !== null)
+      applyBulkSuccess(kind, succeeded, folder)
+      setBulkFailures(failed)
+      if (failed.length === 0) {
+        setSelection(new Map())
+      }
+      if (succeeded.length > 0) {
+        onFoldersChanged?.()
+      }
+    } catch (err) {
+      setBulkError(describeActionError(err))
+    } finally {
+      setBulkPending(false)
+      setBulkMoveDest('')
+    }
+  }
+
   /** Shared row markup for both the normal accumulated folder list and rendered
    * `SearchResult`s — `rowFolder` is the folder this particular message actually
    * lives in (always `folder` for a normal row, but the result's own folder for a
@@ -471,14 +666,22 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const isUnread = !message.flags.includes('\\Seen')
     const from = message.envelope.from[0] ?? '(unknown sender)'
     const dateLabel = formatCompactTimestamp(message.envelope.date)
+    const subjectLabel = message.envelope.subject || '(no subject)'
+    const isChecked = selection.has(`${rowFolder}:${message.uid}`)
     return (
-      <li key={isSearchRow ? `${rowFolder}:${message.uid}` : message.uid} className="group relative">
+      <li key={isSearchRow ? `${rowFolder}:${message.uid}` : message.uid} className="group relative flex items-center gap-1 pl-2">
+        <Checkbox
+          checked={isChecked}
+          onCheckedChange={() => toggleSelected(rowFolder, message.uid)}
+          aria-label={`Select message from ${from}: ${subjectLabel}`}
+          className="shrink-0"
+        />
         <button
           type="button"
           onClick={() => onSelectMessage(message)}
           aria-current={isSelected ? 'true' : undefined}
           className={cn(
-            'flex w-full flex-col items-start gap-0.5 rounded-lg px-2.5 py-1.5 text-left text-sm transition-colors hover:bg-muted',
+            'flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted',
             isSelected && 'bg-muted',
           )}
         >
@@ -556,6 +759,153 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // selected folder's actual name is visible outside a tooltip.
   const trimmedSearchQuery = searchQuery.trim()
   const isViewingTrash = folder !== null && specialFolders?.trash === folder
+
+  // "Select all visible" (FR-016) means exactly what's currently rendered — the
+  // accumulated folder list, or the search results list when a search is actually
+  // showing (not just debouncing/loading) — never every message the folder actually
+  // holds (spec.md's Edge Cases). `hasActiveSearch` alone isn't enough here: while a
+  // search errored or hasn't resolved its first page yet, `searchResultsList` may
+  // still hold a prior query's stale rows that the `body` switch above no longer
+  // renders as the "search" branch's success case, so mirror that same distinction.
+  const isShowingSearchResults = hasActiveSearch && !searchError
+  const visibleTargets: BulkTarget[] =
+    folder === null
+      ? []
+      : isShowingSearchResults
+        ? searchResultsList.map((r) => ({ folder: r.folder, uid: r.message.uid }))
+        : accumulated.map((m) => ({ folder, uid: m.uid }))
+  const visibleKeys = visibleTargets.map((t) => `${t.folder}:${t.uid}`)
+  const selectedVisibleCount = visibleKeys.filter((key) => selection.has(key)).length
+  const allVisibleSelected = visibleKeys.length > 0 && selectedVisibleCount === visibleKeys.length
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected
+
+  function handleToggleSelectAllVisible() {
+    setSelection((prev) => {
+      const next = new Map(prev)
+      if (allVisibleSelected) {
+        visibleTargets.forEach((t) => next.delete(`${t.folder}:${t.uid}`))
+      } else {
+        visibleTargets.forEach((t) => next.set(`${t.folder}:${t.uid}`, t))
+      }
+      return next
+    })
+  }
+
+  /** Best-effort label for a bulk-failure item (FR-018's "identify which specific
+   * messages failed" — a bare `folder:uid` pair means nothing to a person). Looks the
+   * message up in whichever local list still has it; a message removed from view by
+   * some other means before this render falls back to the raw address. */
+  function findMessageLabel(targetFolder: string, uid: number): string {
+    const fromAccumulated = targetFolder === folder ? accumulated.find((m) => m.uid === uid) : undefined
+    if (fromAccumulated) return fromAccumulated.envelope.subject || '(no subject)'
+    const fromSearch = searchResultsList.find((r) => r.folder === targetFolder && r.message.uid === uid)
+    if (fromSearch) return fromSearch.message.envelope.subject || '(no subject)'
+    return `${targetFolder} #${uid}`
+  }
+
+  const moveDestinations = (folders ?? []).filter((candidate) => candidate.name !== folder)
+
+  const selectionBar = folder !== null && visibleTargets.length > 0 && (
+    <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-xs">
+      <Checkbox
+        checked={allVisibleSelected}
+        indeterminate={someVisibleSelected}
+        onCheckedChange={handleToggleSelectAllVisible}
+        aria-label={allVisibleSelected ? 'Deselect all visible messages' : 'Select all visible messages'}
+      />
+      {selection.size === 0 ? (
+        <span className="text-muted-foreground">Select messages</span>
+      ) : (
+        <>
+          <span className="font-medium">
+            {selection.size} selected{bulkPending && ' — applying…'}
+          </span>
+          <div className="flex flex-wrap items-center gap-1">
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={bulkPending}
+              onClick={() => void handleBulkAction('mark_read')}
+            >
+              <MailOpenIcon />
+              Mark read
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={bulkPending}
+              onClick={() => void handleBulkAction('mark_unread')}
+            >
+              <MailIcon />
+              Mark unread
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={bulkPending}
+              onClick={() => void handleBulkAction('flag')}
+            >
+              <FlagIcon />
+              Flag
+            </Button>
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              disabled={bulkPending}
+              onClick={() => void handleBulkAction('unflag')}
+            >
+              <FlagOffIcon />
+              Unflag
+            </Button>
+            {moveDestinations.length > 0 && (
+              <Select
+                value={bulkMoveDest}
+                onValueChange={(value) => {
+                  if (!value) return
+                  setBulkMoveDest(value)
+                  void handleBulkAction('move', value)
+                }}
+                disabled={bulkPending}
+              >
+                <SelectTrigger size="sm" aria-label="Move to folder" className="h-6 text-xs">
+                  <FolderInputIcon className="size-3.5" />
+                  <SelectValue placeholder="Move to…" />
+                </SelectTrigger>
+                <SelectContent>
+                  {moveDestinations.map((candidate) => (
+                    <SelectItem key={candidate.name} value={candidate.name}>
+                      {candidate.name}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            )}
+            {specialFolders?.trash && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="text-muted-foreground hover:text-destructive"
+                disabled={bulkPending}
+                onClick={() => void handleBulkAction('delete')}
+              >
+                <Trash2Icon />
+                Delete selected
+              </Button>
+            )}
+          </div>
+          <Button type="button" variant="ghost" size="xs" className="ml-auto" onClick={handleClearSelection}>
+            Clear
+          </Button>
+        </>
+      )}
+    </div>
+  )
+
   const header = folder !== null && (
     <div className="flex flex-col gap-2 border-b p-3">
       <div className="flex items-center justify-between gap-2">
@@ -726,6 +1076,35 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           )}
         </div>
       )}
+      {bulkError && (
+        <div role="alert" className="p-2 text-xs text-destructive">
+          {bulkError}
+        </div>
+      )}
+      {bulkFailures.length > 0 && (
+        <div role="alert" className="flex flex-col gap-1 border-b bg-destructive/10 p-2 text-xs text-destructive">
+          <div className="flex items-center justify-between gap-2">
+            <span className="font-medium">
+              {bulkFailures.length} of {selection.size} selected messages couldn&apos;t be updated:
+            </span>
+            <button
+              type="button"
+              onClick={() => setBulkFailures([])}
+              className="shrink-0 text-destructive/80 hover:text-destructive"
+            >
+              Dismiss
+            </button>
+          </div>
+          <ul className="flex flex-col gap-0.5">
+            {bulkFailures.map((failure) => (
+              <li key={`${failure.folder}:${failure.uid}`} className="truncate">
+                {findMessageLabel(failure.folder, failure.uid)} — {failure.error}
+              </li>
+            ))}
+          </ul>
+        </div>
+      )}
+      {selectionBar}
       <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
 
       <AlertDialog open={emptyTrashOpen} onOpenChange={handleEmptyTrashOpenChange}>
