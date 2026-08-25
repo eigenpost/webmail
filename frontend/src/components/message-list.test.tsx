@@ -1,10 +1,11 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { createRef } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
-import { ApiError } from '@/lib/api'
+import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
-import type { MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
+import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
 
 vi.mock('@/hooks/use-messages', () => ({
   useMessages: vi.fn(),
@@ -18,17 +19,24 @@ vi.mock('@/lib/api', async () => {
     moveMessage: vi.fn(),
     searchMessages: vi.fn(),
     emptyTrash: vi.fn(),
+    bulkMessageAction: vi.fn(),
+    // Overridden to a small number (rather than the real 500) purely so the
+    // batch-cap-guard test below can exceed it without rendering hundreds of real
+    // rows — `api.test.ts` is the one place that asserts the real exported value
+    // (500, matching specs/005's backend cap) unmocked.
+    BULK_ACTION_MAX_TARGETS: 3,
   }
 })
 
 import { useMessages } from '@/hooks/use-messages'
-import { emptyTrash, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
+import { bulkMessageAction, emptyTrash, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
 
 const mockedUseMessages = vi.mocked(useMessages)
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
 const mockedSearchMessages = vi.mocked(searchMessages)
 const mockedEmptyTrash = vi.mocked(emptyTrash)
+const mockedBulkMessageAction = vi.mocked(bulkMessageAction)
 
 function makeResult(overrides: Partial<UseMessagesResult>): UseMessagesResult {
   return {
@@ -70,6 +78,7 @@ describe('MessageList', () => {
     mockedMoveMessage.mockReset()
     mockedSearchMessages.mockReset()
     mockedEmptyTrash.mockReset()
+    mockedBulkMessageAction.mockReset()
   })
 
   it('renders a placeholder when no folder is selected', () => {
@@ -937,6 +946,334 @@ describe('MessageList', () => {
 
       await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
       expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+    })
+  })
+
+  describe('bulk select (US5)', () => {
+    function folder(name: string): Folder {
+      return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }
+    }
+
+    const allFolders: Folder[] = [folder('INBOX'), folder('Archive'), folder('Projects')]
+
+    /** Selects `optionName` from the bulk "Move to…" picker — `userEvent`, not a raw
+     * `fireEvent.click`, mirroring `copy-to-folder-dialog.test.tsx`'s own note: `@base-
+     * ui/react`'s Select popup only commits a selection from a fuller pointer sequence. */
+    async function chooseMoveDestination(user: ReturnType<typeof userEvent.setup>, optionName: string) {
+      await user.click(screen.getByRole('combobox', { name: /move to folder/i }))
+      await user.click(await screen.findByRole('option', { name: optionName }))
+    }
+
+    it('toggles an individual row via its own checkbox, updating the selection count', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      expect(screen.getByText('Select messages')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+
+      expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })).toBeChecked()
+      expect(screen.getByText('1 selected')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+
+      expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })).not.toBeChecked()
+      expect(screen.getByText('Select messages')).toBeInTheDocument()
+    })
+
+    it('a row checkbox click does not also open the message', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={onSelectMessage} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+
+      expect(onSelectMessage).not.toHaveBeenCalled()
+    })
+
+    it('"select all visible" selects every currently-rendered row, and toggling it again clears them', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+
+      expect(screen.getByText('2 selected')).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' })).toBeChecked()
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Deselect all visible messages' }))
+
+      expect(screen.getByText('Select messages')).toBeInTheDocument()
+      expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })).not.toBeChecked()
+    })
+
+    it('applies a bulk mark-read action to every selected message and clears the selection on full success', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 10, error: null },
+          { folder: 'INBOX', uid: 9, error: null },
+        ],
+      })
+      const onFoldersChanged = vi.fn()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          onFoldersChanged={onFoldersChanged}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: [
+            { folder: 'INBOX', uid: 10 },
+            { folder: 'INBOX', uid: 9 },
+          ],
+          add: ['\\Seen'],
+          remove: [],
+        }),
+      )
+      // Full success clears the selection (FR-017) — the bar collapses back to its
+      // resting "Select messages" state.
+      await waitFor(() => expect(screen.getByText('Select messages')).toBeInTheDocument())
+      expect(onFoldersChanged).toHaveBeenCalled()
+    })
+
+    it('applies a bulk mark-unread action with the opposite set_flags request', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 10, error: null }] })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      fireEvent.click(screen.getByRole('button', { name: /mark unread/i }))
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: [{ folder: 'INBOX', uid: 10 }],
+          add: [],
+          remove: ['\\Seen'],
+        }),
+      )
+    })
+
+    it('applies a bulk flag action', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 10, error: null }] })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      fireEvent.click(screen.getByRole('button', { name: /^flag$/i }))
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: [{ folder: 'INBOX', uid: 10 }],
+          add: ['\\Flagged'],
+          remove: [],
+        }),
+      )
+    })
+
+    it('applies a bulk unflag action', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 10, error: null }] })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      fireEvent.click(screen.getByRole('button', { name: /^unflag$/i }))
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: [{ folder: 'INBOX', uid: 10 }],
+          add: [],
+          remove: ['\\Flagged'],
+        }),
+      )
+    })
+
+    it('applies a bulk move action once a destination is chosen from the "Move to…" picker, removing moved rows', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 10, error: null, newUid: 900 }],
+      })
+      const user = userEvent.setup()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          folders={allFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      await chooseMoveDestination(user, 'Projects')
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'move',
+          targets: [{ folder: 'INBOX', uid: 10 }],
+          destFolder: 'Projects',
+        }),
+      )
+      await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
+    })
+
+    it('does not offer a Move destination when no folder list is available', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+
+      expect(screen.queryByRole('combobox', { name: /move to folder/i })).not.toBeInTheDocument()
+    })
+
+    it('applies a bulk delete action, moving every selected message to trash', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 10, error: null },
+          { folder: 'INBOX', uid: 9, error: null },
+        ],
+      })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: /delete selected/i }))
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'delete',
+          targets: [
+            { folder: 'INBOX', uid: 10 },
+            { folder: 'INBOX', uid: 9 },
+          ],
+        }),
+      )
+      await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+    })
+
+    it('does not offer bulk Delete when specialFolders.trash is unavailable', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+
+      expect(screen.queryByRole('button', { name: /delete selected/i })).not.toBeInTheDocument()
+    })
+
+    it('reports per-message success/failure on a mixed bulk result and keeps the selection so the user can retry', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 10, error: null },
+          { folder: 'INBOX', uid: 9, error: 'imap_unavailable: connection reset' },
+        ],
+      })
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
+
+      await waitFor(() => expect(screen.getByText(/1 of 2 selected messages/i)).toBeInTheDocument())
+      const failureBanner = screen.getByRole('alert')
+      expect(within(failureBanner).getByText(/middle/i)).toBeInTheDocument()
+      expect(within(failureBanner).getByText(/imap_unavailable: connection reset/i)).toBeInTheDocument()
+      // Partial failure leaves the selection in place — the person can see exactly
+      // what failed rather than having it silently cleared out from under them.
+      expect(screen.getByText('2 selected')).toBeInTheDocument()
+    })
+
+    it('blocks submission and warns instead of sending an over-cap bulk request', async () => {
+      // `BULK_ACTION_MAX_TARGETS` is mocked to 3 for this test file (see the
+      // `vi.mock('@/lib/api', ...)` factory above) so this only needs 4 real rows to
+      // exceed it, rather than rendering hundreds of rows just to prove the guard.
+      const overCapMessages: MessageSummary[] = Array.from({ length: BULK_ACTION_MAX_TARGETS + 1 }, (_, i) =>
+        summary(i + 1, `Message ${i + 1}`, true),
+      )
+      mockedUseMessages.mockReturnValue(makeResult({ data: overCapMessages }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      expect(screen.getByText(`${BULK_ACTION_MAX_TARGETS + 1} selected`)).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
+
+      expect(screen.getByText(new RegExp(`up to ${BULK_ACTION_MAX_TARGETS} messages`, 'i'))).toBeInTheDocument()
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+    })
+
+    it('clears the whole selection via the bulk bar\'s Clear control', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear' }))
+
+      expect(screen.getByText('Select messages')).toBeInTheDocument()
+    })
+
+    it('clears the selection on folder navigation', () => {
+      // One stable array reference per distinct folder (rather than a single static
+      // `mockReturnValue`, or a fresh array on every call) — the component's own
+      // `data`-dependent effect only needs to see a *new* `data` reference once, the
+      // first time a given folder's data loads, the same way a real `useMessages` call
+      // returns a stable reference across re-renders of the same folder/window; a
+      // reference that changed on every render would re-trigger that effect every
+      // render and loop forever.
+      const dataByFolder = new Map<string, MessageSummary[]>()
+      mockedUseMessages.mockImplementation((_accountId: string, renderFolder: string | null) => {
+        if (renderFolder === null) return makeResult({})
+        if (!dataByFolder.has(renderFolder)) {
+          dataByFolder.set(renderFolder, [...page1])
+        }
+        return makeResult({ data: dataByFolder.get(renderFolder) })
+      })
+
+      const { rerender } = render(
+        <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      )
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      expect(screen.getByText('2 selected')).toBeInTheDocument()
+
+      rerender(<MessageList accountId="test" folder="Archive" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      expect(screen.getByText('Select messages')).toBeInTheDocument()
     })
   })
 })
