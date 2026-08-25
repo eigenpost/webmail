@@ -272,6 +272,7 @@ function MailboxView() {
               selectedUid={selectedMessage?.uid ?? null}
               onSelectMessage={handleSelectMessage}
               specialFolders={specialFolders}
+              folders={folders}
               onMessageRemoved={handleMessageRemoved}
               onFoldersChanged={refetchFolders}
               onMessagesChanged={setMessageOrder}
