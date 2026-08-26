@@ -884,13 +884,19 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 			results = engine.BulkDelete(r.Context(), targets)
 		}
 
-		// contracts/search-folder-api.md: "newUid" is only present for
-		// action == "move" results -- built via map[string]any (rather than a
-		// fixed struct) for the same reason handleMoveMessage/
-		// handleCopyMessage already do: a present-but-null field (no UIDPLUS)
-		// must render as JSON null, not be silently omitted, which a
-		// pointer+omitempty struct field can't distinguish from "this action
-		// doesn't have this field at all".
+		// contracts/search-folder-api.md: "newUid" is present for both
+		// action == "move" and action == "delete" results -- BulkDelete is
+		// implemented as a move to the resolved Trash folder (Engine.BulkDelete),
+		// so the engine already populates NewUID/NewUIDKnown for delete the same
+		// way it does for move, and the frontend's bulk-undo path (moving a
+		// deleted/moved message back to its source folder) needs that UID for
+		// delete results just as much as it does for move. Built via
+		// map[string]any (rather than a fixed struct) for the same reason
+		// handleMoveMessage/handleCopyMessage already do: a present-but-null
+		// field (no UIDPLUS) must render as JSON null, not be silently omitted,
+		// which a pointer+omitempty struct field can't distinguish from "this
+		// action doesn't have this field at all". set_flags results never carry
+		// a "newUid" field -- nothing moved, so there is no new UID to report.
 		out := make([]map[string]any, 0, len(results))
 		for _, res := range results {
 			var errJSON any
@@ -902,7 +908,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 				"uid":    res.UID,
 				"error":  errJSON,
 			}
-			if body.Action == "move" {
+			if body.Action == "move" || body.Action == "delete" {
 				var newUIDJSON any
 				if res.NewUIDKnown {
 					newUIDJSON = res.NewUID

@@ -1801,11 +1801,10 @@ func TestBulkAction_Move_OK_ReturnsNewUidPerTarget(t *testing.T) {
 func TestBulkAction_Delete_OK_MovesToTrash(t *testing.T) {
 	engine := &fakeEngine{
 		BulkDeleteFunc: func(targets []imap.BulkTarget) []imap.BulkResult {
-			results := make([]imap.BulkResult, len(targets))
-			for i, tgt := range targets {
-				results[i] = imap.BulkResult{Folder: tgt.Folder, UID: tgt.UID}
+			return []imap.BulkResult{
+				{Folder: targets[0].Folder, UID: targets[0].UID, NewUID: 900, NewUIDKnown: true},
+				{Folder: targets[1].Folder, UID: targets[1].UID, NewUIDKnown: false},
 			}
-			return results
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1834,12 +1833,15 @@ func TestBulkAction_Delete_OK_MovesToTrash(t *testing.T) {
 	if len(got.Results) != 2 {
 		t.Fatalf("len(results) = %d, want 2", len(got.Results))
 	}
-	// contracts/search-folder-api.md's delete example doesn't document a
-	// "newUid" field for delete results -- only "move" gets it.
-	for i, r := range got.Results {
-		if r.NewUID != nil {
-			t.Errorf("results[%d].newUid = %v, want absent for delete", i, *r.NewUID)
-		}
+	// BulkDelete is implemented as a move to Trash (Engine.BulkDelete), so
+	// delete results carry "newUid" the same way move results do -- the
+	// frontend's bulk-undo path needs the deleted message's new UID in Trash
+	// to move it back.
+	if got.Results[0].NewUID == nil || *got.Results[0].NewUID != 900 {
+		t.Errorf("results[0].newUid = %v, want 900", got.Results[0].NewUID)
+	}
+	if got.Results[1].NewUID != nil {
+		t.Errorf("results[1].newUid = %v, want null (NewUIDKnown=false, no UIDPLUS)", *got.Results[1].NewUID)
 	}
 }
 
