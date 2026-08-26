@@ -15,6 +15,15 @@ import (
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
 )
 
+// addressJSON mirrors addressResponse's JSON shape for decoding REST
+// responses in these tests.
+type addressJSON struct {
+	Name    string `json:"name"`
+	Mailbox string `json:"mailbox"`
+	Host    string `json:"host"`
+	Email   string `json:"email"`
+}
+
 // This file assumes T021 exposes the REST handlers for User Story 1 via:
 //
 //	func NewImapHandlers(resolve ImapResolver) http.Handler
@@ -365,13 +374,14 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 				{
 					UID: 991,
 					Envelope: imap.Envelope{
-						From:    []string{"a@example.com"},
-						To:      []string{"b@example.com"},
+						From:    []imap.Address{{Name: "A Sender", Mailbox: "a", Host: "example.com"}},
+						To:      []imap.Address{{Mailbox: "b", Host: "example.com"}},
 						Subject: "Hi",
 						Date:    sampleDate,
 					},
-					Flags: []string{`\Seen`},
-					Size:  4096,
+					Flags:   []string{`\Seen`},
+					Size:    4096,
+					Snippet: "This is a short preview of the message body.",
 				},
 			}, nil
 		},
@@ -400,13 +410,14 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 		Messages []struct {
 			UID      uint32 `json:"uid"`
 			Envelope struct {
-				From    []string `json:"from"`
-				To      []string `json:"to"`
-				Subject string   `json:"subject"`
-				Date    string   `json:"date"`
+				From    []addressJSON `json:"from"`
+				To      []addressJSON `json:"to"`
+				Subject string        `json:"subject"`
+				Date    string        `json:"date"`
 			} `json:"envelope"`
-			Flags []string `json:"flags"`
-			Size  uint32   `json:"size"`
+			Flags   []string `json:"flags"`
+			Size    uint32   `json:"size"`
+			Snippet string   `json:"snippet"`
 		} `json:"messages"`
 	}
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
@@ -419,7 +430,11 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 	if m.UID != 991 || m.Size != 4096 {
 		t.Errorf("message = %+v, want uid=991 size=4096", m)
 	}
-	if m.Envelope.Subject != "Hi" || len(m.Envelope.From) != 1 || m.Envelope.From[0] != "a@example.com" {
+	if m.Snippet != "This is a short preview of the message body." {
+		t.Errorf("message.Snippet = %q, want %q", m.Snippet, "This is a short preview of the message body.")
+	}
+	if m.Envelope.Subject != "Hi" || len(m.Envelope.From) != 1 ||
+		m.Envelope.From[0] != (addressJSON{Name: "A Sender", Mailbox: "a", Host: "example.com", Email: "a@example.com"}) {
 		t.Errorf("envelope = %+v", m.Envelope)
 	}
 	if len(m.Flags) != 1 || m.Flags[0] != `\Seen` {
@@ -906,13 +921,14 @@ func TestSearch_FolderScope_OK(t *testing.T) {
 					Message: imap.MessageSummary{
 						UID: 42,
 						Envelope: imap.Envelope{
-							From:    []string{"a@example.com"},
-							To:      []string{"b@example.com"},
+							From:    []imap.Address{{Mailbox: "a", Host: "example.com"}},
+							To:      []imap.Address{{Mailbox: "b", Host: "example.com"}},
 							Subject: "Invoice",
 							Date:    sampleDate,
 						},
-						Flags: []string{`\Seen`},
-						Size:  4096,
+						Flags:   []string{`\Seen`},
+						Size:    4096,
+						Snippet: "Please find the attached invoice for last month.",
 					},
 				},
 			}, nil
@@ -944,11 +960,12 @@ func TestSearch_FolderScope_OK(t *testing.T) {
 			Message struct {
 				UID      uint32 `json:"uid"`
 				Envelope struct {
-					From    []string `json:"from"`
-					Subject string   `json:"subject"`
+					From    []addressJSON `json:"from"`
+					Subject string        `json:"subject"`
 				} `json:"envelope"`
-				Flags []string `json:"flags"`
-				Size  uint32   `json:"size"`
+				Flags   []string `json:"flags"`
+				Size    uint32   `json:"size"`
+				Snippet string   `json:"snippet"`
 			} `json:"message"`
 		} `json:"results"`
 	}
@@ -967,6 +984,9 @@ func TestSearch_FolderScope_OK(t *testing.T) {
 	}
 	if res.Message.Envelope.Subject != "Invoice" {
 		t.Errorf("results[0].message.envelope.subject = %q, want %q", res.Message.Envelope.Subject, "Invoice")
+	}
+	if res.Message.Snippet != "Please find the attached invoice for last month." {
+		t.Errorf("results[0].message.snippet = %q, want %q", res.Message.Snippet, "Please find the attached invoice for last month.")
 	}
 }
 

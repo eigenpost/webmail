@@ -54,18 +54,24 @@ func TestListMessages_Mapping(t *testing.T) {
 					Body:      "Subject: Second message\r\n\r\nHi again.\r\n",
 				},
 			},
+			// want is most-recent-first by Envelope.Date: UID 2 (date+1h)
+			// sorts ahead of UID 1 (date) even though UID 1 was fetched
+			// first (Seq 1) — ListMessages must not conflate FETCH/UID
+			// order with date order.
 			want: []MessageSummary{
 				{
-					UID: 1, Seq: 1,
-					Envelope: Envelope{From: []string{"alice@example.com"}, To: []string{"bob@example.com"}, Subject: "First message", Date: date, MessageID: "msg1@example.com"},
-					Flags:    []string{`\Seen`},
-					Size:     uint32(len("Subject: First message\r\n\r\nHello from Alice.\r\n")),
-				},
-				{
 					UID: 2, Seq: 2,
-					Envelope: Envelope{From: []string{"carol@example.com"}, To: []string{"bob@example.com"}, Subject: "Second message", Date: date.Add(time.Hour), MessageID: "msg2@example.com"},
+					Envelope: Envelope{From: []Address{{Name: "Carol", Mailbox: "carol", Host: "example.com"}}, To: []Address{{Name: "Bob", Mailbox: "bob", Host: "example.com"}}, Subject: "Second message", Date: date.Add(time.Hour), MessageID: "msg2@example.com"},
 					Flags:    []string{`\Seen`, `\Flagged`},
 					Size:     uint32(len("Subject: Second message\r\n\r\nHi again.\r\n")),
+					Snippet:  "Hi again.",
+				},
+				{
+					UID: 1, Seq: 1,
+					Envelope: Envelope{From: []Address{{Name: "Alice", Mailbox: "alice", Host: "example.com"}}, To: []Address{{Name: "Bob", Mailbox: "bob", Host: "example.com"}}, Subject: "First message", Date: date, MessageID: "msg1@example.com"},
+					Flags:    []string{`\Seen`},
+					Size:     uint32(len("Subject: First message\r\n\r\nHello from Alice.\r\n")),
+					Snippet:  "Hello from Alice.",
 				},
 			},
 		},
@@ -267,11 +273,11 @@ func assertMessageSummariesEqual(t *testing.T, got, want []MessageSummary) {
 		if g.Seq != w.Seq {
 			t.Errorf("message[%d].Seq = %d, want %d", i, g.Seq, w.Seq)
 		}
-		if !stringSlicesEqual(g.Envelope.From, w.Envelope.From) {
-			t.Errorf("message[%d].Envelope.From = %v, want %v", i, g.Envelope.From, w.Envelope.From)
+		if !addressSlicesEqual(g.Envelope.From, w.Envelope.From) {
+			t.Errorf("message[%d].Envelope.From = %+v, want %+v", i, g.Envelope.From, w.Envelope.From)
 		}
-		if !stringSlicesEqual(g.Envelope.To, w.Envelope.To) {
-			t.Errorf("message[%d].Envelope.To = %v, want %v", i, g.Envelope.To, w.Envelope.To)
+		if !addressSlicesEqual(g.Envelope.To, w.Envelope.To) {
+			t.Errorf("message[%d].Envelope.To = %+v, want %+v", i, g.Envelope.To, w.Envelope.To)
 		}
 		if g.Envelope.Subject != w.Envelope.Subject {
 			t.Errorf("message[%d].Envelope.Subject = %q, want %q", i, g.Envelope.Subject, w.Envelope.Subject)
@@ -288,5 +294,20 @@ func assertMessageSummariesEqual(t *testing.T, got, want []MessageSummary) {
 		if g.Size != w.Size {
 			t.Errorf("message[%d].Size = %d, want %d", i, g.Size, w.Size)
 		}
+		if g.Snippet != w.Snippet {
+			t.Errorf("message[%d].Snippet = %q, want %q", i, g.Snippet, w.Snippet)
+		}
 	}
+}
+
+func addressSlicesEqual(a, b []Address) bool {
+	if len(a) != len(b) {
+		return false
+	}
+	for i := range a {
+		if a[i] != b[i] {
+			return false
+		}
+	}
+	return true
 }

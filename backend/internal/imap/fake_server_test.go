@@ -602,6 +602,7 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 	wantFlags := strings.Contains(itemsUpper, "FLAGS")
 	wantSize := strings.Contains(itemsUpper, "RFC822.SIZE")
 	wantBody := strings.Contains(itemsUpper, "BODY[]") || strings.Contains(itemsUpper, "BODY.PEEK[]")
+	wantSnippet, snippetOffset, snippetSize := parseTextSnippetItem(itemsUpper)
 
 	s.mu.Lock()
 	selected := s.selectedFolder
@@ -612,7 +613,7 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 		s.writeFetchResponse(w, 1, fakeMessage{
 			UID:  1,
 			Body: "Subject: fake\r\n\r\nHello, streaming world! This is a fake IMAP body.\r\n",
-		}, false, false, false, true)
+		}, false, false, false, true, false, 0, 0)
 		writeLine(w, tag+" OK FETCH completed")
 		w.Flush()
 		return
@@ -627,7 +628,7 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 		if !matchesSet(setTok, value) {
 			continue
 		}
-		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody)
+		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody, wantSnippet, snippetOffset, snippetSize)
 	}
 
 	writeLine(w, tag+" OK FETCH completed")
@@ -1378,8 +1379,16 @@ func parseSetMember(member string) (lo, hi uint32, ok bool) {
 // m, including only the data items requested via the want* flags. wantBody
 // streams m.Body as a multi-chunk IMAP literal (matching the harness's
 // original streaming behavior) so tests can assert incremental reads rather
-// than one buffered gulp.
-func (s *fakeIMAPServer) writeFetchResponse(w *bufio.Writer, seq uint32, m fakeMessage, wantEnvelope, wantFlags, wantSize, wantBody bool) {
+// than one buffered gulp. wantSnippet mirrors ListMessages' own preview-
+// snippet fetch (messages.go, snippet.go): a BODY[TEXT]<offset.size> partial
+// section, echoed back as "BODY[TEXT]<offset> {N}\r\n<literal>" per RFC
+// 3501 §7.4.2 (the response echoes the offset it actually used, never the
+// requested size).
+func (s *fakeIMAPServer) writeFetchResponse(
+	w *bufio.Writer, seq uint32, m fakeMessage,
+	wantEnvelope, wantFlags, wantSize, wantBody bool,
+	wantSnippet bool, snippetOffset, snippetSize int,
+) {
 	s.mu.Lock()
 	s.fetchedUIDs = append(s.fetchedUIDs, m.UID)
 	s.mu.Unlock()
@@ -1398,6 +1407,7 @@ func (s *fakeIMAPServer) writeFetchResponse(w *bufio.Writer, seq uint32, m fakeM
 	}
 
 	fmt.Fprintf(w, "* %d FETCH (%s", seq, b.String())
+
 	if wantBody {
 		body := m.Body
 		fmt.Fprintf(w, " BODY[] {%d}\r\n", len(body))
@@ -1417,11 +1427,80 @@ func (s *fakeIMAPServer) writeFetchResponse(w *bufio.Writer, seq uint32, m fakeM
 			w.Flush()
 			time.Sleep(time.Millisecond)
 		}
-		writeLine(w, ")")
-	} else {
-		writeLine(w, ")")
 	}
+
+	if wantSnippet {
+		text := textPortion(m.Body)
+		start := snippetOffset
+		if start > len(text) {
+			start = len(text)
+		}
+		end := len(text)
+		if snippetSize >= 0 && start+snippetSize < end {
+			end = start + snippetSize
+		}
+		sliced := text[start:end]
+		fmt.Fprintf(w, " BODY[TEXT]<%d> {%d}\r\n", snippetOffset, len(sliced))
+		w.Flush()
+		w.WriteString(sliced)
+		w.Flush()
+	}
+
+	writeLine(w, ")")
 	w.Flush()
+}
+
+// textPortion returns everything in body after the first header/body
+// blank-line separator (CRLFCRLF, or LFLF as a fallback for fixtures written
+// with bare \n) -- a simplified stand-in for IMAP's own BODY[TEXT] semantics
+// ("the text of the message body, without headers"), sufficient for this
+// harness's fixture-driven tests.
+func textPortion(body string) string {
+	if idx := strings.Index(body, "\r\n\r\n"); idx != -1 {
+		return body[idx+4:]
+	}
+	if idx := strings.Index(body, "\n\n"); idx != -1 {
+		return body[idx+2:]
+	}
+	return body
+}
+
+// parseTextSnippetItem detects an optional "BODY[TEXT]<offset.size>" or
+// "BODY.PEEK[TEXT]<offset.size>" fetch item in itemsUpper (already
+// uppercased by the caller) -- Session.ListMessages' own snippet fetch
+// (messages.go). Manual string scanning, not regexp, matching this file's
+// existing style. size is -1 when no "<...>" partial spec was present at
+// all (whole remaining text wanted).
+func parseTextSnippetItem(itemsUpper string) (want bool, offset, size int) {
+	idx := strings.Index(itemsUpper, "BODY[TEXT]")
+	if idx == -1 {
+		idx = strings.Index(itemsUpper, "BODY.PEEK[TEXT]")
+	}
+	if idx == -1 {
+		return false, 0, 0
+	}
+	rest := itemsUpper[idx:]
+	closeIdx := strings.Index(rest, "]")
+	if closeIdx == -1 {
+		return true, 0, -1
+	}
+	rest = rest[closeIdx+1:]
+	if !strings.HasPrefix(rest, "<") {
+		return true, 0, -1
+	}
+	end := strings.Index(rest, ">")
+	if end == -1 {
+		return true, 0, -1
+	}
+	spec := rest[1:end] // "offset.size" or bare "offset"
+	dot := strings.Index(spec, ".")
+	if dot == -1 {
+		off, _ := strconv.Atoi(spec)
+		return true, off, -1
+	}
+	off, _ := strconv.Atoi(spec[:dot])
+	sz, _ := strconv.Atoi(spec[dot+1:])
+	return true, off, sz
 }
 
 // formatEnvelope renders m's envelope fields as an IMAP ENVELOPE literal per

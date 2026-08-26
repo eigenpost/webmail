@@ -3,6 +3,7 @@ package imap
 import (
 	"context"
 	"fmt"
+	"sort"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -49,6 +50,31 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 		Flags:      true,
 		RFC822Size: true,
 		UID:        true,
+		// The message's own text, folded into this same round trip so each
+		// row's preview snippet (snippet.go) never costs a second FETCH —
+		// Peek so listing a folder never has the side effect of marking
+		// anything \Seen. Deliberately NOT a server-side partial/byte-range
+		// fetch (no Partial field) despite snippet.go only ever needing a
+		// small prefix: Greenmail (this project's own docker-compose.dev.yml
+		// dev/test IMAP server) sends a non-RFC-3501-compliant response for
+		// a partial BODY[] fetch -- it omits the SP the grammar requires
+		// between the echoed "<offset>" and the literal's "{size}"
+		// (`BODY[TEXT]<0>{50}` instead of `BODY[TEXT]<0> {50}`) -- which
+		// go-imap's decoder correctly rejects, failing the *entire* FETCH
+		// command, not just the snippet. mapFetchMessageBuffer truncates the
+		// received bytes to snippetByteBudget itself instead, trading "the
+		// server also limits wire bytes transferred" for "listing a folder
+		// with unusually large message bodies (e.g. inline base64 content
+		// living in the TEXT section) transfers more than snippetByteBudget
+		// over the wire before truncation" -- acceptable for now given a
+		// server-side partial fetch isn't safely usable against every real
+		// server this app might connect to, confirmed for at least one.
+		BodySection: []*imap.FetchItemBodySection{
+			{
+				Specifier: imap.PartSpecifierText,
+				Peek:      true,
+			},
+		},
 	})
 
 	var buffers []*imapclient.FetchMessageBuffer
@@ -75,10 +101,22 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 		summaries = append(summaries, mapFetchMessageBuffer(b))
 	}
 
-	// Preserve the server's FETCH response order (most recent first, per
-	// contracts/engine.go.md) rather than re-sorting: a real server returns
-	// messages for a UID/sequence FETCH in the order it stores/indexes them,
-	// and this package must not impose its own ordering on top of that.
+	// Explicitly sort most-recent-first (per contracts/engine.go.md), rather
+	// than trusting the server's FETCH response order: a UID/sequence FETCH
+	// for "1:*" is returned in ascending sequence-number order by real
+	// servers (oldest first), not descending, and nothing about RFC 3501
+	// guarantees FETCH response order matches Envelope.Date anyway (e.g.
+	// backdated/misdated messages). UID descending is the tiebreaker for
+	// messages sharing a Date (or missing one), keeping the order
+	// deterministic and consistent with the UID-cursor pagination below.
+	sort.SliceStable(summaries, func(i, j int) bool {
+		di, dj := summaries[i].Envelope.Date, summaries[j].Envelope.Date
+		if !di.Equal(dj) {
+			return di.After(dj)
+		}
+		return summaries[i].UID > summaries[j].UID
+	})
+
 	if window.Before != 0 {
 		filtered := summaries[:0:0]
 		for _, m := range summaries {
@@ -148,9 +186,9 @@ func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 	var env Envelope
 	if b.Envelope != nil {
 		env = Envelope{
-			From:      mapAddressList(b.Envelope.From),
-			To:        mapAddressList(b.Envelope.To),
-			Cc:        mapAddressList(b.Envelope.Cc),
+			From:      mapAddresses(b.Envelope.From),
+			To:        mapAddresses(b.Envelope.To),
+			Cc:        mapAddresses(b.Envelope.Cc),
 			Subject:   b.Envelope.Subject,
 			Date:      b.Envelope.Date,
 			MessageID: b.Envelope.MessageID,
@@ -162,21 +200,47 @@ func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 		flags = append(flags, string(f))
 	}
 
+	var snippet string
+	// Only ever one entry in practice (ListMessages/Search each request
+	// exactly one BODY[TEXT] item), but scan rather than index [0] so a
+	// caller that requested no BodySection at all (none currently do, but
+	// nothing here should panic if that ever changes) just yields "".
+	for _, section := range b.BodySection {
+		if section.Section != nil && section.Section.Specifier == imap.PartSpecifierText {
+			// The fetch itself has no server-side byte limit (messages.go's
+			// FetchOptions doc comment: a partial/byte-range request isn't
+			// safely usable against every real IMAP server), so the budget
+			// is enforced here instead, on whatever came back over the wire.
+			raw := section.Bytes
+			if len(raw) > snippetByteBudget {
+				raw = raw[:snippetByteBudget]
+			}
+			snippet = buildSnippet(raw)
+			break
+		}
+	}
+
 	return MessageSummary{
 		UID:      uint32(b.UID),
 		Seq:      b.SeqNum,
 		Envelope: env,
 		Flags:    flags,
 		Size:     uint32(b.RFC822Size),
+		Snippet:  snippet,
 	}
 }
 
-// mapAddressList maps a go-imap ENVELOPE address list into plain
-// "user@host" strings.
-func mapAddressList(addrs []imap.Address) []string {
-	out := make([]string, 0, len(addrs))
+// mapAddresses maps a go-imap ENVELOPE address list into this package's
+// Address type, preserving the display name alongside mailbox/host (unlike
+// go-imap's own Address.Addr(), which discards the name).
+func mapAddresses(addrs []imap.Address) []Address {
+	out := make([]Address, 0, len(addrs))
 	for _, a := range addrs {
-		out = append(out, a.Addr())
+		out = append(out, Address{
+			Name:    a.Name,
+			Mailbox: a.Mailbox,
+			Host:    a.Host,
+		})
 	}
 	return out
 }

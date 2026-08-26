@@ -313,12 +313,39 @@ type Folder struct {
 	Unseen uint32
 }
 
+// Address is a single parsed address from an envelope From/To/Cc field,
+// mirroring go-imap's imap.Address without exposing its type. Name, Mailbox,
+// and Host are kept separate (rather than pre-joined into one string) so
+// callers can render a display name (e.g. "Alice Smith") distinctly from the
+// address it resolves to.
+type Address struct {
+	// Name is the RFC 5322 display-name (e.g. "Alice Smith" in
+	// "Alice Smith <alice@example.com>"), still RFC 2047 encoded-word if the
+	// sender's client encoded it — the server does not decode this. Empty if
+	// the address had no display name.
+	Name string
+	// Mailbox is the local-part before '@'.
+	Mailbox string
+	// Host is the domain after '@'.
+	Host string
+}
+
+// Email returns the "mailbox@host" address, or "" if either part is missing
+// (e.g. an RFC 5322 group syntax start/end marker, which go-imap surfaces as
+// an Address with an empty Mailbox or Host).
+func (a Address) Email() string {
+	if a.Mailbox == "" || a.Host == "" {
+		return ""
+	}
+	return a.Mailbox + "@" + a.Host
+}
+
 // Envelope carries the header/envelope-level fields of a message, mirroring
 // go-imap's imap.Envelope without exposing its type.
 type Envelope struct {
-	From      []string
-	To        []string
-	Cc        []string
+	From      []Address
+	To        []Address
+	Cc        []Address
 	Subject   string
 	Date      time.Time
 	MessageID string
@@ -347,6 +374,14 @@ type MessageSummary struct {
 	Flags []string
 	// Size is the RFC822 size in bytes, from RFC822.SIZE.
 	Size uint32
+	// Snippet is a short best-effort plain-text preview of the message body
+	// (see snippet.go), built from a small budget-bounded BODY.PEEK[TEXT]
+	// partial fetch alongside the rest of this summary's data -- never a
+	// second round trip, and never the full body. Empty when nothing
+	// readable could be extracted from that budget (e.g. deeply nested MIME
+	// structure, or the body genuinely has no text) -- callers must treat
+	// "" as "no preview available," not as an error.
+	Snippet string
 	// BodyStructure is the MIME part tree, fetched on demand.
 	BodyStructure *BodyStructure
 }

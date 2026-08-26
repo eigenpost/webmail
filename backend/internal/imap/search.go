@@ -125,6 +125,17 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 		Flags:      true,
 		RFC822Size: true,
 		UID:        true,
+		// Same preview-snippet fetch as ListMessages (messages.go, whose own
+		// comment covers why this is deliberately not a server-side partial/
+		// byte-range fetch — Greenmail incompatibility) — search results
+		// render through the exact same row markup on the frontend, so they
+		// get the same preview rather than a snippet-less row.
+		BodySection: []*imap.FetchItemBodySection{
+			{
+				Specifier: imap.PartSpecifierText,
+				Peek:      true,
+			},
+		},
 	})
 
 	var buffers []*imapclient.FetchMessageBuffer

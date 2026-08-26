@@ -95,12 +95,36 @@ type folderResponse struct {
 	Unseen      uint32   `json:"unseen"`
 }
 
+// addressResponse mirrors one parsed From/To/Cc entry. Name/Mailbox/Host are
+// exposed alongside the derived Email so callers needing the raw address
+// (e.g. reply-to) don't have to re-split Email themselves.
+type addressResponse struct {
+	Name    string `json:"name"`
+	Mailbox string `json:"mailbox"`
+	Host    string `json:"host"`
+	Email   string `json:"email"`
+}
+
 type envelopeResponse struct {
-	From    []string `json:"from"`
-	To      []string `json:"to"`
-	Cc      []string `json:"cc,omitempty"`
-	Subject string   `json:"subject"`
-	Date    string   `json:"date"`
+	From    []addressResponse `json:"from"`
+	To      []addressResponse `json:"to"`
+	Cc      []addressResponse `json:"cc,omitempty"`
+	Subject string            `json:"subject"`
+	Date    string            `json:"date"`
+}
+
+// mapAddressResponses converts engine Addresses into their REST DTO form.
+func mapAddressResponses(addrs []imap.Address) []addressResponse {
+	out := make([]addressResponse, 0, len(addrs))
+	for _, a := range addrs {
+		out = append(out, addressResponse{
+			Name:    a.Name,
+			Mailbox: a.Mailbox,
+			Host:    a.Host,
+			Email:   a.Email(),
+		})
+	}
+	return out
 }
 
 type messageResponse struct {
@@ -108,6 +132,11 @@ type messageResponse struct {
 	Envelope envelopeResponse `json:"envelope"`
 	Flags    []string         `json:"flags"`
 	Size     uint32           `json:"size"`
+	// Snippet is a short best-effort plain-text preview of the message body
+	// (imap.MessageSummary.Snippet's own doc comment) — always present as a
+	// field, but "" is a normal, expected value ("no preview available"),
+	// not an error condition the frontend needs to branch on.
+	Snippet string `json:"snippet"`
 }
 
 func handleListFolders(resolve ImapResolver) http.HandlerFunc {
@@ -457,14 +486,15 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 			out = append(out, messageResponse{
 				UID: m.UID,
 				Envelope: envelopeResponse{
-					From:    m.Envelope.From,
-					To:      m.Envelope.To,
-					Cc:      m.Envelope.Cc,
+					From:    mapAddressResponses(m.Envelope.From),
+					To:      mapAddressResponses(m.Envelope.To),
+					Cc:      mapAddressResponses(m.Envelope.Cc),
 					Subject: m.Envelope.Subject,
 					Date:    m.Envelope.Date.Format("2006-01-02T15:04:05Z07:00"),
 				},
-				Flags: m.Flags,
-				Size:  m.Size,
+				Flags:   m.Flags,
+				Size:    m.Size,
+				Snippet: m.Snippet,
 			})
 		}
 
@@ -556,14 +586,15 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 				Message: messageResponse{
 					UID: res.Message.UID,
 					Envelope: envelopeResponse{
-						From:    res.Message.Envelope.From,
-						To:      res.Message.Envelope.To,
-						Cc:      res.Message.Envelope.Cc,
+						From:    mapAddressResponses(res.Message.Envelope.From),
+						To:      mapAddressResponses(res.Message.Envelope.To),
+						Cc:      mapAddressResponses(res.Message.Envelope.Cc),
 						Subject: res.Message.Envelope.Subject,
 						Date:    res.Message.Envelope.Date.Format("2006-01-02T15:04:05Z07:00"),
 					},
-					Flags: res.Message.Flags,
-					Size:  res.Message.Size,
+					Flags:   res.Message.Flags,
+					Size:    res.Message.Size,
+					Snippet: res.Message.Snippet,
 				},
 			})
 		}
