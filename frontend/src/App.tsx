@@ -93,6 +93,18 @@ function MailboxView() {
     refetch: refetchFolders,
   } = useFolders(activeAccountId ?? '')
 
+  // Once the folder list first loads, open a sensible default rather than leaving the
+  // mailbox on a blank "no folder selected" state the person has to click past every
+  // time. Prefers INBOX (case-insensitive, matching folder-list.tsx's own icon-guessing
+  // convention for the same folder); falls back to the first folder the server reports
+  // if there's no INBOX. Only runs while nothing is selected yet, so it never overrides
+  // a folder the person has since navigated to or away from.
+  useEffect(() => {
+    if (selectedFolder !== null || !folders || folders.length === 0) return
+    const inbox = folders.find((f) => f.name.toLowerCase() === 'inbox')
+    setSelectedFolder(inbox?.name ?? folders[0].name)
+  }, [folders, selectedFolder])
+
   function handleSelectFolder(folderName: string) {
     setSelectedFolder(folderName)
     setSelectedMessage(null)
