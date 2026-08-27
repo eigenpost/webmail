@@ -119,9 +119,10 @@ func TestListMessages_Mapping(t *testing.T) {
 	}
 }
 
-// TestListMessages_FetchWindowPagination configures several messages with
-// distinct UIDs and confirms FetchWindow{Limit, Before} bounds the returned
-// set to the expected UID-bounded subset.
+// TestListMessages_FetchWindowPagination configures several messages sharing
+// the same envelope date and confirms FetchWindow{Limit, Before, BeforeDate}
+// bounds the returned set to the expected subset, tie-breaking on UID per
+// the sort's own tiebreak rule (messages.go).
 //
 // Approach: the fake server's fakeFolder.Messages are configured in
 // descending-UID (most-recent-first) order, matching the Engine contract
@@ -131,16 +132,17 @@ func TestListMessages_Mapping(t *testing.T) {
 // (comma-separated) — so this test only requires ListMessages to translate
 // FetchWindow into a UID range the fake server can parse (e.g. "1:<Before-1>"
 // for a UID FETCH), not to implement full IMAP SEARCH semantics. Given
-// messages with UIDs 5,4,3,2,1 (newest=5), Before=4 with Limit=2 should
-// yield UIDs {3,2} (strictly older than the cursor, most recent first,
-// bounded to Limit entries).
+// messages with UIDs 5,4,3,2,1 (newest=5) all sharing one date, cursoring on
+// (date, Before=4) with Limit=2 should yield UIDs {3,2} (strictly older than
+// the cursor by the tiebreak, most recent first, bounded to Limit entries).
 func TestListMessages_FetchWindowPagination(t *testing.T) {
+	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
 	messages := []fakeMessage{
-		{UID: 5, Subject: "five", Body: "five-body"},
-		{UID: 4, Subject: "four", Body: "four-body"},
-		{UID: 3, Subject: "three", Body: "three-body"},
-		{UID: 2, Subject: "two", Body: "two-body"},
-		{UID: 1, Subject: "one", Body: "one-body"},
+		{UID: 5, Subject: "five", Date: sharedDate, Body: "five-body"},
+		{UID: 4, Subject: "four", Date: sharedDate, Body: "four-body"},
+		{UID: 3, Subject: "three", Date: sharedDate, Body: "three-body"},
+		{UID: 2, Subject: "two", Date: sharedDate, Body: "two-body"},
+		{UID: 1, Subject: "one", Date: sharedDate, Body: "one-body"},
 	}
 
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
@@ -164,7 +166,7 @@ func TestListMessages_FetchWindowPagination(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 4})
+	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 4, BeforeDate: &sharedDate})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}
@@ -174,6 +176,79 @@ func TestListMessages_FetchWindowPagination(t *testing.T) {
 		t.Fatalf("ListMessages() returned %d messages, want %d\n got: %+v", len(got), len(wantUIDs), got)
 	}
 	for i, wantUID := range wantUIDs {
+		if got[i].UID != wantUID {
+			t.Errorf("message[%d].UID = %d, want %d (got=%+v)", i, got[i].UID, wantUID, got)
+		}
+	}
+}
+
+// TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch is the
+// regression test for the bug this cursor design fixes: a UID-only cursor
+// (the pre-fix behavior) silently drops or duplicates messages once a
+// folder contains a message whose UID doesn't track its date — exactly what
+// happens when a message is moved/copied/restored into a folder (real IMAP
+// servers assign a fresh UID on arrival, unrelated to the message's own
+// Date: header). Here UID 1 (lowest) is deliberately given the *newest*
+// date — as if it had just been restored from Trash — while UIDs 5..2 keep
+// older, chronologically-ordered dates. A UID-only cursor of Before=<min
+// loaded UID> would clamp everything to "UID < 1" (nothing left) the moment
+// UID 1 was ever fetched, even though older messages remain. The compound
+// (date, uid) cursor must instead keep paginating by date and page through
+// all five messages with no gaps or repeats.
+func TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch(t *testing.T) {
+	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
+	messages := []fakeMessage{
+		{UID: 1, Subject: "restored-newest", Date: base.Add(4 * time.Hour), Body: "b1"},
+		{UID: 5, Subject: "five", Date: base.Add(3 * time.Hour), Body: "b5"},
+		{UID: 4, Subject: "four", Date: base.Add(2 * time.Hour), Body: "b4"},
+		{UID: 3, Subject: "three", Date: base.Add(1 * time.Hour), Body: "b3"},
+		{UID: 2, Subject: "two", Date: base, Body: "b2"},
+	}
+
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
+		{
+			Name:        "INBOX",
+			Delimiter:   "/",
+			Attributes:  []string{`\HasNoChildren`},
+			UIDValidity: 1,
+			Exists:      uint32(len(messages)),
+			Messages:    messages,
+		},
+	}))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	// Date order, newest first: UID 1 (restored), 5, 4, 3, 2.
+	wantOrder := []uint32{1, 5, 4, 3, 2}
+
+	var got []MessageSummary
+	win := FetchWindow{Limit: 2}
+	for {
+		page, err := s.ListMessages(ctx, "INBOX", win)
+		if err != nil {
+			t.Fatalf("ListMessages() error = %v, want nil", err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		got = append(got, page...)
+		last := page[len(page)-1]
+		lastDate := last.Envelope.Date
+		win = FetchWindow{Limit: 2, Before: last.UID, BeforeDate: &lastDate}
+	}
+
+	if len(got) != len(wantOrder) {
+		t.Fatalf("paginated through %d messages, want %d\n got: %+v", len(got), len(wantOrder), got)
+	}
+	for i, wantUID := range wantOrder {
 		if got[i].UID != wantUID {
 			t.Errorf("message[%d].UID = %d, want %d (got=%+v)", i, got[i].UID, wantUID, got)
 		}

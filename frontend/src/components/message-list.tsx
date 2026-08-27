@@ -51,6 +51,7 @@ import {
   MailOpenIcon,
   SearchIcon,
   Trash2Icon,
+  Undo2Icon,
   XIcon,
 } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
@@ -148,6 +149,14 @@ export interface MessageListHandle {
 
 const PAGE_SIZE = 50
 
+/** Above this many targets, a bulk move/delete gets a confirmation step first
+ * (critique finding: up to `BULK_ACTION_MAX_TARGETS` could fire from one icon
+ * click with no confirmation at all, unlike the comparable-stakes Empty Trash
+ * flow). Mark read/unread and flag/unflag stay frictionless at any size — they're
+ * trivially reversible, unlike a large move/delete whose undo can be unavailable
+ * when the server lacks UIDPLUS. */
+const LARGE_BULK_ACTION_THRESHOLD = 20
+
 /** Distinct-per-`ApiErrorCode` copy for the mark read/unread, archive, and delete
  * actions below — matches the same pattern already used for the list's own load
  * error state (and folder-list.tsx/message-view.tsx's equivalents). */
@@ -200,6 +209,29 @@ type MessageSelection = Map<string, BulkTarget>
  * a mix of read and unread (or flagged/unflagged) messages with no single "opposite"
  * to toggle to. */
 type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete'
+
+/** Sent/Drafts hold copies of messages *you* authored — never a folder a person
+ * would manually file an arbitrary received message into, unlike every other
+ * folder (including Trash/Archive/Junk, all legitimate destinations). Filtered
+ * out of the "Move to…" picker below for that reason — moving a message *out of*
+ * Sent/Drafts to somewhere else is unaffected, since this only ever excludes
+ * candidate destinations, never the currently-open folder's own toolbar actions.
+ * Matches primarily on name (like `folder-list.tsx`'s own `iconForFolder`) rather
+ * than trusting the SPECIAL-USE `\Sent`/`\Drafts` attributes alone — that file's
+ * own doc comment notes real IMAP servers don't reliably expose them — checking
+ * the attribute too as a secondary signal for servers that do. Name matching is
+ * whole-word (split on non-alphanumeric), not a raw substring check, so a folder
+ * like "Presentations" or "Consent Forms" doesn't false-positive on "sent". */
+function isComposeOnlyFolder(candidate: Folder): boolean {
+  const words = candidate.name.toLowerCase().split(/[^a-z0-9]+/)
+  return (
+    candidate.attributes.includes('\\Sent') ||
+    candidate.attributes.includes('\\Drafts') ||
+    words.includes('sent') ||
+    words.includes('draft') ||
+    words.includes('drafts')
+  )
+}
 
 function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], destFolder?: string): BulkActionRequest {
   switch (kind) {
@@ -396,6 +428,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const [bulkMoveDest, setBulkMoveDest] = useState('')
   const [bulkError, setBulkError] = useState<string | null>(null)
   const [bulkFailures, setBulkFailures] = useState<BulkActionResultItem[]>([])
+  // A move/delete against more than `LARGE_BULK_ACTION_THRESHOLD` targets waits
+  // here for confirmation instead of firing immediately — `destFolder` is only
+  // meaningful for 'move' (mirrors `handleBulkAction`'s own optional param).
+  const [pendingLargeBulkAction, setPendingLargeBulkAction] = useState<{
+    kind: 'move' | 'delete'
+    destFolder?: string
+  } | null>(null)
 
   // Reset accumulated pages, the fetch window, and any active search whenever the
   // folder changes — none of this view-scoped state should survive a folder switch.
@@ -417,6 +456,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setLastToggledKey(null)
     setBulkError(null)
     setBulkFailures([])
+    setPendingLargeBulkAction(null)
   }, [folder])
 
   const { data, error, loading } = useMessages(accountId, folder, win)
@@ -455,12 +495,59 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     isLoadMoreRef.current = false
   }, [data])
 
+  // Cursors off the *last loaded* message (`accumulated`'s own list order),
+  // not e.g. its lowest uid across every page loaded so far: ListMessages sorts
+  // by envelope date rather than uid, so a uid-only cursor silently skips or
+  // duplicates messages once a moved/copied/restored message (fresh uid, old
+  // date — restoring from Trash does exactly this) is in the folder. Both
+  // `before`/`beforeDate` must travel together (contracts/rest-api.md).
+  // `isLoadMoreRef` doubles as the in-flight guard here: set synchronously
+  // (unlike `loading`, which only flips after `useMessages`' own effect runs a
+  // render later) so two IntersectionObserver callbacks firing back-to-back —
+  // easy to trigger by re-observing on every render below — can't both slip
+  // through and fire duplicate fetches.
   function handleLoadMore() {
-    if (accumulated.length === 0) return
-    const oldestUid = Math.min(...accumulated.map((m) => m.uid))
+    if (accumulated.length === 0 || isLoadMoreRef.current) return
+    const last = accumulated[accumulated.length - 1]
     isLoadMoreRef.current = true
-    setWin({ limit: PAGE_SIZE, before: oldestUid })
+    setWin({ limit: PAGE_SIZE, before: last.uid, beforeDate: last.envelope.date })
   }
+
+  // Infinite scroll: fetches the next page once the sentinel div below the list
+  // (rendered whenever `hasMore`) comes within `rootMargin` of the *scrollable
+  // pane's* own edge, replacing a manual "Load more" button. `root` is explicitly
+  // this pane (`scrollContainerRef`, the `overflow-y-auto` div below), not the
+  // default `null`/browser-viewport root: this list scrolls inside its own pane
+  // rather than the whole page scrolling, and rootMargin only ever expands
+  // whichever element is set as root — against the default viewport root it
+  // would've expanded the *browser window's* bounds, which does nothing useful
+  // when the pane itself already sits well inside that window, silently turning
+  // "load 600px early" into "load only once the sentinel is already on-screen."
+  // Deliberately has no dependency array — it re-observes on every render rather
+  // than e.g. depending on `[hasMore]`, because the sentinel is a plain
+  // (non-callback) ref: a folder switch unmounts/remounts it (via the
+  // loading-skeleton branch in between) while `hasMore` itself stays `true`
+  // throughout, so a `[hasMore]`-gated effect would keep observing the old,
+  // now-detached DOM node and silently stop triggering loads. Re-running every
+  // render costs little (`observer.observe` on an unchanged node is a no-op) and
+  // `handleLoadMore`'s own ref guard (above) keeps the extra reruns from causing
+  // duplicate fetches.
+  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
+  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null)
+  useEffect(() => {
+    const sentinel = loadMoreSentinelRef.current
+    if (!sentinel) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) {
+          handleLoadMore()
+        }
+      },
+      { root: scrollContainerRef.current, rootMargin: '600px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  })
 
   /** Shared by the row actions below and the imperative handle: removes `uid` from
    * `accumulated`, returning the next sensible message to select (the following row,
@@ -998,6 +1085,26 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
+  /** Gate in front of `handleBulkAction` for its two potentially costly kinds
+   * ('move' — including Archive, which is just a move — and 'delete'): above
+   * `LARGE_BULK_ACTION_THRESHOLD` targets, this asks first via `pendingLargeBulkAction`
+   * instead of firing immediately. Below the threshold, or for the frictionless
+   * flag/read kinds (which never call this at all), behavior is unchanged. */
+  function requestBulkAction(kind: 'move' | 'delete', destFolder?: string) {
+    if (selection.size > LARGE_BULK_ACTION_THRESHOLD) {
+      setPendingLargeBulkAction({ kind, destFolder })
+      return
+    }
+    void handleBulkAction(kind, destFolder)
+  }
+
+  async function handleConfirmLargeBulkAction() {
+    if (!pendingLargeBulkAction) return
+    const { kind, destFolder } = pendingLargeBulkAction
+    setPendingLargeBulkAction(null)
+    await handleBulkAction(kind, destFolder)
+  }
+
   /** Arrow-key roving navigation plus a small set of Gmail-style single-letter
    * shortcuts, both scoped to whichever row's own open-message button actually has
    * focus (`renderMessageRow`'s `onKeyDown` below) — never a document-level
@@ -1059,9 +1166,16 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
 
     // "#" mirrors Gmail's own delete mnemonic; "Delete" is the more discoverable
-    // alternative for anyone who doesn't already know it.
+    // alternative for anyone who doesn't already know it. Moving an already-
+    // trashed message to Trash again is meaningless, so from inside Trash itself
+    // this restores to Inbox instead — same swap the toolbar's Delete/Restore
+    // button makes.
     if (specialFolders?.trash && (event.key === '#' || event.key === 'Delete')) {
       event.preventDefault()
+      if (rowFolder === specialFolders.trash) {
+        void handleMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow, event)
+        return
+      }
       void handleMove(message, rowFolder, specialFolders.trash as string, 'deleted', isSearchRow, event)
     }
   }
@@ -1086,6 +1200,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const subjectLabel = message.envelope.subject || '(no subject)'
     const rowKey = `${rowFolder}:${message.uid}`
     const isChecked = selection.has(rowKey)
+    // Distinct from the transient hover-revealed square: this row is the one the
+    // toolbar will act on with nothing checked (`findOpenMessage`), so it gets its
+    // own persistent ring rather than looking identical to "just hovering,
+    // unchecked" — critique finding: reflexively hitting Delete while believing
+    // nothing is "selected" could otherwise delete the open message unintentionally.
+    // Moot once bulk mode has its own selection, since the toolbar then acts on the
+    // checked set instead.
+    const armedViaOpen = isSelected && selection.size === 0 && !isChecked
     return (
       <li key={isSearchRow ? rowKey : message.uid} className="group">
         {/* The card: checkbox, avatar, and text all live inside this one highlighted
@@ -1119,16 +1241,28 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
               )
             }
             aria-label={`Select message from ${from}: ${subjectLabel}`}
-            // `size-8` never changes — only `scale-*` (a transform, not a layout
-            // property) shrinks the square on hover/checked/selected, so the row's
-            // text column never reflows the way it did when this used to switch
-            // between `size-8`/`size-7` directly.
+            // Skipped by sequential Tab navigation on purpose — every row would
+            // otherwise add its own checkbox as a second Tab stop, undermining the
+            // one-stop-per-row roving tabindex on the button below. Still fully
+            // operable: a click/tap works regardless of tabIndex, and the "x"
+            // keyboard shortcut (`handleRowKeyDown`) toggles the focused row's own
+            // selection without ever needing to reach the checkbox directly.
+            tabIndex={-1}
+            // `size-8` never changes — shrinking is a `group-hover`/`group-focus-
+            // within`-only transform, deliberately NOT triggered by `any-pointer-
+            // coarse` (touch) or by the persistent checked/bulk/armed states, so a
+            // touch device's real tap target never drops below the resting size.
             className={cn(
-              'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-all after:absolute after:inset-0 after:border after:border-border after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring/50 dark:after:mix-blend-lighten',
+              'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-all after:absolute after:inset-0 after:border after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring/50 dark:after:mix-blend-lighten',
               isChecked || selection.size > 0 || isSelected
-                ? 'scale-[0.875] rounded-lg after:rounded-lg'
-                : 'rounded-full after:rounded-full group-hover:scale-[0.875] group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:scale-[0.875] group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:scale-[0.875] any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
-              isChecked ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
+                ? 'rounded-lg after:rounded-lg'
+                : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
+              'group-hover:scale-[0.875] group-focus-within:scale-[0.875]',
+              isChecked
+                ? 'bg-primary text-primary-foreground after:border-border'
+                : armedViaOpen
+                  ? 'bg-muted text-muted-foreground ring-2 ring-primary/50 after:border-primary'
+                  : 'bg-muted text-muted-foreground after:border-border',
             )}
           >
             {isChecked ? (
@@ -1257,7 +1391,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return `${targetFolder} #${uid}`
   }
 
-  const moveDestinations = (folders ?? []).filter((candidate) => candidate.name !== folder)
+  const moveDestinations = (folders ?? []).filter(
+    (candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate),
+  )
 
   /** The single message the fixed toolbar acts on when nothing is checked —
    * Outlook-style: clicking a row both opens it (`onSelectMessage`) and implicitly
@@ -1363,7 +1499,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
             onClick={(event) => {
               const destFolder = isViewingArchive ? 'INBOX' : (specialFolders.archive as string)
               if (bulkModeActive) {
-                void handleBulkAction('move', destFolder)
+                requestBulkAction('move', destFolder)
               } else if (openMessage) {
                 void handleMove(
                   openMessage.message,
@@ -1386,7 +1522,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
               if (!value) return
               setBulkMoveDest(value)
               if (bulkModeActive) {
-                void handleBulkAction('move', value)
+                requestBulkAction('move', value)
               } else if (openMessage) {
                 void handleMove(openMessage.message, openMessage.rowFolder, value, 'moved', openMessage.isSearchRow)
                 setBulkMoveDest('')
@@ -1407,28 +1543,55 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
             </SelectContent>
           </Select>
         )}
-        {specialFolders?.trash && (
+        {/* While viewing Trash itself, "Delete" (move to Trash) is meaningless —
+            the message is already there. Restore (move back to Inbox) takes its
+            place instead; Archive above still offers a second, distinct way out
+            of Trash for anyone who'd rather file it than restore it to Inbox. */}
+        {isViewingTrash ? (
           <ToolbarIconButton
-            label="Delete"
-            className="text-muted-foreground hover:text-destructive"
+            label="Restore"
             disabled={toolbarActiveCount === 0 || bulkPending}
             onClick={(event) => {
               if (bulkModeActive) {
-                void handleBulkAction('delete')
+                requestBulkAction('move', 'INBOX')
               } else if (openMessage) {
                 void handleMove(
                   openMessage.message,
                   openMessage.rowFolder,
-                  specialFolders.trash as string,
-                  'deleted',
+                  'INBOX',
+                  'unarchived',
                   openMessage.isSearchRow,
                   event,
                 )
               }
             }}
           >
-            <Trash2Icon />
+            <Undo2Icon />
           </ToolbarIconButton>
+        ) : (
+          specialFolders?.trash && (
+            <ToolbarIconButton
+              label="Delete"
+              className="text-muted-foreground hover:text-destructive"
+              disabled={toolbarActiveCount === 0 || bulkPending}
+              onClick={(event) => {
+                if (bulkModeActive) {
+                  requestBulkAction('delete')
+                } else if (openMessage) {
+                  void handleMove(
+                    openMessage.message,
+                    openMessage.rowFolder,
+                    specialFolders.trash as string,
+                    'deleted',
+                    openMessage.isSearchRow,
+                    event,
+                  )
+                }
+              }}
+            >
+              <Trash2Icon />
+            </ToolbarIconButton>
+          )
         )}
       </div>
     </>
@@ -1445,7 +1608,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
             list header for a selection bar, so replacing the title reads as "this
             header is now about your selection" rather than a lost label. */}
         {bulkModeActive ? (
-          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+          // `role="status"`/`aria-live="polite"` (same pattern the undo banner
+          // already uses below) — otherwise a screen-reader user checking boxes
+          // gets no announcement that the count changed short of re-navigating to
+          // the header by hand.
+          <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm font-semibold">
             {selection.size} selected{bulkPending && ' — applying…'}
           </span>
         ) : (
@@ -1584,10 +1751,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           {accumulated.map((message) => renderMessageRow(message, folder, false, undefined))}
         </ul>
         {hasMore && (
-          <div className="p-2">
-            <Button type="button" variant="outline" size="sm" onClick={handleLoadMore} disabled={loading}>
-              {loading ? 'Loading…' : 'Load more'}
-            </Button>
+          <div ref={loadMoreSentinelRef} className="p-3 text-center text-sm text-muted-foreground" role="status">
+            {loading && 'Loading more messages…'}
           </div>
         )}
       </div>
@@ -1646,7 +1811,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           </ul>
         </div>
       )}
-      <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
+      <div ref={scrollContainerRef} className="min-h-0 flex-1 overflow-y-auto">{body}</div>
 
       <AlertDialog open={emptyTrashOpen} onOpenChange={handleEmptyTrashOpenChange}>
         <AlertDialogContent>
@@ -1669,6 +1834,42 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
               onClick={() => void handleEmptyTrashConfirm()}
             >
               {emptyTrashPending ? 'Emptying…' : 'Empty trash'}
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      {/* Gate in front of `handleBulkAction`'s 'move'/'delete' kinds above
+          `LARGE_BULK_ACTION_THRESHOLD` targets (`requestBulkAction`) — Empty Trash
+          already gets a confirmation for a comparable-or-lesser blast radius; a
+          large bulk move/delete previously fired from one icon click with none. */}
+      <AlertDialog
+        open={pendingLargeBulkAction !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingLargeBulkAction(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>
+              {pendingLargeBulkAction?.kind === 'delete'
+                ? `Delete ${selection.size} messages?`
+                : `Move ${selection.size} messages to ${pendingLargeBulkAction?.destFolder}?`}
+            </AlertDialogTitle>
+            <AlertDialogDescription>
+              {pendingLargeBulkAction?.kind === 'delete'
+                ? "They'll be moved to Trash. Undo is available right after, but not always (it depends on server support)."
+                : 'Undo is available right after, but not always (it depends on server support).'}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={bulkPending}>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant={pendingLargeBulkAction?.kind === 'delete' ? 'destructive' : 'default'}
+              disabled={bulkPending}
+              onClick={() => void handleConfirmLargeBulkAction()}
+            >
+              {bulkPending ? 'Applying…' : pendingLargeBulkAction?.kind === 'delete' ? 'Delete' : 'Move'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

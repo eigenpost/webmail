@@ -11,6 +11,7 @@ import { ApiError } from '@/lib/api'
 export interface MessageWindow {
   limit?: number
   before?: number
+  beforeDate?: string
 }
 
 export interface UseMessagesResult {
@@ -67,7 +68,7 @@ export function useMessages(
     // object literal that's a new reference every render, which would otherwise
     // refetch on every render regardless of whether limit/before actually changed.
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId, folder, win.limit, win.before, version])
+  }, [accountId, folder, win.limit, win.before, win.beforeDate, version])
 
   return { data, error, loading, refetch }
 }

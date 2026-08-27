@@ -287,9 +287,28 @@ type SessionConfig struct {
 }
 
 // FetchWindow bounds a ListMessages call.
+//
+// Before/BeforeDate together form a keyset-pagination cursor matching
+// ListMessages' own sort key (Envelope.Date descending, UID descending as
+// tiebreak — messages.go): a message is included only if it sorts strictly
+// after the cursor, i.e. BeforeDate == nil (no cursor: start from newest),
+// or m.Date.Before(*BeforeDate), or (m.Date.Equal(*BeforeDate) && m.UID <
+// Before). BeforeDate is a pointer rather than a bare time.Time so "no
+// cursor" (nil) is unambiguous from "cursor is the zero time" (an envelope
+// whose Date failed to parse) — the two are otherwise indistinguishable via
+// time.Time.IsZero(). Before alone (BeforeDate == nil) is NOT sufficient to
+// bound a date-sorted list: a UID cursor only tracks pagination position
+// correctly when UID order matches Date order, which real IMAP servers
+// don't guarantee — a moved/copied/restored message (e.g. restore-from-
+// Trash) gets a fresh, high UID in its destination folder while keeping its
+// original (possibly much older) Envelope Date, so a UID-only cursor can
+// silently skip or duplicate messages once any such message is in the
+// folder. Search (search.go's applySearchWindow) sorts by UID rather than
+// Date, so it deliberately keeps using Before alone and ignores BeforeDate.
 type FetchWindow struct {
-	Limit  int    // max messages to return
-	Before uint32 // UID cursor for pagination; 0 = start from newest
+	Limit      int        // max messages to return
+	Before     uint32     // UID tiebreak cursor
+	BeforeDate *time.Time // date cursor; nil = start from newest
 }
 
 // Folder represents one IMAP mailbox/folder.

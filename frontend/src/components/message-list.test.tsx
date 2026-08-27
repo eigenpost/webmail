@@ -78,6 +78,37 @@ const fullPage: MessageSummary[] = [
 
 const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
 
+// message-list.tsx replaced the "Load more" button with an IntersectionObserver-
+// triggered sentinel (jsdom has no real IntersectionObserver implementation) — this
+// fake captures every instance the component constructs (it re-observes on every
+// render, by design — see the component's own comment) so tests can simulate the
+// sentinel scrolling into view via `triggerLoadMoreIntersection()` below.
+class FakeIntersectionObserver {
+  static instances: FakeIntersectionObserver[] = []
+  callback: IntersectionObserverCallback
+  constructor(callback: IntersectionObserverCallback) {
+    this.callback = callback
+    FakeIntersectionObserver.instances.push(this)
+  }
+  observe = vi.fn()
+  unobserve = vi.fn()
+  disconnect = vi.fn()
+  takeRecords = vi.fn(() => [])
+  root = null
+  rootMargin = ''
+  thresholds: number[] = []
+}
+
+function triggerLoadMoreIntersection() {
+  const observer = FakeIntersectionObserver.instances[FakeIntersectionObserver.instances.length - 1]
+  act(() => {
+    observer.callback(
+      [{ isIntersecting: true } as IntersectionObserverEntry],
+      observer as unknown as IntersectionObserver,
+    )
+  })
+}
+
 describe('MessageList', () => {
   beforeEach(() => {
     mockedSetMessageFlags.mockReset()
@@ -85,6 +116,8 @@ describe('MessageList', () => {
     mockedSearchMessages.mockReset()
     mockedEmptyTrash.mockReset()
     mockedBulkMessageAction.mockReset()
+    FakeIntersectionObserver.instances = []
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
   })
 
   it('renders a placeholder when no folder is selected', () => {
@@ -156,7 +189,7 @@ describe('MessageList', () => {
     expect(button).toHaveAttribute('aria-current', 'true')
   })
 
-  it('loads and appends the next page using the oldest loaded uid as the before cursor', () => {
+  it('loads and appends the next page using the last loaded message as the (date, uid) cursor', () => {
     mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) => {
       if (win.before === undefined) {
         return makeResult({ data: fullPage })
@@ -171,23 +204,27 @@ describe('MessageList', () => {
     expect(screen.getByText('Newest')).toBeInTheDocument()
     expect(screen.queryByText('Oldest')).not.toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /load more/i }))
+    triggerLoadMoreIntersection()
 
-    expect(mockedUseMessages).toHaveBeenLastCalledWith('test', 'INBOX', { limit: 50, before: 9 })
+    expect(mockedUseMessages).toHaveBeenLastCalledWith('test', 'INBOX', {
+      limit: 50,
+      before: 9,
+      beforeDate: '2026-07-24T10:00:00Z',
+    })
     expect(screen.getByText('Newest')).toBeInTheDocument()
     expect(screen.getByText('Oldest')).toBeInTheDocument()
   })
 
-  it('hides Load more once a page comes back shorter than the page size', () => {
+  it('hides the load-more sentinel once a page comes back shorter than the page size', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: [summary(1, 'Only one', true)] }))
 
     render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
 
     expect(screen.getByText('Only one')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
-  it('hides Load more after the last page is exhausted mid-pagination', () => {
+  it('hides the load-more sentinel after the last page is exhausted mid-pagination', () => {
     mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) => {
       if (win.before === undefined) {
         return makeResult({ data: fullPage })
@@ -197,11 +234,47 @@ describe('MessageList', () => {
 
     render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
 
-    expect(screen.getByRole('button', { name: /load more/i })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: /load more/i }))
+    expect(screen.getByRole('status')).toBeInTheDocument()
+    triggerLoadMoreIntersection()
 
     expect(screen.getByText('Oldest')).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: /load more/i })).not.toBeInTheDocument()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('does not append a page twice when the sentinel fires again before the previous page lands', () => {
+    // Regression test for the race `handleLoadMore`'s own comment calls out: since
+    // the observer effect re-observes on every render, two intersection events can
+    // fire for the same in-flight page before its data ever arrives. `data: null` +
+    // `loading: true` models that pending window without a real Promise — the
+    // component's own `data === null` early-return (in the effect that appends
+    // pages) means it never resets `isLoadMoreRef`, so a second sentinel fire while
+    // still pending must be a no-op; once the page actually lands, it should be
+    // appended exactly once.
+    mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) => {
+      if (win.before === undefined) {
+        return makeResult({ data: fullPage })
+      }
+      return makeResult({ data: null, loading: true })
+    })
+
+    const { rerender } = render(
+      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+    )
+
+    triggerLoadMoreIntersection()
+    // Fires again while the first load-more's page is still pending (`data: null`
+    // above) — this is the exact back-to-back scenario the ref guard exists for.
+    triggerLoadMoreIntersection()
+
+    mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) => {
+      if (win.before === undefined) {
+        return makeResult({ data: fullPage })
+      }
+      return makeResult({ data: page2 })
+    })
+    rerender(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+    expect(screen.getAllByText('Oldest')).toHaveLength(1)
   })
 
   it('renders a loading indicator on initial load', () => {
@@ -285,6 +358,10 @@ describe('MessageList', () => {
       expect(checkbox.className).toContain('group-hover:scale-[0.875]')
       expect(checkbox.className).toContain('group-hover:rounded-lg')
       expect(checkbox.className).toContain('group-focus-within:rounded-lg')
+      // Excluded from sequential Tab order on purpose — every row would otherwise
+      // add its own checkbox as a second Tab stop alongside the roving row button.
+      // Still fully operable via click/tap or the "x" keyboard shortcut.
+      expect(checkbox).toHaveAttribute('tabindex', '-1')
 
       const initials = checkbox.querySelector('span')
       expect(initials?.textContent).toBe('A@')
@@ -292,19 +369,36 @@ describe('MessageList', () => {
       expect(initials?.className).toContain('group-focus-within:opacity-0')
     })
 
-    it("keeps the currently open row's own avatar-checkbox squared off (smaller, letter-free) without needing hover", () => {
+    it("gives the currently open row's avatar-checkbox a persistent ring distinct from the transient hover-revealed square, without needing hover", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(<MessageList accountId="test" folder="INBOX" selectedUid={10} onSelectMessage={vi.fn()} />)
 
       const openCheckbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
-      expect(openCheckbox.className).toContain('scale-[0.875]')
       expect(openCheckbox.className).toContain('rounded-lg')
       expect(openCheckbox.className).not.toContain('group-hover:rounded-lg')
+      // "Armed via open" (this row is what the toolbar acts on with nothing
+      // checked) gets its own ring so it never looks identical to "just hovering,
+      // unchecked" — critique finding: reflexively hitting Delete while believing
+      // nothing is "selected" could otherwise delete the open message.
+      expect(openCheckbox.className).toContain('ring-2')
+      expect(openCheckbox.className).toContain('ring-primary/50')
 
       const initials = openCheckbox.querySelector('span')
       expect(initials?.className).toContain('opacity-0')
       expect(initials?.className).not.toContain('group-hover:opacity-0')
+    })
+
+    it("does not give a checked row the armed-via-open ring — the checkmark itself is enough", () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={10} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+
+      const checkedBox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
+      expect(checkedBox.className).toContain('bg-primary')
+      expect(checkedBox.className).not.toContain('ring-primary/50')
     })
 
     it('hides Archive when specialFolders.archive is null', () => {
@@ -367,6 +461,27 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 10, 'INBOX'))
+      await waitFor(() => expect(screen.getByText(/message moved to inbox/i)).toBeInTheDocument())
+    })
+
+    it('shows Restore instead of Delete when viewing Trash itself, moving the message to INBOX', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Trash"
+          selectedUid={10}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0)
+      fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX'))
       await waitFor(() => expect(screen.getByText(/message moved to inbox/i)).toBeInTheDocument())
     })
 
@@ -728,6 +843,27 @@ describe('MessageList', () => {
       fireEvent.keyDown(first, { key: '#' })
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash'))
+    })
+
+    it('"#" restores (moves to Inbox) instead of re-trashing when the focused row is already in Trash', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 502 })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Trash"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      const first = openButtonFor('Newest')
+      first.focus()
+      fireEvent.keyDown(first, { key: '#' })
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX'))
     })
 
     it('does nothing for "e"/"#" when the corresponding special folder is unresolved, same as the hover buttons being hidden', () => {
@@ -1246,6 +1382,18 @@ describe('MessageList', () => {
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
     })
 
+    it('announces the selection count to screen readers via a live region', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+
+      const status = screen.getByRole('status')
+      expect(status).toHaveTextContent('1 selected')
+      expect(status).toHaveAttribute('aria-live', 'polite')
+    })
+
     it('a row checkbox click does not also open the message', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       const onSelectMessage = vi.fn()
@@ -1447,6 +1595,69 @@ describe('MessageList', () => {
       expect(screen.queryByRole('combobox', { name: /move to folder/i })).not.toBeInTheDocument()
     })
 
+    it('excludes Sent/Drafts from the "Move to…" picker — filing an arbitrary message there makes no sense', async () => {
+      const foldersWithSentAndDrafts: Folder[] = [
+        folder('INBOX'),
+        folder('Projects'),
+        { ...folder('Sent Items'), attributes: [] }, // name-only match (no SPECIAL-USE attribute)
+        { ...folder('Entwürfe'), attributes: ['\\Drafts'] }, // attribute match, non-English name
+        // Whole-word matching, not a raw substring check: neither of these
+        // legitimately contains "sent"/"draft" as its own folder role, even
+        // though the letters appear inside a longer word.
+        folder('Presentations'),
+        folder('Consent Forms'),
+      ]
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const user = userEvent.setup()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          folders={foldersWithSentAndDrafts}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      await user.click(screen.getByRole('combobox', { name: /move to folder/i }))
+
+      expect(await screen.findByRole('option', { name: 'Projects' })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: 'Presentations' })).toBeInTheDocument()
+      expect(screen.getByRole('option', { name: 'Consent Forms' })).toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: 'Sent Items' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('option', { name: 'Entwürfe' })).not.toBeInTheDocument()
+    })
+
+    it('still allows moving a message out of Sent/Drafts to a normal folder — only Sent/Drafts as a *destination* is excluded', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'Sent', uid: 10, error: null, newUid: 900 }],
+      })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Sent"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          folders={[folder('Sent'), folder('Projects')]}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      await chooseMoveDestination(userEvent.setup(), 'Projects')
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'move',
+          targets: [{ folder: 'Sent', uid: 10 }],
+          destFolder: 'Projects',
+        }),
+      )
+    })
+
     it('applies a bulk delete action, moving every selected message to trash', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedBulkMessageAction.mockResolvedValueOnce({
@@ -1480,6 +1691,42 @@ describe('MessageList', () => {
       )
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
       await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+    })
+
+    it('applies a bulk restore action (via the Restore button shown while viewing Trash), moving every selected message to Inbox', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'Trash', uid: 10, error: null },
+          { folder: 'Trash', uid: 9, error: null },
+        ],
+      })
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Trash"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0)
+      fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'move',
+          targets: [
+            { folder: 'Trash', uid: 10 },
+            { folder: 'Trash', uid: 9 },
+          ],
+          destFolder: 'INBOX',
+        }),
+      )
+      await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
     })
 
     it('shows a bulk undo banner (announced via role="status") after a bulk move, and Undo restores every message via its own destination UID', async () => {
@@ -1627,6 +1874,85 @@ describe('MessageList', () => {
       expect(mockedBulkMessageAction).not.toHaveBeenCalled()
     })
 
+    it('confirms before applying a bulk delete above the large-action threshold, and Cancel leaves the selection untouched', async () => {
+      // 21 exceeds LARGE_BULK_ACTION_THRESHOLD (20) — the confirmation gate fires
+      // before `handleBulkAction` is ever called, independent of the (much lower,
+      // mocked-to-3) BULK_ACTION_MAX_TARGETS cap.
+      const manyMessages: MessageSummary[] = Array.from({ length: 21 }, (_, i) => summary(i + 1, `Message ${i + 1}`, true))
+      mockedUseMessages.mockReturnValue(makeResult({ data: manyMessages }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      expect(screen.getByText('21 selected')).toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+      expect(await screen.findByText('Delete 21 messages?')).toBeInTheDocument()
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
+
+      await waitFor(() => expect(screen.queryByText('Delete 21 messages?')).not.toBeInTheDocument())
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      expect(screen.getByText('21 selected')).toBeInTheDocument()
+    })
+
+    it('proceeds with the bulk delete once the large-action confirmation is accepted', async () => {
+      const manyMessages: MessageSummary[] = Array.from({ length: 21 }, (_, i) => summary(i + 1, `Message ${i + 1}`, true))
+      mockedUseMessages.mockReturnValue(makeResult({ data: manyMessages }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+      const dialog = await screen.findByRole('alertdialog')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+
+      // Confirming hands off to the real `handleBulkAction`, which then hits its
+      // own (mocked-to-3) batch cap — proving the confirmation actually invoked
+      // the underlying action rather than silently no-op'ing.
+      await waitFor(() =>
+        expect(screen.getByText(new RegExp(`up to ${BULK_ACTION_MAX_TARGETS} messages`, 'i'))).toBeInTheDocument(),
+      )
+    })
+
+    it('phrases the large-action confirmation as a move (with destination) for Archive, not a delete', async () => {
+      const manyMessages: MessageSummary[] = Array.from({ length: 21 }, (_, i) => summary(i + 1, `Message ${i + 1}`, true))
+      mockedUseMessages.mockReturnValue(makeResult({ data: manyMessages }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      expect(await screen.findByText('Move 21 messages to Archive?')).toBeInTheDocument()
+    })
 
     it('clears the selection on folder navigation', () => {
       // One stable array reference per distinct folder (rather than a single static

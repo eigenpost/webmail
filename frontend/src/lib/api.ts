@@ -500,12 +500,18 @@ export async function emptyTrash(accountId: string, baseUrl: string = DEFAULT_BA
 }
 
 /**
- * GET /api/v1/accounts/{accountID}/folders/{folder}/messages?limit=&before=
+ * GET /api/v1/accounts/{accountID}/folders/{folder}/messages?limit=&before=&beforeDate=
+ *
+ * `before`/`beforeDate` together form the keyset-pagination cursor
+ * (contracts/rest-api.md): the list is sorted by `envelope.date`, not `uid`, so
+ * continuing pagination requires both — `before` alone is not a valid cursor for
+ * this endpoint (see message-list.tsx's `handleLoadMore`, which sources both from
+ * the last loaded message rather than just its `uid`).
  */
 export async function listMessages(
   accountId: string,
   folder: string,
-  window: { limit?: number; before?: number },
+  window: { limit?: number; before?: number; beforeDate?: string },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<MessageSummary[]> {
   const params = new URLSearchParams()
@@ -514,6 +520,9 @@ export async function listMessages(
   }
   if (window.before !== undefined) {
     params.set('before', String(window.before))
+  }
+  if (window.beforeDate !== undefined) {
+    params.set('beforeDate', window.beforeDate)
   }
   const query = params.toString()
   const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages${query ? `?${query}` : ''}`

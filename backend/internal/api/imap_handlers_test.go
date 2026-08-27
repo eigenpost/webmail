@@ -388,7 +388,7 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages?limit=20&before=100", nil)
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages?limit=20&before=100&beforeDate=2026-07-24T10%3A00%3A00Z", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -404,6 +404,9 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 	}
 	if engine.gotWindow.Before != 100 {
 		t.Errorf("FetchWindow.Before = %d, want 100", engine.gotWindow.Before)
+	}
+	if engine.gotWindow.BeforeDate == nil || !engine.gotWindow.BeforeDate.Equal(sampleDate) {
+		t.Errorf("FetchWindow.BeforeDate = %v, want %v", engine.gotWindow.BeforeDate, sampleDate)
 	}
 
 	var got struct {
@@ -439,6 +442,29 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 	}
 	if len(m.Flags) != 1 || m.Flags[0] != `\Seen` {
 		t.Errorf("flags = %v, want [\\Seen]", m.Flags)
+	}
+}
+
+func TestListMessages_InvalidBeforeDate_BadRequest(t *testing.T) {
+	engine := &fakeEngine{}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages?before=100&beforeDate=not-a-date", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusBadRequest {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+
+	var body struct {
+		Error string `json:"error"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "bad_request" {
+		t.Errorf("error code = %q, want %q", body.Error, "bad_request")
 	}
 }
 

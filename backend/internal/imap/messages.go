@@ -117,10 +117,14 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 		return summaries[i].UID > summaries[j].UID
 	})
 
-	if window.Before != 0 {
+	// Cursor comparison mirrors the sort's own key/tiebreak (see FetchWindow's
+	// doc comment): BeforeDate == nil means no cursor at all (first page).
+	if window.BeforeDate != nil {
+		cursor := *window.BeforeDate
 		filtered := summaries[:0:0]
 		for _, m := range summaries {
-			if m.UID < window.Before {
+			if m.Envelope.Date.Before(cursor) ||
+				(m.Envelope.Date.Equal(cursor) && m.UID < window.Before) {
 				filtered = append(filtered, m)
 			}
 		}

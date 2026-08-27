@@ -7,6 +7,7 @@ import (
 	"io"
 	"net/http"
 	"strconv"
+	"time"
 
 	"github.com/jimmy-yazji/imapio/backend/internal/imap"
 )
@@ -466,6 +467,23 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 				return
 			}
 			window.Before = uint32(before)
+		}
+		// beforeDate is the date half of the (date, uid) keyset cursor
+		// (FetchWindow's own doc comment) — required alongside `before` for
+		// any page after the first, since ListMessages sorts by Envelope
+		// Date rather than UID and a UID-only cursor can silently skip or
+		// duplicate messages once a moved/copied/restored message (fresh
+		// UID, old Date) is in the folder.
+		if v := q.Get("beforeDate"); v != "" {
+			beforeDate, err := time.Parse(time.RFC3339, v)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error":   "bad_request",
+					"message": "invalid beforeDate query parameter: " + err.Error(),
+				})
+				return
+			}
+			window.BeforeDate = &beforeDate
 		}
 
 		engine, err := resolve(r.Context(), accountID)
