@@ -48,6 +48,7 @@ import {
   setMessageFlags,
 } from '@/lib/api'
 import { decodeEncodedWords, formatBytes, headerText, parseMimeMessage, type ParsedMessage } from '@/lib/mime'
+import { formatAddressListWithEmail } from '@/lib/format-address'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -387,9 +388,9 @@ export function MessageView({
   const parsedHeaders = state.status === 'done' ? state.parsed.headers : null
   const subject = envelope?.subject || (parsedHeaders && headerText(parsedHeaders, 'subject')) || '(no subject)'
   const from = envelope
-    ? envelope.from.join(', ')
+    ? formatAddressListWithEmail(envelope.from)
     : ((parsedHeaders && headerText(parsedHeaders, 'from')) ?? '(unknown sender)')
-  const to = envelope ? envelope.to.join(', ') : (parsedHeaders && headerText(parsedHeaders, 'to'))
+  const to = envelope ? formatAddressListWithEmail(envelope.to) : (parsedHeaders && headerText(parsedHeaders, 'to'))
   let dateLabel = envelope?.date ?? (parsedHeaders && headerText(parsedHeaders, 'date')) ?? ''
   const parsedDate = new Date(dateLabel)
   if (dateLabel && !Number.isNaN(parsedDate.getTime())) {
@@ -483,7 +484,7 @@ export function MessageView({
 
   function handleReply() {
     const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`
-    const replyTo = envelope?.from[0] ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
+    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
     // Quoting needs the decoded body, so it's only available once the fetch above
     // has actually finished — clicking Reply while still loading (or on error) just
     // pre-fills To/Subject with no quoted text, same as a text-less message today.

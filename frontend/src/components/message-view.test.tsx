@@ -96,8 +96,8 @@ describe('MessageView', () => {
         folder="INBOX"
         uid={42}
         envelope={{
-          from: ['envelope@example.com'],
-          to: ['recipient@example.com'],
+          from: [{ name: '', mailbox: 'envelope', host: 'example.com', email: 'envelope@example.com' }],
+          to: [{ name: '', mailbox: 'recipient', host: 'example.com', email: 'recipient@example.com' }],
           subject: 'Envelope Subject',
           date: '2026-07-24T10:00:00Z',
         }}
@@ -458,8 +458,8 @@ describe('MessageView', () => {
           folder="INBOX"
           uid={1}
           envelope={{
-            from: ['sender@example.com'],
-            to: ['me@example.com'],
+            from: [{ name: '', mailbox: 'sender', host: 'example.com', email: 'sender@example.com' }],
+            to: [{ name: '', mailbox: 'me', host: 'example.com', email: 'me@example.com' }],
             subject: 'Hello',
             date: '2026-07-24T10:00:00Z',
           }}

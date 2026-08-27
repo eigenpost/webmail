@@ -24,6 +24,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { ApiError, removeAccount } from '@/lib/api'
+import { formatInitials } from '@/lib/format-address'
 
 /** Cosmetic-only display label derived from an email's local-part — see
  * `nav-user.tsx`'s module doc comment for why: Imapio's `User` has no name field. */
@@ -32,12 +33,6 @@ function nameFromEmail(email: string): string {
   const words = localPart.split(/[._-]+/).filter(Boolean)
   if (words.length === 0) return email
   return words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
-}
-
-function initialsFor(displayName: string): string {
-  const words = displayName.trim().split(/\s+/).filter(Boolean)
-  if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase()
-  return displayName.slice(0, 2).toUpperCase()
 }
 
 export function AccountDetailView() {
@@ -120,7 +115,7 @@ export function AccountDetailView() {
           <div className="flex max-w-lg flex-col gap-6">
             <div className="flex items-center gap-3 rounded-lg border p-4">
               <Avatar size="lg">
-                <AvatarFallback>{initialsFor(nameFromEmail(account.imapUsername))}</AvatarFallback>
+                <AvatarFallback>{formatInitials(nameFromEmail(account.imapUsername))}</AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 gap-0.5">
                 <span className="truncate text-sm font-semibold">{nameFromEmail(account.imapUsername)}</span>

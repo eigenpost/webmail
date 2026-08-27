@@ -5,15 +5,24 @@
  * ever reflects the *latest* fetched window/page, this component accumulates pages
  * locally so "load more" appends rather than replaces.
  *
- * Each row also carries the message-actions plan's single-message actions (mark
- * read/unread, archive, delete-as-move-to-trash) as a hover/focus-revealed icon
- * cluster (contracts/rest-api.md's `PATCH .../flags` and `POST .../move`). Archive/
- * Delete only render when the account's `specialFolders.archive`/`.trash` resolves to
- * a real folder name (hidden, not disabled, when it doesn't) — `App.tsx` supplies
- * `specialFolders` from its one shared `useFolders` call, so this component never
- * re-derives that resolution itself. When the folder being *viewed* is itself the
- * Archive folder, the Archive action becomes Unarchive (move back to `INBOX`)
- * instead — archiving an already-archived message isn't a real action.
+ * Message actions (mark read/unread, flag/unflag, archive, move, delete-as-move-to-
+ * trash) live in one compact, icon-only toolbar folded into the header's own title
+ * row (`toolbar` below, rendered inline next to the folder name/Empty Trash) rather
+ * than a separate stacked band — an Outlook-style unification of what used to be two
+ * separate surfaces (per-row hover icons plus a bulk selection bar). Clicking a row
+ * both opens it (`onSelectMessage`) and implicitly "arms" the
+ * toolbar for that one message (`findOpenMessage` below) without requiring its own
+ * checkbox too; checking one or more boxes switches the toolbar into bulk mode
+ * (`bulkModeActive`) and every button then acts on the checked set instead. Per-row
+ * checkboxes stay hidden until hover/focus/a coarse pointer, until the row's own
+ * message is the open one, or until any selection is active (then every row's
+ * checkbox shows, matching Outlook). Archive only renders when the account's
+ * `specialFolders.archive` resolves to a real folder name (and Delete needs
+ * `.trash`) — `App.tsx` supplies `specialFolders` from its one shared `useFolders`
+ * call, so this component never re-derives that resolution itself. When the folder
+ * being *viewed* is itself the Archive folder, the Archive button becomes Unarchive
+ * (move back to `INBOX`) instead — archiving an already-archived message isn't a
+ * real action.
  *
  * The header's search input (`useMessageSearch`, debounced via `useDebouncedValue`,
  * `specs/006-search-and-folder-management-frontend`) searches either the open folder
@@ -34,6 +43,7 @@ import { forwardRef, useEffect, useImperativeHandle, useRef, useState, type Reac
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  CheckIcon,
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
@@ -43,8 +53,10 @@ import {
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
+import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { ApiError, BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
 import { formatCompactTimestamp } from '@/lib/format-date'
+import { formatAddressName, formatInitials } from '@/lib/format-address'
 import { useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type {
@@ -74,6 +86,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 
 export interface MessageListProps {
@@ -206,9 +219,10 @@ function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], destFolde
 }
 
 interface PendingUndo {
+  type: 'single'
   message: MessageSummary
   index: number
-  kind: 'archived' | 'unarchived' | 'deleted'
+  kind: 'archived' | 'unarchived' | 'deleted' | 'moved'
   /** The folder the message was moved *from* — needed so Undo can move it back.
    * Distinct from the `folder` prop when the action originated from a search result
    * whose message lived in a different folder than the one currently open. */
@@ -224,6 +238,100 @@ interface PendingUndo {
    * the normal accumulated folder list — Undo then restores into the search results
    * list instead of the accumulated one. */
   fromSearch: boolean
+}
+
+/** One successfully-restorable target of a bulk move/delete — captured at the moment
+ * `applyBulkSuccess` removes it from whichever local list(s) rendered it, so Undo can
+ * splice it back into the same position(s) rather than just appending it. Either index
+ * (but never neither) is non-null: a bulk target removed from both `accumulated` and
+ * `searchResultsList` (visible in both at once) carries both, and gets restored to
+ * both. */
+interface BulkUndoItem {
+  message: MessageSummary
+  /** The folder this message lived in before the bulk action — same role as
+   * `PendingUndo.sourceFolder`, tracked per-item because a bulk selection (especially
+   * from an all-folders search) can span multiple source folders in one request. */
+  sourceFolder: string
+  /** This item's UID in `PendingBulkUndo.destFolder`, from the bulk response's
+   * per-target `newUid` — never null for an item that made it into this array (see
+   * `applyBulkSuccess`'s `unrestorableCount` split below), mirroring `PendingUndo`'s
+   * single-message contract. */
+  uidInDestFolder: number
+  accumulatedIndex: number | null
+  searchIndex: number | null
+}
+
+/** Undo state for a bulk move/delete (User Story 5) — a plural sibling of
+ * `PendingUndo` rather than a shared shape, since a bulk action can move messages that
+ * span multiple source folders and multiple locally-rendered lists at once, none of
+ * which the single-message case ever has to handle. */
+interface PendingBulkUndo {
+  type: 'bulk'
+  kind: 'bulk_moved' | 'bulk_deleted'
+  destFolder: string
+  /** Total number of targets the bulk request itself reported as successful — may
+   * exceed `items.length` when some succeeded targets can't be restored (no UIDPLUS,
+   * per `BulkUndoItem.uidInDestFolder`'s doc comment), so the banner can say "N moved,
+   * M can't be undone" instead of silently undercounting what actually happened. */
+  succeededCount: number
+  items: BulkUndoItem[]
+}
+
+/** Copy for the undo banner (`role="status"` container) — the one function shared by
+ * both the single-message and bulk paths, so a screen reader and a sighted user
+ * always hear/see the same sentence the banner renders. */
+function describeUndoBanner(undo: PendingUndo | PendingBulkUndo): string {
+  if (undo.type === 'single') {
+    if (undo.kind === 'archived') return 'Message archived.'
+    if (undo.kind === 'unarchived') return 'Message moved to Inbox.'
+    if (undo.kind === 'moved') return `Message moved to ${undo.destFolder}.`
+    return 'Message moved to trash.'
+  }
+  const count = undo.succeededCount
+  const verb = undo.kind === 'bulk_moved' ? 'moved' : 'moved to trash'
+  const base = `${count} message${count === 1 ? '' : 's'} ${verb}.`
+  const unrestorable = count - undo.items.length
+  return unrestorable > 0 ? `${base} ${unrestorable} can't be undone.` : base
+}
+
+/** Icon-only toolbar button with a hover tooltip carrying its accessible name —
+ * same `Tooltip`/`TooltipTrigger`(`render`)/`TooltipContent` composition
+ * `message-view.tsx`'s own `ToolbarIconButton` uses, just with an event-carrying
+ * `onClick` since these buttons need the click event for `handleMove`/
+ * `handleToggleRead`/`handleToggleFlag`'s `stopPropagation`/`preventDefault`. */
+function ToolbarIconButton({
+  label,
+  onClick,
+  disabled,
+  className,
+  children,
+}: {
+  label: string
+  onClick?: (event: React.MouseEvent<HTMLButtonElement>) => void
+  disabled?: boolean
+  className?: string
+  children: React.ReactNode
+}) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            onClick={onClick}
+            disabled={disabled}
+            aria-label={label}
+            className={className}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{label}</TooltipContent>
+    </Tooltip>
+  )
 }
 
 export const MessageList = forwardRef<MessageListHandle, MessageListProps>(function MessageList(
@@ -249,8 +357,19 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // starts assuming there's at least one page to load).
   const [hasMore, setHasMore] = useState(true)
   const isLoadMoreRef = useRef(false)
+  // Roving-tabindex bookkeeping (Alex/Sam personas: no keyboard list navigation
+  // existed at all) — `activeRowKey` is the one row's own open-message button that
+  // sits in the normal Tab order (`tabIndex={0}`; every other row gets `-1`), so
+  // tabbing into the list lands on exactly one predictable row instead of the first
+  // of up to 50 rows in a row. `rowButtonRefs` lets the ArrowUp/ArrowDown/Home/End
+  // handler in `renderMessageRow` move real DOM focus imperatively — deliberately
+  // not done via a `useEffect` on `activeRowKey`, since that state also gets
+  // reset by data changes (folder switch, a message removed) that must NOT steal
+  // focus the way an arrow-key press should.
+  const [activeRowKey, setActiveRowKey] = useState<string | null>(null)
+  const rowButtonRefs = useRef(new Map<string, HTMLButtonElement>())
   const [actionError, setActionError] = useState<string | null>(null)
-  const [undo, setUndo] = useState<PendingUndo | null>(null)
+  const [undo, setUndo] = useState<PendingUndo | PendingBulkUndo | null>(null)
 
   const [searchQuery, setSearchQuery] = useState('')
   const [searchScope, setSearchScope] = useState<SearchScope>('folder')
@@ -269,6 +388,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // `bulkError` since a bulk request can resolve `200 OK` with individual failures
   // rather than throwing at all.
   const [selection, setSelection] = useState<MessageSelection>(new Map())
+  // The last row toggled via checkbox (its `${folder}:${uid}` key) — the anchor for
+  // a Shift+click range-select (`toggleSelected` below), a Finder/Gmail-standard
+  // convention absent from this list until now (critique's Alex-persona finding).
+  const [lastToggledKey, setLastToggledKey] = useState<string | null>(null)
   const [bulkPending, setBulkPending] = useState(false)
   const [bulkMoveDest, setBulkMoveDest] = useState('')
   const [bulkError, setBulkError] = useState<string | null>(null)
@@ -291,6 +414,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     // Selection is scoped to messages currently rendered — a fresh folder invalidates
     // every previously-selected row (data-model.md's "cleared on folder navigation").
     setSelection(new Map())
+    setLastToggledKey(null)
     setBulkError(null)
     setBulkFailures([])
   }, [folder])
@@ -381,7 +505,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     message: MessageSummary,
     messageFolder: string,
     isSearchRow: boolean,
-    event: React.MouseEvent,
+    // `React.SyntheticEvent`, not `React.MouseEvent`: this fires from both a row
+    // action button's onClick and the row's own onKeyDown (the "u" shortcut) — both
+    // need `stopPropagation`/`preventDefault`, which every synthetic event carries.
+    event: React.SyntheticEvent,
   ) {
     event.stopPropagation()
     event.preventDefault()
@@ -431,18 +558,73 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
+  /** Toggles the `\Flagged` flag for `message` in `messageFolder` — same
+   * normal-row-vs-search-row distinction as `handleToggleRead`, added for the
+   * unified toolbar's Flag/Unflag buttons acting on the single open message (no
+   * single-row flag toggle existed before; only the bulk toolbar had flag/unflag). */
+  async function handleToggleFlag(
+    message: MessageSummary,
+    messageFolder: string,
+    isSearchRow: boolean,
+    event: React.SyntheticEvent,
+  ) {
+    event.stopPropagation()
+    event.preventDefault()
+    const isFlagged = message.flags.includes('\\Flagged')
+    try {
+      if (isFlagged) {
+        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Flagged'])
+      } else {
+        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Flagged'], [])
+      }
+      setActionError(null)
+      if (isSearchRow) {
+        setSearchResultsList((prev) =>
+          prev.map((r) =>
+            r.folder === messageFolder && r.message.uid === message.uid
+              ? {
+                  ...r,
+                  message: {
+                    ...r.message,
+                    flags: isFlagged
+                      ? r.message.flags.filter((f) => f !== '\\Flagged')
+                      : [...r.message.flags, '\\Flagged'],
+                  },
+                }
+              : r,
+          ),
+        )
+      } else {
+        setAccumulated((prev) =>
+          prev.map((m) =>
+            m.uid === message.uid
+              ? { ...m, flags: isFlagged ? m.flags.filter((f) => f !== '\\Flagged') : [...m.flags, '\\Flagged'] }
+              : m,
+          ),
+        )
+      }
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    }
+  }
+
   /** Moves `message` (living in `messageFolder`) to `destFolder` — same
-   * normal-row-vs-search-row distinction as `handleToggleRead` above. */
+   * normal-row-vs-search-row distinction as `handleToggleRead` above. `event` is
+   * optional because the unified toolbar's Move-to-folder `Select` (single-message
+   * mode) has no DOM event to forward — nothing there needs stopPropagation. */
   async function handleMove(
     message: MessageSummary,
     messageFolder: string,
     destFolder: string,
-    kind: 'archived' | 'unarchived' | 'deleted',
+    kind: 'archived' | 'unarchived' | 'deleted' | 'moved',
     isSearchRow: boolean,
-    event: React.MouseEvent,
+    // Same reasoning as `handleToggleRead` above — the "e" and "#"/Delete row
+    // shortcuts call this from a `KeyboardEvent`, not just a button's `onClick`.
+    event?: React.SyntheticEvent,
   ) {
-    event.stopPropagation()
-    event.preventDefault()
+    event?.stopPropagation()
+    event?.preventDefault()
     const index = isSearchRow
       ? searchResultsList.findIndex((r) => r.folder === messageFolder && r.message.uid === message.uid)
       : accumulated.findIndex((m) => m.uid === message.uid)
@@ -459,7 +641,16 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           onMessageRemoved?.(next)
         }
       }
-      setUndo({ message, index, kind, sourceFolder: messageFolder, destFolder, uidInDestFolder: newUid, fromSearch: isSearchRow })
+      setUndo({
+        type: 'single',
+        message,
+        index,
+        kind,
+        sourceFolder: messageFolder,
+        destFolder,
+        uidInDestFolder: newUid,
+        fromSearch: isSearchRow,
+      })
       onFoldersChanged?.()
     } catch (err) {
       setActionError(describeActionError(err))
@@ -467,12 +658,17 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }
 
   async function handleUndo() {
+    if (!undo) return
+    if (undo.type === 'bulk') {
+      await handleUndoBulk(undo)
+      return
+    }
     // uidInDestFolder is required, not just undo itself: without a UID the server
     // actually confirmed for this message in destFolder, there is no reliable target
     // to move back — moving undo.message.uid would address whatever message now
     // happens to hold that UID number in destFolder, which is not necessarily (or
     // even likely) the same message.
-    if (!undo || undo.uidInDestFolder === null) return
+    if (undo.uidInDestFolder === null) return
     try {
       const { newUid } = await moveMessage(accountId, undo.destFolder, undo.uidInDestFolder, undo.sourceFolder)
       setActionError(null)
@@ -494,6 +690,77 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     } catch (err) {
       setActionError(describeActionError(err))
     }
+  }
+
+  /** Undo for a bulk move/delete (User Story 5) — moves every restorable item
+   * (`PendingBulkUndo.items`, i.e. every succeeded target the server gave a
+   * destination UID for) back to its own `sourceFolder` in parallel, then splices
+   * each restored message back into whichever local list(s) it was removed from at
+   * whichever index it was removed from — matching the single-message `handleUndo`'s
+   * "restore to the same spot" behavior, just across an arbitrary number of messages
+   * and (for an all-folders search) an arbitrary number of source folders at once.
+   * Restores as many items as it can rather than all-or-nothing: one failed move
+   * shouldn't strand every other message that undid successfully back in the wrong
+   * folder. */
+  async function handleUndoBulk(bulkUndo: PendingBulkUndo) {
+    const outcomes = await Promise.allSettled(
+      bulkUndo.items.map((item) =>
+        moveMessage(accountId, bulkUndo.destFolder, item.uidInDestFolder, item.sourceFolder),
+      ),
+    )
+
+    const restoredAccumulated: { index: number; message: MessageSummary }[] = []
+    const restoredSearch: { index: number; result: SearchResult }[] = []
+    const failedSubjects: string[] = []
+
+    outcomes.forEach((outcome, i) => {
+      const item = bulkUndo.items[i]
+      if (outcome.status === 'rejected') {
+        failedSubjects.push(item.message.envelope.subject || '(no subject)')
+        return
+      }
+      // Same reasoning as the single-message path: the restored message gets yet
+      // another new UID back in `sourceFolder`, so reflect that rather than
+      // resurrecting the stale pre-bulk-action UID.
+      const restoredMessage = outcome.value.newUid !== null ? { ...item.message, uid: outcome.value.newUid } : item.message
+      if (item.accumulatedIndex !== null) {
+        restoredAccumulated.push({ index: item.accumulatedIndex, message: restoredMessage })
+      }
+      if (item.searchIndex !== null) {
+        restoredSearch.push({ index: item.searchIndex, result: { folder: item.sourceFolder, message: restoredMessage } })
+      }
+    })
+
+    if (restoredAccumulated.length > 0) {
+      setAccumulated((prev) => {
+        const restored = [...prev]
+        // Ascending index order so an earlier splice doesn't shift where a later
+        // one needs to land.
+        ;[...restoredAccumulated]
+          .sort((a, b) => a.index - b.index)
+          .forEach(({ index, message }) => restored.splice(Math.min(index, restored.length), 0, message))
+        return restored
+      })
+    }
+    if (restoredSearch.length > 0) {
+      setSearchResultsList((prev) => {
+        const restored = [...prev]
+        ;[...restoredSearch]
+          .sort((a, b) => a.index - b.index)
+          .forEach(({ index, result }) => restored.splice(Math.min(index, restored.length), 0, result))
+        return restored
+      })
+    }
+
+    setUndo(null)
+    if (failedSubjects.length === 0) {
+      setActionError(null)
+    } else {
+      setActionError(
+        `Restored ${bulkUndo.items.length - failedSubjects.length} of ${bulkUndo.items.length} messages — couldn't restore: ${failedSubjects.join(', ')}.`,
+      )
+    }
+    onFoldersChanged?.()
   }
 
   /** Empties Trash entirely (FR-014) — distinct from every other action here, which
@@ -528,23 +795,38 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
-  function toggleSelected(rowFolder: string, uid: number) {
+  /** `shiftKey` extends the selection from `lastToggledKey` (the anchor) through
+   * `rowFolder:uid` across every row in between, in current render order —
+   * `visibleKeys`/`visibleTargets` below give that order, the same "what's actually
+   * rendered" scope `handleToggleSelectAllVisible` already uses (never "every message
+   * in the folder," per spec.md's Edge Cases). Falls back to a plain single toggle
+   * when there's no anchor yet, or the anchor scrolled out of the current render
+   * (folder/search switched) — a range against a stale anchor would be meaningless. */
+  function toggleSelected(rowFolder: string, uid: number, shiftKey: boolean) {
     const key = `${rowFolder}:${uid}`
-    setSelection((prev) => {
-      const next = new Map(prev)
-      if (next.has(key)) {
-        next.delete(key)
-      } else {
-        next.set(key, { folder: rowFolder, uid })
-      }
-      return next
-    })
-  }
-
-  function handleClearSelection() {
-    setSelection(new Map())
-    setBulkError(null)
-    setBulkFailures([])
+    const anchorIndex = lastToggledKey ? visibleKeys.indexOf(lastToggledKey) : -1
+    const targetIndex = visibleKeys.indexOf(key)
+    if (shiftKey && anchorIndex !== -1 && targetIndex !== -1) {
+      const [start, end] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex]
+      setSelection((prev) => {
+        const next = new Map(prev)
+        for (let i = start; i <= end; i++) {
+          next.set(visibleKeys[i], visibleTargets[i])
+        }
+        return next
+      })
+    } else {
+      setSelection((prev) => {
+        const next = new Map(prev)
+        if (next.has(key)) {
+          next.delete(key)
+        } else {
+          next.set(key, { folder: rowFolder, uid })
+        }
+        return next
+      })
+    }
+    setLastToggledKey(key)
   }
 
   /** Applies a bulk request's *successful* per-target results to whichever of
@@ -554,27 +836,83 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * instead of one message. Failed targets are left completely untouched in both
    * lists (their rows keep whatever state they already had) — only `bulkFailures`
    * reflects them, per FR-018. */
-  function applyBulkSuccess(kind: BulkActionKind, succeeded: BulkActionResultItem[], currentFolder: string) {
-    if (succeeded.length === 0) return
+  function applyBulkSuccess(
+    kind: BulkActionKind,
+    succeeded: BulkActionResultItem[],
+    currentFolder: string,
+    /** Where the bulk request moved/deleted these messages *to* — the picked Move
+     * destination, or the resolved Trash folder for a bulk delete (`specialFolders`,
+     * the same source `handleMove`'s single-row delete already uses). `undefined`
+     * only in practice-unreachable cases (the Move/Delete controls that call
+     * `handleBulkAction` are themselves hidden without a resolved destination) —
+     * undo is simply skipped rather than offered against an unknown folder. */
+    undoDestFolder: string | undefined,
+  ): PendingBulkUndo | null {
+    if (succeeded.length === 0) return null
     const successKeys = new Set(succeeded.map((r) => `${r.folder}:${r.uid}`))
 
     if (kind === 'move' || kind === 'delete') {
       let selectedWasRemoved = false
       let nextSelection: MessageSummary | null = null
+      // Captured before the list is filtered down — Undo needs both the removed
+      // message's own data (to restore it) and its original position (to restore it
+      // to the same spot), neither of which survives the filter below.
+      const removedFromAccumulated = new Map<string, { message: MessageSummary; index: number }>()
       const remaining = accumulated.filter((m, index) => {
-        const match = successKeys.has(`${currentFolder}:${m.uid}`)
-        if (match && m.uid === selectedUid) {
-          selectedWasRemoved = true
-          nextSelection = accumulated[index + 1] ?? accumulated[index - 1] ?? null
+        const key = `${currentFolder}:${m.uid}`
+        const match = successKeys.has(key)
+        if (match) {
+          removedFromAccumulated.set(key, { message: m, index })
+          if (m.uid === selectedUid) {
+            selectedWasRemoved = true
+            nextSelection = accumulated[index + 1] ?? accumulated[index - 1] ?? null
+          }
         }
         return !match
       })
       setAccumulated(remaining)
-      setSearchResultsList((prev) => prev.filter((r) => !successKeys.has(`${r.folder}:${r.message.uid}`)))
+
+      const removedFromSearch = new Map<string, { message: MessageSummary; index: number }>()
+      const remainingSearch = searchResultsList.filter((r, index) => {
+        const key = `${r.folder}:${r.message.uid}`
+        const match = successKeys.has(key)
+        if (match) removedFromSearch.set(key, { message: r.message, index })
+        return !match
+      })
+      setSearchResultsList(remainingSearch)
+
       if (selectedWasRemoved) {
         onMessageRemoved?.(nextSelection)
       }
-      return
+
+      if (!undoDestFolder) return null
+      // Only targets both (a) actually rendered locally (so there's a message and a
+      // position to restore) and (b) confirmed with a destination UID (no UIDPLUS
+      // means no reliable address to move back, same rule as the single-message
+      // path) make it into `items`; `succeededCount` still reflects everything the
+      // bulk request itself succeeded at, so the banner can distinguish "moved" from
+      // "moved and undoable."
+      const items: BulkUndoItem[] = []
+      succeeded.forEach((r) => {
+        const key = `${r.folder}:${r.uid}`
+        const message = removedFromAccumulated.get(key)?.message ?? removedFromSearch.get(key)?.message
+        const uidInDestFolder = r.newUid ?? null
+        if (!message || uidInDestFolder === null) return
+        items.push({
+          message,
+          sourceFolder: r.folder,
+          uidInDestFolder,
+          accumulatedIndex: removedFromAccumulated.get(key)?.index ?? null,
+          searchIndex: removedFromSearch.get(key)?.index ?? null,
+        })
+      })
+      return {
+        type: 'bulk',
+        kind: kind === 'move' ? 'bulk_moved' : 'bulk_deleted',
+        destFolder: undoDestFolder,
+        succeededCount: succeeded.length,
+        items,
+      }
     }
 
     // The four `set_flags`-derived kinds: apply the same add/remove pair every
@@ -606,6 +944,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         if (r.folder === currentFolder) onReadStateChanged?.(r.uid, kind === 'mark_read')
       })
     }
+    // The four set_flags-derived kinds have no Undo — same as `handleToggleRead`'s
+    // own row-level mark-read/unread toggle, which is a plain unconfirmed action too.
+    return null
   }
 
   /** Runs one bulk action against the whole current selection (FR-017). Enforces the
@@ -633,7 +974,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       const { results } = await bulkMessageAction(accountId, request)
       const succeeded = results.filter((r) => r.error === null)
       const failed = results.filter((r) => r.error !== null)
-      applyBulkSuccess(kind, succeeded, folder)
+      // Delete has no explicit destFolder of its own (the server resolves Trash),
+      // but Undo still needs to know where these messages actually ended up —
+      // `specialFolders.trash` is the same resolved-Trash source the single-row
+      // delete path already trusts for this.
+      const undoDestFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : destFolder
+      const bulkUndo = applyBulkSuccess(kind, succeeded, folder, undoDestFolder)
+      if (bulkUndo) {
+        setUndo(bulkUndo)
+      }
       setBulkFailures(failed)
       if (failed.length === 0) {
         setSelection(new Map())
@@ -646,6 +995,74 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     } finally {
       setBulkPending(false)
       setBulkMoveDest('')
+    }
+  }
+
+  /** Arrow-key roving navigation plus a small set of Gmail-style single-letter
+   * shortcuts, both scoped to whichever row's own open-message button actually has
+   * focus (`renderMessageRow`'s `onKeyDown` below) — never a document-level
+   * listener, which is what makes the shortcuts safe: they can only ever fire when
+   * a row itself is focused, never while typing in the search input or anywhere
+   * else. `key` is the row's own `${folder}:${uid}` identity, its position in
+   * `visibleKeys` giving the roving-nav order. A modifier key (Ctrl/Alt/Meta) held
+   * down always falls through untouched, so this never shadows a browser or OS
+   * shortcut that happens to share a letter. */
+  function handleRowKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    message: MessageSummary,
+    rowFolder: string,
+    isSearchRow: boolean,
+    key: string,
+  ) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      const index = visibleKeys.indexOf(key)
+      const nextIndex =
+        event.key === 'ArrowDown'
+          ? Math.min(index + 1, visibleKeys.length - 1)
+          : event.key === 'ArrowUp'
+            ? Math.max(index - 1, 0)
+            : event.key === 'Home'
+              ? 0
+              : visibleKeys.length - 1
+      const nextKey = visibleKeys[nextIndex]
+      if (nextKey) {
+        setActiveRowKey(nextKey)
+        rowButtonRefs.current.get(nextKey)?.focus()
+      }
+      return
+    }
+
+    // "x" mirrors Gmail's own row-select mnemonic.
+    if (event.key.toLowerCase() === 'x') {
+      event.preventDefault()
+      toggleSelected(rowFolder, message.uid, event.shiftKey)
+      return
+    }
+
+    if (event.key.toLowerCase() === 'u') {
+      event.preventDefault()
+      void handleToggleRead(message, rowFolder, isSearchRow, event)
+      return
+    }
+
+    if (specialFolders?.archive && event.key.toLowerCase() === 'e') {
+      event.preventDefault()
+      if (rowFolder === specialFolders.archive) {
+        void handleMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow, event)
+      } else {
+        void handleMove(message, rowFolder, specialFolders.archive as string, 'archived', isSearchRow, event)
+      }
+      return
+    }
+
+    // "#" mirrors Gmail's own delete mnemonic; "Delete" is the more discoverable
+    // alternative for anyone who doesn't already know it.
+    if (specialFolders?.trash && (event.key === '#' || event.key === 'Delete')) {
+      event.preventDefault()
+      void handleMove(message, rowFolder, specialFolders.trash as string, 'deleted', isSearchRow, event)
     }
   }
 
@@ -664,92 +1081,114 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   ) {
     const isSelected = message.uid === selectedUid
     const isUnread = !message.flags.includes('\\Seen')
-    const from = message.envelope.from[0] ?? '(unknown sender)'
+    const from = message.envelope.from[0] ? formatAddressName(message.envelope.from[0]) : '(unknown sender)'
     const dateLabel = formatCompactTimestamp(message.envelope.date)
     const subjectLabel = message.envelope.subject || '(no subject)'
-    const isChecked = selection.has(`${rowFolder}:${message.uid}`)
+    const rowKey = `${rowFolder}:${message.uid}`
+    const isChecked = selection.has(rowKey)
     return (
-      <li key={isSearchRow ? `${rowFolder}:${message.uid}` : message.uid} className="group relative flex items-center gap-1 pl-2">
-        <Checkbox
-          checked={isChecked}
-          onCheckedChange={() => toggleSelected(rowFolder, message.uid)}
-          aria-label={`Select message from ${from}: ${subjectLabel}`}
-          className="shrink-0"
-        />
-        <button
-          type="button"
-          onClick={() => onSelectMessage(message)}
-          aria-current={isSelected ? 'true' : undefined}
+      <li key={isSearchRow ? rowKey : message.uid} className="group">
+        {/* The card: checkbox, avatar, and text all live inside this one highlighted
+            container, so hover/selected background covers the whole row rather than
+            stopping short of the checkbox — previously the checkbox sat outside the
+            card's own hover background as a visually disconnected sibling. */}
+        <div
           className={cn(
-            'flex min-w-0 flex-1 flex-col items-start gap-0.5 rounded-lg px-2 py-1.5 text-left text-sm transition-colors hover:bg-muted',
-            isSelected && 'bg-muted',
+            'flex items-start gap-2 px-2 py-2 transition-colors',
+            isSelected ? 'bg-muted' : 'hover:bg-muted',
           )}
         >
-          <span className="flex w-full items-center gap-1.5">
-            {isUnread && (
-              <span
-                aria-label="unread"
-                className="inline-block size-2 shrink-0 rounded-full bg-primary"
-              />
+          {/* The avatar doubles as the row's select control (Superhuman/Gmail's own
+              "hover the avatar to select" pattern) instead of a separate small
+              checkbox competing for the same slot: it's the avatar's own circle
+              with initials by default, morphing into a smaller, letter-free square
+              — the universal "this is a checkbox now" shape — on hover/focus/touch,
+              so the shape change itself is the affordance rather than a second
+              overlaid glyph. A checked row keeps the square and shows a solid
+              checkmark in the initials' place. `isSelected` (this row is the open
+              message) and `selection.size > 0` (bulk mode already active) both keep
+              it squared off without needing to hover first, same reveal rule the
+              old standalone checkbox used. */}
+          <CheckboxPrimitive.Root
+            checked={isChecked}
+            onCheckedChange={(_checked, eventDetails) =>
+              toggleSelected(
+                rowFolder,
+                message.uid,
+                'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
+              )
+            }
+            aria-label={`Select message from ${from}: ${subjectLabel}`}
+            // `size-8` never changes — only `scale-*` (a transform, not a layout
+            // property) shrinks the square on hover/checked/selected, so the row's
+            // text column never reflows the way it did when this used to switch
+            // between `size-8`/`size-7` directly.
+            className={cn(
+              'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-all after:absolute after:inset-0 after:border after:border-border after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring/50 dark:after:mix-blend-lighten',
+              isChecked || selection.size > 0 || isSelected
+                ? 'scale-[0.875] rounded-lg after:rounded-lg'
+                : 'rounded-full after:rounded-full group-hover:scale-[0.875] group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:scale-[0.875] group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:scale-[0.875] any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
+              isChecked ? 'bg-primary text-primary-foreground' : 'bg-muted text-muted-foreground',
             )}
-            <span className={cn('min-w-0 flex-1 truncate', isUnread && 'font-semibold')}>
-              {message.envelope.subject || '(no subject)'}
-            </span>
-            {folderLabel && (
-              <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
-                {folderLabel}
+          >
+            {isChecked ? (
+              <CheckIcon className="size-3.5" />
+            ) : (
+              <span
+                className={cn(
+                  'transition-opacity',
+                  selection.size > 0 || isSelected
+                    ? 'opacity-0'
+                    : 'group-hover:opacity-0 group-focus-within:opacity-0 any-pointer-coarse:opacity-0',
+                )}
+              >
+                {formatInitials(from)}
               </span>
             )}
-            <span className="shrink-0 text-xs tabular-nums text-muted-foreground transition-opacity group-hover:opacity-0 group-focus-within:opacity-0">
-              {dateLabel}
-            </span>
-          </span>
-          <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{from}</span>
-        </button>
-        <div className="absolute top-1.5 right-1.5 flex items-center gap-1 rounded-md border border-border/50 bg-popover p-1 text-popover-foreground shadow-sm ring-1 ring-foreground/10 opacity-0 transition-opacity group-focus-within:opacity-100 group-hover:opacity-100">
+          </CheckboxPrimitive.Root>
           <button
             type="button"
-            aria-label={isUnread ? 'Mark as read' : 'Mark as unread'}
-            onClick={(event) => void handleToggleRead(message, rowFolder, isSearchRow, event)}
-            className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
+            ref={(el) => {
+              if (el) rowButtonRefs.current.set(rowKey, el)
+              else rowButtonRefs.current.delete(rowKey)
+            }}
+            // Roving tabindex (Alex/Sam personas: no keyboard list navigation existed
+            // at all) — exactly one row is a normal Tab stop at a time; ArrowUp/Down/
+            // Home/End move both `activeRowKey` and real focus together, see
+            // `handleRowKeyDown`.
+            tabIndex={rowKey === activeRowKey ? 0 : -1}
+            onFocus={() => setActiveRowKey(rowKey)}
+            onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, rowKey)}
+            onClick={() => onSelectMessage(message)}
+            aria-current={isSelected ? 'true' : undefined}
+            className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm"
           >
-            {isUnread ? <MailOpenIcon className="size-3.5" /> : <MailIcon className="size-3.5" />}
+            <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+              {/* Sender above subject (not below it) — matches every mail client's
+                  own convention for "who is this from" being the first thing read. */}
+              <span className="flex w-full items-center gap-1.5">
+                {isUnread && (
+                  <span
+                    aria-label="unread"
+                    className="inline-block size-2 shrink-0 rounded-full bg-primary"
+                  />
+                )}
+                <span className={cn('min-w-0 flex-1 truncate', isUnread && 'font-semibold')}>{from}</span>
+                {folderLabel && (
+                  <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                    {folderLabel}
+                  </span>
+                )}
+                <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>
+              </span>
+              <span className={cn('w-full min-w-0 truncate', isUnread ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+                {subjectLabel}
+              </span>
+              {message.snippet && (
+                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+              )}
+            </span>
           </button>
-          {specialFolders?.archive && rowFolder === specialFolders.archive ? (
-            <button
-              type="button"
-              aria-label="Unarchive"
-              onClick={(event) => void handleMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow, event)}
-              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <ArchiveRestoreIcon className="size-3.5" />
-            </button>
-          ) : (
-            specialFolders?.archive && (
-              <button
-                type="button"
-                aria-label="Archive"
-                onClick={(event) =>
-                  void handleMove(message, rowFolder, specialFolders.archive as string, 'archived', isSearchRow, event)
-                }
-                className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-              >
-                <ArchiveIcon className="size-3.5" />
-              </button>
-            )
-          )}
-          {specialFolders?.trash && (
-            <button
-              type="button"
-              aria-label="Delete"
-              onClick={(event) =>
-                void handleMove(message, rowFolder, specialFolders.trash as string, 'deleted', isSearchRow, event)
-              }
-              className="rounded p-1.5 text-muted-foreground transition-colors hover:bg-muted hover:text-foreground"
-            >
-              <Trash2Icon className="size-3.5" />
-            </button>
-          )}
         </div>
       </li>
     )
@@ -759,6 +1198,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // selected folder's actual name is visible outside a tooltip.
   const trimmedSearchQuery = searchQuery.trim()
   const isViewingTrash = folder !== null && specialFolders?.trash === folder
+  const isViewingArchive = folder !== null && specialFolders?.archive === folder
 
   // "Select all visible" (FR-016) means exactly what's currently rendered — the
   // accumulated folder list, or the search results list when a search is actually
@@ -778,6 +1218,20 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const selectedVisibleCount = visibleKeys.filter((key) => selection.has(key)).length
   const allVisibleSelected = visibleKeys.length > 0 && selectedVisibleCount === visibleKeys.length
   const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected
+
+  // Keeps the roving-tabindex target valid as the rendered rows change (folder
+  // switch, search results landing, a row removed by its own action) — bookkeeping
+  // only, never moves real focus (see `rowButtonRefs`'s doc comment above), so a
+  // background list refresh can never yank focus away from wherever the person
+  // actually is.
+  useEffect(() => {
+    if (visibleKeys.length === 0) {
+      setActiveRowKey(null)
+    } else if (activeRowKey === null || !visibleKeys.includes(activeRowKey)) {
+      setActiveRowKey(visibleKeys[0])
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [visibleKeys.join(' ')])
 
   function handleToggleSelectAllVisible() {
     setSelection((prev) => {
@@ -805,123 +1259,213 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   const moveDestinations = (folders ?? []).filter((candidate) => candidate.name !== folder)
 
-  const selectionBar = folder !== null && visibleTargets.length > 0 && (
-    <div className="flex flex-wrap items-center gap-2 border-b bg-muted/40 px-3 py-1.5 text-xs">
+  /** The single message the fixed toolbar acts on when nothing is checked —
+   * Outlook-style: clicking a row both opens it (`onSelectMessage`) and implicitly
+   * "arms" the toolbar for that one message, without also requiring its checkbox.
+   * Returns `null` once any checkbox is checked (bulk mode takes over below) or
+   * nothing is currently open. Looked up from whichever list is currently rendered,
+   * same folder-scoping rule `findMessageLabel` above already uses. */
+  function findOpenMessage(): { message: MessageSummary; rowFolder: string; isSearchRow: boolean } | null {
+    if (selection.size > 0 || selectedUid === null) return null
+    if (isShowingSearchResults) {
+      const found = searchResultsList.find((r) => r.message.uid === selectedUid)
+      return found ? { message: found.message, rowFolder: found.folder, isSearchRow: true } : null
+    }
+    if (folder === null) return null
+    const found = accumulated.find((m) => m.uid === selectedUid)
+    return found ? { message: found, rowFolder: folder, isSearchRow: false } : null
+  }
+
+  const openMessage = findOpenMessage()
+  const bulkModeActive = selection.size > 0
+  const openMessageIsUnread = openMessage ? !openMessage.message.flags.includes('\\Seen') : false
+  const openMessageIsFlagged = openMessage ? openMessage.message.flags.includes('\\Flagged') : false
+  // Drives the toolbar's grayed-out-vs-lit-up state (Outlook-style): nothing checked
+  // and nothing open means every button is disabled, not just hidden.
+  const toolbarActiveCount = bulkModeActive ? selection.size : openMessage ? 1 : 0
+
+  /** Looks up a checked target's actual message (same folder-scoping rule
+   * `findMessageLabel` above uses) so the merged read/unread and flag/unflag
+   * toggle buttons below can inspect real flags for a bulk selection — a message
+   * removed from view by some other means before this render is simply skipped. */
+  function findSelectedMessage(target: BulkTarget): MessageSummary | undefined {
+    const fromAccumulated = target.folder === folder ? accumulated.find((m) => m.uid === target.uid) : undefined
+    if (fromAccumulated) return fromAccumulated
+    return searchResultsList.find((r) => r.folder === target.folder && r.message.uid === target.uid)?.message
+  }
+
+  /** Merges "Mark read"/"Mark unread" (and "Flag"/"Unflag") into one toggle button
+   * each, mirroring Gmail's own bulk-toolbar convention: a mixed selection (some
+   * read, some unread) toggles toward "mark read" — the same "any unread/unflagged
+   * still counts as not-yet-done" rule a single message's own state already implies.
+   * Single-message mode just reads the open message's own flags directly. */
+  const toolbarIsUnread = bulkModeActive
+    ? Array.from(selection.values()).some((t) => {
+        const m = findSelectedMessage(t)
+        return m ? !m.flags.includes('\\Seen') : false
+      })
+    : openMessageIsUnread
+  const toolbarIsFlagged = bulkModeActive
+    ? !Array.from(selection.values()).some((t) => {
+        const m = findSelectedMessage(t)
+        return m ? !m.flags.includes('\\Flagged') : false
+      })
+    : openMessageIsFlagged
+
+  // A compact, icon-only toolbar (Outlook-style) that lives in the header's own
+  // title row rather than a separate stacked band — folder name + select-all +
+  // selection count on the left, action icons + Empty Trash on the right, all one
+  // row. Only rendered once there's at least one visible message to act on; every
+  // button within it grays out (rather than the row disappearing) when nothing is
+  // checked and nothing is open, via `toolbarActiveCount`/`findOpenMessage` above.
+  const toolbar = visibleTargets.length > 0 && (
+    <>
       <Checkbox
         checked={allVisibleSelected}
         indeterminate={someVisibleSelected}
         onCheckedChange={handleToggleSelectAllVisible}
         aria-label={allVisibleSelected ? 'Deselect all visible messages' : 'Select all visible messages'}
+        className="shrink-0"
       />
-      {selection.size === 0 ? (
-        <span className="text-muted-foreground">Select messages</span>
-      ) : (
-        <>
-          <span className="font-medium">
-            {selection.size} selected{bulkPending && ' — applying…'}
-          </span>
-          <div className="flex flex-wrap items-center gap-1">
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={bulkPending}
-              onClick={() => void handleBulkAction('mark_read')}
-            >
-              <MailOpenIcon />
-              Mark read
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={bulkPending}
-              onClick={() => void handleBulkAction('mark_unread')}
-            >
-              <MailIcon />
-              Mark unread
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={bulkPending}
-              onClick={() => void handleBulkAction('flag')}
-            >
-              <FlagIcon />
-              Flag
-            </Button>
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              disabled={bulkPending}
-              onClick={() => void handleBulkAction('unflag')}
-            >
-              <FlagOffIcon />
-              Unflag
-            </Button>
-            {moveDestinations.length > 0 && (
-              <Select
-                value={bulkMoveDest}
-                onValueChange={(value) => {
-                  if (!value) return
-                  setBulkMoveDest(value)
-                  void handleBulkAction('move', value)
-                }}
-                disabled={bulkPending}
-              >
-                <SelectTrigger size="sm" aria-label="Move to folder" className="h-6 text-xs">
-                  <FolderInputIcon className="size-3.5" />
-                  <SelectValue placeholder="Move to…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {moveDestinations.map((candidate) => (
-                    <SelectItem key={candidate.name} value={candidate.name}>
-                      {candidate.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-            {specialFolders?.trash && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="text-muted-foreground hover:text-destructive"
-                disabled={bulkPending}
-                onClick={() => void handleBulkAction('delete')}
-              >
-                <Trash2Icon />
-                Delete selected
-              </Button>
-            )}
-          </div>
-          <Button type="button" variant="ghost" size="xs" className="ml-auto" onClick={handleClearSelection}>
-            Clear
-          </Button>
-        </>
-      )}
-    </div>
+      <div className="flex shrink-0 items-center gap-1">
+        {/* Merged read/unread and flag/unflag into one toggle button each — the
+            direction (and its icon/label) follows `toolbarIsUnread`/`toolbarIsFlagged`
+            above rather than four separate always-rendered buttons, only two of
+            which were ever actually actionable at once. */}
+        <ToolbarIconButton
+          label={toolbarIsUnread ? 'Mark read' : 'Mark unread'}
+          disabled={toolbarActiveCount === 0 || bulkPending}
+          onClick={(event) =>
+            bulkModeActive
+              ? void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread')
+              : openMessage &&
+                void handleToggleRead(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event)
+          }
+        >
+          {toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />}
+        </ToolbarIconButton>
+        <ToolbarIconButton
+          label={toolbarIsFlagged ? 'Unflag' : 'Flag'}
+          disabled={toolbarActiveCount === 0 || bulkPending}
+          onClick={(event) =>
+            bulkModeActive
+              ? void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag')
+              : openMessage &&
+                void handleToggleFlag(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event)
+          }
+        >
+          {toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />}
+        </ToolbarIconButton>
+        {specialFolders?.archive && (
+          <ToolbarIconButton
+            label={isViewingArchive ? 'Unarchive' : 'Archive'}
+            disabled={toolbarActiveCount === 0 || bulkPending}
+            onClick={(event) => {
+              const destFolder = isViewingArchive ? 'INBOX' : (specialFolders.archive as string)
+              if (bulkModeActive) {
+                void handleBulkAction('move', destFolder)
+              } else if (openMessage) {
+                void handleMove(
+                  openMessage.message,
+                  openMessage.rowFolder,
+                  destFolder,
+                  isViewingArchive ? 'unarchived' : 'archived',
+                  openMessage.isSearchRow,
+                  event,
+                )
+              }
+            }}
+          >
+            {isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
+          </ToolbarIconButton>
+        )}
+        {moveDestinations.length > 0 && (
+          <Select
+            value={bulkMoveDest}
+            onValueChange={(value) => {
+              if (!value) return
+              setBulkMoveDest(value)
+              if (bulkModeActive) {
+                void handleBulkAction('move', value)
+              } else if (openMessage) {
+                void handleMove(openMessage.message, openMessage.rowFolder, value, 'moved', openMessage.isSearchRow)
+                setBulkMoveDest('')
+              }
+            }}
+            disabled={toolbarActiveCount === 0 || bulkPending}
+          >
+            <SelectTrigger size="sm" aria-label="Move to folder" title="Move to folder" className="h-7 gap-0.5 px-1.5">
+              <FolderInputIcon className="size-4" />
+              <SelectValue placeholder="Move to…" className="sr-only" />
+            </SelectTrigger>
+            <SelectContent>
+              {moveDestinations.map((candidate) => (
+                <SelectItem key={candidate.name} value={candidate.name}>
+                  {candidate.name}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        )}
+        {specialFolders?.trash && (
+          <ToolbarIconButton
+            label="Delete"
+            className="text-muted-foreground hover:text-destructive"
+            disabled={toolbarActiveCount === 0 || bulkPending}
+            onClick={(event) => {
+              if (bulkModeActive) {
+                void handleBulkAction('delete')
+              } else if (openMessage) {
+                void handleMove(
+                  openMessage.message,
+                  openMessage.rowFolder,
+                  specialFolders.trash as string,
+                  'deleted',
+                  openMessage.isSearchRow,
+                  event,
+                )
+              }
+            }}
+          >
+            <Trash2Icon />
+          </ToolbarIconButton>
+        )}
+      </div>
+    </>
   )
 
   const header = folder !== null && (
     <div className="flex flex-col gap-2 border-b p-3">
       <div className="flex items-center justify-between gap-2">
-        <h2 className="text-sm font-semibold">{folder}</h2>
-        {isViewingTrash && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="xs"
-            className="text-muted-foreground hover:text-destructive"
-            onClick={() => setEmptyTrashOpen(true)}
-          >
-            <Trash2Icon />
-            Empty trash
-          </Button>
+        {/* The folder name and the selection count share one slot rather than sitting
+            side by side — at this pane's real width there isn't room for both plus a
+            full icon toolbar without the two texts colliding (this replaced an
+            earlier version that showed them together and overlapped). Selecting
+            messages is itself a contextual mode, same as Outlook/Gmail swapping the
+            list header for a selection bar, so replacing the title reads as "this
+            header is now about your selection" rather than a lost label. */}
+        {bulkModeActive ? (
+          <span className="min-w-0 flex-1 truncate text-sm font-semibold">
+            {selection.size} selected{bulkPending && ' — applying…'}
+          </span>
+        ) : (
+          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{folder}</h2>
         )}
+        <div className="flex shrink-0 items-center gap-1">
+          {toolbar}
+          {isViewingTrash && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="xs"
+              className="text-muted-foreground hover:text-destructive"
+              onClick={() => setEmptyTrashOpen(true)}
+            >
+              <Trash2Icon />
+              Empty trash
+            </Button>
+          )}
+        </div>
       </div>
       <div className="relative">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
@@ -1058,18 +1602,16 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           {actionError}
         </div>
       )}
+      {/* role="status" (not "alert"): this is a success confirmation, not an error —
+          but it's still the only feedback a successful archive/delete/bulk-move gives,
+          so a screen-reader user needs it announced too, the same way `actionError`
+          and `bulkFailures` below already are via role="alert". */}
       {undo && (
-        <div className="flex items-center justify-between gap-2 border-b bg-muted/50 p-2 text-xs">
-          <span>
-            {undo.kind === 'archived'
-              ? 'Message archived.'
-              : undo.kind === 'unarchived'
-                ? 'Message moved to Inbox.'
-                : 'Message moved to trash.'}
-          </span>
+        <div role="status" className="flex items-center justify-between gap-2 border-b bg-muted/50 p-2 text-xs">
+          <span>{describeUndoBanner(undo)}</span>
           {/* No reliable UID to move back with (server lacks UIDPLUS) — omit Undo
               rather than offer a button that can't work correctly. */}
-          {undo.uidInDestFolder !== null && (
+          {(undo.type === 'single' ? undo.uidInDestFolder !== null : undo.items.length > 0) && (
             <Button type="button" variant="outline" size="xs" onClick={() => void handleUndo()}>
               Undo
             </Button>
@@ -1104,7 +1646,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           </ul>
         </div>
       )}
-      {selectionBar}
       <div className="min-h-0 flex-1 overflow-y-auto">{body}</div>
 
       <AlertDialog open={emptyTrashOpen} onOpenChange={handleEmptyTrashOpenChange}>

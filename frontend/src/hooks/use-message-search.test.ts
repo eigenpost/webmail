@@ -18,9 +18,15 @@ const results: SearchResult[] = [
     folder: 'INBOX',
     message: {
       uid: 1,
-      envelope: { from: ['a@example.com'], to: ['b@example.com'], subject: 'Invoice', date: '2026-07-01T10:00:00Z' },
+      envelope: {
+        from: [{ name: '', mailbox: 'a', host: 'example.com', email: 'a@example.com' }],
+        to: [{ name: '', mailbox: 'b', host: 'example.com', email: 'b@example.com' }],
+        subject: 'Invoice',
+        date: '2026-07-01T10:00:00Z',
+      },
       flags: [],
       size: 100,
+      snippet: '',
     },
   },
 ]

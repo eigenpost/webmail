@@ -275,7 +275,7 @@ function MailboxView() {
         onCompose={handleCompose}
       />
       <SidebarInset>
-        <div className="grid min-h-0 flex-1 grid-cols-[20rem_1fr]">
+        <div className="grid min-h-0 flex-1 grid-cols-[24rem_1fr]">
           <section className="min-h-0 border-r">
             <MessageList
               ref={messageListRef}

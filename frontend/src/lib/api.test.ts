@@ -411,13 +411,14 @@ describe('api.ts', () => {
       {
         uid: 991,
         envelope: {
-          from: ['a@example.com'],
-          to: ['b@example.com'],
+          from: [{ name: '', mailbox: 'a', host: 'example.com', email: 'a@example.com' }],
+          to: [{ name: '', mailbox: 'b', host: 'example.com', email: 'b@example.com' }],
           subject: 'Hi',
           date: '2026-07-24T10:00:00Z',
         },
         flags: ['\\Seen'],
         size: 4096,
+        snippet: '',
       },
     ]
 
@@ -461,13 +462,14 @@ describe('api.ts', () => {
         message: {
           uid: 42,
           envelope: {
-            from: ['a@example.com'],
-            to: ['b@example.com'],
+            from: [{ name: '', mailbox: 'a', host: 'example.com', email: 'a@example.com' }],
+            to: [{ name: '', mailbox: 'b', host: 'example.com', email: 'b@example.com' }],
             subject: 'Invoice',
             date: '2026-07-01T10:00:00Z',
           },
           flags: ['\\Seen'],
           size: 4096,
+          snippet: '',
         },
       },
     ]

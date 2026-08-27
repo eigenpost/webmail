@@ -44,6 +44,7 @@ import {
 } from '@/components/ui/sidebar'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
+import { formatInitials } from '@/lib/format-address'
 import { logout } from '@/lib/api'
 import { LogOutIcon } from 'lucide-react'
 
@@ -54,12 +55,6 @@ function nameFromEmail(email: string): string {
   const words = localPart.split(/[._-]+/).filter(Boolean)
   if (words.length === 0) return email
   return words.map((word) => word[0]!.toUpperCase() + word.slice(1)).join(' ')
-}
-
-function initialsFor(displayName: string): string {
-  const words = displayName.trim().split(/\s+/).filter(Boolean)
-  if (words.length >= 2) return (words[0]![0]! + words[1]![0]!).toUpperCase()
-  return displayName.slice(0, 2).toUpperCase()
 }
 
 export function NavUser() {
@@ -106,7 +101,7 @@ export function NavUser() {
             }
           >
             <Avatar>
-              <AvatarFallback>{initialsFor(activeName)}</AvatarFallback>
+              <AvatarFallback>{formatInitials(activeName)}</AvatarFallback>
             </Avatar>
           </DropdownMenuTrigger>
           <DropdownMenuContent
@@ -123,7 +118,7 @@ export function NavUser() {
               className="items-center gap-2.5 rounded-lg border p-2.5"
             >
               <Avatar size="lg">
-                <AvatarFallback>{initialsFor(activeName)}</AvatarFallback>
+                <AvatarFallback>{formatInitials(activeName)}</AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 gap-0.5 text-left">
                 <span className="truncate text-sm font-semibold">{activeName}</span>
@@ -151,7 +146,7 @@ export function NavUser() {
                           className="items-center gap-2.5 rounded-lg border p-2.5"
                         >
                           <Avatar>
-                            <AvatarFallback>{initialsFor(name)}</AvatarFallback>
+                            <AvatarFallback>{formatInitials(name)}</AvatarFallback>
                           </Avatar>
                           <div className="grid min-w-0 flex-1 gap-0.5 text-left">
                             <span className="truncate text-sm font-semibold">{name}</span>

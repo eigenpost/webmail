@@ -31,9 +31,18 @@ export interface FoldersResponse {
   specialFolders: SpecialFolders
 }
 
+/** One parsed From/To/Cc entry (`GET .../messages`'s envelope address shape). */
+export interface EnvelopeAddress {
+  name: string
+  mailbox: string
+  host: string
+  email: string
+}
+
 export interface Envelope {
-  from: string[]
-  to: string[]
+  from: EnvelopeAddress[]
+  to: EnvelopeAddress[]
+  cc?: EnvelopeAddress[]
   subject: string
   date: string
 }
@@ -43,6 +52,12 @@ export interface MessageSummary {
   envelope: Envelope
   flags: string[]
   size: number
+  /** Best-effort plain-text body preview (backend's `internal/imap/snippet.go`),
+   * fetched via a small budget-bounded partial `BODY.PEEK[TEXT]` alongside the rest
+   * of this summary — never a second request, never the full body. `''` is a normal
+   * "no preview available" outcome (e.g. deeply nested MIME structure), not an
+   * error — render it as an absent preview, not a failure state. */
+  snippet: string
 }
 
 /** Mirrors `PATCH .../messages/{uid}/flags`'s request body (message-actions plan). */
@@ -133,9 +148,10 @@ export type BulkActionRequest =
 
 /** One entry of `POST .../messages/bulk`'s `200 OK` `results` array — per-target
  * outcome, never inferred from the overall HTTP status (a `200 OK` is returned even
- * when every target's `error` is non-null). `newUid` is only ever present for
- * `action: 'move'` results, mirroring `MoveMessageResult`'s nullable-when-no-UIDPLUS
- * contract. */
+ * when every target's `error` is non-null). `newUid` is present for `action: 'move'`
+ * and `action: 'delete'` results (delete is a move to Trash server-side, so the same
+ * new-UID contract applies), mirroring `MoveMessageResult`'s nullable-when-no-UIDPLUS
+ * contract — absent for `set_flags` results, which move nothing. */
 export interface BulkActionResultItem {
   folder: string
   uid: number
