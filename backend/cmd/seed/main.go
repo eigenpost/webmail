@@ -7,6 +7,14 @@
 // same go-imap/v2 client backend/internal/imap already depends on (no
 // second language/toolchain for project tooling).
 //
+// Most of the volume is generated filler (`generateBulkReceived`/
+// `generateBulkSent`) — a few hundred messages per folder so pagination
+// ("Load more", `PAGE_SIZE` = 50 in `message-list.tsx`), bulk-select, and
+// scrolling can be exercised at something resembling real scale, not just the
+// handful of hand-crafted messages below that each exist to exercise one
+// specific parsing path (HTML, attachments, RFC 2047 encoded-word subjects,
+// non-ASCII bodies).
+//
 // Idempotent for folders (an already-existing mailbox is reported and
 // skipped, not treated as an error). For messages, a folder that already
 // has at least one message is left alone unless -force is passed, so
@@ -35,6 +43,7 @@ import (
 	"log"
 	"mime/quotedprintable"
 	"os"
+	"strings"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -104,18 +113,188 @@ type seededMessage struct {
 	raw    []byte
 }
 
+// Data pools for `generateBulkReceived`/`generateBulkSent` — deterministic
+// (index-driven, not `math/rand`) so a re-run with `-force` reproduces the
+// exact same content, cycled/combined across pools for enough apparent
+// variety that scrolling through hundreds of rows doesn't look obviously
+// copy-pasted.
+var (
+	bulkFirstNames = []string{
+		"Alex", "Jordan", "Taylor", "Morgan", "Casey", "Riley", "Sam", "Jamie",
+		"Quinn", "Avery", "Drew", "Skyler", "Reese", "Rowan", "Dakota", "Emerson",
+		"Finley", "Harper", "Kai", "Logan", "Priya", "Wei", "Fatima", "Lars",
+	}
+	bulkLastNames = []string{
+		"Chen", "Patel", "Garcia", "Kim", "Nguyen", "Muller", "Silva", "Andersson",
+		"Kowalski", "Rossi", "Dubois", "Johansson", "Yamamoto", "Osei", "Haddad",
+		"Ivanov", "Costa", "Larsen", "Novak", "Santos",
+	}
+	bulkDomains = []string{"example.com", "example.org", "work.example", "mailbox.example"}
+	bulkTopics  = []string{
+		"the migration", "Q3 planning", "the onboarding flow", "the design review",
+		"the API contract", "the customer call", "the release", "the budget",
+		"the offsite", "the incident postmortem", "the hiring loop", "the roadmap",
+		"the pricing page", "the security audit", "the vendor contract",
+		"the launch checklist", "the support queue", "the data migration",
+	}
+	bulkSubjectTemplates = []string{
+		"Re: %s update", "Quick question about %s", "%s — action needed",
+		"Notes from the %s sync", "Reminder: %s tomorrow", "%s: weekly digest",
+		"Follow-up on %s", "%s proposal draft", "Thoughts on %s?",
+		"Status: %s", "%s — final call",
+	}
+	bulkBodies = []string{
+		"Just wanted to loop back on this — let me know if you have five minutes this week.",
+		"Attaching my notes below. Nothing urgent, just wanted it on record.",
+		"Following up since I hadn't heard back — no rush, just checking in.",
+		"This turned out bigger than expected, so flagging it early rather than late.",
+		"Short version: we're on track. Longer version below if you want the details.",
+		"Can we push this to next week? A couple of things came up on my end.",
+		"Thanks for the quick turnaround on this — really appreciated.",
+		"Sharing this in case it's useful for your side of things too.",
+		"No action needed from you, just keeping you in the loop.",
+		"Let's sync on this before the end of the week if possible.",
+	}
+	// Junk-flavored subjects, used only for the Junk folder so it doesn't just
+	// look like more ordinary mail.
+	bulkJunkSubjects = []string{
+		"You've been selected — claim your prize now",
+		"Limited time: 70% off everything",
+		"Your account needs verification",
+		"Congratulations, you're our lucky winner",
+		"Act now — offer expires tonight",
+		"Free trial ending — upgrade today",
+		"Re: your recent inquiry (unsubscribe anytime)",
+		"Exclusive deal just for you",
+	}
+)
+
+// generateBulkReceived builds `count` synthetic received messages for
+// `folder`, spread linearly from `newestAge` to `oldestAge` before `now`
+// (oldest first, so append order — which becomes UID order on a real IMAP
+// server — puts the newest generated message right before whatever
+// hand-crafted messages the caller appends after it). `unreadFraction` of the
+// batch (its newest end) is left without `\Seen`; every ~17th message also
+// gets `\Flagged`, just for a little variety when testing flag-related UI.
+func generateBulkReceived(folder string, count int, now time.Time, newestAge, oldestAge time.Duration, unreadFraction float64) []seededMessage {
+	if count <= 0 {
+		return nil
+	}
+	isJunk := folder == "Junk"
+	msgs := make([]seededMessage, 0, count)
+	unreadStart := int(float64(count) * (1 - unreadFraction))
+	for i := range count {
+		first := bulkFirstNames[i%len(bulkFirstNames)]
+		last := bulkLastNames[(i/len(bulkFirstNames))%len(bulkLastNames)]
+		domain := bulkDomains[i%len(bulkDomains)]
+		senderEmail := strings.ToLower(first) + "." + strings.ToLower(last) + "@" + domain
+		senderName := first + " " + last
+
+		var subject string
+		if isJunk {
+			subject = bulkJunkSubjects[i%len(bulkJunkSubjects)]
+		} else {
+			topic := bulkTopics[i%len(bulkTopics)]
+			subject = fmt.Sprintf(bulkSubjectTemplates[i%len(bulkSubjectTemplates)], topic)
+		}
+		body := bulkBodies[i%len(bulkBodies)]
+
+		// oldest (i=0) at oldestAge, newest (i=count-1) at newestAge.
+		frac := 0.0
+		if count > 1 {
+			frac = float64(i) / float64(count-1)
+		}
+		age := oldestAge - time.Duration(frac*float64(oldestAge-newestAge))
+		date := now.Add(-age)
+
+		var flags []imap.Flag
+		if i < unreadStart {
+			flags = append(flags, imap.FlagSeen)
+		}
+		if i%17 == 0 {
+			flags = append(flags, imap.FlagFlagged)
+		}
+
+		raw := []byte(
+			"From: " + senderName + " <" + senderEmail + ">" + crlf +
+				"To: test@example.com" + crlf +
+				"Subject: " + subject + crlf +
+				"Date: " + rfc2822Date(date) + crlf +
+				"Content-Type: text/plain; charset=utf-8" + crlf +
+				crlf +
+				body + crlf,
+		)
+		msgs = append(msgs, seededMessage{folder: folder, flags: flags, raw: raw})
+	}
+	return msgs
+}
+
+// generateBulkSent mirrors generateBulkReceived for the Sent folder: fixed
+// `From: test@example.com`, varied `To:`, always `\Seen` (you've necessarily
+// already "read" mail you sent).
+func generateBulkSent(count int, now time.Time, newestAge, oldestAge time.Duration) []seededMessage {
+	if count <= 0 {
+		return nil
+	}
+	msgs := make([]seededMessage, 0, count)
+	for i := range count {
+		first := bulkFirstNames[i%len(bulkFirstNames)]
+		last := bulkLastNames[(i/len(bulkFirstNames))%len(bulkLastNames)]
+		domain := bulkDomains[i%len(bulkDomains)]
+		recipientEmail := strings.ToLower(first) + "." + strings.ToLower(last) + "@" + domain
+		topic := bulkTopics[i%len(bulkTopics)]
+		subject := fmt.Sprintf(bulkSubjectTemplates[i%len(bulkSubjectTemplates)], topic)
+		body := bulkBodies[(i+3)%len(bulkBodies)]
+
+		frac := 0.0
+		if count > 1 {
+			frac = float64(i) / float64(count-1)
+		}
+		age := oldestAge - time.Duration(frac*float64(oldestAge-newestAge))
+		date := now.Add(-age)
+
+		raw := []byte(
+			"From: test@example.com" + crlf +
+				"To: " + recipientEmail + crlf +
+				"Subject: " + subject + crlf +
+				"Date: " + rfc2822Date(date) + crlf +
+				"Content-Type: text/plain; charset=utf-8" + crlf +
+				crlf +
+				body + crlf,
+		)
+		msgs = append(msgs, seededMessage{folder: "Sent", flags: []imap.Flag{imap.FlagSeen}, raw: raw})
+	}
+	return msgs
+}
+
 func seedAllMessages(c *imapclient.Client, force bool) {
 	now := time.Now()
-	messages := []seededMessage{
-		{folder: "INBOX", flags: nil, raw: msgWelcome(now)},
-		{folder: "INBOX", flags: nil, raw: msgCafeMeeting(now)},
-		{folder: "INBOX", flags: nil, raw: msgNewsletterHTML(now)},
-		{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgInvoiceWithAttachment(now)},
-		{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgRoadmapQuestion(now)},
-		{folder: "Sent", flags: []imap.Flag{imap.FlagSeen}, raw: msgSentKickoff(now)},
-		{folder: "Archive", flags: []imap.Flag{imap.FlagSeen}, raw: msgArchivedOldUpdate(now)},
-		{folder: "Trash", flags: []imap.Flag{imap.FlagSeen, imap.FlagDeleted}, raw: msgTrashedPromo(now)},
-	}
+
+	// Bulk filler (`generateBulkReceived`/`generateBulkSent` below) is appended
+	// *before* the hand-crafted "hero" messages in each folder's slice, and is
+	// itself built oldest-first — append order becomes UID order on a real IMAP
+	// server, so this leaves the hand-crafted messages (which exercise specific
+	// parsing paths: HTML, attachments, encoded-word subjects) sitting at the
+	// newest/highest-UID end of each folder, exactly where a person clicking
+	// through the dev app would look first, with hundreds of realistic messages
+	// reachable below via "Load more" for pagination/bulk-select testing at
+	// actual scale (`PAGE_SIZE` in `message-list.tsx` is 50).
+	messages := []seededMessage{}
+	messages = append(messages, generateBulkReceived("INBOX", 300, now, 4*24*time.Hour, 94*24*time.Hour, 0.20)...)
+	messages = append(messages,
+		seededMessage{folder: "INBOX", flags: nil, raw: msgWelcome(now)},
+		seededMessage{folder: "INBOX", flags: nil, raw: msgCafeMeeting(now)},
+		seededMessage{folder: "INBOX", flags: nil, raw: msgNewsletterHTML(now)},
+		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgInvoiceWithAttachment(now)},
+		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgRoadmapQuestion(now)},
+	)
+	messages = append(messages, generateBulkSent(40, now, 5*24*time.Hour, 80*24*time.Hour)...)
+	messages = append(messages, seededMessage{folder: "Sent", flags: []imap.Flag{imap.FlagSeen}, raw: msgSentKickoff(now)})
+	messages = append(messages, generateBulkReceived("Archive", 40, now, 4*24*time.Hour, 120*24*time.Hour, 0.05)...)
+	messages = append(messages, seededMessage{folder: "Archive", flags: []imap.Flag{imap.FlagSeen}, raw: msgArchivedOldUpdate(now)})
+	messages = append(messages, generateBulkReceived("Trash", 30, now, 1*24*time.Hour, 60*24*time.Hour, 0.05)...)
+	messages = append(messages, seededMessage{folder: "Trash", flags: []imap.Flag{imap.FlagSeen, imap.FlagDeleted}, raw: msgTrashedPromo(now)})
+	messages = append(messages, generateBulkReceived("Junk", 25, now, 1*24*time.Hour, 45*24*time.Hour, 0.85)...)
 
 	byFolder := map[string][]seededMessage{}
 	for _, m := range messages {
