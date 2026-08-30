@@ -538,6 +538,65 @@ func TestFetchBodyPart_OK_UnknownSizeOmitsContentLength(t *testing.T) {
 	}
 }
 
+// TestFetchBodyPart_OK_WholeMessage is specs/007-message-raw-download's
+// regression test (T002): proves, at the HTTP handler layer, the
+// whole-message-case guarantees contracts/rest-api-amendment.md documents
+// (Content-Type, full byte-identical content, and no flag mutation) --
+// previously only exercised at the internal/imap engine layer by
+// body_test.go's TestFetchBodyPart_Streaming, never through this handler's
+// own "-" -> "" partPath mapping.
+func TestFetchBodyPart_OK_WholeMessage(t *testing.T) {
+	const rawMessage = "Subject: fake\r\nFrom: a@example.com\r\n\r\nThis is the whole raw message, headers and body.\r\n"
+
+	engine := &fakeEngine{
+		FetchBodyPartFunc: func(folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
+			return io.NopCloser(strings.NewReader(rawMessage)), imap.BodyPartMeta{
+				MIMEType: "message/rfc822",
+				Encoding: "7bit",
+				Size:     int64(len(rawMessage)),
+			}, nil
+		},
+		// SetFlagsFunc is deliberately left unset: fakeEngine methods panic
+		// on an unset *Func (see its doc comment above), so if
+		// handleFetchBodyPart ever called Engine.SetFlags as a side effect
+		// of serving this request, this test would fail via panic rather
+		// than silently passing.
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages/991/parts/-", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	if ct := rec.Header().Get("Content-Type"); ct != "message/rfc822" {
+		t.Errorf("Content-Type = %q, want %q", ct, "message/rfc822")
+	}
+	if cl := rec.Header().Get("Content-Length"); cl != strconv.Itoa(len(rawMessage)) {
+		t.Errorf("Content-Length = %q, want %q", cl, strconv.Itoa(len(rawMessage)))
+	}
+	if cd := rec.Header().Get("Content-Disposition"); cd != "" {
+		t.Errorf("Content-Disposition = %q, want empty (deliberately unset per contracts/rest-api-amendment.md)", cd)
+	}
+	if got := rec.Body.String(); got != rawMessage {
+		t.Errorf("body = %q, want %q", got, rawMessage)
+	}
+
+	// "-" must be mapped to the Engine's whole-message convention (empty
+	// partPath), not passed through literally.
+	if engine.gotPartPath != "" {
+		t.Errorf("Engine.FetchBodyPart partPath = %q, want empty string (whole message)", engine.gotPartPath)
+	}
+	if engine.gotFolder != "INBOX" {
+		t.Errorf("Engine.FetchBodyPart folder = %q, want %q", engine.gotFolder, "INBOX")
+	}
+	if engine.gotUID != 991 {
+		t.Errorf("Engine.FetchBodyPart uid = %d, want 991", engine.gotUID)
+	}
+}
+
 func TestErrorMapping(t *testing.T) {
 	tests := []struct {
 		name       string
