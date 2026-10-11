@@ -3,6 +3,9 @@ package imap
 import (
 	"context"
 	"fmt"
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
+	"strings"
 	"testing"
 	"time"
 )
@@ -770,5 +773,63 @@ func TestListMessages_ArrivalOrderCursorSurvivesDeletion(t *testing.T) {
 	}
 	if len(page) != 2 || page[0].UID != 5 || page[1].UID != 2 {
 		t.Fatalf("page = %+v, want UIDs 5, 2", page)
+	}
+}
+
+// TestMapFetchMessageBuffer_SinglePartPreviewFromBodyStructure: when the
+// server returns an empty HEADER.FIELDS section (Greenmail, for the quoted
+// field names go-imap sends), a single-part quoted-printable message's
+// preview is still decoded, using BODYSTRUCTURE's type and encoding.
+func TestMapFetchMessageBuffer_SinglePartPreviewFromBodyStructure(t *testing.T) {
+	qp := "Bonjour !\r\n\r\nQuick recap from today's caf=C3=A9 meeting.\r\n"
+	tests := []struct {
+		name    string
+		headers string
+		bs      imap.BodyStructure
+		want    string
+	}{
+		{
+			name: "empty header section, single-part QP structure",
+			bs:   &imap.BodyStructureSinglePart{Type: "text", Subtype: "plain", Params: map[string]string{"charset": "utf-8"}, Encoding: "QUOTED-PRINTABLE"},
+			want: "café",
+		},
+		{
+			name:    "header section present wins",
+			headers: "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n",
+			bs:      &imap.BodyStructureSinglePart{Type: "text", Subtype: "plain", Encoding: "7BIT"},
+			want:    "café",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			b := &imapclient.FetchMessageBuffer{
+				UID:           1,
+				BodyStructure: tt.bs,
+				BodySection: []imapclient.FetchBodySectionBuffer{
+					{Section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierText}, Bytes: []byte(qp)},
+					{Section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader}, Bytes: []byte(tt.headers)},
+				},
+			}
+			got := mapFetchMessageBuffer(b).Snippet
+			if !strings.Contains(got, tt.want) || strings.Contains(got, "=C3=A9") {
+				t.Fatalf("Snippet = %q, want it to contain %q, decoded", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestContentHeadersFromBodyStructure(t *testing.T) {
+	if got := contentHeadersFromBodyStructure(&imap.BodyStructureMultiPart{Subtype: "alternative"}); got != nil {
+		t.Fatalf("multipart = %q, want nil", got)
+	}
+	if got := contentHeadersFromBodyStructure(nil); got != nil {
+		t.Fatalf("nil = %q, want nil", got)
+	}
+	got := string(contentHeadersFromBodyStructure(&imap.BodyStructureSinglePart{
+		Type: "TEXT", Subtype: "HTML", Params: map[string]string{"charset": "ISO-8859-1"}, Encoding: "BASE64",
+	}))
+	want := "Content-Type: text/html; charset=ISO-8859-1\r\nContent-Transfer-Encoding: base64\r\n"
+	if got != want {
+		t.Fatalf("got %q, want %q", got, want)
 	}
 }

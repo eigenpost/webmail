@@ -1,9 +1,12 @@
 package imap
 
 import (
+	"bytes"
 	"context"
 	"fmt"
+	"mime"
 	"sort"
+	"strings"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -492,6 +495,15 @@ func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 			rawHeaders = section.Bytes
 		}
 	}
+	// Greenmail answers BODY[HEADER.FIELDS ("Content-Type" ...)] -- the
+	// quoted field names go-imap sends, valid per RFC 3501 -- with an empty
+	// literal (unquoted names work; probed live 2026-10-11). Without these
+	// headers a single-part quoted-printable message's preview showed raw
+	// "caf=C3=A9". BODYSTRUCTURE, fetched in the same round trip, carries
+	// the same facts for a single-part message, so rebuild them from it.
+	if len(bytes.TrimSpace(rawHeaders)) == 0 {
+		rawHeaders = contentHeadersFromBodyStructure(b.BodyStructure)
+	}
 	// The fetch is byte-limited server-side where that's safe
 	// (listMessagesFetchOptions); the budget is enforced here too for the
 	// servers where it isn't (Greenmail), on whatever came back. The
@@ -526,4 +538,25 @@ func mapAddresses(addrs []imap.Address) []Address {
 		})
 	}
 	return out
+}
+
+// contentHeadersFromBodyStructure renders a single-part message's
+// Content-Type and Content-Transfer-Encoding as header lines, in the form
+// buildSnippet expects from the HEADER.FIELDS section. It returns nil for a
+// multipart message (its parts' headers sit inside BODY[TEXT] already) or
+// when bs is unknown.
+func contentHeadersFromBodyStructure(bs imap.BodyStructure) []byte {
+	sp, ok := bs.(*imap.BodyStructureSinglePart)
+	if !ok || sp.Type == "" {
+		return nil
+	}
+	contentType := mime.FormatMediaType(sp.MediaType(), sp.Params)
+	if contentType == "" {
+		contentType = sp.MediaType()
+	}
+	headers := "Content-Type: " + contentType + "\r\n"
+	if sp.Encoding != "" {
+		headers += "Content-Transfer-Encoding: " + strings.ToLower(sp.Encoding) + "\r\n"
+	}
+	return []byte(headers)
 }
