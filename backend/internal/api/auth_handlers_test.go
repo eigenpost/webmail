@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // fakeAuthService is a test double implementing auth.Service, used by

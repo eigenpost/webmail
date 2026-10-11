@@ -9,7 +9,7 @@ import (
 	"strconv"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // ImapResolver maps a request's {accountID} path value to the live

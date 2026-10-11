@@ -5,7 +5,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/auth"
 )
 
 // NewAdminHandlers builds an http.Handler serving the administrator-only

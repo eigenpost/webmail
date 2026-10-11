@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/auth"
 )
 
 // NewTwoFactorHandlers builds an http.Handler serving the caller's own

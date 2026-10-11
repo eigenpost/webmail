@@ -12,13 +12,13 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/imapio/imapio/backend/internal/api"
+	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/imapio/backend/internal/smtp"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jimmy-yazji/imapio/backend/internal/api"
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
-	"github.com/jimmy-yazji/imapio/backend/internal/config"
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
-	"github.com/jimmy-yazji/imapio/backend/internal/sieve"
-	"github.com/jimmy-yazji/imapio/backend/internal/smtp"
 )
 
 func main() {

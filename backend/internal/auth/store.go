@@ -5,7 +5,7 @@ import (
 	"context"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // User is one distinct logged-in identity (data-model.md "User").

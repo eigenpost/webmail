@@ -9,7 +9,7 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/smtp"
+	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
 // This file assumes S017/S018 expose the send endpoint from

@@ -3,7 +3,7 @@ package sieve
 import (
 	"fmt"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // ErrReauthRequired, ErrUnavailable, and ErrUnsupported are re-exported (via

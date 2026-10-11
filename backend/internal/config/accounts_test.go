@@ -5,9 +5,9 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
-	"github.com/jimmy-yazji/imapio/backend/internal/sieve"
-	"github.com/jimmy-yazji/imapio/backend/internal/smtp"
+	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
 func setAccountEnv(t *testing.T, id string, fields map[string]string) {

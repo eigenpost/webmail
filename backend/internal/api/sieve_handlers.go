@@ -5,8 +5,8 @@ import (
 	"io"
 	"net/http"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/config"
-	"github.com/jimmy-yazji/imapio/backend/internal/sieve"
+	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/sieve"
 )
 
 // deactivateAllName is the reserved URL-safe literal name

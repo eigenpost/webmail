@@ -5,7 +5,7 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/auth"
 )
 
 // NewAccountsHandlers builds an http.Handler serving the account-management

@@ -7,7 +7,7 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/smtp"
+	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
 // NewSmtpHandlers builds an http.Handler serving the send endpoint from

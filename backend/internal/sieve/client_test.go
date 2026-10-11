@@ -9,7 +9,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // testSieveConfig returns a SieveConfig pointed at addr ("host:port"),

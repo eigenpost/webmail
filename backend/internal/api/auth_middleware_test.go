@@ -8,7 +8,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/auth"
 )
 
 // middlewareTestKey returns a fresh, random 32-byte AES-256 master key --

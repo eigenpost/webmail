@@ -7,7 +7,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/auth"
 )
 
 func TestHandleListAccounts_OK(t *testing.T) {

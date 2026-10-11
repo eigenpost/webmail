@@ -8,9 +8,9 @@ import (
 	"net/http/httptest"
 	"testing"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/config"
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
-	"github.com/jimmy-yazji/imapio/backend/internal/sieve"
+	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/sieve"
 )
 
 // fakeManager is a test double implementing sieve.Manager. Each *Func field,

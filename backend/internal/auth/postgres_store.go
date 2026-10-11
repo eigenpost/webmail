@@ -5,9 +5,9 @@ import (
 	"errors"
 	"fmt"
 
+	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgxpool"
-	"github.com/jimmy-yazji/imapio/backend/internal/imap"
 )
 
 // PostgresStore is the pgx-backed Store implementation against the schema

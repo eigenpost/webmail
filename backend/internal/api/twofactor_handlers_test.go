@@ -10,7 +10,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/auth"
 )
 
 // withTestUser wraps h with a static context.WithValue matching

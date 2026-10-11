@@ -6,7 +6,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/jimmy-yazji/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/auth"
 )
 
 // userContextKey is the unexported context key RequireSession/

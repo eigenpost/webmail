@@ -1,4 +1,4 @@
-module github.com/jimmy-yazji/imapio/backend
+module github.com/imapio/imapio/backend
 
 go 1.25.4
 
