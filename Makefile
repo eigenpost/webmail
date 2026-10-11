@@ -1,4 +1,4 @@
-.PHONY: dev dev-backend dev-frontend dev-docker dev-docker-down build build-backend build-frontend test test-backend test-frontend lint lint-backend lint-frontend seed
+.PHONY: dev dev-backend dev-frontend dev-docker dev-docker-down build build-backend build-frontend test test-backend test-providers test-frontend lint lint-backend lint-frontend seed
 
 dev:
 	@echo "Run 'make dev-backend' and 'make dev-frontend' in separate terminals."
@@ -45,6 +45,13 @@ test: test-backend
 
 test-backend:
 	cd backend && go test ./...
+
+# End-to-end checks against real mail providers (Gmail, Stalwart, ...): see
+# backend/internal/providertest. Needs backend/.env.providers (copy
+# backend/providers.env.example). Sends and deletes real mail.
+test-providers:
+	@[ -f backend/.env.providers ] || { echo "missing backend/.env.providers: cp backend/providers.env.example backend/.env.providers and fill it in"; exit 1; }
+	cd backend && set -a && . ./.env.providers && set +a && go test -tags provider -count=1 -v ./internal/providertest/ $(if $(RUN),-run 'TestProviders/$(RUN)')
 
 # frontend test runner not set up yet; add a `test` script to frontend/package.json when it is.
 
