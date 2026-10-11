@@ -8,11 +8,12 @@
  * (full success / partial success / send-specific error / validation error) are each
  * rendered with their own copy rather than collapsed into one generic message.
  *
- * Reply pre-fill (message-actions plan): `initialValues` seeds `to`/`subject`/`body`
- * when opened from `message-view.tsx`'s Reply button — `App.tsx` mounts a fresh
- * `ComposeView` instance per compose/reply action, so this only needs to read
+ * Reply/Reply-All/Forward pre-fill (specs/008-message-actions-frontend):
+ * `initialValues` seeds `to`/`cc`/`subject`/`body`/`attachments` when opened from
+ * `message-view.tsx`'s Reply/Reply-All/Forward buttons — `App.tsx` mounts a fresh
+ * `ComposeView` instance per compose/reply/forward action, so this only needs to read
  * `initialValues` once via lazy `useState` initialization, not react to it changing
- * post-mount. Forward pre-fill remains out of scope.
+ * post-mount.
  */
 import { useId, useRef, useState } from 'react'
 import {
@@ -34,12 +35,18 @@ import { Textarea } from '@/components/ui/textarea'
 import { useSendMessage } from '@/hooks/use-send-message'
 import type { OutgoingComposeMessage } from '@/lib/api'
 
-/** Reply pre-fill seed (message-actions plan) — `message-view.tsx` builds this from
- * the open message's envelope/decoded text body and passes it through `App.tsx`. */
+/** Reply/Reply-All/Forward pre-fill seed (specs/008-message-actions-frontend) —
+ * `message-view.tsx` builds this from the open message's envelope/decoded text
+ * body/attachments and passes it through `App.tsx`. `cc` is Reply-All-only (Reply and
+ * Forward leave it unset); `attachments` is Forward-only, seeded from the original
+ * message's attachments fetched client-side — Reply/Reply-All leave it unset (empty
+ * draft attachments, as before). */
 export interface ComposeInitialValues {
   to?: string
+  cc?: string
   subject?: string
   body?: string
+  attachments?: File[]
 }
 
 export interface ComposeViewProps {
@@ -102,11 +109,14 @@ export function ComposeView({
   const [form, setForm] = useState(() => ({
     ...initialFormState,
     to: initialValues?.to ?? initialFormState.to,
+    cc: initialValues?.cc ?? initialFormState.cc,
     subject: initialValues?.subject ?? initialFormState.subject,
     body: initialValues?.body ?? initialFormState.body,
   }))
-  const [attachments, setAttachments] = useState<File[]>([])
-  const [showCc, setShowCc] = useState(false)
+  const [attachments, setAttachments] = useState<File[]>(initialValues?.attachments ?? [])
+  // Reply-All pre-fills `cc`, so the field should already be visible rather than
+  // hidden behind the manual "Cc" toggle the user would otherwise have to click.
+  const [showCc, setShowCc] = useState(() => Boolean(initialValues?.cc))
   const [showBcc, setShowBcc] = useState(false)
   const formId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)

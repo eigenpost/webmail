@@ -27,6 +27,7 @@ const results: SearchResult[] = [
       flags: [],
       size: 100,
       snippet: '',
+      hasAttachments: false,
     },
   },
 ]

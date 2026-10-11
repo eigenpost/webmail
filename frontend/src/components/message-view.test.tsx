@@ -12,16 +12,18 @@ vi.mock('@/lib/api', async () => {
     moveMessage: vi.fn(),
     copyMessage: vi.fn(),
     permanentlyDeleteMessage: vi.fn(),
+    downloadAuthorizedFile: vi.fn(),
   }
 })
 
-import { copyMessage, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
+import { copyMessage, downloadAuthorizedFile, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
 const mockedCopyMessage = vi.mocked(copyMessage)
 const mockedPermanentlyDeleteMessage = vi.mocked(permanentlyDeleteMessage)
+const mockedDownloadAuthorizedFile = vi.mocked(downloadAuthorizedFile)
 
 const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
 
@@ -49,6 +51,7 @@ describe('MessageView', () => {
     mockedMoveMessage.mockReset()
     mockedCopyMessage.mockReset()
     mockedPermanentlyDeleteMessage.mockReset()
+    mockedDownloadAuthorizedFile.mockReset()
   })
 
   afterEach(() => {
@@ -169,7 +172,7 @@ describe('MessageView', () => {
     expect(iframe.getAttribute('srcdoc')).not.toContain('<script>')
   })
 
-  it('lists attachments with a download link built from the part path', async () => {
+  it('lists attachments, downloading via downloadAuthorizedFile (not a bare href) built from the part path', async () => {
     const boundary = 'BOUNDARY'
     const pdfBase64 = btoa('not a real pdf')
     const raw = [
@@ -189,14 +192,16 @@ describe('MessageView', () => {
       '',
     ].join('\n')
     vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, raw))
+    mockedDownloadAuthorizedFile.mockResolvedValueOnce(undefined)
 
     render(<MessageView accountId="test" folder="INBOX" uid={42} />)
 
     await waitFor(() => expect(screen.getByText('See attached.')).toBeInTheDocument())
-    const link = screen.getByText('report.pdf').closest('a')
-    expect(link).toHaveAttribute(
-      'href',
+    fireEvent.click(screen.getByRole('button', { name: /report\.pdf/ }))
+
+    expect(mockedDownloadAuthorizedFile).toHaveBeenCalledWith(
       `${import.meta.env.VITE_API_BASE_URL}/api/v1/accounts/test/folders/INBOX/messages/42/parts/2`,
+      'report.pdf',
     )
   })
 
@@ -489,6 +494,234 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
 
       expect(onReply.mock.calls[0][0].subject).toBe('Re: Hello')
+    })
+  })
+
+  describe('reply-all pre-fill', () => {
+    it('composes Cc from To+Cc, excluding the account’s own address when imapUsername matches', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      const onReply = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={1}
+          imapUsername="me@example.com"
+          envelope={{
+            from: [{ name: '', mailbox: 'sender', host: 'example.com', email: 'sender@example.com' }],
+            to: [
+              { name: '', mailbox: 'me', host: 'example.com', email: 'me@example.com' },
+              { name: 'Bob', mailbox: 'bob', host: 'example.com', email: 'bob@example.com' },
+            ],
+            cc: [{ name: '', mailbox: 'carol', host: 'example.com', email: 'carol@example.com' }],
+            subject: 'Hello',
+            date: '2026-07-24T10:00:00Z',
+          }}
+          onReply={onReply}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+
+      expect(onReply).toHaveBeenCalledTimes(1)
+      const initialValues = onReply.mock.calls[0][0]
+      expect(initialValues.to).toBe('sender@example.com')
+      expect(initialValues.cc).toBe('Bob <bob@example.com>, carol@example.com')
+      expect(initialValues.subject).toBe('Re: Hello')
+    })
+
+    it('includes every original recipient when imapUsername matches none of them', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      const onReply = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={1}
+          imapUsername="someone-else"
+          envelope={{
+            from: [{ name: '', mailbox: 'sender', host: 'example.com', email: 'sender@example.com' }],
+            to: [{ name: '', mailbox: 'me', host: 'example.com', email: 'me@example.com' }],
+            cc: [],
+            subject: 'Hello',
+            date: '2026-07-24T10:00:00Z',
+          }}
+          onReply={onReply}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+
+      expect(onReply.mock.calls[0][0].cc).toBe('me@example.com')
+    })
+
+    it('behaves like Reply (no Cc) when the message has no other recipients', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      const onReply = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={1}
+          imapUsername="me@example.com"
+          envelope={{
+            from: [{ name: '', mailbox: 'sender', host: 'example.com', email: 'sender@example.com' }],
+            to: [{ name: '', mailbox: 'me', host: 'example.com', email: 'me@example.com' }],
+            cc: [],
+            subject: 'Hello',
+            date: '2026-07-24T10:00:00Z',
+          }}
+          onReply={onReply}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+
+      expect(onReply.mock.calls[0][0].cc).toBeUndefined()
+    })
+  })
+
+  describe('forward pre-fill', () => {
+    const boundary = 'BOUNDARY'
+    const pdfBase64 = btoa('not a real pdf')
+    const rawWithAttachment = [
+      'Subject: Hello',
+      `Content-Type: multipart/mixed; boundary="${boundary}"`,
+      '',
+      `--${boundary}`,
+      'Content-Type: text/plain; charset=utf-8',
+      '',
+      'Original body.',
+      `--${boundary}`,
+      'Content-Type: application/pdf; name="report.pdf"',
+      'Content-Disposition: attachment; filename="report.pdf"',
+      'Content-Transfer-Encoding: base64',
+      '',
+      pdfBase64,
+      `--${boundary}--`,
+      '',
+    ].join('\n')
+
+    it('prefixes "Fwd:", quotes the original message, and carries the attachment as a File', async () => {
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(textResponse(200, rawWithAttachment))
+        .mockResolvedValueOnce(new Response('not a real pdf', { status: 200 }))
+      const onReply = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
+
+      await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+      const initialValues = onReply.mock.calls[0][0]
+      expect(initialValues.subject).toBe('Fwd: Hello')
+      expect(initialValues.body).toContain('Forwarded message')
+      expect(initialValues.body).toContain('Original body.')
+      expect(initialValues.attachments).toHaveLength(1)
+      expect(initialValues.attachments[0].name).toBe('report.pdf')
+    })
+
+    it("surfaces a notice but still forwards the rest when an attachment fails to fetch", async () => {
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(textResponse(200, rawWithAttachment))
+        .mockRejectedValueOnce(new Error('network error'))
+      const onReply = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
+
+      await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+      expect(onReply.mock.calls[0][0].attachments).toHaveLength(0)
+      expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't include the attachment/i)
+    })
+
+    it('Forward is disabled until the message finishes loading', async () => {
+      vi.mocked(fetch).mockImplementation(() => new Promise(() => {})) // never resolves
+      render(<MessageView accountId="test" folder="INBOX" uid={1} />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      expect(await screen.findByRole('menuitem', { name: /forward/i })).toHaveAttribute('data-disabled')
+    })
+  })
+
+  describe('download', () => {
+    it('downloads the whole-message endpoint via downloadAuthorizedFile (not a bare href)', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      mockedDownloadAuthorizedFile.mockResolvedValueOnce(undefined)
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /download/i }))
+
+      expect(mockedDownloadAuthorizedFile).toHaveBeenCalledWith(
+        `${import.meta.env.VITE_API_BASE_URL}/api/v1/accounts/test/folders/INBOX/messages/42/parts/-`,
+        'Hello.eml',
+      )
+    })
+
+    it('shows a notice when the download fails', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      mockedDownloadAuthorizedFile.mockRejectedValueOnce(new Error('network error'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /download/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't download this message/i)
+    })
+  })
+
+  describe('print', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    it('opens a dedicated window with the header info and body, then prints it', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      const fakeWin = {
+        document: document.implementation.createHTMLDocument(''),
+        focus: vi.fn(),
+        print: vi.fn(),
+      }
+      vi.spyOn(window, 'open').mockReturnValue(fakeWin as unknown as Window)
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /print/i }))
+
+      expect(fakeWin.document.body.textContent).toContain('Body.')
+      expect(fakeWin.focus).toHaveBeenCalled()
+      expect(fakeWin.print).toHaveBeenCalled()
+    })
+
+    it('shows a notice instead of throwing when the print pop-up is blocked', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      vi.spyOn(window, 'open').mockReturnValue(null)
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /print/i }))
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/allow pop-ups/i)
     })
   })
 

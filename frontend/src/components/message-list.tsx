@@ -49,6 +49,7 @@ import {
   FolderInputIcon,
   MailIcon,
   MailOpenIcon,
+  PaperclipIcon,
   SearchIcon,
   Trash2Icon,
   Undo2Icon,
@@ -1312,6 +1313,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
                   <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                     {folderLabel}
                   </span>
+                )}
+                {message.hasAttachments && (
+                  <PaperclipIcon
+                    className="size-3.5 shrink-0 text-muted-foreground"
+                    aria-label="Has attachments"
+                  />
                 )}
                 <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>
               </span>

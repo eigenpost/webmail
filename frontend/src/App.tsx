@@ -260,6 +260,10 @@ function MailboxView() {
   }
 
   const accountId = activeAccountId
+  // Reply-All's self-exclusion match (specs/008-message-actions-frontend, research.md
+  // §1) — the only "which address is me" signal available client-side, threaded from
+  // this component's existing `useAccounts()` call rather than a new fetch.
+  const imapUsername = accounts?.find((account) => account.id === accountId)?.imapUsername
 
   // When a message is already open, Compose/Reply dock as a floating panel over it
   // instead of taking over the reading pane — the open message stays visible and
@@ -310,6 +314,7 @@ function MailboxView() {
                     envelope={selectedMessage?.envelope}
                     specialFolders={specialFolders}
                     folders={folders}
+                    imapUsername={imapUsername}
                     onReply={handleReply}
                     onMessageMoved={handleMessageMovedFromView}
                     onMarkedUnread={(uid) => {

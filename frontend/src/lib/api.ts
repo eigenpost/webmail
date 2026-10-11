@@ -719,6 +719,42 @@ export function fetchBodyPartUrl(
 }
 
 /**
+ * Downloads a bearer-token-protected resource (a message body part, or the
+ * whole-message case of it) by fetching it through `authorizedFetch` and triggering a
+ * browser save via a same-origin `blob:` URL.
+ *
+ * A plain `<a href={fetchBodyPartUrl(...)} download>` — which this file's
+ * `fetchBodyPartUrl` was, until this was found, assumed to support unmodified — does
+ * NOT work: a browser's own navigation/download click never attaches a custom
+ * `Authorization` header, and every resource endpoint behind `RequireAccessToken`
+ * (backend `internal/api/auth_middleware.go`) accepts only that header, with no
+ * session-cookie fallback. Every download in this app (attachments, whole-message
+ * "Download as EML") MUST go through this function instead of a bare anchor `href`.
+ */
+export async function downloadAuthorizedFile(
+  url: string,
+  filename: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(url, {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const blob = await response.blob()
+  const objectUrl = URL.createObjectURL(blob)
+  try {
+    const link = document.createElement('a')
+    link.href = objectUrl
+    link.download = filename
+    document.body.appendChild(link)
+    link.click()
+    document.body.removeChild(link)
+  } finally {
+    URL.revokeObjectURL(objectUrl)
+  }
+}
+
+/**
  * Reserved literal name (matching `deactivateAllName` in
  * `backend/internal/api/sieve_handlers.go`) that `activateScript` sends as `name` to
  * mean "deactivate Sieve processing entirely" (RFC 5804's `SETACTIVE ""`).

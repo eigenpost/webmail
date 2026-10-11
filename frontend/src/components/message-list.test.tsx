@@ -60,6 +60,7 @@ function summary(uid: number, subject: string, seen: boolean): MessageSummary {
     flags: seen ? ['\\Seen'] : [],
     size: 100,
     snippet: '',
+    hasAttachments: false,
   }
 }
 
@@ -918,6 +919,7 @@ describe('MessageList', () => {
           flags: ['\\Seen'],
           size: 100,
           snippet: '',
+          hasAttachments: false,
         },
       ]
       mockedUseMessages.mockReturnValue(makeResult({ data: todays }))
@@ -962,6 +964,7 @@ describe('MessageList', () => {
           flags: ['\\Seen'],
           size: 100,
           snippet: '',
+          hasAttachments: false,
         },
       ]
       mockedUseMessages.mockReturnValue(makeResult({ data: longSubjectData }))
@@ -976,6 +979,19 @@ describe('MessageList', () => {
       expect(subjectEl.className).toContain('truncate')
       expect(subjectEl.className).toContain('min-w-0')
       expect(subjectEl.className).not.toMatch(/whitespace-normal|break-words/)
+    })
+
+    it('shows a paperclip indicator only for rows whose message has attachments', () => {
+      const mixed: MessageSummary[] = [
+        { ...summary(1, 'With attachment', true), hasAttachments: true },
+        { ...summary(2, 'Without attachment', true), hasAttachments: false },
+      ]
+      mockedUseMessages.mockReturnValue(makeResult({ data: mixed }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      expect(screen.getByText('With attachment').closest('li')?.querySelector('[aria-label="Has attachments"]')).not.toBeNull()
+      expect(screen.getByText('Without attachment').closest('li')?.querySelector('[aria-label="Has attachments"]')).toBeNull()
     })
 
     it('renders the fixed toolbar with clean, non-overlapping button spacing', () => {

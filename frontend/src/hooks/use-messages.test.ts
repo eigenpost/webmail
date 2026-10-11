@@ -25,6 +25,7 @@ const messages: MessageSummary[] = [
     flags: ['\\Seen'],
     size: 4096,
     snippet: '',
+    hasAttachments: false,
   },
 ]
 

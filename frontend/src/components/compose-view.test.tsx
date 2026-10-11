@@ -246,6 +246,35 @@ describe('ComposeView', () => {
       expect(screen.getByLabelText('Message')).toHaveValue('On 1/1, sender@example.com wrote:\n> Hi')
     })
 
+    it('pre-fills and shows Cc (already expanded, no toggle click needed) from initialValues.cc', () => {
+      mockedUseSendMessage.mockReturnValue(makeResult({}))
+
+      render(
+        <ComposeView
+          accountId="test"
+          onClose={vi.fn()}
+          initialValues={{ to: 'sender@example.com', cc: 'bob@example.com, carol@example.com', subject: 'Re: Hello' }}
+        />,
+      )
+
+      expect(screen.getByLabelText('Cc')).toHaveValue('bob@example.com, carol@example.com')
+    })
+
+    it('seeds attachments from initialValues.attachments (Forward)', () => {
+      mockedUseSendMessage.mockReturnValue(makeResult({}))
+      const file = new File(['pdf bytes'], 'report.pdf', { type: 'application/pdf' })
+
+      render(
+        <ComposeView
+          accountId="test"
+          onClose={vi.fn()}
+          initialValues={{ subject: 'Fwd: Hello', body: 'quoted', attachments: [file] }}
+        />,
+      )
+
+      expect(screen.getByText('report.pdf')).toBeInTheDocument()
+    })
+
     it('leaves fields blank when no initialValues are given (plain compose, not reply)', () => {
       mockedUseSendMessage.mockReturnValue(makeResult({}))
 

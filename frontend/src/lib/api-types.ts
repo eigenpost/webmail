@@ -58,6 +58,10 @@ export interface MessageSummary {
    * "no preview available" outcome (e.g. deeply nested MIME structure), not an
    * error — render it as an absent preview, not a failure state. */
   snippet: string
+  /** Whether any MIME part in the message qualifies as an attachment — computed
+   * server-side from BODYSTRUCTURE alongside the rest of this summary, never a
+   * second request. Drives the row list's attachment indicator. */
+  hasAttachments: boolean
 }
 
 /** Mirrors `PATCH .../messages/{uid}/flags`'s request body (message-actions plan). */

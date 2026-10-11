@@ -419,6 +419,7 @@ describe('api.ts', () => {
         flags: ['\\Seen'],
         size: 4096,
         snippet: '',
+        hasAttachments: false,
       },
     ]
 
@@ -470,6 +471,7 @@ describe('api.ts', () => {
           flags: ['\\Seen'],
           size: 4096,
           snippet: '',
+          hasAttachments: false,
         },
       },
     ]

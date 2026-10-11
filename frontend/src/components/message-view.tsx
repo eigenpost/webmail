@@ -32,9 +32,16 @@ import {
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
+  DownloadIcon,
+  FileArchiveIcon,
+  FileIcon,
+  FileTextIcon,
+  ForwardIcon,
+  ImageIcon,
   MailIcon,
   MoreVerticalIcon,
-  PaperclipIcon,
+  PrinterIcon,
+  ReplyAllIcon,
   ReplyIcon,
   Trash2Icon,
   XIcon,
@@ -42,6 +49,7 @@ import {
 import {
   ApiError,
   authorizedFetch,
+  downloadAuthorizedFile,
   fetchBodyPartUrl,
   moveMessage,
   permanentlyDeleteMessage,
@@ -137,8 +145,18 @@ export interface MessageViewProps {
    * real destinations in the running app.
    */
   folders?: Folder[] | null
-  /** Called with pre-filled `to`/`subject`/`body` when Reply is clicked — `App.tsx`
-   * forwards this straight into `ComposeView`'s `initialValues`. */
+  /**
+   * The logged-in account's own IMAP login identity (`AccountListItem.imapUsername`,
+   * from `App.tsx`'s existing `useAccounts()` data) — used only for Reply-All's
+   * best-effort self-exclusion match (specs/008-message-actions-frontend, research.md
+   * §1). Not necessarily the account's actual email address, just the closest signal
+   * available; when it doesn't match any original recipient, Reply-All includes
+   * everyone rather than guessing wrong.
+   */
+  imapUsername?: string
+  /** Called with pre-filled `to`/`cc`/`subject`/`body`/`attachments` when Reply,
+   * Reply-All, or Forward is clicked — `App.tsx` forwards this straight into
+   * `ComposeView`'s `initialValues`. */
   onReply?: (initialValues: ComposeInitialValues) => void
   /** Called after a successful archive/delete of the currently open message, so
    * `App.tsx` can settle the selection on a sensible next message instead of leaving
@@ -214,12 +232,33 @@ function hardenLinkAttributes(node: Element) {
 
 DOMPurify.addHook('afterSanitizeAttributes', hardenLinkAttributes)
 
-const INITIAL_IFRAME_HEIGHT = 200
+/** Maps an attachment's MIME type/filename to a file-type icon and a solid badge
+ * color for the attachment preview cards below — a colored, at-a-glance file-type
+ * cue (matching common webmail conventions, e.g. Outlook/Gmail) reads far better
+ * than one flat paperclip glyph repeated for every attachment regardless of type. */
+function attachmentBadge(mimeType: string, filename: string | null): { Icon: typeof FileIcon; className: string } {
+  const name = (filename ?? '').toLowerCase()
+  if (mimeType === 'application/pdf' || name.endsWith('.pdf')) {
+    return { Icon: FileTextIcon, className: 'bg-red-500' }
+  }
+  if (
+    mimeType.includes('zip') ||
+    mimeType.includes('compressed') ||
+    mimeType.includes('tar') ||
+    /\.(zip|rar|7z|tar|gz)$/.test(name)
+  ) {
+    return { Icon: FileArchiveIcon, className: 'bg-emerald-500' }
+  }
+  if (mimeType.startsWith('image/')) {
+    return { Icon: ImageIcon, className: 'bg-violet-500' }
+  }
+  if (mimeType.startsWith('text/') || mimeType.includes('word') || mimeType.includes('document')) {
+    return { Icon: FileTextIcon, className: 'bg-sky-500' }
+  }
+  return { Icon: FileIcon, className: 'bg-muted-foreground/70' }
+}
 
 function SandboxedHtml({ html }: { html: string }) {
-  const iframeRef = useRef<HTMLIFrameElement>(null)
-  const [height, setHeight] = useState(INITIAL_IFRAME_HEIGHT)
-
   const sanitized = useMemo(
     () =>
       DOMPurify.sanitize(html, {
@@ -238,27 +277,10 @@ function SandboxedHtml({ html }: { html: string }) {
     [html],
   )
 
-  // Reset to the loading-height guess as soon as a *different* message's HTML comes
-  // in, before `onLoad` fires for it — otherwise the iframe keeps the previous
-  // message's height for a beat, which reads as a layout glitch when switching
-  // between two HTML messages of very different lengths.
-  useEffect(() => {
-    setHeight(INITIAL_IFRAME_HEIGHT)
-  }, [html])
-
-  function handleLoad() {
-    const doc = iframeRef.current?.contentDocument
-    if (doc?.body) {
-      setHeight(Math.max(doc.body.scrollHeight + 16, 80))
-    }
-  }
-
   return (
     <iframe
-      ref={iframeRef}
       title="Message content"
       srcDoc={sanitized}
-      onLoad={handleLoad}
       // No `allow-scripts`, even though DOMPurify already strips <script>/handlers —
       // this is the second, independent layer of defense a sanitizer bypass can't get
       // past. `allow-popups` only lets the forced target="_blank" links above open a
@@ -267,8 +289,21 @@ function SandboxedHtml({ html }: { html: string }) {
       // body would open a script-disabled, sandboxed copy of the destination page —
       // that flag is what makes the opened tab behave like any other normal tab).
       sandbox="allow-popups allow-popups-to-escape-sandbox"
-      className="w-full border-0"
-      style={{ height }}
+      // Fills the pane's full available height immediately on render — no
+      // measure-then-resize step (there used to be one, driven by reading
+      // `contentDocument.body.scrollHeight` after `onLoad`): that started
+      // every message at a small fixed height and visibly jumped to the
+      // measured size once content loaded, which read as the pane
+      // "expanding" after opening a message. `h-full` on an `<iframe>`
+      // resolves against this element's own parent (the `flex-1 min-h-0`
+      // wrapper in the JSX below), which already has a definite height from
+      // the surrounding flex column, so this takes the maximum space
+      // available from the very first paint. A message taller than that
+      // scrolls inside the iframe itself (a browser's own default overflow
+      // behavior for its document) rather than the outer pane growing to
+      // fit; a shorter message simply leaves blank space below it, the same
+      // way every other webmail reading pane behaves.
+      className="h-full w-full border-0"
     />
   )
 }
@@ -280,6 +315,7 @@ export function MessageView({
   envelope,
   specialFolders,
   folders = null,
+  imapUsername,
   onReply,
   onMessageMoved,
   onMarkedUnread,
@@ -482,9 +518,10 @@ export function MessageView({
     }
   }
 
-  function handleReply() {
+  /** Shared by Reply and Reply-All: the "Re:"-prefixed subject and quoted original
+   * body neither action's recipient-list logic differs on. */
+  function buildReplySubjectAndBody() {
     const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`
-    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
     // Quoting needs the decoded body, so it's only available once the fetch above
     // has actually finished — clicking Reply while still loading (or on error) just
     // pre-fills To/Subject with no quoted text, same as a text-less message today.
@@ -495,11 +532,173 @@ export function MessageView({
           .map((line) => `> ${line}`)
           .join('\n')}`
       : ''
+    return { replySubject, body: quotedBody ? `\n\n${quotedBody}` : '' }
+  }
+
+  function handleReply() {
+    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
+    const { replySubject, body } = buildReplySubjectAndBody()
+    onReply?.({ to: replyTo, subject: replySubject, body })
+  }
+
+  /** Reply-All (specs/008-message-actions-frontend, FR-001/FR-002): same subject/body
+   * as Reply, plus a Cc built from the original message's To + Cc, deduped by email
+   * and minus the account's own address whenever `imapUsername` confidently matches
+   * one of them (research.md §1 — no match means no exclusion, not a guess). */
+  function handleReplyAll() {
+    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
+    const { replySubject, body } = buildReplySubjectAndBody()
+
+    const originalRecipients = [...(envelope?.to ?? []), ...(envelope?.cc ?? [])]
+    const seenEmails = new Set<string>()
+    const ownEmail = imapUsername?.toLowerCase()
+    const ccRecipients = originalRecipients.filter((addr) => {
+      const key = addr.email.toLowerCase()
+      if (seenEmails.has(key)) return false
+      seenEmails.add(key)
+      return key !== ownEmail
+    })
+
     onReply?.({
       to: replyTo,
+      cc: ccRecipients.length > 0 ? formatAddressListWithEmail(ccRecipients) : undefined,
       subject: replySubject,
-      body: quotedBody ? `\n\n${quotedBody}` : '',
+      body,
     })
+  }
+
+  /** Forward (FR-003/FR-004): "Fwd:" subject, the original content quoted, and every
+   * attachment refetched through the same `fetchBodyPartUrl` the attachment-download
+   * links already use, repackaged as `File`s so `ComposeView`'s existing attachments
+   * state can carry them exactly like a manually-picked file (research.md §2). One
+   * attachment failing to fetch surfaces a notice but doesn't block the rest. */
+  async function handleForward() {
+    if (state.status !== 'done' || folder === null || uid === null) return
+
+    const forwardSubject = /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`
+    const originalText = state.parsed.textPart?.text ?? ''
+    const quotedBody = `\n\n---------- Forwarded message ----------\nFrom: ${decodeEncodedWords(from)}\n${
+      dateLabel ? `Date: ${dateLabel}\n` : ''
+    }Subject: ${decodeEncodedWords(subject)}\n\n${originalText}`
+
+    const attachments: File[] = []
+    for (const attachment of state.parsed.attachments) {
+      const label = attachment.filename ?? `Attachment (${attachment.mimeType})`
+      try {
+        const response = await authorizedFetch(fetchBodyPartUrl(accountId, folder, uid, attachment.partPath))
+        if (!response.ok) throw new Error(`request failed with status ${response.status}`)
+        const blob = await response.blob()
+        attachments.push(new File([blob], attachment.filename ?? 'attachment', { type: attachment.mimeType }))
+      } catch {
+        setActionError(`Couldn't include the attachment "${label}" in the forward.`)
+      }
+    }
+
+    onReply?.({ subject: forwardSubject, body: quotedBody, attachments })
+  }
+
+  /** Print (FR-006): opens a dedicated, blank window containing only this message's
+   * own content (never the app shell) and calls `print()` on it — rather than
+   * printing the main page with CSS visibility tricks, which would either need
+   * touching every sibling component to hide itself (out of scope) or duplicating
+   * this message's content into a second, normally-hidden copy of the same DOM
+   * (breaks every test that queries this component's text by content, since
+   * `getByText` doesn't filter out `display:none` elements the way `getByRole`
+   * does). The print window's content is built with `createElement`/`textContent`
+   * (never `innerHTML` with interpolated data) so header info can't inject markup;
+   * an HTML body specifically reuses the exact same sandboxed-iframe +
+   * `DOMPurify.sanitize` treatment `SandboxedHtml` already gives it on-screen
+   * (same two independent defense layers, just relocated into the print window). */
+  /** Download (FR-005): fetches the whole-message endpoint through
+   * `downloadAuthorizedFile` — NOT a plain `<a href download>`, which cannot carry the
+   * `Authorization` header this endpoint requires (see that function's doc comment). */
+  async function handleDownload() {
+    if (folder === null || uid === null) return
+    try {
+      await downloadAuthorizedFile(
+        fetchBodyPartUrl(accountId, folder, uid, ''),
+        `${decodeEncodedWords(subject) || 'message'}.eml`,
+      )
+    } catch {
+      setActionError("Couldn't download this message.")
+    }
+  }
+
+  function handlePrint() {
+    if (state.status !== 'done') return
+
+    const printWindow = window.open('', '_blank', 'noopener,noreferrer')
+    if (!printWindow) {
+      setActionError('Please allow pop-ups to print this message.')
+      return
+    }
+
+    // Rebind to a non-null-typed const: TypeScript's narrowing of the `if (!printWindow)
+    // return` guard above doesn't persist into the nested `function` declarations below.
+    const win: Window = printWindow
+    const doc = win.document
+    doc.title = decodeEncodedWords(subject) || 'Message'
+
+    function addLine(label: string | null, value: string) {
+      const p = doc.createElement('p')
+      if (label) {
+        const strong = doc.createElement('strong')
+        strong.textContent = `${label}: `
+        p.appendChild(strong)
+      }
+      p.appendChild(doc.createTextNode(value))
+      doc.body.appendChild(p)
+    }
+
+    const h1 = doc.createElement('h1')
+    h1.textContent = decodeEncodedWords(subject)
+    doc.body.appendChild(h1)
+    addLine('From', decodeEncodedWords(from))
+    if (to) addLine('To', decodeEncodedWords(to))
+    if (dateLabel) addLine(null, dateLabel)
+    doc.body.appendChild(doc.createElement('hr'))
+
+    function appendAttachmentListing() {
+      if (state.status !== 'done' || state.parsed.attachments.length === 0) return
+      const h2 = doc.createElement('h2')
+      h2.textContent = 'Attachments'
+      doc.body.appendChild(h2)
+      const ul = doc.createElement('ul')
+      for (const attachment of state.parsed.attachments) {
+        const li = doc.createElement('li')
+        li.textContent = `${attachment.filename ?? `Attachment (${attachment.mimeType})`} (${formatBytes(attachment.approxSize)})`
+        ul.appendChild(li)
+      }
+      doc.body.appendChild(ul)
+    }
+
+    function finishAndPrint() {
+      appendAttachmentListing()
+      win.focus()
+      win.print()
+    }
+
+    if (state.parsed.htmlPart) {
+      const iframe = doc.createElement('iframe')
+      iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
+      iframe.style.width = '100%'
+      iframe.style.border = '0'
+      // Wait for the sanitized HTML to actually load before printing, rather than
+      // racing the popup's initial paint.
+      iframe.addEventListener('load', finishAndPrint, { once: true })
+      doc.body.appendChild(iframe)
+      iframe.srcdoc = DOMPurify.sanitize(state.parsed.htmlPart.text ?? '', {
+        WHOLE_DOCUMENT: true,
+        FORBID_TAGS: ['script'],
+      })
+    } else {
+      const pre = doc.createElement('pre')
+      pre.style.whiteSpace = 'pre-wrap'
+      pre.style.fontFamily = 'inherit'
+      pre.textContent = state.parsed.textPart?.text ?? 'This message has no readable text.'
+      doc.body.appendChild(pre)
+      finishAndPrint()
+    }
   }
 
   return (
@@ -525,6 +724,9 @@ export function MessageView({
           <div className="flex items-center justify-self-end gap-0.5">
             <ToolbarIconButton label="Reply" onClick={handleReply}>
               <ReplyIcon />
+            </ToolbarIconButton>
+            <ToolbarIconButton label="Reply All" onClick={handleReplyAll}>
+              <ReplyAllIcon />
             </ToolbarIconButton>
             {specialFolders?.archive &&
               (isViewingArchive ? (
@@ -566,6 +768,19 @@ export function MessageView({
                 <TooltipContent>More actions</TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="end">
+                <DropdownMenuItem onClick={() => void handleForward()} disabled={state.status !== 'done'}>
+                  <ForwardIcon />
+                  Forward
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={() => void handleDownload()} disabled={state.status !== 'done'}>
+                  <DownloadIcon />
+                  Download
+                </DropdownMenuItem>
+                <DropdownMenuItem onClick={handlePrint} disabled={state.status !== 'done'}>
+                  <PrinterIcon />
+                  Print
+                </DropdownMenuItem>
+                <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setShowRaw(true)}>View raw source</DropdownMenuItem>
                 <DropdownMenuSeparator />
                 <DropdownMenuItem onClick={() => setCopyDialogOpen(true)}>
@@ -659,24 +874,44 @@ export function MessageView({
               <h2 className="text-xs font-medium text-muted-foreground">
                 {state.parsed.attachments.length} attachment{state.parsed.attachments.length > 1 ? 's' : ''}
               </h2>
-              <ul className="flex flex-col gap-1">
-                {state.parsed.attachments.map((attachment) => (
-                  <li key={attachment.partPath}>
-                    <a
-                      href={fetchBodyPartUrl(accountId, folder, uid, attachment.partPath)}
-                      download={attachment.filename ?? undefined}
-                      className="flex items-center gap-1.5 text-sm text-primary hover:underline"
-                    >
-                      <PaperclipIcon className="size-3.5 shrink-0" aria-hidden="true" />
-                      <span className="truncate">
-                        {attachment.filename ?? `Attachment (${attachment.mimeType})`}
-                      </span>
-                      <span className="shrink-0 text-xs text-muted-foreground">
-                        {formatBytes(attachment.approxSize)}
-                      </span>
-                    </a>
-                  </li>
-                ))}
+              <ul className="flex flex-wrap gap-2">
+                {state.parsed.attachments.map((attachment) => {
+                  const { Icon, className: badgeClassName } = attachmentBadge(attachment.mimeType, attachment.filename)
+                  const label = attachment.filename ?? `Attachment (${attachment.mimeType})`
+                  return (
+                    <li key={attachment.partPath}>
+                      {/* A button, not an `<a href download>` — that pattern cannot carry
+                          the `Authorization` header this endpoint requires (see
+                          `downloadAuthorizedFile`'s doc comment in lib/api.ts); this is
+                          also why this element isn't a real link (no valid `href` to
+                          offer for "open in new tab" either, for the same reason). */}
+                      <button
+                        type="button"
+                        onClick={() =>
+                          void downloadAuthorizedFile(
+                            fetchBodyPartUrl(accountId, folder, uid, attachment.partPath),
+                            attachment.filename ?? `attachment-${attachment.partPath}`,
+                          ).catch(() => setActionError(`Couldn't download "${label}".`))
+                        }
+                        className="flex w-56 items-center gap-2.5 rounded-lg border bg-muted/40 p-2 text-left hover:bg-muted/70"
+                      >
+                        <span
+                          className={`flex size-9 shrink-0 items-center justify-center rounded-md text-white ${badgeClassName}`}
+                        >
+                          <Icon className="size-4" aria-hidden="true" />
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-sm font-medium text-foreground">{label}</span>
+                          <span className="text-xs text-muted-foreground">{formatBytes(attachment.approxSize)}</span>
+                        </span>
+                        <DownloadIcon
+                          className="size-3.5 shrink-0 text-muted-foreground/70"
+                          aria-hidden="true"
+                        />
+                      </button>
+                    </li>
+                  )
+                })}
               </ul>
             </div>
           )}
