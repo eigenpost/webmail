@@ -102,7 +102,13 @@ function MailboxView() {
   useEffect(() => {
     if (selectedFolder !== null || !folders || folders.length === 0) return
     const inbox = folders.find((f) => f.name.toLowerCase() === 'inbox')
-    setSelectedFolder(inbox?.name ?? folders[0].name)
+    // Falling back to "the first folder" must skip \Noselect entries (pure
+    // hierarchy nodes, e.g. Gmail's "[Gmail]" container) the same way
+    // folder-list.tsx's own rail already does — opening one isn't possible
+    // and would just surface as an error instead of a mailbox.
+    const firstSelectable = folders.find((f) => !f.attributes.includes('\\Noselect'))
+    const fallback = inbox ?? firstSelectable
+    if (fallback) setSelectedFolder(fallback.name)
   }, [folders, selectedFolder])
 
   function handleSelectFolder(folderName: string) {

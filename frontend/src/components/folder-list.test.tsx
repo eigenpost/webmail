@@ -80,6 +80,29 @@ describe('FolderList', () => {
     expect(screen.getByText('No folders')).toBeInTheDocument()
   })
 
+  it('excludes \\Noselect folders (pure hierarchy nodes, e.g. Gmail\'s "[Gmail]" container) from the rail entirely', () => {
+    const withNoSelect: Folder[] = [
+      ...folders,
+      { name: '[Gmail]', delimiter: '/', attributes: ['\\Noselect', '\\HasChildren'], uidValidity: 0, exists: 0, unseen: 0 },
+    ]
+
+    renderFolderList({ folders: withNoSelect })
+
+    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: '[Gmail]' })).not.toBeInTheDocument()
+  })
+
+  it('renders the empty state when every folder is \\Noselect', () => {
+    const allNoSelect: Folder[] = [
+      { name: '[Gmail]', delimiter: '/', attributes: ['\\Noselect'], uidValidity: 0, exists: 0, unseen: 0 },
+    ]
+
+    renderFolderList({ folders: allNoSelect })
+
+    expect(screen.getByText('No folders')).toBeInTheDocument()
+  })
+
   it('renders a distinct message for imap_unavailable', () => {
     renderFolderList({ error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }) })
 

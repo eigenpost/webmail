@@ -89,9 +89,22 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
     return <div className="p-3 text-sm text-muted-foreground">No folders</div>
   }
 
+  // \Noselect folders are pure hierarchy nodes, not real mailboxes — e.g.
+  // Gmail's "[Gmail]" container, which groups "[Gmail]/All Mail",
+  // "[Gmail]/Sent Mail", etc. but isn't selectable itself (confirmed live:
+  // the backend now surfaces this via \Noselect even when a server, like
+  // Gmail, doesn't report it on LIST but rejects STATUS/SELECT on it
+  // anyway). Opening one would just error, so they're excluded from this
+  // rail entirely rather than shown as a dead-end icon.
+  const selectableFolders = data.filter((folder) => !folder.attributes.includes('\\Noselect'))
+
+  if (selectableFolders.length === 0) {
+    return <div className="p-3 text-sm text-muted-foreground">No folders</div>
+  }
+
   return (
     <SidebarMenu aria-label="Folders">
-      {data.map((folder) => {
+      {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
         const Icon = iconForFolder(folder.name)
         return (
