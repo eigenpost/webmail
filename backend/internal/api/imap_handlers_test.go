@@ -82,6 +82,14 @@ type fakeEngine struct {
 	BulkMoveFunc          func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult
 	BulkDeleteFunc        func(targets []imap.BulkTarget) []imap.BulkResult
 
+	// specs/009-drafts-backend additions (contracts/drafts-api.md).
+	EnsureSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
+	SaveDraftFunc           func(raw []byte, messageID string) (string, uint32, error)
+	ReplaceDraftFunc        func(oldUID uint32, raw []byte, messageID string) (string, uint32, bool, error)
+	DeleteDraftFunc         func(uid uint32) error
+	SaveSentCopyFunc        func(raw []byte) error
+	ServerFilesSentMailFunc func() (bool, error)
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -100,6 +108,10 @@ type fakeEngine struct {
 	gotName        string
 	gotNewName     string
 	gotTargets     []imap.BulkTarget
+
+	// specs/009-drafts-backend additions: the raw message bytes passed to
+	// the most recent SaveDraft/ReplaceDraft/SaveSentCopy call.
+	gotRaw []byte
 }
 
 func (f *fakeEngine) Connect(ctx context.Context, cfg imap.SessionConfig) error {
@@ -2157,4 +2169,52 @@ func TestBulkAction_UnknownAction_BadRequest(t *testing.T) {
 	if respBody.Error != "bad_request" {
 		t.Errorf("error code = %q, want %q", respBody.Error, "bad_request")
 	}
+}
+
+func (f *fakeEngine) EnsureSpecialFolder(ctx context.Context, kind imap.SpecialFolder) (string, error) {
+	f.gotSpecialKind = kind
+	if f.EnsureSpecialFolderFunc != nil {
+		return f.EnsureSpecialFolderFunc(kind)
+	}
+	panic("fakeEngine: EnsureSpecialFolderFunc not set")
+}
+
+func (f *fakeEngine) SaveDraft(ctx context.Context, raw []byte, messageID string) (string, uint32, error) {
+	f.gotRaw = raw
+	if f.SaveDraftFunc != nil {
+		return f.SaveDraftFunc(raw, messageID)
+	}
+	panic("fakeEngine: SaveDraftFunc not set")
+}
+
+func (f *fakeEngine) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, messageID string) (string, uint32, bool, error) {
+	f.gotUID = oldUID
+	f.gotRaw = raw
+	if f.ReplaceDraftFunc != nil {
+		return f.ReplaceDraftFunc(oldUID, raw, messageID)
+	}
+	panic("fakeEngine: ReplaceDraftFunc not set")
+}
+
+func (f *fakeEngine) DeleteDraft(ctx context.Context, uid uint32) error {
+	f.gotUID = uid
+	if f.DeleteDraftFunc != nil {
+		return f.DeleteDraftFunc(uid)
+	}
+	panic("fakeEngine: DeleteDraftFunc not set")
+}
+
+func (f *fakeEngine) SaveSentCopy(ctx context.Context, raw []byte) error {
+	f.gotRaw = raw
+	if f.SaveSentCopyFunc != nil {
+		return f.SaveSentCopyFunc(raw)
+	}
+	panic("fakeEngine: SaveSentCopyFunc not set")
+}
+
+func (f *fakeEngine) ServerFilesSentMail(ctx context.Context) (bool, error) {
+	if f.ServerFilesSentMailFunc != nil {
+		return f.ServerFilesSentMailFunc()
+	}
+	panic("fakeEngine: ServerFilesSentMailFunc not set")
 }

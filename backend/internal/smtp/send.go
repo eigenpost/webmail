@@ -64,8 +64,8 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 
 	// Generate the Message-Id once here so composeMIME's header and the
 	// returned SendResult.MessageID report the exact same value.
-	if msg.messageID == "" {
-		msg.messageID = generateMessageID()
+	if msg.MessageID == "" {
+		msg.MessageID = GenerateMessageID()
 	}
 
 	body, recipients, err := composeMIME(msg)
@@ -132,7 +132,7 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 	return SendResult{
 		Accepted:  accepted,
 		Rejected:  rejected,
-		MessageID: msg.messageID,
+		MessageID: msg.MessageID,
 	}, nil
 }
 

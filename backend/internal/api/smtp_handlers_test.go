@@ -15,7 +15,7 @@ import (
 // This file assumes S017/S018 expose the send endpoint from
 // contracts/rest-api.md's "Amendment (2026-07-25): send endpoint" via:
 //
-//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error)) http.Handler
+//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error), resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
 //
 // serving:
 //
@@ -138,7 +138,7 @@ func TestSendMessage_OK_FullAccept(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -193,7 +193,7 @@ func TestSendMessage_OK_PartialRejection(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -237,7 +237,7 @@ func TestSendMessage_AttachmentBase64DecodedIntoReader(t *testing.T) {
 			return smtp.SendResult{Accepted: []string{"them@example.com"}, Rejected: map[string]string{}}, nil
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 	if rec.Code != http.StatusOK {
@@ -312,7 +312,7 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 					return smtp.SendResult{}, tt.err
 				},
 			}
-			handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+			handler := newTestSmtpHandler(sender)
 
 			rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -363,7 +363,7 @@ func TestSendMessage_InvalidRequest_MissingFrom(t *testing.T) {
 			}
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -388,7 +388,7 @@ func TestSendMessage_InvalidRequest_MissingFrom(t *testing.T) {
 // reaching Sender.Send.
 func TestSendMessage_InvalidRequest_MalformedJSON(t *testing.T) {
 	sender := &fakeSender{} // SendFunc intentionally unset: must not be called.
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", []byte(`{not valid json`))
 
@@ -410,3 +410,16 @@ func TestSendMessage_InvalidRequest_MalformedJSON(t *testing.T) {
 type errNewForTest string
 
 func (e errNewForTest) Error() string { return string(e) }
+
+// serverFilingEngine is a fakeEngine for send tests that don't exercise the
+// Sent copy: the provider "files sent mail itself", so the handler makes no
+// further IMAP calls after a successful send.
+func serverFilingEngine() *fakeEngine {
+	return &fakeEngine{ServerFilesSentMailFunc: func() (bool, error) { return true, nil }}
+}
+
+// newTestSmtpHandler builds the send handler around sender with a fixed
+// SMTP config and serverFilingEngine.
+func newTestSmtpHandler(sender smtp.Sender) http.Handler {
+	return NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig), fixedImapResolver(serverFilingEngine()), NewAccountLocks())
+}

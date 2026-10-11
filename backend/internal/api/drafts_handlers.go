@@ -1,0 +1,183 @@
+package api
+
+import (
+	"errors"
+	"net/http"
+	"strconv"
+	"time"
+
+	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/smtp"
+)
+
+// NewDraftHandlers builds the http.Handler serving the draft endpoints from
+// specs/009-drafts-backend contracts/drafts-api.md. locks must be the same
+// AccountLocks instance passed to NewSmtpHandlers, so a send's draft
+// removal and a concurrent autosave of the same draft are ordered
+// (research.md §5, §11).
+//
+// Loading a draft has no endpoint here: it uses the existing whole-message
+// body-part route plus the \Draft flag already in message summaries
+// (research.md §6).
+func NewDraftHandlers(resolve ImapResolver, locks *AccountLocks) http.Handler {
+	mux := http.NewServeMux()
+
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/drafts", handleSaveDraft(resolve))
+	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/drafts/{uid}", handleReplaceDraft(resolve, locks))
+	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}/drafts/{uid}", handleDeleteDraft(resolve, locks))
+
+	return mux
+}
+
+// savedDraftResponse mirrors data-model.md's SavedDraft.
+type savedDraftResponse struct {
+	UID             uint32 `json:"uid"`
+	Folder          string `json:"folder"`
+	PreviousRemoved *bool  `json:"previousRemoved,omitempty"`
+}
+
+func handleSaveDraft(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+
+		messageID, raw, ok := composeDraft(w, r)
+		if !ok {
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeDraftError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		folder, uid, err := engine.SaveDraft(r.Context(), raw, messageID)
+		if err != nil {
+			writeDraftError(w, err)
+			return
+		}
+
+		writeJSON(w, http.StatusCreated, savedDraftResponse{UID: uid, Folder: folder})
+	}
+}
+
+func handleReplaceDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		oldUID, ok := parseDraftUID(w, r)
+		if !ok {
+			return
+		}
+
+		messageID, raw, ok := composeDraft(w, r)
+		if !ok {
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeDraftError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		// Held from ReplaceDraft's "is oldUID still a draft?" check until
+		// oldUID is removed, so two tabs replacing the same draft run one
+		// after the other and the second gets draft_gone (FR-007, SC-004).
+		unlock := locks.Lock(accountID)
+		folder, newUID, oldRemoved, err := engine.ReplaceDraft(r.Context(), oldUID, raw, messageID)
+		unlock()
+		if err != nil {
+			writeDraftError(w, err)
+			return
+		}
+
+		writeJSON(w, http.StatusOK, savedDraftResponse{UID: newUID, Folder: folder, PreviousRemoved: &oldRemoved})
+	}
+}
+
+func handleDeleteDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		accountID := r.PathValue("accountID")
+		uid, ok := parseDraftUID(w, r)
+		if !ok {
+			return
+		}
+
+		engine, err := resolve(r.Context(), accountID)
+		if err != nil {
+			writeDraftError(w, err)
+			return
+		}
+		defer func() { _ = engine.Close(r.Context()) }()
+
+		unlock := locks.Lock(accountID)
+		err = engine.DeleteDraft(r.Context(), uid)
+		unlock()
+		if err != nil {
+			writeDraftError(w, err)
+			return
+		}
+
+		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// composeDraft decodes the request body and composes it as a stored
+// message (with Bcc) under a fresh Message-ID. On failure it has already
+// written the response.
+func composeDraft(w http.ResponseWriter, r *http.Request) (messageID string, raw []byte, ok bool) {
+	var req composeRequestBody
+	if !decodeComposeBody(w, r, &req) {
+		return "", nil, false
+	}
+
+	messageID = smtp.GenerateMessageID()
+	raw, err := smtp.ComposeStored(toOutgoingMessage(req), messageID, time.Now())
+	if err != nil {
+		// The only input-dependent failure is invalid attachment base64.
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": "could not compose draft: " + err.Error(),
+		})
+		return "", nil, false
+	}
+	return messageID, raw, true
+}
+
+func parseDraftUID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
+	uid64, err := strconv.ParseUint(r.PathValue("uid"), 10, 32)
+	if err != nil || uid64 == 0 {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "bad_request",
+			"message": "invalid uid path parameter",
+		})
+		return 0, false
+	}
+	return uint32(uid64), true
+}
+
+// writeDraftError adds the draft-specific errors (contracts/drafts-api.md)
+// in front of writeImapError's shared mapping.
+func writeDraftError(w http.ResponseWriter, err error) {
+	var gone *imap.ErrDraftGone
+	var uidUnknown *imap.ErrUIDUnknown
+
+	switch {
+	case errors.As(err, &gone):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   "draft_gone",
+			"message": err.Error(),
+		})
+	case errors.As(err, &uidUnknown):
+		// The draft WAS saved; only its UID is unknown. 502 so the client
+		// re-lists Drafts instead of trusting a guessed identifier.
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"error":   "imap_unavailable",
+			"message": err.Error(),
+		})
+	default:
+		writeImapError(w, err)
+	}
+}

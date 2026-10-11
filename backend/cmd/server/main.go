@@ -218,6 +218,15 @@ func main() {
 		}
 		mux.Handle("/api/v1/accounts/", requireAuth(api.NewImapHandlers(resolveIMAPEngine)))
 
+		// specs/009-drafts-backend: one AccountLocks shared by the draft
+		// endpoints and the send endpoint's draft removal, so a send and a
+		// concurrent autosave of the same draft are ordered (research.md §5).
+		draftLocks := api.NewAccountLocks()
+		draftsHandler := requireAuth(api.NewDraftHandlers(resolveIMAPEngine, draftLocks))
+		mux.Handle("POST /api/v1/accounts/{accountID}/drafts", draftsHandler)
+		mux.Handle("PUT /api/v1/accounts/{accountID}/drafts/{uid}", draftsHandler)
+		mux.Handle("DELETE /api/v1/accounts/{accountID}/drafts/{uid}", draftsHandler)
+
 		resolveSMTPConfig := func(accountID string) (smtp.SMTPConfig, error) {
 			account, ok := accountCache.pop(accountID)
 			if !ok {
@@ -248,7 +257,7 @@ func main() {
 			}, nil
 		}
 		sender := &smtp.Client{Logger: logger}
-		mux.Handle("POST /api/v1/accounts/{accountID}/messages", requireAuth(api.NewSmtpHandlers(sender, resolveSMTPConfig)))
+		mux.Handle("POST /api/v1/accounts/{accountID}/messages", requireAuth(api.NewSmtpHandlers(sender, resolveSMTPConfig, resolveIMAPEngine, draftLocks)))
 
 		resolveSieveConfig := func(accountID string) (sieve.SieveConfig, error) {
 			account, ok := accountCache.pop(accountID)

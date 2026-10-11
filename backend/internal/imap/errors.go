@@ -61,3 +61,41 @@ type ErrProtectedFolder struct {
 func (e *ErrProtectedFolder) Error() string {
 	return fmt.Sprintf("imap: folder is protected: %s", e.Folder)
 }
+
+// ErrDraftGone indicates a ReplaceDraft call targeted a draft UID that no
+// longer exists in the Drafts folder, or no longer carries \Draft --
+// typically because another tab already replaced, discarded, or sent it
+// (specs/009-drafts-backend research.md §4, FR-007). Nothing was appended.
+// The API layer maps this to 409 draft_gone.
+type ErrDraftGone struct {
+	// UID is the stale draft UID the caller targeted.
+	UID uint32
+}
+
+func (e *ErrDraftGone) Error() string {
+	return fmt.Sprintf("imap: draft %d no longer exists in Drafts", e.UID)
+}
+
+// ErrUIDUnknown indicates an APPEND succeeded but the new message's UID
+// could not be determined: the server returned no APPENDUID (no UIDPLUS)
+// and the Message-ID search fallback did not find exactly one match
+// (specs/009-drafts-backend research.md §3). Callers must not guess a UID.
+type ErrUIDUnknown struct {
+	// Folder is the mailbox the message was appended to.
+	Folder string
+	// Err is the underlying search error, if the fallback search itself
+	// failed; nil when the search ran but matched zero or several messages.
+	Err error
+}
+
+func (e *ErrUIDUnknown) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("imap: appended to %q but its UID could not be determined: %v", e.Folder, e.Err)
+	}
+	return fmt.Sprintf("imap: appended to %q but its UID could not be determined", e.Folder)
+}
+
+// Unwrap allows errors.Is/errors.As to reach the wrapped search error.
+func (e *ErrUIDUnknown) Unwrap() error {
+	return e.Err
+}

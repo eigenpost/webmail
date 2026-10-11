@@ -1,12 +1,13 @@
 package api
 
 import (
-	"encoding/base64"
-	"encoding/json"
 	"errors"
+	"log/slog"
 	"net/http"
 	"strings"
+	"time"
 
+	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
@@ -16,80 +17,55 @@ import (
 // smtp.SMTPConfig Sender.Send should use, mirroring how NewImapHandlers
 // takes a live Engine (S019 wires a real per-account resolver in
 // cmd/server/main.go; at the handler layer this is just a closure).
-func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error)) http.Handler {
+//
+// resolveIMAP and locks serve specs/009-drafts-backend's additions to a
+// successful send: saving a copy to Sent and removing a resumed draft
+// (contracts/drafts-api.md). locks must be the instance NewDraftHandlers
+// uses.
+func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error), resolveIMAP ImapResolver, locks *AccountLocks) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/v1/accounts/{accountID}/messages", handleSendMessage(sender, resolveConfig))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/messages", handleSendMessage(sender, resolveConfig, resolveIMAP, locks))
 
 	return mux
 }
 
-// sendMessageRequestBody / sendMessageAttachmentRequest mirror the JSON
-// request shape documented in contracts/rest-api.md's send-endpoint
-// amendment. (Named distinctly from smtp_handlers_test.go's own
-// sendMessageRequest/sendMessageAttachmentJSON — those are the test's
-// independent JSON-shape fixtures used to marshal requests and unmarshal
-// responses, not types this handler shares/imports; both are unexported and
-// live in the same package, so they must not collide by name.)
-type sendMessageRequestBody struct {
-	From        string                         `json:"from"`
-	To          []string                       `json:"to,omitempty"`
-	Cc          []string                       `json:"cc,omitempty"`
-	Bcc         []string                       `json:"bcc,omitempty"`
-	Subject     string                         `json:"subject"`
-	TextBody    string                         `json:"textBody,omitempty"`
-	HTMLBody    *string                        `json:"htmlBody,omitempty"`
-	Attachments []sendMessageAttachmentRequest `json:"attachments,omitempty"`
-}
-
-type sendMessageAttachmentRequest struct {
-	Filename      string `json:"filename"`
-	MIMEType      string `json:"mimeType"`
-	ContentBase64 string `json:"contentBase64"`
-}
+// Sent-copy outcomes reported as sendMessageResponseBody.SentCopy
+// (contracts/drafts-api.md).
+const (
+	sentCopySaved  = "saved"
+	sentCopyServer = "server"
+	sentCopyFailed = "failed"
+)
 
 // sendMessageResponseBody mirrors the 200 OK JSON response shape
-// (SendResult).
+// (SendResult), extended by specs/009 with the Sent-copy and draft-removal
+// outcomes. DraftRemoved is a pointer so it encodes as null when the
+// request had no draftUid.
 type sendMessageResponseBody struct {
-	Accepted  []string          `json:"accepted"`
-	Rejected  map[string]string `json:"rejected"`
-	MessageID string            `json:"messageId"`
+	Accepted      []string          `json:"accepted"`
+	Rejected      map[string]string `json:"rejected"`
+	MessageID     string            `json:"messageId"`
+	SentCopy      string            `json:"sentCopy"`
+	SentCopyError string            `json:"sentCopyError,omitempty"`
+	DraftRemoved  *bool             `json:"draftRemoved"`
 }
 
-func handleSendMessage(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error)) http.HandlerFunc {
+func handleSendMessage(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error), resolveIMAP ImapResolver, locks *AccountLocks) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID := r.PathValue("accountID")
 
-		var req sendMessageRequestBody
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": "malformed JSON request body: " + err.Error(),
-			})
+		var req composeRequestBody
+		if !decodeComposeBody(w, r, &req) {
 			return
 		}
 
-		msg := smtp.OutgoingMessage{
-			From:     req.From,
-			To:       req.To,
-			Cc:       req.Cc,
-			Bcc:      req.Bcc,
-			Subject:  req.Subject,
-			TextBody: req.TextBody,
-		}
-		if req.HTMLBody != nil {
-			msg.HTMLBody = *req.HTMLBody
-		}
-		if len(req.Attachments) > 0 {
-			msg.Attachments = make([]smtp.Attachment, 0, len(req.Attachments))
-			for _, a := range req.Attachments {
-				msg.Attachments = append(msg.Attachments, smtp.Attachment{
-					Filename: a.Filename,
-					MIMEType: a.MIMEType,
-					Content:  base64.NewDecoder(base64.StdEncoding, strings.NewReader(a.ContentBase64)),
-				})
-			}
-		}
+		msg := toOutgoingMessage(req)
+		// Fixed up front so the Sent copy composed after delivery carries
+		// the same Message-Id and Date as the delivered message
+		// (research.md §7).
+		msg.MessageID = smtp.GenerateMessageID()
+		msg.Date = time.Now()
 
 		cfg, err := resolveConfig(accountID)
 		if err != nil {
@@ -102,15 +78,92 @@ func handleSendMessage(sender smtp.Sender, resolveConfig func(accountID string) 
 
 		result, err := sender.Send(r.Context(), cfg, msg)
 		if err != nil {
+			// No recipient accepted (or delivery never started): nothing is
+			// written to Sent and any draft is left untouched (FR-012).
 			writeSmtpError(w, err)
 			return
 		}
 
-		writeJSON(w, http.StatusOK, sendMessageResponseBody{
+		resp := sendMessageResponseBody{
 			Accepted:  result.Accepted,
 			Rejected:  result.Rejected,
 			MessageID: result.MessageID,
-		})
+		}
+
+		engine, engineErr := resolveIMAP(r.Context(), accountID)
+		if engineErr != nil {
+			slog.Default().Warn("api: send: message sent but IMAP unavailable for Sent copy/draft removal", "accountID", accountID, "error", engineErr)
+		} else {
+			defer func() { _ = engine.Close(r.Context()) }()
+		}
+
+		// The Sent copy comes first, so a resumed draft is only removed
+		// after its content is safely in Sent (or the provider files it).
+		resp.SentCopy, resp.SentCopyError = saveSentCopy(r, engine, engineErr, req, msg)
+
+		if req.DraftUID != nil {
+			removed := false
+			if engineErr == nil {
+				unlock := locks.Lock(accountID)
+				err := engine.DeleteDraft(r.Context(), *req.DraftUID)
+				unlock()
+				if err != nil {
+					slog.Default().Warn("api: send: message sent but draft not removed", "accountID", accountID, "draftUid", *req.DraftUID, "error", err)
+				} else {
+					removed = true
+				}
+			}
+			resp.DraftRemoved = &removed
+		}
+
+		writeJSON(w, http.StatusOK, resp)
+	}
+}
+
+// saveSentCopy stores the sent message in Sent unless the provider does
+// that itself (FR-016–FR-019, research.md §9), returning the sentCopy
+// outcome and, for "failed", a short reason for the client to show. It
+// never fails the send.
+func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage) (outcome, reason string) {
+	if engineErr != nil {
+		return sentCopyFailed, "mail server unavailable: " + engineErr.Error()
+	}
+
+	filesItself, err := engine.ServerFilesSentMail(r.Context())
+	if err != nil {
+		return sentCopyFailed, "mail server unavailable: " + err.Error()
+	}
+	if filesItself {
+		return sentCopyServer, ""
+	}
+
+	// Send consumed sent's attachment readers; toOutgoingMessage builds
+	// fresh ones from the same request strings.
+	raw, err := smtp.ComposeStored(toOutgoingMessage(req), sent.MessageID, sent.Date)
+	if err != nil {
+		return sentCopyFailed, "could not compose the Sent copy: " + err.Error()
+	}
+	if err := engine.SaveSentCopy(r.Context(), raw); err != nil {
+		slog.Default().Warn("api: send: message sent but Sent copy not saved", "error", err)
+		return sentCopyFailed, sentCopyFailureReason(err)
+	}
+	return sentCopySaved, ""
+}
+
+// sentCopyFailureReason turns a SaveSentCopy error into the short
+// sentCopyError text (contracts/drafts-api.md). err.Error() carries the
+// server's own response text, never config or credentials -- the same
+// rule writeImapError applies to "message".
+func sentCopyFailureReason(err error) string {
+	var unavailable *imap.ErrUnavailable
+	var reauth *imap.ErrReauthRequired
+	switch {
+	case errors.As(err, &unavailable), errors.As(err, &reauth):
+		return "mail server unavailable: " + err.Error()
+	case strings.Contains(err.Error(), "ensure special folder"):
+		return "Sent folder could not be created: " + err.Error()
+	default:
+		return err.Error()
 	}
 }
 

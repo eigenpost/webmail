@@ -164,3 +164,37 @@ func (s *Session) hardDeleteSelected(ctx context.Context, folder string, uidSet 
 
 	return nil
 }
+
+// hardDeleteUIDPlusOnly flags uidSet \Deleted in the currently selected
+// folder and, only when the server advertises UIDPLUS, removes exactly those
+// UIDs with UID EXPUNGE (specs/009-drafts-backend research.md §4). Unlike
+// hardDeleteSelected it never falls back to a plain EXPUNGE: it is used on
+// Drafts, where a mailbox-wide EXPUNGE could also remove messages another
+// client flagged \Deleted. Without UIDPLUS the messages are left flagged
+// \Deleted (most clients hide them; the next EXPUNGE by any client removes
+// them) and ErrUnsupported{Capability: "UIDPLUS"} is returned.
+func (s *Session) hardDeleteUIDPlusOnly(ctx context.Context, folder string, uidSet imap.UIDSet) error {
+	if err := s.storeFlags(ctx, uidSet, imap.StoreFlagsAdd, []string{string(imap.FlagDeleted)}); err != nil {
+		return fmt.Errorf("store %s flag: %w", imap.FlagDeleted, err)
+	}
+
+	caps, capErr := s.Capabilities(ctx)
+	if capErr != nil || !hasCapability(caps, "UIDPLUS") {
+		s.logger().Warn("imap: hard delete: server lacks UIDPLUS; message left flagged \\Deleted", "accountID", s.AccountID, "folder", folder)
+		return &ErrUnsupported{Capability: "UIDPLUS"}
+	}
+
+	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		_, err := c.UIDExpunge(uidSet).Collect()
+		return err
+	})
+	if err != nil {
+		if isCtxErr(err) {
+			s.logger().Info("imap: hard delete: UID EXPUNGE canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+			return err
+		}
+		s.logger().Error("imap: hard delete: UID EXPUNGE failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		return fmt.Errorf("uid expunge: %w", &ErrUnavailable{Err: err})
+	}
+	return nil
+}

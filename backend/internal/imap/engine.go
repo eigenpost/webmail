@@ -46,10 +46,11 @@ type Engine interface {
 	// ResolveSpecialFolder finds the real folder name for a well-known
 	// mailbox role, for API-layer feature-gating (message-actions plan) and
 	// Move's destFolder argument below. Resolution order: (1) the
-	// server-declared SPECIAL-USE attribute (`\Trash`/`\Archive`) from
-	// ListFolders; (2) case-insensitive name match against a short built-in
-	// candidate list (Trash: "Trash", "Deleted Items"; Archive: "Archive",
-	// "All Mail") -- most real servers, including the dev Greenmail instance
+	// server-declared SPECIAL-USE attribute (`\Trash`/`\Archive`/`\Drafts`/
+	// `\Sent`) from ListFolders; (2) case-insensitive name match against a
+	// short built-in candidate list (Trash: "Trash", "Deleted Items";
+	// Archive: "Archive", "All Mail"; Drafts: "Drafts"; Sent: "Sent",
+	// "Sent Items", "Sent Mail") -- most real servers, including the dev Greenmail instance
 	// (backend/scripts/seed-dev-folders.py creates plain "Trash"/"Archive"
 	// via raw IMAP CREATE with no SPECIAL-USE attribute), only support (2).
 	// Returns ErrUnsupported if neither resolves.
@@ -147,6 +148,41 @@ type Engine interface {
 	// PermanentDelete/EmptyTrash's hard-delete path). Grouped by source
 	// folder (research.md §8).
 	BulkDelete(ctx context.Context, targets []BulkTarget) []BulkResult
+
+	// EnsureSpecialFolder resolves kind like ResolveSpecialFolder and, for
+	// SpecialFolderDrafts/SpecialFolderSent only, creates a top-level
+	// "Drafts"/"Sent" folder when none resolves (specs/009 research.md §10).
+	// Trash/Archive are never created: their resolve error is returned as-is.
+	EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error)
+
+	// SaveDraft APPENDs raw (a complete RFC 5322 message) to the Drafts
+	// folder with \Draft \Seen and returns the folder and the new UID --
+	// from APPENDUID, else a Message-ID search for messageID; ErrUIDUnknown
+	// if neither yields exactly one UID (specs/009 research.md §2-§3).
+	SaveDraft(ctx context.Context, raw []byte, messageID string) (folder string, uid uint32, err error)
+
+	// ReplaceDraft replaces draft oldUID with raw. Returns ErrDraftGone,
+	// having appended nothing, when oldUID is missing from Drafts or lacks
+	// \Draft. Otherwise APPENDs raw, then permanently removes oldUID;
+	// oldRemoved is false (with err nil) when that removal failed, e.g. on
+	// a server without UIDPLUS (specs/009 research.md §4, FR-008).
+	ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, messageID string) (folder string, newUID uint32, oldRemoved bool, err error)
+
+	// DeleteDraft permanently removes uid from the Drafts folder -- never
+	// any other folder, and never via Trash. Without UIDPLUS it leaves the
+	// message \Deleted and returns ErrUnsupported{Capability: "UIDPLUS"}
+	// rather than issuing a mailbox-wide EXPUNGE (FR-011).
+	DeleteDraft(ctx context.Context, uid uint32) error
+
+	// SaveSentCopy APPENDs raw to the Sent folder (created if missing) with
+	// \Seen (FR-016, FR-018).
+	SaveSentCopy(ctx context.Context, raw []byte) error
+
+	// ServerFilesSentMail reports whether the provider stores mail
+	// submitted over SMTP in Sent by itself -- Gmail (X-GM-EXT-1) or a known
+	// Microsoft 365 / Outlook.com host -- so SaveSentCopy must be skipped to
+	// avoid duplicates (FR-017, research.md §9).
+	ServerFilesSentMail(ctx context.Context) (bool, error)
 }
 
 // SearchScope selects how far a Search call looks.
@@ -257,6 +293,12 @@ const (
 	SpecialFolderTrash SpecialFolder = "trash"
 	// SpecialFolderArchive identifies the mailbox role used for archiving.
 	SpecialFolderArchive SpecialFolder = "archive"
+	// SpecialFolderDrafts identifies the mailbox role drafts are saved to
+	// (specs/009-drafts-backend).
+	SpecialFolderDrafts SpecialFolder = "drafts"
+	// SpecialFolderSent identifies the mailbox role copies of sent mail are
+	// saved to (specs/009-drafts-backend FR-016).
+	SpecialFolderSent SpecialFolder = "sent"
 )
 
 // TLSMode selects the transport security mode used when connecting to an IMAP

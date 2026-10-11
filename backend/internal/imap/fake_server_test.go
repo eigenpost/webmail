@@ -3,6 +3,7 @@ package imap
 import (
 	"bufio"
 	"fmt"
+	"io"
 	"net"
 	"sort"
 	"strconv"
@@ -41,6 +42,13 @@ type fakeIMAPServer struct {
 	// assert that FETCH is only ever issued for the windowed subset of a
 	// search's matched UIDs, not the full match set.
 	fetchedUIDs []uint32
+	// commandLog records every command verb this server received, in order
+	// ("UID EXPUNGE" vs plain "EXPUNGE" kept distinct), so tests can assert
+	// a command was never issued (specs/009 tasks.md T021/T031: no
+	// mailbox-wide EXPUNGE on Drafts).
+	commandLog []string
+	// appendFails makes APPEND respond NO (withAppendFailure).
+	appendFails bool
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -87,6 +95,12 @@ type fakeFolder struct {
 	// container is listed without \Noselect, yet STATUS on it fails
 	// NONEXISTENT), for folders_test.go's ListFolders coverage of that case.
 	StatusNonExistent bool
+	// RealFetch disables handleFetch's hard-coded single-message fallback
+	// for this folder: an empty Messages slice then really means "no
+	// messages" (a FETCH for any UID returns nothing). Set automatically
+	// for folders created via CREATE or written to via APPEND (specs/009),
+	// where a phantom UID 1 would make a missing draft look present.
+	RealFetch bool
 }
 
 // fakeMessage describes one message a fake folder's FETCH/UID FETCH handler
@@ -128,6 +142,14 @@ func (m fakeMessage) size() uint32 {
 
 // fakeServerOption configures a fakeIMAPServer at construction time.
 type fakeServerOption func(*fakeIMAPServer)
+
+// withAppendFailure makes every APPEND respond NO, after consuming the
+// literal, for specs/009's "APPEND fails" cases.
+func withAppendFailure() fakeServerOption {
+	return func(s *fakeIMAPServer) {
+		s.appendFails = true
+	}
+}
 
 // withRejectLogin makes every LOGIN/AUTHENTICATE attempt fail with a tagged
 // NO response, simulating invalid/expired credentials (the
@@ -298,6 +320,14 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 		tag, cmd, rest := parseCommandLine(line)
 		cmdUpper := strings.ToUpper(cmd)
 
+		logged := cmdUpper
+		if cmdUpper == "UID" {
+			logged = "UID " + strings.ToUpper(firstToken(rest))
+		}
+		s.mu.Lock()
+		s.commandLog = append(s.commandLog, logged)
+		s.mu.Unlock()
+
 		s.mu.Lock()
 		shouldHang := s.hangCmds[cmdUpper]
 		s.mu.Unlock()
@@ -377,6 +407,11 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 
 		case "CREATE":
 			s.handleCreate(w, tag, rest)
+
+		case "APPEND":
+			if !s.handleAppend(r, w, tag, rest) {
+				return
+			}
 
 		case "RENAME":
 			s.handleRename(w, tag, rest)
@@ -489,6 +524,7 @@ func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag, rest string) {
 		if f.Subscribed && returnSubscribed {
 			attrs = append(append([]string{}, attrs...), `\Subscribed`)
 		}
+
 		// The mailbox name is always quoted (%q, matching handleStatus's own
 		// mailbox-name formatting below) rather than written as a bare atom
 		// -- a name containing a space (e.g. "Old Project") is not valid
@@ -625,6 +661,11 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 	s.mu.Unlock()
 	folder := s.resolveFolder(selected)
 
+	if len(folder.Messages) == 0 && folder.RealFetch {
+		writeLine(w, tag+" OK FETCH completed")
+		w.Flush()
+		return
+	}
 	if len(folder.Messages) == 0 {
 		s.writeFetchResponse(w, 1, fakeMessage{
 			UID:  1,
@@ -1016,6 +1057,8 @@ func headerSearchPredicate(field, value string) searchPredicate {
 			return searchAddressListContainsFold(m.From, needle)
 		case "to":
 			return searchAddressListContainsFold(m.To, needle)
+		case "message-id":
+			return strings.Contains(strings.ToLower(m.MessageID), needle)
 		default:
 			return false
 		}
@@ -1243,6 +1286,7 @@ func (s *fakeIMAPServer) handleCreate(w *bufio.Writer, tag, rest string) {
 		Delimiter:   "/",
 		Attributes:  []string{`\HasNoChildren`},
 		UIDValidity: 1,
+		RealFetch:   true,
 	})
 	s.mu.Unlock()
 
@@ -1724,4 +1768,131 @@ func parseCommandLine(line string) (tag, cmd, rest string) {
 		rest = fields[2]
 	}
 	return tag, cmd, rest
+}
+
+// handleAppend responds to APPEND <mailbox> [(flags)] [date] {n} / {n+}
+// (specs/009 tasks.md T007). rest is everything after the verb. It reads the
+// n-byte literal from r -- sending a "+" continuation first for a
+// synchronizing literal -- then the trailing CRLF, and stores it as a new
+// message with the next UID in mailbox. The reply carries
+// [APPENDUID <uidvalidity> <uid>] only when UIDPLUS is advertised.
+// Returns false if the connection should be dropped (read error).
+func (s *fakeIMAPServer) handleAppend(r *bufio.Reader, w *bufio.Writer, tag, rest string) bool {
+	mailboxTok := firstToken(rest)
+	mailbox := unquoteIMAPString(mailboxTok)
+	afterMailbox := rest[strings.Index(rest, mailboxTok)+len(mailboxTok):]
+
+	var flags []string
+	if open := strings.Index(afterMailbox, "("); open >= 0 && open < strings.Index(afterMailbox, "{") {
+		flags = parseParenList(afterMailbox)
+	}
+
+	open := strings.LastIndex(rest, "{")
+	closeIdx := strings.LastIndex(rest, "}")
+	if open < 0 || closeIdx < open {
+		writeLine(w, tag+" BAD APPEND missing literal")
+		w.Flush()
+		return true
+	}
+	sizeTok := rest[open+1 : closeIdx]
+	nonSync := strings.HasSuffix(sizeTok, "+")
+	size, err := strconv.Atoi(strings.TrimSuffix(sizeTok, "+"))
+	if err != nil {
+		writeLine(w, tag+" BAD APPEND bad literal size")
+		w.Flush()
+		return true
+	}
+	if !nonSync {
+		writeLine(w, "+ Ready for literal data")
+		w.Flush()
+	}
+
+	raw := make([]byte, size)
+	if _, err := io.ReadFull(r, raw); err != nil {
+		return false
+	}
+	// The command line ends with CRLF after the literal.
+	if _, err := r.ReadString('\n'); err != nil {
+		return false
+	}
+
+	s.mu.Lock()
+	if s.appendFails {
+		s.mu.Unlock()
+		writeLine(w, tag+" NO [OVERQUOTA] APPEND refused")
+		w.Flush()
+		return true
+	}
+	idx := s.findFolderIndexLocked(mailbox)
+	if idx < 0 {
+		s.mu.Unlock()
+		writeLine(w, tag+" NO [TRYCREATE] mailbox does not exist")
+		w.Flush()
+		return true
+	}
+	uid := s.nextUIDLocked(idx)
+	headers := headerBlock(string(raw))
+	s.folders[idx].Messages = append(s.folders[idx].Messages, fakeMessage{
+		UID:       uid,
+		Subject:   rawHeaderValue(headers, "Subject"),
+		MessageID: strings.Trim(rawHeaderValue(headers, "Message-Id"), "<>"),
+		Flags:     flags,
+		Body:      string(raw),
+	})
+	s.folders[idx].Exists = uint32(len(s.folders[idx].Messages))
+	s.folders[idx].RealFetch = true
+	validity := s.folders[idx].UIDValidity
+	uidplus := containsFold(s.effectiveCapabilitiesLocked(), "UIDPLUS")
+	s.mu.Unlock()
+
+	if uidplus {
+		writeLine(w, fmt.Sprintf("%s OK [APPENDUID %d %d] APPEND completed", tag, validity, uid))
+	} else {
+		writeLine(w, tag+" OK APPEND completed")
+	}
+	w.Flush()
+	return true
+}
+
+// rawHeaderValue returns the first value of header name (case-insensitive)
+// in an RFC 5322 header block, unfolding continuation lines.
+func rawHeaderValue(headers, name string) string {
+	lines := strings.Split(strings.ReplaceAll(headers, "\r\n", "\n"), "\n")
+	prefix := strings.ToLower(name) + ":"
+	for i, line := range lines {
+		if !strings.HasPrefix(strings.ToLower(line), prefix) {
+			continue
+		}
+		value := strings.TrimSpace(line[len(prefix):])
+		for _, cont := range lines[i+1:] {
+			if cont == "" || (cont[0] != ' ' && cont[0] != '\t') {
+				break
+			}
+			value += " " + strings.TrimSpace(cont)
+		}
+		return value
+	}
+	return ""
+}
+
+// messagesIn returns a copy of folder's current messages.
+func (s *fakeIMAPServer) messagesIn(folder string) []fakeMessage {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.findFolderIndexLocked(folder)
+	if idx < 0 {
+		return nil
+	}
+	out := make([]fakeMessage, len(s.folders[idx].Messages))
+	copy(out, s.folders[idx].Messages)
+	return out
+}
+
+// commands returns a copy of every command verb received so far.
+func (s *fakeIMAPServer) commands() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.commandLog))
+	copy(out, s.commandLog)
+	return out
 }

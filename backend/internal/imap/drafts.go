@@ -1,0 +1,193 @@
+package imap
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"strings"
+
+	"github.com/emersion/go-imap/v2"
+	"github.com/emersion/go-imap/v2/imapclient"
+)
+
+// createdSpecialFolderNames is the top-level folder EnsureSpecialFolder
+// creates for a role that doesn't resolve (specs/009-drafts-backend
+// research.md §10). Trash/Archive are deliberately absent: they are never
+// created implicitly.
+var createdSpecialFolderNames = map[SpecialFolder]string{
+	SpecialFolderDrafts: "Drafts",
+	SpecialFolderSent:   "Sent",
+}
+
+// draftFlags are the flags every stored draft carries (FR-002).
+var draftFlags = []imap.Flag{imap.FlagDraft, imap.FlagSeen}
+
+// EnsureSpecialFolder resolves kind and, for Drafts/Sent only, creates the
+// folder when it doesn't resolve. Implements Engine.EnsureSpecialFolder.
+func (s *Session) EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error) {
+	folder, err := s.ResolveSpecialFolder(ctx, kind)
+	if err == nil {
+		return folder, nil
+	}
+
+	var unsupported *ErrUnsupported
+	name, creatable := createdSpecialFolderNames[kind]
+	if !creatable || !errors.As(err, &unsupported) {
+		return "", err
+	}
+
+	if err := s.CreateFolder(ctx, "", name); err != nil {
+		return "", fmt.Errorf("imap: ensure special folder %q: %w", kind, err)
+	}
+	s.logger().Info("imap: created missing special folder", "accountID", s.AccountID, "kind", string(kind), "folder", name)
+	return name, nil
+}
+
+// SaveDraft stores raw as a new draft. Implements Engine.SaveDraft.
+func (s *Session) SaveDraft(ctx context.Context, raw []byte, messageID string) (string, uint32, error) {
+	folder, err := s.EnsureSpecialFolder(ctx, SpecialFolderDrafts)
+	if err != nil {
+		return "", 0, fmt.Errorf("imap: save draft: %w", err)
+	}
+
+	uid, err := s.appendMessage(ctx, folder, raw, draftFlags, messageID)
+	if err != nil {
+		return "", 0, fmt.Errorf("imap: save draft: %w", err)
+	}
+
+	s.logger().Debug("imap: saved draft", "accountID", s.AccountID, "folder", folder, "uid", uid)
+	return folder, uid, nil
+}
+
+// ReplaceDraft replaces draft oldUID with raw: check, append, then remove
+// (specs/009-drafts-backend research.md §4). The check comes first so a
+// stale UID never appends a duplicate; the append comes before the removal
+// so a failed save never destroys the previous copy. Implements
+// Engine.ReplaceDraft.
+func (s *Session) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, messageID string) (string, uint32, bool, error) {
+	folder, err := s.selectDrafts(ctx, "replace draft")
+	if err != nil {
+		return "", 0, false, err
+	}
+
+	if err := s.requireDraft(ctx, folder, oldUID); err != nil {
+		return "", 0, false, fmt.Errorf("imap: replace draft: %w", err)
+	}
+
+	newUID, err := s.appendMessage(ctx, folder, raw, draftFlags, messageID)
+	if err != nil {
+		return "", 0, false, fmt.Errorf("imap: replace draft: %w", err)
+	}
+
+	// Drafts is still selected: APPEND doesn't change the selection, and
+	// appendMessage's Message-ID fallback selects this same folder.
+	//
+	// The new version is saved, so a removal failure (including ctx
+	// cancellation) is reported as oldRemoved=false, never as an error that
+	// would make the caller think the save itself failed (FR-008).
+	var uidSet imap.UIDSet
+	uidSet.AddNum(imap.UID(oldUID))
+	if err := s.hardDeleteUIDPlusOnly(ctx, folder, uidSet); err != nil {
+		s.logger().Warn("imap: replace draft: new version saved but previous copy not removed", "accountID", s.AccountID, "folder", folder, "oldUID", oldUID, "newUID", newUID, "error", err)
+		return folder, newUID, false, nil
+	}
+
+	s.logger().Debug("imap: replaced draft", "accountID", s.AccountID, "folder", folder, "oldUID", oldUID, "newUID", newUID)
+	return folder, newUID, true, nil
+}
+
+// DeleteDraft permanently removes uid from Drafts. Implements
+// Engine.DeleteDraft.
+func (s *Session) DeleteDraft(ctx context.Context, uid uint32) error {
+	folder, err := s.selectDrafts(ctx, "delete draft")
+	if err != nil {
+		return err
+	}
+
+	exists, _, err := s.uidFlags(ctx, folder, uid)
+	if err != nil {
+		return fmt.Errorf("imap: delete draft: %w", err)
+	}
+	if !exists {
+		// A plain wrapped error (no sentinel type): writeImapError's
+		// default branch maps it to 404 not_found, same as every other
+		// "no such message" case in this package.
+		return fmt.Errorf("imap: delete draft: uid %d not found in %q", uid, folder)
+	}
+
+	var uidSet imap.UIDSet
+	uidSet.AddNum(imap.UID(uid))
+	if err := s.hardDeleteUIDPlusOnly(ctx, folder, uidSet); err != nil {
+		return fmt.Errorf("imap: delete draft: uid %d in %q: %w", uid, folder, err)
+	}
+
+	s.logger().Debug("imap: deleted draft", "accountID", s.AccountID, "folder", folder, "uid", uid)
+	return nil
+}
+
+// selectDrafts resolves (creating if needed) and SELECTs the Drafts folder,
+// mirroring delete.go's selectTrash. op is used only for error context.
+func (s *Session) selectDrafts(ctx context.Context, op string) (string, error) {
+	if err := ctx.Err(); err != nil {
+		return "", err
+	}
+
+	folder, err := s.EnsureSpecialFolder(ctx, SpecialFolderDrafts)
+	if err != nil {
+		return "", fmt.Errorf("imap: %s: %w", op, err)
+	}
+	if _, err := s.selectFolder(ctx, folder); err != nil {
+		return "", fmt.Errorf("imap: %s: select %q: %w", op, folder, err)
+	}
+	return folder, nil
+}
+
+// requireDraft returns ErrDraftGone unless uid exists in the selected folder
+// and carries \Draft (FR-007).
+func (s *Session) requireDraft(ctx context.Context, folder string, uid uint32) error {
+	exists, flags, err := s.uidFlags(ctx, folder, uid)
+	if err != nil {
+		return err
+	}
+	if !exists {
+		return &ErrDraftGone{UID: uid}
+	}
+	for _, f := range flags {
+		if strings.EqualFold(string(f), string(imap.FlagDraft)) {
+			return nil
+		}
+	}
+	return &ErrDraftGone{UID: uid}
+}
+
+// uidFlags fetches uid's flags from the currently selected folder. exists is
+// false when the server returned no data for uid (it was expunged or never
+// existed) -- a UID FETCH for a missing UID is not an error in IMAP.
+func (s *Session) uidFlags(ctx context.Context, folder string, uid uint32) (exists bool, flags []imap.Flag, err error) {
+	var uidSet imap.UIDSet
+	uidSet.AddNum(imap.UID(uid))
+
+	var bufs []*imapclient.FetchMessageBuffer
+	err = s.runCommand(ctx, func(c *imapclient.Client) error {
+		b, err := c.Fetch(uidSet, &imap.FetchOptions{UID: true, Flags: true}).Collect()
+		if err != nil {
+			return err
+		}
+		bufs = b
+		return nil
+	})
+	if err != nil {
+		if isCtxErr(err) {
+			return false, nil, err
+		}
+		s.logger().Error("imap: fetch flags: FETCH failed", "accountID", s.AccountID, "folder", folder, "uid", uid, "error", err)
+		return false, nil, &ErrUnavailable{Err: err}
+	}
+
+	for _, b := range bufs {
+		if uint32(b.UID) == uid {
+			return true, b.Flags, nil
+		}
+	}
+	return false, nil, nil
+}

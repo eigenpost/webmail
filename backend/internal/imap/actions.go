@@ -16,9 +16,15 @@ import (
 // (backend/scripts/seed-dev-folders.py), creates plain "Trash"/"Archive" via
 // raw IMAP CREATE with no SPECIAL-USE attribute, so this fallback path is the
 // one actually exercised there.
+//
+// draftsCandidates/sentCandidates (specs/009-drafts-backend research.md §10)
+// follow the same rule. Gmail's "[Gmail]/Drafts"/"[Gmail]/Sent Mail" resolve
+// via their SPECIAL-USE attributes, not these names.
 var (
 	trashCandidates   = []string{"Trash", "Deleted Items"}
 	archiveCandidates = []string{"Archive", "All Mail"}
+	draftsCandidates  = []string{"Drafts"}
+	sentCandidates    = []string{"Sent", "Sent Items", "Sent Mail"}
 )
 
 // SetFlags adds/removes IMAP flags on one message (e.g. `add: ["\Seen"]` to
@@ -110,6 +116,12 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 	case SpecialFolderArchive:
 		specialUseAttr = string(imap.MailboxAttrArchive)
 		candidates = archiveCandidates
+	case SpecialFolderDrafts:
+		specialUseAttr = string(imap.MailboxAttrDrafts)
+		candidates = draftsCandidates
+	case SpecialFolderSent:
+		specialUseAttr = string(imap.MailboxAttrSent)
+		candidates = sentCandidates
 	default:
 		return "", fmt.Errorf("imap: resolve special folder: %w", &ErrUnsupported{Capability: fmt.Sprintf("special-folder-kind:%s", kind)})
 	}

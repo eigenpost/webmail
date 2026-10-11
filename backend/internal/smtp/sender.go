@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
 )
@@ -62,14 +63,14 @@ type OutgoingMessage struct {
 	HTMLBody    string // optional
 	Attachments []Attachment
 
-	// messageID is an internal correlation field: Send (S014) generates one
-	// Message-Id value and stashes it here before calling composeMIME
-	// (S013), so both the composed header and the returned SendResult.
-	// MessageID report the exact same value. Unexported (and therefore
-	// zero-valued for every caller outside this package, including
-	// composeMIME's own unit tests) — composeMIME falls back to generating
-	// its own id when this is empty.
-	messageID string
+	// MessageID optionally fixes the Message-Id header value (without angle
+	// brackets). When empty, Send generates one. Either way the composed
+	// header and SendResult.MessageID report the same value. Callers set it
+	// (with Date) when they also store a copy via ComposeStored, so the
+	// delivered message and its Sent copy match (specs/009 research.md §7).
+	MessageID string
+	// Date optionally fixes the Date header; the zero value means "now".
+	Date time.Time
 }
 
 // Attachment is one file attached to an OutgoingMessage. Content is streamed

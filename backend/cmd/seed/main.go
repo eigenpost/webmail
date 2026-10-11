@@ -290,6 +290,7 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 	)
 	messages = append(messages, generateBulkSent(40, now, 5*24*time.Hour, 80*24*time.Hour)...)
 	messages = append(messages, seededMessage{folder: "Sent", flags: []imap.Flag{imap.FlagSeen}, raw: msgSentKickoff(now)})
+	messages = append(messages, seededMessage{folder: "Drafts", flags: []imap.Flag{imap.FlagDraft, imap.FlagSeen}, raw: msgDraftBudget(now)})
 	messages = append(messages, generateBulkReceived("Archive", 40, now, 4*24*time.Hour, 120*24*time.Hour, 0.05)...)
 	messages = append(messages, seededMessage{folder: "Archive", flags: []imap.Flag{imap.FlagSeen}, raw: msgArchivedOldUpdate(now)})
 	messages = append(messages, generateBulkReceived("Trash", 30, now, 1*24*time.Hour, 60*24*time.Hour, 0.05)...)
@@ -473,6 +474,25 @@ func msgRoadmapQuestion(now time.Time) []byte {
 			crlf +
 			"Thanks," + crlf +
 			"Sam" + crlf,
+	)
+}
+
+// msgDraftBudget is an unfinished draft (specs/009-drafts-backend
+// quickstart scenario 5), shaped like the drafts Imapio itself stores: a
+// Bcc header and a Message-Id, flagged \Draft \Seen by the caller.
+func msgDraftBudget(now time.Time) []byte {
+	return []byte(
+		"From: test@example.com" + crlf +
+			"To: finance@example.com" + crlf +
+			"Cc: team@example.com" + crlf +
+			"Bcc: manager@example.com" + crlf +
+			"Subject: Budget proposal (draft)" + crlf +
+			"Date: " + rfc2822Date(now.Add(-2*time.Hour)) + crlf +
+			"Message-Id: <seed-draft-budget@imapio.local>" + crlf +
+			"Content-Type: text/plain; charset=utf-8" + crlf +
+			crlf +
+			"Hi all, here is a first pass at next quarter's numbers. Still to do:" + crlf +
+			"- confirm the travel line" + crlf,
 	)
 }
 

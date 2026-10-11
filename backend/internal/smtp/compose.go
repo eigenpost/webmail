@@ -1,6 +1,7 @@
 package smtp
 
 import (
+	"bytes"
 	"io"
 	"time"
 
@@ -31,7 +32,7 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 	recipients = append(recipients, msg.Cc...)
 	recipients = append(recipients, msg.Bcc...)
 
-	header := buildHeader(msg)
+	header := buildHeader(msg, false)
 
 	pr, pw := io.Pipe()
 	go func() {
@@ -41,9 +42,34 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 	return pr, recipients, nil
 }
 
-// buildHeader constructs the top-level mail.Header for msg. Bcc is
-// deliberately never set here.
-func buildHeader(msg OutgoingMessage) mail.Header {
+// ComposeStored composes msg as a complete message for storing in a mail
+// folder -- a draft or a Sent copy (specs/009 research.md §7) -- rather
+// than delivering it. It differs from composeMIME in three ways:
+//
+//   - the Bcc header IS written, so a resumed draft keeps its Bcc and the
+//     sender's Sent copy records who it went to (FR-014; delivered mail
+//     never carries it);
+//   - messageID and date are fixed by the caller, so a Sent copy matches the
+//     delivered message exactly;
+//   - msg is not validated: a draft may have every field empty (FR-005).
+//
+// The result is a []byte because IMAP APPEND needs the literal's length up
+// front; callers bound its size at the HTTP layer (research.md §8).
+func ComposeStored(msg OutgoingMessage, messageID string, date time.Time) ([]byte, error) {
+	msg.MessageID = messageID
+	msg.Date = date
+
+	var buf bytes.Buffer
+	if err := writeMessage(&buf, buildHeader(msg, true), msg); err != nil {
+		return nil, err
+	}
+	return buf.Bytes(), nil
+}
+
+// buildHeader constructs the top-level mail.Header for msg. Bcc is written
+// only when includeBcc is set (stored copies); composeMIME, which builds
+// the delivered message, always passes false.
+func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
 	var h mail.Header
 
 	if msg.From != "" {
@@ -55,14 +81,21 @@ func buildHeader(msg OutgoingMessage) mail.Header {
 	if len(msg.Cc) > 0 {
 		h.SetAddressList("Cc", toMailAddresses(msg.Cc))
 	}
+	if includeBcc && len(msg.Bcc) > 0 {
+		h.SetAddressList("Bcc", toMailAddresses(msg.Bcc))
+	}
 	if msg.Subject != "" {
 		h.SetSubject(msg.Subject)
 	}
-	h.SetDate(time.Now())
+	date := msg.Date
+	if date.IsZero() {
+		date = time.Now()
+	}
+	h.SetDate(date)
 
-	id := msg.messageID
+	id := msg.MessageID
 	if id == "" {
-		id = generateMessageID()
+		id = GenerateMessageID()
 	}
 	h.SetMessageID(id)
 
@@ -77,11 +110,12 @@ func toMailAddresses(addrs []string) []*mail.Address {
 	return out
 }
 
-// generateMessageID produces a fresh RFC 2822-style Message-Id value
+// GenerateMessageID produces a fresh RFC 2822-style Message-Id value
 // (without angle brackets), for use both as the composed header and as
-// SendResult.MessageID (Send stashes the same value onto
-// OutgoingMessage.messageID before calling composeMIME so both match).
-func generateMessageID() string {
+// SendResult.MessageID (Send stores the same value in
+// OutgoingMessage.MessageID before calling composeMIME so both match).
+// Exported so callers storing a copy (drafts, Sent) can fix the ID up front.
+func GenerateMessageID() string {
 	var h mail.Header
 	// A fixed hostname avoids depending on os.Hostname() (which can fail or
 	// vary by environment); uniqueness comes from the timestamp+nonce that

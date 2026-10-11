@@ -1,0 +1,36 @@
+Content-Type: multipart/mixed;
+ boundary=BOUNDARY1
+Mime-Version: 1.0
+Message-Id: <golden@imapio.local>
+Date: Sun, 11 Oct 2026 12:00:00 +0000
+Subject: Quarterly plan
+Bcc: <bcc1@example.com>, <bcc2@example.com>
+Cc: <cc@example.com>
+To: <to@example.com>
+From: <me@example.com>
+
+--BOUNDARY1
+Content-Type: multipart/alternative;
+ boundary=BOUNDARY2
+
+--BOUNDARY2
+Content-Transfer-Encoding: quoted-printable
+Content-Disposition: inline
+Content-Type: text/plain; charset=utf-8
+
+plain body
+--BOUNDARY2
+Content-Transfer-Encoding: quoted-printable
+Content-Disposition: inline
+Content-Type: text/html; charset=utf-8
+
+<p>html body</p>
+--BOUNDARY2--
+
+--BOUNDARY1
+Content-Transfer-Encoding: base64
+Content-Type: text/plain
+Content-Disposition: attachment; filename=notes.txt
+
+YXR0YWNoZWQgbm90ZXM=
+--BOUNDARY1--
