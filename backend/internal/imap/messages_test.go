@@ -80,6 +80,46 @@ func TestListMessages_Mapping(t *testing.T) {
 			messages: nil,
 			want:     []MessageSummary{},
 		},
+		{
+			// research.md §21 regression test: a single-part quoted-printable
+			// HTML message (no MIME multipart structure at all) -- confirmed
+			// live against a real message shaped exactly like this. Before
+			// the fix, BODY[TEXT] alone gave no way to see this message's
+			// Content-Type/Content-Transfer-Encoding (both live only in the
+			// top-level headers BODY[TEXT] excludes), so the snippet showed
+			// raw, undecoded markup instead of "Hi Alice, ...".
+			name: "single-part quoted-printable HTML message snippet is decoded and HTML-stripped",
+			messages: []fakeMessage{
+				{
+					UID:     1,
+					From:    []string{"Zoom <no-reply@zoom.example>"},
+					To:      []string{"alice@example.org"},
+					Subject: "New Zoom Sign-in Detected",
+					Date:    date,
+					Flags:   []string{`\Seen`},
+					Body: "Subject: New Zoom Sign-in Detected\r\n" +
+						"Content-Type: text/html; charset=utf-8\r\n" +
+						"Content-Transfer-Encoding: quoted-printable\r\n" +
+						"\r\n" +
+						"<!DOCTYPE html><html><body><p>Hi Alice, we detected a new sign-in " +
+						"to your Zoom account from a new device on Caf=C3=A9 wifi.</p></body></html>",
+				},
+			},
+			want: []MessageSummary{
+				{
+					UID: 1, Seq: 1,
+					Envelope: Envelope{From: []Address{{Name: "Zoom", Mailbox: "no-reply", Host: "zoom.example"}}, To: []Address{{Mailbox: "alice", Host: "example.org"}}, Subject: "New Zoom Sign-in Detected", Date: date},
+					Flags:    []string{`\Seen`},
+					Size: uint32(len("Subject: New Zoom Sign-in Detected\r\n" +
+						"Content-Type: text/html; charset=utf-8\r\n" +
+						"Content-Transfer-Encoding: quoted-printable\r\n" +
+						"\r\n" +
+						"<!DOCTYPE html><html><body><p>Hi Alice, we detected a new sign-in " +
+						"to your Zoom account from a new device on Caf=C3=A9 wifi.</p></body></html>")),
+					Snippet: "Hi Alice, we detected a new sign-in to your Zoom account from a new device on Café wifi.",
+				},
+			},
+		},
 	}
 
 	for _, tt := range tests {
@@ -252,6 +292,281 @@ func TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch(t *testing.T
 		if got[i].UID != wantUID {
 			t.Errorf("message[%d].UID = %d, want %d (got=%+v)", i, got[i].UID, wantUID, got)
 		}
+	}
+}
+
+// sortCapableFakeServerCapabilities extends defaultFakeCapabilities with
+// SORT (RFC 5256), for tests exercising ListMessages' cheap-enumerate path
+// (messages.go's sortedUIDsNewestFirst/windowSortedUIDs, research.md §20).
+var sortCapableFakeServerCapabilities = append(append([]string{}, defaultFakeCapabilities...), "SORT")
+
+// TestListMessages_SortPath_Pagination mirrors
+// TestListMessages_FetchWindowPagination exactly, but against a server that
+// advertises SORT, proving the cheap-enumerate-then-bounded-fetch path
+// (research.md §20) produces the identical paginated result the full-scan
+// path already did.
+func TestListMessages_SortPath_Pagination(t *testing.T) {
+	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
+	messages := []fakeMessage{
+		{UID: 5, Subject: "five", Date: sharedDate, Body: "five-body"},
+		{UID: 4, Subject: "four", Date: sharedDate, Body: "four-body"},
+		{UID: 3, Subject: "three", Date: sharedDate, Body: "three-body"},
+		{UID: 2, Subject: "two", Date: sharedDate, Body: "two-body"},
+		{UID: 1, Subject: "one", Date: sharedDate, Body: "one-body"},
+	}
+
+	srv := newFakeIMAPServer(t,
+		withCapabilities(sortCapableFakeServerCapabilities),
+		withFolders([]fakeFolder{
+			{
+				Name:        "INBOX",
+				Delimiter:   "/",
+				Attributes:  []string{`\HasNoChildren`},
+				UIDValidity: 1,
+				Exists:      uint32(len(messages)),
+				Messages:    messages,
+			},
+		}),
+	)
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 4, BeforeDate: &sharedDate})
+	if err != nil {
+		t.Fatalf("ListMessages() error = %v, want nil", err)
+	}
+
+	wantUIDs := []uint32{3, 2}
+	if len(got) != len(wantUIDs) {
+		t.Fatalf("ListMessages() returned %d messages, want %d\n got: %+v", len(got), len(wantUIDs), got)
+	}
+	for i, wantUID := range wantUIDs {
+		if got[i].UID != wantUID {
+			t.Errorf("message[%d].UID = %d, want %d (got=%+v)", i, got[i].UID, wantUID, got)
+		}
+	}
+}
+
+// TestListMessages_SortPath_SurvivesUIDDateMismatch is
+// TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch's exact
+// scenario (a restored/moved message whose UID doesn't track its Date)
+// against a SORT-capable server -- the whole reason research.md §20 chose
+// UID SORT over a cheaper but UID-order-only enumeration: a real server's
+// SORT (REVERSE DATE) is defined to order by envelope date regardless of
+// UID, so this must keep paginating correctly through all five messages
+// with no gaps or repeats, exactly like the full-scan fallback already does.
+func TestListMessages_SortPath_SurvivesUIDDateMismatch(t *testing.T) {
+	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
+	messages := []fakeMessage{
+		{UID: 1, Subject: "restored-newest", Date: base.Add(4 * time.Hour), Body: "b1"},
+		{UID: 5, Subject: "five", Date: base.Add(3 * time.Hour), Body: "b5"},
+		{UID: 4, Subject: "four", Date: base.Add(2 * time.Hour), Body: "b4"},
+		{UID: 3, Subject: "three", Date: base.Add(1 * time.Hour), Body: "b3"},
+		{UID: 2, Subject: "two", Date: base, Body: "b2"},
+	}
+
+	srv := newFakeIMAPServer(t,
+		withCapabilities(sortCapableFakeServerCapabilities),
+		withFolders([]fakeFolder{
+			{
+				Name:        "INBOX",
+				Delimiter:   "/",
+				Attributes:  []string{`\HasNoChildren`},
+				UIDValidity: 1,
+				Exists:      uint32(len(messages)),
+				Messages:    messages,
+			},
+		}),
+	)
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	// Date order, newest first: UID 1 (restored), 5, 4, 3, 2 -- identical
+	// expectation to the full-scan version of this test.
+	wantOrder := []uint32{1, 5, 4, 3, 2}
+
+	var got []MessageSummary
+	win := FetchWindow{Limit: 2}
+	for {
+		page, err := s.ListMessages(ctx, "INBOX", win)
+		if err != nil {
+			t.Fatalf("ListMessages() error = %v, want nil", err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		got = append(got, page...)
+		last := page[len(page)-1]
+		lastDate := last.Envelope.Date
+		win = FetchWindow{Limit: 2, Before: last.UID, BeforeDate: &lastDate}
+	}
+
+	if len(got) != len(wantOrder) {
+		t.Fatalf("paginated through %d messages, want %d\n got: %+v", len(got), len(wantOrder), got)
+	}
+	for i, wantUID := range wantOrder {
+		if got[i].UID != wantUID {
+			t.Errorf("message[%d].UID = %d, want %d (got=%+v)", i, got[i].UID, wantUID, got)
+		}
+	}
+}
+
+// TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound exercises
+// windowSortedUIDs' ok=false branch (research.md §20): the requested cursor
+// (window.Before) no longer corresponds to any UID the server's fresh SORT
+// response reports -- as if that message were moved/expunged between two
+// page loads. ListMessages must still return the page a full scan would
+// have produced (window.Before is also usable as a plain numeric tiebreak
+// by listMessagesFullScan, cursor-message-existence was never a
+// precondition there), not error or silently return nothing.
+func TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound(t *testing.T) {
+	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
+	messages := []fakeMessage{
+		{UID: 5, Subject: "five", Date: sharedDate, Body: "five-body"},
+		{UID: 4, Subject: "four", Date: sharedDate, Body: "four-body"},
+		{UID: 3, Subject: "three", Date: sharedDate, Body: "three-body"},
+		{UID: 2, Subject: "two", Date: sharedDate, Body: "two-body"},
+		{UID: 1, Subject: "one", Date: sharedDate, Body: "one-body"},
+	}
+
+	srv := newFakeIMAPServer(t,
+		withCapabilities(sortCapableFakeServerCapabilities),
+		withFolders([]fakeFolder{
+			{
+				Name:        "INBOX",
+				Delimiter:   "/",
+				Attributes:  []string{`\HasNoChildren`},
+				UIDValidity: 1,
+				Exists:      uint32(len(messages)),
+				Messages:    messages,
+			},
+		}),
+	)
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	defer s.Close(context.Background())
+
+	// UID 999 was never a real message in this folder -- simulates a cursor
+	// pointing at a message expunged since the previous page was loaded.
+	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 999, BeforeDate: &sharedDate})
+	if err != nil {
+		t.Fatalf("ListMessages() error = %v, want nil", err)
+	}
+
+	wantUIDs := []uint32{5, 4}
+	if len(got) != len(wantUIDs) {
+		t.Fatalf("ListMessages() returned %d messages, want %d\n got: %+v", len(got), len(wantUIDs), got)
+	}
+	for i, wantUID := range wantUIDs {
+		if got[i].UID != wantUID {
+			t.Errorf("message[%d].UID = %d, want %d (got=%+v)", i, got[i].UID, wantUID, got)
+		}
+	}
+}
+
+// TestWindowSortedUIDs is a table-driven unit test for windowSortedUIDs in
+// isolation -- no IMAP server needed, since it's a pure function over an
+// already-ordered UID list (research.md §20).
+func TestWindowSortedUIDs(t *testing.T) {
+	tests := []struct {
+		name        string
+		orderedUIDs []uint32
+		window      FetchWindow
+		wantWindow  []uint32
+		wantOK      bool
+	}{
+		{
+			name:        "first page, limited",
+			orderedUIDs: []uint32{5, 4, 3, 2, 1},
+			window:      FetchWindow{Limit: 2},
+			wantWindow:  []uint32{5, 4},
+			wantOK:      true,
+		},
+		{
+			name:        "first page, unlimited (Limit=0 returns everything)",
+			orderedUIDs: []uint32{5, 4, 3, 2, 1},
+			window:      FetchWindow{},
+			wantWindow:  []uint32{5, 4, 3, 2, 1},
+			wantOK:      true,
+		},
+		{
+			name:        "subsequent page: starts right after the cursor UID's position",
+			orderedUIDs: []uint32{5, 4, 3, 2, 1},
+			window:      FetchWindow{Limit: 2, Before: 4},
+			wantWindow:  []uint32{3, 2},
+			wantOK:      true,
+		},
+		{
+			name:        "final page shorter than Limit",
+			orderedUIDs: []uint32{5, 4, 3, 2, 1},
+			window:      FetchWindow{Limit: 2, Before: 2},
+			wantWindow:  []uint32{1},
+			wantOK:      true,
+		},
+		{
+			name:        "cursor is the last element: next page is empty, not an error",
+			orderedUIDs: []uint32{5, 4, 3, 2, 1},
+			window:      FetchWindow{Limit: 2, Before: 1},
+			wantWindow:  []uint32{},
+			wantOK:      true,
+		},
+		{
+			name:        "cursor UID not present in orderedUIDs",
+			orderedUIDs: []uint32{5, 4, 3, 2, 1},
+			window:      FetchWindow{Limit: 2, Before: 999},
+			wantWindow:  nil,
+			wantOK:      false,
+		},
+		{
+			name:        "empty mailbox",
+			orderedUIDs: []uint32{},
+			window:      FetchWindow{Limit: 2},
+			wantWindow:  []uint32{},
+			wantOK:      true,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			gotWindow, gotOK := windowSortedUIDs(tt.orderedUIDs, tt.window)
+			if gotOK != tt.wantOK {
+				t.Fatalf("windowSortedUIDs() ok = %v, want %v", gotOK, tt.wantOK)
+			}
+			if !gotOK {
+				return
+			}
+			if len(gotWindow) != len(tt.wantWindow) {
+				t.Fatalf("windowSortedUIDs() = %v, want %v", gotWindow, tt.wantWindow)
+			}
+			for i := range gotWindow {
+				if gotWindow[i] != tt.wantWindow[i] {
+					t.Errorf("windowSortedUIDs()[%d] = %d, want %d (got=%v, want=%v)", i, gotWindow[i], tt.wantWindow[i], gotWindow, tt.wantWindow)
+				}
+			}
+		})
 	}
 }
 

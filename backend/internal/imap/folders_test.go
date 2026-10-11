@@ -108,6 +108,38 @@ func TestListFolders_Mapping(t *testing.T) {
 				{Name: "[Gmail]", Delimiter: "/", Attributes: []string{`\Noselect`, `\HasChildren`}, UIDValidity: 0, Exists: 0, Unseen: 0},
 			},
 		},
+		{
+			// Observed live against real Gmail (not just a hypothetical): its
+			// "[Gmail]" namespace container comes back from LIST *without*
+			// \Noselect, yet STATUS on it fails "NO [NONEXISTENT]". Unlike the
+			// well-behaved \Noselect case above, ListFolders can't know this
+			// folder is unselectable until it actually tries STATUS -- it must
+			// treat that specific failure as "non-selectable after all" (still
+			// returning the folder, with \Noselect appended) rather than
+			// letting one folder's STATUS error fail every other folder in
+			// the account too.
+			name: "folder lacks \\Noselect but STATUS reports NONEXISTENT anyway (Gmail's [Gmail] container)",
+			folders: []fakeFolder{
+				{
+					Name:        "INBOX",
+					Delimiter:   "/",
+					Attributes:  []string{`\HasNoChildren`},
+					UIDValidity: 1,
+					Exists:      5,
+					Unseen:      1,
+				},
+				{
+					Name:              "[Gmail]",
+					Delimiter:         "/",
+					Attributes:        []string{`\HasChildren`},
+					StatusNonExistent: true,
+				},
+			},
+			want: []Folder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Exists: 5, Unseen: 1},
+				{Name: "[Gmail]", Delimiter: "/", Attributes: []string{`\HasChildren`, `\Noselect`}, UIDValidity: 0, Exists: 0, Unseen: 0},
+			},
+		},
 	}
 
 	for _, tt := range tests {

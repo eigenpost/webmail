@@ -14,6 +14,22 @@ import (
 // (contracts/engine.go.md). Per the contract, this issues a live IMAP round
 // trip on every call (SELECT/EXAMINE as needed, then FETCH) and never caches
 // results across calls.
+//
+// research.md §20 (2026-08-08 revision): this used to FETCH every message in
+// the folder ("1:*") on every call and apply window client-side afterward --
+// fine against a small test mailbox, but against a real account with years
+// of accumulated mail (confirmed live: a multi-minute hang against a real
+// Gmail INBOX) that one FETCH grows to cover the whole mailbox before
+// windowing ever gets a chance to matter. This now mirrors Search's own
+// cheap-enumerate-then-bounded-fetch shape (search.go): when the server
+// supports the SORT extension (RFC 5256; both Greenmail and Gmail do), get a
+// cheap, already-correctly-date-ordered UID list with `UID SORT` (no
+// envelope/body data at all), window *that* list, and FETCH the full
+// per-message data only for the resulting handful of UIDs. Falls back to the
+// original full-scan behavior when SORT is unavailable, or in the rare case
+// a page's cursor UID can no longer be found in the freshly-sorted list
+// (e.g. that message was deleted between two page loads) -- see
+// windowSortedUIDs' doc comment.
 func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -31,25 +47,175 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 	// connection's selected mailbox), its EXISTS count tells us up front
 	// whether the folder is empty, letting us skip the FETCH round trip
 	// entirely. When the folder was already selected (selectData == nil,
-	// no fresh SELECT issued), fall through to FETCH as usual — an empty
-	// mailbox simply yields zero FETCH responses.
+	// no fresh SELECT issued), fall through as usual — an empty mailbox
+	// simply yields zero SORT/FETCH results either way.
 	if selectData != nil && selectData.NumMessages == 0 {
 		return []MessageSummary{}, nil
 	}
 
-	// Fetch the full UID range ("1:*") and apply the FetchWindow cursor/limit
-	// client-side below. This avoids depending on the server's reported
-	// UIDNEXT to determine the "newest" boundary, since UIDNEXT is not always
-	// a tight/reliable bound and the SELECT response alone doesn't give us
-	// the actual highest assigned UID.
-	var uidSet imap.UIDSet
-	uidSet.AddRange(1, 0) // 0 = "*" (unbounded)
+	if s.sortAvailable(ctx) {
+		orderedUIDs, err := s.sortedUIDsNewestFirst(ctx)
+		if err != nil {
+			if isCtxErr(err) {
+				s.logger().Info("imap: list messages: sort canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+				return nil, fmt.Errorf("imap: list messages: sort %q: %w", folder, err)
+			}
+			// Not a hard failure: a capability-advertised SORT unexpectedly
+			// erroring is unusual, but the full-scan fallback below is
+			// still a completely valid (if more expensive) way to answer
+			// this same request, so degrade rather than fail the call.
+			s.logger().Info("imap: list messages: SORT failed; falling back to full scan", "accountID", s.AccountID, "folder", folder, "error", err)
+		} else if windowed, ok := windowSortedUIDs(orderedUIDs, window); ok {
+			summaries, err := s.fetchSummariesForUIDs(ctx, folder, windowed)
+			if err != nil {
+				return nil, err
+			}
+			s.logger().Debug("imap: listed messages (sorted)", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
+			return summaries, nil
+		}
+		// windowSortedUIDs returning ok=false (cursor UID no longer present)
+		// falls through to the full scan below.
+	}
 
-	options := s.fetchOptionsFor(ctx, &imap.FetchOptions{
+	return s.listMessagesFullScan(ctx, folder, window)
+}
+
+// sortedUIDsNewestFirst issues `UID SORT (REVERSE DATE) UTF-8 ALL`, returning
+// every UID in the currently-selected mailbox in true envelope-date-
+// descending order as the server itself computes it (RFC 5256) -- no
+// envelope, flags, or body data, just the ordered UID list, which is cheap
+// even against a huge mailbox since the server isn't fetching/returning any
+// message content to produce it.
+func (s *Session) sortedUIDsNewestFirst(ctx context.Context) ([]uint32, error) {
+	var nums []uint32
+	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		got, err := c.UIDSort(&imapclient.SortOptions{
+			SearchCriteria: &imap.SearchCriteria{},
+			SortCriteria:   []imapclient.SortCriterion{{Key: imapclient.SortKeyDate, Reverse: true}},
+		}).Wait()
+		if err != nil {
+			return err
+		}
+		nums = got
+		return nil
+	})
+	return nums, err
+}
+
+// windowSortedUIDs applies window to orderedUIDs (already newest-first per
+// sortedUIDsNewestFirst) by position rather than by comparing dates: since
+// the server has already produced a correctly-ordered list (ties included,
+// however it broke them), "the page after the one ending in UID X" is
+// simply "the slice starting right after X's position in this list" -- no
+// date arithmetic, and no dependency on this package's own tiebreak rule
+// matching the server's.
+//
+// Returns ok=false only when window.Before is non-zero (a page after the
+// first) and that UID can no longer be found in orderedUIDs -- the message
+// it pointed to was moved/expunged since the previous page was loaded. That
+// specific race is rare enough (and correctness-only, never a crash or an
+// infinite loop either way) that the caller falls back to a full re-scan for
+// that one request rather than this function guessing an approximate
+// resume point.
+func windowSortedUIDs(orderedUIDs []uint32, window FetchWindow) (windowed []uint32, ok bool) {
+	start := 0
+	if window.Before != 0 {
+		idx := -1
+		for i, uid := range orderedUIDs {
+			if uid == window.Before {
+				idx = i
+				break
+			}
+		}
+		if idx == -1 {
+			return nil, false
+		}
+		start = idx + 1
+	}
+
+	if start >= len(orderedUIDs) {
+		return []uint32{}, true
+	}
+
+	end := len(orderedUIDs)
+	if window.Limit > 0 && start+window.Limit < end {
+		end = start + window.Limit
+	}
+	return orderedUIDs[start:end], true
+}
+
+// fetchSummariesForUIDs FETCHes full per-message data (the same fields
+// listMessagesFullScan requests) for exactly uids, and returns the results
+// in uids' own order -- FETCH response order for an arbitrary discrete UID
+// set isn't guaranteed by RFC 3501, mirroring search.go's searchFolder's
+// identical "build results in windowed's order explicitly" handling. Returns
+// an empty slice without issuing a FETCH at all when uids is empty (e.g. a
+// page past the end of the mailbox).
+func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids []uint32) ([]MessageSummary, error) {
+	if len(uids) == 0 {
+		return []MessageSummary{}, nil
+	}
+
+	var fetchSet imap.UIDSet
+	for _, uid := range uids {
+		fetchSet.AddNum(imap.UID(uid))
+	}
+
+	// options MUST be computed before entering runCommand's closure below,
+	// not inside it: fetchOptionsFor -> condstoreAvailable -> Capabilities
+	// takes s.mu itself via its own runCommand call, and s.mu is not
+	// reentrant -- computing it inside the closure that already holds s.mu
+	// (via this very runCommand call) deadlocks every call, silently, with
+	// nothing ever reaching the wire (confirmed live while building this).
+	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
+
+	var buffers []*imapclient.FetchMessageBuffer
+	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		bufs, err := c.Fetch(fetchSet, options).Collect()
+		if err != nil {
+			return err
+		}
+		buffers = bufs
+		return nil
+	})
+	if err != nil {
+		if isCtxErr(err) {
+			s.logger().Info("imap: list messages: fetch canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+			return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, err)
+		}
+		s.logger().Error("imap: list messages: FETCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, &ErrUnavailable{Err: err})
+	}
+
+	byUID := make(map[uint32]MessageSummary, len(buffers))
+	for _, b := range buffers {
+		summary := mapFetchMessageBuffer(b)
+		byUID[summary.UID] = summary
+	}
+
+	summaries := make([]MessageSummary, 0, len(uids))
+	for _, uid := range uids {
+		if summary, ok := byUID[uid]; ok {
+			summaries = append(summaries, summary)
+		}
+	}
+	return summaries, nil
+}
+
+// listMessagesFetchOptions is the baseline *imap.FetchOptions every
+// ListMessages path (sorted or full-scan) requests, factored out so both
+// paths stay identical rather than risking drift between two copies.
+func listMessagesFetchOptions() *imap.FetchOptions {
+	return &imap.FetchOptions{
 		Envelope:   true,
 		Flags:      true,
 		RFC822Size: true,
 		UID:        true,
+		// Extended BODYSTRUCTURE (disposition/filename data, not just MIME
+		// types) folded into this same round trip so each row's attachment
+		// indicator (mapFetchMessageBuffer's HasAttachments, attachments.go's
+		// hasAttachment) never costs a second FETCH.
+		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
 		// The message's own text, folded into this same round trip so each
 		// row's preview snippet (snippet.go) never costs a second FETCH —
 		// Peek so listing a folder never has the side effect of marking
@@ -74,11 +240,49 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 				Specifier: imap.PartSpecifierText,
 				Peek:      true,
 			},
+			// The message's own top-level Content-Type/Content-Transfer-
+			// Encoding headers -- a second, separate section item, but
+			// still the same single round trip. snippet.go's buildSnippet
+			// needs these for a single-part message (e.g. a plain
+			// text/html or quoted-printable email with no MIME multipart
+			// structure at all): BODY[TEXT] is defined to exclude headers
+			// entirely, so for a single-part message there is no
+			// Content-Type visible anywhere in the TEXT section for
+			// buildSnippet's existing embedded-multipart-header scan to
+			// find -- confirmed live (2026-08-08, research.md §21): a
+			// single-part quoted-printable HTML message showed up as raw,
+			// undecoded markup in the preview because of exactly this.
+			// This targeted HEADER.FIELDS request is cheap (a few dozen
+			// bytes) and kept separate from snippetByteBudget's own
+			// truncation of the TEXT section above.
+			{
+				Specifier:    imap.PartSpecifierHeader,
+				HeaderFields: []string{"Content-Type", "Content-Transfer-Encoding"},
+				Peek:         true,
+			},
 		},
-	})
+	}
+}
+
+// listMessagesFullScan is ListMessages' original algorithm (research.md §20:
+// now the fallback path for servers without SORT, or the rare cursor-UID-
+// not-found race in windowSortedUIDs): FETCH every message in the folder
+// ("1:*") and apply window client-side afterward. Still correct on its own,
+// just not scalable to a large mailbox on its own -- see ListMessages' doc
+// comment for why it's no longer the only path.
+func (s *Session) listMessagesFullScan(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
+	// Fetch the full UID range ("1:*") and apply the FetchWindow cursor/limit
+	// client-side below. This avoids depending on the server's reported
+	// UIDNEXT to determine the "newest" boundary, since UIDNEXT is not always
+	// a tight/reliable bound and the SELECT response alone doesn't give us
+	// the actual highest assigned UID.
+	var uidSet imap.UIDSet
+	uidSet.AddRange(1, 0) // 0 = "*" (unbounded)
+
+	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
 
 	var buffers []*imapclient.FetchMessageBuffer
-	err = s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runCommand(ctx, func(c *imapclient.Client) error {
 		fetchCmd := c.Fetch(uidSet, options)
 		bufs, err := fetchCmd.Collect()
 		if err != nil {
@@ -135,7 +339,7 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 		summaries = summaries[:window.Limit]
 	}
 
-	s.logger().Debug("imap: listed messages", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
+	s.logger().Debug("imap: listed messages (full scan)", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
 
 	return summaries, nil
 }
@@ -204,33 +408,44 @@ func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 		flags = append(flags, string(f))
 	}
 
-	var snippet string
-	// Only ever one entry in practice (ListMessages/Search each request
-	// exactly one BODY[TEXT] item), but scan rather than index [0] so a
-	// caller that requested no BodySection at all (none currently do, but
-	// nothing here should panic if that ever changes) just yields "".
+	// ListMessages/Search each request exactly two BodySection items
+	// (listMessagesFetchOptions): the message text (for the snippet body)
+	// and the top-level Content-Type/Content-Transfer-Encoding headers
+	// (snippet.go's single-part-message fallback, research.md §21) — scan
+	// for both rather than assuming a fixed index, so a caller requesting
+	// no/fewer BodySection items (none currently do, but nothing here
+	// should panic if that ever changes) just yields zero values.
+	var rawText, rawHeaders []byte
 	for _, section := range b.BodySection {
-		if section.Section != nil && section.Section.Specifier == imap.PartSpecifierText {
-			// The fetch itself has no server-side byte limit (messages.go's
-			// FetchOptions doc comment: a partial/byte-range request isn't
-			// safely usable against every real IMAP server), so the budget
-			// is enforced here instead, on whatever came back over the wire.
-			raw := section.Bytes
-			if len(raw) > snippetByteBudget {
-				raw = raw[:snippetByteBudget]
-			}
-			snippet = buildSnippet(raw)
-			break
+		if section.Section == nil {
+			continue
+		}
+		switch section.Section.Specifier {
+		case imap.PartSpecifierText:
+			rawText = section.Bytes
+		case imap.PartSpecifierHeader:
+			rawHeaders = section.Bytes
 		}
 	}
+	// The fetch itself has no server-side byte limit on the TEXT section
+	// (messages.go's FetchOptions doc comment: a partial/byte-range request
+	// isn't safely usable against every real IMAP server), so the budget is
+	// enforced here instead, on whatever came back over the wire. The
+	// header-fields section is already just two short header lines —
+	// nowhere near this budget in practice, so it isn't separately capped.
+	if len(rawText) > snippetByteBudget {
+		rawText = rawText[:snippetByteBudget]
+	}
+	snippet := buildSnippet(rawText, rawHeaders)
 
 	return MessageSummary{
-		UID:      uint32(b.UID),
-		Seq:      b.SeqNum,
-		Envelope: env,
-		Flags:    flags,
-		Size:     uint32(b.RFC822Size),
-		Snippet:  snippet,
+		UID:            uint32(b.UID),
+		Seq:            b.SeqNum,
+		Envelope:       env,
+		Flags:          flags,
+		Size:           uint32(b.RFC822Size),
+		Snippet:        snippet,
+		HasAttachments: hasAttachment(b.BodyStructure),
 	}
 }
 

@@ -138,6 +138,10 @@ type messageResponse struct {
 	// field, but "" is a normal, expected value ("no preview available"),
 	// not an error condition the frontend needs to branch on.
 	Snippet string `json:"snippet"`
+	// HasAttachments mirrors imap.MessageSummary.HasAttachments — computed
+	// from BODYSTRUCTURE fetched alongside Envelope/Flags/Snippet, never a
+	// second round trip.
+	HasAttachments bool `json:"hasAttachments"`
 }
 
 func handleListFolders(resolve ImapResolver) http.HandlerFunc {
@@ -510,9 +514,10 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 					Subject: m.Envelope.Subject,
 					Date:    m.Envelope.Date.Format("2006-01-02T15:04:05Z07:00"),
 				},
-				Flags:   m.Flags,
-				Size:    m.Size,
-				Snippet: m.Snippet,
+				Flags:          m.Flags,
+				Size:           m.Size,
+				Snippet:        m.Snippet,
+				HasAttachments: m.HasAttachments,
 			})
 		}
 
@@ -610,9 +615,10 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 						Subject: res.Message.Envelope.Subject,
 						Date:    res.Message.Envelope.Date.Format("2006-01-02T15:04:05Z07:00"),
 					},
-					Flags:   res.Message.Flags,
-					Size:    res.Message.Size,
-					Snippet: res.Message.Snippet,
+					Flags:          res.Message.Flags,
+					Size:           res.Message.Size,
+					Snippet:        res.Message.Snippet,
+					HasAttachments: res.Message.HasAttachments,
 				},
 			})
 		}

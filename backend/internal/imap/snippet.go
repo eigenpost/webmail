@@ -27,8 +27,9 @@ const snippetByteBudget = 2048
 // header block or HTML tags.
 const snippetRuneBudget = 160
 
-// buildSnippet turns a message's raw, budget-truncated BODY[TEXT] bytes
-// (mapFetchMessageBuffer's own BodySection[...].Bytes) into a short
+// buildSnippet turns a message's raw, budget-truncated BODY[TEXT] bytes plus
+// its top-level Content-Type/Content-Transfer-Encoding headers
+// (mapFetchMessageBuffer's own BodySection[...].Bytes for each) into a short
 // plain-text preview — the "first line or two of the body" any modern mail
 // client's message list shows next to the subject.
 //
@@ -48,12 +49,29 @@ const snippetRuneBudget = 160
 // text/html alternative), and deliberately silent rather than garbled for
 // anything more exotic (nested multipart, non-UTF-8 charsets, base64
 // truncated mid-sequence).
-func buildSnippet(raw []byte) string {
-	if len(raw) == 0 {
+//
+// rawHeaders exists for the case that scan can never handle on its own: a
+// single-part message (no MIME multipart structure at all), whose actual
+// Content-Type/Content-Transfer-Encoding live in the message's top-level
+// headers — which BODY[TEXT] is defined to exclude entirely (RFC 3501 "the
+// text of the message body, without headers"). Confirmed live (2026-08-08,
+// research.md §21): a single-part quoted-printable HTML message showed up
+// as raw, undecoded markup in the preview, because nothing in the TEXT
+// section itself reveals that it needs decoding at all. When the scan below
+// finds no embedded multipart structure, rawHeaders' declared Content-Type/
+// encoding are used instead of assuming already-decoded plain text.
+func buildSnippet(rawText, rawHeaders []byte) string {
+	if len(rawText) == 0 {
 		return ""
 	}
 
-	body, contentType := extractFirstTextPart(string(raw))
+	body, contentType, foundEmbeddedStructure := extractFirstTextPart(string(rawText))
+	if !foundEmbeddedStructure {
+		topContentType := strings.ToLower(extractHeaderValue(string(rawHeaders), "Content-Type"))
+		topEncoding := strings.ToLower(extractHeaderValue(string(rawHeaders), "Content-Transfer-Encoding"))
+		body = decodeTransferEncoding(body, topEncoding)
+		contentType = topContentType
+	}
 	if strings.HasPrefix(contentType, "text/html") {
 		body = stripHTML(body)
 	}
@@ -78,28 +96,34 @@ func isBoundaryLine(line string) bool {
 	return strings.HasPrefix(line, "--") && !strings.Contains(strings.TrimSpace(line), " ")
 }
 
-// extractFirstTextPart returns the body text to preview, and the
-// Content-Type it was declared under (empty when raw wasn't recognized as
-// MIME part structure at all — the common plain-message case).
-func extractFirstTextPart(raw string) (body, contentType string) {
+// extractFirstTextPart returns the body text to preview, the Content-Type
+// it was declared under, and whether it found an embedded MIME sub-part
+// structure at all (a boundary line and/or a "Content-Type:" header inside
+// raw itself). foundEmbeddedStructure is false for the common single-part
+// message case — raw is then returned as body verbatim, undecoded and with
+// contentType "", since nothing about a single part's real encoding is
+// visible inside BODY[TEXT] at all; buildSnippet's caller-supplied
+// top-level headers cover that case instead.
+func extractFirstTextPart(raw string) (body, contentType string, foundEmbeddedStructure bool) {
 	lines := strings.Split(raw, "\n")
 	i := 0
 	for i < len(lines) && strings.TrimSpace(strings.TrimRight(lines[i], "\r")) == "" {
 		i++
 	}
 	if i >= len(lines) {
-		return "", ""
+		return "", "", false
 	}
 
 	first := strings.TrimRight(lines[i], "\r")
 	looksLikeHeader := strings.HasPrefix(strings.ToLower(first), "content-type:")
 	if !isBoundaryLine(first) && !looksLikeHeader {
 		// No recognizable MIME structure at the very start of this truncated
-		// slice — almost certainly a plain, non-multipart message body.
-		// Ordinary prose essentially never opens with a bare "--boundary"
-		// line or a "Content-Type:" header, so this gate is deliberately
-		// conservative: a false positive here would eat real body text.
-		return raw, ""
+		// slice — almost certainly a single-part message body (see doc
+		// comment). Ordinary prose essentially never opens with a bare
+		// "--boundary" line or a "Content-Type:" header, so this gate is
+		// deliberately conservative: a false positive here would eat real
+		// body text.
+		return raw, "", false
 	}
 	if isBoundaryLine(first) {
 		i++ // Step past the boundary line onto its part's own headers.
@@ -111,8 +135,11 @@ func extractFirstTextPart(raw string) (body, contentType string) {
 	}
 	if i >= len(lines) {
 		// The header block itself got truncated before a blank line —
-		// nothing usable survived the byte budget for this message.
-		return "", ""
+		// nothing usable survived the byte budget for this message. Still
+		// "found" embedded structure (a boundary/header WAS present) so the
+		// caller doesn't misapply the single-part top-level-header fallback
+		// to what is, in fact, a multipart message.
+		return "", "", true
 	}
 
 	header := strings.Join(lines[headerStart:i], "\n")
@@ -130,18 +157,29 @@ func extractFirstTextPart(raw string) (body, contentType string) {
 	}
 	body = strings.Join(bodyLines[:bodyEnd], "\n")
 	contentType = strings.ToLower(extractHeaderValue(header, "Content-Type"))
+	body = decodeTransferEncoding(body, strings.ToLower(extractHeaderValue(header, "Content-Transfer-Encoding")))
+	return body, contentType, true
+}
 
-	switch strings.ToLower(extractHeaderValue(header, "Content-Transfer-Encoding")) {
+// decodeTransferEncoding decodes body per encoding (a lowercased
+// Content-Transfer-Encoding header value) — shared by extractFirstTextPart
+// (an embedded multipart sub-part's own declared encoding) and buildSnippet
+// (a single-part message's top-level declared encoding), so the two cases
+// can never silently diverge in how they decode the same two encodings.
+// Unrecognized/empty encoding, or a decode that yields nothing, returns
+// body unchanged (already-plain 7bit/8bit is the common case).
+func decodeTransferEncoding(body, encoding string) string {
+	switch encoding {
 	case "quoted-printable":
 		if decoded, _ := io.ReadAll(quotedprintable.NewReader(strings.NewReader(body))); len(decoded) > 0 {
-			body = string(decoded)
+			return string(decoded)
 		}
 	case "base64":
 		if decoded := decodeBase64Prefix(body); decoded != "" {
-			body = decoded
+			return decoded
 		}
 	}
-	return body, contentType
+	return body
 }
 
 // extractHeaderValue does a simple case-insensitive "Key: value" line scan
@@ -194,7 +232,19 @@ var (
 	htmlTagPattern    = regexp.MustCompile(`(?s)<[^>]*>`)
 	htmlScriptPattern = regexp.MustCompile(`(?is)<script[^>]*>.*?</script>`)
 	htmlStylePattern  = regexp.MustCompile(`(?is)<style[^>]*>.*?</style>`)
-	htmlEntities      = map[string]string{
+	// htmlUnclosedScriptOrStylePattern catches a <script>/<style> block whose
+	// closing tag never arrived within the byte-budget-truncated raw input
+	// (snippetByteBudget) -- confirmed live: a real HTML-email template's
+	// <style> block was long enough that truncation cut it off before
+	// "</style>", so htmlStylePattern above found no match at all and its
+	// raw, un-stripped CSS rules survived as visible "text" once
+	// htmlTagPattern below stripped only the opening "<style ...>" tag
+	// itself. Applied only after the two patterns above have already
+	// removed every *properly closed* block, so any "<script"/"<style"
+	// this still matches is, by construction, an unclosed/truncated one --
+	// safe to drop from there to the end of the (already-truncated) string.
+	htmlUnclosedScriptOrStylePattern = regexp.MustCompile(`(?is)<(script|style)\b[^>]*>.*$`)
+	htmlEntities                     = map[string]string{
 		"&nbsp;": " ", "&amp;": "&", "&lt;": "<", "&gt;": ">", "&quot;": `"`, "&#39;": "'", "&apos;": "'",
 	}
 )
@@ -206,6 +256,7 @@ var (
 func stripHTML(s string) string {
 	s = htmlScriptPattern.ReplaceAllString(s, " ")
 	s = htmlStylePattern.ReplaceAllString(s, " ")
+	s = htmlUnclosedScriptOrStylePattern.ReplaceAllString(s, " ")
 	s = htmlTagPattern.ReplaceAllString(s, " ")
 	for entity, replacement := range htmlEntities {
 		s = strings.ReplaceAll(s, entity, replacement)

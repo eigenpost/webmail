@@ -445,6 +445,45 @@ func TestListMessages_OK_WindowMapping(t *testing.T) {
 	}
 }
 
+func TestListMessages_OK_HasAttachmentsField(t *testing.T) {
+	engine := &fakeEngine{
+		ListMessagesFunc: func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
+			return []imap.MessageSummary{
+				{UID: 1, HasAttachments: true},
+				{UID: 2, HasAttachments: false},
+			}, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+
+	var got struct {
+		Messages []struct {
+			UID            uint32 `json:"uid"`
+			HasAttachments bool   `json:"hasAttachments"`
+		} `json:"messages"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Messages) != 2 {
+		t.Fatalf("len(messages) = %d, want 2", len(got.Messages))
+	}
+	if !got.Messages[0].HasAttachments {
+		t.Errorf("messages[0] (uid=1).hasAttachments = false, want true")
+	}
+	if got.Messages[1].HasAttachments {
+		t.Errorf("messages[1] (uid=2).hasAttachments = true, want false")
+	}
+}
+
 func TestListMessages_InvalidBeforeDate_BadRequest(t *testing.T) {
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1011,9 +1050,10 @@ func TestSearch_FolderScope_OK(t *testing.T) {
 							Subject: "Invoice",
 							Date:    sampleDate,
 						},
-						Flags:   []string{`\Seen`},
-						Size:    4096,
-						Snippet: "Please find the attached invoice for last month.",
+						Flags:          []string{`\Seen`},
+						Size:           4096,
+						Snippet:        "Please find the attached invoice for last month.",
+						HasAttachments: true,
 					},
 				},
 			}, nil
@@ -1048,9 +1088,10 @@ func TestSearch_FolderScope_OK(t *testing.T) {
 					From    []addressJSON `json:"from"`
 					Subject string        `json:"subject"`
 				} `json:"envelope"`
-				Flags   []string `json:"flags"`
-				Size    uint32   `json:"size"`
-				Snippet string   `json:"snippet"`
+				Flags          []string `json:"flags"`
+				Size           uint32   `json:"size"`
+				Snippet        string   `json:"snippet"`
+				HasAttachments bool     `json:"hasAttachments"`
 			} `json:"message"`
 		} `json:"results"`
 	}
@@ -1072,6 +1113,9 @@ func TestSearch_FolderScope_OK(t *testing.T) {
 	}
 	if res.Message.Snippet != "Please find the attached invoice for last month." {
 		t.Errorf("results[0].message.snippet = %q, want %q", res.Message.Snippet, "Please find the attached invoice for last month.")
+	}
+	if !res.Message.HasAttachments {
+		t.Errorf("results[0].message.hasAttachments = false, want true")
 	}
 }
 

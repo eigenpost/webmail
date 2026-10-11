@@ -403,6 +403,14 @@ type MessageSummary struct {
 	Snippet string
 	// BodyStructure is the MIME part tree, fetched on demand.
 	BodyStructure *BodyStructure
+	// HasAttachments reports whether any MIME part in the message qualifies
+	// as an attachment (see attachments.go's hasAttachment), computed from
+	// the same BODYSTRUCTURE fetched alongside Envelope/Flags/Snippet —
+	// never a second round trip. Mirrors the frontend's own
+	// isAttachment rule (lib/mime.ts) so a message never disagrees with
+	// itself about whether it "has an attachment" depending on which view
+	// is looking.
+	HasAttachments bool
 }
 
 // BodyPartMeta describes a fetched MIME part's metadata, returned alongside

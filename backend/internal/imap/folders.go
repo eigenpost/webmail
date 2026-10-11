@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"strings"
 
@@ -94,7 +95,7 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 
 		if !noSelect {
 			var statusData *imap.StatusData
-			if err := s.runCommand(ctx, func(c *imapclient.Client) error {
+			err := s.runCommand(ctx, func(c *imapclient.Client) error {
 				data, err := c.Status(ld.Mailbox, &imap.StatusOptions{
 					NumMessages: true,
 					NumUnseen:   true,
@@ -105,21 +106,36 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 				}
 				statusData = data
 				return nil
-			}); err != nil {
-				if isCtxErr(err) {
-					s.logger().Info("imap: list folders: status canceled", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
-					return nil, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, err)
+			})
+
+			var imapErr *imap.Error
+			switch {
+			case err == nil:
+				f.UIDValidity = statusData.UIDValidity
+				if statusData.NumMessages != nil {
+					f.Exists = *statusData.NumMessages
 				}
+				if statusData.NumUnseen != nil {
+					f.Unseen = *statusData.NumUnseen
+				}
+			case isCtxErr(err):
+				s.logger().Info("imap: list folders: status canceled", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
+				return nil, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, err)
+			case errors.As(err, &imapErr) && imapErr.Code == imap.ResponseCodeNonExistent:
+				// Observed live against Gmail: its "[Gmail]" namespace
+				// container (parent of "[Gmail]/All Mail",
+				// "[Gmail]/Sent Mail", etc.) comes back from LIST without
+				// a \Noselect attribute, yet STATUS on it fails NONEXISTENT
+				// -- LIST's attributes can't be trusted alone to predict
+				// whether a mailbox is actually selectable. Treat this the
+				// same as a \Noselect folder (skip enrichment, keep it in
+				// the result) rather than failing every other folder in
+				// the account along with it.
+				s.logger().Info("imap: list folders: status reports non-existent; treating as non-selectable", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
+				f.Attributes = append(f.Attributes, string(imap.MailboxAttrNoSelect))
+			default:
 				s.logger().Error("imap: list folders: STATUS failed", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
 				return nil, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, &ErrUnavailable{Err: err})
-			}
-
-			f.UIDValidity = statusData.UIDValidity
-			if statusData.NumMessages != nil {
-				f.Exists = *statusData.NumMessages
-			}
-			if statusData.NumUnseen != nil {
-				f.Unseen = *statusData.NumUnseen
 			}
 		}
 

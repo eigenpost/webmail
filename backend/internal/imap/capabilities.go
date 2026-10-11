@@ -25,6 +25,23 @@ const listExtendedCapability = "LIST-EXTENDED"
 // LIST-EXTENDED.
 const imap4rev2Capability = "IMAP4rev2"
 
+// sortCapability is the IMAP capability token (RFC 5256) that gates issuing
+// UID SORT -- ListMessages' cheap-enumerate-then-bounded-fetch path
+// (messages.go) branches on this the same way selectOptionsFor/
+// fetchOptionsFor branch on CONDSTORE below.
+const sortCapability = "SORT"
+
+// sortAvailable reports whether the connected server advertised the SORT
+// extension (RFC 5256) during capability discovery. Same "unavailable" ==
+// "capability lookup failed" treatment as condstoreAvailable below.
+func (s *Session) sortAvailable(ctx context.Context) bool {
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		return false
+	}
+	return hasCapability(caps, sortCapability)
+}
+
 // listExtendedAvailable reports whether the connected server supports
 // passing a non-nil *imap.ListOptions to Client.List (RFC 5258 LIST-
 // EXTENDED, or IMAP4rev2 which folds it in). Same "unavailable" ==

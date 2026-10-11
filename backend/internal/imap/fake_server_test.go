@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"fmt"
 	"net"
+	"sort"
 	"strconv"
 	"strings"
 	"sync"
@@ -80,6 +81,12 @@ type fakeFolder struct {
 	// SUBSCRIBE/UNSUBSCRIBE command pair, rather than being part of a test's
 	// initial withFolders topology.
 	Subscribed bool
+	// StatusNonExistent makes handleStatus respond "NO [NONEXISTENT]" for
+	// this folder instead of a normal STATUS response, regardless of its
+	// Attributes -- reproduces a real Gmail quirk (its "[Gmail]" namespace
+	// container is listed without \Noselect, yet STATUS on it fails
+	// NONEXISTENT), for folders_test.go's ListFolders coverage of that case.
+	StatusNonExistent bool
 }
 
 // fakeMessage describes one message a fake folder's FETCH/UID FETCH handler
@@ -350,6 +357,9 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 		case "SEARCH":
 			s.handleSearch(w, tag, false, rest)
 
+		case "SORT":
+			s.handleSort(w, tag, false, rest)
+
 		case "UID":
 			s.handleUID(w, tag, rest)
 
@@ -498,6 +508,11 @@ func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag, rest string) {
 func (s *fakeIMAPServer) handleStatus(w *bufio.Writer, tag, rest string) {
 	name := firstToken(rest)
 	folder := s.resolveFolder(name)
+	if folder.StatusNonExistent {
+		writeLine(w, fmt.Sprintf(`%s NO [NONEXISTENT] Invalid folder: %s (Failure)`, tag, folder.Name))
+		w.Flush()
+		return
+	}
 	writeLine(w, fmt.Sprintf(`* STATUS %q (MESSAGES %d UNSEEN %d UIDVALIDITY %d)`,
 		folder.Name, folder.Exists, folder.Unseen, folder.UIDValidity))
 	writeLine(w, tag+" OK STATUS completed")
@@ -603,6 +618,7 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 	wantSize := strings.Contains(itemsUpper, "RFC822.SIZE")
 	wantBody := strings.Contains(itemsUpper, "BODY[]") || strings.Contains(itemsUpper, "BODY.PEEK[]")
 	wantSnippet, snippetOffset, snippetSize := parseTextSnippetItem(itemsUpper)
+	wantContentTypeHeaders := wantsContentTypeHeaderFields(itemsUpper)
 
 	s.mu.Lock()
 	selected := s.selectedFolder
@@ -613,7 +629,7 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 		s.writeFetchResponse(w, 1, fakeMessage{
 			UID:  1,
 			Body: "Subject: fake\r\n\r\nHello, streaming world! This is a fake IMAP body.\r\n",
-		}, false, false, false, true, false, 0, 0)
+		}, false, false, false, true, false, 0, 0, false)
 		writeLine(w, tag+" OK FETCH completed")
 		w.Flush()
 		return
@@ -628,7 +644,7 @@ func (s *fakeIMAPServer) handleFetch(w *bufio.Writer, tag, verb, rest string) {
 		if !matchesSet(setTok, value) {
 			continue
 		}
-		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody, wantSnippet, snippetOffset, snippetSize)
+		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody, wantSnippet, snippetOffset, snippetSize, wantContentTypeHeaders)
 	}
 
 	writeLine(w, tag+" OK FETCH completed")
@@ -650,6 +666,8 @@ func (s *fakeIMAPServer) handleUID(w *bufio.Writer, tag, rest string) {
 		s.handleFetch(w, tag, "UID", trimmed)
 	case "SEARCH":
 		s.handleSearch(w, tag, true, remainder)
+	case "SORT":
+		s.handleSort(w, tag, true, remainder)
 	case "STORE":
 		s.handleStore(w, tag, true, remainder)
 	case "COPY":
@@ -712,6 +730,62 @@ func (s *fakeIMAPServer) handleSearch(w *bufio.Writer, tag string, isUID bool, r
 	verb := "SEARCH"
 	if isUID {
 		verb = "UID SEARCH"
+	}
+	writeLine(w, tag+" OK "+verb+" completed")
+	w.Flush()
+}
+
+// handleSort responds to UID SORT (isUID selects which; plain SORT is not
+// exercised by any current caller but handled the same way for symmetry
+// with handleSearch). Only supports the exact shape Session.ListMessages
+// actually sends (messages.go's sortedUIDsNewestFirst): sort criteria
+// "(REVERSE DATE)" and search criteria "ALL" -- deliberately not a full SORT
+// grammar, matching handleSearch's own "deliberately not a full IMAP
+// search-key grammar" convention. Writes one untagged "* SORT <n1> <n2> ..."
+// response (sequence numbers or UIDs per isUID), with the currently-selected
+// folder's messages ordered by fakeMessage.Date descending.
+func (s *fakeIMAPServer) handleSort(w *bufio.Writer, tag string, isUID bool, rest string) {
+	rest = strings.TrimSpace(rest)
+	const wantPrefix = "(reverse date) utf-8 all"
+	if !strings.EqualFold(rest, wantPrefix) {
+		writeLine(w, tag+" BAD unsupported SORT criteria (fake server only supports (REVERSE DATE) UTF-8 ALL)")
+		w.Flush()
+		return
+	}
+
+	s.mu.Lock()
+	selected := s.selectedFolder
+	s.mu.Unlock()
+	folder := s.resolveFolder(selected)
+
+	ordered := make([]fakeMessage, len(folder.Messages))
+	copy(ordered, folder.Messages)
+	sort.SliceStable(ordered, func(i, j int) bool {
+		return ordered[i].Date.After(ordered[j].Date)
+	})
+
+	var b strings.Builder
+	b.WriteString("* SORT")
+	for _, m := range ordered {
+		if isUID {
+			fmt.Fprintf(&b, " %d", m.UID)
+		} else {
+			// Sequence number of this message within its original
+			// (unsorted) position, matching handleSearch's own sequence-
+			// number convention (1-based index into folder.Messages).
+			for origIdx, orig := range folder.Messages {
+				if orig.UID == m.UID {
+					fmt.Fprintf(&b, " %d", origIdx+1)
+					break
+				}
+			}
+		}
+	}
+	writeLine(w, b.String())
+
+	verb := "SORT"
+	if isUID {
+		verb = "UID SORT"
 	}
 	writeLine(w, tag+" OK "+verb+" completed")
 	w.Flush()
@@ -1388,6 +1462,7 @@ func (s *fakeIMAPServer) writeFetchResponse(
 	w *bufio.Writer, seq uint32, m fakeMessage,
 	wantEnvelope, wantFlags, wantSize, wantBody bool,
 	wantSnippet bool, snippetOffset, snippetSize int,
+	wantContentTypeHeaders bool,
 ) {
 	s.mu.Lock()
 	s.fetchedUIDs = append(s.fetchedUIDs, m.UID)
@@ -1446,6 +1521,14 @@ func (s *fakeIMAPServer) writeFetchResponse(
 		w.Flush()
 	}
 
+	if wantContentTypeHeaders {
+		lines := contentTypeHeaderLines(headerBlock(m.Body))
+		fmt.Fprintf(w, ` BODY[HEADER.FIELDS ("Content-Type" "Content-Transfer-Encoding")] {%d}`+"\r\n", len(lines))
+		w.Flush()
+		w.WriteString(lines)
+		w.Flush()
+	}
+
 	writeLine(w, ")")
 	w.Flush()
 }
@@ -1463,6 +1546,57 @@ func textPortion(body string) string {
 		return body[idx+2:]
 	}
 	return body
+}
+
+// headerBlock is textPortion's complement: everything in body before the
+// first header/body blank-line separator -- a simplified stand-in for
+// IMAP's own BODY[HEADER...] family of sections ("the header of the message
+// body"), sufficient for this harness's fixture-driven tests.
+func headerBlock(body string) string {
+	if idx := strings.Index(body, "\r\n\r\n"); idx != -1 {
+		return body[:idx]
+	}
+	if idx := strings.Index(body, "\n\n"); idx != -1 {
+		return body[:idx]
+	}
+	return body
+}
+
+// contentTypeHeaderLines extracts just the Content-Type and
+// Content-Transfer-Encoding lines (case-insensitive names, original casing
+// of the line preserved) from headers, in that order when present -- the
+// only two fields Session.ListMessages' snippet-building fetch ever
+// requests (messages.go's listMessagesFetchOptions), so this harness only
+// needs to support exactly those two rather than a general HEADER.FIELDS
+// selector.
+func contentTypeHeaderLines(headers string) string {
+	var lines []string
+	for _, want := range []string{"content-type", "content-transfer-encoding"} {
+		for _, line := range strings.Split(headers, "\n") {
+			line = strings.TrimRight(line, "\r")
+			name, _, ok := strings.Cut(line, ":")
+			if ok && strings.EqualFold(strings.TrimSpace(name), want) {
+				lines = append(lines, line)
+				break
+			}
+		}
+	}
+	if len(lines) == 0 {
+		return ""
+	}
+	return strings.Join(lines, "\r\n") + "\r\n"
+}
+
+// wantsContentTypeHeaderFields reports whether itemsUpper (already
+// uppercased by the caller) requests a BODY[HEADER.FIELDS (...)] /
+// BODY.PEEK[HEADER.FIELDS (...)] section -- Session.ListMessages' own
+// top-level-Content-Type fetch (messages.go, snippet.go's single-part-
+// message fallback). Deliberately not parsing which fields were asked for:
+// this harness only ever needs to answer with Content-Type/
+// Content-Transfer-Encoding, since no current caller requests anything
+// else via this section specifier.
+func wantsContentTypeHeaderFields(itemsUpper string) bool {
+	return strings.Contains(itemsUpper, "HEADER.FIELDS")
 }
 
 // parseTextSnippetItem detects an optional "BODY[TEXT]<offset.size>" or

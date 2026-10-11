@@ -14,7 +14,13 @@ func TestBuildSnippet(t *testing.T) {
 	tests := []struct {
 		name string
 		raw  string
-		want string
+		// headers is the top-level Content-Type/Content-Transfer-Encoding
+		// header-fields blob (messages.go's second BodySection item) --
+		// only consulted when raw has no embedded multipart structure of
+		// its own (research.md §21's single-part-message fallback).
+		// Irrelevant (left "") for every multipart-shaped raw below.
+		headers string
+		want    string
 	}{
 		{
 			name: "empty input yields no snippet",
@@ -88,11 +94,65 @@ func TestBuildSnippet(t *testing.T) {
 			raw:  strings.Repeat("word ", 100),
 			want: strings.Repeat("word ", 32) + "word…", // exact boundary asserted structurally below, not by literal count
 		},
+		// Single-part message cases (research.md §21): raw itself has no
+		// embedded multipart boundary/header at all -- BODY[TEXT] excludes
+		// headers by definition, so the real Content-Type/encoding can only
+		// come from the separately-fetched top-level headers blob.
+		{
+			name:    "single-part quoted-printable HTML: undecoded without top-level headers would show raw markup",
+			raw:     "<!DOCTYPE html><html><body><p>Caf=C3=A9 con leche</p></body></html>",
+			headers: "Content-Type: text/html; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n",
+			want:    "Café con leche",
+		},
+		{
+			name:    "single-part quoted-printable plain text",
+			raw:     "Caf=C3=A9 con leche",
+			headers: "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n",
+			want:    "Café con leche",
+		},
+		{
+			name:    "single-part base64 HTML",
+			raw:     base64.StdEncoding.EncodeToString([]byte("<p>Hello from base64 land.</p>")),
+			headers: "Content-Type: text/html\r\nContent-Transfer-Encoding: base64\r\n",
+			want:    "Hello from base64 land.",
+		},
+		{
+			name:    "single-part message with no Content-Type header at all defaults to plain, shown as-is",
+			raw:     "Hi Bob,\r\n\r\nSee you tomorrow.",
+			headers: "",
+			want:    "Hi Bob, See you tomorrow.",
+		},
+		{
+			// Confirmed live (research.md §22): a real HTML email template's
+			// <style> block was long enough that snippetByteBudget's 2048-byte
+			// truncation cut off raw before "</style>" ever arrived -- exactly
+			// what this reproduces (no closing tag anywhere in raw at all).
+			// Without htmlUnclosedScriptOrStylePattern, the unmatched
+			// htmlStylePattern would leave every CSS rule below as visible
+			// "text" in the preview.
+			name: "unclosed <style> block (truncated before its closing tag) yields no visible CSS",
+			raw: "<!DOCTYPE html><html><head><style>" +
+				"body { height: 100% !important; margin: 0 !important; padding: 0 !important; }" +
+				".header { color: #2D8CFF; font-size: 20px; } .footer { font-size: 11px; color: #666",
+			headers: "Content-Type: text/html; charset=utf-8\r\n",
+			want:    "",
+		},
+		{
+			// Same truncated-<style> shape, but the truncation cutoff happens
+			// to land after some real, already-rendered body text too --
+			// that text must still survive even though the trailing
+			// unclosed <style> is dropped.
+			name: "unclosed <style> block after real visible text: the text survives, the raw CSS after it doesn't",
+			raw: "<html><body><p>Hi Alice, we detected a new sign-in.</p></body></html>" +
+				"<style>body { height: 100% !important; margin: 0 !important; padd",
+			headers: "Content-Type: text/html; charset=utf-8\r\n",
+			want:    "Hi Alice, we detected a new sign-in.",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got := buildSnippet([]byte(tt.raw))
+			got := buildSnippet([]byte(tt.raw), []byte(tt.headers))
 			if tt.name == "very long body is truncated at a word boundary with an ellipsis" {
 				if len([]rune(got)) > snippetRuneBudget+1 { // +1 for the trailing ellipsis rune
 					t.Errorf("buildSnippet() len = %d runes, want <= %d", len([]rune(got)), snippetRuneBudget+1)
@@ -128,7 +188,7 @@ func TestBuildSnippet_NestedMultipartLeftoverMIMEYieldsNoSnippetRatherThanGarbag
 		"--inner--\r\n" +
 		"--outer--"
 
-	got := buildSnippet([]byte(raw))
+	got := buildSnippet([]byte(raw), nil)
 	if got != "" {
 		t.Errorf("buildSnippet() = %q, want \"\" (unresolved nested MIME structure)", got)
 	}

@@ -120,23 +120,14 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 		fetchSet.AddNum(imap.UID(uid))
 	}
 
-	options := s.fetchOptionsFor(ctx, &imap.FetchOptions{
-		Envelope:   true,
-		Flags:      true,
-		RFC822Size: true,
-		UID:        true,
-		// Same preview-snippet fetch as ListMessages (messages.go, whose own
-		// comment covers why this is deliberately not a server-side partial/
-		// byte-range fetch — Greenmail incompatibility) — search results
-		// render through the exact same row markup on the frontend, so they
-		// get the same preview rather than a snippet-less row.
-		BodySection: []*imap.FetchItemBodySection{
-			{
-				Specifier: imap.PartSpecifierText,
-				Peek:      true,
-			},
-		},
-	})
+	// Identical to ListMessages' own fetch shape (messages.go's
+	// listMessagesFetchOptions) — search results render through the exact
+	// same row markup on the frontend, so they need the same envelope/
+	// flags/size/BODYSTRUCTURE/snippet/top-level-Content-Type data, sharing
+	// one definition rather than risking the two silently drifting apart
+	// (research.md §21: this was one of two places the single-part-message
+	// snippet fix had to land before the fix, now just one).
+	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
 
 	var buffers []*imapclient.FetchMessageBuffer
 	err = s.runCommand(ctx, func(c *imapclient.Client) error {
@@ -205,6 +196,33 @@ func applySearchWindow(matched []uint32, window FetchWindow) []uint32 {
 	return matched
 }
 
+// KNOWN ISSUE (found 2026-08-07, not yet fixed): a keyword containing a
+// colon (e.g. "Re:") makes the combined OR query below come back as a
+// blanket "BAD Search command not supported" from Greenmail 2.1.0 -- IMAP
+// SEARCH is all-or-nothing at the command level, so this loses every
+// field's results, not just FROM's, breaking the search entirely for any
+// such keyword. Reproduced directly against the dev Greenmail instance via
+// raw IMAP commands (bypassing this package and its own fake-server-backed
+// tests, which don't replicate this quirk):
+//
+//	UID SEARCH FROM "x"    -> OK (no match, but accepted)
+//	UID SEARCH FROM "Re:"  -> BAD Search command not supported
+//
+// SUBJECT and BODY search accept the same colon-containing value fine; only
+// FROM's matcher rejects it. Colons are valid ASCII inside an IMAP search
+// string (RFC 3501/9051 impose no such restriction), so this is a
+// Greenmail-side parsing quirk, not a bug in the command this package
+// builds -- but it's still a real user-facing "search is broken" failure
+// for any keyword containing a colon, and other IMAP servers may have
+// similar per-field strictness.
+//
+// Planned fix (not yet implemented): if the combined query below comes back
+// as a StatusResponseTypeBad *imap.Error, retry Subject/From/Body as three
+// independent UID SEARCH commands and union whatever UIDs come back,
+// skipping (rather than aborting on) any one field that itself also comes
+// back BAD. This confines one field's server-side quirk to just that field
+// instead of losing the whole search.
+//
 // searchCriteriaFor builds the imap.SearchCriteria OR-tree over Subject/From
 // headers and Body for keyword kw (research.md §1, FR-001's "subject,
 // sender, and body" scope). imap.SearchCriteria.Or is [][2]SearchCriteria --
