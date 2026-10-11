@@ -4,7 +4,7 @@ An IMAP webmail client: Go backend, React + shadcn/ui frontend.
 
 ## Layout
 
-- `backend/` — Go module (`github.com/jimmy-yazji/imapio/backend`). IMAP access via
+- `backend/` — Go module (`github.com/imapio/imapio/backend`). IMAP access via
   `go-imap`; exposes a structured RPC/REST API to the frontend.
 - `frontend/` — React + TypeScript, built with Vite, styled with Tailwind CSS and
   shadcn/ui.
@@ -61,3 +61,9 @@ just the one folder. Run `make seed` once after starting it to create the usual
 `Sent`/`Drafts`/`Trash`/`Junk`/`Archive` set and populate a handful of sample
 messages (idempotent — safe to re-run; `FORCE=1 make seed` reseeds messages into
 folders that already have some).
+
+## License
+
+Imapio is licensed under the [GNU Affero General Public License v3.0](LICENSE).
+If you run a modified version as a network service, you must make your modified source
+available to its users.
