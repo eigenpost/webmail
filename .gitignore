@@ -19,6 +19,7 @@ frontend/dist/
 frontend/dist-ssr/
 frontend/*.tsbuildinfo
 frontend/.vite/
+.pnpm-store
 
 # --- Env / secrets ---
 .env
