@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -194,7 +195,7 @@ func TestListMessages_FetchWindowPagination(t *testing.T) {
 			Exists:      uint32(len(messages)),
 			Messages:    messages,
 		},
-	}))
+	}), withCapabilities(sortCapableFakeServerCapabilities))
 	defer srv.Close()
 
 	s := &Session{}
@@ -254,7 +255,7 @@ func TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch(t *testing.T
 			Exists:      uint32(len(messages)),
 			Messages:    messages,
 		},
-	}))
+	}), withCapabilities(sortCapableFakeServerCapabilities))
 	defer srv.Close()
 
 	s := &Session{}
@@ -700,4 +701,74 @@ func addressSlicesEqual(a, b []Address) bool {
 		}
 	}
 	return true
+}
+
+// TestListMessages_ArrivalOrderWithoutSORT covers servers without SORT
+// (Gmail): messages come newest-arrival first (UID descending), the cursor
+// is the UID alone, and each page FETCHes only its own messages -- never
+// the whole folder, which never finished on a ~12,000-message Gmail INBOX.
+func TestListMessages_ArrivalOrderWithoutSORT(t *testing.T) {
+	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
+	var messages []fakeMessage
+	for uid := uint32(1); uid <= 7; uid++ {
+		messages = append(messages, fakeMessage{UID: uid, Subject: fmt.Sprintf("m%d", uid), Date: base.Add(time.Duration(uid) * time.Hour), Body: "b"})
+	}
+	// A message restored late (highest UID) but with an old Date still
+	// lists first: arrival order, as in Gmail's own UI.
+	messages = append(messages, fakeMessage{UID: 8, Subject: "restored", Date: base.Add(-24 * time.Hour), Body: "b"})
+
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: uint32(len(messages)), Messages: messages,
+	}})) // default capabilities: no SORT
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	var got []uint32
+	win := FetchWindow{Limit: 3}
+	for {
+		page, err := s.ListMessages(ctx, "INBOX", win)
+		if err != nil {
+			t.Fatalf("ListMessages() error = %v", err)
+		}
+		if len(page) == 0 {
+			break
+		}
+		if len(page) > 3 {
+			t.Fatalf("page of %d messages, want at most 3", len(page))
+		}
+		for _, m := range page {
+			got = append(got, m.UID)
+		}
+		last := page[len(page)-1]
+		d := last.Envelope.Date
+		win = FetchWindow{Limit: 3, Before: last.UID, BeforeDate: &d}
+	}
+
+	if want := []uint32{8, 7, 6, 5, 4, 3, 2, 1}; fmt.Sprint(got) != fmt.Sprint(want) {
+		t.Fatalf("paged UIDs = %v, want %v", got, want)
+	}
+	// 8 messages in pages of 3: every message fetched exactly once.
+	if fetched := srv.FetchedUIDs(); len(fetched) != 8 {
+		t.Fatalf("FETCHed %d message(s) across all pages, want 8: %v", len(fetched), fetched)
+	}
+}
+
+// TestListMessages_ArrivalOrderCursorSurvivesDeletion: the UID cursor stays
+// exact even after the cursor message itself is gone.
+func TestListMessages_ArrivalOrderCursorSurvivesDeletion(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 3,
+		Messages: []fakeMessage{{UID: 2, Body: "b"}, {UID: 5, Body: "b"}, {UID: 9, Body: "b"}},
+	}}))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	// Cursor UID 7 never existed (or was deleted): continue below it.
+	page, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10, Before: 7})
+	if err != nil {
+		t.Fatalf("ListMessages() error = %v", err)
+	}
+	if len(page) != 2 || page[0].UID != 5 || page[1].UID != 2 {
+		t.Fatalf("page = %+v, want UIDs 5, 2", page)
+	}
 }

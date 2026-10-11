@@ -54,6 +54,28 @@ func (s *Session) listExtendedAvailable(ctx context.Context) bool {
 	return hasCapability(caps, listExtendedCapability) || hasCapability(caps, imap4rev2Capability)
 }
 
+// listStatusAvailable reports whether LIST can return STATUS data inline
+// (RFC 5819 LIST-STATUS, or IMAP4rev2 which includes it). It also needs
+// LIST-EXTENDED, since the RETURN clause is an extended-LIST option.
+func (s *Session) listStatusAvailable(ctx context.Context) bool {
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		return false
+	}
+	return s.listExtendedAvailable(ctx) && (hasCapability(caps, "LIST-STATUS") || hasCapability(caps, imap4rev2Capability))
+}
+
+// partialFetchSafe reports whether partial BODY[...]<offset.size> fetches
+// can be used. Greenmail answers them without the space RFC 3501 requires
+// between "<offset>" and the literal ("BODY[TEXT]<0>{50}"), which go-imap
+// rightly rejects -- failing the whole FETCH. Greenmail is recognized by
+// its greeting; every other server gets the byte-limited fetch.
+func (s *Session) partialFetchSafe() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return !strings.Contains(strings.ToLower(s.greeting), "greenmail")
+}
+
 // hasCapability reports whether caps contains name, matched
 // case-insensitively per RFC 3501 (capability tokens are case-insensitive).
 func hasCapability(caps map[string]bool, name string) bool {

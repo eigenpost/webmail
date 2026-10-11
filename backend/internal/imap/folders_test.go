@@ -3,6 +3,7 @@ package imap
 import (
 	"context"
 	"errors"
+	"slices"
 	"testing"
 	"time"
 )
@@ -773,4 +774,51 @@ func folderHasAttr(folders []Folder, name, attr string) bool {
 		}
 	}
 	return false
+}
+
+// TestListFolders_UsesListStatusWhenAvailable: with LIST-STATUS, counts come
+// inline in the one LIST -- no per-folder STATUS round trips (Gmail's slow
+// folder pane), and resolving a special folder issues no STATUS at all.
+func TestListFolders_UsesListStatusWhenAvailable(t *testing.T) {
+	folders := []fakeFolder{
+		{Name: "INBOX", Delimiter: "/", UIDValidity: 3, Exists: 12, Unseen: 4},
+		{Name: "Drafts", Delimiter: "/", UIDValidity: 5, Exists: 2},
+		{Name: "[Gmail]", Delimiter: "/", Attributes: []string{`\Noselect`}},
+	}
+	srv := newFakeIMAPServer(t, withFolders(folders),
+		withCapabilities([]string{"IMAP4rev1", "AUTH=PLAIN", "UIDPLUS", "LIST-EXTENDED", "LIST-STATUS"}))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	got, err := s.ListFolders(ctx)
+	if err != nil {
+		t.Fatalf("ListFolders() error = %v", err)
+	}
+	if len(got) != 3 || got[0].Exists != 12 || got[0].Unseen != 4 || got[0].UIDValidity != 3 || got[1].Exists != 2 {
+		t.Fatalf("ListFolders() = %+v, want counts from LIST-STATUS", got)
+	}
+	if _, err := s.ResolveSpecialFolder(ctx, SpecialFolderDrafts); err != nil {
+		t.Fatalf("ResolveSpecialFolder() error = %v", err)
+	}
+	if slices.Contains(srv.commands(), "STATUS") {
+		t.Fatalf("commands = %v, want no STATUS", srv.commands())
+	}
+}
+
+// TestResolveSpecialFolder_NoStatusRoundTrips: even without LIST-STATUS,
+// resolving a special folder only LISTs (it runs on every draft autosave).
+func TestResolveSpecialFolder_NoStatusRoundTrips(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{
+		{Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 3},
+		{Name: "Drafts", Delimiter: "/", UIDValidity: 1, Exists: 1},
+	}))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	if _, err := s.ResolveSpecialFolder(ctx, SpecialFolderDrafts); err != nil {
+		t.Fatalf("ResolveSpecialFolder() error = %v", err)
+	}
+	if slices.Contains(srv.commands(), "STATUS") {
+		t.Fatalf("commands = %v, want no STATUS", srv.commands())
+	}
 }

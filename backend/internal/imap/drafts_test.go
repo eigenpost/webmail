@@ -280,3 +280,35 @@ func TestDeleteDraft(t *testing.T) {
 		assertFolderMessageUIDs(t, srv, "Drafts", []uint32{3, 4})
 	})
 }
+
+// TestResolveSpecialFolder_GmailRequiresReturnSpecialUse reproduces Gmail:
+// with LIST-EXTENDED + SPECIAL-USE advertised, role attributes appear only
+// when RETURN (SPECIAL-USE) is requested. Without it, Drafts didn't resolve
+// and EnsureSpecialFolder created a stray top-level "Drafts" label.
+func TestResolveSpecialFolder_GmailRequiresReturnSpecialUse(t *testing.T) {
+	folders := []fakeFolder{
+		inboxFolder(),
+		{Name: "[Gmail]", Delimiter: "/", Attributes: []string{`\Noselect`, `\HasChildren`}},
+		{Name: "[Gmail]/Drafts", Delimiter: "/", SpecialUseOnRequest: []string{`\Drafts`}},
+		{Name: "[Gmail]/Sent Mail", Delimiter: "/", SpecialUseOnRequest: []string{`\Sent`}},
+		{Name: "[Gmail]/Trash", Delimiter: "/", SpecialUseOnRequest: []string{`\Trash`}},
+	}
+	srv := newFakeIMAPServer(t, withFolders(folders),
+		withCapabilities([]string{"IMAP4rev1", "AUTH=PLAIN", "UIDPLUS", "LIST-EXTENDED", "SPECIAL-USE"}))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	for kind, want := range map[SpecialFolder]string{
+		SpecialFolderDrafts: "[Gmail]/Drafts",
+		SpecialFolderSent:   "[Gmail]/Sent Mail",
+		SpecialFolderTrash:  "[Gmail]/Trash",
+	} {
+		got, err := s.EnsureSpecialFolder(ctx, kind)
+		if err != nil || got != want {
+			t.Errorf("EnsureSpecialFolder(%s) = %q, %v; want %q", kind, got, err, want)
+		}
+	}
+	if folderExists(srv, "Drafts") {
+		t.Fatal("a top-level Drafts folder was created")
+	}
+}

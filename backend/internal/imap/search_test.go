@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"fmt"
 	"testing"
 	"time"
 )
@@ -283,5 +284,58 @@ func assertUint32SlicesEqual(t *testing.T, got, want []uint32) {
 		if got[i] != want[i] {
 			t.Errorf("[%d] = %d, want %d (got=%v, want=%v)", i, got[i], want[i], got, want)
 		}
+	}
+}
+
+// TestSearch_FallsBackToPerFieldOnBAD: when the server rejects the combined
+// OR query with BAD because of one field (Greenmail's FROM parser and any
+// keyword containing a space), each field is searched separately and the
+// results merged, skipping only the rejected field.
+func TestSearch_FallsBackToPerFieldOnBAD(t *testing.T) {
+	messages := []fakeMessage{
+		{UID: 1, Subject: "invoice march", From: []string{"a@example.com"}, Body: "x"},
+		{UID: 2, Subject: "other", From: []string{"b@example.com"}, Body: "see the invoice march totals"},
+		{UID: 3, Subject: "unrelated", From: []string{"c@example.com"}, Body: "nothing"},
+	}
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 3, Messages: messages,
+	}}), withGreenmailFromSearchQuirk())
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	results, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice march", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}})
+	if err != nil {
+		t.Fatalf("Search() error = %v, want results from the subject/body fields", err)
+	}
+	var got []uint32
+	for _, r := range results {
+		got = append(got, r.Message.UID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]uint32{2, 1}) {
+		t.Fatalf("Search() UIDs = %v, want [2 1]", got)
+	}
+}
+
+// TestSearch_SingleWordUnaffectedByFallback: keywords the server accepts
+// still use the single combined query.
+func TestSearch_SingleWordUnaffectedByFallback(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 1,
+		Messages: []fakeMessage{{UID: 1, Subject: "invoice", Body: "x"}},
+	}}), withGreenmailFromSearchQuirk())
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	if _, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}}); err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	searches := 0
+	for _, c := range srv.commands() {
+		if c == "UID SEARCH" {
+			searches++
+		}
+	}
+	if searches != 1 {
+		t.Fatalf("issued %d UID SEARCH commands, want 1", searches)
 	}
 }

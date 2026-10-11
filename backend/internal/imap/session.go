@@ -1,12 +1,16 @@
 package imap
 
 import (
+	"bytes"
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"log/slog"
 	"net"
+	"strings"
 	"sync"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -40,6 +44,10 @@ type Session struct {
 	conn           *imapclient.Client
 	capabilities   map[string]bool
 	selectedFolder string
+	// greeting is the server's untagged greeting line (e.g. "* OK IMAP4rev1
+	// Server GreenMail v2.1.0 ready"), used only to work around known
+	// server bugs (partialFetchSafe).
+	greeting string
 }
 
 // logger returns s.Logger, falling back to slog.Default() when unset, so
@@ -93,18 +101,14 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 
 	addr := net.JoinHostPort(cfg.Host, fmt.Sprintf("%d", cfg.Port))
 
-	var client *imapclient.Client
-	var err error
 	switch cfg.TLSMode {
-	case TLSModeTLS:
-		client, err = imapclient.DialTLS(addr, nil)
-	case TLSModeStartTLS:
-		client, err = imapclient.DialStartTLS(addr, nil)
-	case TLSModeNone:
-		client, err = imapclient.DialInsecure(addr, nil)
+	case TLSModeTLS, TLSModeStartTLS, TLSModeNone:
 	default:
 		return fmt.Errorf("imap: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
+
+	greeting := &greetingRecorder{}
+	client, err := dialRecordingGreeting(cfg.TLSMode, cfg.Host, addr, greeting)
 	if err != nil {
 		s.logger().Error("imap: connect: dial failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: err})
@@ -144,6 +148,7 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 
 	s.conn = client
 	s.capabilities = caps
+	s.greeting = greeting.Line()
 
 	s.logger().Info("imap: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "capabilityCount", len(caps))
 
@@ -259,4 +264,90 @@ func (s *Session) awaitLocked(ctx context.Context, client *imapclient.Client, fn
 // misclassifying a cancellation as ErrReauthRequired/ErrUnavailable.
 func isCtxErr(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
+}
+
+// dialRecordingGreeting connects like imapclient's DialTLS/DialStartTLS/
+// DialInsecure, but wraps the connection so greeting sees the first bytes
+// the server sends. It only ever sees server-to-client traffic (go-imap
+// writes LOGIN before it has read the greeting, so a two-way tap would see
+// the client's credentials first). With STARTTLS the greeting arrives in
+// plaintext before the upgrade.
+func dialRecordingGreeting(mode TLSMode, host, addr string, greeting *greetingRecorder) (*imapclient.Client, error) {
+	dialer := &net.Dialer{Timeout: 30 * time.Second}
+	switch mode {
+	case TLSModeTLS:
+		conn, err := tls.DialWithDialer(dialer, "tcp", addr, &tls.Config{ServerName: host, NextProtos: []string{"imap"}})
+		if err != nil {
+			return nil, err
+		}
+		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, nil), nil
+	case TLSModeStartTLS:
+		conn, err := dialer.Dial("tcp", addr)
+		if err != nil {
+			return nil, err
+		}
+		return imapclient.NewStartTLS(&greetingConn{Conn: conn, rec: greeting}, &imapclient.Options{TLSConfig: &tls.Config{ServerName: host}})
+	case TLSModeNone:
+		conn, err := dialer.Dial("tcp", addr)
+		if err != nil {
+			return nil, err
+		}
+		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, nil), nil
+	default:
+		return nil, fmt.Errorf("unknown TLS mode %q", mode)
+	}
+}
+
+// greetingConn feeds the bytes read from the server to rec.
+type greetingConn struct {
+	net.Conn
+	rec *greetingRecorder
+}
+
+func (c *greetingConn) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if n > 0 {
+		c.rec.Write(p[:n])
+	}
+	return n, err
+}
+
+// greetingRecorder keeps the first line the server sends (its greeting),
+// if it is an untagged response ("* ..."), and nothing after it.
+type greetingRecorder struct {
+	mu   sync.Mutex
+	buf  []byte
+	done bool
+}
+
+func (g *greetingRecorder) Write(p []byte) (int, error) {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if g.done {
+		return len(p), nil
+	}
+	if i := bytes.IndexByte(p, '\n'); i >= 0 {
+		g.buf = append(g.buf, p[:i]...)
+		g.done = true
+		if !bytes.HasPrefix(g.buf, []byte("* ")) {
+			g.buf = nil
+		}
+		return len(p), nil
+	}
+	if len(g.buf)+len(p) > 1024 { // not a sane greeting; stop recording
+		g.buf, g.done = nil, true
+		return len(p), nil
+	}
+	g.buf = append(g.buf, p...)
+	return len(p), nil
+}
+
+// Line returns the recorded greeting, or "" if none was seen.
+func (g *greetingRecorder) Line() string {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	if !g.done {
+		return ""
+	}
+	return strings.TrimRight(string(g.buf), "\r")
 }

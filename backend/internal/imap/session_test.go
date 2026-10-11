@@ -3,6 +3,7 @@ package imap
 import (
 	"context"
 	"errors"
+	"fmt"
 	"net"
 	"runtime"
 	"strconv"
@@ -299,5 +300,69 @@ func testSessionConfig(addr string) SessionConfig {
 		TLSMode:   TLSModeNone,
 		Username:  "user",
 		Secret:    "pass",
+	}
+}
+
+func TestGreetingRecorder(t *testing.T) {
+	tests := []struct {
+		name   string
+		writes []string
+		want   string
+	}{
+		{name: "greeting split across writes", writes: []string{"* OK IMAP4rev1 Server Green", "Mail v2.1.0 ready\r\n", "a1 LOGIN user secret\r\n"}, want: "* OK IMAP4rev1 Server GreenMail v2.1.0 ready"},
+		{name: "never keeps what follows the greeting", writes: []string{"* OK ready\r\na1 LOGIN user secret\r\n"}, want: "* OK ready"},
+		{name: "first line not a server response", writes: []string{"a1 LOGIN user secret\r\n"}, want: ""},
+		{name: "no line ending yet", writes: []string{"* OK partial"}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			g := &greetingRecorder{}
+			for _, w := range tt.writes {
+				g.Write([]byte(w))
+			}
+			if got := g.Line(); got != tt.want {
+				t.Fatalf("Line() = %q, want %q", got, tt.want)
+			}
+			if strings.Contains(string(g.buf), "secret") {
+				t.Fatal("recorder retained bytes after the greeting")
+			}
+		})
+	}
+}
+
+// TestListMessages_PreviewFetchIsByteLimitedExceptOnGreenmail: previews
+// fetch only snippetByteBudget bytes of each body, except on Greenmail,
+// whose malformed partial-fetch response would fail the whole FETCH.
+func TestListMessages_PreviewFetchIsByteLimitedExceptOnGreenmail(t *testing.T) {
+	for _, tt := range []struct {
+		name        string
+		opts        []fakeServerOption
+		wantPartial bool
+	}{
+		{name: "regular server", wantPartial: true},
+		{name: "greenmail", opts: []fakeServerOption{withGreeting("* OK IMAP4rev1 Server GreenMail v2.1.0 ready")}, wantPartial: false},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			opts := append([]fakeServerOption{withFolders([]fakeFolder{{
+				Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 1,
+				Messages: []fakeMessage{{UID: 1, Subject: "s", Body: "Subject: s\r\n\r\nhello"}},
+			}})}, tt.opts...)
+			srv := newFakeIMAPServer(t, opts...)
+			defer srv.Close()
+			s, ctx := connectFake(t, srv)
+
+			if _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
+				t.Fatalf("ListMessages() error = %v", err)
+			}
+			partial := false
+			for _, l := range srv.lines() {
+				if strings.Contains(l, "FETCH") && strings.Contains(l, fmt.Sprintf("<0.%d>", snippetByteBudget)) {
+					partial = true
+				}
+			}
+			if partial != tt.wantPartial {
+				t.Fatalf("byte-limited preview fetch = %v, want %v; commands: %v", partial, tt.wantPartial, srv.lines())
+			}
+		})
 	}
 }

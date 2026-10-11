@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"io"
 	"net"
+	"regexp"
 	"sort"
 	"strconv"
 	"strings"
@@ -47,8 +48,15 @@ type fakeIMAPServer struct {
 	// a command was never issued (specs/009 tasks.md T021/T031: no
 	// mailbox-wide EXPUNGE on Drafts).
 	commandLog []string
+	// commandLines records every full command line (literals excluded).
+	commandLines []string
+	// greeting overrides the server greeting line (withGreeting).
+	greeting string
 	// appendFails makes APPEND respond NO (withAppendFailure).
 	appendFails bool
+	// fromSearchQuirk makes SEARCH respond BAD when a FROM value contains a
+	// space, ":", ",", ";" or "(" (withGreenmailFromSearchQuirk).
+	fromSearchQuirk bool
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -95,6 +103,10 @@ type fakeFolder struct {
 	// container is listed without \Noselect, yet STATUS on it fails
 	// NONEXISTENT), for folders_test.go's ListFolders coverage of that case.
 	StatusNonExistent bool
+	// SpecialUseOnRequest are SPECIAL-USE attributes (e.g. `\Drafts`)
+	// reported only when the LIST command's RETURN clause includes
+	// SPECIAL-USE -- Gmail's behavior once any RETURN option is sent.
+	SpecialUseOnRequest []string
 	// RealFetch disables handleFetch's hard-coded single-message fallback
 	// for this folder: an empty Messages slice then really means "no
 	// messages" (a FETCH for any UID returns nothing). Set automatically
@@ -142,6 +154,23 @@ func (m fakeMessage) size() uint32 {
 
 // fakeServerOption configures a fakeIMAPServer at construction time.
 type fakeServerOption func(*fakeIMAPServer)
+
+// withGreenmailFromSearchQuirk reproduces Greenmail 2.1.0 (probed live):
+// a SEARCH whose FROM value contains a space, ":", ",", ";" or "(" fails as
+// a whole with BAD, even when FROM is only one branch of an OR.
+func withGreenmailFromSearchQuirk() fakeServerOption {
+	return func(s *fakeIMAPServer) {
+		s.fromSearchQuirk = true
+	}
+}
+
+// withGreeting replaces the server's greeting line, e.g. to identify as
+// GreenMail.
+func withGreeting(line string) fakeServerOption {
+	return func(s *fakeIMAPServer) {
+		s.greeting = line
+	}
+}
 
 // withAppendFailure makes every APPEND respond NO, after consuming the
 // literal, for specs/009's "APPEND fails" cases.
@@ -304,7 +333,13 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 	w := bufio.NewWriter(conn)
 	r := bufio.NewReader(conn)
 
-	writeLine(w, "* OK [CAPABILITY IMAP4rev1] fakeIMAPServer ready")
+	s.mu.Lock()
+	greeting := s.greeting
+	s.mu.Unlock()
+	if greeting == "" {
+		greeting = "* OK [CAPABILITY IMAP4rev1] fakeIMAPServer ready"
+	}
+	writeLine(w, greeting)
 	w.Flush()
 
 	for {
@@ -326,6 +361,7 @@ func (s *fakeIMAPServer) handleConn(conn net.Conn) {
 		}
 		s.mu.Lock()
 		s.commandLog = append(s.commandLog, logged)
+		s.commandLines = append(s.commandLines, line)
 		s.mu.Unlock()
 
 		s.mu.Lock()
@@ -508,8 +544,11 @@ func defaultFakeFolder() fakeFolder {
 // LIST-EXTENDED, and this harness needs to actually reflect that choice
 // back in its response to make the distinction testable.
 func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag, rest string) {
-	returnSubscribed := strings.Contains(strings.ToUpper(rest), "RETURN") &&
-		strings.Contains(strings.ToUpper(rest), "SUBSCRIBED")
+	upper := strings.ToUpper(rest)
+	returnSubscribed := strings.Contains(upper, "RETURN") && strings.Contains(upper, "SUBSCRIBED")
+	returnSpecialUse := strings.Contains(upper, "RETURN") && strings.Contains(upper, "SPECIAL-USE")
+	// RFC 5819 LIST-STATUS: "RETURN (... STATUS (MESSAGES ...))".
+	returnStatus := strings.Contains(upper, "RETURN") && strings.Contains(upper, "STATUS (")
 
 	s.mu.Lock()
 	folders := s.folders
@@ -524,7 +563,9 @@ func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag, rest string) {
 		if f.Subscribed && returnSubscribed {
 			attrs = append(append([]string{}, attrs...), `\Subscribed`)
 		}
-
+		if returnSpecialUse {
+			attrs = append(append([]string{}, attrs...), f.SpecialUseOnRequest...)
+		}
 		// The mailbox name is always quoted (%q, matching handleStatus's own
 		// mailbox-name formatting below) rather than written as a bare atom
 		// -- a name containing a space (e.g. "Old Project") is not valid
@@ -533,6 +574,9 @@ func (s *fakeIMAPServer) handleList(w *bufio.Writer, tag, rest string) {
 		// double-quote) matches IMAP quoted-string escaping closely enough
 		// for this harness's plain-ASCII test fixture names.
 		writeLine(w, fmt.Sprintf(`* LIST (%s) "%s" %q`, joinAttrs(attrs), f.Delimiter, f.Name))
+		if returnStatus && !containsFold(attrs, `\Noselect`) {
+			writeLine(w, fmt.Sprintf(`* STATUS %q (MESSAGES %d UNSEEN %d UIDVALIDITY %d)`, f.Name, f.Exists, f.Unseen, f.UIDValidity))
+		}
 	}
 	writeLine(w, tag+" OK LIST completed")
 	w.Flush()
@@ -736,6 +780,19 @@ func (s *fakeIMAPServer) handleUID(w *bufio.Writer, tag, rest string) {
 // for UID SEARCH, per RFC 3501 §7.2.5), preserving the matched messages'
 // order within the currently-selected folder's fakeFolder.Messages slice.
 func (s *fakeIMAPServer) handleSearch(w *bufio.Writer, tag string, isUID bool, rest string) {
+	s.mu.Lock()
+	quirk := s.fromSearchQuirk
+	s.mu.Unlock()
+	if quirk {
+		for _, m := range greenmailFromValueRe.FindAllStringSubmatch(rest, -1) {
+			if strings.ContainsAny(m[1], " :,;(") {
+				writeLine(w, tag+" BAD Search command not supported")
+				w.Flush()
+				return
+			}
+		}
+	}
+
 	tokens := tokenizeSearchKeys(rest)
 	pred, _, err := parseSearchKeySeq(tokens, 0)
 	if err != nil {
@@ -956,6 +1013,12 @@ func parseSearchKey(tokens []searchToken, pos int) (searchPredicate, int, error)
 		return func(m fakeMessage) bool {
 			return left(m) || right(m)
 		}, next2, nil
+	case "UID":
+		if pos+1 >= len(tokens) {
+			return nil, pos, fmt.Errorf("fakeIMAPServer: SEARCH: UID needs a set")
+		}
+		set := tokens[pos+1].text
+		return func(m fakeMessage) bool { return matchesSet(set, m.UID) }, pos + 2, nil
 	case "HEADER":
 		field, value, next, err := searchKeyStringArgs(tokens, pos, 2)
 		if err != nil {
@@ -1894,5 +1957,18 @@ func (s *fakeIMAPServer) commands() []string {
 	defer s.mu.Unlock()
 	out := make([]string, len(s.commandLog))
 	copy(out, s.commandLog)
+	return out
+}
+
+// greenmailFromValueRe matches the quoted value of a FROM search key, in
+// either the FROM "v" or HEADER FROM "v" form.
+var greenmailFromValueRe = regexp.MustCompile(`(?i)FROM "([^"]*)"`)
+
+// lines returns a copy of every full command line received so far.
+func (s *fakeIMAPServer) lines() []string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	out := make([]string, len(s.commandLines))
+	copy(out, s.commandLines)
 	return out
 }

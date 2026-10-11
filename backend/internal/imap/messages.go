@@ -22,14 +22,25 @@ import (
 // Gmail INBOX) that one FETCH grows to cover the whole mailbox before
 // windowing ever gets a chance to matter. This now mirrors Search's own
 // cheap-enumerate-then-bounded-fetch shape (search.go): when the server
-// supports the SORT extension (RFC 5256; both Greenmail and Gmail do), get a
+// supports the SORT extension (RFC 5256; Greenmail, Stalwart and Dovecot do
+// -- Gmail does NOT, see below), get a
 // cheap, already-correctly-date-ordered UID list with `UID SORT` (no
 // envelope/body data at all), window *that* list, and FETCH the full
-// per-message data only for the resulting handful of UIDs. Falls back to the
-// original full-scan behavior when SORT is unavailable, or in the rare case
-// a page's cursor UID can no longer be found in the freshly-sorted list
-// (e.g. that message was deleted between two page loads) -- see
-// windowSortedUIDs' doc comment.
+// per-message data only for the resulting handful of UIDs.
+//
+// Without SORT (Gmail: its CAPABILITY has no SORT, confirmed live
+// 2026-10-11 by specs/009's provider tests), messages are listed newest
+// *arrival* first instead -- UID descending, the order the server received
+// them, which is also the order Gmail's own web UI uses. The enumeration is
+// one UID SEARCH (UIDs only) and the cursor is window.Before alone, so a
+// page still FETCHes only window.Limit messages. Ordering by envelope Date
+// here would need every message's Date first: the old full-scan fallback did
+// exactly that and never finished on a ~12,000-message Gmail INBOX.
+//
+// The full scan remains only for the rare case where a capability-advertised
+// SORT fails, or a page's cursor UID can no longer be found in the
+// freshly-sorted list (e.g. that message was deleted between two page loads)
+// -- see windowSortedUIDs' doc comment.
 func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -75,9 +86,63 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 		}
 		// windowSortedUIDs returning ok=false (cursor UID no longer present)
 		// falls through to the full scan below.
+		return s.listMessagesFullScan(ctx, folder, window)
 	}
 
-	return s.listMessagesFullScan(ctx, folder, window)
+	return s.listMessagesByArrival(ctx, folder, window)
+}
+
+// listMessagesByArrival lists folder newest-arrival first (UID descending),
+// for servers without SORT: one UID SEARCH for the UIDs below the cursor,
+// then a FETCH of only the window.Limit highest. window.BeforeDate is
+// ignored -- in this order the UID alone is an exact cursor, and it stays
+// valid even if the cursor message itself was deleted meanwhile.
+func (s *Session) listMessagesByArrival(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
+	criteria := &imap.SearchCriteria{}
+	if window.Before != 0 {
+		if window.Before == 1 {
+			return []MessageSummary{}, nil
+		}
+		var below imap.UIDSet
+		below.AddRange(1, imap.UID(window.Before-1))
+		criteria.UID = []imap.UIDSet{below}
+	}
+
+	var searchData *imap.SearchData
+	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		data, err := c.UIDSearch(criteria, nil).Wait()
+		if err != nil {
+			return err
+		}
+		searchData = data
+		return nil
+	})
+	if err != nil {
+		if isCtxErr(err) {
+			s.logger().Info("imap: list messages: search canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+			return nil, fmt.Errorf("imap: list messages: search %q: %w", folder, err)
+		}
+		s.logger().Error("imap: list messages: UID SEARCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		return nil, fmt.Errorf("imap: list messages: search %q: %w", folder, &ErrUnavailable{Err: err})
+	}
+
+	all := searchData.AllUIDs()
+	uids := make([]uint32, 0, len(all))
+	for _, u := range all {
+		uids = append(uids, uint32(u))
+	}
+	// Highest UID first; RFC 3501 doesn't promise SEARCH result order.
+	sort.Slice(uids, func(i, j int) bool { return uids[i] > uids[j] })
+	if window.Limit > 0 && len(uids) > window.Limit {
+		uids = uids[:window.Limit]
+	}
+
+	summaries, err := s.fetchSummariesForUIDs(ctx, folder, uids)
+	if err != nil {
+		return nil, err
+	}
+	s.logger().Debug("imap: listed messages (arrival order)", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
+	return summaries, nil
 }
 
 // sortedUIDsNewestFirst issues `UID SORT (REVERSE DATE) UTF-8 ALL`, returning
@@ -167,7 +232,7 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 	// reentrant -- computing it inside the closure that already holds s.mu
 	// (via this very runCommand call) deadlocks every call, silently, with
 	// nothing ever reaching the wire (confirmed live while building this).
-	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
+	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions(s.partialFetchSafe()))
 
 	var buffers []*imapclient.FetchMessageBuffer
 	err := s.runCommand(ctx, func(c *imapclient.Client) error {
@@ -205,8 +270,15 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 // listMessagesFetchOptions is the baseline *imap.FetchOptions every
 // ListMessages path (sorted or full-scan) requests, factored out so both
 // paths stay identical rather than risking drift between two copies.
-func listMessagesFetchOptions() *imap.FetchOptions {
-	return &imap.FetchOptions{
+//
+// partial limits the TEXT section to snippetByteBudget bytes on the wire
+// (BODY.PEEK[TEXT]<0.N>). Without it, a page containing a few large
+// newsletters downloads megabytes just to build 2 KB previews: an INBOX
+// page on Gmail took 11 s (specs/009 provider tests, 2026-10-11). Callers
+// pass s.partialFetchSafe(), which is false only for servers known to
+// answer partial fetches with a malformed response (Greenmail, below).
+func listMessagesFetchOptions(partial bool) *imap.FetchOptions {
+	opts := &imap.FetchOptions{
 		Envelope:   true,
 		Flags:      true,
 		RFC822Size: true,
@@ -219,22 +291,11 @@ func listMessagesFetchOptions() *imap.FetchOptions {
 		// The message's own text, folded into this same round trip so each
 		// row's preview snippet (snippet.go) never costs a second FETCH —
 		// Peek so listing a folder never has the side effect of marking
-		// anything \Seen. Deliberately NOT a server-side partial/byte-range
-		// fetch (no Partial field) despite snippet.go only ever needing a
-		// small prefix: Greenmail (this project's own docker-compose.dev.yml
-		// dev/test IMAP server) sends a non-RFC-3501-compliant response for
-		// a partial BODY[] fetch -- it omits the SP the grammar requires
-		// between the echoed "<offset>" and the literal's "{size}"
-		// (`BODY[TEXT]<0>{50}` instead of `BODY[TEXT]<0> {50}`) -- which
-		// go-imap's decoder correctly rejects, failing the *entire* FETCH
-		// command, not just the snippet. mapFetchMessageBuffer truncates the
-		// received bytes to snippetByteBudget itself instead, trading "the
-		// server also limits wire bytes transferred" for "listing a folder
-		// with unusually large message bodies (e.g. inline base64 content
-		// living in the TEXT section) transfers more than snippetByteBudget
-		// over the wire before truncation" -- acceptable for now given a
-		// server-side partial fetch isn't safely usable against every real
-		// server this app might connect to, confirmed for at least one.
+		// anything \Seen. Byte-limited to snippetByteBudget when partial is
+		// set (see this function's doc comment); for servers where a
+		// partial fetch isn't safe (Greenmail: malformed "<0>{50}" response,
+		// which fails the whole FETCH), the full TEXT section is fetched and
+		// mapFetchMessageBuffer truncates it to snippetByteBudget instead.
 		BodySection: []*imap.FetchItemBodySection{
 			{
 				Specifier: imap.PartSpecifierText,
@@ -262,6 +323,10 @@ func listMessagesFetchOptions() *imap.FetchOptions {
 			},
 		},
 	}
+	if partial {
+		opts.BodySection[0].Partial = &imap.SectionPartial{Offset: 0, Size: snippetByteBudget}
+	}
+	return opts
 }
 
 // listMessagesFullScan is ListMessages' original algorithm (research.md §20:
@@ -279,7 +344,7 @@ func (s *Session) listMessagesFullScan(ctx context.Context, folder string, windo
 	var uidSet imap.UIDSet
 	uidSet.AddRange(1, 0) // 0 = "*" (unbounded)
 
-	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
+	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions(s.partialFetchSafe()))
 
 	var buffers []*imapclient.FetchMessageBuffer
 	err := s.runCommand(ctx, func(c *imapclient.Client) error {
@@ -427,10 +492,9 @@ func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 			rawHeaders = section.Bytes
 		}
 	}
-	// The fetch itself has no server-side byte limit on the TEXT section
-	// (messages.go's FetchOptions doc comment: a partial/byte-range request
-	// isn't safely usable against every real IMAP server), so the budget is
-	// enforced here instead, on whatever came back over the wire. The
+	// The fetch is byte-limited server-side where that's safe
+	// (listMessagesFetchOptions); the budget is enforced here too for the
+	// servers where it isn't (Greenmail), on whatever came back. The
 	// header-fields section is already just two short header lines —
 	// nowhere near this budget in practice, so it isn't separately capped.
 	if len(rawText) > snippetByteBudget {

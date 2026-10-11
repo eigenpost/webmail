@@ -94,17 +94,24 @@ func (s *Session) storeFlags(ctx context.Context, numSet imap.NumSet, op imap.St
 
 // ResolveSpecialFolder finds the real folder name for a well-known mailbox
 // role. Implements Engine.ResolveSpecialFolder (contracts/engine.go.md).
-// Per the contract this re-lists folders live on every call (via
-// ListFolders) rather than caching a resolved name, so a folder created or
-// renamed mid-session is picked up on the next call.
+// Per the contract this re-lists folders live on every call (one LIST,
+// without ListFolders' counts) rather than caching a resolved name, so a
+// folder created or renamed mid-session is picked up on the next call.
 func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error) {
 	if err := ctx.Err(); err != nil {
 		return "", err
 	}
 
-	folders, err := s.ListFolders(ctx)
+	// Names and attributes only: one LIST, no per-folder STATUS (specs/009:
+	// draft autosave resolves Drafts on every save).
+	listData, err := s.listMailboxes(ctx, false)
 	if err != nil {
 		return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, err)
+	}
+	folders := make([]Folder, 0, len(listData))
+	for _, ld := range listData {
+		f, _ := folderFromListData(ld)
+		folders = append(folders, f)
 	}
 
 	var specialUseAttr string
