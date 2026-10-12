@@ -2,20 +2,47 @@ package smtp
 
 import (
 	"bytes"
+	"errors"
 	"io"
 	"time"
 
 	"github.com/emersion/go-message/mail"
 )
 
-// composeMIME turns msg into a streamed RFC 5322/MIME message, per S013 and
+// maxMessageBytes caps the composed message Send delivers. It is the same
+// 35 MiB as the API's compose request cap (internal/api
+// maxComposeRequestBytes, specs/009 research.md §8); that constant is
+// unexported and api imports this package, so the value is repeated here.
+const maxMessageBytes = 35 << 20
+
+// errMessageTooLarge is returned by boundedBuffer once maxMessageBytes would
+// be exceeded.
+var errMessageTooLarge = errors.New("composed message exceeds the 35 MiB limit")
+
+// boundedBuffer is a bytes.Buffer that refuses to grow past max bytes.
+type boundedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > b.max {
+		return 0, errMessageTooLarge
+	}
+	return b.buf.Write(p)
+}
+
+// composeMIME turns msg into a complete RFC 5322/MIME message, per S013 and
 // research.md §10 / data-model.md's OutgoingMessage notes:
 //
-//   - The returned io.Reader is the fully composed message (headers + body),
-//     produced via go-message/mail.Writer on the other end of an io.Pipe so
-//     that draining the reader (e.g. via the SMTP DATA command's writer)
-//     pulls Attachment.Content through in whatever chunks the caller reads
-//     in — this package never buffers attachment content in memory.
+//   - The whole message is composed (attachment content read and encoded)
+//     before Send issues any SMTP command, so invalid input -- e.g. bad
+//     base64 behind an Attachment.Content reader -- fails the send before
+//     MAIL FROM instead of truncating a message mid-DATA (specs/011
+//     research.md R2, B6). Any compose failure is an *ErrInvalidMessage.
+//   - Principle I: holding the message in memory is acceptable here only
+//     because it is size-bounded by maxMessageBytes; exceeding it is an
+//     *ErrInvalidMessage too. Attachment content is still read in chunks.
 //   - The returned []string is the full SMTP envelope recipient list
 //     (To ∪ Cc ∪ Bcc) the caller should RCPT TO. Bcc addresses are included
 //     here but are never written into the composed headers, so recipients
@@ -34,12 +61,12 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 
 	header := buildHeader(msg, false)
 
-	pr, pw := io.Pipe()
-	go func() {
-		pw.CloseWithError(writeMessage(pw, header, msg))
-	}()
+	out := &boundedBuffer{max: maxMessageBytes}
+	if err := writeMessage(out, header, msg); err != nil {
+		return nil, nil, &ErrInvalidMessage{Reason: "compose: " + err.Error()}
+	}
 
-	return pr, recipients, nil
+	return bytes.NewReader(out.buf.Bytes()), recipients, nil
 }
 
 // ComposeStored composes msg as a complete message for storing in a mail

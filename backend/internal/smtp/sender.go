@@ -73,9 +73,10 @@ type OutgoingMessage struct {
 	Date time.Time
 }
 
-// Attachment is one file attached to an OutgoingMessage. Content is streamed
-// into the MIME writer, never fully buffered by this package (mirrors
-// internal/imap's BodyPartMeta streaming contract on the fetch side).
+// Attachment is one file attached to an OutgoingMessage. Content is read in
+// chunks into the MIME writer. Send composes the whole message before MAIL
+// FROM into a buffer capped at 35 MiB (composeMIME), so a read error fails
+// the send before anything is delivered.
 type Attachment struct {
 	Filename string
 	MIMEType string

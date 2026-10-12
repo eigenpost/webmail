@@ -39,6 +39,12 @@ type fakeSMTPServer struct {
 	hangCmds        map[string]bool
 	recipientReject map[string]string // address -> rejection reason
 	lastData        []byte
+	mailCmds        int // MAIL FROM commands received
+	completedData   int // DATA commands that ended with the terminating "."
+
+	// dataEnded receives one value each time a DATA command finishes on the
+	// server side, completed or not, so tests can wait for the outcome.
+	dataEnded chan struct{}
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -96,6 +102,7 @@ func newFakeSMTPServer(t *testing.T, opts ...fakeServerOption) *fakeSMTPServer {
 		recipientReject: make(map[string]string),
 		closed:          make(chan struct{}),
 		srvDone:         make(chan struct{}),
+		dataEnded:       make(chan struct{}, 8),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -191,7 +198,25 @@ func (sess *fakeSMTPSession) Auth(mech string) (sasl.Server, error) {
 	}), nil
 }
 
+// mailCount reports how many MAIL FROM commands the server has received.
+func (s *fakeSMTPServer) mailCount() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.mailCmds
+}
+
+// completedMessages reports how many messages the server accepted with a
+// complete DATA section (terminated by ".").
+func (s *fakeSMTPServer) completedMessages() int {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.completedData
+}
+
 func (sess *fakeSMTPSession) Mail(from string, opts *gosmtp.MailOptions) error {
+	sess.srv.mu.Lock()
+	sess.srv.mailCmds++
+	sess.srv.mu.Unlock()
 	sess.srv.waitIfHang("MAIL")
 	if !sess.authed {
 		return gosmtp.ErrAuthRequired
@@ -223,6 +248,13 @@ func (sess *fakeSMTPSession) Data(r io.Reader) error {
 		return gosmtp.ErrAuthRequired
 	}
 
+	defer func() {
+		select {
+		case sess.srv.dataEnded <- struct{}{}:
+		default:
+		}
+	}()
+
 	b, err := io.ReadAll(r)
 	if err != nil {
 		return err
@@ -230,6 +262,7 @@ func (sess *fakeSMTPSession) Data(r io.Reader) error {
 
 	sess.srv.mu.Lock()
 	sess.srv.lastData = b
+	sess.srv.completedData++
 	sess.srv.mu.Unlock()
 
 	return nil

@@ -148,7 +148,11 @@ func TestSend_DeliveredMessageHasNoBccButStoredCopyDoes(t *testing.T) {
 	srv.mu.Lock()
 	delivered := srv.lastData
 	srv.mu.Unlock()
-	if bytes.Contains(bytes.ToLower(delivered), []byte("bcc")) {
+	// Match the header line and the addresses, not the bare letters "bcc",
+	// which random hex MIME boundaries can contain.
+	lower := bytes.ToLower(delivered)
+	if bytes.HasPrefix(lower, []byte("bcc:")) || bytes.Contains(lower, []byte("\nbcc:")) ||
+		bytes.Contains(lower, []byte("bcc1@example.com")) || bytes.Contains(lower, []byte("bcc2@example.com")) {
 		t.Fatalf("delivered DATA mentions Bcc:\n%s", delivered)
 	}
 	if !bytes.Contains(delivered, []byte("<"+msg.MessageID+">")) {

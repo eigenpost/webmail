@@ -2,12 +2,14 @@ package smtp
 
 import (
 	"context"
+	"crypto/tls"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
 	"net"
 	"strconv"
+	"time"
 
 	sasl "github.com/emersion/go-sasl"
 	gosmtp "github.com/emersion/go-smtp"
@@ -55,24 +57,27 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 		return SendResult{}, err
 	}
 
-	conn, err := connect(ctx, cfg)
-	if err != nil {
-		c.logger().Error("smtp: send: connect failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
-		return SendResult{}, err
-	}
-	defer conn.Close()
-
 	// Generate the Message-Id once here so composeMIME's header and the
 	// returned SendResult.MessageID report the exact same value.
 	if msg.MessageID == "" {
 		msg.MessageID = GenerateMessageID()
 	}
 
+	// The whole message is composed before connecting, so invalid input
+	// never reaches the server and no goroutine is left behind by an early
+	// return (specs/011 research.md R2: B6, B7).
 	body, recipients, err := composeMIME(msg)
 	if err != nil {
-		c.logger().Error("smtp: send: compose failed", "accountID", cfg.AccountID, "error", err)
+		c.logger().Info("smtp: send: compose failed", "accountID", cfg.AccountID, "error", err)
 		return SendResult{}, err
 	}
+
+	conn, err := connect(ctx, cfg)
+	if err != nil {
+		c.logger().Error("smtp: send: connect failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
+		return SendResult{}, err
+	}
+	defer closeClient(conn)
 
 	if err := awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
 		return cl.Mail(msg.From, nil)
@@ -108,17 +113,7 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 		return SendResult{}, &SendRejected{Rejected: rejected}
 	}
 
-	if err := awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
-		dataCmd, dataErr := cl.Data()
-		if dataErr != nil {
-			return dataErr
-		}
-		if _, copyErr := io.Copy(dataCmd, body); copyErr != nil {
-			_ = dataCmd.Close()
-			return copyErr
-		}
-		return dataCmd.Close()
-	}); err != nil {
+	if err := sendData(ctx, conn, body); err != nil {
 		if isCtxErr(err) {
 			c.logger().Info("smtp: send: DATA canceled", "accountID", cfg.AccountID, "error", err)
 			return SendResult{}, err
@@ -148,62 +143,141 @@ func (c *Client) Capabilities(ctx context.Context, cfg SMTPConfig) (map[string]b
 	return caps, nil
 }
 
+// handshakeTimeout bounds dial, greeting, EHLO, STARTTLS and AUTH even
+// when ctx has no deadline, so a server that accepts TCP and goes silent
+// cannot hang a send (FR-006; specs/011 research.md R5, B17). A var so
+// tests can shorten it.
+var handshakeTimeout = 15 * time.Second
+
 // connect dials cfg's host, negotiates TLS per cfg.TLSMode, issues EHLO, and
-// authenticates via go-sasl, honoring ctx cancellation during the EHLO/AUTH
-// round trips per data-model.md "State transitions (SMTPConfig connection)"
-// and research.md §9/§11 — mirroring internal/imap/session.go's Connect
-// (dial outside the cancellation wrapper since go-smtp's Dial* functions
-// are not themselves ctx-aware, same as imapclient's; EHLO/AUTH each go
-// through the awaitCancelable wrapper below).
+// authenticates via go-sasl, all within ctx and handshakeTimeout
+// (data-model.md "State transitions (SMTPConfig connection)").
 func connect(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
-	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
-
-	var client *gosmtp.Client
-	var err error
-	switch cfg.TLSMode {
-	case imap.TLSModeTLS:
-		client, err = gosmtp.DialTLS(addr, nil)
-	case imap.TLSModeStartTLS:
-		client, err = gosmtp.DialStartTLS(addr, nil)
-	case imap.TLSModeNone:
-		client, err = gosmtp.Dial(addr)
-	default:
-		return nil, fmt.Errorf("smtp: connect: unknown TLS mode %q", cfg.TLSMode)
-	}
+	client, err := handshake(ctx, cfg)
 	if err != nil {
-		return nil, fmt.Errorf("smtp: connect: %w", &ErrUnavailable{Err: err})
-	}
-
-	if err := awaitCancelable(ctx, client, func(c *gosmtp.Client) error {
-		return c.Hello(clientHelloName)
-	}); err != nil {
-		_ = client.Close()
-		if isCtxErr(err) {
-			return nil, fmt.Errorf("smtp: connect: ehlo: %w", err)
-		}
-		return nil, fmt.Errorf("smtp: connect: ehlo: %w", &ErrUnavailable{Err: err})
-	}
-
-	if cfg.Username != "" {
-		auth := sasl.NewPlainClient("", cfg.Username, cfg.Secret)
-		if err := awaitCancelable(ctx, client, func(c *gosmtp.Client) error {
-			return c.Auth(auth)
-		}); err != nil {
-			_ = client.Close()
-			if isCtxErr(err) {
-				return nil, fmt.Errorf("smtp: connect: auth: %w", err)
-			}
-			return nil, fmt.Errorf("smtp: connect: auth: %w", &ErrReauthRequired{Err: err})
-		}
+		return nil, err
 	}
 
 	slog.Default().Debug("smtp: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port)
 
 	return client, nil
+}
+
+// handshake dials cfg and completes the greeting, EHLO, the TLS upgrade
+// (for STARTTLS) and AUTH within handshakeTimeout. If ctx is done or the
+// deadline passes first, the connection is closed, which unblocks the
+// go-smtp call in progress. A caller cancellation is returned as the ctx
+// error; the deadline and other failures as *ErrUnavailable; an AUTH
+// rejection as *ErrReauthRequired.
+func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
+	hctx, cancel := context.WithTimeout(ctx, handshakeTimeout)
+	defer cancel()
+
+	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	tlsConfig := &tls.Config{ServerName: cfg.Host}
+
+	var conn net.Conn
+	var err error
+	switch cfg.TLSMode {
+	case imap.TLSModeTLS:
+		conn, err = (&tls.Dialer{Config: tlsConfig}).DialContext(hctx, "tcp", addr)
+	case imap.TLSModeStartTLS, imap.TLSModeNone:
+		conn, err = (&net.Dialer{}).DialContext(hctx, "tcp", addr)
+	default:
+		return nil, fmt.Errorf("smtp: connect: unknown TLS mode %q", cfg.TLSMode)
+	}
+	if err != nil {
+		return nil, handshakeError(ctx, "dial", err)
+	}
+
+	// Closing conn when hctx ends unblocks greet/EHLO/STARTTLS/AUTH; go-smtp
+	// resets its own conn deadlines inside those calls, so a deadline set
+	// here would not hold.
+	stop := context.AfterFunc(hctx, func() {
+		if cerr := conn.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+			slog.Default().Debug("smtp: connect: close after handshake deadline", "accountID", cfg.AccountID, "error", cerr)
+		}
+	})
+
+	step := "ehlo"
+	var client *gosmtp.Client
+	if cfg.TLSMode == imap.TLSModeStartTLS {
+		client, err = gosmtp.NewClientStartTLS(conn, tlsConfig)
+	} else {
+		client = gosmtp.NewClient(conn)
+	}
+	if err == nil {
+		err = client.Hello(clientHelloName)
+	}
+	if err == nil && cfg.Username != "" {
+		step = "auth"
+		err = client.Auth(sasl.NewPlainClient("", cfg.Username, cfg.Secret))
+	}
+
+	fired := !stop()
+	if fired || err != nil {
+		if client != nil {
+			closeClient(client)
+		} else if cerr := conn.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+			slog.Default().Debug("smtp: connect: close after failed handshake", "accountID", cfg.AccountID, "error", cerr)
+		}
+	}
+	switch {
+	case fired:
+		// hctx ended and conn is (being) closed: whatever the handshake
+		// returned, the connection is unusable.
+		return nil, handshakeError(ctx, step, hctx.Err())
+	case err != nil && step == "auth":
+		return nil, fmt.Errorf("smtp: connect: auth: %w", &ErrReauthRequired{Err: err})
+	case err != nil:
+		return nil, handshakeError(ctx, step, err)
+	}
+	return client, nil
+}
+
+// handshakeError classifies a dial/handshake failure: the caller's own
+// cancellation stays a ctx error; anything else, including the handshake
+// deadline, is *ErrUnavailable.
+func handshakeError(ctx context.Context, step string, err error) error {
+	if ctxErr := ctx.Err(); ctxErr != nil {
+		return fmt.Errorf("smtp: connect: %s: %w", step, ctxErr)
+	}
+	if errors.Is(err, context.DeadlineExceeded) {
+		err = fmt.Errorf("no response within %s", handshakeTimeout)
+	}
+	return fmt.Errorf("smtp: connect: %s: %w", step, &ErrUnavailable{Err: err})
+}
+
+// sendData issues DATA and writes body. On any error after DATA is
+// accepted, the connection is closed without the terminating ".", so the
+// server discards the partial message instead of delivering it truncated
+// (B6): go-smtp's DataCommand.Close always ends DATA, so it is only called
+// once the whole body is written.
+func sendData(ctx context.Context, conn *gosmtp.Client, body io.Reader) error {
+	return awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
+		dataCmd, err := cl.Data()
+		if err != nil {
+			return err
+		}
+		if _, err := io.Copy(dataCmd, body); err != nil {
+			closeClient(cl)
+			return err
+		}
+		return dataCmd.Close()
+	})
+}
+
+// closeClient closes the connection under client without sending QUIT. A
+// second close (after a cancellation or a failed DATA already closed it)
+// is expected and not logged.
+func closeClient(client *gosmtp.Client) {
+	if err := client.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		slog.Default().Debug("smtp: close connection", "error", err)
+	}
 }
 
 // awaitCancelable runs fn(client) in a goroutine and blocks until either it
@@ -228,7 +302,7 @@ func awaitCancelable(ctx context.Context, client *gosmtp.Client, fn func(*gosmtp
 	case err := <-done:
 		return err
 	case <-ctx.Done():
-		_ = client.Close()
+		closeClient(client)
 		return ctx.Err()
 	}
 }

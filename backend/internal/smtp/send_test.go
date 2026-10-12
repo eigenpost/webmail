@@ -1,13 +1,18 @@
 package smtp
 
 import (
+	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
+	"io"
 	"net"
 	"runtime"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
+	"testing/iotest"
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
@@ -327,5 +332,308 @@ func testSMTPConfig(addr string) SMTPConfig {
 		TLSMode:   imap.TLSModeNone,
 		Username:  "user",
 		Secret:    "pass",
+	}
+}
+
+// TestSend_InvalidAttachmentRejectedBeforeMailFrom proves an attachment
+// whose base64 content is invalid fails the send as an invalid message
+// before any SMTP command is issued: the server never sees MAIL FROM, so
+// nothing can be delivered (B6).
+func TestSend_InvalidAttachmentRejectedBeforeMailFrom(t *testing.T) {
+	tests := []struct {
+		name    string
+		content func() io.Reader
+	}{
+		{
+			name: "invalid base64",
+			content: func() io.Reader {
+				valid := base64.StdEncoding.EncodeToString(bytes.Repeat([]byte("a"), 64*1024))
+				return base64.NewDecoder(base64.StdEncoding, strings.NewReader(valid+"!!!!"))
+			},
+		},
+		{
+			name: "reader fails after 64 KiB",
+			content: func() io.Reader {
+				return io.MultiReader(bytes.NewReader(bytes.Repeat([]byte("a"), 64*1024)), iotest.ErrReader(errors.New("read failed")))
+			},
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newFakeSMTPServer(t)
+			defer srv.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			msg := OutgoingMessage{
+				From:     "alice@example.com",
+				To:       []string{"bob@example.com"},
+				Subject:  "Bad attachment",
+				TextBody: "see attached",
+				Attachments: []Attachment{
+					{Filename: "a.bin", MIMEType: "application/octet-stream", Content: tt.content()},
+				},
+			}
+
+			_, err := (&Client{}).Send(ctx, testSMTPConfig(srv.Addr()), msg)
+			var invalid *ErrInvalidMessage
+			if !errors.As(err, &invalid) {
+				t.Errorf("Send() error = %v, want *ErrInvalidMessage", err)
+			}
+			if n := srv.mailCount(); n != 0 {
+				t.Errorf("server saw %d MAIL command(s), want 0", n)
+			}
+			if n := srv.completedMessages(); n != 0 {
+				t.Errorf("server accepted %d message(s), want 0", n)
+			}
+		})
+	}
+}
+
+// TestComposeMIME_OverCapFails proves composing stops with
+// errMessageTooLarge once the bounded buffer's cap is reached, so a message
+// over maxMessageBytes is never held whole. It uses a small cap through the
+// same writer path; a real 35 MiB compose is too slow for the unit suite.
+func TestComposeMIME_OverCapFails(t *testing.T) {
+	msg := OutgoingMessage{
+		From:     "alice@example.com",
+		To:       []string{"bob@example.com"},
+		TextBody: "big",
+		Attachments: []Attachment{
+			{Filename: "big.bin", Content: io.LimitReader(zeroReader{}, 64*1024)},
+		},
+	}
+
+	out := &boundedBuffer{max: 16 * 1024}
+	err := writeMessage(out, buildHeader(msg, false), msg)
+	if !errors.Is(err, errMessageTooLarge) {
+		t.Fatalf("writeMessage() error = %v, want errMessageTooLarge", err)
+	}
+	if out.buf.Len() > out.max {
+		t.Fatalf("buffer holds %d bytes, cap %d", out.buf.Len(), out.max)
+	}
+	if maxMessageBytes != 35<<20 {
+		t.Fatalf("maxMessageBytes = %d, want 35 MiB (the compose request cap)", maxMessageBytes)
+	}
+}
+
+type zeroReader struct{}
+
+func (zeroReader) Read(p []byte) (int, error) {
+	clear(p)
+	return len(p), nil
+}
+
+// TestSendData_WriteFailureNeverEndsData proves that when writing the
+// message fails partway through DATA, the connection is dropped without the
+// terminating ".", so the server never accepts a truncated message (B6).
+func TestSendData_WriteFailureNeverEndsData(t *testing.T) {
+	srv := newFakeSMTPServer(t)
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	cl, err := connect(ctx, testSMTPConfig(srv.Addr()))
+	if err != nil {
+		t.Fatalf("connect() error = %v", err)
+	}
+	defer cl.Close()
+
+	if err := cl.Mail("alice@example.com", nil); err != nil {
+		t.Fatalf("Mail() error = %v", err)
+	}
+	if err := cl.Rcpt("bob@example.com", nil); err != nil {
+		t.Fatalf("Rcpt() error = %v", err)
+	}
+
+	// More than the client's write buffer, so part of the body really
+	// reaches the server before the failure.
+	body := io.MultiReader(
+		strings.NewReader("Subject: partial\r\n\r\n"),
+		bytes.NewReader(bytes.Repeat([]byte("line of body text\r\n"), 4096)),
+		iotest.ErrReader(errors.New("write failed")),
+	)
+	if err := sendData(ctx, cl, body); err == nil {
+		t.Fatalf("sendData() error = nil, want the write error")
+	}
+
+	select {
+	case <-srv.dataEnded:
+	case <-time.After(5 * time.Second):
+		t.Fatalf("server DATA handler did not finish after the client failed")
+	}
+	if n := srv.completedMessages(); n != 0 {
+		t.Fatalf("server accepted %d message(s) after a failed DATA, want 0", n)
+	}
+}
+
+// TestSend_RejectedRecipientLeavesNoGoroutine proves an early return after
+// RCPT TO leaves no goroutine behind (B7: the old pipe writer stayed blocked
+// forever holding the composed message).
+func TestSend_RejectedRecipientLeavesNoGoroutine(t *testing.T) {
+	baseline := goroutineCountSettled(t)
+
+	func() {
+		srv := newFakeSMTPServer(t, withRecipientOutcome(map[string]string{
+			"bob@example.com": "no such user",
+		}))
+		defer srv.Close()
+
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		defer cancel()
+
+		msg := OutgoingMessage{
+			From:     "alice@example.com",
+			To:       []string{"bob@example.com"},
+			TextBody: "hello",
+			Attachments: []Attachment{
+				{Filename: "a.txt", Content: strings.NewReader(strings.Repeat("x", 256*1024))},
+			},
+		}
+		_, err := (&Client{}).Send(ctx, testSMTPConfig(srv.Addr()), msg)
+		var rejected *SendRejected
+		if !errors.As(err, &rejected) {
+			t.Fatalf("Send() error = %v, want *SendRejected", err)
+		}
+	}()
+
+	deadline := time.Now().Add(2 * time.Second)
+	after := goroutineCountSettled(t)
+	for after > baseline && time.Now().Before(deadline) {
+		time.Sleep(20 * time.Millisecond)
+		after = goroutineCountSettled(t)
+	}
+	if after > baseline {
+		t.Fatalf("goroutines after Send = %d, baseline = %d: %d leaked", after, baseline, after-baseline)
+	}
+}
+
+// silentServer accepts TCP connections and never writes a byte, the B17
+// "accepts and goes silent" server. Connections are closed at cleanup.
+func silentServer(t *testing.T) string {
+	t.Helper()
+
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatalf("listen: %v", err)
+	}
+
+	var mu sync.Mutex
+	var conns []net.Conn
+	done := make(chan struct{})
+	go func() {
+		defer close(done)
+		for {
+			c, err := ln.Accept()
+			if err != nil {
+				return
+			}
+			mu.Lock()
+			conns = append(conns, c)
+			mu.Unlock()
+		}
+	}()
+
+	t.Cleanup(func() {
+		if err := ln.Close(); err != nil {
+			t.Errorf("close listener: %v", err)
+		}
+		<-done
+		mu.Lock()
+		defer mu.Unlock()
+		for _, c := range conns {
+			if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+				t.Errorf("close conn: %v", err)
+			}
+		}
+	})
+	return ln.Addr().String()
+}
+
+// TestSend_SilentServerFailsWithinHandshakeDeadline proves dial, greeting
+// and STARTTLS are bounded by handshakeTimeout even when ctx has no
+// deadline (B17).
+func TestSend_SilentServerFailsWithinHandshakeDeadline(t *testing.T) {
+	old := handshakeTimeout
+	handshakeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = old })
+
+	for _, mode := range []imap.TLSMode{imap.TLSModeNone, imap.TLSModeStartTLS, imap.TLSModeTLS} {
+		t.Run(string(mode), func(t *testing.T) {
+			cfg := testSMTPConfig(silentServer(t))
+			cfg.TLSMode = mode
+
+			msg := OutgoingMessage{
+				From:     "alice@example.com",
+				To:       []string{"bob@example.com"},
+				TextBody: "hello",
+			}
+
+			errc := make(chan error, 1)
+			start := time.Now()
+			go func() {
+				_, err := (&Client{}).Send(context.Background(), cfg, msg)
+				errc <- err
+			}()
+
+			select {
+			case err := <-errc:
+				var unavailable *ErrUnavailable
+				if !errors.As(err, &unavailable) {
+					t.Fatalf("Send() error = %v, want *ErrUnavailable", err)
+				}
+				if elapsed := time.Since(start); elapsed > 2*time.Second {
+					t.Fatalf("Send() took %v, want about the handshake deadline", elapsed)
+				}
+			case <-time.After(3 * time.Second):
+				t.Fatalf("Send() still blocked after 3s against a silent server")
+			}
+		})
+	}
+}
+
+// TestSend_SilentAuthFailsWithinHandshakeDeadline proves AUTH is inside the
+// handshake deadline: a server that answers EHLO but never answers AUTH
+// makes Send fail with *ErrUnavailable even when ctx has no deadline
+// (FR-006, B17).
+func TestSend_SilentAuthFailsWithinHandshakeDeadline(t *testing.T) {
+	old := handshakeTimeout
+	handshakeTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { handshakeTimeout = old })
+
+	srv := newFakeSMTPServer(t, withHangCommand("AUTH"))
+	t.Cleanup(srv.Close)
+
+	msg := OutgoingMessage{
+		From:     "alice@example.com",
+		To:       []string{"bob@example.com"},
+		TextBody: "hello",
+	}
+
+	errc := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, err := (&Client{}).Send(context.Background(), testSMTPConfig(srv.Addr()), msg)
+		errc <- err
+	}()
+
+	select {
+	case err := <-errc:
+		var unavailable *ErrUnavailable
+		if !errors.As(err, &unavailable) {
+			t.Fatalf("Send() error = %v, want *ErrUnavailable", err)
+		}
+		var reauth *ErrReauthRequired
+		if errors.As(err, &reauth) {
+			t.Fatalf("Send() error = %v, misclassified the deadline as ErrReauthRequired", err)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("Send() took %v, want about the handshake deadline", elapsed)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatalf("Send() still blocked after 3s against a server silent on AUTH")
 	}
 }
