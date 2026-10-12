@@ -9,6 +9,15 @@ import { MessageView } from '@/components/message-view'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { TwoFactorChallenge } from '@/components/two-factor-challenge'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -45,6 +54,13 @@ function MailboxView() {
   const [selectedMessage, setSelectedMessage] = useState<MessageSummary | null>(null)
   const [composing, setComposing] = useState(false)
   const [composeInitialValues, setComposeInitialValues] = useState<ComposeInitialValues | undefined>(undefined)
+  // A new id per New message / Reply / Forward remounts ComposeView with that
+  // action's initial values (F6).
+  const [composeKey, setComposeKey] = useState(0)
+  // Reported by ComposeView: the draft differs from its initial values.
+  const [composeDirty, setComposeDirty] = useState(false)
+  // A navigation held back by "Discard draft?" until the person answers.
+  const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null)
   // The docked composer's height is a resizable split of `MessageView`'s pane (drag
   // handle below), not a fixed size — `composeFullScreen` overrides that split by
   // having the composer grow to fill all of `<main>` instead of its fixed slice,
@@ -140,7 +156,21 @@ function MailboxView() {
     },
   })
 
+  /** Runs `action` (which closes compose) now, or after "Discard draft?" when the
+   * open draft has been edited. */
+  function guardDraft(action: () => void) {
+    if (composing && composeDirty) {
+      setPendingDiscard(() => action)
+    } else {
+      action()
+    }
+  }
+
   function handleSelectFolder(folderName: string) {
+    guardDraft(() => selectFolder(folderName))
+  }
+
+  function selectFolder(folderName: string) {
     setFolderNotice(null)
     setOpenMessageGone(false)
     setSelectedFolder(folderName)
@@ -149,7 +179,16 @@ function MailboxView() {
     closeCompose()
   }
 
-  async function handleSelectMessage(message: MessageSummary) {
+  function handleSelectMessage(message: MessageSummary) {
+    // Re-selecting the open message is not navigation: compose stays as it is.
+    if (selectedMessage?.uid === message.uid) {
+      void openMessage(message)
+      return
+    }
+    guardDraft(() => void openMessage(message))
+  }
+
+  async function openMessage(message: MessageSummary) {
     // Re-selecting the message that's already open (e.g. clicking its row again
     // right after marking it unread from that same row) must not re-run the
     // auto-mark-read logic below — otherwise an explicit "mark unread" on the open
@@ -159,8 +198,8 @@ function MailboxView() {
     const isAlreadyOpen = selectedMessage?.uid === message.uid
     setOpenMessageGone(false)
     setSelectedMessage(message)
-    closeCompose()
     if (isAlreadyOpen) return
+    closeCompose()
     // Opening a message never implicitly marks it read on its own: the backend
     // fetches the body with IMAP's Peek flag specifically to avoid that side effect
     // (body.go), so the frontend has to do it explicitly here. Best-effort — if the
@@ -189,20 +228,31 @@ function MailboxView() {
 
   function closeCompose() {
     setComposing(false)
+    setComposeDirty(false)
     setComposeInitialValues(undefined)
     setComposeFullScreen(false)
+  }
+
+  function openCompose(initialValues: ComposeInitialValues | undefined) {
+    setComposeInitialValues(initialValues)
+    setComposeKey((key) => key + 1)
+    setComposeDirty(false)
+    setComposeFullScreen(false)
+    setComposing(true)
   }
 
   function handleCompose() {
-    setComposeInitialValues(undefined)
-    setComposeFullScreen(false)
-    setComposing(true)
+    guardDraft(() => openCompose(undefined))
   }
 
   function handleReply(initialValues: ComposeInitialValues) {
-    setComposeInitialValues(initialValues)
-    setComposeFullScreen(false)
-    setComposing(true)
+    guardDraft(() => openCompose(initialValues))
+  }
+
+  function handleDiscardDraft() {
+    const action = pendingDiscard
+    setPendingDiscard(null)
+    action?.()
   }
 
   const MIN_DOCK_HEIGHT = 220
@@ -241,11 +291,11 @@ function MailboxView() {
       : undefined
 
   function handleSelectPreviousMessage() {
-    if (hasPreviousMessage) void handleSelectMessage(messageOrder[currentMessageIndex - 1])
+    if (hasPreviousMessage) handleSelectMessage(messageOrder[currentMessageIndex - 1])
   }
 
   function handleSelectNextMessage() {
-    if (hasNextMessage) void handleSelectMessage(messageOrder[currentMessageIndex + 1])
+    if (hasNextMessage) handleSelectMessage(messageOrder[currentMessageIndex + 1])
   }
 
   /** Called by `MessageList`'s row archive/delete actions when the removed message
@@ -347,7 +397,14 @@ function MailboxView() {
           </section>
           <main className="flex min-h-0 flex-col">
             {paneCompose ? (
-              <ComposeView accountId={accountId} onClose={closeCompose} initialValues={composeInitialValues} />
+              <ComposeView
+                key={composeKey}
+                accountId={accountId}
+                fromAddress={imapUsername ?? ''}
+                onClose={closeCompose}
+                initialValues={composeInitialValues}
+                onDirtyChange={setComposeDirty}
+              />
             ) : (
               <>
                 <div className={cn('min-h-0 flex-1', dockedCompose && composeFullScreen && 'hidden')}>
@@ -393,11 +450,14 @@ function MailboxView() {
                     className={cn('flex flex-col border-t', composeFullScreen ? 'min-h-0 flex-1' : 'shrink-0')}
                   >
                     <ComposeView
+                      key={composeKey}
                       accountId={accountId}
+                      fromAddress={imapUsername ?? ''}
                       onClose={closeCompose}
                       initialValues={composeInitialValues}
                       isFullScreen={composeFullScreen}
                       onToggleFullScreen={() => setComposeFullScreen((full) => !full)}
+                      onDirtyChange={setComposeDirty}
                     />
                   </div>
                 )}
@@ -406,6 +466,24 @@ function MailboxView() {
           </main>
         </div>
       </SidebarInset>
+      <AlertDialog
+        open={pendingDiscard !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDiscard(null)
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard draft?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={handleDiscardDraft}>
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SidebarProvider>
   )
 }
