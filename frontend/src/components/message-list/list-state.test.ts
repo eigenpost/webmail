@@ -1,0 +1,311 @@
+import { describe, expect, it } from 'vitest'
+import type { MessageSummary } from '@/lib/api-types'
+import {
+  displayMessage,
+  initialListState,
+  keyOf,
+  listReducer,
+  nextAfterRemoval,
+  type ListEvent,
+  type ListRow,
+  type ListState,
+} from './list-state'
+
+function message(uid: number, date: string, extra: Partial<MessageSummary> = {}): MessageSummary {
+  return {
+    uid,
+    envelope: {
+      from: [{ name: '', mailbox: 'alice', host: 'example.com', email: 'alice@example.com' }],
+      to: [{ name: '', mailbox: 'bob', host: 'example.com', email: 'bob@example.com' }],
+      subject: `Message ${uid}`,
+      date,
+    },
+    flags: [],
+    size: 100,
+    snippet: '',
+    hasAttachments: false,
+    ...extra,
+  }
+}
+
+function row(uid: number, day: number, extra: Partial<MessageSummary> = {}, folder = 'INBOX'): ListRow {
+  return { folder, message: message(uid, `2026-07-${String(day).padStart(2, '0')}T10:00:00Z`, extra) }
+}
+
+function apply(state: ListState, ...events: ListEvent[]): ListState {
+  return events.reduce(listReducer, state)
+}
+
+const keys = (state: ListState) => state.rows.map(keyOf)
+
+/** A list on generation 1 holding rows 30, 20, 10 (newest first). */
+function loaded(extra: Partial<MessageSummary> = {}): ListState {
+  return apply(
+    initialListState(),
+    { type: 'reset', generation: 1 },
+    { type: 'pageLoaded', generation: 1, rows: [row(30, 30, extra), row(20, 20, extra), row(10, 10, extra)], hasMore: true },
+  )
+}
+
+describe('listReducer', () => {
+  describe('pageLoaded', () => {
+    it('appends rows not already present and sets the cursor from the page', () => {
+      const state = apply(loaded(), {
+        type: 'pageLoaded',
+        generation: 1,
+        rows: [row(10, 10), row(5, 5)],
+        hasMore: false,
+      })
+      expect(keys(state)).toEqual(['INBOX:30', 'INBOX:20', 'INBOX:10', 'INBOX:5'])
+      expect(state.pages).toEqual({
+        before: 5,
+        beforeDate: '2026-07-05T10:00:00Z',
+        hasMore: false,
+        loading: false,
+        error: null,
+      })
+    })
+
+    it('marks the previews of new rows pending', () => {
+      const state = loaded({ previewPending: true })
+      expect(state.previews).toEqual({ 'INBOX:30': null, 'INBOX:20': null, 'INBOX:10': null })
+      expect(displayMessage(state.previews, state.rows[0]).previewPending).toBe(true)
+    })
+
+    it('a stale-generation page is ignored', () => {
+      const before = loaded()
+      const after = apply(before, { type: 'reset', generation: 2 }, {
+        type: 'pageLoaded',
+        generation: 1,
+        rows: [row(5, 5)],
+        hasMore: true,
+      })
+      expect(after.rows).toEqual([])
+      expect(after.generation).toBe(2)
+    })
+
+    it('sets the first row active', () => {
+      expect(loaded().activeKey).toBe('INBOX:30')
+    })
+  })
+
+  describe('pageFailed', () => {
+    it('keeps the rows and records the error', () => {
+      const error = new Error('boom')
+      const state = apply(loaded(), { type: 'pageFailed', generation: 1, error })
+      expect(keys(state)).toEqual(['INBOX:30', 'INBOX:20', 'INBOX:10'])
+      expect(state.pages.error).toBe(error)
+      expect(state.pages.loading).toBe(false)
+    })
+
+    it('ignores a failure from an older generation', () => {
+      const state = apply(loaded(), { type: 'pageFailed', generation: 0, error: new Error('old') })
+      expect(state.pages.error).toBeNull()
+    })
+  })
+
+  describe('previewsLoaded', () => {
+    it('merges by key and gives a missing uid an empty preview', () => {
+      const state = apply(loaded({ previewPending: true }), {
+        type: 'previewsLoaded',
+        generation: 1,
+        folder: 'INBOX',
+        previews: { 30: 'hello' },
+        uids: [30, 20],
+      })
+      expect(displayMessage(state.previews, state.rows[0])).toMatchObject({ snippet: 'hello', previewPending: false })
+      expect(displayMessage(state.previews, state.rows[1])).toMatchObject({ snippet: '', previewPending: false })
+      expect(displayMessage(state.previews, state.rows[2]).previewPending).toBe(true)
+    })
+
+    it('ignores keys no longer in rows', () => {
+      const state = apply(
+        loaded({ previewPending: true }),
+        { type: 'moved', keys: ['INBOX:30'] },
+        { type: 'previewsLoaded', generation: 1, folder: 'INBOX', previews: { 30: 'gone' }, uids: [30] },
+      )
+      expect('INBOX:30' in state.previews).toBe(false)
+    })
+
+    it('drops previews from an older generation', () => {
+      const state = apply(loaded({ previewPending: true }), {
+        type: 'previewsLoaded',
+        generation: 0,
+        folder: 'INBOX',
+        previews: { 30: 'stale' },
+        uids: [30],
+      })
+      expect(state.previews['INBOX:30']).toBeNull()
+    })
+  })
+
+  describe('liveNew', () => {
+    it('inserts at the sorted position and skips duplicates', () => {
+      const state = apply(loaded(), {
+        type: 'liveNew',
+        rows: [row(40, 31), row(15, 15), row(20, 20)],
+      })
+      expect(keys(state)).toEqual(['INBOX:40', 'INBOX:30', 'INBOX:20', 'INBOX:15', 'INBOX:10'])
+    })
+
+    it('orders equal dates by uid, highest first', () => {
+      const state = apply(loaded(), { type: 'liveNew', rows: [row(25, 20)] })
+      expect(keys(state)).toEqual(['INBOX:30', 'INBOX:25', 'INBOX:20', 'INBOX:10'])
+    })
+
+    it('marks inserted rows with pending previews', () => {
+      const state = apply(loaded(), { type: 'liveNew', rows: [row(40, 31, { previewPending: true })] })
+      expect(state.previews['INBOX:40']).toBeNull()
+    })
+
+    it('drops an insert tagged with an older generation', () => {
+      const state = apply(loaded(), { type: 'liveNew', generation: 0, rows: [row(40, 31)] })
+      expect(keys(state)).not.toContain('INBOX:40')
+    })
+  })
+
+  describe('liveRemoved and moved', () => {
+    it.each(['liveRemoved', 'moved'] as const)('%s removes the keys from rows, selection and previews', (type) => {
+      const state = apply(
+        loaded({ previewPending: true }),
+        { type: 'selected', targets: [{ folder: 'INBOX', uid: 20 }, { folder: 'INBOX', uid: 10 }], checked: true },
+        { type, keys: ['INBOX:20'] },
+      )
+      expect(keys(state)).toEqual(['INBOX:30', 'INBOX:10'])
+      expect([...state.selection.keys()]).toEqual(['INBOX:10'])
+      expect('INBOX:20' in state.previews).toBe(false)
+    })
+
+    it('ignores a key of another folder with the same uid', () => {
+      const state = apply(loaded(), { type: 'moved', keys: ['Archive:20'] })
+      expect(keys(state)).toEqual(['INBOX:30', 'INBOX:20', 'INBOX:10'])
+    })
+
+    it('moves the active row to the first row when the active row goes', () => {
+      const state = apply(loaded(), { type: 'activeSet', key: 'INBOX:20' }, { type: 'moved', keys: ['INBOX:20'] })
+      expect(state.activeKey).toBe('INBOX:30')
+      expect(apply(state, { type: 'moved', keys: ['INBOX:30', 'INBOX:10'] }).activeKey).toBeNull()
+    })
+  })
+
+  describe('flags', () => {
+    it('liveFlags replaces flags in place', () => {
+      const state = apply(loaded(), { type: 'liveFlags', changes: [{ key: 'INBOX:20', flags: ['\\Seen', '\\Flagged'] }] })
+      expect(state.rows[1].message.flags).toEqual(['\\Seen', '\\Flagged'])
+      expect(keys(state)).toEqual(['INBOX:30', 'INBOX:20', 'INBOX:10'])
+    })
+
+    it('flagsSet adds and removes flags without duplicates', () => {
+      const state = apply(
+        loaded({ flags: ['\\Seen'] }),
+        { type: 'flagsSet', keys: ['INBOX:30', 'INBOX:20'], add: ['\\Flagged', '\\Seen'], remove: [] },
+        { type: 'flagsSet', keys: ['INBOX:20'], add: [], remove: ['\\Seen'] },
+      )
+      expect(state.rows[0].message.flags).toEqual(['\\Seen', '\\Flagged'])
+      expect(state.rows[1].message.flags).toEqual(['\\Flagged'])
+      expect(state.rows[2].message.flags).toEqual(['\\Seen'])
+    })
+
+    it('a flag change on an absent key is a no-op', () => {
+      const before = loaded()
+      expect(apply(before, { type: 'flagsSet', keys: ['INBOX:99'], add: ['\\Seen'], remove: [] })).toBe(before)
+    })
+  })
+
+  describe('selection', () => {
+    it('never holds a key absent from rows', () => {
+      const state = apply(loaded(), {
+        type: 'selected',
+        targets: [{ folder: 'INBOX', uid: 30 }, { folder: 'INBOX', uid: 99 }],
+        checked: true,
+      })
+      expect([...state.selection.keys()]).toEqual(['INBOX:30'])
+    })
+
+    it('unchecks targets', () => {
+      const state = apply(
+        loaded(),
+        { type: 'selected', targets: [{ folder: 'INBOX', uid: 30 }, { folder: 'INBOX', uid: 20 }], checked: true },
+        { type: 'selected', targets: [{ folder: 'INBOX', uid: 30 }], checked: false },
+      )
+      expect([...state.selection.keys()]).toEqual(['INBOX:20'])
+    })
+
+    it('selection pruned on remove and cleared on reset', () => {
+      const selected = apply(loaded(), {
+        type: 'selected',
+        targets: [{ folder: 'INBOX', uid: 30 }, { folder: 'INBOX', uid: 20 }],
+        checked: true,
+      })
+      expect([...apply(selected, { type: 'liveRemoved', keys: ['INBOX:30'] }).selection.keys()]).toEqual(['INBOX:20'])
+      expect(apply(selected, { type: 'reset', generation: 2 }).selection.size).toBe(0)
+      expect(apply(selected, { type: 'selectionCleared' }).selection.size).toBe(0)
+    })
+
+    it('activeSet ignores a key absent from rows', () => {
+      expect(apply(loaded(), { type: 'activeSet', key: 'INBOX:99' }).activeKey).toBe('INBOX:30')
+      expect(apply(loaded(), { type: 'activeSet', key: 'INBOX:10' }).activeKey).toBe('INBOX:10')
+    })
+  })
+
+  describe('reset', () => {
+    it('empties everything and moves to the given generation', () => {
+      const state = apply(loaded({ previewPending: true }), { type: 'reset', generation: 7 })
+      expect(state).toEqual(initialListState(7))
+    })
+  })
+
+  describe('interleaving (F4)', () => {
+    // Each action dispatches against the state current when its request resolves.
+    it('two quick moves both stay gone', () => {
+      const start = loaded()
+      // Move A and move B are both in flight; A resolves first, then B.
+      const state = apply(start, { type: 'moved', keys: ['INBOX:30'] }, { type: 'moved', keys: ['INBOX:20'] })
+      expect(keys(state)).toEqual(['INBOX:10'])
+    })
+
+    it('a live insert during a move survives', () => {
+      const state = apply(
+        loaded(),
+        { type: 'liveNew', rows: [row(40, 31)] },
+        { type: 'moved', keys: ['INBOX:20'] },
+      )
+      expect(keys(state)).toEqual(['INBOX:40', 'INBOX:30', 'INBOX:10'])
+    })
+
+    it('previews merged during a move are kept', () => {
+      const state = apply(
+        loaded({ previewPending: true }),
+        { type: 'previewsLoaded', generation: 1, folder: 'INBOX', previews: { 30: 'a', 10: 'c' }, uids: [30, 10] },
+        { type: 'moved', keys: ['INBOX:20'] },
+      )
+      expect(state.rows.map((r) => displayMessage(state.previews, r))).toMatchObject([
+        { uid: 30, snippet: 'a', previewPending: false },
+        { uid: 10, snippet: 'c', previewPending: false },
+      ])
+    })
+
+    it('a page appended during a move keeps both', () => {
+      const state = apply(
+        loaded(),
+        { type: 'pageLoaded', generation: 1, rows: [row(5, 5)], hasMore: false },
+        { type: 'moved', keys: ['INBOX:30'] },
+      )
+      expect(keys(state)).toEqual(['INBOX:20', 'INBOX:10', 'INBOX:5'])
+    })
+  })
+})
+
+describe('nextAfterRemoval', () => {
+  const rows = [row(30, 30), row(20, 20), row(10, 10)]
+
+  it('picks the next remaining row, else the previous one', () => {
+    expect(nextAfterRemoval(rows, new Set(['INBOX:20']), 'INBOX:20')?.message.uid).toBe(10)
+    expect(nextAfterRemoval(rows, new Set(['INBOX:20', 'INBOX:10']), 'INBOX:20')?.message.uid).toBe(30)
+    expect(nextAfterRemoval(rows, new Set(['INBOX:30', 'INBOX:20', 'INBOX:10']), 'INBOX:20')).toBeNull()
+  })
+
+  it('returns null for a key not in rows', () => {
+    expect(nextAfterRemoval(rows, new Set(['INBOX:99']), 'INBOX:99')).toBeNull()
+  })
+})

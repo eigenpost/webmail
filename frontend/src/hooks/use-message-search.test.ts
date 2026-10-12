@@ -143,4 +143,27 @@ describe('useMessageSearch', () => {
     expect(result.current.results).toEqual([])
     expect(searchMessages).toHaveBeenCalledTimes(1)
   })
+  // F24: the debounced query used to outlive a folder switch, so the old query ran
+  // once in the new folder before the cleared input caught up.
+  it('drops the debounced query when the folder changes, so it never runs in the new folder', async () => {
+    vi.mocked(searchMessages).mockResolvedValue({ results })
+
+    const { result, rerender } = renderHook(
+      ({ query, folder }) => useMessageSearch('acct-1', query, 'folder', folder, 50),
+      { initialProps: { query: '', folder: 'INBOX' } },
+    )
+    rerender({ query: 'invoice', folder: 'INBOX' })
+    await waitFor(() => expect(result.current.results).toEqual(results))
+    expect(searchMessages).toHaveBeenCalledTimes(1)
+
+    // The list switches folder, then clears its search input.
+    rerender({ query: 'invoice', folder: 'Archive' })
+    expect(result.current.hasActiveSearch).toBe(false)
+    rerender({ query: '', folder: 'Archive' })
+    await new Promise((resolve) => setTimeout(resolve, 150))
+
+    expect(searchMessages).toHaveBeenCalledTimes(1)
+    expect(result.current.hasActiveSearch).toBe(false)
+    expect(result.current.results).toEqual([])
+  })
 })

@@ -1,6 +1,6 @@
 /**
  * `useMessageSearch` wraps `searchMessages` (`@/lib/api`) with debounced input
- * (`useDebouncedValue`, research.md §4), following `use-folders.ts`'s
+ * (research.md §4), following `use-folders.ts`'s
  * data/loading/error shape. Per data-model.md's `SearchState` validation rule, an
  * empty (or whitespace-only) query is "no active search" — this hook never calls
  * `searchMessages` in that case, matching the backend's own `400 bad_request` on an
@@ -16,7 +16,6 @@ import { useEffect, useState } from 'react'
 import { searchMessages } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import type { SearchResult, SearchScope } from '@/lib/api-types'
-import { useDebouncedValue } from '@/hooks/use-debounced-value'
 
 /** ~300ms, matching research.md §4's recommendation — long enough that ordinary
  * typing speed doesn't fire a request per keystroke (FR-021), short enough to still
@@ -40,7 +39,13 @@ export function useMessageSearch(
   folder: string | null,
   debounceMs: number = DEFAULT_DEBOUNCE_MS,
 ): UseMessageSearchResult {
-  const debouncedQuery = useDebouncedValue(query, debounceMs).trim()
+  const trimmed = query.trim()
+  const [debounced, setDebounced] = useState({ query: trimmed, folder })
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced({ query: trimmed, folder }), debounceMs)
+    return () => clearTimeout(timer)
+  }, [trimmed, folder, debounceMs])
+  const debouncedQuery = debounced.folder === folder ? debounced.query : ''
   const hasActiveSearch = debouncedQuery !== ''
 
   const [results, setResults] = useState<SearchResult[]>([])

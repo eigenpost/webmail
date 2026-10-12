@@ -343,7 +343,7 @@ describe('MessageList', () => {
 
   it('renders a distinct message for reauth_required', () => {
     mockedUseMessages.mockReturnValue(
-      makeResult({ error: new ApiError({ status: 401, code: 'reauth_required', message: 'x' }) }),
+      makeResult({ error: new ApiError({ status: 409, code: 'reauth_required', message: 'x' }) }),
     )
 
     render(
@@ -701,7 +701,7 @@ describe('MessageList', () => {
     it('renders a distinct message for reauth_required action failures', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSetMessageFlags.mockRejectedValueOnce(
-        new ApiError({ status: 401, code: 'reauth_required', message: 'x' }),
+        new ApiError({ status: 409, code: 'reauth_required', message: 'x' }),
       )
 
       render(
@@ -921,6 +921,43 @@ describe('MessageList', () => {
       fireEvent.keyDown(first, { key: 'x', ctrlKey: true })
 
       expect(screen.queryByText('1 selected')).not.toBeInTheDocument()
+    })
+
+    // F4: each move used to write back the list it captured before its await, so the
+    // second response brought the first moved row back.
+    it('two quick moves both stay gone', async () => {
+      const rows = [summary(10, 'Newest', true), summary(9, 'Middle', false), summary(8, 'Oldest', true)]
+      mockedUseMessages.mockReturnValue(makeResult({ data: rows }))
+      let resolveFirst: (value: { newUid: number | null }) => void = () => {}
+      let resolveSecond: (value: { newUid: number | null }) => void = () => {}
+      mockedMoveMessage
+        .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+        .mockReturnValueOnce(new Promise((r) => (resolveSecond = r)))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      const first = openButtonFor('Newest')
+      first.focus()
+      fireEvent.keyDown(first, { key: 'e' })
+      const second = openButtonFor('Middle')
+      second.focus()
+      fireEvent.keyDown(second, { key: 'e' })
+      expect(mockedMoveMessage).toHaveBeenCalledTimes(2)
+
+      await act(async () => resolveFirst({ newUid: 501 }))
+      await act(async () => resolveSecond({ newUid: 502 }))
+
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+      expect(screen.queryByText('Middle')).not.toBeInTheDocument()
+      expect(screen.getByText('Oldest')).toBeInTheDocument()
     })
   })
 

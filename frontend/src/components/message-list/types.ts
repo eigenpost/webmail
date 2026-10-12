@@ -111,7 +111,6 @@ export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved'
 export interface PendingUndo {
   type: 'single'
   message: MessageSummary
-  index: number
   kind: MoveKind
   /** The folder the message was moved *from* — needed so Undo can move it back.
    * Distinct from the `folder` prop when the action originated from a search result
@@ -131,11 +130,9 @@ export interface PendingUndo {
 }
 
 /** One successfully-restorable target of a bulk move/delete — captured at the moment
- * `applyBulkSuccess` removes it from whichever local list(s) rendered it, so Undo can
- * splice it back into the same position(s) rather than just appending it. Either index
- * (but never neither) is non-null: a bulk target removed from both `accumulated` and
- * `searchResultsList` (visible in both at once) carries both, and gets restored to
- * both. */
+ * `applyBulkSuccess` removes it from whichever local list(s) held it, so Undo puts it
+ * back into the same list(s), at its sorted position. At least one of `inList` and
+ * `inSearch` is true. */
 export interface BulkUndoItem {
   message: MessageSummary
   /** The folder this message lived in before the bulk action — same role as
@@ -147,8 +144,10 @@ export interface BulkUndoItem {
    * `applyBulkSuccess`'s `unrestorableCount` split), mirroring `PendingUndo`'s
    * single-message contract. */
   uidInDestFolder: number
-  accumulatedIndex: number | null
-  searchIndex: number | null
+  /** Removed from the folder's list. */
+  inList: boolean
+  /** Removed from the search results. */
+  inSearch: boolean
 }
 
 /** Undo state for a bulk move/delete (User Story 5) — a plural sibling of
