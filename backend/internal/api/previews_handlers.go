@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"sync"
@@ -48,11 +47,7 @@ func handleFetchPreviews(resolve ImapResolver, parallelism func(accountID string
 		folder := r.PathValue("folder")
 
 		var req previewsRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "bad_request",
-				"message": "invalid request body: " + err.Error(),
-			})
+		if !decodeJSON(w, r, &req, badRequestBody) {
 			return
 		}
 		if len(req.UIDs) == 0 || len(req.UIDs) > imap.MaxPreviewUIDs {
@@ -114,7 +109,7 @@ func fetchPreviewsParallel(ctx context.Context, resolve ImapResolver, accountID,
 				fail(err)
 				return
 			}
-			defer func() { _ = engine.Close(ctx) }()
+			defer closeEngine(ctx, engine)
 			got, err := engine.FetchPreviews(ctx, folder, chunk)
 			if err != nil {
 				fail(err)

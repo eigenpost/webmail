@@ -3,7 +3,6 @@ package api
 import (
 	"errors"
 	"net/http"
-	"strconv"
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
@@ -38,27 +37,20 @@ type savedDraftResponse struct {
 
 func handleSaveDraft(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		accountID := r.PathValue("accountID")
-
 		messageID, raw, ok := composeDraft(w, r)
 		if !ok {
 			return
 		}
 
-		engine, err := resolve(r.Context(), accountID)
-		if err != nil {
-			writeDraftError(w, err)
-			return
-		}
-		defer func() { _ = engine.Close(r.Context()) }()
+		withEngine(w, r, resolve, writeDraftError, func(engine imap.Engine) {
+			folder, uid, err := engine.SaveDraft(r.Context(), raw, messageID)
+			if err != nil {
+				writeDraftError(w, err)
+				return
+			}
 
-		folder, uid, err := engine.SaveDraft(r.Context(), raw, messageID)
-		if err != nil {
-			writeDraftError(w, err)
-			return
-		}
-
-		writeJSON(w, http.StatusCreated, savedDraftResponse{UID: uid, Folder: folder})
+			writeJSON(w, http.StatusCreated, savedDraftResponse{UID: uid, Folder: folder})
+		})
 	}
 }
 
@@ -75,25 +67,20 @@ func handleReplaceDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerF
 			return
 		}
 
-		engine, err := resolve(r.Context(), accountID)
-		if err != nil {
-			writeDraftError(w, err)
-			return
-		}
-		defer func() { _ = engine.Close(r.Context()) }()
+		withEngine(w, r, resolve, writeDraftError, func(engine imap.Engine) {
+			// Held from ReplaceDraft's "is oldUID still a draft?" check until
+			// oldUID is removed, so two tabs replacing the same draft run one
+			// after the other and the second gets draft_gone (FR-007, SC-004).
+			unlock := locks.Lock(accountID)
+			folder, newUID, oldRemoved, err := engine.ReplaceDraft(r.Context(), oldUID, raw, messageID)
+			unlock()
+			if err != nil {
+				writeDraftError(w, err)
+				return
+			}
 
-		// Held from ReplaceDraft's "is oldUID still a draft?" check until
-		// oldUID is removed, so two tabs replacing the same draft run one
-		// after the other and the second gets draft_gone (FR-007, SC-004).
-		unlock := locks.Lock(accountID)
-		folder, newUID, oldRemoved, err := engine.ReplaceDraft(r.Context(), oldUID, raw, messageID)
-		unlock()
-		if err != nil {
-			writeDraftError(w, err)
-			return
-		}
-
-		writeJSON(w, http.StatusOK, savedDraftResponse{UID: newUID, Folder: folder, PreviousRemoved: &oldRemoved})
+			writeJSON(w, http.StatusOK, savedDraftResponse{UID: newUID, Folder: folder, PreviousRemoved: &oldRemoved})
+		})
 	}
 }
 
@@ -105,22 +92,17 @@ func handleDeleteDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerFu
 			return
 		}
 
-		engine, err := resolve(r.Context(), accountID)
-		if err != nil {
-			writeDraftError(w, err)
-			return
-		}
-		defer func() { _ = engine.Close(r.Context()) }()
+		withEngine(w, r, resolve, writeDraftError, func(engine imap.Engine) {
+			unlock := locks.Lock(accountID)
+			err := engine.DeleteDraft(r.Context(), uid)
+			unlock()
+			if err != nil {
+				writeDraftError(w, err)
+				return
+			}
 
-		unlock := locks.Lock(accountID)
-		err = engine.DeleteDraft(r.Context(), uid)
-		unlock()
-		if err != nil {
-			writeDraftError(w, err)
-			return
-		}
-
-		w.WriteHeader(http.StatusNoContent)
+			w.WriteHeader(http.StatusNoContent)
+		})
 	}
 }
 
@@ -146,16 +128,21 @@ func composeDraft(w http.ResponseWriter, r *http.Request) (messageID string, raw
 	return messageID, raw, true
 }
 
+// parseDraftUID is parseUID that also rejects 0, which is never a stored
+// draft's UID.
 func parseDraftUID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
-	uid64, err := strconv.ParseUint(r.PathValue("uid"), 10, 32)
-	if err != nil || uid64 == 0 {
+	uid, ok := parseUID(w, r)
+	if !ok {
+		return 0, false
+	}
+	if uid == 0 {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "bad_request",
-			"message": "invalid uid path parameter",
+			"message": "invalid uid path parameter: uid must not be 0",
 		})
 		return 0, false
 	}
-	return uint32(uid64), true
+	return uid, true
 }
 
 // writeDraftError adds the draft-specific errors (contracts/drafts-api.md)

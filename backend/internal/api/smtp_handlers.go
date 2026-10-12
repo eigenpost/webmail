@@ -94,7 +94,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig func(accountID string) 
 		if engineErr != nil {
 			slog.Default().Warn("api: send: message sent but IMAP unavailable for Sent copy/draft removal", "accountID", accountID, "error", engineErr)
 		} else {
-			defer func() { _ = engine.Close(r.Context()) }()
+			defer closeEngine(r.Context(), engine)
 		}
 
 		// The Sent copy comes first, so a resumed draft is only removed

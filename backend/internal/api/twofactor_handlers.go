@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -68,11 +67,7 @@ func handleVerifyTwoFactor(service auth.Service) http.HandlerFunc {
 		}
 
 		var req twoFactorCodeRequestBody
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": "malformed JSON request body: " + err.Error(),
-			})
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
 

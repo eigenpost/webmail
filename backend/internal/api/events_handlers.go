@@ -5,6 +5,7 @@ import (
 	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"time"
 
@@ -112,7 +113,10 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		case <-r.Context().Done():
 			return
 		case <-expired:
-			_, _ = fmt.Fprint(w, "event: token-expired\ndata: {}\n\n")
+			if _, err := fmt.Fprint(w, "event: token-expired\ndata: {}\n\n"); err != nil {
+				slog.Default().Warn("api: events: writing token-expired event failed", "accountID", r.PathValue("accountID"), "folder", folder, "error", err)
+				return
+			}
 			flusher.Flush()
 			return
 		case <-heartbeat.C:

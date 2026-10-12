@@ -104,8 +104,12 @@ func handlePutScript(manager sieve.Manager, resolveConfig func(accountID string)
 		}
 		name := r.PathValue("name")
 
-		content, err := io.ReadAll(r.Body)
+		content, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxSieveScriptBytes))
 		if err != nil {
+			if isBodyTooLarge(err) {
+				writePayloadTooLarge(w, maxSieveScriptBytes)
+				return
+			}
 			writeJSON(w, http.StatusBadRequest, map[string]any{
 				"error":   "invalid_request",
 				"message": "could not read request body: " + err.Error(),
