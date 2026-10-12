@@ -567,11 +567,11 @@ describe('api.ts', () => {
 
     it('throws a distinguishable ApiError for reauth_required', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(401, { error: 'reauth_required', message: 'expired' }),
+        jsonResponse(409, { error: 'reauth_required', message: 'expired' }),
       )
 
       await expect(searchMessages('acct-1', { q: 'invoice' }, BASE_URL)).rejects.toMatchObject({
-        status: 401,
+        status: 409,
         code: 'reauth_required',
       })
     })
@@ -737,7 +737,7 @@ describe('api.ts', () => {
   describe('error handling', () => {
     it.each([
       ['imap_unavailable', 502],
-      ['reauth_required', 401],
+      ['reauth_required', 409],
       ['unsupported_extension', 404],
       ['not_found', 404],
     ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -778,6 +778,8 @@ describe('api.ts', () => {
         accepted: ['them@example.com'],
         rejected: {},
         messageId: '<abc@imapio>',
+        sentCopy: 'saved',
+        draftRemoved: null,
       }
     }
 
@@ -786,6 +788,8 @@ describe('api.ts', () => {
         accepted: ['good@example.com'],
         rejected: { 'bad@example.com': '550 no such user' },
         messageId: '<def@imapio>',
+        sentCopy: 'saved',
+        draftRemoved: null,
       }
     }
 
@@ -865,7 +869,7 @@ describe('api.ts', () => {
 
     it.each([
       ['imap_unavailable', 502],
-      ['reauth_required', 401],
+      ['reauth_required', 409],
       ['send_rejected', 422],
       ['invalid_request', 400],
     ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -971,7 +975,7 @@ describe('api.ts', () => {
 
       it.each([
         ['imap_unavailable', 502],
-        ['reauth_required', 401],
+        ['reauth_required', 409],
         ['unsupported_extension', 404],
         ['sieve_not_configured', 404],
       ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -1610,6 +1614,27 @@ describe('api.ts', () => {
       // Exactly 2 calls: the original attempt and the failed refresh — no retry attempted.
       expect(fetch).toHaveBeenCalledTimes(2)
       expect(onExpired).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh on a 409 reauth_required and rejects with that code', async () => {
+      setAccessToken('valid-token')
+      const onRefreshed = vi.fn()
+      const onExpired = vi.fn()
+      setSessionRefreshHandlers({ onRefreshed, onExpired })
+
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'reauth_required', message: 'mail server rejected credentials' }),
+      )
+
+      const err = await listFolders('acct-1', BASE_URL).catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(ApiError)
+      expect(err).toMatchObject({ status: 409, code: 'reauth_required' })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(fetch).toHaveBeenCalledWith(url, { headers: { Authorization: 'Bearer valid-token' } })
+      expect(onRefreshed).not.toHaveBeenCalled()
+      expect(onExpired).not.toHaveBeenCalled()
+      expect(getAccessToken()).toBe('valid-token')
     })
   })
 })

@@ -111,7 +111,13 @@ describe('ComposeView', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'sent',
-        result: { accepted: ['a@example.com'], rejected: {}, messageId: '<1@x>' },
+        result: {
+          accepted: ['a@example.com'],
+          rejected: {},
+          messageId: '<1@x>',
+          sentCopy: 'saved',
+          draftRemoved: null,
+        },
       }),
     )
 
@@ -130,6 +136,8 @@ describe('ComposeView', () => {
           accepted: ['ok@example.com'],
           rejected: { 'bad@example.com': 'mailbox unavailable' },
           messageId: '<1@x>',
+          sentCopy: 'saved',
+          draftRemoved: null,
         },
       }),
     )
@@ -160,7 +168,7 @@ describe('ComposeView', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'error',
-        error: new ApiError({ status: 401, code: 'reauth_required', message: 'x' }),
+        error: new ApiError({ status: 409, code: 'reauth_required', message: 'x' }),
       }),
     )
 

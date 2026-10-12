@@ -438,7 +438,7 @@ describe('MessageView', () => {
       vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
       const { ApiError } = await import('@/lib/api')
       mockedSetMessageFlags.mockRejectedValueOnce(
-        new ApiError({ status: 401, code: 'reauth_required', message: 'x' }),
+        new ApiError({ status: 409, code: 'reauth_required', message: 'x' }),
       )
 
       render(<MessageView accountId="test" folder="INBOX" uid={42} specialFolders={bothSpecialFolders} />)

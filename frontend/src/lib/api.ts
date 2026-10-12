@@ -129,6 +129,10 @@ function withAuthHeader(init: RequestInit): RequestInit {
  * `getSession` do not go through this helper: they predate having a token (or manage
  * the cookie itself) and stay on plain `fetch` with `credentials: 'include'`.
  *
+ * Only a `401` triggers the refresh. Any other status, including `409 reauth_required`
+ * (the mail server rejected the account's stored credentials, not an Imapio session
+ * problem), is returned to the caller untouched.
+ *
  * `baseUrl` is only used for the internal refresh's `getSession()` call (so it hits
  * the same origin as `url` — mirroring every other wrapper's per-call `baseUrl`
  * override, primarily for tests); it defaults to `DEFAULT_BASE_URL` like every other
@@ -592,7 +596,7 @@ export async function fetchPreviews(
  * `folder`/`limit`/`before` are included in the query string only when set. Resolves
  * with the parsed `SearchResponse` on `200 OK` — `results: []` is a valid "no matches"
  * response, not an error. Throws `ApiError` otherwise (same taxonomy as `listMessages`:
- * `502 imap_unavailable`, `401 reauth_required`, `404 unsupported_extension`).
+ * `502 imap_unavailable`, `409 reauth_required`, `404 unsupported_extension`).
  */
 export async function searchMessages(
   accountId: string,

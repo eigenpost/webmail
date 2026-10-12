@@ -110,7 +110,7 @@ describe('FolderList', () => {
   })
 
   it('renders a distinct message for reauth_required', () => {
-    renderFolderList({ error: new ApiError({ status: 401, code: 'reauth_required', message: 'x' }) })
+    renderFolderList({ error: new ApiError({ status: 409, code: 'reauth_required', message: 'x' }) })
 
     expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
   })

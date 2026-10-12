@@ -172,22 +172,31 @@ export interface BulkActionResponse {
   results: BulkActionResultItem[]
 }
 
-/** The documented `error` codes shared across all endpoints. */
+/** Mirrors `specs/011-review-fixes/contracts/error-codes.md`. */
 export type ApiErrorCode =
-  | 'imap_unavailable'
-  | 'reauth_required'
-  | 'unsupported_extension'
-  | 'not_found'
-  | 'send_rejected'
+  // Mail, folder, send, draft and Sieve routes
+  | 'bad_request'
   | 'invalid_request'
-  | 'sieve_not_configured'
+  | 'not_found'
+  | 'draft_gone'
+  | 'unsupported_extension'
+  | 'conflict'
+  | 'protected_folder'
+  | 'reauth_required'
+  | 'batch_too_large'
+  | 'payload_too_large'
+  | 'send_rejected'
   | 'script_rejected'
+  | 'sieve_not_configured'
+  | 'imap_unavailable'
+  | 'internal_error'
+  // Auth and account routes
   | 'invalid_credentials'
-  | 'unauthenticated'
   | 'invalid_account'
-  | 'primary_account_immutable'
   | 'invalid_code'
   | 'administrator_required'
+  | 'unauthenticated'
+  | 'primary_account_immutable'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -212,6 +221,8 @@ export interface SendMessageRequest {
   textBody?: string
   htmlBody?: string | null
   attachments?: SendMessageAttachment[]
+  /** UID of the draft this send replaces; removed from Drafts after a successful send. */
+  draftUid?: number
 }
 
 /** Mirrors `SendResult` — note `rejected` may be non-empty on a 200 (partial success). */
@@ -219,7 +230,15 @@ export interface SendMessageResponse {
   accepted: string[]
   rejected: Record<string, string>
   messageId: string
+  sentCopy: SentCopyOutcome
+  /** Present only when `sentCopy` is `'failed'`. */
+  sentCopyError?: string
+  /** `null` when the request had no `draftUid`. */
+  draftRemoved: boolean | null
 }
+
+/** `specs/009-drafts-backend/contracts/drafts-api.md`'s `sentCopy` values. */
+export type SentCopyOutcome = 'saved' | 'server' | 'failed'
 
 /** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts` list entries. */
 export interface ScriptSummary {

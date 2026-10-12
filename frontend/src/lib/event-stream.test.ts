@@ -163,6 +163,17 @@ describe('connectLiveFolder', () => {
     expect(statuses.at(-1)).toBe('unavailable')
   })
 
+  it('stops on a 409 reauth_required instead of reconnecting', () => {
+    const statuses: string[] = []
+    const refreshToken = vi.fn().mockResolvedValue(true)
+    connect('acct', 'INBOX', { openStream, onEvent: () => {}, onStatus: (s) => statuses.push(s), refreshToken })
+    opened[0]!.onEnd(new ApiError({ status: 409, code: 'reauth_required', message: 'credentials rejected' }))
+    vi.advanceTimersByTime(60_000)
+    expect(opened).toHaveLength(1)
+    expect(refreshToken).not.toHaveBeenCalled()
+    expect(statuses.at(-1)).toBe('unavailable')
+  })
+
   it('reconnects at once when the browser comes back online', () => {
     connect('acct', 'INBOX', { openStream, onEvent: () => {} })
     opened[0]!.onEnd(new Error('offline'))
