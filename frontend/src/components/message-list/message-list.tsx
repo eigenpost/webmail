@@ -39,7 +39,7 @@
  * open message and so lives in `message-view.tsx`'s menu instead). This header already
  * carries the folder's name and is the one place always visible while Trash is open.
  */
-import { forwardRef, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
+import { forwardRef, useEffect, useEffectEvent, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
 import { BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
 import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
@@ -105,7 +105,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   ref,
 ) {
   const [win, setWin] = useState<MessageWindow>({ limit: PAGE_SIZE })
-  const isLoadMoreRef = useRef(false)
+  // What the window in `win` asks for: the first page (a fresh list) or the next one
+  // (appended). Kept after a failure, so Retry repeats the same kind of request.
+  const pageKind = useRef<'first' | 'more'>('first')
+  // A page request is out: the single-flight guard. Set synchronously (unlike
+  // `useMessages`' `loading`, which flips a render later), so back-to-back sentinel
+  // callbacks can't both start a request.
+  const pageBusy = useRef(true)
 
   // Two lists, one reducer each (list-state.ts): the folder's loaded pages, and the
   // search results. Each holds its own rows, previews, selection and active row; the
@@ -139,16 +145,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     latest.current = { list, search, selectedUid }
   })
 
-  // Roving-tabindex bookkeeping: the active row (`activeKey` in the shown list) is the
-  // one row in the Tab order. `rowButtonRefs` lets the ArrowUp/ArrowDown/Home/End
-  // handler in `list.tsx` move real DOM focus imperatively — deliberately not done via
-  // an effect on the active key, which data changes (folder switch, a message removed)
-  // also move and which must NOT steal focus the way an arrow-key press should.
-  const rowButtonRefs = useRef(new Map<string, HTMLButtonElement>())
-  function registerRowButton(key: string, el: HTMLButtonElement | null) {
-    if (el) rowButtonRefs.current.set(key, el)
-    else rowButtonRefs.current.delete(key)
-  }
   const [actionError, setActionError] = useState<string | null>(null)
   const [undo, setUndo] = useState<PendingUndo | PendingBulkUndo | null>(null)
 
@@ -181,7 +177,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // Reset both lists, the fetch window, and any active search whenever the account
   // or folder changes — none of this view-scoped state survives a switch (F11).
   useEffect(() => {
-    isLoadMoreRef.current = false
+    pageKind.current = 'first'
+    pageBusy.current = true
     setWin({ limit: PAGE_SIZE })
     resetList()
     resetSearch()
@@ -237,81 +234,68 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     [search.rows, search.previews],
   )
 
-  // Mirrors `accumulated` out to `App.tsx` (via a `setState` prop, referentially
-  // stable — safe to omit from the deps below) purely so `message-view.tsx`'s
+  // Mirrors `accumulated` out to `App.tsx` purely so `message-view.tsx`'s
   // Previous/Next header buttons can step through the same ordering this list
   // renders, without `App.tsx` reaching into this component imperatively for it.
   useEffect(() => {
     onMessagesChanged?.(accumulated)
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accumulated])
+  }, [accumulated, onMessagesChanged])
 
-  // Feeds `useMessages`' pages into the list. A load-more page is appended; any other
-  // page (the first, or a reload) starts a fresh list. Each page arrives without
-  // previews (deferred, specs/010); they are fetched here, per page, and merged by
-  // key — so a page's previews still land after the next page has loaded. Results
-  // tagged with an older generation (the folder or list changed since) are dropped.
-  useEffect(() => {
-    if (error) {
-      listDispatch({ type: 'pageFailed', generation: listGeneration.current, error })
+  // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
+  // page (a new folder, or a reload) starts a fresh list. A failed page keeps the
+  // loaded rows and shows a retry row (F5). Each page arrives without previews
+  // (deferred, specs/010); they are fetched here, per page, and merged by key — so a
+  // page's previews still land after the next page has loaded. Results tagged with an
+  // older generation (the folder or list changed since) are dropped.
+  //
+  // The effect reacts to a new page or error only; the folder and account it belongs
+  // to are read as they are now (an effect event), since on a switch `useMessages`
+  // still holds the previous folder's page until the new one lands.
+  const onPage = useEffectEvent((page: MessageSummary[] | null, pageError: Error | null) => {
+    if (pageError) {
+      pageBusy.current = false
+      listDispatch({ type: 'pageFailed', generation: listGeneration.current, error: pageError })
       return
     }
-    if (data === null || folder === null) return
-    const generation = isLoadMoreRef.current ? listGeneration.current : resetList()
-    isLoadMoreRef.current = false
+    if (page === null || folder === null) return
+    pageBusy.current = false
+    const generation = pageKind.current === 'more' ? listGeneration.current : resetList()
     listDispatch({
       type: 'pageLoaded',
       generation,
-      rows: data.map((message) => ({ folder, message })),
-      hasMore: data.length >= PAGE_SIZE,
+      rows: page.map((message) => ({ folder, message })),
+      hasMore: page.length >= PAGE_SIZE,
     })
 
-    const pending = data.filter((m) => m.previewPending).map((m) => m.uid)
+    const pending = page.filter((m) => m.previewPending).map((m) => m.uid)
     if (pending.length === 0) return
     fetchAllPreviews(accountId, folder, pending)
       .catch(() => ({}) as Record<number, string>) // keep the rows, with empty previews
       .then((previews) => {
         listDispatch({ type: 'previewsLoaded', generation, folder, previews, uids: pending })
       })
-    // accountId/folder are read for this page only; a change of either refetches.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+  })
+  useEffect(() => {
+    onPage(data, error)
   }, [data, error])
 
   // Cursors off the last loaded page (`list.pages`): ListMessages sorts by envelope
   // date rather than uid, so `before`/`beforeDate` travel together
-  // (contracts/rest-api.md). `isLoadMoreRef` doubles as the in-flight guard: set
-  // synchronously (unlike `loading`, which only flips after `useMessages`' own effect
-  // runs a render later) so two IntersectionObserver callbacks firing back-to-back
-  // can't both fire a fetch.
+  // (contracts/rest-api.md). Single-flight through `pageBusy`; nothing loads on past
+  // a failed page until Retry.
   function handleLoadMore() {
-    if (list.rows.length === 0 || isLoadMoreRef.current || list.pages.before === null) return
-    isLoadMoreRef.current = true
+    if (pageBusy.current || list.pages.error || list.rows.length === 0 || list.pages.before === null) return
+    pageBusy.current = true
+    pageKind.current = 'more'
     setWin({ limit: PAGE_SIZE, before: list.pages.before, beforeDate: list.pages.beforeDate ?? undefined })
   }
 
-  // Infinite scroll: fetches the next page once the sentinel div below the list
-  // (rendered whenever `hasMore`) comes within `rootMargin` of the *scrollable
-  // pane's* own edge. `root` is explicitly this pane (`scrollContainerRef`), not the
-  // browser viewport: rootMargin only expands whichever element is the root.
-  // Deliberately has no dependency array — it re-observes on every render, because
-  // the sentinel is a plain (non-callback) ref that a folder switch unmounts and
-  // remounts; `handleLoadMore`'s ref guard keeps the reruns from duplicating fetches.
-  const scrollContainerRef = useRef<HTMLDivElement | null>(null)
-  const loadMoreSentinelRef = useRef<HTMLDivElement | null>(null)
-  useEffect(() => {
-    const sentinel = loadMoreSentinelRef.current
-    if (!sentinel) return
-    const observer = new IntersectionObserver(
-      (entries) => {
-        if (entries.some((entry) => entry.isIntersecting)) {
-          handleLoadMore()
-        }
-      },
-      { root: scrollContainerRef.current, rootMargin: '600px' },
-    )
-    observer.observe(sentinel)
-    return () => observer.disconnect()
-  })
+  /** Repeats the failed page request (same window, same kind). */
+  function handleRetry() {
+    if (pageBusy.current) return
+    pageBusy.current = true
+    refetch()
+  }
 
   /** Removes `key` from the folder list and returns the message to open next (the
    * following row, else the preceding one, else `null`), read from `rows` — the
@@ -354,7 +338,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       },
       // The reloaded first page starts a fresh list when it lands (the data effect).
       reload: () => {
-        isLoadMoreRef.current = false
+        pageKind.current = 'first'
+        pageBusy.current = true
         setWin({ limit: PAGE_SIZE })
         refetch()
       },
@@ -604,10 +589,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   function setActiveRowKey(key: string) {
     shownDispatch({ type: 'activeSet', key })
-  }
-  function focusRow(key: string) {
-    setActiveRowKey(key)
-    rowButtonRefs.current.get(key)?.focus()
   }
 
   /** `shiftKey` extends the selection from `lastToggledKey` (the anchor) through
@@ -915,8 +896,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         onSelectMessage={onSelectMessage}
         accumulated={accumulated}
         hasMore={list.pages.hasMore}
-        loading={loading}
-        error={error}
+        loading={loading || list.pages.loading}
+        error={list.pages.error}
+        onLoadMore={handleLoadMore}
+        onRetry={handleRetry}
         hasActiveSearch={hasActiveSearch}
         searchError={searchError}
         searchLoading={searchLoading}
@@ -926,11 +909,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         selection={selection}
         activeRowKey={activeRowKey}
         visibleKeys={visibleKeys}
-        scrollContainerRef={scrollContainerRef}
-        loadMoreSentinelRef={loadMoreSentinelRef}
         setActiveRowKey={setActiveRowKey}
-        registerRowButton={registerRowButton}
-        focusRow={focusRow}
         toggleSelected={toggleSelected}
         onToggleRead={handleToggleRead}
         onMove={handleMove}

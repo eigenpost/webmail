@@ -78,6 +78,10 @@ export function useMessages(
     setVersion((v) => v + 1)
   }, [])
 
+  // The window's fields, not `win` itself: callers commonly pass an inline object
+  // literal, a new reference every render, which must not refetch.
+  const { limit, before, beforeDate } = win
+
   useEffect(() => {
     if (folder === null) {
       setData(null)
@@ -90,7 +94,7 @@ export function useMessages(
     setLoading(true)
     setError(null)
 
-    listMessages(accountId, folder, { ...win, deferPreviews: true })
+    listMessages(accountId, folder, { limit, before, beforeDate, deferPreviews: true })
       .then((messages) => {
         if (cancelled) return
         setData(messages)
@@ -107,11 +111,7 @@ export function useMessages(
     return () => {
       cancelled = true
     }
-    // Depend on win's fields, not `win` itself: callers commonly pass an inline
-    // object literal that's a new reference every render, which would otherwise
-    // refetch on every render regardless of whether limit/before actually changed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId, folder, win.limit, win.before, win.beforeDate, version])
+  }, [accountId, folder, limit, before, beforeDate, version])
 
   return { data, error, loading, refetch }
 }

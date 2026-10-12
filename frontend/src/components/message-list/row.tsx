@@ -61,7 +61,7 @@ export function MessageRow({
   // checked set instead.
   const armedViaOpen = isSelected && selectionSize === 0 && !isChecked
   return (
-    <li className="group">
+    <li className="group" data-row-key={rowKey}>
       {/* The card: checkbox, avatar, and text all live inside this one highlighted
           container, so hover/selected background covers the whole row rather than
           stopping short of the checkbox — previously the checkbox sat outside the
