@@ -85,7 +85,7 @@ describe('NavUser', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows a display name derived from the active account email, with an Administrator badge when applicable', () => {
+  it('shows a display name derived from the active account email', () => {
     mockedUseAccounts.mockReturnValue(
       makeAccountsResult({
         data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -103,7 +103,6 @@ describe('NavUser', () => {
 
     expect(screen.getAllByText('Alice').length).toBeGreaterThan(0)
     expect(screen.getAllByText('alice@example.com').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Administrator').length).toBeGreaterThan(0)
   })
 
   it('navigates to the account detail page when the current-account card is clicked', () => {

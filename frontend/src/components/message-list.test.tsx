@@ -1114,8 +1114,8 @@ describe('MessageList', () => {
       // DOCUMENT_POSITION_FOLLOWING on `subject` relative to `sender` means sender
       // comes first in document order — i.e. renders above the subject visually,
       // since both sit in the same top-to-bottom text column.
-      // eslint-disable-next-line no-bitwise
-      expect(sender.compareDocumentPosition(subject) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+      const position = sender.compareDocumentPosition(subject)
+      expect(Math.floor(position / Node.DOCUMENT_POSITION_FOLLOWING) % 2).toBe(1)
     })
   })
 
