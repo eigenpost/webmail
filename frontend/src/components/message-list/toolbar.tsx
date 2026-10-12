@@ -363,14 +363,16 @@ export function MessageListHeader({
           aria-label="Search mail"
         />
         {searchQuery !== '' && (
-          <button
+          <Button
             type="button"
+            variant="ghost"
+            size="icon-xs"
             aria-label="Clear search"
             onClick={() => setSearchQuery('')}
-            className="absolute top-1/2 right-2 -translate-y-1/2 text-muted-foreground hover:text-foreground"
+            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground"
           >
-            <XIcon className="size-4" />
-          </button>
+            <XIcon />
+          </Button>
         )}
       </div>
       {trimmedSearchQuery !== '' && (

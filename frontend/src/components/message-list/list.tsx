@@ -362,8 +362,8 @@ export function MessageListBody({
 
 function describeLoadError(error: Error): string {
   const code = error instanceof ApiError ? error.code : undefined
-  if (code === 'imap_unavailable') return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
-  if (code === 'reauth_required') return 'Please sign in again to view your messages.'
+  if (code === 'imap_unavailable') return 'Server unreachable'
+  if (code === 'reauth_required') return 'Sign in again'
   if (code === 'not_found') return 'Folder not found.'
   return 'Something went wrong loading messages.'
 }

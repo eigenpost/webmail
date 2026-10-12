@@ -116,7 +116,7 @@ describe('CopyToFolderDialog', () => {
     await chooseDestination(user, 'Receipts')
     await user.click(screen.getByRole('button', { name: 'Copy' }))
 
-    await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
   })
 

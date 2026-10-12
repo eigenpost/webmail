@@ -77,10 +77,10 @@ export function NavUser() {
     setSigningOut(true)
     try {
       await logout()
-    } catch {
-      // Fail-safe: clear local session state regardless (matches the app's
-      // prior SignOutButton behavior — logout is documented idempotent, and
-      // even an offline/failed request shouldn't leave stale mail reachable).
+    } catch (err) {
+      // Sign out locally regardless: a failed request must not leave mail reachable.
+      // The screen unmounts on sign-out, so the failure is logged, not shown.
+      console.warn('Sign-out request failed; signed out locally', err)
     } finally {
       setUnauthenticated()
       setSigningOut(false)

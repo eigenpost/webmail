@@ -50,13 +50,15 @@ export function BulkFailures({ failures, selectionSize, findMessageLabel, onDism
         <span className="font-medium">
           {failures.length} of {selectionSize} selected messages couldn&apos;t be updated:
         </span>
-        <button
+        <Button
           type="button"
+          variant="ghost"
+          size="xs"
           onClick={onDismiss}
           className="shrink-0 text-destructive/80 hover:text-destructive"
         >
           Dismiss
-        </button>
+        </Button>
       </div>
       <ul className="flex flex-col gap-0.5">
         {failures.map((failure) => (
@@ -83,9 +85,7 @@ export function EmptyTrashDialog({ open, onOpenChange, pending, error, onConfirm
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>Empty trash?</AlertDialogTitle>
-          <AlertDialogDescription>
-            Every message in Trash is permanently deleted. This cannot be undone.
-          </AlertDialogDescription>
+          <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
         </AlertDialogHeader>
         {error && (
           <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -140,11 +140,6 @@ export function LargeBulkActionDialog({
               ? `Delete ${selectionSize} messages?`
               : `Move ${selectionSize} messages to ${pendingAction?.destFolder}?`}
           </AlertDialogTitle>
-          <AlertDialogDescription>
-            {pendingAction?.kind === 'delete'
-              ? "They'll be moved to Trash. Undo is available right after, but not always (it depends on server support)."
-              : 'Undo is available right after, but not always (it depends on server support).'}
-          </AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={bulkPending}>Cancel</AlertDialogCancel>

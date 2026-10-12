@@ -192,7 +192,9 @@ describe('NavUser', () => {
   })
 
   it('signs out and clears the session even if the request fails', async () => {
-    vi.mocked(logout).mockRejectedValueOnce(new Error('offline'))
+    const failure = new Error('offline')
+    vi.mocked(logout).mockRejectedValueOnce(failure)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const setUnauthenticated = vi.fn()
     mockedUseAccounts.mockReturnValue(
       makeAccountsResult({
@@ -206,5 +208,6 @@ describe('NavUser', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }))
 
     await waitFor(() => expect(setUnauthenticated).toHaveBeenCalled())
+    expect(warn).toHaveBeenCalledWith(expect.any(String), failure)
   })
 })

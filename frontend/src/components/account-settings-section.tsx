@@ -26,7 +26,6 @@ export function AccountSettingsSection() {
     <div className="flex flex-col gap-4">
       <header>
         <h2 className="text-base font-semibold">Accounts</h2>
-        <p className="text-sm text-muted-foreground">Switch between or add mail accounts.</p>
       </header>
 
       {loading && (

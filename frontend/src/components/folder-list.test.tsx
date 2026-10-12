@@ -31,16 +31,23 @@ describe('FolderList', () => {
   it('renders an icon-only button per folder (accessible name) with unseen-count badges', () => {
     renderFolderList({ folders })
 
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^INBOX\b/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
+  })
+
+  it('puts the unseen count in the folder accessible name', () => {
+    renderFolderList({ folders })
+
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
   })
 
   it('calls onSelectFolder with the folder name when clicked', () => {
     const onSelectFolder = vi.fn()
 
     renderFolderList({ folders, onSelectFolder })
-    fireEvent.click(screen.getByRole('button', { name: 'INBOX' }))
+    fireEvent.click(screen.getByRole('button', { name: /^INBOX\b/ }))
 
     expect(onSelectFolder).toHaveBeenCalledWith('INBOX')
   })
@@ -64,13 +71,13 @@ describe('FolderList', () => {
     renderFolderList({ folders, loading: true })
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
   })
 
   it('keeps rendering existing folders when a background revalidation fails, instead of showing an error', () => {
     renderFolderList({ folders, error: new Error('boom') })
 
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
   })
 
@@ -88,7 +95,7 @@ describe('FolderList', () => {
 
     renderFolderList({ folders: withNoSelect })
 
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '[Gmail]' })).not.toBeInTheDocument()
   })
@@ -106,7 +113,7 @@ describe('FolderList', () => {
   it('renders a distinct message for imap_unavailable', () => {
     renderFolderList({ error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }) })
 
-    expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument()
+    expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument()
   })
 
   it('renders a distinct message for reauth_required', () => {
@@ -119,7 +126,7 @@ describe('FolderList', () => {
     renderFolderList({ error: new Error('boom') })
 
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument()
-    expect(screen.queryByText(/mail server unreachable/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Server unreachable$/)).not.toBeInTheDocument()
     expect(screen.queryByText(/sign in again/i)).not.toBeInTheDocument()
   })
 })

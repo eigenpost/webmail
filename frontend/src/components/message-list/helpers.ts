@@ -10,11 +10,11 @@ export function describeActionError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+        return 'Server unreachable'
       case 'reauth_required':
-        return 'Please sign in again to continue.'
+        return 'Sign in again'
       case 'not_found':
-        return 'Message not found — it may have already been moved.'
+        return 'Message not found'
       default:
         return err.message || 'Something went wrong performing that action.'
     }
@@ -27,9 +27,9 @@ export function describeSearchError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+        return 'Server unreachable'
       case 'reauth_required':
-        return 'Please sign in again to search your messages.'
+        return 'Sign in again'
       case 'unsupported_extension':
         return 'Search is not supported by this mail server.'
       default:

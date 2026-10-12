@@ -66,7 +66,7 @@ describe('FiltersPanel', () => {
 
     render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
 
-    expect(screen.getByText(/does not have Sieve filtering configured/i)).toBeInTheDocument()
+    expect(screen.getByText('Filters not configured')).toBeInTheDocument()
   })
 
   it('renders a distinct unsupported state', () => {
@@ -74,7 +74,7 @@ describe('FiltersPanel', () => {
 
     render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
 
-    expect(screen.getByText(/does not support Sieve filtering/i)).toBeInTheDocument()
+    expect(screen.getByText('Filters not supported')).toBeInTheDocument()
   })
 
   it('renders a distinct error state with the error message', () => {

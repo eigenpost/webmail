@@ -19,7 +19,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -56,11 +55,11 @@ function describeCopyError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+        return 'Server unreachable'
       case 'reauth_required':
-        return 'Please sign in again to continue.'
+        return 'Sign in again'
       case 'not_found':
-        return 'Message not found — it may have already been moved.'
+        return 'Message not found'
       default:
         return err.message || 'Could not copy this message.'
     }
@@ -114,9 +113,6 @@ export function CopyToFolderDialog({
       <DialogContent>
         <DialogHeader>
           <DialogTitle>Copy to folder</DialogTitle>
-          <DialogDescription>
-            The message stays in &quot;{folder}&quot; — a copy is filed into the folder you choose.
-          </DialogDescription>
         </DialogHeader>
 
         {state.status === 'error' && (

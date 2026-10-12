@@ -18,6 +18,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -158,7 +159,7 @@ function MailboxView() {
     onReload: () => messageListRef.current?.applyLive.reload(),
     onInbox: ({ messages, unseen }) => setFolderCounts('INBOX', { exists: messages, unseen }),
     onFolderGone: () => {
-      setFolderNotice(`"${selectedFolder}" was deleted or renamed elsewhere.`)
+      setFolderNotice(`Folder "${selectedFolder}" not found`)
       setSelectedFolder(null) // the default-folder effect opens the inbox again
       setSelectedMessage(null)
       setOpenMessageGone(false)
@@ -288,6 +289,20 @@ function MailboxView() {
     window.addEventListener('mouseup', onUp)
   }
 
+  /** Keyboard resize for the same split: ArrowUp grows the composer (the handle moves
+   * up), ArrowDown shrinks it, Home/End jump to the limits. */
+  function handleDockResizeKeyDown(event: React.KeyboardEvent) {
+    const STEP = 24
+    let next: number
+    if (event.key === 'ArrowUp') next = composeDockHeight + STEP
+    else if (event.key === 'ArrowDown') next = composeDockHeight - STEP
+    else if (event.key === 'Home') next = MIN_DOCK_HEIGHT
+    else if (event.key === 'End') next = MAX_DOCK_HEIGHT
+    else return
+    event.preventDefault()
+    setComposeDockHeight(Math.min(MAX_DOCK_HEIGHT, Math.max(MIN_DOCK_HEIGHT, next)))
+  }
+
   const currentMessageIndex = selectedMessage
     ? messageOrder.findIndex((message) => message.uid === selectedMessage.uid)
     : -1
@@ -355,13 +370,13 @@ function MailboxView() {
       // fail closed with a clear message rather than a blank screen if it does.
       return (
         <div className="flex h-svh items-center justify-center p-4">
-          <p className="text-sm text-muted-foreground">No mail accounts are configured yet.</p>
+          <p className="text-sm text-muted-foreground">No accounts</p>
         </div>
       )
     }
     return (
       <div className="flex h-svh items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading your accounts…</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       </div>
     )
   }
@@ -396,9 +411,15 @@ function MailboxView() {
             {folderNotice && (
               <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
                 <span>{folderNotice}</span>
-                <button type="button" onClick={() => setFolderNotice(null)} className="shrink-0 hover:text-foreground">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setFolderNotice(null)}
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
+                >
                   Dismiss
-                </button>
+                </Button>
               </div>
             )}
             <div className="min-h-0 flex-1">
@@ -453,8 +474,13 @@ function MailboxView() {
                 role="separator"
                 aria-orientation="horizontal"
                 aria-label="Resize compose panel"
+                aria-valuenow={composeDockHeight}
+                aria-valuemin={MIN_DOCK_HEIGHT}
+                aria-valuemax={MAX_DOCK_HEIGHT}
+                tabIndex={0}
                 onMouseDown={handleDockResizeStart}
-                className="h-1.5 shrink-0 cursor-row-resize bg-border transition-colors hover:bg-primary/50"
+                onKeyDown={handleDockResizeKeyDown}
+                className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
               />
             )}
             {/* One ComposeView at one place in the tree whether docked or filling the

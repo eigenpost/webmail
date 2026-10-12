@@ -122,8 +122,7 @@ describe('ComposeView', () => {
 
     render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
 
-    expect(screen.getByRole('status')).toHaveTextContent(/sent successfully/i)
-    expect(screen.getByRole('status')).toHaveTextContent('a@example.com')
+    expect(screen.getByRole('status')).toHaveTextContent(/^Sent$/)
     expect(screen.queryByLabelText('To')).not.toBeInTheDocument()
   })
 
@@ -160,7 +159,7 @@ describe('ComposeView', () => {
 
     render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
 
-    expect(screen.getByText(/server is unreachable/i)).toBeInTheDocument()
+    expect(screen.getByText('Server unreachable')).toBeInTheDocument()
   })
 
   it('renders a distinct message for reauth_required send errors', () => {

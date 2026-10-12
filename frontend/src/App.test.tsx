@@ -295,3 +295,22 @@ describe('App reading-pane actions', () => {
     expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
   })
 })
+
+describe('App compose resize handle', () => {
+  it('is focusable and ArrowUp/ArrowDown change the docked compose height', async () => {
+    await openReplyToFirstMessage()
+    const handle = screen.getByRole('separator', { name: 'Resize compose panel' })
+    expect(handle).toHaveAttribute('tabindex', '0')
+    const start = Number(handle.getAttribute('aria-valuenow'))
+    expect(handle).toHaveAttribute('aria-valuemin')
+    expect(handle).toHaveAttribute('aria-valuemax')
+
+    handle.focus()
+    fireEvent.keyDown(handle, { key: 'ArrowUp' })
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(start)
+
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    fireEvent.keyDown(handle, { key: 'ArrowDown' })
+    expect(Number(handle.getAttribute('aria-valuenow'))).toBeLessThan(start)
+  })
+})

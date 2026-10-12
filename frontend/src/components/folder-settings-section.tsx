@@ -59,7 +59,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -176,9 +175,6 @@ export function FolderSettingsSection() {
     <div className="flex flex-col gap-4">
       <header>
         <h2 className="text-base font-semibold">Folders</h2>
-        <p className="text-sm text-muted-foreground">
-          Create, rename, delete, and choose which folders are subscribed.
-        </p>
       </header>
 
       {!activeAccountId && (
@@ -330,7 +326,6 @@ export function FolderSettingsSection() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Add folder</DialogTitle>
-            <DialogDescription>Creates a new top-level folder.</DialogDescription>
           </DialogHeader>
           {createError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -366,7 +361,6 @@ export function FolderSettingsSection() {
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Rename folder</DialogTitle>
-            <DialogDescription>{renameTarget}&apos;s contents are unaffected by renaming it.</DialogDescription>
           </DialogHeader>
           {renameError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -402,7 +396,7 @@ export function FolderSettingsSection() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Delete &quot;{deleteTarget}&quot;?</AlertDialogTitle>
-            <AlertDialogDescription>This permanently deletes the folder and cannot be undone.</AlertDialogDescription>
+            <AlertDialogDescription>Its messages are deleted too. This can&apos;t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">

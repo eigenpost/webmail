@@ -161,7 +161,21 @@ describe('MessageList', () => {
       <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
     )
 
-    expect(screen.getAllByLabelText('unread').length).toBe(1)
+    expect(screen.getAllByRole('img', { name: 'Unread' }).length).toBe(1)
+  })
+
+  it('exposes the unread dot to assistive tech as an image named Unread', () => {
+    mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+    render(
+      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+    )
+
+    const unreadRow = screen.getByText('Middle').closest('button')
+    const readRow = screen.getByText('Newest').closest('button')
+    if (!unreadRow || !readRow) throw new Error('row buttons not found')
+    expect(within(unreadRow).getByRole('img', { name: 'Unread' })).toBeInTheDocument()
+    expect(within(readRow).queryByRole('img', { name: 'Unread' })).toBeNull()
   })
 
   it('calls onSelectMessage with the full message when a message is clicked', () => {
@@ -338,7 +352,7 @@ describe('MessageList', () => {
       <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
     )
 
-    expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument()
+    expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument()
   })
 
   it('renders a distinct message for reauth_required', () => {
@@ -695,7 +709,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
-      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
     })
 
     it('renders a distinct message for reauth_required action failures', async () => {
@@ -1505,7 +1519,7 @@ describe('MessageList', () => {
       const dialog = await screen.findByRole('alertdialog')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Empty trash' }))
 
-      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
       expect(screen.getByRole('alertdialog')).toBeInTheDocument()
     })
   })
@@ -2031,7 +2045,7 @@ describe('MessageList', () => {
       // unread" — the cap guard fires regardless of which direction is clicked.
       fireEvent.click(screen.getByRole('button', { name: /mark unread/i }))
 
-      expect(screen.getByText(new RegExp(`up to ${BULK_ACTION_MAX_TARGETS} messages`, 'i'))).toBeInTheDocument()
+      expect(screen.getByText(`Max ${BULK_ACTION_MAX_TARGETS} messages`)).toBeInTheDocument()
       expect(mockedBulkMessageAction).not.toHaveBeenCalled()
     })
 
@@ -2091,7 +2105,7 @@ describe('MessageList', () => {
       // own (mocked-to-3) batch cap — proving the confirmation actually invoked
       // the underlying action rather than silently no-op'ing.
       await waitFor(() =>
-        expect(screen.getByText(new RegExp(`up to ${BULK_ACTION_MAX_TARGETS} messages`, 'i'))).toBeInTheDocument(),
+        expect(screen.getByText(`Max ${BULK_ACTION_MAX_TARGETS} messages`)).toBeInTheDocument(),
       )
     })
 

@@ -73,9 +73,9 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
       const code = error instanceof ApiError ? error.code : undefined
       let message = 'Something went wrong loading folders.'
       if (code === 'imap_unavailable') {
-        message = 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+        message = 'Server unreachable'
       } else if (code === 'reauth_required') {
-        message = 'Please sign in again to view your folders.'
+        message = 'Sign in again'
       }
       return (
         <div className="p-3 text-sm text-destructive" role="alert">
@@ -112,7 +112,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              aria-label={folder.name}
+              aria-label={folder.unseen > 0 ? `${folder.name}, ${folder.unseen} unread` : folder.name}
               onClick={() => onSelectFolder(folder.name)}
               tooltip={{ children: folder.name, hidden: false }}
               className="size-9 justify-center p-0"
@@ -120,7 +120,10 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
               <Icon />
             </SidebarMenuButton>
             {folder.unseen > 0 && (
-              <span className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums"
+              >
                 {folder.unseen > 99 ? '99+' : folder.unseen}
               </span>
             )}

@@ -17,7 +17,6 @@ import { Button } from '@/components/ui/button'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
@@ -144,9 +143,6 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Add account</DialogTitle>
-          <DialogDescription>
-            Enter the mailbox&apos;s connection details — the same settings used in any mail client.
-          </DialogDescription>
         </DialogHeader>
 
         {errorMessage && (

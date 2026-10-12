@@ -519,12 +519,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
     const restoredToList: ListRow[] = []
     const restoredToSearch: ListRow[] = []
-    const failedSubjects: string[] = []
+    let failedCount = 0
 
     outcomes.forEach((outcome, i) => {
       const item = bulkUndo.items[i]
       if (outcome.status === 'rejected') {
-        failedSubjects.push(item.message.envelope.subject || '(no subject)')
+        failedCount += 1
         return
       }
       // Same reasoning as the single-message path: the restored message gets yet
@@ -543,12 +543,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
 
     setUndo(null)
-    if (failedSubjects.length === 0) {
+    if (failedCount === 0) {
       setActionError(null)
     } else {
-      setActionError(
-        `Restored ${bulkUndo.items.length - failedSubjects.length} of ${bulkUndo.items.length} messages — couldn't restore: ${failedSubjects.join(', ')}.`,
-      )
+      setActionError(`${failedCount} not restored`)
     }
     onFoldersChanged?.()
   }
@@ -714,9 +712,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const targets = Array.from(selection.values())
     if (targets.length === 0) return
     if (targets.length > BULK_ACTION_MAX_TARGETS) {
-      setBulkError(
-        `You can act on up to ${BULK_ACTION_MAX_TARGETS} messages at once — ${targets.length} are currently selected. Narrow your selection and try again.`,
-      )
+      setBulkError(`Max ${BULK_ACTION_MAX_TARGETS} messages`)
       return
     }
     setBulkError(null)

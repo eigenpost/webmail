@@ -201,10 +201,10 @@ export function ComposeView({
   if (status === 'error' && error) {
     switch (error.code) {
       case 'imap_unavailable':
-        errorMessage = 'Could not send: the mail server is unreachable right now.'
+        errorMessage = 'Server unreachable'
         break
       case 'reauth_required':
-        errorMessage = 'Could not send: please sign in again.'
+        errorMessage = 'Sign in again'
         break
       case 'send_rejected':
         // contracts/rest-api.md's 422 body carries a `rejected` map (address ->
@@ -258,7 +258,7 @@ export function ComposeView({
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {fullySent && (
           <div role="status" className="mb-3 bg-primary/10 p-3 text-sm text-primary">
-            Message sent successfully to {result?.accepted.join(', ')}.
+            Sent
           </div>
         )}
 
@@ -319,19 +319,30 @@ export function ComposeView({
                 value={form.to}
                 onChange={(event) => setForm((prev) => ({ ...prev, to: event.target.value }))}
                 disabled={sending}
-                placeholder="comma or newline separated"
                 className="flex-1"
               />
-              <div className="flex shrink-0 gap-2 text-xs text-muted-foreground">
+              <div className="flex shrink-0 gap-0.5">
                 {!showCc && (
-                  <button type="button" onClick={() => setShowCc(true)} className="hover:text-foreground">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setShowCc(true)}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
                     Cc
-                  </button>
+                  </Button>
                 )}
                 {!showBcc && (
-                  <button type="button" onClick={() => setShowBcc(true)} className="hover:text-foreground">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setShowBcc(true)}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
                     Bcc
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -400,14 +411,16 @@ export function ComposeView({
                         <span className="max-w-36 truncate text-xs font-medium">{file.name}</span>
                         <span className="text-[11px] text-muted-foreground">{formatFileSize(file.size)}</span>
                       </span>
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon-xs"
                         onClick={() => handleRemoveAttachment(index)}
                         aria-label={`Remove ${file.name}`}
-                        className="ml-1 shrink-0 rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
-                        <XIcon className="size-3.5" />
-                      </button>
+                        <XIcon />
+                      </Button>
                     </li>
                   )
                 })}

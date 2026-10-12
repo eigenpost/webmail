@@ -212,8 +212,10 @@ describe('MessageView', () => {
 
     render(<MessageView accountId="test" folder="INBOX" uid={42} />)
 
-    await waitFor(() => expect(screen.getByText(/no readable text/i)).toBeInTheDocument())
-    expect(screen.getByText(/Attachment \(application\/octet-stream\)/)).toBeInTheDocument()
+    await waitFor(() =>
+      expect(screen.getByText(/Attachment \(application\/octet-stream\)/)).toBeInTheDocument(),
+    )
+    expect(screen.queryByText('No content')).not.toBeInTheDocument()
   })
 
   it('shows an empty-body message when a multipart message resolves to zero usable parts', async () => {
@@ -223,7 +225,7 @@ describe('MessageView', () => {
 
     render(<MessageView accountId="test" folder="INBOX" uid={42} />)
 
-    await waitFor(() => expect(screen.getByText(/this message has no text content/i)).toBeInTheDocument())
+    await waitFor(() => expect(screen.getByText('No content')).toBeInTheDocument())
   })
 
   it('toggles a raw-source view of the untouched wire bytes from the overflow menu', async () => {
@@ -262,7 +264,7 @@ describe('MessageView', () => {
     render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
     await waitFor(() => expect(screen.getByRole('alert')).toBeInTheDocument())
-    expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument()
+    expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument()
   })
 
   it('renders a distinct message for not_found', async () => {
@@ -420,10 +422,10 @@ describe('MessageView', () => {
       expect(onMoveStart).toHaveBeenCalledWith(42)
 
       rerender(<MessageView {...props} gone />)
-      expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument()
+      expect(screen.queryByText('Message removed')).not.toBeInTheDocument()
 
       finishMove()
-      await waitFor(() => expect(screen.getByText(/no longer exists/)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText('Message removed')).toBeInTheDocument())
     })
 
     it('deletes (moves to trash) the open message via move', async () => {
@@ -484,7 +486,7 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
-      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
     })
 
     it('renders a distinct message for reauth_required action failures', async () => {
@@ -890,18 +892,18 @@ describe('MessageView', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
       fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
 
-      await waitFor(() => expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
       expect(screen.getByText('Permanently delete this message?')).toBeInTheDocument()
     })
   })
 })
 
 describe('MessageView gone state', () => {
-  it('says the message no longer exists and links back to the list', async () => {
+  it('says the message was removed and links back to the list', async () => {
     const onBackToList = vi.fn()
     render(<MessageView accountId="test" folder="INBOX" uid={42} gone onBackToList={onBackToList} />)
 
-    expect(screen.getByText(/This message no longer exists/)).toBeInTheDocument()
+    expect(screen.getByText('Message removed')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }))
     expect(onBackToList).toHaveBeenCalledOnce()
   })

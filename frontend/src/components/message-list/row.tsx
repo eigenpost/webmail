@@ -152,7 +152,8 @@ export function MessageRow({
             <span className="flex w-full items-center gap-1.5">
               {isUnread && (
                 <span
-                  aria-label="unread"
+                  role="img"
+                  aria-label="Unread"
                   className="inline-block size-2 shrink-0 rounded-full bg-primary"
                 />
               )}

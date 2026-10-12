@@ -201,11 +201,11 @@ function describeActionError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+        return 'Server unreachable'
       case 'reauth_required':
-        return 'Please sign in again to continue.'
+        return 'Sign in again'
       case 'not_found':
-        return 'Message not found — it may have already been moved.'
+        return 'Message not found'
       default:
         return err.message || 'Something went wrong performing that action.'
     }
@@ -427,11 +427,11 @@ export function MessageView({
   if (gone && movingUid !== uid) {
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
-        <span>This message no longer exists. It was deleted or moved elsewhere.</span>
+        <span>Message removed</span>
         {onBackToList && (
-          <button type="button" onClick={onBackToList} className="text-foreground underline underline-offset-4">
+          <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
             Back to the list
-          </button>
+          </Button>
         )}
       </div>
     )
@@ -734,7 +734,7 @@ export function MessageView({
       const pre = doc.createElement('pre')
       pre.style.whiteSpace = 'pre-wrap'
       pre.style.fontFamily = 'inherit'
-      pre.textContent = parsed.textPart?.text ?? 'This message has no readable text.'
+      pre.textContent = parsed.textPart?.text ?? ''
       doc.body.appendChild(pre)
       finishAndPrint()
     }
@@ -882,11 +882,11 @@ export function MessageView({
       {state.status === 'error' && (
         <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
           {state.code === 'imap_unavailable'
-            ? 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+            ? 'Server unreachable'
             : state.code === 'reauth_required'
-              ? 'Please sign in again to view this message.'
+              ? 'Sign in again'
               : state.code === 'not_found'
-                ? 'Message not found.'
+                ? 'Message not found'
                 : 'Something went wrong loading this message.'}
         </div>
       )}
@@ -898,13 +898,8 @@ export function MessageView({
               <SandboxedHtml html={state.parsed.htmlPart.text ?? ''} />
             ) : state.parsed.textPart ? (
               <div className="text-sm whitespace-pre-wrap wrap-break-word">{state.parsed.textPart.text}</div>
-            ) : state.parsed.htmlPart === null && state.parsed.textPart === null && state.parsed.attachments.length > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                This message has no readable text — see the attachment
-                {state.parsed.attachments.length > 1 ? 's' : ''} below.
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">This message has no text content.</p>
+            ) : state.parsed.attachments.length > 0 ? null : (
+              <p className="text-sm text-muted-foreground">No content</p>
             )}
           </div>
 
@@ -988,9 +983,7 @@ export function MessageView({
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Permanently delete this message?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This cannot be undone — unlike Delete, which just moves a message to Trash, this removes it entirely.
-            </AlertDialogDescription>
+            <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           {permanentDeleteError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
