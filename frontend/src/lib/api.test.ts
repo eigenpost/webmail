@@ -21,6 +21,7 @@ import {
   getSession,
   listAccounts,
   listFolders,
+  fetchPreviews,
   listMessages,
   listRecoveryActions,
   listScripts,
@@ -453,6 +454,41 @@ describe('api.ts', () => {
         `${BASE_URL}/api/v1/accounts/acct-1/folders/Sent%20Items/messages`,
         {},
       )
+    })
+
+    it('asks for deferred previews when deferPreviews is set', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages }))
+
+      await listMessages('acct-1', 'INBOX', { limit: 50, deferPreviews: true }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?limit=50&previews=deferred`,
+        {},
+      )
+    })
+  })
+
+  describe('fetchPreviews', () => {
+    it('POSTs the UIDs and returns the previews keyed by number', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { previews: { '3': 'three', '5': 'five' } }))
+
+      const result = await fetchPreviews('acct-1', 'Sent Items', [3, 4, 5], BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/Sent%20Items/previews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uids: [3, 4, 5] }),
+      })
+      expect(result).toEqual({ 3: 'three', 5: 'five' })
+    })
+
+    it('throws ApiError on an error response', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: 'bad_request', message: 'uids' }))
+
+      await expect(fetchPreviews('acct-1', 'INBOX', [], BASE_URL)).rejects.toMatchObject({
+        status: 400,
+        code: 'bad_request',
+      })
     })
   })
 

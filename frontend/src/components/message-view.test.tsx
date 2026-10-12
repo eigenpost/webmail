@@ -841,3 +841,14 @@ describe('MessageView', () => {
     })
   })
 })
+
+describe('MessageView gone state', () => {
+  it('says the message no longer exists and links back to the list', async () => {
+    const onBackToList = vi.fn()
+    render(<MessageView accountId="test" folder="INBOX" uid={42} gone onBackToList={onBackToList} />)
+
+    expect(screen.getByText(/This message no longer exists/)).toBeInTheDocument()
+    await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }))
+    expect(onBackToList).toHaveBeenCalledOnce()
+  })
+})

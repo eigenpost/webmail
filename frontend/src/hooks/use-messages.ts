@@ -2,9 +2,14 @@
  * `useMessages` fetches the live message summary list for an account/folder/window via
  * `listMessages` from `@/lib/api`. When `folder` is `null` (nothing selected yet), no
  * request is made — the hook simply reports an idle, non-loading, empty state.
+ *
+ * Rows are requested without preview text (`deferPreviews`), so they show as soon as
+ * the server has the envelopes; the previews are then fetched with `fetchPreviews`
+ * and merged in (specs/010 research.md §9). If that second request fails the rows
+ * stay, with empty previews.
  */
 import { useCallback, useEffect, useState } from 'react'
-import { listMessages } from '@/lib/api'
+import { fetchPreviews, listMessages } from '@/lib/api'
 import type { MessageSummary } from '@/lib/api-types'
 import { ApiError } from '@/lib/api'
 
@@ -19,6 +24,42 @@ export interface UseMessagesResult {
   error: ApiError | Error | null
   loading: boolean
   refetch: () => void
+}
+
+/** The most UIDs one `fetchPreviews` request may carry (the backend's limit). */
+const PREVIEW_BATCH = 100
+
+/**
+ * Fills in the previews of `uids` from `previews`, clearing `previewPending`. A UID
+ * missing from `previews` gets an empty preview: it no longer exists, or the request
+ * for it failed. Rows not in `uids` are returned unchanged.
+ */
+export function mergePreviews(
+  rows: MessageSummary[],
+  previews: Record<number, string>,
+  uids: number[],
+): MessageSummary[] {
+  const wanted = new Set(uids)
+  return rows.map((row) =>
+    wanted.has(row.uid) ? { ...row, snippet: previews[row.uid] ?? '', previewPending: false } : row,
+  )
+}
+
+/**
+ * Fetches the previews of `uids` in batches the backend accepts, merged into one map.
+ * Rejects if any batch fails.
+ */
+export async function fetchAllPreviews(
+  accountId: string,
+  folder: string,
+  uids: number[],
+): Promise<Record<number, string>> {
+  const batches: number[][] = []
+  for (let i = 0; i < uids.length; i += PREVIEW_BATCH) {
+    batches.push(uids.slice(i, i + PREVIEW_BATCH))
+  }
+  const results = await Promise.all(batches.map((batch) => fetchPreviews(accountId, folder, batch)))
+  return Object.assign({}, ...results) as Record<number, string>
 }
 
 export function useMessages(
@@ -47,12 +88,24 @@ export function useMessages(
     setLoading(true)
     setError(null)
 
-    listMessages(accountId, folder, win)
+    listMessages(accountId, folder, { ...win, deferPreviews: true })
       .then((messages) => {
         if (cancelled) return
         setData(messages)
         setError(null)
         setLoading(false)
+
+        const pending = messages.filter((m) => m.previewPending).map((m) => m.uid)
+        if (pending.length === 0) return
+        fetchAllPreviews(accountId, folder, pending)
+          .then((previews) => {
+            if (cancelled) return
+            setData((rows) => (rows ? mergePreviews(rows, previews, pending) : rows))
+          })
+          .catch(() => {
+            if (cancelled) return
+            setData((rows) => (rows ? mergePreviews(rows, {}, pending) : rows))
+          })
       })
       .catch((err: unknown) => {
         if (cancelled) return

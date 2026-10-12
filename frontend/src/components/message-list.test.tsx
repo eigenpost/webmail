@@ -1054,6 +1054,23 @@ describe('MessageList', () => {
       expect(screen.getByText('This is a short preview of the message body.')).toBeInTheDocument()
     })
 
+    it('holds the preview line while the preview is pending, then shows the snippet', () => {
+      const pending: MessageSummary[] = [{ ...summary(1, 'Newest', true), snippet: '', previewPending: true }]
+      mockedUseMessages.mockReturnValue(makeResult({ data: pending }))
+
+      const { rerender } = render(
+        <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      )
+      expect(screen.getByTestId('preview-pending')).toBeInTheDocument()
+
+      mockedUseMessages.mockReturnValue(
+        makeResult({ data: [{ ...pending[0]!, snippet: 'Arrived preview', previewPending: false }] }),
+      )
+      rerender(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      expect(screen.queryByTestId('preview-pending')).not.toBeInTheDocument()
+      expect(screen.getByText('Arrived preview')).toBeInTheDocument()
+    })
+
     it("renders the sender's name above the subject line, not below it", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 

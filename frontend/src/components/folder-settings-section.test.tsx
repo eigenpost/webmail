@@ -50,6 +50,7 @@ function makeFoldersResult(overrides: Partial<UseFoldersResult>): UseFoldersResu
     error: null,
     loading: false,
     refetch: vi.fn(),
+    setFolderCounts: vi.fn(),
     ...overrides,
   }
 }

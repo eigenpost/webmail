@@ -32,7 +32,7 @@ import type {
   TwoFactorEnrollResponse,
 } from '@/lib/api-types'
 
-const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
+export const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
 /** Thrown by the wrappers below on any non-2xx response. */
 export class ApiError extends Error {
@@ -144,18 +144,30 @@ export async function authorizedFetch(
     return response
   }
 
+  if (!(await refreshAccessToken(baseUrl))) {
+    return response
+  }
+  return fetch(url, withAuthHeader(init))
+}
+
+/**
+ * Gets a fresh access token through the cookie-authenticated `getSession()` and
+ * updates the token store and the session context. Resolves `false` (after telling
+ * the session context the session is gone) when that fails. Used by
+ * `authorizedFetch`'s retry-on-401 and by the live-events stream when the server
+ * reports its token expired (specs/010 research.md §11).
+ */
+export async function refreshAccessToken(baseUrl: string = DEFAULT_BASE_URL): Promise<boolean> {
   let refreshed: SessionResponse
   try {
     refreshed = await getSession(baseUrl)
   } catch {
     sessionRefreshHandlers?.onExpired()
-    return response
+    return false
   }
-
   setAccessToken(refreshed.accessToken)
   sessionRefreshHandlers?.onRefreshed(refreshed)
-
-  return fetch(url, withAuthHeader(init))
+  return true
 }
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {
@@ -167,7 +179,7 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   )
 }
 
-async function throwApiError(response: Response): Promise<never> {
+export async function throwApiError(response: Response): Promise<never> {
   let parsed: unknown
   try {
     parsed = await response.json()
@@ -511,7 +523,7 @@ export async function emptyTrash(accountId: string, baseUrl: string = DEFAULT_BA
 export async function listMessages(
   accountId: string,
   folder: string,
-  window: { limit?: number; before?: number; beforeDate?: string },
+  window: { limit?: number; before?: number; beforeDate?: string; deferPreviews?: boolean },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<MessageSummary[]> {
   const params = new URLSearchParams()
@@ -524,6 +536,9 @@ export async function listMessages(
   if (window.beforeDate !== undefined) {
     params.set('beforeDate', window.beforeDate)
   }
+  if (window.deferPreviews) {
+    params.set('previews', 'deferred')
+  }
   const query = params.toString()
   const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages${query ? `?${query}` : ''}`
 
@@ -533,6 +548,39 @@ export async function listMessages(
   }
   const body = (await response.json()) as { messages: MessageSummary[] }
   return body.messages
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/previews
+ *
+ * The preview text of up to 100 messages, keyed by UID: the second half of a
+ * `listMessages` call made with `deferPreviews` (specs/010 research.md §9). UIDs that
+ * no longer exist are absent from the result.
+ */
+export async function fetchPreviews(
+  accountId: string,
+  folder: string,
+  uids: number[],
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Record<number, string>> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/previews`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uids }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { previews: Record<string, string> }
+  const out: Record<number, string> = {}
+  for (const [uid, snippet] of Object.entries(body.previews)) {
+    out[Number(uid)] = snippet
+  }
+  return out
 }
 
 /**

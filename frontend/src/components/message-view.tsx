@@ -174,6 +174,11 @@ export interface MessageViewProps {
    * `useFolders` call (and so the sidebar rail's unseen badges) has no other way to
    * learn about. */
   onFoldersChanged?: () => void
+  /** The open message was deleted or moved elsewhere while it was shown (a live
+   * update, specs/010 US5): show that instead of the message. */
+  gone?: boolean
+  /** "Back to the list" in the `gone` state. */
+  onBackToList?: () => void
   /** Steps to the previous/next message in `App.tsx`'s current list ordering —
    * `hasPrevious`/`hasNext` (rather than this component checking on its own) are
    * driven by `App.tsx` since it owns that ordering, not this component. */
@@ -325,6 +330,8 @@ export function MessageView({
   hasPrevious,
   hasNext,
   positionLabel,
+  gone = false,
+  onBackToList,
 }: MessageViewProps) {
   const [state, setState] = useState<ViewState>({ status: 'loading' })
   const [showRaw, setShowRaw] = useState(false)
@@ -407,6 +414,19 @@ export function MessageView({
       controller.abort()
     }
   }, [accountId, folder, uid])
+
+  if (gone) {
+    return (
+      <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
+        <span>This message no longer exists. It was deleted or moved elsewhere.</span>
+        {onBackToList && (
+          <button type="button" onClick={onBackToList} className="text-foreground underline underline-offset-4">
+            Back to the list
+          </button>
+        )}
+      </div>
+    )
+  }
 
   if (uid === null || folder === null) {
     return <div className="p-3 text-sm text-muted-foreground">Select a message to view</div>

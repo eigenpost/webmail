@@ -13,6 +13,7 @@ import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
+import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
 import { setMessageFlags } from '@/lib/api'
 import { cn } from '@/lib/utils'
@@ -65,6 +66,11 @@ function MailboxView() {
   // folder (UIDVALIDITY), so a stale entry for an archived/deleted message is inert.
   const [protectedUnreadUids, setProtectedUnreadUids] = useState<Set<number>>(new Set())
   const messageListRef = useRef<MessageListHandle>(null)
+  // The open message was deleted or moved elsewhere (a live update): the reading
+  // pane says so instead of showing it (specs/010 US5).
+  const [openMessageGone, setOpenMessageGone] = useState(false)
+  // Shown above the list after the open folder was deleted or renamed elsewhere.
+  const [folderNotice, setFolderNotice] = useState<string | null>(null)
 
   function protectUnread(uid: number) {
     setProtectedUnreadUids((prev) => new Set(prev).add(uid))
@@ -91,6 +97,7 @@ function MailboxView() {
     loading: foldersLoading,
     error: foldersError,
     refetch: refetchFolders,
+    setFolderCounts,
   } = useFolders(activeAccountId ?? '')
 
   // Once the folder list first loads, open a sensible default rather than leaving the
@@ -111,7 +118,31 @@ function MailboxView() {
     if (fallback) setSelectedFolder(fallback.name)
   }, [folders, selectedFolder])
 
+  // Live updates for the open folder (specs/010 US4–US6): applied to the list in
+  // place, so new mail appears without a refresh and the scroll position and the
+  // open message stay put.
+  const live = useLiveFolder(activeAccountId ?? '', selectedFolder, {
+    onInsert: (rows) => messageListRef.current?.applyLive.insert(rows),
+    onPreviews: (previews, uids) => messageListRef.current?.applyLive.previews(previews, uids),
+    onRemoved: (uids) => {
+      messageListRef.current?.applyLive.remove(uids)
+      if (selectedMessage && uids.includes(selectedMessage.uid)) setOpenMessageGone(true)
+    },
+    onFlags: (changes) => messageListRef.current?.applyLive.flags(changes),
+    onReload: () => messageListRef.current?.applyLive.reload(),
+    onInbox: ({ messages, unseen }) => setFolderCounts('INBOX', { exists: messages, unseen }),
+    onFolderGone: () => {
+      setFolderNotice(`"${selectedFolder}" was deleted or renamed elsewhere.`)
+      setSelectedFolder(null) // the default-folder effect opens the inbox again
+      setSelectedMessage(null)
+      setOpenMessageGone(false)
+      refetchFolders()
+    },
+  })
+
   function handleSelectFolder(folderName: string) {
+    setFolderNotice(null)
+    setOpenMessageGone(false)
     setSelectedFolder(folderName)
     setSelectedMessage(null)
     setProtectedUnreadUids(new Set())
@@ -126,6 +157,7 @@ function MailboxView() {
     // `onSelectMessage` for it. Auto-mark-read should only fire when a message is
     // genuinely being newly opened, not on every re-selection of the same one.
     const isAlreadyOpen = selectedMessage?.uid === message.uid
+    setOpenMessageGone(false)
     setSelectedMessage(message)
     closeCompose()
     if (isAlreadyOpen) return
@@ -221,6 +253,7 @@ function MailboxView() {
    * message `MessageList` already computed, rather than leaving the reading pane
    * pointed at a message that no longer exists in this folder. */
   function handleMessageRemoved(nextMessage: MessageSummary | null) {
+    setOpenMessageGone(false)
     setSelectedMessage(nextMessage)
   }
 
@@ -286,7 +319,16 @@ function MailboxView() {
       />
       <SidebarInset>
         <div className="grid min-h-0 flex-1 grid-cols-[24rem_1fr]">
-          <section className="min-h-0 border-r">
+          <section className="flex min-h-0 flex-col border-r">
+            {folderNotice && (
+              <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
+                <span>{folderNotice}</span>
+                <button type="button" onClick={() => setFolderNotice(null)} className="shrink-0 hover:text-foreground">
+                  Dismiss
+                </button>
+              </div>
+            )}
+            <div className="min-h-0 flex-1">
             <MessageList
               ref={messageListRef}
               accountId={accountId}
@@ -299,7 +341,9 @@ function MailboxView() {
               onFoldersChanged={refetchFolders}
               onMessagesChanged={setMessageOrder}
               onReadStateChanged={(uid, read) => (read ? unprotectUnread(uid) : protectUnread(uid))}
+              liveReconnecting={live.reconnecting}
             />
+            </div>
           </section>
           <main className="flex min-h-0 flex-col">
             {paneCompose ? (
@@ -327,6 +371,11 @@ function MailboxView() {
                     hasPrevious={hasPreviousMessage}
                     hasNext={hasNextMessage}
                     positionLabel={messagePositionLabel}
+                    gone={openMessageGone}
+                    onBackToList={() => {
+                      setOpenMessageGone(false)
+                      setSelectedMessage(null)
+                    }}
                   />
                 </div>
                 {dockedCompose && !composeFullScreen && (

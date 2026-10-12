@@ -59,7 +59,7 @@ import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { ApiError, BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
-import { useMessages, type MessageWindow } from '@/hooks/use-messages'
+import { mergePreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type {
   BulkActionRequest,
@@ -124,6 +124,8 @@ export interface MessageListProps {
    * auto-mark-read never overrides an unread state the person set on purpose,
    * regardless of which of the two mark-unread entry points they used. */
   onReadStateChanged?: (uid: number, read: boolean) => void
+  /** Live updates have been disconnected for a while: say the list may be stale. */
+  liveReconnecting?: boolean
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated
@@ -146,6 +148,24 @@ export interface MessageListHandle {
    * `message-view.tsx`'s "Mark unread" toolbar button succeeds, since that action
    * has no other way to reach this component's own accumulated list either. */
   markUnread: (uid: number) => void
+  /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
+   * keeping the scroll position (the browser's scroll anchoring holds the visible rows
+   * in place when rows are inserted above them) and the selection. */
+  applyLive: LiveListActions
+}
+
+/** The list mutations a live update can make. */
+export interface LiveListActions {
+  /** Puts new messages at the top, skipping any already listed. */
+  insert: (rows: MessageSummary[]) => void
+  /** Fills in previews of rows inserted with `previewPending`. */
+  previews: (previews: Record<number, string>, uids: number[]) => void
+  /** Drops rows (and their selection). */
+  remove: (uids: number[]) => void
+  /** Replaces rows' flags. */
+  flags: (changes: { uid: number; flags: string[] }[]) => void
+  /** Reloads the folder from its first page. */
+  reload: () => void
 }
 
 const PAGE_SIZE = 50
@@ -379,6 +399,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onFoldersChanged,
     onMessagesChanged,
     onReadStateChanged,
+    liveReconnecting,
   },
   ref,
 ) {
@@ -460,7 +481,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setPendingLargeBulkAction(null)
   }, [folder])
 
-  const { data, error, loading } = useMessages(accountId, folder, win)
+  const { data, error, loading, refetch } = useMessages(accountId, folder, win)
   const {
     hasActiveSearch,
     results: searchResultsData,
@@ -584,6 +605,36 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     removeMessage: removeFromList,
     markRead: markReadInList,
     markUnread: markUnreadInList,
+    applyLive: {
+      insert: (rows) =>
+        setAccumulated((prev) => {
+          const known = new Set(prev.map((m) => m.uid))
+          const added = rows.filter((r) => !known.has(r.uid))
+          return added.length > 0 ? [...added, ...prev] : prev
+        }),
+      previews: (previews, uids) => setAccumulated((prev) => mergePreviews(prev, previews, uids)),
+      remove: (uids) => {
+        const gone = new Set(uids)
+        setAccumulated((prev) => prev.filter((m) => !gone.has(m.uid)))
+        setSelection((prev) => {
+          const next = new Map(prev)
+          for (const [key, target] of prev) {
+            if (target.folder === folder && gone.has(target.uid)) next.delete(key)
+          }
+          return next.size === prev.size ? prev : next
+        })
+      },
+      flags: (changes) => {
+        const byUid = new Map(changes.map((c) => [c.uid, c.flags]))
+        setAccumulated((prev) => prev.map((m) => (byUid.has(m.uid) ? { ...m, flags: byUid.get(m.uid)! } : m)))
+      },
+      reload: () => {
+        isLoadMoreRef.current = false
+        setHasMore(true)
+        setWin({ limit: PAGE_SIZE })
+        refetch()
+      },
+    },
   }))
 
   /** Toggles read/unread for `message`, which lives in `messageFolder` — the
@@ -1325,8 +1376,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
               <span className={cn('w-full min-w-0 truncate', isUnread ? 'font-medium text-foreground' : 'text-muted-foreground')}>
                 {subjectLabel}
               </span>
-              {message.snippet && (
-                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+              {message.previewPending ? (
+                // The preview is on its way (deferred previews, specs/010): hold its
+                // line so the row does not grow when it arrives.
+                <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
+              ) : (
+                message.snippet && (
+                  <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+                )
               )}
             </span>
           </button>
@@ -1623,7 +1680,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
             {selection.size} selected{bulkPending && ' — applying…'}
           </span>
         ) : (
-          <h2 className="min-w-0 flex-1 truncate text-sm font-semibold">{folder}</h2>
+          <h2 className="flex min-w-0 flex-1 items-baseline gap-2 truncate text-sm font-semibold">
+            <span className="truncate">{folder}</span>
+            {liveReconnecting && (
+              // Live updates are down: the list may be out of date (FR-018).
+              <span role="status" className="shrink-0 text-xs font-normal text-muted-foreground">
+                Reconnecting…
+              </span>
+            )}
+          </h2>
         )}
         <div className="flex shrink-0 items-center gap-1">
           {toolbar}
