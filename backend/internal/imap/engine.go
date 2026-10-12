@@ -204,7 +204,22 @@ const (
 type SearchQuery struct {
 	Keyword string
 	Scope   SearchScope
-	Window  FetchWindow // reused unchanged from engine.go
+	// Window: with SearchScopeFolder, Before (a UID) and Limit page the one
+	// folder. With SearchScopeAllFolders only Limit is used, and it caps the
+	// total across every folder; After is that scope's cursor instead
+	// (specs/011 research.md R4).
+	Window FetchWindow
+	// After, for SearchScopeAllFolders, is the last result of the previous
+	// page: results resume after it (lower UIDs in After.Folder, then the
+	// folders that follow it in search order). Nil starts from the top.
+	After *SearchCursor
+}
+
+// SearchCursor is a position in an all-folders search: a folder and a UID
+// in it (the API's "folder:uid" cursor). UID is non-zero.
+type SearchCursor struct {
+	Folder string
+	UID    uint32
 }
 
 // SearchResult (data-model.md) -- one match, tagged with the folder it was

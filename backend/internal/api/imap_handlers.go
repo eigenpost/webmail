@@ -8,6 +8,7 @@ import (
 	"log/slog"
 	"net/http"
 	"strconv"
+	"strings"
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
@@ -176,27 +177,11 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 				})
 			}
 
-			// specialFolders (message-actions plan, contracts/rest-api.md):
-			// resolved on this same live call via Engine.ResolveSpecialFolder,
-			// no extra round trip from the caller's perspective. ErrUnsupported
-			// (neither SPECIAL-USE nor name-fallback resolves) is the expected,
-			// non-error outcome represented as a null value here -- not
-			// propagated as a request failure, since the whole point of this
-			// field is to let the frontend degrade gracefully (hide the
-			// Archive/Delete actions) rather than treat an unresolved special
-			// folder as a hard error. Any other error (e.g. ErrUnavailable/
-			// ErrReauthRequired) is a genuine failure of this request, though,
-			// and is surfaced via writeImapError same as ListFolders' own error.
-			trash, err := resolveSpecialFolderOrNil(r.Context(), engine, imap.SpecialFolderTrash)
-			if err != nil {
-				writeImapError(w, r, err)
-				return
-			}
-			archive, err := resolveSpecialFolderOrNil(r.Context(), engine, imap.SpecialFolderArchive)
-			if err != nil {
-				writeImapError(w, r, err)
-				return
-			}
+			// specialFolders (contracts/rest-api.md): resolved from the LIST
+			// just fetched, by ResolveSpecialFolder's rules, so this request
+			// costs one LIST (specs/011 B22). null when nothing matches.
+			trash := specialFolderOrNil(folders, imap.SpecialFolderTrash)
+			archive := specialFolderOrNil(folders, imap.SpecialFolderArchive)
 
 			writeJSON(w, http.StatusOK, map[string]any{
 				"folders": out,
@@ -209,22 +194,15 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 	}
 }
 
-// resolveSpecialFolderOrNil resolves kind via engine.ResolveSpecialFolder,
-// translating the expected "no candidate resolves" outcome (ErrUnsupported)
-// into a nil *string rather than propagating it as a request failure --
-// contracts/rest-api.md's specialFolders field is `null` for that case, not
-// an error. Any other error is returned as-is for the caller to map via
-// writeImapError.
-func resolveSpecialFolderOrNil(ctx context.Context, engine imap.Engine, kind imap.SpecialFolder) (*string, error) {
-	name, err := engine.ResolveSpecialFolder(ctx, kind)
+// specialFolderOrNil picks kind out of folders (imap.SpecialFolderIn),
+// returning nil when no folder matches: contracts/rest-api.md's
+// specialFolders value is null in that case, not an error.
+func specialFolderOrNil(folders []imap.Folder, kind imap.SpecialFolder) *string {
+	name, err := imap.SpecialFolderIn(folders, kind)
 	if err != nil {
-		var unsupported *imap.ErrUnsupported
-		if errors.As(err, &unsupported) {
-			return nil, nil
-		}
-		return nil, err
+		return nil
 	}
-	return &name, nil
+	return &name
 }
 
 func handleSetFlags(resolve ImapResolver) http.HandlerFunc {
@@ -506,16 +484,30 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 			}
 			window.Limit = limit
 		}
+		var after *imap.SearchCursor
 		if v := q.Get("before"); v != "" {
-			before, err := strconv.ParseUint(v, 10, 32)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{
-					"error":   "bad_request",
-					"message": "invalid before query parameter: " + err.Error(),
-				})
-				return
+			if scope == imap.SearchScopeAllFolders {
+				// all_folders pages by "folder:uid" (specs/011 research.md R4).
+				cursor, err := parseSearchCursor(v)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{
+						"error":   "bad_request",
+						"message": "invalid before query parameter: " + err.Error(),
+					})
+					return
+				}
+				after = cursor
+			} else {
+				before, err := strconv.ParseUint(v, 10, 32)
+				if err != nil {
+					writeJSON(w, http.StatusBadRequest, map[string]any{
+						"error":   "bad_request",
+						"message": "invalid before query parameter: " + err.Error(),
+					})
+					return
+				}
+				window.Before = uint32(before)
 			}
-			window.Before = uint32(before)
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
@@ -523,6 +515,7 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 				Keyword: keyword,
 				Scope:   scope,
 				Window:  window,
+				After:   after,
 			})
 			if err != nil {
 				writeImapError(w, r, err)
@@ -553,6 +546,21 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, map[string]any{"results": out})
 		})
 	}
+}
+
+// parseSearchCursor parses an all-folders search cursor "folder:uid". The
+// UID follows the last colon, since folder names may contain colons; the
+// folder must be non-empty and the UID a non-zero 32-bit number.
+func parseSearchCursor(v string) (*imap.SearchCursor, error) {
+	i := strings.LastIndexByte(v, ':')
+	if i <= 0 {
+		return nil, errors.New(`want "folder:uid" with scope=all_folders`)
+	}
+	uid, err := strconv.ParseUint(v[i+1:], 10, 32)
+	if err != nil || uid == 0 {
+		return nil, errors.New(`want "folder:uid" with a non-zero uid`)
+	}
+	return &imap.SearchCursor{Folder: v[:i], UID: uint32(uid)}, nil
 }
 
 // handleCreateFolder implements POST /api/v1/accounts/{accountID}/folders

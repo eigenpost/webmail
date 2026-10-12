@@ -328,12 +328,17 @@ func (s *Server) visible(cs *connState, folder Folder) Folder {
 }
 
 // folderExists reports whether SELECT may open name: always when no folders
-// were configured (the default single INBOX), else only a configured one.
+// were configured (the default single INBOX), else only a configured one
+// without SelectFails.
 func (s *Server) folderExists(name string) bool {
 	name = unquoteIMAPString(name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.folders) == 0 || s.findFolderIndexLocked(name) >= 0
+	if len(s.folders) == 0 {
+		return true
+	}
+	idx := s.findFolderIndexLocked(name)
+	return idx >= 0 && !s.folders[idx].SelectFails
 }
 
 // highestModSeq is the HIGHESTMODSEQ a SELECT reports, when the server

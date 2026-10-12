@@ -161,6 +161,22 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) ([]*imap.L
 	return listData, nil
 }
 
+// listFolderNames is one LIST mapped to Folders without counts: for
+// callers that only need names, delimiters and attributes, so a server
+// without LIST-STATUS isn't sent a STATUS per folder (specs/011 B22).
+func (s *Session) listFolderNames(ctx context.Context) ([]Folder, error) {
+	listData, err := s.listMailboxes(ctx, false)
+	if err != nil {
+		return nil, err
+	}
+	folders := make([]Folder, 0, len(listData))
+	for _, ld := range listData {
+		f, _ := folderFromListData(ld)
+		folders = append(folders, f)
+	}
+	return folders, nil
+}
+
 // folderFromListData maps one LIST response entry onto a Folder (without
 // counts), reporting whether it carries \Noselect.
 func folderFromListData(ld *imap.ListData) (f Folder, noSelect bool) {
@@ -233,7 +249,7 @@ func (s *Session) CreateFolder(ctx context.Context, parent, name string) error {
 }
 
 // parentDelimiter resolves the hierarchy delimiter reported for parent via a
-// live ListFolders call -- this package models multiple delimiter
+// live LIST (no counts) -- this package models multiple delimiter
 // conventions per folder (e.g. "/" vs ".", see folders_test.go's
 // "Archive.2024" fixture), so a fixed delimiter cannot be assumed when
 // nesting a new folder under an existing one (research.md §4). Falls back
@@ -242,7 +258,7 @@ func (s *Session) CreateFolder(ctx context.Context, parent, name string) error {
 // "minimal validation, defer to server" contract (Clarifications): the
 // server itself will reject a resulting mailbox name it can't create.
 func (s *Session) parentDelimiter(ctx context.Context, parent string) (string, error) {
-	folders, err := s.ListFolders(ctx)
+	folders, err := s.listFolderNames(ctx)
 	if err != nil {
 		return "", err
 	}
@@ -323,8 +339,8 @@ func (s *Session) DeleteFolder(ctx context.Context, folder string) error {
 	return nil
 }
 
-// isFolderProtected resolves folder's current Folder value via a live
-// ListFolders call and reports IsProtectedFolder(f) -- RenameFolder/
+// isFolderProtected resolves folder's current Folder value via one live
+// LIST (no counts) and reports IsProtectedFolder(f) -- RenameFolder/
 // DeleteFolder's shared guard (contracts/search-folder-engine.go.md,
 // data-model.md). Folder-name matching is case-insensitive, matching
 // IsProtectedFolder's own INBOX/name-fallback comparisons. If folder isn't
@@ -334,7 +350,7 @@ func (s *Session) DeleteFolder(ctx context.Context, folder string) error {
 // listing match) rather than silently treating an unlisted folder as
 // unprotected.
 func (s *Session) isFolderProtected(ctx context.Context, folder string) (bool, error) {
-	folders, err := s.ListFolders(ctx)
+	folders, err := s.listFolderNames(ctx)
 	if err != nil {
 		return false, err
 	}

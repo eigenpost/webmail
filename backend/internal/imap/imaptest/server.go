@@ -127,6 +127,10 @@ type Folder struct {
 	// container is listed without \Noselect, yet STATUS on it fails
 	// NONEXISTENT), for folders_test.go's ListFolders coverage of that case.
 	StatusNonExistent bool
+	// SelectFails makes SELECT/EXAMINE answer "NO [NONEXISTENT]" for this
+	// folder although LIST reports it, as a server listing a mailbox it
+	// won't open would (all-folders search skips such folders).
+	SelectFails bool
 	// SpecialUseOnRequest are SPECIAL-USE attributes (e.g. `\Drafts`)
 	// reported only when the LIST command's RETURN clause includes
 	// SPECIAL-USE -- Gmail's behavior once any RETURN option is sent.

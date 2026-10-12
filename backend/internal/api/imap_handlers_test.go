@@ -328,14 +328,11 @@ func TestListFolders_OK(t *testing.T) {
 					Exists:      42,
 					Unseen:      3,
 				},
+				{Name: "Trash", Delimiter: "/"},
 			}, nil
 		},
-		ResolveSpecialFolderFunc: func(kind imap.SpecialFolder) (string, error) {
-			if kind == imap.SpecialFolderTrash {
-				return "Trash", nil
-			}
-			return "", &imap.ErrUnsupported{Capability: "special-use:" + string(kind)}
-		},
+		// No ResolveSpecialFolderFunc: specialFolders come from the
+		// ListFolders result, and a call would panic (specs/011 B22).
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -367,8 +364,8 @@ func TestListFolders_OK(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
 	}
-	if len(got.Folders) != 1 {
-		t.Fatalf("len(folders) = %d, want 1", len(got.Folders))
+	if len(got.Folders) != 2 {
+		t.Fatalf("len(folders) = %d, want 2", len(got.Folders))
 	}
 	f := got.Folders[0]
 	if f.Name != "INBOX" || f.Delimiter != "/" || f.UIDValidity != 12345 || f.Exists != 42 || f.Unseen != 3 {
@@ -840,9 +837,6 @@ func TestListFolders_SpecialFoldersBothNull(t *testing.T) {
 	engine := &fakeEngine{
 		ListFoldersFunc: func() ([]imap.Folder, error) {
 			return []imap.Folder{{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}}}, nil
-		},
-		ResolveSpecialFolderFunc: func(kind imap.SpecialFolder) (string, error) {
-			return "", &imap.ErrUnsupported{Capability: "special-use:" + string(kind)}
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -2542,5 +2536,106 @@ func TestEvents_InternalErrorCode(t *testing.T) {
 	}
 	if rec.Code != http.StatusInternalServerError || body.Error != "internal_error" || body.Message != internalErrorMessage {
 		t.Fatalf("got %d %s, want 500 internal_error with the generic message", rec.Code, rec.Body.String())
+	}
+}
+
+// TestListFolders_OneList: GET folders resolves specialFolders from the
+// LIST it already fetched, so the server sees exactly one LIST (specs/011
+// B22). Trash resolves by SPECIAL-USE, Archive by name.
+func TestListFolders_OneList(t *testing.T) {
+	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
+		{Name: "INBOX", Delimiter: "/", UIDValidity: 1},
+		{Name: "Bin", Delimiter: "/", Attributes: []string{`\Trash`}, UIDValidity: 2},
+		{Name: "Archive", Delimiter: "/", UIDValidity: 3},
+	}))
+	defer srv.Close()
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Folders        []struct{ Name string } `json:"folders"`
+		SpecialFolders struct {
+			Trash   *string `json:"trash"`
+			Archive *string `json:"archive"`
+		} `json:"specialFolders"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Folders) != 3 {
+		t.Errorf("len(folders) = %d, want 3", len(got.Folders))
+	}
+	if got.SpecialFolders.Trash == nil || *got.SpecialFolders.Trash != "Bin" {
+		t.Errorf("specialFolders.trash = %v, want \"Bin\"", got.SpecialFolders.Trash)
+	}
+	if got.SpecialFolders.Archive == nil || *got.SpecialFolders.Archive != "Archive" {
+		t.Errorf("specialFolders.archive = %v, want \"Archive\"", got.SpecialFolders.Archive)
+	}
+	if n := srv.CountCommand("LIST"); n != 1 {
+		t.Errorf("LIST sent %d times, want 1 (commands: %v)", n, srv.Commands())
+	}
+}
+
+// TestSearch_AllFoldersCursor: with scope=all_folders, before is
+// "folder:uid" (split at the last colon); anything else is 400
+// bad_request. scope=folder keeps its numeric UID cursor (specs/011 R4).
+func TestSearch_AllFoldersCursor(t *testing.T) {
+	tests := []struct {
+		name       string
+		query      string
+		wantStatus int
+		wantAfter  *imap.SearchCursor
+		wantBefore uint32
+	}{
+		{"folder:uid", "scope=all_folders&limit=5&before=Archive%3A42", http.StatusOK, &imap.SearchCursor{Folder: "Archive", UID: 42}, 0},
+		{"folder name with a colon", "scope=all_folders&before=Lists%3A2026%3A7", http.StatusOK, &imap.SearchCursor{Folder: "Lists:2026", UID: 7}, 0},
+		{"no cursor", "scope=all_folders&limit=5", http.StatusOK, nil, 0},
+		{"bare uid", "scope=all_folders&before=42", http.StatusBadRequest, nil, 0},
+		{"empty folder", "scope=all_folders&before=%3A42", http.StatusBadRequest, nil, 0},
+		{"empty uid", "scope=all_folders&before=INBOX%3A", http.StatusBadRequest, nil, 0},
+		{"zero uid", "scope=all_folders&before=INBOX%3A0", http.StatusBadRequest, nil, 0},
+		{"non-numeric uid", "scope=all_folders&before=INBOX%3Aabc", http.StatusBadRequest, nil, 0},
+		{"folder scope keeps uid cursor", "folder=INBOX&before=500", http.StatusOK, nil, 500},
+		{"folder scope rejects folder:uid", "folder=INBOX&before=INBOX%3A5", http.StatusBadRequest, nil, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &fakeEngine{
+				SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+					return []imap.SearchResult{}, nil
+				},
+			}
+			handler := NewImapHandlers(fixedImapResolver(engine))
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=x&"+tt.query, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if tt.wantStatus != http.StatusOK {
+				var body struct {
+					Error string `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error != "bad_request" {
+					t.Errorf("body = %s, want error bad_request", rec.Body.String())
+				}
+				return
+			}
+			got := engine.gotSearchQuery
+			if (got.After == nil) != (tt.wantAfter == nil) || (got.After != nil && *got.After != *tt.wantAfter) {
+				t.Errorf("After = %+v, want %+v", got.After, tt.wantAfter)
+			}
+			if got.Window.Before != tt.wantBefore {
+				t.Errorf("Window.Before = %d, want %d", got.Window.Before, tt.wantBefore)
+			}
+		})
 	}
 }

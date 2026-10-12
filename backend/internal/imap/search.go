@@ -4,52 +4,113 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
 // Search implements Engine.Search (contracts/search-folder-engine.go.md).
-// For SearchScopeFolder it searches only folder; for SearchScopeAllFolders
-// it enumerates every selectable folder via ListFolders and searches each in
-// turn, sequentially reusing this Session's single connection (research.md
-// §2 -- this package provisions exactly one connection per Session, so
-// per-folder searches cannot run concurrently without a connection-pool
-// change out of scope for this feature).
+// For SearchScopeFolder it searches only folder, paged by q.Window. For
+// SearchScopeAllFolders see searchAllFolders.
 func (s *Session) Search(ctx context.Context, folder string, q SearchQuery) ([]SearchResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	if q.Scope == SearchScopeAllFolders {
-		folders, err := s.ListFolders(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("imap: search: list folders: %w", err)
-		}
-
-		results := []SearchResult{}
-		for _, f := range folders {
-			if isNoSelectFolder(f) {
-				continue
-			}
-			r, err := s.searchFolder(ctx, f.Name, q)
-			if err != nil {
-				return nil, err
-			}
-			results = append(results, r...)
-		}
-		return results, nil
+		return s.searchAllFolders(ctx, q)
 	}
 
 	return s.searchFolder(ctx, folder, q)
 }
 
-// isNoSelectFolder reports whether f carries the \Noselect attribute
-// (research.md §2: all-folders search skips these, matching ListFolders'
-// own \Noselect handling in folders.go).
+// searchAllFolders searches every selectable folder in searchFolderLess
+// order, newest UID first within each, sequentially on this Session's one
+// connection (research.md §2). q.Window.Limit caps the total, and q.After
+// resumes after the previous page's last result (specs/011 research.md R4,
+// B18): because the folder order is fixed by name, a cursor whose folder
+// has since been deleted still resumes at the right place. A listed folder
+// the server refuses to SELECT is skipped with a warning instead of
+// failing the whole search; any other failure is returned.
+func (s *Session) searchAllFolders(ctx context.Context, q SearchQuery) ([]SearchResult, error) {
+	// Names only: one LIST, no per-folder STATUS (B22).
+	folders, err := s.listFolderNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("imap: search: list folders: %w", err)
+	}
+
+	names := make([]string, 0, len(folders))
+	for _, f := range folders {
+		if !isNoSelectFolder(f) {
+			names = append(names, f.Name)
+		}
+	}
+	slices.SortFunc(names, searchFolderCompare)
+
+	limit := q.Window.Limit
+	results := []SearchResult{}
+	for _, name := range names {
+		window := FetchWindow{}
+		if q.After != nil {
+			switch c := searchFolderCompare(name, q.After.Folder); {
+			case c < 0:
+				continue // already returned on an earlier page
+			case c == 0:
+				if q.After.UID <= 1 {
+					continue // nothing below the cursor in this folder
+				}
+				window.Before = q.After.UID
+			}
+		}
+		if limit > 0 {
+			window.Limit = limit - len(results)
+		}
+
+		if _, err := s.selectFolder(ctx, name); err != nil {
+			var notFound *ErrNotFound
+			if errors.As(err, &notFound) {
+				s.logger().Warn("imap: search: skipping a folder the server won't select", "accountID", s.AccountID, "folder", name, "error", err)
+				continue
+			}
+			return nil, fmt.Errorf("imap: search: select %q: %w", name, err)
+		}
+
+		r, err := s.searchFolder(ctx, name, SearchQuery{Keyword: q.Keyword, Scope: SearchScopeFolder, Window: window})
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, r...)
+		if limit > 0 && len(results) >= limit {
+			break
+		}
+	}
+	return results, nil
+}
+
+// searchFolderCompare orders folders for all-folders search: INBOX first,
+// then by name (byte order). The order depends only on the names, not on
+// the order LIST happens to return them in, so a folder:uid cursor means
+// the same position on every page.
+func searchFolderCompare(a, b string) int {
+	aInbox, bInbox := strings.EqualFold(a, "INBOX"), strings.EqualFold(b, "INBOX")
+	switch {
+	case aInbox && bInbox:
+		return 0
+	case aInbox:
+		return -1
+	case bInbox:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+// isNoSelectFolder reports whether f carries \Noselect or \NonExistent:
+// such folders can't be searched.
 func isNoSelectFolder(f Folder) bool {
 	for _, a := range f.Attributes {
-		if a == string(imap.MailboxAttrNoSelect) {
+		if strings.EqualFold(a, string(imap.MailboxAttrNoSelect)) || strings.EqualFold(a, string(imap.MailboxAttrNonExistent)) {
 			return true
 		}
 	}

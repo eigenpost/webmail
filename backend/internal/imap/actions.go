@@ -102,16 +102,24 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 
 	// Names and attributes only: one LIST, no per-folder STATUS (specs/009:
 	// draft autosave resolves Drafts on every save).
-	listData, err := s.listMailboxes(ctx, false)
+	folders, err := s.listFolderNames(ctx)
 	if err != nil {
 		return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, err)
 	}
-	folders := make([]Folder, 0, len(listData))
-	for _, ld := range listData {
-		f, _ := folderFromListData(ld)
-		folders = append(folders, f)
+	name, err := SpecialFolderIn(folders, kind)
+	if err != nil {
+		return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, err)
 	}
+	return name, nil
+}
 
+// SpecialFolderIn picks the folder for kind out of an already-fetched
+// folder list, by the same rules as ResolveSpecialFolder: a SPECIAL-USE
+// attribute first, then a case-insensitive name from the built-in
+// candidates. Returns ErrUnsupported when nothing matches. Callers that
+// already hold a LIST (GET folders) use it to avoid another round trip
+// (specs/011 B22).
+func SpecialFolderIn(folders []Folder, kind SpecialFolder) (string, error) {
 	var specialUseAttr string
 	var candidates []string
 	switch kind {
@@ -128,7 +136,7 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 		specialUseAttr = string(imap.MailboxAttrSent)
 		candidates = sentCandidates
 	default:
-		return "", fmt.Errorf("imap: resolve special folder: %w", &ErrUnsupported{Capability: fmt.Sprintf("special-folder-kind:%s", kind)})
+		return "", &ErrUnsupported{Capability: fmt.Sprintf("special-folder-kind:%s", kind)}
 	}
 
 	// (1) Server-declared SPECIAL-USE attribute takes priority.
@@ -149,7 +157,7 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 		}
 	}
 
-	return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, &ErrUnsupported{Capability: fmt.Sprintf("special-use:%s", specialUseAttr)})
+	return "", &ErrUnsupported{Capability: fmt.Sprintf("special-use:%s", specialUseAttr)}
 }
 
 // Move relocates one message from folder to destFolder. Implements
