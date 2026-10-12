@@ -87,8 +87,8 @@ func TestRequireSession_ValidCookieAttachesUser(t *testing.T) {
 }
 
 func TestRequireAccountOwnership_NotOwned_404(t *testing.T) {
-	checkOwnership := func(ctx context.Context, ownerUserID, accountID string) error {
-		return errNotOwned
+	checkOwnership := func(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
+		return auth.MailAccount{}, errNotOwned
 	}
 
 	handler := withUser(auth.User{ID: "user-1"}, RequireAccountOwnership(checkOwnership)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
@@ -106,14 +106,17 @@ func TestRequireAccountOwnership_NotOwned_404(t *testing.T) {
 
 func TestRequireAccountOwnership_Owned_PassesThrough(t *testing.T) {
 	var gotOwner, gotAccount string
-	checkOwnership := func(ctx context.Context, ownerUserID, accountID string) error {
+	checkOwnership := func(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
 		gotOwner, gotAccount = ownerUserID, accountID
-		return nil
+		return auth.MailAccount{ID: accountID, OwnerUserID: ownerUserID, IMAPUsername: "alice@example.com"}, nil
 	}
 
 	called := false
+	var ctxAccount auth.MailAccount
+	var ctxAccountOK bool
 	handler := withUser(auth.User{ID: "user-1"}, RequireAccountOwnership(checkOwnership)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
+		ctxAccount, ctxAccountOK = AccountFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	})))
 
@@ -127,12 +130,15 @@ func TestRequireAccountOwnership_Owned_PassesThrough(t *testing.T) {
 	if gotOwner != "user-1" || gotAccount != "acct1" {
 		t.Fatalf("checkOwnership got (%q, %q), want (%q, %q)", gotOwner, gotAccount, "user-1", "acct1")
 	}
+	if !ctxAccountOK || ctxAccount.ID != "acct1" || ctxAccount.IMAPUsername != "alice@example.com" {
+		t.Fatalf("AccountFromContext = %+v ok=%v, want the account the lookup resolved", ctxAccount, ctxAccountOK)
+	}
 }
 
 func TestRequireAccountOwnership_NoUserInContext_Unauthenticated(t *testing.T) {
-	handler := RequireAccountOwnership(func(ctx context.Context, ownerUserID, accountID string) error {
+	handler := RequireAccountOwnership(func(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
 		t.Fatalf("checkOwnership must not be called without an authenticated User in context")
-		return nil
+		return auth.MailAccount{}, nil
 	})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called")
 	}))

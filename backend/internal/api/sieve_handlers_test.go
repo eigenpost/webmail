@@ -86,14 +86,14 @@ var testAccountSieveConfig = sieve.SieveConfig{
 // fixedSieveConfigResolver always resolves to the same sieve.SieveConfig,
 // regardless of accountID, standing in for G021's real per-account resolver
 // at this handler-test layer.
-func fixedSieveConfigResolver(cfg sieve.SieveConfig) func(accountID string) (sieve.SieveConfig, error) {
-	return func(accountID string) (sieve.SieveConfig, error) {
+func fixedSieveConfigResolver(cfg sieve.SieveConfig) SieveConfigResolver {
+	return func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 		return cfg, nil
 	}
 }
 
 // notConfiguredResolver simulates an account that has no Sieve settings.
-func notConfiguredResolver(accountID string) (sieve.SieveConfig, error) {
+func notConfiguredResolver(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 	return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 }
 

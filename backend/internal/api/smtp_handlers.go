@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"log/slog"
 	"net/http"
@@ -10,6 +11,11 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
+
+// SmtpConfigResolver maps an {accountID} to the smtp.SMTPConfig to send
+// with. ctx is the request's context, which carries the account the
+// ownership middleware resolved (AccountFromContext).
+type SmtpConfigResolver func(ctx context.Context, accountID string) (smtp.SMTPConfig, error)
 
 // NewSmtpHandlers builds an http.Handler serving the send endpoint from
 // contracts/rest-api.md's "Amendment (2026-07-25): send endpoint", backed by
@@ -22,7 +28,7 @@ import (
 // successful send: saving a copy to Sent and removing a resumed draft
 // (contracts/drafts-api.md). locks must be the instance NewDraftHandlers
 // uses.
-func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error), resolveIMAP ImapResolver, locks *AccountLocks) http.Handler {
+func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/messages", handleSendMessage(sender, resolveConfig, resolveIMAP, locks))
@@ -51,7 +57,7 @@ type sendMessageResponseBody struct {
 	DraftRemoved  *bool             `json:"draftRemoved"`
 }
 
-func handleSendMessage(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error), resolveIMAP ImapResolver, locks *AccountLocks) http.HandlerFunc {
+func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		accountID := r.PathValue("accountID")
 
@@ -67,7 +73,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig func(accountID string) 
 		msg.MessageID = smtp.GenerateMessageID()
 		msg.Date = time.Now()
 
-		cfg, err := resolveConfig(accountID)
+		cfg, err := resolveConfig(r.Context(), accountID)
 		if err != nil {
 			writeJSON(w, http.StatusBadGateway, map[string]any{
 				"error":   "imap_unavailable",

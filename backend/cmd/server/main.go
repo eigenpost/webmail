@@ -8,7 +8,6 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
-	"sync"
 	"syscall"
 	"time"
 
@@ -164,48 +163,34 @@ func main() {
 			}
 		}
 
-		// accountCache bridges RequireAccountOwnership's already
-		// owner-scoped Mail Account fetch (research.md §7: every Store
-		// query for a Mail Account is parameterized by owning User ID) to
-		// the SMTP/Sieve resolveConfig closures, whose signature
-		// (func(accountID string) (Config, error), established by feature
-		// 002's NewSmtpHandlers/NewSieveHandlers) has no way to receive
-		// ctx or the caller's User ID directly. Populated by the
-		// ownership-check closure immediately before the request reaches
-		// the handler, and consumed (popped) exactly once by the
-		// corresponding resolveConfig call for that same request -- this
-		// keeps every actual Mail Account lookup owner-scoped, with the
-		// cache serving purely as an in-process hand-off, not a second,
-		// unscoped lookup path. (The IMAP resolver below needs no such
-		// bridge: T021 changed NewImapHandlers's resolver to accept ctx
-		// directly, so it re-derives the caller's User ID from context and
-		// queries Store itself.)
-		accountCache := newAccountCache()
-
-		checkOwnership := func(ctx context.Context, ownerUserID, accountID string) error {
-			account, err := store.GetMailAccount(ctx, ownerUserID, accountID)
-			if err != nil {
-				return err
-			}
-			accountCache.put(accountID, account)
-			return nil
-		}
+		// RequireAccountOwnership resolves the caller's Mail Account with
+		// an owner-scoped Store lookup and carries it in the request
+		// context (api.AccountFromContext); the SMTP, Sieve and IMAP
+		// resolvers below read it from there, so a request never depends
+		// on state shared with another request.
+		checkOwnership := api.AccountLookup(store.GetMailAccount)
 
 		requireAuth := func(h http.Handler) http.Handler {
 			return api.RequireAccessToken(encryptor)(api.RequireAccountOwnership(checkOwnership)(h))
 		}
 
-		// resolveIMAPConfig looks up the caller's account and its IMAP
+		// resolveIMAPConfig returns the caller's account and its IMAP
 		// settings; shared by the request resolver and the live-events
-		// stream below.
-		resolveIMAPConfig := func(ctx context.Context, accountID string) (auth.User, auth.MailAccount, imap.SessionConfig, error) {
+		// stream below. fresh forces a Store lookup instead of the account
+		// the ownership middleware put in the request context: the live
+		// stream outlives its request, so it reads current credentials.
+		resolveIMAPConfig := func(ctx context.Context, accountID string, fresh bool) (auth.User, auth.MailAccount, imap.SessionConfig, error) {
 			user, ok := api.UserFromContext(ctx)
 			if !ok {
 				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, fmt.Errorf("auth: no authenticated user in request context")
 			}
-			account, err := store.GetMailAccount(ctx, user.ID, accountID)
-			if err != nil {
-				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
+			account, ok := requestAccount(ctx, accountID)
+			if fresh || !ok {
+				var err error
+				account, err = store.GetMailAccount(ctx, user.ID, accountID)
+				if err != nil {
+					return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
+				}
 			}
 			secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
 			if err != nil {
@@ -222,7 +207,7 @@ func main() {
 		}
 
 		resolveIMAPEngine := func(ctx context.Context, accountID string) (imap.Engine, error) {
-			user, account, cfg, err := resolveIMAPConfig(ctx, accountID)
+			user, account, cfg, err := resolveIMAPConfig(ctx, accountID, false)
 			if err != nil {
 				return nil, err
 			}
@@ -266,7 +251,7 @@ func main() {
 			liveEvents = hub
 		}
 		resolveLiveConfig := func(ctx context.Context, accountID string) (string, imap.SessionConfig, error) {
-			user, _, cfg, err := resolveIMAPConfig(ctx, accountID)
+			user, _, cfg, err := resolveIMAPConfig(ctx, accountID, true)
 			return user.ID, cfg, err
 		}
 		mux.Handle("GET /api/v1/accounts/{accountID}/events", requireAuth(api.NewEventsHandler(liveEvents, resolveLiveConfig)))
@@ -280,67 +265,11 @@ func main() {
 		mux.Handle("PUT /api/v1/accounts/{accountID}/drafts/{uid}", draftsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}/drafts/{uid}", draftsHandler)
 
-		resolveSMTPConfig := func(accountID string) (smtp.SMTPConfig, error) {
-			account, ok := accountCache.pop(accountID)
-			if !ok {
-				return smtp.SMTPConfig{}, fmt.Errorf("auth: account %q was not resolved by the ownership check", accountID)
-			}
-			if account.SMTPHost == nil || account.SMTPUsername == nil || account.SMTPSecretEncrypted == nil {
-				return smtp.SMTPConfig{}, fmt.Errorf("auth: account %q has no SMTP configuration", accountID)
-			}
-			secret, err := encryptor.Decrypt(account.SMTPSecretEncrypted)
-			if err != nil {
-				return smtp.SMTPConfig{}, err
-			}
-			tlsMode := account.IMAPTLSMode
-			if account.SMTPTLSMode != nil {
-				tlsMode = *account.SMTPTLSMode
-			}
-			port := 0
-			if account.SMTPPort != nil {
-				port = *account.SMTPPort
-			}
-			return smtp.SMTPConfig{
-				AccountID: account.ID,
-				Host:      *account.SMTPHost,
-				Port:      port,
-				TLSMode:   tlsMode,
-				Username:  *account.SMTPUsername,
-				Secret:    string(secret),
-			}, nil
-		}
+		resolveSMTPConfig := smtpConfigResolver(encryptor)
 		sender := &smtp.Client{Logger: logger}
 		mux.Handle("POST /api/v1/accounts/{accountID}/messages", requireAuth(api.NewSmtpHandlers(sender, resolveSMTPConfig, resolveIMAPEngine, draftLocks)))
 
-		resolveSieveConfig := func(accountID string) (sieve.SieveConfig, error) {
-			account, ok := accountCache.pop(accountID)
-			if !ok {
-				return sieve.SieveConfig{}, fmt.Errorf("auth: account %q was not resolved by the ownership check", accountID)
-			}
-			if account.SieveHost == nil || account.SieveUsername == nil || account.SieveSecretEncrypted == nil {
-				return sieve.SieveConfig{}, config.ErrSieveNotConfigured
-			}
-			secret, err := encryptor.Decrypt(account.SieveSecretEncrypted)
-			if err != nil {
-				return sieve.SieveConfig{}, err
-			}
-			tlsMode := account.IMAPTLSMode
-			if account.SieveTLSMode != nil {
-				tlsMode = *account.SieveTLSMode
-			}
-			port := 0
-			if account.SievePort != nil {
-				port = *account.SievePort
-			}
-			return sieve.SieveConfig{
-				AccountID: account.ID,
-				Host:      *account.SieveHost,
-				Port:      port,
-				TLSMode:   tlsMode,
-				Username:  *account.SieveUsername,
-				Secret:    string(secret),
-			}, nil
-		}
+		resolveSieveConfig := sieveConfigResolver(encryptor)
 		manager := &sieve.Client{Logger: logger}
 		mux.Handle("/api/v1/accounts/{accountID}/sieve/", requireAuth(api.NewSieveHandlers(manager, resolveSieveConfig)))
 	}
@@ -461,31 +390,88 @@ func setupAuth(logger *slog.Logger, opts ...auth.ServiceOption) (pool *pgxpool.P
 	return pool, svc, pgStore, encryptor, true
 }
 
-// accountCache is the small, mutex-protected, single-use hand-off described
-// on its one call site above (mux.Handle wiring in main()).
-type accountCache struct {
-	mu   sync.Mutex
-	byID map[string]auth.MailAccount
-}
-
-func newAccountCache() *accountCache {
-	return &accountCache{byID: make(map[string]auth.MailAccount)}
-}
-
-func (c *accountCache) put(accountID string, account auth.MailAccount) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	c.byID[accountID] = account
-}
-
-func (c *accountCache) pop(accountID string) (auth.MailAccount, bool) {
-	c.mu.Lock()
-	defer c.mu.Unlock()
-	account, ok := c.byID[accountID]
-	if ok {
-		delete(c.byID, accountID)
+// requestAccount returns the Mail Account RequireAccountOwnership resolved
+// for this request, provided it is the one asked for.
+func requestAccount(ctx context.Context, accountID string) (auth.MailAccount, bool) {
+	account, ok := api.AccountFromContext(ctx)
+	if !ok || account.ID != accountID {
+		return auth.MailAccount{}, false
 	}
-	return account, ok
+	return account, true
+}
+
+// errAccountNotResolved means a resolver ran without the ownership
+// middleware in front of it: a wiring error, never a client error.
+func errAccountNotResolved(accountID string) error {
+	return fmt.Errorf("auth: account %q was not resolved by the ownership check", accountID)
+}
+
+// smtpConfigResolver builds the send endpoint's SMTP settings from the
+// account the ownership middleware put in the request context.
+func smtpConfigResolver(encryptor *auth.Encryptor) api.SmtpConfigResolver {
+	return func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
+		account, ok := requestAccount(ctx, accountID)
+		if !ok {
+			return smtp.SMTPConfig{}, errAccountNotResolved(accountID)
+		}
+		if account.SMTPHost == nil || account.SMTPUsername == nil || account.SMTPSecretEncrypted == nil {
+			return smtp.SMTPConfig{}, fmt.Errorf("auth: account %q has no SMTP configuration", accountID)
+		}
+		secret, err := encryptor.Decrypt(account.SMTPSecretEncrypted)
+		if err != nil {
+			return smtp.SMTPConfig{}, err
+		}
+		tlsMode := account.IMAPTLSMode
+		if account.SMTPTLSMode != nil {
+			tlsMode = *account.SMTPTLSMode
+		}
+		port := 0
+		if account.SMTPPort != nil {
+			port = *account.SMTPPort
+		}
+		return smtp.SMTPConfig{
+			AccountID: account.ID,
+			Host:      *account.SMTPHost,
+			Port:      port,
+			TLSMode:   tlsMode,
+			Username:  *account.SMTPUsername,
+			Secret:    string(secret),
+		}, nil
+	}
+}
+
+// sieveConfigResolver builds the Sieve endpoints' settings from the account
+// the ownership middleware put in the request context.
+func sieveConfigResolver(encryptor *auth.Encryptor) api.SieveConfigResolver {
+	return func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
+		account, ok := requestAccount(ctx, accountID)
+		if !ok {
+			return sieve.SieveConfig{}, errAccountNotResolved(accountID)
+		}
+		if account.SieveHost == nil || account.SieveUsername == nil || account.SieveSecretEncrypted == nil {
+			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+		}
+		secret, err := encryptor.Decrypt(account.SieveSecretEncrypted)
+		if err != nil {
+			return sieve.SieveConfig{}, err
+		}
+		tlsMode := account.IMAPTLSMode
+		if account.SieveTLSMode != nil {
+			tlsMode = *account.SieveTLSMode
+		}
+		port := 0
+		if account.SievePort != nil {
+			port = *account.SievePort
+		}
+		return sieve.SieveConfig{
+			AccountID: account.ID,
+			Host:      *account.SieveHost,
+			Port:      port,
+			TLSMode:   tlsMode,
+			Username:  *account.SieveUsername,
+			Secret:    string(secret),
+		}, nil
+	}
 }
 
 // recordLoginResult keeps a Mail Account's credential status in step with

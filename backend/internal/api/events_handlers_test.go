@@ -204,11 +204,11 @@ func TestEvents_OtherUsersAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owns := func(ctx context.Context, userID, accountID string) error {
+	owns := func(ctx context.Context, userID, accountID string) (auth.MailAccount, error) {
 		if userID == "user-a" && accountID == "acct1" {
-			return nil
+			return auth.MailAccount{ID: accountID, OwnerUserID: userID}, nil
 		}
-		return errors.New("not found")
+		return auth.MailAccount{}, errors.New("not found")
 	}
 	fake := newFakeLiveEvents()
 	h := RequireAccessToken(enc)(RequireAccountOwnership(owns)(NewEventsHandler(fake, staticLiveResolver)))

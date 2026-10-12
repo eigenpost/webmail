@@ -1,6 +1,7 @@
 package api
 
 import (
+	"context"
 	"errors"
 	"io"
 	"net/http"
@@ -17,6 +18,11 @@ import (
 // branching on a query parameter.
 const deactivateAllName = "-"
 
+// SieveConfigResolver maps an {accountID} to the sieve.SieveConfig to use.
+// ctx is the request's context, which carries the account the ownership
+// middleware resolved (AccountFromContext).
+type SieveConfigResolver func(ctx context.Context, accountID string) (sieve.SieveConfig, error)
+
 // NewSieveHandlers builds an http.Handler serving the five Sieve filter
 // management endpoints from contracts/rest-api.md's "Amendment
 // (2026-07-26): Sieve filter management endpoints", backed by the given
@@ -28,7 +34,7 @@ const deactivateAllName = "-"
 // sieve_not_configured before any Manager/ManageSieve call is attempted, per
 // the amendment's intro and contracts/sieve-engine.go.md's "Not-configured
 // is not an error type on this interface" note.
-func NewSieveHandlers(manager sieve.Manager, resolveConfig func(accountID string) (sieve.SieveConfig, error)) http.Handler {
+func NewSieveHandlers(manager sieve.Manager, resolveConfig SieveConfigResolver) http.Handler {
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/sieve/scripts", handleListScripts(manager, resolveConfig))
@@ -53,7 +59,7 @@ type scriptResponse struct {
 	Active  bool   `json:"active"`
 }
 
-func handleListScripts(manager sieve.Manager, resolveConfig func(accountID string) (sieve.SieveConfig, error)) http.HandlerFunc {
+func handleListScripts(manager sieve.Manager, resolveConfig SieveConfigResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg, err := resolveSieveConfig(w, r, resolveConfig)
 		if err != nil {
@@ -75,7 +81,7 @@ func handleListScripts(manager sieve.Manager, resolveConfig func(accountID strin
 	}
 }
 
-func handleGetScript(manager sieve.Manager, resolveConfig func(accountID string) (sieve.SieveConfig, error)) http.HandlerFunc {
+func handleGetScript(manager sieve.Manager, resolveConfig SieveConfigResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg, err := resolveSieveConfig(w, r, resolveConfig)
 		if err != nil {
@@ -96,7 +102,7 @@ func handleGetScript(manager sieve.Manager, resolveConfig func(accountID string)
 	}
 }
 
-func handlePutScript(manager sieve.Manager, resolveConfig func(accountID string) (sieve.SieveConfig, error)) http.HandlerFunc {
+func handlePutScript(manager sieve.Manager, resolveConfig SieveConfigResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg, err := resolveSieveConfig(w, r, resolveConfig)
 		if err != nil {
@@ -126,7 +132,7 @@ func handlePutScript(manager sieve.Manager, resolveConfig func(accountID string)
 	}
 }
 
-func handleDeleteScript(manager sieve.Manager, resolveConfig func(accountID string) (sieve.SieveConfig, error)) http.HandlerFunc {
+func handleDeleteScript(manager sieve.Manager, resolveConfig SieveConfigResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg, err := resolveSieveConfig(w, r, resolveConfig)
 		if err != nil {
@@ -143,7 +149,7 @@ func handleDeleteScript(manager sieve.Manager, resolveConfig func(accountID stri
 	}
 }
 
-func handleActivateScript(manager sieve.Manager, resolveConfig func(accountID string) (sieve.SieveConfig, error)) http.HandlerFunc {
+func handleActivateScript(manager sieve.Manager, resolveConfig SieveConfigResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cfg, err := resolveSieveConfig(w, r, resolveConfig)
 		if err != nil {
@@ -168,10 +174,10 @@ func handleActivateScript(manager sieve.Manager, resolveConfig func(accountID st
 // Amendment intro) when the account has none, before any Manager call is
 // attempted. Returns a non-nil error (already written to w) when resolution
 // failed, signaling the caller to stop handling the request.
-func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig func(accountID string) (sieve.SieveConfig, error)) (sieve.SieveConfig, error) {
+func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig SieveConfigResolver) (sieve.SieveConfig, error) {
 	accountID := r.PathValue("accountID")
 
-	cfg, err := resolveConfig(accountID)
+	cfg, err := resolveConfig(r.Context(), accountID)
 	if err != nil {
 		if errors.Is(err, config.ErrSieveNotConfigured) {
 			writeJSON(w, http.StatusNotFound, map[string]any{

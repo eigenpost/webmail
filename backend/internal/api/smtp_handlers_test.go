@@ -15,7 +15,7 @@ import (
 // This file assumes S017/S018 expose the send endpoint from
 // contracts/rest-api.md's "Amendment (2026-07-25): send endpoint" via:
 //
-//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error), resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
+//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
 //
 // serving:
 //
@@ -63,8 +63,8 @@ func (f *fakeSender) Capabilities(ctx context.Context, cfg smtp.SMTPConfig) (map
 // fixedConfigResolver always resolves to the same smtp.SMTPConfig,
 // regardless of accountID, standing in for S019's real per-account resolver
 // at this handler-test layer.
-func fixedConfigResolver(cfg smtp.SMTPConfig) func(accountID string) (smtp.SMTPConfig, error) {
-	return func(accountID string) (smtp.SMTPConfig, error) {
+func fixedConfigResolver(cfg smtp.SMTPConfig) SmtpConfigResolver {
+	return func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
 		return cfg, nil
 	}
 }
