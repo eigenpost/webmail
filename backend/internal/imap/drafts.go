@@ -99,7 +99,8 @@ func (s *Session) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, m
 		return "", 0, false, err
 	}
 
-	if err := s.requireDraft(ctx, folder, oldUID); err != nil {
+	oldFlags, err := s.requireDraft(ctx, folder, oldUID)
+	if err != nil {
 		return "", 0, false, fmt.Errorf("imap: replace draft: %w", err)
 	}
 
@@ -114,9 +115,7 @@ func (s *Session) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, m
 	// The new version is saved, so a removal failure (including ctx
 	// cancellation) is reported as oldRemoved=false, never as an error that
 	// would make the caller think the save itself failed (FR-008).
-	var uidSet imap.UIDSet
-	uidSet.AddNum(imap.UID(oldUID))
-	if err := s.hardDeleteUIDPlusOnly(ctx, folder, uidSet); err != nil {
+	if err := s.removeDraft(ctx, folder, oldUID, oldFlags); err != nil {
 		s.logger().Warn("imap: replace draft: new version saved but previous copy not removed", "accountID", s.AccountID, "folder", folder, "oldUID", oldUID, "newUID", newUID, "error", err)
 		return folder, newUID, false, nil
 	}
@@ -133,7 +132,7 @@ func (s *Session) DeleteDraft(ctx context.Context, uid uint32) error {
 		return err
 	}
 
-	exists, _, err := s.uidFlags(ctx, folder, uid)
+	exists, flags, err := s.uidFlags(ctx, folder, uid)
 	if err != nil {
 		return fmt.Errorf("imap: delete draft: %w", err)
 	}
@@ -144,9 +143,7 @@ func (s *Session) DeleteDraft(ctx context.Context, uid uint32) error {
 		return fmt.Errorf("imap: delete draft: uid %d not found in %q", uid, folder)
 	}
 
-	var uidSet imap.UIDSet
-	uidSet.AddNum(imap.UID(uid))
-	if err := s.hardDeleteUIDPlusOnly(ctx, folder, uidSet); err != nil {
+	if err := s.removeDraft(ctx, folder, uid, flags); err != nil {
 		return fmt.Errorf("imap: delete draft: uid %d in %q: %w", uid, folder, err)
 	}
 
@@ -184,20 +181,41 @@ func (s *Session) selectDrafts(ctx context.Context, op string) (string, error) {
 
 // requireDraft returns ErrDraftGone unless uid exists in the selected folder
 // and carries \Draft (FR-007).
-func (s *Session) requireDraft(ctx context.Context, folder string, uid uint32) error {
+func (s *Session) requireDraft(ctx context.Context, folder string, uid uint32) ([]imap.Flag, error) {
 	exists, flags, err := s.uidFlags(ctx, folder, uid)
 	if err != nil {
-		return err
+		return nil, err
 	}
-	if !exists {
-		return &ErrDraftGone{UID: uid}
+	if !exists || !hasFlag(flags, imap.FlagDraft) {
+		return nil, &ErrDraftGone{UID: uid}
 	}
+	return flags, nil
+}
+
+// hasFlag reports whether flags holds want, case-insensitively.
+func hasFlag(flags []imap.Flag, want imap.Flag) bool {
 	for _, f := range flags {
-		if strings.EqualFold(string(f), string(imap.FlagDraft)) {
-			return nil
+		if strings.EqualFold(string(f), string(want)) {
+			return true
 		}
 	}
-	return &ErrDraftGone{UID: uid}
+	return false
+}
+
+// removeDraft permanently removes draft uid, whose current flags are flags,
+// from the selected Drafts folder. A starred draft is unstarred first:
+// Gmail leaves a \Flagged draft in Drafts after UID EXPUNGE while reporting
+// success (seen 2026-10-11), and the star means nothing on a message about
+// to be deleted.
+func (s *Session) removeDraft(ctx context.Context, folder string, uid uint32, flags []imap.Flag) error {
+	var uidSet imap.UIDSet
+	uidSet.AddNum(imap.UID(uid))
+	if hasFlag(flags, imap.FlagFlagged) {
+		if err := s.storeFlags(ctx, uidSet, imap.StoreFlagsDel, []string{string(imap.FlagFlagged)}); err != nil {
+			return fmt.Errorf("unstar: %w", err)
+		}
+	}
+	return s.hardDeleteUIDPlusOnly(ctx, folder, uidSet)
 }
 
 // uidFlags fetches uid's flags from the currently selected folder. exists is

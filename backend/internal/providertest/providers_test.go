@@ -508,6 +508,10 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 		}
 	}
 
+	// Star it first: Gmail used to keep a starred draft after the discard.
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, []string{`\Flagged`}, nil); err != nil {
+		t.Fatalf("star the draft: %v", err)
+	}
 	st, r := h.call(t, "DELETE", fmt.Sprintf("/drafts/%d", uid), nil)
 	if st != http.StatusNoContent {
 		t.Fatalf("discard: %d %v", st, r)
@@ -955,11 +959,8 @@ func (h *harness) testFreshAfterOutsideChange(t *testing.T) {
 		t.Fatalf("a flag set through another connection is missing from the next list")
 	}
 
-	// Unstar first: Gmail leaves a starred draft in Drafts after UID EXPUNGE
-	// (seen 2026-10-11; a drafts bug of its own, not a freshness one).
-	if err := h.observer.SetFlags(h.ctx, drafts, uid, nil, []string{`\Flagged`}); err != nil {
-		t.Fatalf("unflag through the observer: %v", err)
-	}
+	// The draft is still starred: DeleteDraft must remove it anyway (Gmail
+	// kept starred drafts until it unstarred them first).
 	if err := h.observer.DeleteDraft(h.ctx, uid); err != nil {
 		t.Fatalf("delete through the observer: %v", err)
 	}
@@ -1227,11 +1228,6 @@ func (h *harness) testLiveChanges(t *testing.T) {
 	})
 	t.Logf("%s after %v", e.event, time.Since(start).Round(time.Millisecond))
 
-	// Unstar first: Gmail leaves a starred draft in Drafts (see
-	// testFreshAfterOutsideChange).
-	if err := h.observer.SetFlags(h.ctx, drafts, uid, nil, []string{`\Flagged`}); err != nil {
-		t.Fatal(err)
-	}
 	start = time.Now()
 	if err := h.observer.DeleteDraft(h.ctx, uid); err != nil {
 		t.Fatal(err)
