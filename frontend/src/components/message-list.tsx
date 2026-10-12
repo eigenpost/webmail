@@ -59,7 +59,7 @@ import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { ApiError, BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
-import { mergePreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
+import { fetchAllPreviews, mergePreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type {
   BulkActionRequest,
@@ -506,6 +506,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [accumulated])
 
+  // Each loaded page arrives without previews (deferred, specs/010); they are
+  // fetched here, per page, and merged into the accumulated rows by uid — so a
+  // page's previews still land after the user has scrolled on and the next page
+  // loaded. Only a folder switch (`previewGeneration`) discards them.
+  const previewGeneration = useRef(0)
+  useEffect(() => {
+    previewGeneration.current++
+  }, [folder])
   useEffect(() => {
     if (data === null) return
     if (isLoadMoreRef.current) {
@@ -515,6 +523,18 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
     setHasMore(data.length >= PAGE_SIZE)
     isLoadMoreRef.current = false
+
+    const pending = data.filter((m) => m.previewPending).map((m) => m.uid)
+    if (pending.length === 0 || folder === null) return
+    const generation = previewGeneration.current
+    fetchAllPreviews(accountId, folder, pending)
+      .catch(() => ({}) as Record<number, string>) // keep the rows, with empty previews
+      .then((previews) => {
+        if (previewGeneration.current !== generation) return
+        setAccumulated((prev) => mergePreviews(prev, previews, pending))
+      })
+    // accountId/folder are read for this page only; a change of either refetches.
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [data])
 
   // Cursors off the *last loaded* message (`accumulated`'s own list order),

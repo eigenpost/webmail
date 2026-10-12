@@ -4,9 +4,11 @@
  * request is made — the hook simply reports an idle, non-loading, empty state.
  *
  * Rows are requested without preview text (`deferPreviews`), so they show as soon as
- * the server has the envelopes; the previews are then fetched with `fetchPreviews`
- * and merged in (specs/010 research.md §9). If that second request fails the rows
- * stay, with empty previews.
+ * the server has the envelopes (specs/010 research.md §9). Rows come back with
+ * `previewPending`; the caller fills them in with `fetchAllPreviews` and
+ * `mergePreviews`. That is deliberately not done here: this hook drops a request
+ * when the window changes (the next page), and a page's previews must still land
+ * after the user has scrolled on.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { fetchPreviews, listMessages } from '@/lib/api'
@@ -94,18 +96,6 @@ export function useMessages(
         setData(messages)
         setError(null)
         setLoading(false)
-
-        const pending = messages.filter((m) => m.previewPending).map((m) => m.uid)
-        if (pending.length === 0) return
-        fetchAllPreviews(accountId, folder, pending)
-          .then((previews) => {
-            if (cancelled) return
-            setData((rows) => (rows ? mergePreviews(rows, previews, pending) : rows))
-          })
-          .catch(() => {
-            if (cancelled) return
-            setData((rows) => (rows ? mergePreviews(rows, {}, pending) : rows))
-          })
       })
       .catch((err: unknown) => {
         if (cancelled) return

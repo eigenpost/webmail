@@ -7,9 +7,10 @@ import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
 import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
 
-vi.mock('@/hooks/use-messages', () => ({
-  useMessages: vi.fn(),
-}))
+vi.mock('@/hooks/use-messages', async () => {
+  const actual = await vi.importActual<typeof import('@/hooks/use-messages')>('@/hooks/use-messages')
+  return { ...actual, useMessages: vi.fn() }
+})
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -20,6 +21,7 @@ vi.mock('@/lib/api', async () => {
     searchMessages: vi.fn(),
     emptyTrash: vi.fn(),
     bulkMessageAction: vi.fn(),
+    fetchPreviews: vi.fn(),
     // Overridden to a small number (rather than the real 500) purely so the
     // batch-cap-guard test below can exceed it without rendering hundreds of real
     // rows — `api.test.ts` is the one place that asserts the real exported value
@@ -29,7 +31,7 @@ vi.mock('@/lib/api', async () => {
 })
 
 import { useMessages } from '@/hooks/use-messages'
-import { bulkMessageAction, emptyTrash, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
+import { bulkMessageAction, emptyTrash, fetchPreviews, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
 
 const mockedUseMessages = vi.mocked(useMessages)
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
@@ -214,6 +216,31 @@ describe('MessageList', () => {
     })
     expect(screen.getByText('Newest')).toBeInTheDocument()
     expect(screen.getByText('Oldest')).toBeInTheDocument()
+  })
+
+  // Regression: scrolling on before a page's previews arrived used to leave that
+  // page's rows on the placeholder forever (the next page's load cancelled them).
+  it("fills a page's previews even after the next page has loaded", async () => {
+    const pending = (rows: MessageSummary[]) => rows.map((m) => ({ ...m, snippet: '', previewPending: true }))
+    let resolveFirst: (p: Record<number, string>) => void = () => {}
+    vi.mocked(fetchPreviews).mockReset()
+    vi.mocked(fetchPreviews)
+      .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
+      .mockResolvedValueOnce(Object.fromEntries(page2.map((m) => [m.uid, `preview ${m.uid}`])))
+    mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) =>
+      makeResult({ data: pending(win.before === undefined ? fullPage : page2) }),
+    )
+
+    render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+    triggerLoadMoreIntersection()
+    await waitFor(() => expect(fetchPreviews).toHaveBeenCalledTimes(2))
+
+    // Page 1's previews come back last.
+    await act(async () => resolveFirst(Object.fromEntries(fullPage.map((m) => [m.uid, `preview ${m.uid}`]))))
+
+    await waitFor(() => expect(screen.queryByTestId('preview-pending')).not.toBeInTheDocument())
+    expect(screen.getByText(`preview ${fullPage[0]!.uid}`)).toBeInTheDocument()
+    expect(screen.getByText(`preview ${page2[0]!.uid}`)).toBeInTheDocument()
   })
 
   it('hides the load-more sentinel once a page comes back shorter than the page size', () => {

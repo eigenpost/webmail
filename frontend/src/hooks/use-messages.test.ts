@@ -133,39 +133,14 @@ describe('useMessages deferred previews', () => {
     vi.mocked(fetchPreviews).mockReset()
   })
 
-  it('shows the rows first, then fills in their previews', async () => {
+  it('requests rows without previews and leaves fetching them to the caller', async () => {
     vi.mocked(listMessages).mockResolvedValueOnce([pendingRow(1), pendingRow(2)])
-    let resolvePreviews: (p: Record<number, string>) => void = () => {}
-    vi.mocked(fetchPreviews).mockReturnValueOnce(new Promise((r) => (resolvePreviews = r)))
 
     const { result } = renderHook(() => useMessages('test', 'INBOX', { limit: 50 }))
 
     await waitFor(() => expect(result.current.loading).toBe(false))
     expect(result.current.data?.map((m) => m.previewPending)).toEqual([true, true])
-    expect(fetchPreviews).toHaveBeenCalledWith('test', 'INBOX', [1, 2])
-
-    resolvePreviews({ 1: 'first', 2: 'second' })
-    await waitFor(() => expect(result.current.data?.[0].snippet).toBe('first'))
-    expect(result.current.data?.[1]).toMatchObject({ snippet: 'second', previewPending: false })
-  })
-
-  it('keeps the rows with empty previews when fetching previews fails', async () => {
-    vi.mocked(listMessages).mockResolvedValueOnce([pendingRow(1)])
-    vi.mocked(fetchPreviews).mockRejectedValueOnce(new Error('slow server'))
-
-    const { result } = renderHook(() => useMessages('test', 'INBOX', {}))
-
-    await waitFor(() => expect(result.current.data?.[0].previewPending).toBe(false))
-    expect(result.current.data?.[0].snippet).toBe('')
-    expect(result.current.error).toBeNull()
-  })
-
-  it('does not fetch previews when no row is pending', async () => {
-    vi.mocked(listMessages).mockResolvedValueOnce(messages)
-
-    const { result } = renderHook(() => useMessages('test', 'INBOX', {}))
-
-    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(listMessages).toHaveBeenCalledWith('test', 'INBOX', { limit: 50, deferPreviews: true })
     expect(fetchPreviews).not.toHaveBeenCalled()
   })
 
