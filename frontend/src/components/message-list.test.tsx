@@ -221,14 +221,18 @@ describe('MessageList', () => {
   // Regression: scrolling on before a page's previews arrived used to leave that
   // page's rows on the placeholder forever (the next page's load cancelled them).
   it("fills a page's previews even after the next page has loaded", async () => {
+    // Built once: the list reloads on every new `data` array, so a mock that
+    // returned fresh arrays per render would loop forever.
     const pending = (rows: MessageSummary[]) => rows.map((m) => ({ ...m, snippet: '', previewPending: true }))
+    const pendingFirst = pending(fullPage)
+    const pendingSecond = pending(page2)
     let resolveFirst: (p: Record<number, string>) => void = () => {}
     vi.mocked(fetchPreviews).mockReset()
     vi.mocked(fetchPreviews)
       .mockReturnValueOnce(new Promise((r) => (resolveFirst = r)))
       .mockResolvedValueOnce(Object.fromEntries(page2.map((m) => [m.uid, `preview ${m.uid}`])))
     mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) =>
-      makeResult({ data: pending(win.before === undefined ? fullPage : page2) }),
+      makeResult({ data: win.before === undefined ? pendingFirst : pendingSecond }),
     )
 
     render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
