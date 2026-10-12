@@ -154,3 +154,37 @@ describe('useFolders setFolderCounts', () => {
     expect(listFolders).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('useFolders without an account', () => {
+  beforeEach(() => {
+    vi.mocked(listFolders).mockReset()
+  })
+
+  it('makes no request and reports an idle state while accountId is empty', async () => {
+    vi.mocked(listFolders).mockResolvedValue(response)
+
+    const { result } = renderHook(() => useFolders(''))
+
+    await act(async () => {})
+
+    expect(listFolders).not.toHaveBeenCalled()
+    expect(result.current.loading).toBe(false)
+    expect(result.current.data).toBeNull()
+    expect(result.current.specialFolders).toBeNull()
+    expect(result.current.error).toBeNull()
+  })
+
+  it('fetches once when accountId changes from empty to a real ID, showing loading first', async () => {
+    vi.mocked(listFolders).mockResolvedValue(response)
+
+    const { result, rerender } = renderHook(({ id }) => useFolders(id), { initialProps: { id: '' } })
+    rerender({ id: 'test' })
+
+    expect(result.current.loading).toBe(true)
+    await waitFor(() => expect(result.current.loading).toBe(false))
+
+    expect(listFolders).toHaveBeenCalledTimes(1)
+    expect(listFolders).toHaveBeenCalledWith('test')
+    expect(result.current.data).toEqual(folders)
+  })
+})

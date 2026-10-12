@@ -17,6 +17,9 @@
  * `specialFolders` in place rather than blanking an otherwise-fine rail over one
  * transient hiccup — `error` still updates, but only an initial (never-yet-loaded)
  * failure clears `data` to `null`, since only then is there nothing worth keeping.
+ *
+ * An empty `accountId` (no account chosen yet) makes no request and reports an idle
+ * state: everything `null`, `loading: false`.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listFolders } from '@/lib/api'
@@ -52,6 +55,17 @@ export function useFolders(accountId: string): UseFoldersResult {
   }, [])
 
   useEffect(() => {
+    if (!accountId) {
+      // No account yet: no request, and drop any previous account's folders. The
+      // internal `loading` stays true so the first render with a real ID shows the
+      // loading state rather than "No folders"; callers see `loading: false`.
+      fetchStateRef.current = { accountId, hasLoaded: false }
+      setData(null)
+      setSpecialFolders(null)
+      setError(null)
+      setLoading(true)
+      return
+    }
     let cancelled = false
     if (fetchStateRef.current.accountId !== accountId) {
       fetchStateRef.current = { accountId, hasLoaded: false }
@@ -93,5 +107,8 @@ export function useFolders(accountId: string): UseFoldersResult {
     )
   }, [])
 
+  if (!accountId) {
+    return { data: null, specialFolders: null, error: null, loading: false, refetch, setFolderCounts }
+  }
   return { data, specialFolders, error, loading, refetch, setFolderCounts }
 }
