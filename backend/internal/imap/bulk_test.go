@@ -720,3 +720,116 @@ func TestBulkDelete_EmptyTargets(t *testing.T) {
 		t.Errorf("len(results) = %d, want 0", len(results))
 	}
 }
+
+// bulkMoveFallbackFolders is INBOX with UID 1 already flagged \Deleted by
+// another client and UIDs 2 and 3 to move, plus an empty Archive.
+func bulkMoveFallbackFolders() []fakeFolder {
+	return []fakeFolder{
+		{
+			Name:        "INBOX",
+			Delimiter:   "/",
+			Attributes:  []string{`\HasNoChildren`},
+			UIDValidity: 1,
+			Messages: []fakeMessage{
+				{UID: 1, Subject: "flagged-elsewhere", Body: "b1", Flags: []string{`\Deleted`}},
+				{UID: 2, Subject: "move-me-1", Body: "b2"},
+				{UID: 3, Subject: "move-me-2", Body: "b3"},
+			},
+		},
+		{Name: "Archive", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+	}
+}
+
+var bulkMoveFallbackTargets = []BulkTarget{{Folder: "INBOX", UID: 2}, {Folder: "INBOX", UID: 3}}
+
+// TestBulkMove_NoMove_CopyRejected_SourceUntouched: without MOVE, a rejected
+// COPY leaves every source message in place and unflagged, and each target
+// carries the error.
+func TestBulkMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(bulkMoveFallbackFolders()), withCapabilities(capsNoMove), withCopyFailure())
+
+	results := s.BulkMove(ctx, bulkMoveFallbackTargets, "Archive")
+	for i, r := range results {
+		if r.Err == nil {
+			t.Errorf("results[%d].Err = nil, want the rejected COPY's error", i)
+		}
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1, 2, 3})
+	assertNotFlaggedDeleted(t, srv, "INBOX", 2)
+	assertNotFlaggedDeleted(t, srv, "INBOX", 3)
+	assertFolderMessageUIDs(t, srv, "Archive", nil)
+	assertNeverSent(t, srv, "UID STORE", "STORE", "UID EXPUNGE", "EXPUNGE")
+}
+
+// TestBulkMove_NoMove_UIDPlus_KeepsOtherDeleted: without MOVE but with
+// UIDPLUS both targets move and the message another client flagged
+// \Deleted survives (UID EXPUNGE of exactly the moved UIDs).
+func TestBulkMove_NoMove_UIDPlus_KeepsOtherDeleted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(bulkMoveFallbackFolders()), withCapabilities(capsNoMove))
+
+	results := s.BulkMove(ctx, bulkMoveFallbackTargets, "Archive")
+	for i, r := range results {
+		if r.Err != nil {
+			t.Errorf("results[%d].Err = %v, want nil", i, r.Err)
+		}
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1})
+	if got := folderMessageCount(t, srv, "Archive"); got != 2 {
+		t.Errorf("Archive message count = %d, want 2", got)
+	}
+	assertNeverSent(t, srv, "EXPUNGE", "UID MOVE", "MOVE")
+}
+
+// TestBulkMove_NoMoveNoUIDPlus_ErrUnsupported: with neither MOVE nor UIDPLUS
+// every target gets ErrUnsupported and nothing is copied or flagged.
+func TestBulkMove_NoMoveNoUIDPlus_ErrUnsupported(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(bulkMoveFallbackFolders()), withCapabilities(capsNoMoveNoUIDPlus))
+
+	results := s.BulkMove(ctx, bulkMoveFallbackTargets, "Archive")
+	for i, r := range results {
+		var unsupported *ErrUnsupported
+		if !errors.As(r.Err, &unsupported) {
+			t.Errorf("results[%d].Err = %v, want ErrUnsupported", i, r.Err)
+		}
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1, 2, 3})
+	assertNotFlaggedDeleted(t, srv, "INBOX", 2)
+	assertNotFlaggedDeleted(t, srv, "INBOX", 3)
+	assertFolderMessageUIDs(t, srv, "Archive", nil)
+	assertNeverSent(t, srv, "UID COPY", "COPY", "UID STORE", "STORE", "UID EXPUNGE", "EXPUNGE")
+}
+
+// TestBulkMove_WithMove_OneUIDMove: a server with MOVE gets one batched
+// UID MOVE and none of the fallback commands.
+func TestBulkMove_WithMove_OneUIDMove(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx, withFolders(bulkMoveFallbackFolders()))
+
+	results := s.BulkMove(ctx, bulkMoveFallbackTargets, "Archive")
+	for i, r := range results {
+		if r.Err != nil {
+			t.Errorf("results[%d].Err = %v, want nil", i, r.Err)
+		}
+	}
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1})
+	if got := folderMessageCount(t, srv, "Archive"); got != 2 {
+		t.Errorf("Archive message count = %d, want 2", got)
+	}
+	if got := srv.CountCommand("UID MOVE"); got != 1 {
+		t.Errorf("UID MOVE count = %d, want 1", got)
+	}
+	assertNeverSent(t, srv, "UID COPY", "COPY", "UID STORE", "STORE", "UID EXPUNGE", "EXPUNGE")
+}

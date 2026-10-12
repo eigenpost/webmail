@@ -382,3 +382,164 @@ func assertFolderMessageUIDs(t *testing.T, srv *fakeIMAPServer, folder string, w
 		}
 	}
 }
+
+// Capability sets for the move-fallback tests (specs/011 research.md R1).
+var (
+	capsNoMove          = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE", "UIDPLUS"}
+	capsNoMoveNoUIDPlus = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE"}
+)
+
+// moveFallbackFolders is INBOX with UID 1 already flagged \Deleted by
+// another client and UID 2 to move, plus an empty Archive.
+func moveFallbackFolders() []fakeFolder {
+	return []fakeFolder{
+		{
+			Name:        "INBOX",
+			Delimiter:   "/",
+			Attributes:  []string{`\HasNoChildren`},
+			UIDValidity: 1,
+			Messages: []fakeMessage{
+				{UID: 1, Subject: "flagged-elsewhere", Body: "b1", Flags: []string{`\Deleted`}},
+				{UID: 2, Subject: "move-me", Body: "b2"},
+			},
+		},
+		{Name: "Archive", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+	}
+}
+
+// connectFakeSession starts a fake server with opts and returns a session
+// connected to it, closed at test end.
+func connectFakeSession(t *testing.T, ctx context.Context, opts ...fakeServerOption) (*fakeIMAPServer, *Session) {
+	t.Helper()
+	srv := newFakeIMAPServer(t, opts...)
+	t.Cleanup(srv.Close)
+
+	s := &Session{}
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v, want nil", err)
+	}
+	t.Cleanup(func() {
+		if err := s.Close(context.Background()); err != nil {
+			t.Errorf("Close() error = %v", err)
+		}
+	})
+	return srv, s
+}
+
+// assertNotFlaggedDeleted fails if uid in folder carries \Deleted.
+func assertNotFlaggedDeleted(t *testing.T, srv *fakeIMAPServer, folder string, uid uint32) {
+	t.Helper()
+	for _, m := range srv.MessagesIn(folder) {
+		if m.UID == uid {
+			if containsFold(m.Flags, `\Deleted`) {
+				t.Errorf("folder %q uid %d flags = %v, want no \\Deleted", folder, uid, m.Flags)
+			}
+			return
+		}
+	}
+	t.Errorf("folder %q has no uid %d", folder, uid)
+}
+
+// assertNeverSent fails if the fake server received any of verbs.
+func assertNeverSent(t *testing.T, srv *fakeIMAPServer, verbs ...string) {
+	t.Helper()
+	for _, got := range srv.Commands() {
+		for _, v := range verbs {
+			if got == v {
+				t.Errorf("server received %q, want it never sent (commands: %v)", v, srv.Commands())
+			}
+		}
+	}
+}
+
+// TestMove_NoMove_CopyRejected_SourceUntouched: without MOVE, a COPY the
+// server rejects must leave the source message in place and unflagged, and
+// the error must reach the caller (B8: go-imap's Client.Move pipelined
+// STORE \Deleted and EXPUNGE behind the failed COPY).
+func TestMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(moveFallbackFolders()), withCapabilities(capsNoMove), withCopyFailure())
+
+	_, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	if err == nil {
+		t.Fatalf("Move() error = nil, want the rejected COPY's error")
+	}
+	if ok {
+		t.Errorf("Move() ok = true on error, want false")
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1, 2})
+	assertNotFlaggedDeleted(t, srv, "INBOX", 2)
+	assertFolderMessageUIDs(t, srv, "Archive", nil)
+	assertNeverSent(t, srv, "UID STORE", "STORE", "UID EXPUNGE", "EXPUNGE")
+}
+
+// TestMove_NoMove_UIDPlus_KeepsOtherDeleted: without MOVE but with UIDPLUS
+// the message moves via UID COPY + UID STORE + UID EXPUNGE, and a message
+// another client already flagged \Deleted in the source folder survives.
+func TestMove_NoMove_UIDPlus_KeepsOtherDeleted(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(moveFallbackFolders()), withCapabilities(capsNoMove))
+
+	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	if err != nil {
+		t.Fatalf("Move() error = %v, want nil", err)
+	}
+	if !ok || newUID != 1 {
+		t.Errorf("Move() = (newUID=%d, ok=%v), want (newUID=1, ok=true)", newUID, ok)
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1})
+	assertFolderMessageUIDs(t, srv, "Archive", []uint32{1})
+	assertNeverSent(t, srv, "EXPUNGE", "UID MOVE", "MOVE")
+}
+
+// TestMove_NoMoveNoUIDPlus_ErrUnsupported: with neither MOVE nor UIDPLUS the
+// move is refused before anything is copied or flagged (a plain EXPUNGE
+// would also remove UID 1, which another client flagged \Deleted).
+func TestMove_NoMoveNoUIDPlus_ErrUnsupported(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(moveFallbackFolders()), withCapabilities(capsNoMoveNoUIDPlus))
+
+	_, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	var unsupported *ErrUnsupported
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("Move() error = %v, want ErrUnsupported", err)
+	}
+	if ok {
+		t.Errorf("Move() ok = true on error, want false")
+	}
+
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1, 2})
+	assertNotFlaggedDeleted(t, srv, "INBOX", 2)
+	assertFolderMessageUIDs(t, srv, "Archive", nil)
+	assertNeverSent(t, srv, "UID COPY", "COPY", "UID STORE", "STORE", "UID EXPUNGE", "EXPUNGE")
+}
+
+// TestMove_WithMove_SingleUIDMove: a server with MOVE gets one UID MOVE and
+// none of the fallback commands; the other \Deleted message is untouched.
+func TestMove_WithMove_SingleUIDMove(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx, withFolders(moveFallbackFolders()))
+
+	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	if err != nil {
+		t.Fatalf("Move() error = %v, want nil", err)
+	}
+	if !ok || newUID != 1 {
+		t.Errorf("Move() = (newUID=%d, ok=%v), want (newUID=1, ok=true)", newUID, ok)
+	}
+	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1})
+	assertFolderMessageUIDs(t, srv, "Archive", []uint32{1})
+	if got := srv.CountCommand("UID MOVE"); got != 1 {
+		t.Errorf("UID MOVE count = %d, want 1", got)
+	}
+	assertNeverSent(t, srv, "UID COPY", "COPY", "UID STORE", "STORE", "UID EXPUNGE", "EXPUNGE")
+}

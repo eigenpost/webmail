@@ -23,6 +23,7 @@ var (
 	withRejectLogin              = imaptest.WithRejectLogin
 	withHangCommand              = imaptest.WithHangCommand
 	withAppendFailure            = imaptest.WithAppendFailure
+	withCopyFailure              = imaptest.WithCopyFailure
 	withGreeting                 = imaptest.WithGreeting
 	withGreenmailFromSearchQuirk = imaptest.WithGreenmailFromSearchQuirk
 	defaultFakeCapabilities      = imaptest.DefaultCapabilities

@@ -56,9 +56,11 @@ type Engine interface {
 	// Returns ErrUnsupported if neither resolves.
 	ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error)
 
-	// Move relocates one message from folder to destFolder, delegating to
-	// go-imap/v2's own Client.Move (UID-MOVE-vs-COPY+STORE+EXPUNGE branching
-	// per RFC 6851/4315 -- not re-implemented by hand here). destFolder is a
+	// Move relocates one message from folder to destFolder: UID MOVE when
+	// the server supports it (RFC 6851), otherwise a checked UID COPY, then
+	// UID STORE \Deleted and UID EXPUNGE of exactly that UID (RFC 4315). A
+	// server with neither MOVE nor UIDPLUS gets ErrUnsupported before
+	// anything is copied (specs/011 research.md R1). destFolder is a
 	// real folder name (typically the result of ResolveSpecialFolder), not a
 	// symbolic role -- this keeps Move general enough to reuse for a future
 	// "move to any folder" feature. If destFolder doesn't exist, returns a

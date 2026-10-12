@@ -16,7 +16,10 @@ import (
 // resolved internally via ResolveSpecialFolder -- this method takes no
 // folder argument, so it cannot be used to hard-delete from any other
 // folder. Returns ErrUnsupported if Trash cannot be resolved (mirrors
-// ResolveSpecialFolder's own contract).
+// ResolveSpecialFolder's own contract), and ErrUnsupported{"UIDPLUS"} on a
+// server without UIDPLUS: the message is then left flagged \Deleted but not
+// expunged, since a plain EXPUNGE would also remove anything else flagged
+// \Deleted in Trash (hardDeleteUIDPlusOnly, specs/011 research.md R1).
 func (s *Session) PermanentDelete(ctx context.Context, uid uint32) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -30,7 +33,7 @@ func (s *Session) PermanentDelete(ctx context.Context, uid uint32) error {
 	var uidSet imap.UIDSet
 	uidSet.AddNum(imap.UID(uid))
 
-	if err := s.hardDeleteSelected(ctx, trash, uidSet); err != nil {
+	if err := s.hardDeleteUIDPlusOnly(ctx, trash, uidSet); err != nil {
 		return fmt.Errorf("imap: permanent delete: uid %d in %q: %w", uid, trash, err)
 	}
 
@@ -44,7 +47,8 @@ func (s *Session) PermanentDelete(ctx context.Context, uid uint32) error {
 // Trash-resolution/select path (selectTrash), then acts on every UID
 // currently in Trash (a live UID SEARCH ALL against the now-selected
 // folder, not a cached listing). A Trash folder that is already empty is a
-// no-op success, not an error.
+// no-op success, not an error. Like PermanentDelete it needs UIDPLUS and
+// returns ErrUnsupported{"UIDPLUS"} without it.
 func (s *Session) EmptyTrash(ctx context.Context) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -69,7 +73,7 @@ func (s *Session) EmptyTrash(ctx context.Context) error {
 		uidSet.AddNum(imap.UID(uid))
 	}
 
-	if err := s.hardDeleteSelected(ctx, trash, uidSet); err != nil {
+	if err := s.hardDeleteUIDPlusOnly(ctx, trash, uidSet); err != nil {
 		return fmt.Errorf("imap: empty trash: %q: %w", trash, err)
 	}
 
@@ -128,49 +132,13 @@ func (s *Session) allUIDsInSelectedFolder(ctx context.Context, folder string) ([
 	return uids, nil
 }
 
-// hardDeleteSelected performs the shared "flag \Deleted, then expunge"
-// sequence (research.md §7) against uidSet in the currently selected
-// mailbox (folder is used only for error/log context). It issues
-// UID EXPUNGE (RFC 4315 UIDPLUS) when the server supports it, restricting
-// the expunge to exactly uidSet; otherwise it falls back to a plain
-// EXPUNGE, which removes every \Deleted-flagged message in the currently
-// selected mailbox -- safe here specifically because both PermanentDelete
-// and EmptyTrash already require Trash to be the selected folder, so a
-// plain EXPUNGE cannot affect any other folder's messages.
-func (s *Session) hardDeleteSelected(ctx context.Context, folder string, uidSet imap.UIDSet) error {
-	if err := s.storeFlags(ctx, uidSet, imap.StoreFlagsAdd, []string{string(imap.FlagDeleted)}); err != nil {
-		return fmt.Errorf("store %s flag: %w", imap.FlagDeleted, err)
-	}
-
-	caps, capErr := s.Capabilities(ctx)
-	uidPlus := capErr == nil && hasCapability(caps, "UIDPLUS")
-
-	expungeErr := s.runCommand(ctx, func(c *imapclient.Client) error {
-		if uidPlus {
-			_, err := c.UIDExpunge(uidSet).Collect()
-			return err
-		}
-		_, err := c.Expunge().Collect()
-		return err
-	})
-	if expungeErr != nil {
-		if isCtxErr(expungeErr) {
-			s.logger().Info("imap: hard delete: expunge canceled", "accountID", s.AccountID, "folder", folder, "error", expungeErr)
-			return expungeErr
-		}
-		s.logger().Error("imap: hard delete: EXPUNGE failed", "accountID", s.AccountID, "folder", folder, "error", expungeErr)
-		return fmt.Errorf("expunge: %w", &ErrUnavailable{Err: expungeErr})
-	}
-
-	return nil
-}
-
 // hardDeleteUIDPlusOnly flags uidSet \Deleted in the currently selected
 // folder and, only when the server advertises UIDPLUS, removes exactly those
-// UIDs with UID EXPUNGE (specs/009-drafts-backend research.md §4). Unlike
-// hardDeleteSelected it never falls back to a plain EXPUNGE: it is used on
-// Drafts, where a mailbox-wide EXPUNGE could also remove messages another
-// client flagged \Deleted. Without UIDPLUS the messages are left flagged
+// UIDs with UID EXPUNGE (specs/009-drafts-backend research.md §4). It never
+// falls back to a plain EXPUNGE, which would also remove every message
+// another client flagged \Deleted in the same folder; this is the only
+// hard-delete path (Drafts, Trash, and the move fallback; specs/011
+// research.md R1). Without UIDPLUS the messages are left flagged
 // \Deleted (most clients hide them; the next EXPUNGE by any client removes
 // them) and ErrUnsupported{Capability: "UIDPLUS"} is returned.
 func (s *Session) hardDeleteUIDPlusOnly(ctx context.Context, folder string, uidSet imap.UIDSet) error {

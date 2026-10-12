@@ -144,10 +144,9 @@ func (s *Session) BulkSetFlags(ctx context.Context, targets []BulkTarget, add, r
 // BulkMove moves every target to destFolder. Implements Engine.BulkMove
 // (contracts/search-folder-engine.go.md, research.md §8): targets are
 // grouped by source folder (groupByFolder), so this issues one SELECT + one
-// batched Client.Move per distinct source folder in targets (same
-// UID-MOVE-vs-COPY+STORE+EXPUNGE branching Move already delegates to,
-// research.md §8's "natural extension of the single-message... Move method,
-// not a new mechanism"), rather than one round trip per message. A folder
+// batched moveUIDs per distinct source folder in targets (the same
+// MOVE / checked-COPY / ErrUnsupported branching as Move, specs/011
+// research.md R1), rather than one round trip per message. A folder
 // group's own SELECT/MOVE failure is recorded on every target in that group
 // without aborting the remaining groups (FR-015).
 //
@@ -186,12 +185,7 @@ func (s *Session) BulkMove(ctx context.Context, targets []BulkTarget, destFolder
 			uidSet.AddNum(imap.UID(uid))
 		}
 
-		var data *imapclient.MoveData
-		moveErr := s.runCommand(ctx, func(c *imapclient.Client) error {
-			var err error
-			data, err = c.Move(uidSet, destFolder).Wait()
-			return err
-		})
+		data, moveErr := s.moveUIDs(ctx, folder, uidSet, destFolder)
 		if moveErr != nil {
 			if isCtxErr(moveErr) {
 				s.logger().Info("imap: bulk move: canceled", "accountID", s.AccountID, "error", moveErr)

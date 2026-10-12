@@ -155,12 +155,10 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 }
 
 // Move relocates one message from folder to destFolder. Implements
-// Engine.Move (contracts/engine.go.md): delegates directly to go-imap/v2's
-// own Client.Move, which already implements the UID-MOVE-vs-COPY+STORE+
-// EXPUNGE branching internally (RFC 6851/4315) -- this package does not
-// re-implement that branching. Per the contract the fallback path is not
-// atomic: a cancellation mid-sequence can leave the message copied to
-// destFolder but not yet expunged from folder.
+// Engine.Move (contracts/engine.go.md) via moveUIDs: UID MOVE when the
+// server supports it, otherwise a checked UID COPY followed by removing
+// exactly the copied UID (specs/011 research.md R1). A server with neither
+// MOVE nor UIDPLUS gets ErrUnsupported before anything is copied.
 //
 // newUID/ok surface the destination UID from the server's COPYUID response
 // code (RFC 4315 UIDPLUS), present on both the native MOVE and fallback COPY
@@ -182,12 +180,7 @@ func (s *Session) Move(ctx context.Context, folder string, uid uint32, destFolde
 	var uidSet imap.UIDSet
 	uidSet.AddNum(imap.UID(uid))
 
-	var data *imapclient.MoveData
-	moveErr := s.runCommand(ctx, func(c *imapclient.Client) error {
-		var err error
-		data, err = c.Move(uidSet, destFolder).Wait()
-		return err
-	})
+	data, moveErr := s.moveUIDs(ctx, folder, uidSet, destFolder)
 	if moveErr != nil {
 		if isCtxErr(moveErr) {
 			s.logger().Info("imap: move: canceled", "accountID", s.AccountID, "error", moveErr)
@@ -204,6 +197,80 @@ func (s *Session) Move(ctx context.Context, folder string, uid uint32, destFolde
 	newUID, ok = destUIDFromMoveData(data)
 	s.logger().Debug("imap: moved message", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "newUID", newUID, "newUIDKnown", ok)
 	return newUID, ok, nil
+}
+
+// moveUIDs moves uidSet from the currently selected folder (folder is used
+// only for log context; the caller must already have SELECTed it) to
+// destFolder, shared by Move and BulkMove (specs/011 research.md R1).
+//
+//   - MOVE (or IMAP4rev2): one UID MOVE.
+//   - No MOVE but UIDPLUS: UID COPY, waiting for and checking its result;
+//     only after it succeeds, UID STORE +FLAGS.SILENT (\Deleted) and
+//     UID EXPUNGE of exactly uidSet (hardDeleteUIDPlusOnly). A failed COPY
+//     leaves the source untouched.
+//   - Neither: ErrUnsupported before anything is copied, since the only way
+//     to remove the source would be a plain EXPUNGE, which also removes
+//     every other \Deleted message in the folder.
+//
+// go-imap's own Client.Move is only ever called when the client itself sees
+// MOVE: its fallback pipelines STORE and EXPUNGE without waiting for COPY,
+// and uses plain EXPUNGE without UIDPLUS.
+//
+// The fallback's MoveData is built from the COPY's COPYUID data, so callers
+// read destination UIDs the same way on both paths.
+func (s *Session) moveUIDs(ctx context.Context, folder string, uidSet imap.UIDSet, destFolder string) (*imapclient.MoveData, error) {
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		return nil, err
+	}
+	rev2 := hasCapability(caps, imap4rev2Capability)
+
+	if rev2 || hasCapability(caps, "MOVE") {
+		var data *imapclient.MoveData
+		err := s.runCommand(ctx, func(c *imapclient.Client) error {
+			if !c.Caps().Has(imap.CapMove) {
+				// Never let Client.Move take its unsafe COPY fallback.
+				return &ErrUnsupported{Capability: "MOVE"}
+			}
+			var err error
+			data, err = c.Move(uidSet, destFolder).Wait()
+			return err
+		})
+		if err != nil {
+			return nil, err
+		}
+		return data, nil
+	}
+
+	if !hasCapability(caps, "UIDPLUS") {
+		s.logger().Warn("imap: move: server lacks MOVE and UIDPLUS; refusing before copy", "accountID", s.AccountID, "folder", folder, "destFolder", destFolder)
+		return nil, &ErrUnsupported{Capability: "MOVE"}
+	}
+
+	var copyData *imap.CopyData
+	err = s.runCommand(ctx, func(c *imapclient.Client) error {
+		var err error
+		copyData, err = c.Copy(uidSet, destFolder).Wait()
+		return err
+	})
+	if err != nil {
+		// Nothing was flagged: the source is untouched.
+		return nil, err
+	}
+
+	if err := s.hardDeleteUIDPlusOnly(ctx, folder, uidSet); err != nil {
+		if !isCtxErr(err) {
+			s.logger().Error("imap: move: copied but source not removed", "accountID", s.AccountID, "folder", folder, "destFolder", destFolder, "error", err)
+		}
+		return nil, fmt.Errorf("remove source after copy: %w", err)
+	}
+
+	data := &imapclient.MoveData{UIDValidity: copyData.UIDValidity}
+	if len(copyData.SourceUIDs) > 0 && len(copyData.DestUIDs) > 0 {
+		data.SourceUIDs = copyData.SourceUIDs
+		data.DestUIDs = copyData.DestUIDs
+	}
+	return data, nil
 }
 
 // destUIDFromMoveData extracts the single destination UID from a

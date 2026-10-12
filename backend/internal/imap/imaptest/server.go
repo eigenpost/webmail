@@ -53,6 +53,8 @@ type Server struct {
 	greeting string
 	// appendFails makes APPEND respond NO (WithAppendFailure).
 	appendFails bool
+	// copyFails makes COPY/UID COPY respond NO (WithCopyFailure).
+	copyFails bool
 	// fromSearchQuirk makes SEARCH respond BAD when a FROM value contains a
 	// space, ":", ",", ";" or "(" (WithGreenmailFromSearchQuirk).
 	fromSearchQuirk bool
@@ -195,6 +197,15 @@ func WithGreeting(line string) Option {
 func WithAppendFailure() Option {
 	return func(s *Server) {
 		s.appendFails = true
+	}
+}
+
+// WithCopyFailure makes every COPY/UID COPY respond NO without copying
+// anything (MOVE is unaffected), for the move fallback's "COPY failed" case
+// (specs/011 research.md R1).
+func WithCopyFailure() Option {
+	return func(s *Server) {
+		s.copyFails = true
 	}
 }
 
@@ -1313,6 +1324,12 @@ func (s *Server) handleCopyOrMove(cs *connState, w *bufio.Writer, tag string, is
 	destName := unquoteIMAPString(strings.TrimSpace(rest[len(setTok):]))
 
 	s.mu.Lock()
+	if !isMove && s.copyFails {
+		s.mu.Unlock()
+		writeLine(w, tag+" NO [OVERQUOTA] COPY rejected")
+		w.Flush()
+		return
+	}
 	srcIdx := s.findFolderIndexLocked(cs.selected)
 	destIdx := s.findFolderIndexLocked(destName)
 
