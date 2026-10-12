@@ -154,6 +154,30 @@ describe('connectLiveFolder', () => {
     expect(opened[1]!.lastEventId).toBe('3')
   })
 
+  it('backs off and reconnects when the token refresh fails without signing out', async () => {
+    const statuses: string[] = []
+    const refreshToken = vi.fn().mockRejectedValue(new ApiError({ status: 503, code: undefined, message: 'down' }))
+    connect('acct', 'INBOX', { openStream, onEvent: () => {}, onStatus: (s) => statuses.push(s), refreshToken })
+    opened[0]!.onOpen?.()
+    opened[0]!.onEvent({ id: '4', event: 'token-expired', data: '{}' })
+    opened[0]!.onEnd(null)
+    await vi.waitFor(() => expect(statuses.at(-1)).toBe('reconnecting'))
+    vi.advanceTimersByTime(1000)
+    expect(opened).toHaveLength(2)
+    expect(opened[1]!.lastEventId).toBe('4')
+  })
+
+  it('stops when the token refresh finds the session gone', async () => {
+    const statuses: string[] = []
+    const refreshToken = vi.fn().mockResolvedValue(false)
+    connect('acct', 'INBOX', { openStream, onEvent: () => {}, onStatus: (s) => statuses.push(s), refreshToken })
+    opened[0]!.onEvent({ id: '5', event: 'token-expired', data: '{}' })
+    opened[0]!.onEnd(null)
+    await vi.waitFor(() => expect(statuses.at(-1)).toBe('unavailable'))
+    vi.advanceTimersByTime(60_000)
+    expect(opened).toHaveLength(1)
+  })
+
   it('stops when live updates are unavailable', () => {
     const statuses: string[] = []
     connect('acct', 'INBOX', { openStream, onEvent: () => {}, onStatus: (s) => statuses.push(s) })

@@ -1,8 +1,8 @@
 /**
  * `SessionProvider` owns the app-wide "am I logged in" state, per
  * specs/004-account-management-frontend/data-model.md's `SessionState` union and
- * transition table. It bootstraps by calling `getSession` exactly once on mount
- * (research.md §2) and exposes setters that later phases' login-form/two-factor-
+ * transition table. It bootstraps by calling `getSession` once on mount (research.md
+ * §2), again only when an `unreachable` session's `retry` is used, and exposes setters that later phases' login-form/two-factor-
  * challenge/account-switcher components call to drive the remaining transitions
  * (`unauthenticated -> two-factor-pending`, `-> authenticated`, `authenticated ->
  * unauthenticated`, etc.) — this module itself only performs the bootstrap call.
@@ -18,6 +18,9 @@ import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from 
 
 export type SessionState =
   | { status: 'loading' }
+  /** The session check failed for a reason other than a 401 (offline, 5xx): the
+   * session may still be valid, so this is not sign-in. `retry` checks again. */
+  | { status: 'unreachable'; retry: () => void }
   | { status: 'unauthenticated' }
   | { status: 'two-factor-pending'; pendingLoginToken: string }
   | { status: 'authenticated'; userId: string; isAdministrator: boolean; twoFactorEnabled: boolean }
@@ -53,6 +56,8 @@ export const SessionContext = createContext<SessionContextValue | undefined>(und
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ status: 'loading' })
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
+  // Bumped by an `unreachable` session's `retry` to run the bootstrap again.
+  const [bootstrapAttempt, setBootstrapAttempt] = useState(0)
 
   // Registers with api.ts's module-level refresh-handler mechanism (see
   // lib/api.ts's `setSessionRefreshHandlers` doc comment) so a silent token refresh
@@ -106,16 +111,22 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           setSession({ status: 'unauthenticated' })
           return
         }
-        // Any other bootstrap failure (network error, unexpected 5xx, etc.) also
-        // fails closed to unauthenticated, per FR-008's "protected content must fail
-        // closed" requirement — this is not a distinct error state in the union.
-        setSession({ status: 'unauthenticated' })
+        // Any other failure (offline, 5xx) says nothing about the session: protected
+        // content stays closed (FR-008), but the person is offered a retry instead of
+        // being sent to sign in.
+        setSession({
+          status: 'unreachable',
+          retry: () => {
+            setSession({ status: 'loading' })
+            setBootstrapAttempt((n) => n + 1)
+          },
+        })
       })
 
     return () => {
       cancelled = true
     }
-  }, [])
+  }, [bootstrapAttempt])
 
   const value = useMemo<SessionContextValue>(
     () => ({

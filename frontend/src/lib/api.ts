@@ -120,14 +120,20 @@ function withAuthHeader(init: RequestInit): RequestInit {
 /**
  * Shared low-level request helper for every bearer-token-protected resource endpoint
  * (folders/messages/sieve, accounts CRUD, 2FA management, admin) — attaches
- * `Authorization: Bearer <currentAccessToken>` (when present) and, on a `401`, makes
- * exactly one silent refresh attempt: calls the cookie-authenticated `getSession()` for
- * a fresh token, updates the token store, and retries the original request once with
- * the new token. If the refresh call itself fails, or the retried request also 401s,
- * this returns that response/propagates that failure as-is — it never loops or retries
- * more than once per original call. `login`, `completeTwoFactorLogin`, `logout`, and
- * `getSession` do not go through this helper: they predate having a token (or manage
- * the cookie itself) and stay on plain `fetch` with `credentials: 'include'`.
+ * `Authorization: Bearer <currentAccessToken>` (when present) and, on a `401`, gets a
+ * fresh token through `refreshAccessToken` and retries the original request once. It
+ * never loops or retries more than once per original call. `login`,
+ * `completeTwoFactorLogin`, `logout`, and `getSession` do not go through this helper:
+ * they predate having a token (or manage the cookie itself) and stay on plain `fetch`
+ * with `credentials: 'include'`.
+ *
+ * On a `401`:
+ * - if another caller already replaced the token this request used, the request is
+ *   retried with the current token without a new refresh;
+ * - if the session endpoint answers `401` (the session is gone), the original `401`
+ *   response is returned and the session context has been told to sign out;
+ * - any other refresh failure (network, 5xx) rejects with that error and keeps the
+ *   user signed in, so the caller can retry.
  *
  * Only a `401` triggers the refresh. Any other status, including `409 reauth_required`
  * (the mail server rejected the account's stored credentials, not an Imapio session
@@ -143,31 +149,50 @@ export async function authorizedFetch(
   init: RequestInit = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<Response> {
+  const tokenUsed = currentAccessToken
   const response = await fetch(url, withAuthHeader(init))
   if (response.status !== 401) {
     return response
   }
 
-  if (!(await refreshAccessToken(baseUrl))) {
+  const tokenReplaced = currentAccessToken !== null && currentAccessToken !== tokenUsed
+  if (!tokenReplaced && !(await refreshAccessToken(baseUrl))) {
     return response
   }
   return fetch(url, withAuthHeader(init))
 }
 
+/** The refresh in progress, shared by every caller that needs one (single-flight). */
+let refreshInFlight: Promise<boolean> | null = null
+
 /**
  * Gets a fresh access token through the cookie-authenticated `getSession()` and
- * updates the token store and the session context. Resolves `false` (after telling
- * the session context the session is gone) when that fails. Used by
+ * updates the token store and the session context. Concurrent callers share one
+ * request. Resolves `true` on success; resolves `false` only when the session endpoint
+ * answers `401` (after telling the session context the session is gone); rejects with
+ * the underlying error on any other failure, leaving the session in place. Used by
  * `authorizedFetch`'s retry-on-401 and by the live-events stream when the server
  * reports its token expired (specs/010 research.md §11).
  */
-export async function refreshAccessToken(baseUrl: string = DEFAULT_BASE_URL): Promise<boolean> {
+export function refreshAccessToken(baseUrl: string = DEFAULT_BASE_URL): Promise<boolean> {
+  if (refreshInFlight === null) {
+    refreshInFlight = runRefresh(baseUrl).finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+async function runRefresh(baseUrl: string): Promise<boolean> {
   let refreshed: SessionResponse
   try {
     refreshed = await getSession(baseUrl)
-  } catch {
-    sessionRefreshHandlers?.onExpired()
-    return false
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      sessionRefreshHandlers?.onExpired()
+      return false
+    }
+    throw err
   }
   setAccessToken(refreshed.accessToken)
   sessionRefreshHandlers?.onRefreshed(refreshed)
@@ -770,6 +795,9 @@ export function fetchBodyPartUrl(
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/parts/${resolvedPartPath}`
 }
 
+/** How long a download's `blob:` URL stays valid after the click. */
+const DOWNLOAD_URL_LIFETIME_MS = 60_000
+
 /**
  * Downloads a bearer-token-protected resource (a message body part, or the
  * whole-message case of it) by fetching it through `authorizedFetch` and triggering a
@@ -802,7 +830,9 @@ export async function downloadAuthorizedFile(
     link.click()
     document.body.removeChild(link)
   } finally {
-    URL.revokeObjectURL(objectUrl)
+    // Firefox and Safari start the save after `click()` returns; revoking at once can
+    // cancel it.
+    setTimeout(() => URL.revokeObjectURL(objectUrl), DOWNLOAD_URL_LIFETIME_MS)
   }
 }
 

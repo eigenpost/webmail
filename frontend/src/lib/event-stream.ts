@@ -195,10 +195,15 @@ export function connectLiveFolder(
           return
         }
         if (tokenExpired) {
-          void refresh().then((ok) => {
-            if (ok) connect()
-            else setStatus('unavailable')
-          })
+          // Signed out (false): stop. Server unreachable (rejected): back off and retry.
+          refresh().then(
+            (ok) => {
+              if (stopped) return
+              if (ok) connect()
+              else setStatus('unavailable')
+            },
+            () => scheduleReconnect(),
+          )
           return
         }
         scheduleReconnect()
