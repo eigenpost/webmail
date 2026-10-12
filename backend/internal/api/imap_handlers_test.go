@@ -520,6 +520,66 @@ func TestListMessages_InvalidBeforeDate_BadRequest(t *testing.T) {
 	}
 }
 
+// TestListMessages_LimitBounds: `limit` defaults to 50 and may be at most
+// 200; zero, negative, non-numeric or over 200 is 400 bad_request and never
+// reaches the engine (specs/011 contracts/error-codes.md change 6, B9).
+func TestListMessages_LimitBounds(t *testing.T) {
+	tests := []struct {
+		name      string
+		query     string
+		wantCode  int
+		wantLimit int // checked only on 200
+	}{
+		{name: "absent defaults to 50", query: "", wantCode: http.StatusOK, wantLimit: 50},
+		{name: "empty defaults to 50", query: "?limit=", wantCode: http.StatusOK, wantLimit: 50},
+		{name: "frontend page size", query: "?limit=50", wantCode: http.StatusOK, wantLimit: 50},
+		{name: "one", query: "?limit=1", wantCode: http.StatusOK, wantLimit: 1},
+		{name: "maximum", query: "?limit=200", wantCode: http.StatusOK, wantLimit: 200},
+		{name: "over maximum", query: "?limit=201", wantCode: http.StatusBadRequest},
+		{name: "huge", query: "?limit=99999999999999999999", wantCode: http.StatusBadRequest},
+		{name: "zero", query: "?limit=0", wantCode: http.StatusBadRequest},
+		{name: "negative (was unlimited)", query: "?limit=-1", wantCode: http.StatusBadRequest},
+		{name: "non-numeric", query: "?limit=abc", wantCode: http.StatusBadRequest},
+		{name: "fractional", query: "?limit=1.5", wantCode: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			engine := &fakeEngine{
+				ListMessagesFunc: func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
+					called = true
+					return []imap.MessageSummary{}, nil
+				},
+			}
+			handler := NewImapHandlers(fixedImapResolver(engine))
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages"+tt.query, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+			if tt.wantCode != http.StatusOK {
+				if called {
+					t.Errorf("engine.ListMessages called for a rejected limit")
+				}
+				var body apiErrorBody
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+					t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+				}
+				if body.Error != "bad_request" {
+					t.Errorf("error code = %q, want %q", body.Error, "bad_request")
+				}
+				return
+			}
+			if engine.gotWindow.Limit != tt.wantLimit {
+				t.Errorf("FetchWindow.Limit = %d, want %d", engine.gotWindow.Limit, tt.wantLimit)
+			}
+		})
+	}
+}
+
 func TestFetchBodyPart_OK_Streaming(t *testing.T) {
 	const partBody = "hello part bytes"
 

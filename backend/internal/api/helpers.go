@@ -114,3 +114,28 @@ func closeEngine(ctx context.Context, engine imap.Engine) {
 		slog.Default().Warn("api: closing IMAP engine failed", "error", err)
 	}
 }
+
+// Message list page size (specs/011-review-fixes research.md R4, B9).
+const (
+	defaultListLimit = 50
+	maxListLimit     = 200
+)
+
+// parseListLimit reads the `limit` query parameter of a message list: absent
+// or empty gives defaultListLimit; otherwise it must be an integer from 1 to
+// maxListLimit. On failure it writes 400 bad_request and returns false.
+func parseListLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
+	v := r.URL.Query().Get("limit")
+	if v == "" {
+		return defaultListLimit, true
+	}
+	limit, err := strconv.Atoi(v)
+	if err != nil || limit < 1 || limit > maxListLimit {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "bad_request",
+			"message": "invalid limit query parameter: want an integer from 1 to " + strconv.Itoa(maxListLimit) + ", got " + strconv.Quote(v),
+		})
+		return 0, false
+	}
+	return limit, true
+}

@@ -58,6 +58,9 @@ type Server struct {
 	// fromSearchQuirk makes SEARCH respond BAD when a FROM value contains a
 	// space, ":", ",", ";" or "(" (WithGreenmailFromSearchQuirk).
 	fromSearchQuirk bool
+	// failCmds holds command verbs (as logged, e.g. "UID SORT") answered
+	// with a tagged NO instead of being handled (WithFailCommand).
+	failCmds map[string]bool
 
 	// conns are the open client connections (conns.go); maxOpen is the
 	// highest len(conns) seen; refuse makes new connections close at once.
@@ -228,6 +231,19 @@ func WithHangCommand(cmd string) Option {
 	cmd = strings.ToUpper(strings.TrimSpace(cmd))
 	return func(s *Server) {
 		s.hangCmds[cmd] = true
+	}
+}
+
+// WithFailCommand makes the server answer every occurrence of cmd (a
+// verb as the command log records it, e.g. "UID SORT") with a tagged NO,
+// as a server that advertises an extension but fails it would.
+func WithFailCommand(cmd string) Option {
+	cmd = strings.ToUpper(strings.TrimSpace(cmd))
+	return func(s *Server) {
+		if s.failCmds == nil {
+			s.failCmds = make(map[string]bool)
+		}
+		s.failCmds[cmd] = true
 	}
 }
 
@@ -424,6 +440,15 @@ func (s *Server) handleConn(conn net.Conn) {
 			// the connection.
 			<-s.closed
 			return
+		}
+
+		s.mu.Lock()
+		shouldFail := s.failCmds[logged]
+		s.mu.Unlock()
+		if shouldFail {
+			writeLine(w, tag+" NO [SERVERBUG] command failed (WithFailCommand)")
+			w.Flush()
+			continue
 		}
 
 		switch cmdUpper {

@@ -379,19 +379,14 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 
-		window := imap.FetchWindow{}
-		q := r.URL.Query()
-		if v := q.Get("limit"); v != "" {
-			limit, err := strconv.Atoi(v)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{
-					"error":   "bad_request",
-					"message": "invalid limit query parameter: " + err.Error(),
-				})
-				return
-			}
-			window.Limit = limit
+		// limit defaults to 50 and is at most 200, so no request FETCHes a
+		// whole folder (specs/011 research.md R4, B9).
+		limit, ok := parseListLimit(w, r)
+		if !ok {
+			return
 		}
+		window := imap.FetchWindow{Limit: limit}
+		q := r.URL.Query()
 		if v := q.Get("before"); v != "" {
 			before, err := strconv.ParseUint(v, 10, 32)
 			if err != nil {
