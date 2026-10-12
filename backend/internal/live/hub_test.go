@@ -6,6 +6,7 @@ import (
 	"net"
 	"reflect"
 	"strconv"
+	"sync/atomic"
 	"testing"
 	"time"
 
@@ -28,6 +29,13 @@ func folder(name string, uidValidity uint32, msgs ...imaptest.Message) imaptest.
 
 func newEnv(t *testing.T, opts ...imaptest.Option) *env {
 	t.Helper()
+	return newEnvWith(t, pool.Config{}, nil, opts...)
+}
+
+// newEnvWith is newEnv with pool settings (PerAccount and LivenessAfter
+// get the test defaults) and hub options.
+func newEnvWith(t *testing.T, pcfg pool.Config, hopts []HubOption, opts ...imaptest.Option) *env {
+	t.Helper()
 	if len(opts) == 0 {
 		opts = []imaptest.Option{imaptest.WithFolders([]imaptest.Folder{
 			folder("INBOX", 1, imaptest.Message{UID: 1, Body: "a"}, imaptest.Message{UID: 2, Body: "b"}),
@@ -39,8 +47,9 @@ func newEnv(t *testing.T, opts ...imaptest.Option) *env {
 	host, portStr, _ := net.SplitHostPort(srv.Addr())
 	port, _ := strconv.Atoi(portStr)
 
-	p := pool.New(pool.Config{PerAccount: 4, LivenessAfter: time.Hour})
-	h := NewHub(Config{PollInterval: 50 * time.Millisecond, RecoveryWindow: time.Minute}, p, nil)
+	pcfg.PerAccount, pcfg.LivenessAfter = 4, time.Hour
+	p := pool.New(pcfg)
+	h := NewHub(Config{PollInterval: 50 * time.Millisecond, RecoveryWindow: time.Minute}, p, nil, hopts...)
 	h.debounce = 10 * time.Millisecond
 	h.delayedIdleRefresh = 50 * time.Millisecond
 	h.stopGrace = 50 * time.Millisecond
@@ -382,4 +391,264 @@ func TestHub_DelayedIdleServerIsCheckedOften(t *testing.T) {
 	if n := e.srv.CountCommand("UID SEARCH") - searches; n > 1 {
 		t.Fatalf("%d UID SEARCHes while nothing changed, want none", n)
 	}
+}
+
+// --- specs/011 R7: watch capacity and lifecycle ---
+
+// ended waits for sub's channel to close, skipping events.
+func ended(t *testing.T, sub *Subscription) {
+	t.Helper()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case _, ok := <-sub.Events:
+			if !ok {
+				return
+			}
+		case <-timeout:
+			t.Fatal("the subscription did not end")
+		}
+	}
+}
+
+// staysQuiet checks that no login reaches the server for a while longer
+// than the hub's restart backoff.
+func staysQuiet(t *testing.T, e *env, logins int, what string) {
+	t.Helper()
+	time.Sleep(4 * e.hub.maxBackoff)
+	if n := e.srv.Logins(); n != logins {
+		t.Fatalf("%s: %d logins afterwards, want none", what, n-logins)
+	}
+	if n := e.hub.WatchCount(); n != 0 {
+		t.Fatalf("%s: %d watches still running, want 0", what, n)
+	}
+	if w := watching(e); w != 0 {
+		t.Fatalf("%s: %d watching sessions, want 0", what, w)
+	}
+}
+
+func fourFolders() imaptest.Option {
+	return imaptest.WithFolders([]imaptest.Folder{
+		folder("INBOX", 1), folder("Sent", 2), folder("Drafts", 3), folder("Archive", 4),
+	})
+}
+
+// staysOpen fails if sub ends, or its watch restarts (a reconnect sends
+// reload), within d.
+func staysOpen(t *testing.T, sub *Subscription, d time.Duration, name string) {
+	t.Helper()
+	timeout := time.After(d)
+	for {
+		select {
+		case ev, ok := <-sub.Events:
+			if !ok {
+				t.Fatalf("the %s stream ended", name)
+			}
+			if ev.Type == EventReload {
+				t.Fatalf("the %s watch restarted: %+v", name, ev)
+			}
+		case <-timeout:
+			return
+		}
+	}
+}
+
+// leaseAtOnce checks the account still gets a request session within 1 s.
+func leaseAtOnce(t *testing.T, e *env) {
+	t.Helper()
+	ctx, cancel := context.WithTimeout(e.ctx, time.Second)
+	defer cancel()
+	l, err := e.pool.Lease(ctx, "user-1", e.cfg)
+	if err != nil {
+		t.Fatalf("Lease() = %v, want a session at once", err)
+	}
+	if err := l.Close(ctx); err != nil {
+		t.Fatalf("Lease.Close() = %v", err)
+	}
+}
+
+// TestHub_TwoFoldersStreamTogether: two tabs on two folders of one account
+// both keep streaming, and requests still get a session (specs/011 R7).
+func TestHub_TwoFoldersStreamTogether(t *testing.T) {
+	e := newEnv(t, fourFolders())
+	inboxSub := e.subscribe(t, "INBOX", "")
+	sent := e.subscribe(t, "Sent", "")
+
+	staysOpen(t, inboxSub, 2*time.Second, "INBOX")
+	// Sent's buffered channel still holds anything sent meanwhile,
+	// including its close.
+	staysOpen(t, sent, 100*time.Millisecond, "Sent")
+
+	if n, w := e.hub.WatchCount(), watching(e); n != 2 || w != 2 {
+		t.Fatalf("watches %d, watching sessions %d; want 2, 2", n, w)
+	}
+	leaseAtOnce(t, e)
+}
+
+// TestHub_ThirdFolderEndsGraceWatch: at the cap, a new folder ends a watch
+// without streams, not one a tab is showing.
+func TestHub_ThirdFolderEndsGraceWatch(t *testing.T) {
+	e := newEnv(t, fourFolders())
+	e.hub.stopGrace = time.Minute // the closed stream's watch stays in grace
+	first := e.subscribe(t, "INBOX", "")
+	sent := e.subscribe(t, "Sent", "")
+	first.Close()
+	drafts := e.subscribe(t, "Drafts", "")
+
+	staysOpen(t, sent, 500*time.Millisecond, "Sent")
+	if !waitUntil(func() bool { return e.hub.WatchCount() == 2 && watching(e) == 2 }) {
+		t.Fatalf("watches %d, watching sessions %d; want 2, 2", e.hub.WatchCount(), watching(e))
+	}
+	staysOpen(t, drafts, 100*time.Millisecond, "Drafts")
+	leaseAtOnce(t, e)
+}
+
+// TestHub_ThirdFolderEndsOldestWhenAllShown: with every watch showing in a
+// tab, the oldest ends; its stream closes and the client reconnects.
+func TestHub_ThirdFolderEndsOldestWhenAllShown(t *testing.T) {
+	e := newEnv(t, fourFolders())
+	first := e.subscribe(t, "INBOX", "")
+	sent := e.subscribe(t, "Sent", "")
+	drafts := e.subscribe(t, "Drafts", "")
+
+	ended(t, first)
+	staysOpen(t, sent, 500*time.Millisecond, "Sent")
+	staysOpen(t, drafts, 100*time.Millisecond, "Drafts")
+	if !waitUntil(func() bool { return e.hub.WatchCount() == 2 && watching(e) == 2 }) {
+		t.Fatalf("watches %d, watching sessions %d; want 2, 2", e.hub.WatchCount(), watching(e))
+	}
+	leaseAtOnce(t, e)
+}
+
+// TestHub_QuickFolderSwitchesLeaveRoom: clicking through four folders
+// within the grace period leaves the account's requests a session (B5).
+func TestHub_QuickFolderSwitchesLeaveRoom(t *testing.T) {
+	e := newEnv(t, fourFolders())
+	e.hub.stopGrace = time.Minute
+	var last *Subscription
+	for _, f := range []string{"INBOX", "Sent", "Drafts", "Archive"} {
+		if last != nil {
+			last.Close()
+		}
+		last = e.subscribe(t, f, "")
+	}
+	if !waitUntil(func() bool { return e.hub.WatchCount() == 2 && watching(e) == 2 }) {
+		t.Fatalf("watches %d, watching sessions %d; want 2, 2", e.hub.WatchCount(), watching(e))
+	}
+	staysOpen(t, last, 200*time.Millisecond, "Archive")
+	leaseAtOnce(t, e)
+}
+
+// TestHub_LogoutStopsWatch: logout ends the user's watches and their
+// streams, and nothing reconnects (specs/011 B13).
+func TestHub_LogoutStopsWatch(t *testing.T) {
+	e := newEnv(t)
+	sub := e.subscribe(t, "Work", "") // a non-inbox folder also runs the inbox poller
+	e.waitIdle(t)
+	logins := e.srv.Logins()
+
+	if err := e.hub.CloseUser(e.ctx, "user-1"); err != nil {
+		t.Fatalf("hub.CloseUser() = %v", err)
+	}
+	if err := e.pool.CloseUser(e.ctx, "user-1"); err != nil {
+		t.Fatalf("pool.CloseUser() = %v", err)
+	}
+	ended(t, sub)
+	staysQuiet(t, e, logins, "after logout")
+}
+
+// TestHub_AccountRemovalStopsWatch: removing the account ends its watch;
+// a restart that finds the account gone ends it too.
+func TestHub_AccountRemovalStopsWatch(t *testing.T) {
+	resolve := func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
+		return imap.SessionConfig{}, errors.New("account not found")
+	}
+	e := newEnvWith(t, pool.Config{}, []HubOption{WithResolver(resolve)})
+	sub := e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+	logins := e.srv.Logins()
+
+	if err := e.hub.CloseAccount(e.ctx, "acct-1"); err != nil {
+		t.Fatalf("hub.CloseAccount() = %v", err)
+	}
+	if err := e.pool.CloseAccount(e.ctx, "acct-1"); err != nil {
+		t.Fatalf("pool.CloseAccount() = %v", err)
+	}
+	ended(t, sub)
+	staysQuiet(t, e, logins, "after removal")
+
+	// A watch whose session drops after the account is gone doesn't come
+	// back either.
+	sub = e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+	logins = e.srv.Logins()
+	e.srv.DropConnections()
+	ended(t, sub)
+	staysQuiet(t, e, logins, "after a drop with the account gone")
+}
+
+// TestHub_CredentialUpdateNeverUsesOldCredentials: after the password
+// changes, neither the closed watch nor a restarted one logs in with the
+// old one, so the account is never marked needs_update (specs/011 B13).
+func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
+	var current atomic.Value
+	current.Store("p")
+	var failures atomic.Int32
+	onLogin := func(userID, accountID string, err error) {
+		if err != nil {
+			failures.Add(1)
+		}
+	}
+	var e *env
+	resolve := func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
+		cfg := e.cfg
+		cfg.Secret = current.Load().(string)
+		return cfg, nil
+	}
+	e = newEnvWith(t, pool.Config{OnLogin: onLogin}, []HubOption{WithResolver(resolve)})
+
+	// The credentials are updated: the hub and the pool close the account.
+	sub := e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+	logins := e.srv.Logins()
+	e.srv.SetPassword("p2")
+	current.Store("p2")
+	if err := e.hub.CloseAccount(e.ctx, "acct-1"); err != nil {
+		t.Fatalf("hub.CloseAccount() = %v", err)
+	}
+	if err := e.pool.CloseAccount(e.ctx, "acct-1"); err != nil {
+		t.Fatalf("pool.CloseAccount() = %v", err)
+	}
+	ended(t, sub)
+	staysQuiet(t, e, logins, "after the credential update")
+	if n := failures.Load(); n != 0 {
+		t.Fatalf("%d failed logins reported after the credential update, want 0", n)
+	}
+
+	// A watch opened with the old credentials before the update (its
+	// stream raced it) restarts with the new ones after a drop.
+	e.srv.SetPassword("p")
+	current.Store("p")
+	sub = e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+	e.srv.SetPassword("p2")
+	current.Store("p2")
+	e.srv.DropConnections()
+	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox); ev.Type != EventReload {
+		t.Fatalf("event after the drop = %+v, want reload from the restarted watch", ev)
+	}
+	if n := failures.Load(); n != 0 {
+		t.Fatalf("%d failed logins reported by the restart, want 0", n)
+	}
+}
+
+func waitUntil(cond func() bool) bool {
+	deadline := time.Now().Add(3 * time.Second)
+	for !cond() {
+		if time.Now().After(deadline) {
+			return false
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return true
 }

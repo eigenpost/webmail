@@ -2,7 +2,10 @@
 // browser streams that show them (specs/010-persistent-imap-connections
 // US4–US6, research.md §10–§11).
 //
-// One watch runs per (account, folder), shared by every stream open on it.
+// One watch runs per (account, folder), shared by every stream open on it,
+// and an account has at most the pool's MaxWatches watches: opening one
+// more folder ends a watch in its grace period (no streams), else the
+// oldest one (specs/011 research.md R7).
 // It holds a dedicated pooled session, idles on the folder (or polls, on a
 // server without IDLE), and on each wake-up works out the delta itself
 // (imap.Session.FolderDelta) -- the server's own notifications are only
@@ -83,6 +86,24 @@ type ReloadData struct {
 type Pool interface {
 	Watch(ctx context.Context, userID string, cfg imap.SessionConfig) (*imap.Session, func(), error)
 	Lease(ctx context.Context, userID string, cfg imap.SessionConfig) (*pool.Lease, error)
+	// MaxWatches is how many watch sessions one account may hold.
+	MaxWatches() int
+}
+
+// Resolver returns an account's current IMAP settings, read from the
+// store, for a watch that restarts after an error: the credentials may have
+// changed since its first stream opened (specs/011 B13). An error (the
+// account was removed, or can't be read) ends the watch; its streams end
+// and reconnect, resolving the account through the request path.
+type Resolver func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error)
+
+// HubOption configures NewHub.
+type HubOption func(*Hub)
+
+// WithResolver makes restarted watches use resolve's current settings
+// instead of the ones their first stream brought.
+func WithResolver(resolve Resolver) HubOption {
+	return func(h *Hub) { h.resolve = resolve }
 }
 
 // subscriberBuffer is how many events a slow stream may fall behind before
@@ -91,9 +112,10 @@ const subscriberBuffer = 64
 
 // Hub runs the watches. Create one with NewHub and stop it with Close.
 type Hub struct {
-	cfg    Config
-	pool   Pool
-	logger *slog.Logger
+	cfg     Config
+	pool    Pool
+	logger  *slog.Logger
+	resolve Resolver
 
 	// Tunables, replaced by tests.
 	idleRefresh time.Duration // re-issue IDLE this often (Gmail ends idles at ~10 min)
@@ -114,13 +136,14 @@ type Hub struct {
 	cancel context.CancelFunc
 	wg     sync.WaitGroup
 
-	mu      sync.Mutex
-	watches map[string]*watch
-	inboxes map[string]*inboxPoller
+	mu       sync.Mutex
+	watchSeq uint64 // orders watches by creation
+	watches  map[string]*watch
+	inboxes  map[string]*inboxPoller
 }
 
 // NewHub returns a hub using p for its sessions.
-func NewHub(cfg Config, p Pool, logger *slog.Logger) *Hub {
+func NewHub(cfg Config, p Pool, logger *slog.Logger, opts ...HubOption) *Hub {
 	if logger == nil {
 		logger = slog.Default()
 	}
@@ -147,6 +170,9 @@ func NewHub(cfg Config, p Pool, logger *slog.Logger) *Hub {
 		watches:            make(map[string]*watch),
 		inboxes:            make(map[string]*inboxPoller),
 	}
+	for _, opt := range opts {
+		opt(h)
+	}
 	// Ids start from the clock, so they keep increasing across restarts of
 	// the server and a stale Last-Event-ID is never mistaken for a new one.
 	h.nextID.Store(uint64(time.Now().UnixMilli()))
@@ -157,6 +183,99 @@ func NewHub(cfg Config, p Pool, logger *slog.Logger) *Hub {
 func (h *Hub) Close() {
 	h.cancel()
 	h.wg.Wait()
+}
+
+// CloseAccount ends every watch of accountID and its inbox poller, and
+// waits (until ctx ends) for them to stop, without restarting them: their
+// streams end. Used, before the pool closes the account's sessions, when
+// its credentials change or it is removed (specs/011 B13), so a watch never
+// reconnects with the old credentials.
+func (h *Hub) CloseAccount(ctx context.Context, accountID string) error {
+	return h.endWatches(ctx, func(w *watch) bool { return w.accountID == accountID })
+}
+
+// CloseUser ends every watch of userID's accounts, as CloseAccount does,
+// for logout.
+func (h *Hub) CloseUser(ctx context.Context, userID string) error {
+	return h.endWatches(ctx, func(w *watch) bool { return w.userID == userID })
+}
+
+// endWatches stops every watch matching match and waits for them and their
+// accounts' inbox pollers to finish.
+func (h *Hub) endWatches(ctx context.Context, match func(*watch) bool) error {
+	h.mu.Lock()
+	var done []<-chan struct{}
+	for key, w := range h.watches {
+		if !match(w) {
+			continue
+		}
+		delete(h.watches, key)
+		w.cancel()
+		done = append(done, w.done)
+		if p := h.inboxes[w.accountID]; p != nil {
+			delete(h.inboxes, w.accountID)
+			p.cancel()
+			done = append(done, p.done)
+		}
+	}
+	h.mu.Unlock()
+	for _, d := range done {
+		select {
+		case <-d:
+		case <-ctx.Done():
+			return ctx.Err()
+		}
+	}
+	return nil
+}
+
+// endAccountLocked stops every watch of accountID without
+// waiting: their streams end. The caller holds h.mu.
+func (h *Hub) endAccountLocked(accountID string) {
+	for key, w := range h.watches {
+		if w.accountID == accountID {
+			delete(h.watches, key)
+			w.cancel()
+		}
+	}
+}
+
+// makeRoomLocked ends one of accountID's watches when the account is at
+// its cap: the one longest in its grace period (no open streams), else the
+// oldest. It returns the ended watch's done channel, or nil. The caller
+// holds h.mu.
+func (h *Hub) makeRoomLocked(accountID string) <-chan struct{} {
+	var (
+		n      int
+		victim *watch
+	)
+	for _, w := range h.watches {
+		if w.accountID != accountID {
+			continue
+		}
+		n++
+		if victim == nil || evictBefore(w, victim) {
+			victim = w
+		}
+	}
+	if n < h.pool.MaxWatches() || victim == nil {
+		return nil
+	}
+	delete(h.watches, victim.key)
+	victim.cancel()
+	return victim.done
+}
+
+// evictBefore reports whether a should end before b: a watch without
+// streams before one with, then the longer unreferenced, then the older.
+func evictBefore(a, b *watch) bool {
+	if (a.refs == 0) != (b.refs == 0) {
+		return a.refs == 0
+	}
+	if a.refs == 0 && !a.unrefAt.Equal(b.unrefAt) {
+		return a.unrefAt.Before(b.unrefAt)
+	}
+	return a.seq < b.seq
 }
 
 // Subscription is one stream's view of a watch.
@@ -185,7 +304,12 @@ func (h *Hub) Subscribe(ctx context.Context, userID string, cfg imap.SessionConf
 	}
 	w, ok := h.watches[key]
 	if !ok {
-		w = h.newWatch(key, userID, cfg, folder)
+		// At the account's cap a watch ends first (its streams close and
+		// reconnect, contracts/live-events.md), so watches never hold the
+		// sessions the account's requests need. The new watch connects
+		// once that one has given its session back.
+		after := h.makeRoomLocked(cfg.AccountID)
+		w = h.newWatch(key, userID, cfg, folder, after)
 		h.watches[key] = w
 	}
 	w.refs++
@@ -257,6 +381,7 @@ func (h *Hub) unref(w *watch) {
 	if w.refs > 0 {
 		return
 	}
+	w.unrefAt = h.now()
 	if w.stopTimer != nil {
 		w.stopTimer.Stop()
 	}
@@ -287,26 +412,34 @@ type watch struct {
 	key       string
 	userID    string
 	accountID string
-	cfg       imap.SessionConfig
 	folder    string
 	cancel    context.CancelFunc
+	seq       uint64
+	// after, when set, is the done channel of the watch this one replaced:
+	// it connects once that one has released its session.
+	after <-chan struct{}
 
 	ready chan struct{} // closed once the first snapshot is taken
 	done  chan struct{} // closed when the watch has ended
 
-	// refs and stopTimer are guarded by h.mu.
+	// refs, unrefAt and stopTimer are guarded by h.mu.
 	refs      int
+	unrefAt   time.Time // when refs last dropped to 0
 	stopTimer *time.Timer
 
-	mu    sync.Mutex
+	mu sync.Mutex
+	// cfg is the session config the watch connects with; a restart
+	// replaces it with the account's current one.
+	cfg   imap.SessionConfig
 	subs  map[*subscriber]bool
 	ring  *ring
 	ended bool
 	err   error
 }
 
-func (h *Hub) newWatch(key, userID string, cfg imap.SessionConfig, folder string) *watch {
+func (h *Hub) newWatch(key, userID string, cfg imap.SessionConfig, folder string, after <-chan struct{}) *watch {
 	ctx, cancel := context.WithCancel(h.ctx)
+	h.watchSeq++
 	w := &watch{
 		h:         h,
 		key:       key,
@@ -315,6 +448,8 @@ func (h *Hub) newWatch(key, userID string, cfg imap.SessionConfig, folder string
 		cfg:       cfg,
 		folder:    folder,
 		cancel:    cancel,
+		seq:       h.watchSeq,
+		after:     after,
 		ready:     make(chan struct{}),
 		done:      make(chan struct{}),
 		subs:      make(map[*subscriber]bool),
@@ -323,6 +458,33 @@ func (h *Hub) newWatch(key, userID string, cfg imap.SessionConfig, folder string
 	h.wg.Add(1)
 	go w.run(ctx)
 	return w
+}
+
+// config returns the session config the watch currently uses.
+func (w *watch) config() (string, imap.SessionConfig) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	return w.userID, w.cfg
+}
+
+// refresh reads the account's current settings before a restart. It
+// reports false when the watch must end instead.
+func (w *watch) refresh(ctx context.Context) bool {
+	h := w.h
+	if h.resolve == nil {
+		return true
+	}
+	cfg, err := h.resolve(ctx, w.userID, w.accountID)
+	if err != nil {
+		if ctx.Err() == nil {
+			h.logger.Info("live: watch ended: account could not be resolved", "accountID", w.accountID, "error", err)
+		}
+		return false
+	}
+	w.mu.Lock()
+	w.cfg = cfg
+	w.mu.Unlock()
+	return true
 }
 
 // emit gives e the next id, keeps it for replay and sends it to every
@@ -372,13 +534,24 @@ func (w *watch) run(ctx context.Context) {
 		h.mu.Unlock()
 	}()
 
+	if w.after != nil {
+		select {
+		case <-w.after:
+		case <-ctx.Done():
+		}
+	}
+
 	inbox := h.joinInbox(w)
 	defer h.leaveInbox(w, inbox)
 
 	started := false
 	backoff := time.Second
-	for ctx.Err() == nil {
-		sess, release, err := h.pool.Watch(ctx, w.userID, w.cfg)
+	for attempt := 0; ctx.Err() == nil; attempt++ {
+		if attempt > 0 && !w.refresh(ctx) {
+			break
+		}
+		userID, cfg := w.config()
+		sess, release, err := h.pool.Watch(ctx, userID, cfg)
 		if err == nil {
 			var healthy bool
 			healthy, err = w.watchOn(ctx, sess, inbox, started)

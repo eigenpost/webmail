@@ -3,6 +3,7 @@ package main
 import (
 	"context"
 	"crypto/rand"
+	"errors"
 	"net/http"
 	"net/http/httptest"
 	"sync"
@@ -146,5 +147,92 @@ func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 	}
 	if _, err := sieveConfigResolver(enc)(ctx, "acct2"); err != nil {
 		t.Errorf("Sieve resolver for the request's account: %v", err)
+	}
+}
+
+// recordingCloser records the closes it is asked for.
+type recordingCloser struct {
+	name string
+	log  *[]string
+	err  error
+}
+
+func (r *recordingCloser) CloseAccount(ctx context.Context, accountID string) error {
+	*r.log = append(*r.log, r.name+" account "+accountID)
+	return r.err
+}
+
+func (r *recordingCloser) CloseUser(ctx context.Context, userID string) error {
+	*r.log = append(*r.log, r.name+" user "+userID)
+	return r.err
+}
+
+// TestConnectionCloser_EndsWatchesBeforeSessions: logout, removal and a
+// credential update end the live watches before the pool closes the
+// sessions, and a hub failure still closes the pool (specs/011 B13).
+func TestConnectionCloser_EndsWatchesBeforeSessions(t *testing.T) {
+	var log []string
+	hubErr := errors.New("hub: timed out")
+	c := &connectionCloser{
+		hub:  &recordingCloser{name: "hub", log: &log, err: hubErr},
+		pool: &recordingCloser{name: "pool", log: &log},
+	}
+	if err := c.CloseUser(context.Background(), "user-a"); !errors.Is(err, hubErr) {
+		t.Fatalf("CloseUser() = %v, want the hub's error", err)
+	}
+	if err := c.CloseAccount(context.Background(), "acct1"); !errors.Is(err, hubErr) {
+		t.Fatalf("CloseAccount() = %v, want the hub's error", err)
+	}
+	want := []string{"hub user user-a", "pool user user-a", "hub account acct1", "pool account acct1"}
+	if len(log) != len(want) {
+		t.Fatalf("closes = %v, want %v", log, want)
+	}
+	for i := range want {
+		if log[i] != want[i] {
+			t.Fatalf("closes = %v, want %v", log, want)
+		}
+	}
+
+	// Without live updates only the pool is closed.
+	log = nil
+	c = &connectionCloser{pool: &recordingCloser{name: "pool", log: &log}}
+	if err := c.CloseAccount(context.Background(), "acct1"); err != nil {
+		t.Fatalf("CloseAccount() without a hub = %v", err)
+	}
+	if len(log) != 1 || log[0] != "pool account acct1" {
+		t.Fatalf("closes = %v, want only the pool", log)
+	}
+}
+
+// TestLiveWatchResolver_ReadsCurrentCredentials: a restarting watch gets
+// the stored account's current secret, and an error when it is gone.
+func TestLiveWatchResolver_ReadsCurrentCredentials(t *testing.T) {
+	enc := testEncryptor(t)
+	stored, err := enc.Encrypt([]byte("new-secret"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	gone := errors.New("account not found")
+	lookup := func(ctx context.Context, userID, accountID string) (auth.MailAccount, error) {
+		if userID != "user-a" || accountID != "acct1" {
+			return auth.MailAccount{}, gone
+		}
+		return auth.MailAccount{
+			ID: "acct1", OwnerUserID: "user-a",
+			IMAPHost: "imap.example.com", IMAPPort: 993, IMAPUsername: "alice@example.com",
+			IMAPSecretEncrypted: stored,
+		}, nil
+	}
+	resolve := liveWatchResolver(lookup, enc)
+
+	cfg, err := resolve(context.Background(), "user-a", "acct1")
+	if err != nil {
+		t.Fatalf("resolve() = %v", err)
+	}
+	if cfg.AccountID != "acct1" || cfg.Host != "imap.example.com" || cfg.Port != 993 || cfg.Username != "alice@example.com" || cfg.Secret != "new-secret" {
+		t.Fatalf("resolve() = %+v, want the stored account with its current secret", cfg)
+	}
+	if _, err := resolve(context.Background(), "user-a", "acct2"); !errors.Is(err, gone) {
+		t.Fatalf("resolve(removed account) = %v, want the lookup error", err)
 	}
 }

@@ -10,12 +10,27 @@ import (
 // Watch opens a dedicated session for watching one folder for live updates
 // (specs/010 research.md §10). It counts against the account's limit like a
 // lease, but is never lent to requests and is set up for IDLE
-// notifications. When the account is at its limit, an idle session is
-// closed to make room; otherwise Watch waits like Lease. release logs the
-// session out (it holds folder state, so it never goes back to the pool);
-// it is safe to call more than once. CloseAccount, CloseUser and Close
-// abort watch sessions, so the watcher's next command fails.
+// notifications.
+//
+// An account has at most MaxWatches watching sessions (specs/011
+// research.md R7). The live hub ends a watch itself before it needs one
+// more; as a backstop, a Watch at the cap replaces the account's oldest
+// watch session, which is aborted at once and stops counting, so watches
+// can never take the places requests need. The replaced watch's next
+// command fails; its release only logs it out.
+//
+// When the account is at its limit, an idle session is closed to make
+// room; otherwise Watch waits like Lease. release logs the session out (it
+// holds folder state, so it never goes back to the pool); it is safe to
+// call more than once. CloseAccount, CloseUser and Close abort watch
+// sessions, so the watcher's next command fails.
 func (p *Pool) Watch(ctx context.Context, userID string, cfg imap.SessionConfig) (s *imap.Session, release func(), err error) {
+	p.mu.Lock()
+	// Room for this watch, which is not counted yet.
+	replaced := p.takeOldestWatchersLocked(cfg.AccountID, p.MaxWatches()-1, nil)
+	p.mu.Unlock()
+	abortAll(replaced)
+
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, nil, err
@@ -68,15 +83,21 @@ func (p *Pool) Watch(ctx context.Context, userID string, cfg imap.SessionConfig)
 			p.mu.Lock()
 			if sl.closing || p.closed {
 				// Closed while connecting: don't hand it out.
+				p.giveBackLocked(sl, true)
 				p.mu.Unlock()
-				p.releaseWatch(sl, s)
+				p.closeSession(s, sl.accountID, "closed while connecting")
 				return nil, nil, ErrClosed
 			}
+			// Watches that registered while this one connected may have
+			// filled the cap again: the oldest give way.
 			if sl.watchers == nil {
-				sl.watchers = make(map[*imap.Session]bool)
+				sl.watchers = make(map[*imap.Session]uint64)
 			}
-			sl.watchers[s] = true
+			p.watchSeq++
+			sl.watchers[s] = p.watchSeq
+			replaced := p.takeOldestWatchersLocked(sl.accountID, p.MaxWatches(), s)
 			p.mu.Unlock()
+			abortAll(replaced)
 
 			var once sync.Once
 			return s, func() { once.Do(func() { p.releaseWatch(sl, s) }) }, nil
@@ -91,15 +112,71 @@ func (p *Pool) Watch(ctx context.Context, userID string, cfg imap.SessionConfig)
 	}
 }
 
-// releaseWatch logs a watch session out and frees its place.
+// releaseWatch logs a watch session out and, unless it was already
+// replaced (and stopped counting then), frees its place.
 func (p *Pool) releaseWatch(sl *accountSlot, s *imap.Session) {
 	p.mu.Lock()
-	delete(sl.watchers, s)
-	sl.watching--
-	p.total--
-	p.forgetIfEmptyLocked(sl)
-	wakeOneLocked(sl)
-	p.wakeGlobalLocked()
+	if _, ok := sl.watchers[s]; ok {
+		delete(sl.watchers, s)
+		sl.watching--
+		p.total--
+		p.forgetIfEmptyLocked(sl)
+		wakeOneLocked(sl)
+		p.wakeGlobalLocked()
+	}
 	p.mu.Unlock()
 	p.closeSession(s, sl.accountID, "watch ended")
+}
+
+// MaxWatches is how many watching sessions one account may hold:
+// PerAccount-2, at least one, so requests keep at least one session and
+// usually two (specs/011 research.md R7).
+func (p *Pool) MaxWatches() int {
+	return max(1, p.cfg.PerAccount-2)
+}
+
+// takeOldestWatchersLocked stops counting accountID's oldest open watch
+// sessions (in any of its slots, never keep) until the account holds at
+// most limit watching sessions, those still connecting included. It
+// returns them for the caller to abort after unlocking; their watchers'
+// release then only logs them out.
+func (p *Pool) takeOldestWatchersLocked(accountID string, limit int, keep *imap.Session) []*imap.Session {
+	var taken []*imap.Session
+	for {
+		watching := 0
+		var (
+			oldestSlot *accountSlot
+			oldest     *imap.Session
+			oldestSeq  uint64
+		)
+		for sl := range p.slots {
+			if sl.accountID != accountID {
+				continue
+			}
+			watching += sl.watching
+			for w, seq := range sl.watchers {
+				if w != keep && (oldest == nil || seq < oldestSeq) {
+					oldestSlot, oldest, oldestSeq = sl, w, seq
+				}
+			}
+		}
+		if watching <= limit || oldest == nil {
+			return taken
+		}
+		delete(oldestSlot.watchers, oldest)
+		oldestSlot.watching--
+		p.total--
+		taken = append(taken, oldest)
+		wakeOneLocked(oldestSlot)
+		p.wakeGlobalLocked()
+		p.forgetIfEmptyLocked(oldestSlot)
+	}
+}
+
+// abortAll closes the sockets of replaced watch sessions, so their
+// watchers' next command fails.
+func abortAll(sessions []*imap.Session) {
+	for _, s := range sessions {
+		s.Abort()
+	}
 }

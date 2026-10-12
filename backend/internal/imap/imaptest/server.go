@@ -30,8 +30,10 @@ type Server struct {
 	ln   net.Listener
 	addr string
 
-	mu           sync.Mutex
-	rejectLogin  bool
+	mu          sync.Mutex
+	rejectLogin bool
+	// password, when set, is the only secret LOGIN accepts (SetPassword).
+	password     string
 	hangCmds     map[string]bool
 	folders      []Folder
 	capabilities []string
@@ -462,7 +464,7 @@ func (s *Server) handleConn(conn net.Conn) {
 
 		case "LOGIN":
 			s.mu.Lock()
-			reject := s.rejectLogin
+			reject := s.rejectLogin || (s.password != "" && loginPassword(rest) != s.password)
 			s.mu.Unlock()
 			if reject {
 				writeLine(w, tag+" NO [AUTHENTICATIONFAILED] LOGIN failed")
@@ -725,6 +727,16 @@ func (s *Server) resolveFolder(name string) Folder {
 // e.g. []string{`\Noselect`, `\HasChildren`} -> `\Noselect \HasChildren`.
 func joinAttrs(attrs []string) string {
 	return strings.Join(attrs, " ")
+}
+
+// loginPassword returns the password argument of a LOGIN command line
+// (the last of its two arguments; test passwords hold no spaces).
+func loginPassword(rest string) string {
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return ""
+	}
+	return unquoteIMAPString(fields[len(fields)-1])
 }
 
 // unquoteIMAPString strips a single layer of surrounding double quotes from

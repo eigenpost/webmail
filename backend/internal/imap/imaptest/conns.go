@@ -77,6 +77,15 @@ func (s *Server) SetRefuseConnections(refuse bool) {
 	s.refuse = refuse
 }
 
+// SetPassword makes LOGIN accept only password from now on, as a server
+// whose account password was changed would; "" accepts any password.
+// Sessions already logged in stay open.
+func (s *Server) SetPassword(password string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.password = password
+}
+
 // Logins returns how many LOGIN and AUTHENTICATE commands were received.
 func (s *Server) Logins() int {
 	n := 0

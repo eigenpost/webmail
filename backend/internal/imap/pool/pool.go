@@ -61,6 +61,8 @@ type Pool struct {
 	// globalWaiters wait for room under MaxTotal.
 	globalWaiters []chan struct{}
 	closed        bool
+	// watchSeq orders watch sessions by registration.
+	watchSeq uint64
 
 	stop     chan struct{}
 	reaperWG sync.WaitGroup
@@ -85,8 +87,9 @@ type accountSlot struct {
 	idle     []idleSession // LIFO: the warmest session is lent first
 	inUse    int           // leased plus being connected
 	watching int           // watch sessions, including ones being connected
-	// watchers are the open watch sessions, closed with the slot.
-	watchers map[*imap.Session]bool
+	// watchers are the open watch sessions, closed with the slot, each
+	// with the order it registered in (the lowest is the oldest).
+	watchers map[*imap.Session]uint64
 	waiters  []chan struct{} // FIFO
 	closing  bool
 

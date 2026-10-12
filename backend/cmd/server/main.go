@@ -58,6 +58,10 @@ func main() {
 	var imapPool *pool.Pool
 	var hub *live.Hub
 	var authOpts []auth.ServiceOption
+	// closer ends live watches, then the pool's sessions, on logout,
+	// account removal and credential updates; its hub is set below once
+	// the hub exists, before the server starts.
+	closer := &connectionCloser{}
 	if poolCfg.Enabled {
 		poolCfg.Logger = logger
 		// Every login the pool performs -- for a request, a reconnect or a
@@ -66,7 +70,8 @@ func main() {
 			recordLoginResult(logger, credentialStore, userID, accountID, err, "")
 		}
 		imapPool = pool.New(poolCfg)
-		authOpts = append(authOpts, auth.WithConnectionCloser(imapPool))
+		closer.pool = imapPool
+		authOpts = append(authOpts, auth.WithConnectionCloser(closer))
 		logger.Info("imap connection pool on", "perAccount", poolCfg.PerAccount, "maxTotal", poolCfg.MaxTotal, "idleTimeout", poolCfg.IdleTimeout.String())
 	} else {
 		logger.Info("imap connection pool off: one connection per request (IMAPIO_IMAP_POOL=off)")
@@ -192,18 +197,11 @@ func main() {
 					return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 				}
 			}
-			secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
+			cfg, err := imapSessionConfig(encryptor, account)
 			if err != nil {
 				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 			}
-			return user, account, imap.SessionConfig{
-				AccountID: account.ID,
-				Host:      account.IMAPHost,
-				Port:      account.IMAPPort,
-				TLSMode:   account.IMAPTLSMode,
-				Username:  account.IMAPUsername,
-				Secret:    string(secret),
-			}, nil
+			return user, account, cfg, nil
 		}
 
 		resolveIMAPEngine := func(ctx context.Context, accountID string) (imap.Engine, error) {
@@ -247,8 +245,11 @@ func main() {
 				logger.Warn("invalid live-update settings; using the defaults", "error", err)
 				liveCfg = live.Config{}
 			}
-			hub = live.NewHub(liveCfg, imapPool, logger)
+			// A watch restarting after an error reads the account's current
+			// credentials; one whose account is gone ends (specs/011 B13).
+			hub = live.NewHub(liveCfg, imapPool, logger, live.WithResolver(liveWatchResolver(store.GetMailAccount, encryptor)))
 			liveEvents = hub
+			closer.hub = hub
 		}
 		resolveLiveConfig := func(ctx context.Context, accountID string) (string, imap.SessionConfig, error) {
 			user, _, cfg, err := resolveIMAPConfig(ctx, accountID, true)
@@ -392,6 +393,65 @@ func setupAuth(logger *slog.Logger, opts ...auth.ServiceOption) (pool *pgxpool.P
 
 // requestAccount returns the Mail Account RequireAccountOwnership resolved
 // for this request, provided it is the one asked for.
+// connectionCloser is the auth.ConnectionCloser for logout, account
+// removal and credential updates: it ends the live watches first, so none
+// reconnects with the old credentials, then closes the pool's sessions
+// (specs/011 B13). Both run even if the first fails.
+type connectionCloser struct {
+	hub  auth.ConnectionCloser // nil until the hub exists
+	pool auth.ConnectionCloser
+}
+
+func (c *connectionCloser) CloseAccount(ctx context.Context, accountID string) error {
+	return c.close(func(cc auth.ConnectionCloser) error { return cc.CloseAccount(ctx, accountID) })
+}
+
+func (c *connectionCloser) CloseUser(ctx context.Context, userID string) error {
+	return c.close(func(cc auth.ConnectionCloser) error { return cc.CloseUser(ctx, userID) })
+}
+
+func (c *connectionCloser) close(do func(auth.ConnectionCloser) error) error {
+	var errs []error
+	for _, cc := range []auth.ConnectionCloser{c.hub, c.pool} {
+		if cc == nil {
+			continue
+		}
+		if err := do(cc); err != nil {
+			errs = append(errs, err)
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// imapSessionConfig builds account's IMAP session settings.
+func imapSessionConfig(encryptor *auth.Encryptor, account auth.MailAccount) (imap.SessionConfig, error) {
+	secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
+	if err != nil {
+		return imap.SessionConfig{}, err
+	}
+	return imap.SessionConfig{
+		AccountID: account.ID,
+		Host:      account.IMAPHost,
+		Port:      account.IMAPPort,
+		TLSMode:   account.IMAPTLSMode,
+		Username:  account.IMAPUsername,
+		Secret:    string(secret),
+	}, nil
+}
+
+// liveWatchResolver reads an account's current IMAP settings from the
+// store for a restarting live watch, which has no request to read them
+// from.
+func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string) (auth.MailAccount, error), encryptor *auth.Encryptor) live.Resolver {
+	return func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
+		account, err := lookup(ctx, userID, accountID)
+		if err != nil {
+			return imap.SessionConfig{}, err
+		}
+		return imapSessionConfig(encryptor, account)
+	}
+}
+
 func requestAccount(ctx context.Context, accountID string) (auth.MailAccount, bool) {
 	account, ok := api.AccountFromContext(ctx)
 	if !ok || account.ID != accountID {
