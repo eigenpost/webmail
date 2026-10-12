@@ -9,6 +9,7 @@ import (
 	"io"
 	"log/slog"
 	"net"
+	"os"
 	"strings"
 	"sync"
 	"sync/atomic"
@@ -139,11 +140,20 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 		return fmt.Errorf("imap: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
 
+	// The whole setup (dial, TLS, greeting, STARTTLS, LOGIN, CAPABILITY)
+	// must finish by this deadline; s.mu is held throughout, so without it a
+	// server that accepts TCP and goes silent would hold this session (and
+	// its pool slot) for as long as it liked (specs/011 research.md R5).
+	deadline := time.Now().Add(handshakeTimeout)
 	greeting := &greetingRecorder{}
-	client, err := dialRecordingGreeting(cfg.TLSMode, cfg.Host, addr, greeting, s.unilateralHandler())
+	client, conn, err := dialRecordingGreeting(ctx, deadline, cfg.TLSMode, cfg.Host, addr, greeting, s.unilateralHandler())
 	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			s.logger().Info("imap: connect: dial canceled", "accountID", cfg.AccountID, "error", err)
+			return fmt.Errorf("imap: connect: %w", ctxErr)
+		}
 		s.logger().Error("imap: connect: dial failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
-		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: err})
+		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: setupErr(err)})
 	}
 
 	if err := s.awaitLocked(ctx, client, func(c *imapclient.Client) error {
@@ -159,7 +169,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 		// a connection that failed during LOGIN says nothing about them.
 		var imapErr *imap.Error
 		if !errors.As(err, &imapErr) {
-			return fmt.Errorf("imap: connect: login: %w", &ErrUnavailable{Err: err})
+			return fmt.Errorf("imap: connect: login: %w", &ErrUnavailable{Err: conn.explain(err)})
 		}
 		return fmt.Errorf("imap: connect: login: %w", &ErrReauthRequired{Err: err})
 	}
@@ -176,7 +186,16 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 			return fmt.Errorf("imap: connect: capability: %w", err)
 		}
 		s.logger().Error("imap: connect: capability discovery failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
-		return fmt.Errorf("imap: connect: capability: %w", &ErrUnavailable{Err: err})
+		return fmt.Errorf("imap: connect: capability: %w", &ErrUnavailable{Err: conn.explain(err)})
+	}
+
+	// Set up: lift the handshake deadline so the connection can idle in
+	// the pool. If it already passed, the read loop has failed and the
+	// connection is useless.
+	if err := conn.endSetup(); err != nil {
+		closeClient(s.logger(), client)
+		s.logger().Error("imap: connect: handshake deadline", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
+		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: err})
 	}
 
 	caps := make(map[string]bool, len(capSet))
@@ -312,52 +331,187 @@ func isCtxErr(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
+// handshakeTimeout bounds connection setup: dial, TLS, greeting, STARTTLS,
+// LOGIN and CAPABILITY together (specs/011 research.md R5). A variable so
+// tests can shorten it.
+var handshakeTimeout = 15 * time.Second
+
+// errHandshakeTimeout is reported (inside ErrUnavailable) when connection
+// setup did not finish within handshakeTimeout.
+var errHandshakeTimeout = errors.New("imap: server did not complete the handshake in time")
+
+// setupErr names a handshake timeout as such; other errors pass through.
+func setupErr(err error) error {
+	if errors.Is(err, os.ErrDeadlineExceeded) || errors.Is(err, context.DeadlineExceeded) {
+		return fmt.Errorf("%w: %w", errHandshakeTimeout, err)
+	}
+	return err
+}
+
 // dialRecordingGreeting connects like imapclient's DialTLS/DialStartTLS/
 // DialInsecure, but wraps the connection so greeting sees the first bytes
 // the server sends. It only ever sees server-to-client traffic (go-imap
 // writes LOGIN before it has read the greeting, so a two-way tap would see
 // the client's credentials first). With STARTTLS the greeting arrives in
 // plaintext before the upgrade.
-func dialRecordingGreeting(mode TLSMode, host, addr string, greeting *greetingRecorder, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, error) {
-	dialer := &net.Dialer{Timeout: 30 * time.Second}
+//
+// Everything it does honours ctx and finishes by deadline: the dial and an
+// implicit-TLS handshake through DialContext, the greeting and STARTTLS
+// through the returned setupConn, which caps every I/O deadline at
+// deadline until endSetup. The caller runs LOGIN and CAPABILITY on the
+// returned client with the cap still in force, then calls endSetup.
+func dialRecordingGreeting(ctx context.Context, deadline time.Time, mode TLSMode, host, addr string, greeting *greetingRecorder, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, *setupConn, error) {
+	dialCtx, cancel := context.WithDeadline(ctx, deadline)
+	defer cancel()
+
+	netDialer := &net.Dialer{}
 	opts := &imapclient.Options{UnilateralDataHandler: unilateral}
+	var raw net.Conn
+	var err error
 	switch mode {
 	case TLSModeTLS:
-		conn, err := tls.DialWithDialer(dialer, "tcp", addr, &tls.Config{ServerName: host, NextProtos: []string{"imap"}})
-		if err != nil {
-			return nil, err
-		}
-		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, opts), nil
-	case TLSModeStartTLS:
-		conn, err := dialer.Dial("tcp", addr)
-		if err != nil {
-			return nil, err
-		}
-		opts.TLSConfig = &tls.Config{ServerName: host}
-		return imapclient.NewStartTLS(&greetingConn{Conn: conn, rec: greeting}, opts)
-	case TLSModeNone:
-		conn, err := dialer.Dial("tcp", addr)
-		if err != nil {
-			return nil, err
-		}
-		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, opts), nil
+		tlsDialer := &tls.Dialer{NetDialer: netDialer, Config: &tls.Config{ServerName: host, NextProtos: []string{"imap"}}}
+		raw, err = tlsDialer.DialContext(dialCtx, "tcp", addr)
+	case TLSModeStartTLS, TLSModeNone:
+		raw, err = netDialer.DialContext(dialCtx, "tcp", addr)
 	default:
-		return nil, fmt.Errorf("unknown TLS mode %q", mode)
+		return nil, nil, fmt.Errorf("unknown TLS mode %q", mode)
+	}
+	if err != nil {
+		return nil, nil, err
+	}
+
+	conn := &setupConn{Conn: raw, rec: greeting}
+	if err := conn.startSetup(deadline); err != nil {
+		return nil, nil, errors.Join(err, raw.Close())
+	}
+	if mode != TLSModeStartTLS {
+		return imapclient.New(conn, opts), conn, nil
+	}
+
+	// NewStartTLS blocks on the greeting and the STARTTLS round trip; the
+	// deadline cap bounds it, and closing the socket ends it early when ctx
+	// is done. On failure NewStartTLS closes the connection itself.
+	stop := context.AfterFunc(ctx, conn.abort)
+	opts.TLSConfig = &tls.Config{ServerName: host}
+	client, err := imapclient.NewStartTLS(conn, opts)
+	stopped := stop()
+	if err != nil {
+		return nil, nil, conn.explain(err)
+	}
+	if !stopped {
+		// ctx ended just as STARTTLS finished; abort already closed the
+		// socket, so the client is unusable.
+		closeErr := client.Close()
+		if closeErr != nil && !errors.Is(closeErr, net.ErrClosed) {
+			return nil, nil, errors.Join(ctx.Err(), closeErr)
+		}
+		return nil, nil, ctx.Err()
+	}
+	return client, conn, nil
+}
+
+// closeClient closes a client being discarded during setup, logging (not
+// returning) a close failure: the setup error that led here is what the
+// caller reports.
+func closeClient(log *slog.Logger, client *imapclient.Client) {
+	if err := client.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Debug("imap: close after failed setup", "error", err)
 	}
 }
 
-// greetingConn feeds the bytes read from the server to rec.
-type greetingConn struct {
+// setupConn is the connection go-imap talks through. It feeds the bytes
+// read from the server to rec, and during setup it caps every read and
+// write deadline go-imap sets (go-imap sets its own, of 30 s and up, on
+// each response) at the handshake deadline, remembering what go-imap asked
+// for so endSetup can restore it.
+type setupConn struct {
 	net.Conn
 	rec *greetingRecorder
+
+	mu    sync.Mutex
+	limit time.Time // zero once setup has ended
+	read  time.Time // last read deadline go-imap asked for
+	write time.Time // last write deadline go-imap asked for
 }
 
-func (c *greetingConn) Read(p []byte) (int, error) {
+func (c *setupConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
 		c.rec.Write(p[:n])
 	}
 	return n, err
+}
+
+// clampLocked returns t, or the setup limit if that comes first.
+func (c *setupConn) clampLocked(t time.Time) time.Time {
+	if c.limit.IsZero() || (!t.IsZero() && t.Before(c.limit)) {
+		return t
+	}
+	return c.limit
+}
+
+func (c *setupConn) SetDeadline(t time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.read, c.write = t, t
+	return c.Conn.SetDeadline(c.clampLocked(t))
+}
+
+func (c *setupConn) SetReadDeadline(t time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.read = t
+	return c.Conn.SetReadDeadline(c.clampLocked(t))
+}
+
+func (c *setupConn) SetWriteDeadline(t time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.write = t
+	return c.Conn.SetWriteDeadline(c.clampLocked(t))
+}
+
+// startSetup caps all I/O at limit until endSetup.
+func (c *setupConn) startSetup(limit time.Time) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	c.limit = limit
+	return c.Conn.SetDeadline(limit)
+}
+
+// endSetup lifts the cap and restores the deadlines go-imap last asked
+// for. It fails if the cap has already expired.
+func (c *setupConn) endSetup() error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !time.Now().Before(c.limit) {
+		return errHandshakeTimeout
+	}
+	c.limit = time.Time{}
+	if err := c.Conn.SetReadDeadline(c.read); err != nil {
+		return err
+	}
+	return c.Conn.SetWriteDeadline(c.write)
+}
+
+// abort closes the socket, ending any blocked read or write.
+func (c *setupConn) abort() {
+	if err := c.Conn.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		slog.Debug("imap: abort connection", "error", err)
+	}
+}
+
+// explain names a setup failure caused by the handshake deadline: go-imap
+// reports a timed-out read only as text, so this checks the clock against
+// the cap instead of the error's type.
+func (c *setupConn) explain(err error) error {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if !c.limit.IsZero() && !time.Now().Before(c.limit) {
+		return fmt.Errorf("%w: %w", errHandshakeTimeout, err)
+	}
+	return err
 }
 
 // greetingRecorder keeps the first line the server sends (its greeting),

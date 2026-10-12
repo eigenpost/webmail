@@ -26,6 +26,7 @@ var (
 	withCopyFailure              = imaptest.WithCopyFailure
 	withGreeting                 = imaptest.WithGreeting
 	withGreenmailFromSearchQuirk = imaptest.WithGreenmailFromSearchQuirk
+	withStallMidBody             = imaptest.WithStallMidBody
 	defaultFakeCapabilities      = imaptest.DefaultCapabilities
 	matchesSet                   = imaptest.MatchesSet
 )

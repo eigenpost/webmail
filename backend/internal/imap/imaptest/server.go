@@ -74,6 +74,8 @@ type Server struct {
 	// snapshotViews freezes each connection's view of its selected folder at
 	// SELECT time (WithSnapshotViews).
 	snapshotViews bool
+	// stallBody makes a BODY[] literal stop halfway (WithStallMidBody).
+	stallBody bool
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -226,6 +228,15 @@ func WithHangCommand(cmd string) Option {
 	cmd = strings.ToUpper(strings.TrimSpace(cmd))
 	return func(s *Server) {
 		s.hangCmds[cmd] = true
+	}
+}
+
+// WithStallMidBody makes the server send only the first half of every
+// BODY[] literal and then go silent until the server is Close()'d, as a
+// stalled server would mid-download (specs/011 research.md R5).
+func WithStallMidBody() Option {
+	return func(s *Server) {
+		s.stallBody = true
 	}
 }
 
@@ -1690,6 +1701,16 @@ func (s *Server) writeFetchResponse(
 		// between each, so a real socket read on the other end observes
 		// multiple Read calls rather than the whole literal arriving as one
 		// packet.
+		s.mu.Lock()
+		stall := s.stallBody
+		s.mu.Unlock()
+		if stall {
+			w.WriteString(body[:len(body)/2])
+			w.Flush()
+			<-s.closed
+			return
+		}
+
 		const chunkSize = 8
 		for i := 0; i < len(body); i += chunkSize {
 			end := i + chunkSize
