@@ -232,8 +232,9 @@ function MailboxView() {
       await setMessageFlags(activeAccountId, selectedFolder, message.uid, ['\\Seen'], [])
       messageListRef.current?.markRead(message.uid)
       refetchFolders()
-    } catch {
-      // Silently ignored — see comment above.
+    } catch (err) {
+      // Best-effort (see above): the message is open either way, so log, don't show.
+      console.warn('Mark-as-read on open failed', err)
     }
   }
 

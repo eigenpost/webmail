@@ -54,6 +54,7 @@ import {
   moveMessage,
   permanentlyDeleteMessage,
   setMessageFlags,
+  throwApiError,
 } from '@/lib/api'
 import { decodeEncodedWords, formatBytes, headerText, parseMimeMessage, type ParsedMessage } from '@/lib/mime'
 import { formatAddressListWithEmail } from '@/lib/format-address'
@@ -79,7 +80,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import type { ApiErrorBody, ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import type { ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -374,22 +375,9 @@ export function MessageView({
         const url = fetchBodyPartUrl(accountId, folder as string, uid as number, '')
         const response = await authorizedFetch(url, { signal: controller.signal })
 
-        if (!response.ok) {
-          let body: Partial<ApiErrorBody> = {}
-          try {
-            body = (await response.json()) as ApiErrorBody
-          } catch {
-            // non-JSON error body (or aborted): fall through with an undefined code
-          }
-          // Aborted mid-`json()`: the pane has moved on to another message (F18).
-          if (controller.signal.aborted) return
-          setState({
-            status: 'error',
-            code: body.error,
-            message: body.message ?? `Request failed with status ${response.status}`,
-          })
-          return
-        }
+        // A non-JSON error body becomes an ApiError with an undefined code; the
+        // catch below drops it if the pane has moved on mid-read (F18).
+        if (!response.ok) await throwApiError(response)
 
         const chunks: Uint8Array[] = []
         if (response.body) {
@@ -411,7 +399,7 @@ export function MessageView({
         if (controller.signal.aborted) return
         setState({
           status: 'error',
-          code: undefined,
+          code: err instanceof ApiError ? err.code : undefined,
           message: err instanceof Error ? err.message : 'Failed to load message body.',
         })
       }

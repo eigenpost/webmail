@@ -70,7 +70,9 @@ export function useLiveFolder(
       let data: Record<string, unknown> = {}
       try {
         data = JSON.parse(event.data) as Record<string, unknown>
-      } catch {
+      } catch (err) {
+        if (!(err instanceof SyntaxError)) throw err
+        console.warn(`Live event "${event.event}" dropped: malformed data`)
         return
       }
       switch (event.event) {
@@ -89,7 +91,7 @@ export function useLiveFolder(
                   if (active) h().onPreviews(previews, pending)
                 })
             })
-            .catch(() => {})
+            .catch((err: unknown) => console.warn('Live update: fetching new messages failed', err))
           break
         }
         case 'removed':
@@ -103,7 +105,7 @@ export function useLiveFolder(
             .then((rows) => {
               if (active) h().onFlags(rows.map((r) => ({ uid: r.uid, flags: r.flags })))
             })
-            .catch(() => {})
+            .catch((err: unknown) => console.warn('Live update: refreshing flags failed', err))
           break
         case 'reload':
           h().onReload()
