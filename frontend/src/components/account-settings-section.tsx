@@ -12,7 +12,7 @@
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { AddAccountDialog } from '@/components/add-account-dialog'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -66,9 +66,9 @@ export function AccountSettingsSection() {
                     </span>
                   )}
                 </button>
-                <Button type="button" variant="ghost" size="sm" render={<Link to={`/accounts/${account.id}`} />}>
+                <Link to={`/accounts/${account.id}`} className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
                   Manage
-                </Button>
+                </Link>
               </li>
             )
           })}

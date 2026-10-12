@@ -19,7 +19,7 @@ import { Link, useNavigate, useParams } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -69,10 +69,10 @@ export function AccountDetailView() {
   return (
     <div className="flex h-svh flex-col">
       <header className="flex items-center gap-3 border-b p-4">
-        <Button type="button" variant="ghost" size="sm" render={<Link to="/settings" />}>
+        <Link to="/settings" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
           <ArrowLeftIcon />
           Back to Settings
-        </Button>
+        </Link>
         <h1 className="text-sm font-semibold">Account</h1>
       </header>
 
@@ -105,9 +105,9 @@ export function AccountDetailView() {
             <p className="text-sm text-muted-foreground">
               This account no longer exists, or you don't have access to it.
             </p>
-            <Button type="button" variant="outline" render={<Link to="/settings" />} className="self-start">
+            <Link to="/settings" className={buttonVariants({ variant: 'outline', className: 'self-start' })}>
               Back to Settings
-            </Button>
+            </Link>
           </div>
         )}
 

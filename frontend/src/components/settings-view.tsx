@@ -20,7 +20,7 @@ import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { TwoFactorSettings } from '@/components/two-factor-settings'
-import { Button } from '@/components/ui/button'
+import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
 
@@ -41,10 +41,10 @@ export function SettingsView() {
   return (
     <div className="flex h-svh flex-col">
       <header className="flex items-center gap-3 border-b p-4">
-        <Button type="button" variant="ghost" size="sm" render={<Link to="/" />}>
+        <Link to="/" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
           <ArrowLeftIcon />
           Back to Mail
-        </Button>
+        </Link>
         <h1 className="text-sm font-semibold">Settings</h1>
       </header>
 
