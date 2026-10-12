@@ -15,13 +15,13 @@ dev-docker:
 dev-docker-down:
 	docker compose -f docker-compose.dev.yml down
 
-# Dev/test convenience: Greenmail (backend/docker-compose.test.yml) only provisions
+# Dev convenience: Greenmail (the dev stack's, on localhost:3143) only provisions
 # INBOX for a user, with nothing in it. This creates the usual
 # Sent/Drafts/Trash/Junk/Archive set and appends a handful of sample messages (plain
 # text, non-ASCII/quoted-printable, HTML, an attachment, one already-read) directly
 # over IMAP, so manually clicking through the frontend isn't stuck with an empty
 # INBOX. Requires the greenmail container to already be running
-# (`docker compose -f backend/docker-compose.test.yml up -d greenmail`). Safe to
+# (`docker compose -f docker-compose.dev.yml up -d greenmail`). Safe to
 # re-run: folders are skipped if they already exist, and any folder that already has
 # at least one message is left alone (pass FORCE=1 to reseed messages anyway).
 seed:
@@ -51,19 +51,15 @@ test-backend:
 test-frontend:
 	cd frontend && timeout 600 pnpm exec vitest run
 
-# Integration tests against disposable Greenmail, Mailpit and Postgres
-# (backend/docker-compose.test.yml). Run once before pushing.
-INTEGRATION_ENV = \
-	IMAPIO_TEST_IMAP_HOST=localhost IMAPIO_TEST_IMAP_PORT=3143 \
-	IMAPIO_TEST_IMAP_USER=test IMAPIO_TEST_IMAP_PASS=testpass \
-	IMAPIO_TEST_SMTP_HOST=localhost IMAPIO_TEST_SMTP_PORT=3025 IMAPIO_TEST_SMTP_API_PORT=3080 \
-	IMAPIO_TEST_DATABASE_URL=postgres://imapio_test:imapio_test@localhost:55432/imapio_test?sslmode=disable
+# Integration tests against disposable Greenmail, Mailpit, Dovecot (Sieve) and
+# Postgres (backend/docker-compose.test.yml). The tests run in a container on
+# that compose network and reach every service by name, so nothing is published
+# on the host and nothing can collide with a local Postgres or the dev stack.
+# Run once before pushing.
+TEST_COMPOSE = docker compose -f backend/docker-compose.test.yml
 
 test-integration:
-	docker compose -f backend/docker-compose.test.yml up -d --wait
-	@docker compose -f backend/docker-compose.test.yml exec -T postgres psql -U imapio_test -d imapio_test -tAc "select to_regclass('users')" | grep -q users \
-		|| docker compose -f backend/docker-compose.test.yml exec -T postgres psql -q -v ON_ERROR_STOP=1 -U imapio_test -d imapio_test < backend/migrations/0001_account_management.up.sql
-	cd backend && $(INTEGRATION_ENV) go test -race -count=1 -tags integration ./...
+	$(TEST_COMPOSE) run --rm --build tests; status=$$?; $(TEST_COMPOSE) down --remove-orphans; exit $$status
 
 # End-to-end checks against real mail providers (Gmail, Stalwart, ...): see
 # backend/internal/providertest. Needs backend/.env.providers (copy

@@ -15,8 +15,9 @@
 services:
   postgres:
     image: postgres:16-alpine
-    ports:
-      - "5432:5432"
+    # Not published on the host: the backend and migrate reach it as
+    # postgres:5432 on this network, and a host port would clash with a
+    # locally installed Postgres.
     environment:
       POSTGRES_DB: imapio_dev
       POSTGRES_USER: imapio_dev

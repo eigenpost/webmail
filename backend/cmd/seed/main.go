@@ -1,5 +1,5 @@
-// Command seed provisions the disposable dev/test Greenmail server
-// (backend/docker-compose.test.yml) with the folder set and sample messages
+// Command seed provisions the disposable dev Greenmail server
+// (docker-compose.dev.yml, localhost:3143) with the folder set and sample messages
 // used for manually clicking through the frontend during development —
 // Imapio's own backend has no IMAP-folder/message-creation capability by
 // design (it only ever shows whatever a real account's server actually
@@ -9,7 +9,7 @@
 //
 // Most of the volume is generated filler (`generateBulkReceived`/
 // `generateBulkSent`) — a few hundred messages per folder so pagination
-// ("Load more", `PAGE_SIZE` = 50 in `message-list.tsx`), bulk-select, and
+// (load-more, `PAGE_SIZE` = 50 in `message-list/types.ts`), bulk-select, and
 // scrolling can be exercised at something resembling real scale, not just the
 // handful of hand-crafted messages below that each exist to exercise one
 // specific parsing path (HTML, attachments, RFC 2047 encoded-word subjects,
@@ -23,10 +23,10 @@
 //
 // Usage:
 //
-//	docker compose -f backend/docker-compose.test.yml up -d greenmail
+//	docker compose -f docker-compose.dev.yml up -d greenmail
 //	go run ./cmd/seed
 //
-// Env vars (all optional, defaults match docker-compose.test.yml's greenmail
+// Env vars (all optional, defaults match docker-compose.dev.yml's greenmail
 // service):
 //
 //	IMAPIO_SEED_IMAP_HOST (default: localhost)

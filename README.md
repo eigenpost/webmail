@@ -53,9 +53,11 @@ by tests or CI.
 
 ### Local IMAP test server
 
-`backend/docker-compose.test.yml`'s `greenmail` service is a disposable IMAP server
-for local dev (`docker compose -f backend/docker-compose.test.yml up -d greenmail`;
-plaintext IMAP on `localhost:3143`, account `test`/`testpass`). It only provisions
+The dev stack's `greenmail` service is a disposable IMAP server for local dev
+(`docker compose -f docker-compose.dev.yml up -d greenmail`; plaintext IMAP on
+`localhost:3143`, account `test`/`testpass`). The test stack in
+`backend/docker-compose.test.yml` publishes no ports; `make test-integration` runs the
+tests inside its network. It only provisions
 `INBOX` for that account — real accounts show whatever folders their actual mail
 server has. Imapio creates only `Drafts` when saving a draft needs one, so a fresh
 Greenmail login has just `INBOX`. Run `make seed` once after starting it to create the usual
