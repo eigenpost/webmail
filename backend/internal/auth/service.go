@@ -810,32 +810,45 @@ func (s *service) RemoveAccount(ctx context.Context, userID string, accountID st
 }
 
 // UpdateCredentials implements Service.UpdateCredentials (tasks.md T030):
-// re-validates cfg live via the same imapConnectFunc/smtpConnectFunc/
-// sieveConnectFunc seams AddAccount uses (FR-016, no parallel credential-
-// checking path) before ever touching Store, so a still-incorrect update
-// leaves the existing stored secret(s)/CredentialStatus untouched (no
-// partial write) -- mirrors AddAccount's validate-then-write ordering.
-// Unlike AddAccount, this replaces an *existing* account's secrets (primary
-// or additional -- FR-010) via Store.UpdateMailAccountCredentials, which is
-// itself scoped to (ownerUserID, accountID) and resets CredentialStatus to
-// "ok" on success.
+// re-validates the supplied secret(s) live via the same imapConnectFunc/
+// smtpConnectFunc/sieveConnectFunc seams AddAccount uses (FR-016, no
+// parallel credential-checking path) before ever touching Store, so a
+// still-incorrect update leaves the existing stored secret(s)/
+// CredentialStatus untouched (no partial write).
+//
+// Only the secrets are updated (contracts/auth-api.md, "Updates the stored
+// connection secret(s)"), so each check dials the STORED host, port, TLS
+// mode and username of that protocol; the host/port/username in the
+// request are ignored (review finding B10: otherwise a request pointing at
+// a server that accepts any password would store a junk secret). Only the
+// protocols present in cfg are checked and written: an omitted SMTP or
+// Sieve block keeps its stored secret (the frontend sends null when a
+// toggle is off). A secret for a protocol the account has no stored host
+// for is rejected as invalid, since there is nothing to check it against.
 func (s *service) UpdateCredentials(ctx context.Context, userID string, accountID string, cfg AccountConfig) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
+	stored, err := s.store.GetMailAccount(ctx, userID, accountID)
+	if err != nil {
+		return fmt.Errorf("auth: update credentials: %w", err)
+	}
+
 	imapCfg := imap.SessionConfig{
 		AccountID: accountID,
-		Host:      cfg.IMAP.Host,
-		Port:      cfg.IMAP.Port,
-		TLSMode:   cfg.IMAP.TLSMode,
-		Username:  cfg.IMAP.Username,
+		Host:      stored.IMAPHost,
+		Port:      stored.IMAPPort,
+		TLSMode:   stored.IMAPTLSMode,
+		Username:  stored.IMAPUsername,
 		Secret:    cfg.IMAP.Secret,
 	}
 	if err := s.connectIMAP(ctx, imapCfg); err != nil {
 		return &ErrInvalidAccount{Err: err}
 	}
 
+	// Nil SMTP/Sieve secrets tell Store.UpdateMailAccountCredentials to
+	// keep the stored ones.
 	account := MailAccount{
 		CredentialStatus: CredentialStatusOK,
 	}
@@ -847,11 +860,14 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 	account.IMAPSecretEncrypted = imapSecretEncrypted
 
 	if cfg.SMTP != nil {
+		if stored.SMTPHost == nil || stored.SMTPPort == nil || stored.SMTPTLSMode == nil || stored.SMTPUsername == nil {
+			return &ErrInvalidAccount{Err: errors.New("account has no SMTP configuration to update")}
+		}
 		smtpCfg := smtp.SMTPConfig{
-			Host:     cfg.SMTP.Host,
-			Port:     cfg.SMTP.Port,
-			TLSMode:  cfg.SMTP.TLSMode,
-			Username: cfg.SMTP.Username,
+			Host:     *stored.SMTPHost,
+			Port:     *stored.SMTPPort,
+			TLSMode:  *stored.SMTPTLSMode,
+			Username: *stored.SMTPUsername,
 			Secret:   cfg.SMTP.Secret,
 		}
 		if err := s.connectSMTP(ctx, smtpCfg); err != nil {
@@ -866,11 +882,14 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 	}
 
 	if cfg.Sieve != nil {
+		if stored.SieveHost == nil || stored.SievePort == nil || stored.SieveTLSMode == nil || stored.SieveUsername == nil {
+			return &ErrInvalidAccount{Err: errors.New("account has no Sieve configuration to update")}
+		}
 		sieveCfg := sieve.SieveConfig{
-			Host:     cfg.Sieve.Host,
-			Port:     cfg.Sieve.Port,
-			TLSMode:  cfg.Sieve.TLSMode,
-			Username: cfg.Sieve.Username,
+			Host:     *stored.SieveHost,
+			Port:     *stored.SievePort,
+			TLSMode:  *stored.SieveTLSMode,
+			Username: *stored.SieveUsername,
 			Secret:   cfg.Sieve.Secret,
 		}
 		if err := s.connectSieve(ctx, sieveCfg); err != nil {

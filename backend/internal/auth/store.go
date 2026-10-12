@@ -166,7 +166,11 @@ type Store interface {
 
 	// UpdateMailAccountCredentials replaces the stored, encrypted
 	// connection secret(s) for accountID (scoped to ownerUserID) and sets
-	// its CredentialStatus.
+	// its CredentialStatus. A nil SMTPSecretEncrypted or
+	// SieveSecretEncrypted keeps the stored secret for that protocol, so an
+	// update that leaves a protocol out doesn't wipe it (review finding
+	// B10). Only the secrets and CredentialStatus are written; host, port,
+	// TLS mode and username never change here.
 	UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
 	// SetMailAccountCredentialStatus updates only CredentialStatus for

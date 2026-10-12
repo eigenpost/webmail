@@ -364,3 +364,97 @@ func TestService_Integration(t *testing.T) {
 		t.Fatalf("VerifyAccessToken(expired token) error = %v, want ErrAccessTokenExpired", err)
 	}
 }
+
+// TestService_Integration_UpdateCredentialsKeepsOmittedSecrets covers
+// review finding B10 against the real PostgresStore: an IMAP-only
+// credentials update must keep the stored SMTP and Sieve secrets (the
+// COALESCE in UpdateMailAccountCredentials), and an update that does send
+// SMTP must replace it.
+func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) {
+	store := integrationStore(t)
+	ctx := context.Background()
+	runID := time.Now().UnixNano()
+	svc := integrationService(t, store, alwaysOKConnect)
+
+	loginResult, err := svc.Login(ctx, LoginRequest{
+		IMAPHost:     "integration-test.example.com",
+		IMAPPort:     993,
+		IMAPTLSMode:  imap.TLSModeTLS,
+		IMAPUsername: fmt.Sprintf("alice-b10-integration-%d", runID),
+		IMAPSecret:   "alicepass",
+	})
+	if err != nil {
+		t.Fatalf("Login error = %v, want nil", err)
+	}
+	userID := loginResult.Session.UserID
+
+	username := fmt.Sprintf("alice-b10-second-%d", runID)
+	added, err := svc.AddAccount(ctx, userID, AccountConfig{
+		IMAP: IMAPConnectionConfig{
+			Host: "integration-test-2.example.com", Port: 993, TLSMode: imap.TLSModeTLS,
+			Username: username, Secret: "imappass",
+		},
+		SMTP: &SMTPConnectionConfig{
+			Host: "integration-test-2.example.com", Port: 587, TLSMode: imap.TLSModeStartTLS,
+			Username: username, Secret: "smtppass",
+		},
+		Sieve: &SieveConnectionConfig{
+			Host: "integration-test-2.example.com", Port: 4190, TLSMode: imap.TLSModeStartTLS,
+			Username: username, Secret: "sievepass",
+		},
+	})
+	if err != nil {
+		t.Fatalf("AddAccount error = %v, want nil", err)
+	}
+
+	decrypt := func(label string, encrypted []byte) string {
+		t.Helper()
+		if encrypted == nil {
+			t.Fatalf("%s secret is NULL, want it kept", label)
+		}
+		plain, err := svc.encryptor.Decrypt(encrypted)
+		if err != nil {
+			t.Fatalf("Decrypt %s secret: %v", label, err)
+		}
+		return string(plain)
+	}
+
+	imapOnly := AccountConfig{IMAP: IMAPConnectionConfig{Secret: "imappass2"}}
+	if err := svc.UpdateCredentials(ctx, userID, added.ID, imapOnly); err != nil {
+		t.Fatalf("UpdateCredentials (IMAP only) error = %v, want nil", err)
+	}
+	stored, err := store.GetMailAccount(ctx, userID, added.ID)
+	if err != nil {
+		t.Fatalf("GetMailAccount error = %v, want nil", err)
+	}
+	for _, c := range []struct{ label, got, want string }{
+		{"IMAP", decrypt("IMAP", stored.IMAPSecretEncrypted), "imappass2"},
+		{"SMTP", decrypt("SMTP", stored.SMTPSecretEncrypted), "smtppass"},
+		{"Sieve", decrypt("Sieve", stored.SieveSecretEncrypted), "sievepass"},
+	} {
+		if c.got != c.want {
+			t.Errorf("%s secret after IMAP-only update = %q, want %q", c.label, c.got, c.want)
+		}
+	}
+
+	withSMTP := AccountConfig{
+		IMAP: IMAPConnectionConfig{Secret: "imappass3"},
+		SMTP: &SMTPConnectionConfig{Secret: "smtppass2"},
+	}
+	if err := svc.UpdateCredentials(ctx, userID, added.ID, withSMTP); err != nil {
+		t.Fatalf("UpdateCredentials (IMAP + SMTP) error = %v, want nil", err)
+	}
+	stored, err = store.GetMailAccount(ctx, userID, added.ID)
+	if err != nil {
+		t.Fatalf("GetMailAccount error = %v, want nil", err)
+	}
+	if got := decrypt("SMTP", stored.SMTPSecretEncrypted); got != "smtppass2" {
+		t.Errorf("SMTP secret after SMTP update = %q, want %q", got, "smtppass2")
+	}
+	if got := decrypt("Sieve", stored.SieveSecretEncrypted); got != "sievepass" {
+		t.Errorf("Sieve secret after SMTP update = %q, want %q", got, "sievepass")
+	}
+	if stored.SMTPHost == nil || *stored.SMTPHost != "integration-test-2.example.com" {
+		t.Errorf("stored SMTP host changed by a credentials update: %v", stored.SMTPHost)
+	}
+}

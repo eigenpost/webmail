@@ -188,8 +188,13 @@ func (f *fakeStore) UpdateMailAccountCredentials(ctx context.Context, ownerUserI
 	}
 
 	existing.IMAPSecretEncrypted = account.IMAPSecretEncrypted
-	existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
-	existing.SieveSecretEncrypted = account.SieveSecretEncrypted
+	// Nil keeps the stored secret, matching PostgresStore's COALESCE.
+	if account.SMTPSecretEncrypted != nil {
+		existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+	}
+	if account.SieveSecretEncrypted != nil {
+		existing.SieveSecretEncrypted = account.SieveSecretEncrypted
+	}
 	if account.CredentialStatus != "" {
 		existing.CredentialStatus = account.CredentialStatus
 	} else {
