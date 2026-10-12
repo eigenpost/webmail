@@ -162,6 +162,9 @@ export interface MessageViewProps {
    * `App.tsx` can settle the selection on a sensible next message instead of leaving
    * the reading pane pointed at a message that no longer exists in this folder. */
   onMessageMoved?: (uid: number) => void
+  /** Called just before the archive/delete/permanent-delete request for `uid`, so
+   * `App.tsx` can note the message to open next while the list still has it (F10). */
+  onMoveStart?: (uid: number) => void
   /** Called after a successful "Mark unread" — `App.tsx` uses this to sync
    * `message-list.tsx`'s accumulated row state, which this action has no other way
    * to reach (unlike the row's own mark-read/unread toggle, which updates that state
@@ -323,6 +326,7 @@ export function MessageView({
   imapUsername,
   onReply,
   onMessageMoved,
+  onMoveStart,
   onMarkedUnread,
   onFoldersChanged,
   onPrevious,
@@ -341,6 +345,9 @@ export function MessageView({
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
+  // The message whose archive/delete is in flight: its own move answers a live
+  // "removed" for it, so `gone` is not shown meanwhile (F10).
+  const [movingUid, setMovingUid] = useState<number | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -372,8 +379,10 @@ export function MessageView({
           try {
             body = (await response.json()) as ApiErrorBody
           } catch {
-            // non-JSON error body; fall through with an undefined code
+            // non-JSON error body (or aborted): fall through with an undefined code
           }
+          // Aborted mid-`json()`: the pane has moved on to another message (F18).
+          if (controller.signal.aborted) return
           setState({
             status: 'error',
             code: body.error,
@@ -415,7 +424,7 @@ export function MessageView({
     }
   }, [accountId, folder, uid])
 
-  if (gone) {
+  if (gone && movingUid !== uid) {
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
         <span>This message no longer exists. It was deleted or moved elsewhere.</span>
@@ -466,6 +475,12 @@ export function MessageView({
   async function handleArchiveToggle() {
     const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
     if (!destFolder) return
+    await moveOpenMessage(destFolder)
+  }
+
+  /** Moves the open message to `destFolder` (archive, unarchive, delete). */
+  async function moveOpenMessage(destFolder: string) {
+    beginMove()
     setActionPending(true)
     setActionError(null)
     try {
@@ -476,22 +491,22 @@ export function MessageView({
       setActionError(describeActionError(err))
     } finally {
       setActionPending(false)
+      endMove()
     }
+  }
+
+  function beginMove() {
+    onMoveStart?.(currentUid)
+    setMovingUid(currentUid)
+  }
+
+  function endMove() {
+    setMovingUid((moving) => (moving === currentUid ? null : moving))
   }
 
   async function handleDelete() {
     if (!specialFolders?.trash) return
-    setActionPending(true)
-    setActionError(null)
-    try {
-      await moveMessage(accountId, currentFolder, currentUid, specialFolders.trash)
-      onMessageMoved?.(currentUid)
-      onFoldersChanged?.()
-    } catch (err) {
-      setActionError(describeActionError(err))
-    } finally {
-      setActionPending(false)
-    }
+    await moveOpenMessage(specialFolders.trash)
   }
 
   /** Permanently removes the open message from Trash (FR-014/FR-015) — distinct from
@@ -503,6 +518,7 @@ export function MessageView({
    * confirmation dialog can show "Deleting…" and surface a failure inline, without
    * closing over an unrelated action's state. */
   async function handlePermanentDeleteConfirm() {
+    beginMove()
     setPermanentDeletePending(true)
     setPermanentDeleteError(null)
     try {
@@ -514,6 +530,7 @@ export function MessageView({
       setPermanentDeleteError(describeActionError(err))
     } finally {
       setPermanentDeletePending(false)
+      endMove()
     }
   }
 
@@ -617,18 +634,6 @@ export function MessageView({
     onReply?.({ subject: forwardSubject, body: quotedBody, attachments })
   }
 
-  /** Print (FR-006): opens a dedicated, blank window containing only this message's
-   * own content (never the app shell) and calls `print()` on it — rather than
-   * printing the main page with CSS visibility tricks, which would either need
-   * touching every sibling component to hide itself (out of scope) or duplicating
-   * this message's content into a second, normally-hidden copy of the same DOM
-   * (breaks every test that queries this component's text by content, since
-   * `getByText` doesn't filter out `display:none` elements the way `getByRole`
-   * does). The print window's content is built with `createElement`/`textContent`
-   * (never `innerHTML` with interpolated data) so header info can't inject markup;
-   * an HTML body specifically reuses the exact same sandboxed-iframe +
-   * `DOMPurify.sanitize` treatment `SandboxedHtml` already gives it on-screen
-   * (same two independent defense layers, just relocated into the print window). */
   /** Download (FR-005): fetches the whole-message endpoint through
    * `downloadAuthorizedFile` — NOT a plain `<a href download>`, which cannot carry the
    * `Authorization` header this endpoint requires (see that function's doc comment). */
@@ -644,19 +649,34 @@ export function MessageView({
     }
   }
 
+  /** Print (FR-006, F7): writes only this message (never the app shell) into a hidden
+   * iframe in this page and prints that frame, so no pop-up is needed. The frame is
+   * removed after printing. Header text goes in through `textContent`, never
+   * `innerHTML`; an HTML body gets the same sandboxed iframe + `DOMPurify.sanitize`
+   * treatment `SandboxedHtml` gives it on screen. */
   function handlePrint() {
     if (state.status !== 'done') return
+    const parsed = state.parsed
 
-    const printWindow = window.open('', '_blank', 'noopener,noreferrer')
-    if (!printWindow) {
-      setActionError('Please allow pop-ups to print this message.')
+    document.querySelector('iframe[data-print-frame]')?.remove()
+    const frame = document.createElement('iframe')
+    frame.setAttribute('data-print-frame', '')
+    frame.setAttribute('aria-hidden', 'true')
+    frame.tabIndex = -1
+    Object.assign(frame.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0' })
+    document.body.appendChild(frame)
+
+    const frameWindow = frame.contentWindow
+    const frameDocument = frame.contentDocument
+    if (!frameWindow || !frameDocument) {
+      frame.remove()
+      setActionError("Couldn't print this message.")
       return
     }
-
-    // Rebind to a non-null-typed const: TypeScript's narrowing of the `if (!printWindow)
-    // return` guard above doesn't persist into the nested `function` declarations below.
-    const win: Window = printWindow
-    const doc = win.document
+    // Non-null rebinds: the guard's narrowing doesn't reach the nested functions below.
+    const win: Window = frameWindow
+    const doc: Document = frameDocument
+    win.addEventListener('afterprint', () => frame.remove(), { once: true })
     doc.title = decodeEncodedWords(subject) || 'Message'
 
     function addLine(label: string | null, value: string) {
@@ -679,12 +699,12 @@ export function MessageView({
     doc.body.appendChild(doc.createElement('hr'))
 
     function appendAttachmentListing() {
-      if (state.status !== 'done' || state.parsed.attachments.length === 0) return
+      if (parsed.attachments.length === 0) return
       const h2 = doc.createElement('h2')
       h2.textContent = 'Attachments'
       doc.body.appendChild(h2)
       const ul = doc.createElement('ul')
-      for (const attachment of state.parsed.attachments) {
+      for (const attachment of parsed.attachments) {
         const li = doc.createElement('li')
         li.textContent = `${attachment.filename ?? `Attachment (${attachment.mimeType})`} (${formatBytes(attachment.approxSize)})`
         ul.appendChild(li)
@@ -698,16 +718,15 @@ export function MessageView({
       win.print()
     }
 
-    if (state.parsed.htmlPart) {
-      const iframe = doc.createElement('iframe')
-      iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
-      iframe.style.width = '100%'
-      iframe.style.border = '0'
-      // Wait for the sanitized HTML to actually load before printing, rather than
-      // racing the popup's initial paint.
-      iframe.addEventListener('load', finishAndPrint, { once: true })
-      doc.body.appendChild(iframe)
-      iframe.srcdoc = DOMPurify.sanitize(state.parsed.htmlPart.text ?? '', {
+    if (parsed.htmlPart) {
+      const body = doc.createElement('iframe')
+      body.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
+      body.style.width = '100%'
+      body.style.border = '0'
+      // Print once the sanitized HTML has loaded, not before.
+      body.addEventListener('load', finishAndPrint, { once: true })
+      doc.body.appendChild(body)
+      body.srcdoc = DOMPurify.sanitize(parsed.htmlPart.text ?? '', {
         WHOLE_DOCUMENT: true,
         FORBID_TAGS: ['script'],
       })
@@ -715,7 +734,7 @@ export function MessageView({
       const pre = doc.createElement('pre')
       pre.style.whiteSpace = 'pre-wrap'
       pre.style.fontFamily = 'inherit'
-      pre.textContent = state.parsed.textPart?.text ?? 'This message has no readable text.'
+      pre.textContent = parsed.textPart?.text ?? 'This message has no readable text.'
       doc.body.appendChild(pre)
       finishAndPrint()
     }

@@ -275,6 +275,30 @@ describe('MessageView', () => {
     await waitFor(() => expect(screen.getByText(/message not found/i)).toBeInTheDocument())
   })
 
+  it('does not show an aborted error response on the next message', async () => {
+    let rejectJson: (reason: unknown) => void = () => {}
+    const json = vi.fn(
+      () =>
+        new Promise((_, reject) => {
+          rejectJson = reject
+        }),
+    )
+    const abortedError = { ok: false, status: 500, json } as unknown as Response
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(abortedError)
+      .mockReturnValueOnce(new Promise<Response>(() => {}))
+
+    const { rerender } = render(<MessageView accountId="test" folder="INBOX" uid={1} />)
+    await waitFor(() => expect(json).toHaveBeenCalled())
+
+    rerender(<MessageView accountId="test" folder="INBOX" uid={2} />)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    rejectJson(new DOMException('aborted', 'AbortError'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+  })
+
   describe('header actions', () => {
     it('renders Reply, Archive, Delete, and Mark unread in that order when both special folders resolve', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
@@ -371,6 +395,35 @@ describe('MessageView', () => {
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Archive'))
       await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith(42))
       await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
+    })
+
+    it('reports the move start first and does not show "gone" while its own move is in flight', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      let finishMove: () => void = () => {}
+      mockedMoveMessage.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishMove = () => resolve({ newUid: 501 })
+        }),
+      )
+      const onMoveStart = vi.fn()
+      const props = {
+        accountId: 'test',
+        folder: 'INBOX',
+        uid: 42,
+        specialFolders: bothSpecialFolders,
+        onMoveStart,
+      }
+
+      const { rerender } = render(<MessageView {...props} />)
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      expect(onMoveStart).toHaveBeenCalledWith(42)
+
+      rerender(<MessageView {...props} gone />)
+      expect(screen.queryByText(/no longer exists/)).not.toBeInTheDocument()
+
+      finishMove()
+      await waitFor(() => expect(screen.getByText(/no longer exists/)).toBeInTheDocument())
     })
 
     it('deletes (moves to trash) the open message via move', async () => {
@@ -691,14 +744,21 @@ describe('MessageView', () => {
       vi.restoreAllMocks()
     })
 
-    it('opens a dedicated window with the header info and body, then prints it', async () => {
+    it('prints from a hidden iframe in the page, opening no window, and removes it afterwards', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
-      const fakeWin = {
-        document: document.implementation.createHTMLDocument(''),
-        focus: vi.fn(),
-        print: vi.fn(),
-      }
-      vi.spyOn(window, 'open').mockReturnValue(fakeWin as unknown as Window)
+      const open = vi.spyOn(window, 'open')
+      const printed: string[] = []
+      const appendChild = document.body.appendChild.bind(document.body)
+      vi.spyOn(document.body, 'appendChild').mockImplementation(<T extends Node>(node: T): T => {
+        const appended = appendChild(node)
+        if (node instanceof HTMLIFrameElement && node.contentWindow) {
+          const doc = node.contentDocument
+          node.contentWindow.print = vi.fn(() => {
+            printed.push(doc?.body.textContent ?? '')
+          })
+        }
+        return appended
+      })
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
@@ -706,22 +766,16 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: /print/i }))
 
-      expect(fakeWin.document.body.textContent).toContain('Body.')
-      expect(fakeWin.focus).toHaveBeenCalled()
-      expect(fakeWin.print).toHaveBeenCalled()
-    })
+      expect(open).not.toHaveBeenCalled()
+      expect(printed).toHaveLength(1)
+      expect(printed[0]).toContain('Hello')
+      expect(printed[0]).toContain('Body.')
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
 
-    it('shows a notice instead of throwing when the print pop-up is blocked', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
-      vi.spyOn(window, 'open').mockReturnValue(null)
-
-      render(<MessageView accountId="test" folder="INBOX" uid={1} />)
-
-      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /print/i }))
-
-      expect(await screen.findByRole('alert')).toHaveTextContent(/allow pop-ups/i)
+      const frame = document.querySelector<HTMLIFrameElement>('iframe[data-print-frame]')
+      expect(frame?.contentWindow).toBeTruthy()
+      frame?.contentWindow?.dispatchEvent(new Event('afterprint'))
+      expect(document.querySelector('iframe[data-print-frame]')).toBeNull()
     })
   })
 

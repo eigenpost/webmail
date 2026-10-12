@@ -1,5 +1,5 @@
-import { forwardRef, type ReactNode } from 'react'
-import { fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { forwardRef, useEffect, useImperativeHandle, useState, type ReactNode } from 'react'
+import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import type { AppSidebarProps } from '@/components/app-sidebar'
@@ -39,10 +39,32 @@ vi.mock('@/components/app-sidebar', () => ({
   ),
 }))
 vi.mock('@/components/message-list', () => ({
-  MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList({ folder, onSelectMessage }, _ref) {
+  MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList(
+    { folder, onSelectMessage, onMessagesChanged },
+    ref,
+  ) {
+    const [rows, setRows] = useState(messages)
+    useEffect(() => onMessagesChanged?.(rows), [rows, onMessagesChanged])
+    useImperativeHandle(ref, () => ({
+      removeMessage: (uid) => {
+        const index = rows.findIndex((row) => row.uid === uid)
+        if (index === -1) return null
+        setRows(rows.filter((row) => row.uid !== uid))
+        return rows[index + 1] ?? rows[index - 1] ?? null
+      },
+      markRead: () => {},
+      markUnread: () => {},
+      applyLive: {
+        insert: () => {},
+        previews: () => {},
+        remove: (uids) => setRows((prev) => prev.filter((row) => !uids.includes(row.uid))),
+        flags: () => {},
+        reload: () => {},
+      },
+    }))
     return (
       <ul aria-label={`List ${folder}`}>
-        {messages.map((message) => (
+        {rows.map((message) => (
           <li key={message.uid}>
             <button type="button" onClick={() => onSelectMessage(message)}>
               {`Open ${message.envelope.subject}`}
@@ -54,8 +76,10 @@ vi.mock('@/components/message-list', () => ({
   }),
 }))
 vi.mock('@/components/message-view', () => ({
-  MessageView: ({ uid, onReply }: MessageViewProps) =>
-    uid === null ? null : (
+  MessageView: ({ uid, gone, onReply, onMoveStart, onMessageMoved, onBackToList }: MessageViewProps) =>
+    uid === null ? null : gone ? (
+      <p>Gone</p>
+    ) : (
       <article aria-label={`Message ${uid}`}>
         <button type="button" onClick={() => onReply?.({ to: 'bob@example.com', subject: `Re: ${uid}`, body: '> hi' })}>
           Reply
@@ -63,9 +87,32 @@ vi.mock('@/components/message-view', () => ({
         <button type="button" onClick={() => onReply?.({ subject: `Fwd: ${uid}`, body: '> hi' })}>
           Forward
         </button>
+        <button
+          type="button"
+          onClick={() => {
+            onMoveStart?.(uid)
+            void pendingMove.promise.then(() => onMessageMoved?.(uid))
+          }}
+        >
+          Delete
+        </button>
+        <button type="button" onClick={onBackToList}>
+          Back
+        </button>
       </article>
     ),
 }))
+
+// The reading pane's Delete resolves when the test calls `pendingMove.resolve()`.
+let pendingMove = deferred()
+
+function deferred() {
+  let resolve: () => void = () => {}
+  const promise = new Promise<void>((done) => {
+    resolve = done
+  })
+  return { promise, resolve }
+}
 
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
@@ -89,7 +136,7 @@ function makeMessage(uid: number): MessageSummary {
   }
 }
 
-const messages = [makeMessage(1), makeMessage(2)]
+const messages = [makeMessage(1), makeMessage(2), makeMessage(3)]
 
 function makeSession(): SessionContextValue {
   return {
@@ -104,6 +151,7 @@ function makeSession(): SessionContextValue {
 }
 
 beforeEach(() => {
+  pendingMove = deferred()
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
     data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -207,5 +255,43 @@ describe('App compose draft guard', () => {
 
     expect(screen.getByLabelText('From')).toHaveValue('alice@example.com')
     expect(screen.getByLabelText('From')).toHaveAttribute('readonly')
+  })
+})
+
+describe('App reading-pane actions', () => {
+  it('an action finishing after another message was opened leaves the selection alone', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 3' }))
+
+    await act(async () => pendingMove.resolve())
+
+    expect(screen.getByRole('article', { name: 'Message 3' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Open message 1' })).not.toBeInTheDocument()
+  })
+
+  it('a live removal before the response still moves to the next message', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    const handlers = vi.mocked(useLiveFolder).mock.lastCall?.[2]
+    act(() => handlers?.onRemoved?.([1]))
+    await act(async () => pendingMove.resolve())
+
+    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+    expect(screen.queryByText('Gone')).not.toBeInTheDocument()
+  })
+
+  it('moving from the docked panel to the full pane keeps the typed draft', async () => {
+    await openReplyToFirstMessage()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Back' }))
+
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+    expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
   })
 })

@@ -87,6 +87,16 @@ function MailboxView() {
   const [openMessageGone, setOpenMessageGone] = useState(false)
   // Shown above the list after the open folder was deleted or renamed elsewhere.
   const [folderNotice, setFolderNotice] = useState<string | null>(null)
+  // The latest selection and list order, for reading-pane actions that finish after
+  // later renders (F9, F10).
+  const selectedRef = useRef<MessageSummary | null>(null)
+  const orderRef = useRef<MessageSummary[]>([])
+  useEffect(() => {
+    selectedRef.current = selectedMessage
+    orderRef.current = messageOrder
+  }, [selectedMessage, messageOrder])
+  // The list order when each in-flight reading-pane move started, by uid.
+  const moveStartOrders = useRef(new Map<number, MessageSummary[]>())
 
   function protectUnread(uid: number) {
     setProtectedUnreadUids((prev) => new Set(prev).add(uid))
@@ -312,8 +322,22 @@ function MailboxView() {
    * list needs to be told separately to drop it too (its imperative handle mirrors
    * the same next-message logic `handleMessageRemoved` above relies on). */
   function handleMessageMovedFromView(uid: number) {
-    const next = messageListRef.current?.removeMessage(uid) ?? null
+    const startOrder = moveStartOrders.current.get(uid)
+    moveStartOrders.current.delete(uid)
+    const listNext = messageListRef.current?.removeMessage(uid) ?? null
+    // Another message was opened while this one moved: keep it (F9).
+    if (selectedRef.current?.uid !== uid) return
+    // "Next" comes from the order before the request; a live removal may already
+    // have dropped `uid` from the list (F10).
+    const next = startOrder?.some((message) => message.uid === uid)
+      ? nextStillListed(startOrder, uid, orderRef.current)
+      : listNext
+    setOpenMessageGone(false)
     setSelectedMessage(next)
+  }
+
+  function handleMoveStart(uid: number) {
+    moveStartOrders.current.set(uid, orderRef.current)
   }
 
   if (activeAccountId === null) {
@@ -354,7 +378,6 @@ function MailboxView() {
   // to, so compose falls back to filling the whole pane as before.
   const hasOpenMessage = selectedMessage !== null
   const dockedCompose = composing && hasOpenMessage
-  const paneCompose = composing && !hasOpenMessage
 
   return (
     <SidebarProvider className="h-svh">
@@ -396,72 +419,66 @@ function MailboxView() {
             </div>
           </section>
           <main className="flex min-h-0 flex-col">
-            {paneCompose ? (
-              <ComposeView
-                key={composeKey}
+            <div className={cn('min-h-0 flex-1', composing && (!hasOpenMessage || composeFullScreen) && 'hidden')}>
+              <MessageView
                 accountId={accountId}
-                fromAddress={imapUsername ?? ''}
-                onClose={closeCompose}
-                initialValues={composeInitialValues}
-                onDirtyChange={setComposeDirty}
+                folder={selectedFolder}
+                uid={selectedMessage?.uid ?? null}
+                envelope={selectedMessage?.envelope}
+                specialFolders={specialFolders}
+                folders={folders}
+                imapUsername={imapUsername}
+                onReply={handleReply}
+                onMessageMoved={handleMessageMovedFromView}
+                onMoveStart={handleMoveStart}
+                onMarkedUnread={(uid) => {
+                  protectUnread(uid)
+                  messageListRef.current?.markUnread(uid)
+                }}
+                onFoldersChanged={refetchFolders}
+                onPrevious={handleSelectPreviousMessage}
+                onNext={handleSelectNextMessage}
+                hasPrevious={hasPreviousMessage}
+                hasNext={hasNextMessage}
+                positionLabel={messagePositionLabel}
+                gone={openMessageGone}
+                onBackToList={() => {
+                  setOpenMessageGone(false)
+                  setSelectedMessage(null)
+                }}
               />
-            ) : (
-              <>
-                <div className={cn('min-h-0 flex-1', dockedCompose && composeFullScreen && 'hidden')}>
-                  <MessageView
-                    accountId={accountId}
-                    folder={selectedFolder}
-                    uid={selectedMessage?.uid ?? null}
-                    envelope={selectedMessage?.envelope}
-                    specialFolders={specialFolders}
-                    folders={folders}
-                    imapUsername={imapUsername}
-                    onReply={handleReply}
-                    onMessageMoved={handleMessageMovedFromView}
-                    onMarkedUnread={(uid) => {
-                      protectUnread(uid)
-                      messageListRef.current?.markUnread(uid)
-                    }}
-                    onFoldersChanged={refetchFolders}
-                    onPrevious={handleSelectPreviousMessage}
-                    onNext={handleSelectNextMessage}
-                    hasPrevious={hasPreviousMessage}
-                    hasNext={hasNextMessage}
-                    positionLabel={messagePositionLabel}
-                    gone={openMessageGone}
-                    onBackToList={() => {
-                      setOpenMessageGone(false)
-                      setSelectedMessage(null)
-                    }}
-                  />
-                </div>
-                {dockedCompose && !composeFullScreen && (
-                  <div
-                    role="separator"
-                    aria-orientation="horizontal"
-                    aria-label="Resize compose panel"
-                    onMouseDown={handleDockResizeStart}
-                    className="h-1.5 shrink-0 cursor-row-resize bg-border transition-colors hover:bg-primary/50"
-                  />
+            </div>
+            {dockedCompose && !composeFullScreen && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize compose panel"
+                onMouseDown={handleDockResizeStart}
+                className="h-1.5 shrink-0 cursor-row-resize bg-border transition-colors hover:bg-primary/50"
+              />
+            )}
+            {/* One ComposeView at one place in the tree whether docked or filling the
+                pane, so the draft survives the switch when the open message goes away. */}
+            {composing && (
+              <div
+                style={dockedCompose && !composeFullScreen ? { height: composeDockHeight } : undefined}
+                className={cn(
+                  'flex flex-col',
+                  dockedCompose && !composeFullScreen ? 'shrink-0 border-t' : 'min-h-0 flex-1',
+                  dockedCompose && composeFullScreen && 'border-t',
                 )}
-                {dockedCompose && (
-                  <div
-                    style={composeFullScreen ? undefined : { height: composeDockHeight }}
-                    className={cn('flex flex-col border-t', composeFullScreen ? 'min-h-0 flex-1' : 'shrink-0')}
-                  >
-                    <ComposeView
-                      key={composeKey}
-                      accountId={accountId}
-                      fromAddress={imapUsername ?? ''}
-                      onClose={closeCompose}
-                      initialValues={composeInitialValues}
-                      isFullScreen={composeFullScreen}
-                      onToggleFullScreen={() => setComposeFullScreen((full) => !full)}
-                      onDirtyChange={setComposeDirty}
-                    />
-                  </div>
-                )}
-              </>
+              >
+                <ComposeView
+                  key={composeKey}
+                  accountId={accountId}
+                  fromAddress={imapUsername ?? ''}
+                  onClose={closeCompose}
+                  initialValues={composeInitialValues}
+                  isFullScreen={dockedCompose ? composeFullScreen : undefined}
+                  onToggleFullScreen={dockedCompose ? () => setComposeFullScreen((full) => !full) : undefined}
+                  onDirtyChange={setComposeDirty}
+                />
+              </div>
             )}
           </main>
         </div>
@@ -486,6 +503,23 @@ function MailboxView() {
       </AlertDialog>
     </SidebarProvider>
   )
+}
+
+/** The message to open after `uid` leaves the list: the first message after it in
+ * `startOrder` that is still in `currentOrder`, else the nearest one before it. */
+function nextStillListed(startOrder: MessageSummary[], uid: number, currentOrder: MessageSummary[]) {
+  const current = new Map(currentOrder.map((message) => [message.uid, message]))
+  const index = startOrder.findIndex((message) => message.uid === uid)
+  if (index === -1) return null
+  for (let i = index + 1; i < startOrder.length; i++) {
+    const message = current.get(startOrder[i].uid)
+    if (message) return message
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    const message = current.get(startOrder[i].uid)
+    if (message) return message
+  }
+  return null
 }
 
 /**
