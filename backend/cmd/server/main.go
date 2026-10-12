@@ -75,7 +75,8 @@ func main() {
 
 	dbPool, authService, store, encryptor, ok := setupAuth(logger, authOpts...)
 	if ok {
-		defer dbPool.Close()
+		// dbPool is closed explicitly at the end of main, after the HTTP
+		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		credentialStore = store
 
 		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies()))
@@ -349,10 +350,7 @@ func main() {
 		addr = ":8080"
 	}
 
-	srv := &http.Server{
-		Addr:    addr,
-		Handler: api.WithCORS(mux),
-	}
+	srv := api.NewServer(addr, api.WithCORS(mux))
 
 	if hub != nil {
 		// Live-event streams never finish by themselves, so Shutdown would
@@ -363,29 +361,48 @@ func main() {
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
+	serveErr := make(chan error, 1)
 	go func() {
 		logger.Info("starting server", "addr", addr)
-		if err := srv.ListenAndServe(); err != nil && err != http.ErrServerClosed {
-			logger.Error("server error", "error", err)
-			os.Exit(1)
-		}
+		serveErr <- srv.ListenAndServe()
 	}()
 
-	<-ctx.Done()
-	logger.Info("shutting down")
+	exitCode := 0
+	select {
+	case <-ctx.Done():
+		logger.Info("shutting down")
+	case err := <-serveErr:
+		if err != nil {
+			logger.Error("server error", "error", err)
+			exitCode = 1
+		}
+	}
 
+	// Stop accepting, cancel every in-flight request's context, then wait
+	// (bounded) for the handlers to unwind.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
-	defer cancel()
-
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "error", err)
-		os.Exit(1)
+		exitCode = 1
 	}
+	cancel()
+
+	// Then the IMAP pool (LOGOUT on idle sessions; leased ones close as
+	// they come back), then the database. Both always run before exiting.
 	if imapPool != nil {
-		// After Shutdown: no request holds a lease any more.
-		if err := imapPool.Close(shutdownCtx); err != nil {
+		closeCtx, closeCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		if err := imapPool.Close(closeCtx); err != nil {
 			logger.Warn("closing IMAP connections timed out", "error", err)
 		}
+		closeCancel()
+	}
+	if dbPool != nil {
+		dbPool.Close()
+	}
+
+	if exitCode != 0 {
+		stop()
+		os.Exit(exitCode)
 	}
 }
 
