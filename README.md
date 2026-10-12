@@ -31,7 +31,8 @@ Other common tasks:
 
 ```sh
 make build   # build both backend binary and frontend bundle
-make test    # run backend tests
+make test              # backend (with -race) and frontend tests
+make test-integration  # integration tests against disposable Greenmail, Mailpit, Postgres
 make lint    # vet backend, lint frontend
 ```
 

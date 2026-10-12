@@ -1,4 +1,4 @@
-.PHONY: dev dev-backend dev-frontend dev-docker dev-docker-down build build-backend build-frontend test test-backend test-providers test-frontend lint lint-backend lint-frontend seed
+.PHONY: dev dev-backend dev-frontend dev-docker dev-docker-down build build-backend build-frontend test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend seed
 
 dev:
 	@echo "Run 'make dev-backend' and 'make dev-frontend' in separate terminals."
@@ -41,10 +41,29 @@ build-backend:
 build-frontend:
 	pnpm --filter frontend build
 
-test: test-backend
+test: test-backend test-frontend
 
 test-backend:
-	cd backend && go test ./...
+	cd backend && go test -race ./...
+
+# `timeout` is the only thing that can stop a worker stuck in a synchronous
+# render loop; vitest's own test timeout can't fire in that case.
+test-frontend:
+	cd frontend && timeout 600 pnpm exec vitest run
+
+# Integration tests against disposable Greenmail, Mailpit and Postgres
+# (backend/docker-compose.test.yml). Run once before pushing.
+INTEGRATION_ENV = \
+	IMAPIO_TEST_IMAP_HOST=localhost IMAPIO_TEST_IMAP_PORT=3143 \
+	IMAPIO_TEST_IMAP_USER=test IMAPIO_TEST_IMAP_PASS=testpass \
+	IMAPIO_TEST_SMTP_HOST=localhost IMAPIO_TEST_SMTP_PORT=3025 IMAPIO_TEST_SMTP_API_PORT=3080 \
+	IMAPIO_TEST_DATABASE_URL=postgres://imapio_test:imapio_test@localhost:5432/imapio_test?sslmode=disable
+
+test-integration:
+	docker compose -f backend/docker-compose.test.yml up -d --wait
+	@docker compose -f backend/docker-compose.test.yml exec -T postgres psql -U imapio_test -d imapio_test -tAc "select to_regclass('users')" | grep -q users \
+		|| docker compose -f backend/docker-compose.test.yml exec -T postgres psql -q -v ON_ERROR_STOP=1 -U imapio_test -d imapio_test < backend/migrations/0001_account_management.up.sql
+	cd backend && $(INTEGRATION_ENV) go test -race -count=1 -tags integration ./...
 
 # End-to-end checks against real mail providers (Gmail, Stalwart, ...): see
 # backend/internal/providertest. Needs backend/.env.providers (copy
@@ -52,8 +71,6 @@ test-backend:
 test-providers:
 	@[ -f backend/.env.providers ] || { echo "missing backend/.env.providers: cp backend/providers.env.example backend/.env.providers and fill it in"; exit 1; }
 	cd backend && set -a && . ./.env.providers && set +a && go test -tags provider -count=1 -v ./internal/providertest/ $(if $(RUN),-run 'TestProviders/$(RUN)')
-
-# frontend test runner not set up yet; add a `test` script to frontend/package.json when it is.
 
 lint: lint-backend lint-frontend
 
