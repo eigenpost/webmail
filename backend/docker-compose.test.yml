@@ -25,9 +25,8 @@ services:
       - "3080:8025"
     environment:
       # Accept any AUTH PLAIN/LOGIN credentials over plaintext, matching a
-      # real SMTP relay's auth requirement so the account-config resolver's
-      # mandatory Username/Secret fields (backend/internal/config's
-      # ResolveSMTPAccount) exercise the real AUTH path end-to-end via the
+      # real SMTP relay's auth requirement so a Mail Account's SMTP
+      # Username/Secret exercise the real AUTH path end-to-end via the
       # REST layer/quickstart.md, not just the no-auth direct-Sender path
       # integration_test.go uses (see that file's comment on why it leaves
       # Username empty for its own in-package checks).

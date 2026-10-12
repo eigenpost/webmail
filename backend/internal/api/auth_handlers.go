@@ -197,10 +197,8 @@ func handleGetSession(service auth.Service) http.HandlerFunc {
 	}
 }
 
-// parseTLSMode maps a case-insensitive string to an imap.TLSMode, mirroring
-// internal/config's unexported parseTLSMode (kept package-local here since
-// that helper isn't exported and this feature's request bodies are
-// JSON-sourced, not env-var-sourced).
+// parseTLSMode maps a case-insensitive request-body string to an
+// imap.TLSMode.
 func parseTLSMode(s string) (imap.TLSMode, error) {
 	switch strings.ToLower(s) {
 	case string(imap.TLSModeTLS):

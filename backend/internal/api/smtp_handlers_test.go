@@ -24,9 +24,9 @@ import (
 // resolveConfig maps the {accountID} path value to the smtp.SMTPConfig
 // Sender.Send should use, mirroring how NewImapHandlers takes a live Engine
 // (per-account resolution for the IMAP side is likewise deferred past the
-// handler layer). Real per-account resolution (backend/internal/config,
-// extended by S005a) is wired in by S019's main.go via a closure passed as
-// resolveConfig; at this handler-test layer a fixed fakeConfig stands in
+// handler layer). Real per-account resolution over the auth store is wired
+// in by cmd/server/main.go via a closure passed as resolveConfig; at this
+// handler-test layer a fixed fakeConfig stands in
 // regardless of accountID, matching imap_handlers_test.go's fakeEngine
 // pattern.
 

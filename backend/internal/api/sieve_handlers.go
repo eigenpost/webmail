@@ -22,8 +22,8 @@ const deactivateAllName = "-"
 // (2026-07-26): Sieve filter management endpoints", backed by the given
 // Manager. resolveConfig maps the {accountID} path value to the
 // sieve.SieveConfig the Manager should use, mirroring how NewSmtpHandlers
-// takes a resolveConfig closure (G021 wires a real per-account resolver,
-// config.ResolveSieveAccount, in cmd/server/main.go). Every handler resolves
+// takes a resolveConfig closure (cmd/server/main.go wires the per-account
+// resolver over the auth store). Every handler resolves
 // SieveConfig first and maps a config.ErrSieveNotConfigured result to 404
 // sieve_not_configured before any Manager/ManageSieve call is attempted, per
 // the amendment's intro and contracts/sieve-engine.go.md's "Not-configured

@@ -42,8 +42,8 @@ type Sender interface {
 // SMTPConfig carries the connection/auth parameters for one account's
 // outgoing SMTP relay, structurally parallel to imap.SessionConfig
 // (research.md §11): same TLSMode enum, same credential shape, so the
-// account-config resolver (backend/internal/config) can source both from
-// one consistent shape.
+// account-config resolver (cmd/server/main.go) can source both from one
+// consistent shape.
 type SMTPConfig struct {
 	AccountID string
 	Host      string

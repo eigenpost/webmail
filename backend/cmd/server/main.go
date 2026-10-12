@@ -34,19 +34,13 @@ func main() {
 
 	// --- Account Management wiring (tasks.md T022) ---
 	//
-	// This supersedes the single-hardcoded-account wiring feature 003
-	// replaces: every IMAP/SMTP/Sieve route below is now backed by a real,
-	// per-authenticated-person, per-account resolver instead of one
-	// boot-time-wired imap.Session/config.Resolve*Account call.
-	// internal/config's Resolve*Account functions remain unmodified and
-	// unused by this file (plan.md's Complexity Tracking) -- they still
-	// back internal/imap/internal/smtp/internal/sieve's own integration
-	// test suites, just not this authenticated REST surface anymore.
+	// Every IMAP/SMTP/Sieve route below is backed by a per-authenticated-
+	// person, per-account resolver over the auth store; IMAP connections come
+	// from the connection pool (specs/010) unless IMAPIO_IMAP_POOL=off.
 	//
-	// Like the IMAP/SMTP/Sieve wiring this replaces, failure to set up the
-	// database/encryption prerequisites degrades gracefully: a warning is
-	// logged, and only the auth-dependent routes are left unmounted --
-	// /healthz keeps working either way.
+	// Failure to set up the database/encryption prerequisites degrades
+	// gracefully: a warning is logged, and only the auth-dependent routes are
+	// left unmounted -- /healthz keeps working either way.
 	// --- Persistent IMAP connections (specs/010) ---
 	//
 	// With the pool on (the default), resolveIMAPEngine below lends a

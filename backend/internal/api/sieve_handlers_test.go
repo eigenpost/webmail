@@ -92,8 +92,7 @@ func fixedSieveConfigResolver(cfg sieve.SieveConfig) func(accountID string) (sie
 	}
 }
 
-// notConfiguredResolver simulates config.ResolveSieveAccount finding no
-// Sieve env vars for the account at all.
+// notConfiguredResolver simulates an account that has no Sieve settings.
 func notConfiguredResolver(accountID string) (sieve.SieveConfig, error) {
 	return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 }

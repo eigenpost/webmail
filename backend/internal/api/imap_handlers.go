@@ -18,10 +18,10 @@ import (
 // NewSmtpHandlers/NewSieveHandlers's existing resolveConfig-closure shape,
 // research.md §9). cmd/server/main.go's real resolver (tasks.md T022)
 // decrypts that specific Mail Account's stored connection settings and
-// connects a fresh *imap.Session per request; *imap.Session implements
-// imap.Engine, so this resolver returns the interface type (not the
-// concrete struct) to keep NewImapHandlers testable against a fake, exactly
-// like NewSmtpHandlers/NewSieveHandlers already are against smtp.Sender/
+// leases a logged-in session from the connection pool (specs/010). The
+// resolver returns the imap.Engine interface (not a concrete type) to keep
+// NewImapHandlers testable against a fake, exactly like
+// NewSmtpHandlers/NewSieveHandlers already are against smtp.Sender/
 // sieve.Manager.
 type ImapResolver func(ctx context.Context, accountID string) (imap.Engine, error)
 
@@ -157,11 +157,6 @@ type messageResponse struct {
 
 func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		// resolve connects a fresh Engine per request (tasks.md T022's
-		// resolver, since there is no per-account connection pool yet --
-		// research.md §9 defers that as a future optimization); close it
-		// once this request is done with it so the connection isn't
-		// leaked.
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			folders, err := engine.ListFolders(r.Context())
 			if err != nil {
