@@ -439,7 +439,17 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       setActionError(null)
       const key = rowKey(messageFolder, message.uid)
       if (isSearchRow) {
+        const now = latest.current
+        const nextRow = nextAfterRemoval(now.search.rows, new Set([key]), key)
         searchDispatch({ type: 'moved', keys: [key] })
+        listDispatch({ type: 'moved', keys: [key] })
+        if (message.uid === now.selectedUid) {
+          // App opens messages in the current folder only (F1), so a next result
+          // from another folder would open the wrong message: close the pane instead.
+          onMessageRemoved?.(
+            nextRow && nextRow.folder === folder ? displayMessage(now.search.previews, nextRow) : null,
+          )
+        }
       } else {
         // Read after the await: the rows and the open message as they are now.
         const now = latest.current

@@ -1308,6 +1308,66 @@ describe('MessageList', () => {
       expect(screen.queryByText('Found it')).not.toBeInTheDocument()
       expect(screen.getByText(/message moved to trash/i)).toBeInTheDocument()
     })
+
+    it('moving the open search result calls onMessageRemoved with the next result (F16)', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const next = makeSearchResult(76, 'Next hit', 'INBOX', true)
+      mockedSearchMessages.mockResolvedValueOnce({
+        results: [makeSearchResult(77, 'Found it', 'INBOX', false), next],
+      })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 900 })
+      const onMessageRemoved = vi.fn()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={77}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          onMessageRemoved={onMessageRemoved}
+        />,
+      )
+
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+      await flush(300)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await flush()
+
+      expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 77, 'Archive')
+      expect(onMessageRemoved).toHaveBeenCalledTimes(1)
+      expect(onMessageRemoved).toHaveBeenCalledWith(next.message)
+    })
+
+    it('moving the open search result passes null when the next result is in another folder (F16)', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValueOnce({
+        results: [makeSearchResult(77, 'Found it', 'INBOX', false), makeSearchResult(76, 'Elsewhere', 'Projects', true)],
+      })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 900 })
+      const onMessageRemoved = vi.fn()
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedUid={77}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          onMessageRemoved={onMessageRemoved}
+        />,
+      )
+
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+      await flush(300)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await flush()
+
+      expect(onMessageRemoved).toHaveBeenCalledTimes(1)
+      expect(onMessageRemoved).toHaveBeenCalledWith(null)
+    })
   })
 
   describe('imperative handle (removeMessage)', () => {
