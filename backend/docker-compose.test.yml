@@ -53,13 +53,14 @@ services:
   # login -> add-account -> 2FA -> admin-recovery flow against this
   # container, applying backend/migrations/0001_account_management.up.sql
   # first (quickstart.md Prerequisites). Fixed test database/user/password,
-  # host port 5432 (Postgres's registered default), matching this project's
-  # existing convention of fixed, well-known test credentials for every
-  # other disposable service in this file.
+  # host port 55432 on localhost only: 5432 is often taken by a natively
+  # installed Postgres, which then answers localhost:5432 first and fails the
+  # test login. Fixed, well-known test credentials like every other
+  # disposable service in this file.
   postgres:
     image: postgres:16-alpine
     ports:
-      - "5432:5432"
+      - "127.0.0.1:55432:5432"
     environment:
       POSTGRES_DB: imapio_test
       POSTGRES_USER: imapio_test

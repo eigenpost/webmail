@@ -57,7 +57,7 @@ INTEGRATION_ENV = \
 	IMAPIO_TEST_IMAP_HOST=localhost IMAPIO_TEST_IMAP_PORT=3143 \
 	IMAPIO_TEST_IMAP_USER=test IMAPIO_TEST_IMAP_PASS=testpass \
 	IMAPIO_TEST_SMTP_HOST=localhost IMAPIO_TEST_SMTP_PORT=3025 IMAPIO_TEST_SMTP_API_PORT=3080 \
-	IMAPIO_TEST_DATABASE_URL=postgres://imapio_test:imapio_test@localhost:5432/imapio_test?sslmode=disable
+	IMAPIO_TEST_DATABASE_URL=postgres://imapio_test:imapio_test@localhost:55432/imapio_test?sslmode=disable
 
 test-integration:
 	docker compose -f backend/docker-compose.test.yml up -d --wait
