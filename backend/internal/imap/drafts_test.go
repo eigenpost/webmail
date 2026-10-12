@@ -83,7 +83,7 @@ func TestEnsureSpecialFolder(t *testing.T) {
 			if got != want {
 				t.Fatalf("EnsureSpecialFolder(%s) = %q, want %q", kind, got, want)
 			}
-			if srv.messagesIn(want) == nil && !folderExists(srv, want) {
+			if srv.MessagesIn(want) == nil && !folderExists(srv, want) {
 				t.Fatalf("folder %q was not created", want)
 			}
 		}
@@ -105,9 +105,7 @@ func TestEnsureSpecialFolder(t *testing.T) {
 }
 
 func folderExists(srv *fakeIMAPServer, name string) bool {
-	srv.mu.Lock()
-	defer srv.mu.Unlock()
-	return srv.findFolderIndexLocked(name) >= 0
+	return srv.HasFolder(name)
 }
 
 func TestSaveDraft(t *testing.T) {
@@ -123,7 +121,7 @@ func TestSaveDraft(t *testing.T) {
 		if folder != "Drafts" || uid != 1 {
 			t.Fatalf("SaveDraft() = (%q, %d), want (Drafts, 1)", folder, uid)
 		}
-		msgs := srv.messagesIn("Drafts")
+		msgs := srv.MessagesIn("Drafts")
 		if len(msgs) != 1 || !containsFold(msgs[0].Flags, `\Draft`) || !containsFold(msgs[0].Flags, `\Seen`) {
 			t.Fatalf("Drafts = %+v, want one message flagged \\Draft \\Seen", msgs)
 		}
@@ -138,7 +136,7 @@ func TestSaveDraft(t *testing.T) {
 		if err != nil {
 			t.Fatalf("SaveDraft() error = %v", err)
 		}
-		if folder != "Drafts" || len(srv.messagesIn("Drafts")) != 1 {
+		if folder != "Drafts" || len(srv.MessagesIn("Drafts")) != 1 {
 			t.Fatalf("draft not saved into a newly created Drafts folder")
 		}
 	})
@@ -206,7 +204,7 @@ func TestReplaceDraft(t *testing.T) {
 		if _, _, _, err := s.ReplaceDraft(ctx, 3, rawTestMessage("v2@x", "v2"), "v2@x"); err == nil {
 			t.Fatal("ReplaceDraft() error = nil, want APPEND failure")
 		}
-		msgs := srv.messagesIn("Drafts")
+		msgs := srv.MessagesIn("Drafts")
 		if len(msgs) != 1 || msgs[0].UID != 3 || containsFold(msgs[0].Flags, `\Deleted`) {
 			t.Fatalf("Drafts = %+v, want the original draft untouched", msgs)
 		}
@@ -224,10 +222,10 @@ func TestReplaceDraft(t *testing.T) {
 		if newUID != 4 || removed {
 			t.Fatalf("ReplaceDraft() = (%d, %v), want (4, false)", newUID, removed)
 		}
-		if slices.Contains(srv.commands(), "EXPUNGE") {
-			t.Fatalf("commands = %v, want no plain EXPUNGE", srv.commands())
+		if slices.Contains(srv.Commands(), "EXPUNGE") {
+			t.Fatalf("commands = %v, want no plain EXPUNGE", srv.Commands())
 		}
-		for _, m := range srv.messagesIn("Drafts") {
+		for _, m := range srv.MessagesIn("Drafts") {
 			if m.UID == 3 && !containsFold(m.Flags, `\Deleted`) {
 				t.Fatal("old draft not flagged \\Deleted")
 			}
@@ -249,7 +247,7 @@ func TestDeleteDraft(t *testing.T) {
 			t.Fatalf("DeleteDraft() error = %v", err)
 		}
 		assertFolderMessageUIDs(t, srv, "Drafts", []uint32{4})
-		if n := len(srv.messagesIn("Trash")); n != 0 {
+		if n := len(srv.MessagesIn("Trash")); n != 0 {
 			t.Fatalf("Trash holds %d messages, want 0", n)
 		}
 	})
@@ -274,8 +272,8 @@ func TestDeleteDraft(t *testing.T) {
 		if err := s.DeleteDraft(ctx, 3); !errors.As(err, &unsupported) || unsupported.Capability != "UIDPLUS" {
 			t.Fatalf("DeleteDraft() error = %v, want ErrUnsupported{UIDPLUS}", err)
 		}
-		if slices.Contains(srv.commands(), "EXPUNGE") {
-			t.Fatalf("commands = %v, want no plain EXPUNGE", srv.commands())
+		if slices.Contains(srv.Commands(), "EXPUNGE") {
+			t.Fatalf("commands = %v, want no plain EXPUNGE", srv.Commands())
 		}
 		assertFolderMessageUIDs(t, srv, "Drafts", []uint32{3, 4})
 	})

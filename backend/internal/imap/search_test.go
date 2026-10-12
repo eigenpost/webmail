@@ -330,7 +330,7 @@ func TestSearch_SingleWordUnaffectedByFallback(t *testing.T) {
 		t.Fatalf("Search() error = %v", err)
 	}
 	searches := 0
-	for _, c := range srv.commands() {
+	for _, c := range srv.Commands() {
 		if c == "UID SEARCH" {
 			searches++
 		}

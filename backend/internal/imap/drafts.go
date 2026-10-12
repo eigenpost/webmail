@@ -25,8 +25,12 @@ var draftFlags = []imap.Flag{imap.FlagDraft, imap.FlagSeen}
 // EnsureSpecialFolder resolves kind and, for Drafts/Sent only, creates the
 // folder when it doesn't resolve. Implements Engine.EnsureSpecialFolder.
 func (s *Session) EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error) {
+	if name, ok := s.cachedSpecialFolder(kind); ok {
+		return name, nil
+	}
 	folder, err := s.ResolveSpecialFolder(ctx, kind)
 	if err == nil {
+		s.cacheSpecialFolder(kind, folder)
 		return folder, nil
 	}
 
@@ -40,7 +44,32 @@ func (s *Session) EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (
 		return "", fmt.Errorf("imap: ensure special folder %q: %w", kind, err)
 	}
 	s.logger().Info("imap: created missing special folder", "accountID", s.AccountID, "kind", string(kind), "folder", name)
+	s.cacheSpecialFolder(kind, name)
 	return name, nil
+}
+
+// cachedSpecialFolder returns the name EnsureSpecialFolder found for kind
+// earlier on this connection.
+func (s *Session) cachedSpecialFolder(kind SpecialFolder) (string, bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	name, ok := s.specialNames[kind]
+	return name, ok
+}
+
+func (s *Session) cacheSpecialFolder(kind SpecialFolder, name string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.specialNames == nil {
+		s.specialNames = make(map[SpecialFolder]string)
+	}
+	s.specialNames[kind] = name
+}
+
+func (s *Session) forgetSpecialFolder(kind SpecialFolder) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	delete(s.specialNames, kind)
 }
 
 // SaveDraft stores raw as a new draft. Implements Engine.SaveDraft.
@@ -132,11 +161,22 @@ func (s *Session) selectDrafts(ctx context.Context, op string) (string, error) {
 		return "", err
 	}
 
+	_, cached := s.cachedSpecialFolder(SpecialFolderDrafts)
 	folder, err := s.EnsureSpecialFolder(ctx, SpecialFolderDrafts)
 	if err != nil {
 		return "", fmt.Errorf("imap: %s: %w", op, err)
 	}
-	if _, err := s.selectFolder(ctx, folder); err != nil {
+	_, err = s.selectFolder(ctx, folder)
+	if err != nil && cached && !isCtxErr(err) && s.Usable() {
+		// The cached name may be stale (Drafts renamed or deleted since):
+		// resolve it again once.
+		s.forgetSpecialFolder(SpecialFolderDrafts)
+		if folder, err = s.EnsureSpecialFolder(ctx, SpecialFolderDrafts); err != nil {
+			return "", fmt.Errorf("imap: %s: %w", op, err)
+		}
+		_, err = s.selectFolder(ctx, folder)
+	}
+	if err != nil {
 		return "", fmt.Errorf("imap: %s: select %q: %w", op, folder, err)
 	}
 	return folder, nil
@@ -168,7 +208,7 @@ func (s *Session) uidFlags(ctx context.Context, folder string, uid uint32) (exis
 	uidSet.AddNum(imap.UID(uid))
 
 	var bufs []*imapclient.FetchMessageBuffer
-	err = s.runCommand(ctx, func(c *imapclient.Client) error {
+	err = s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		b, err := c.Fetch(uidSet, &imap.FetchOptions{UID: true, Flags: true}).Collect()
 		if err != nil {
 			return err

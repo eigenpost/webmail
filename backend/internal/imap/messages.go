@@ -1,7 +1,6 @@
 package imap
 
 import (
-	"bytes"
 	"context"
 	"fmt"
 	"mime"
@@ -45,6 +44,16 @@ import (
 // freshly-sorted list (e.g. that message was deleted between two page loads)
 // -- see windowSortedUIDs' doc comment.
 func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
+	summaries, err := s.listMessages(ctx, folder, window)
+	if err == nil && window.DeferPreviews {
+		for i := range summaries {
+			summaries[i].PreviewPending = true
+		}
+	}
+	return summaries, err
+}
+
+func (s *Session) listMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -80,7 +89,7 @@ func (s *Session) ListMessages(ctx context.Context, folder string, window FetchW
 			// this same request, so degrade rather than fail the call.
 			s.logger().Info("imap: list messages: SORT failed; falling back to full scan", "accountID", s.AccountID, "folder", folder, "error", err)
 		} else if windowed, ok := windowSortedUIDs(orderedUIDs, window); ok {
-			summaries, err := s.fetchSummariesForUIDs(ctx, folder, windowed)
+			summaries, err := s.fetchSummariesForUIDs(ctx, folder, windowed, window.DeferPreviews)
 			if err != nil {
 				return nil, err
 			}
@@ -112,7 +121,7 @@ func (s *Session) listMessagesByArrival(ctx context.Context, folder string, wind
 	}
 
 	var searchData *imap.SearchData
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		data, err := c.UIDSearch(criteria, nil).Wait()
 		if err != nil {
 			return err
@@ -140,7 +149,7 @@ func (s *Session) listMessagesByArrival(ctx context.Context, folder string, wind
 		uids = uids[:window.Limit]
 	}
 
-	summaries, err := s.fetchSummariesForUIDs(ctx, folder, uids)
+	summaries, err := s.fetchSummariesForUIDs(ctx, folder, uids, window.DeferPreviews)
 	if err != nil {
 		return nil, err
 	}
@@ -156,7 +165,7 @@ func (s *Session) listMessagesByArrival(ctx context.Context, folder string, wind
 // message content to produce it.
 func (s *Session) sortedUIDsNewestFirst(ctx context.Context) ([]uint32, error) {
 	var nums []uint32
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		got, err := c.UIDSort(&imapclient.SortOptions{
 			SearchCriteria: &imap.SearchCriteria{},
 			SortCriteria:   []imapclient.SortCriterion{{Key: imapclient.SortKeyDate, Reverse: true}},
@@ -219,7 +228,7 @@ func windowSortedUIDs(orderedUIDs []uint32, window FetchWindow) (windowed []uint
 // identical "build results in windowed's order explicitly" handling. Returns
 // an empty slice without issuing a FETCH at all when uids is empty (e.g. a
 // page past the end of the mailbox).
-func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids []uint32) ([]MessageSummary, error) {
+func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]MessageSummary, error) {
 	if len(uids) == 0 {
 		return []MessageSummary{}, nil
 	}
@@ -235,10 +244,10 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 	// reentrant -- computing it inside the closure that already holds s.mu
 	// (via this very runCommand call) deadlocks every call, silently, with
 	// nothing ever reaching the wire (confirmed live while building this).
-	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions(s.partialFetchSafe()))
+	options := s.fetchOptionsFor(ctx, s.summaryFetchOptions(deferPreviews))
 
 	var buffers []*imapclient.FetchMessageBuffer
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		bufs, err := c.Fetch(fetchSet, options).Collect()
 		if err != nil {
 			return err
@@ -268,6 +277,18 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 		}
 	}
 	return summaries, nil
+}
+
+// summaryFetchOptions is listMessagesFetchOptions for this session. With
+// deferPreviews the two preview sections are left out: rows come back
+// without snippets, and FetchPreviews fills them in later (specs/010
+// research.md §9).
+func (s *Session) summaryFetchOptions(deferPreviews bool) *imap.FetchOptions {
+	opts := listMessagesFetchOptions(s.partialFetchSafe())
+	if deferPreviews {
+		opts.BodySection = nil
+	}
+	return opts
 }
 
 // listMessagesFetchOptions is the baseline *imap.FetchOptions every
@@ -347,10 +368,10 @@ func (s *Session) listMessagesFullScan(ctx context.Context, folder string, windo
 	var uidSet imap.UIDSet
 	uidSet.AddRange(1, 0) // 0 = "*" (unbounded)
 
-	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions(s.partialFetchSafe()))
+	options := s.fetchOptionsFor(ctx, s.summaryFetchOptions(window.DeferPreviews))
 
 	var buffers []*imapclient.FetchMessageBuffer
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		fetchCmd := c.Fetch(uidSet, options)
 		bufs, err := fetchCmd.Collect()
 		if err != nil {
@@ -430,7 +451,7 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 	selectOpts := s.selectOptionsFor(ctx)
 
 	var data *imap.SelectData
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		d, err := c.Select(folder, selectOpts).Wait()
 		if err != nil {
 			return err
@@ -476,43 +497,7 @@ func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 		flags = append(flags, string(f))
 	}
 
-	// ListMessages/Search each request exactly two BodySection items
-	// (listMessagesFetchOptions): the message text (for the snippet body)
-	// and the top-level Content-Type/Content-Transfer-Encoding headers
-	// (snippet.go's single-part-message fallback, research.md §21) — scan
-	// for both rather than assuming a fixed index, so a caller requesting
-	// no/fewer BodySection items (none currently do, but nothing here
-	// should panic if that ever changes) just yields zero values.
-	var rawText, rawHeaders []byte
-	for _, section := range b.BodySection {
-		if section.Section == nil {
-			continue
-		}
-		switch section.Section.Specifier {
-		case imap.PartSpecifierText:
-			rawText = section.Bytes
-		case imap.PartSpecifierHeader:
-			rawHeaders = section.Bytes
-		}
-	}
-	// Greenmail answers BODY[HEADER.FIELDS ("Content-Type" ...)] -- the
-	// quoted field names go-imap sends, valid per RFC 3501 -- with an empty
-	// literal (unquoted names work; probed live 2026-10-11). Without these
-	// headers a single-part quoted-printable message's preview showed raw
-	// "caf=C3=A9". BODYSTRUCTURE, fetched in the same round trip, carries
-	// the same facts for a single-part message, so rebuild them from it.
-	if len(bytes.TrimSpace(rawHeaders)) == 0 {
-		rawHeaders = contentHeadersFromBodyStructure(b.BodyStructure)
-	}
-	// The fetch is byte-limited server-side where that's safe
-	// (listMessagesFetchOptions); the budget is enforced here too for the
-	// servers where it isn't (Greenmail), on whatever came back. The
-	// header-fields section is already just two short header lines —
-	// nowhere near this budget in practice, so it isn't separately capped.
-	if len(rawText) > snippetByteBudget {
-		rawText = rawText[:snippetByteBudget]
-	}
-	snippet := buildSnippet(rawText, rawHeaders)
+	snippet := snippetFromBuffer(b)
 
 	return MessageSummary{
 		UID:            uint32(b.UID),

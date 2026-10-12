@@ -361,15 +361,10 @@ func TestMove_DestFolderNotFound_PlainError(t *testing.T) {
 func assertFolderMessageUIDs(t *testing.T, srv *fakeIMAPServer, folder string, want []uint32) {
 	t.Helper()
 
-	srv.mu.Lock()
-	idx := srv.findFolderIndexLocked(folder)
 	var got []uint32
-	if idx >= 0 {
-		for _, m := range srv.folders[idx].Messages {
-			got = append(got, m.UID)
-		}
+	for _, m := range srv.MessagesIn(folder) {
+		got = append(got, m.UID)
 	}
-	srv.mu.Unlock()
 
 	if len(got) != len(want) {
 		t.Fatalf("folder %q messages = %v, want %v", folder, got, want)

@@ -3,6 +3,7 @@
 package providertest
 
 import (
+	"bufio"
 	"bytes"
 	"context"
 	"crypto/rand"
@@ -24,6 +25,8 @@ import (
 
 	"github.com/imapio/imapio/backend/internal/api"
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/imapio/backend/internal/live"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
@@ -141,6 +144,11 @@ func TestProviders(t *testing.T) {
 			t.Run("draft lifecycle", h.testDraftLifecycle)
 			t.Run("concurrent autosave", h.testConcurrentAutosave)
 			t.Run("send resumed draft", h.testSendResumedDraft)
+			t.Run("fresh after outside change", h.testFreshAfterOutsideChange)
+			t.Run("connection limit", h.testConnectionLimit)
+			t.Run("live new mail", h.testLiveNewMail)
+			t.Run("live changes", h.testLiveChanges)
+			t.Run("recovery", h.testRecovery)
 		})
 	}
 }
@@ -152,16 +160,39 @@ type harness struct {
 	p         provider
 	recipient provider // whose mailbox receives test sends; p itself when only one provider is configured
 	srv       *httptest.Server
-	observer  *imap.Session
-	runTag    string
-	ctx       context.Context
+	// pool lends the handlers' sessions, as in cmd/server; nil with
+	// IMAPIO_IMAP_POOL=off (one connection per request, specs/010 FR-010).
+	pool     *pool.Pool
+	observer *imap.Session
+	runTag   string
+	ctx      context.Context
 }
 
 func newHarness(t *testing.T, p, recipient provider) *harness {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Minute)
 	t.Cleanup(cancel)
 
+	// The same switch cmd/server reads, so the suite checks both modes.
+	poolCfg, err := pool.ConfigFromEnv()
+	if err != nil {
+		t.Fatalf("pool settings: %v", err)
+	}
+	var imapPool *pool.Pool
+	if poolCfg.Enabled {
+		imapPool = pool.New(poolCfg)
+		t.Cleanup(func() { _ = imapPool.Close(context.Background()) })
+		t.Logf("IMAP pool on (%d per account)", poolCfg.PerAccount)
+	} else {
+		t.Log("IMAP pool off: one connection per request")
+	}
 	resolve := func(ctx context.Context, _ string) (imap.Engine, error) {
+		if imapPool != nil {
+			l, err := imapPool.Lease(ctx, "provider-test", p.imap)
+			if err != nil {
+				return nil, err
+			}
+			return l, nil
+		}
 		s := &imap.Session{}
 		if err := s.Connect(ctx, p.imap); err != nil {
 			return nil, err
@@ -178,11 +209,29 @@ func newHarness(t *testing.T, p, recipient provider) *harness {
 	locks := api.NewAccountLocks()
 	drafts := api.NewDraftHandlers(resolve, locks)
 	mux := http.NewServeMux()
-	mux.Handle("/api/v1/accounts/", api.NewImapHandlers(resolve))
+	var imapOpts []api.ImapHandlersOption
+	if imapPool != nil {
+		imapOpts = append(imapOpts, api.WithPreviewParallelism(api.PoolPreviewParallelism(imapPool)))
+	}
+	mux.Handle("/api/v1/accounts/", api.NewImapHandlers(resolve, imapOpts...))
 	mux.Handle("POST /api/v1/accounts/{accountID}/drafts", drafts)
 	mux.Handle("PUT /api/v1/accounts/{accountID}/drafts/{uid}", drafts)
 	mux.Handle("DELETE /api/v1/accounts/{accountID}/drafts/{uid}", drafts)
 	mux.Handle("POST /api/v1/accounts/{accountID}/messages", api.NewSmtpHandlers(&smtp.Client{}, resolveSMTP, resolve, locks))
+	// Live events, as cmd/server mounts them (without auth).
+	var liveEvents api.LiveEvents
+	if imapPool != nil {
+		liveCfg, err := live.ConfigFromEnv()
+		if err != nil {
+			t.Fatalf("live settings: %v", err)
+		}
+		hub := live.NewHub(liveCfg, imapPool, nil)
+		t.Cleanup(hub.Close) // runs before the pool's cleanup
+		liveEvents = hub
+	}
+	mux.Handle("GET /api/v1/accounts/{accountID}/events", api.NewEventsHandler(liveEvents, func(context.Context, string) (string, imap.SessionConfig, error) {
+		return "provider-test", p.imap, nil
+	}))
 	srv := httptest.NewServer(mux)
 	t.Cleanup(srv.Close)
 
@@ -194,7 +243,7 @@ func newHarness(t *testing.T, p, recipient provider) *harness {
 
 	var b [4]byte
 	_, _ = rand.Read(b[:])
-	h := &harness{p: p, recipient: recipient, srv: srv, observer: observer, runTag: "imapio-provider-test-" + hex.EncodeToString(b[:]), ctx: ctx}
+	h := &harness{p: p, recipient: recipient, srv: srv, pool: imapPool, observer: observer, runTag: "imapio-provider-test-" + hex.EncodeToString(b[:]), ctx: ctx}
 	t.Logf("run tag %s", h.runTag)
 	t.Cleanup(func() { h.cleanup(t) })
 	return h
@@ -228,40 +277,155 @@ func (h *harness) testFolderList(t *testing.T) {
 
 // testInboxPages: the first two inbox pages load quickly and don't overlap,
 // however large the inbox (Gmail has no SORT; the old fallback fetched the
-// whole folder and never finished on a ~12,000-message inbox).
+// whole folder and never finished on a ~12,000-message inbox). Rows come
+// first (previews=deferred) and the previews follow; with kept-open
+// connections each is timed against specs/010 SC-001, and a cold load (a new
+// pool) must be no slower than a connection-per-request load (SC-003).
 func (h *harness) testInboxPages(t *testing.T) {
-	page := func(query string) []any {
+	type page struct {
+		msgs           []any
+		rows, previews time.Duration
+	}
+	load := func(query string) page {
+		t.Helper()
+		var p page
 		start := time.Now()
-		st, body := h.call(t, "GET", "/folders/INBOX/messages?limit=50"+query, nil)
-		took := time.Since(start)
+		st, body := h.call(t, "GET", "/folders/INBOX/messages?limit=50&previews=deferred"+query, nil)
+		p.rows = time.Since(start)
 		if st != http.StatusOK {
 			t.Fatalf("list INBOX%s: %d %v", query, st, body)
 		}
-		msgs, _ := body["messages"].([]any)
-		t.Logf("INBOX page (%d messages) took %v", len(msgs), took.Round(time.Millisecond))
-		if took > 10*time.Second {
-			t.Errorf("INBOX page took %v, want under 10s", took)
+		p.msgs, _ = body["messages"].([]any)
+		if uids := uidsOf(p.msgs); len(uids) > 0 {
+			start = time.Now()
+			st, body := h.call(t, "POST", "/folders/INBOX/previews", map[string]any{"uids": uids})
+			p.previews = time.Since(start)
+			if st != http.StatusOK {
+				t.Fatalf("previews for INBOX%s: %d %v", query, st, body)
+			}
 		}
-		return msgs
+		t.Logf("INBOX page (%d messages): rows %v, previews %v", len(p.msgs), p.rows.Round(time.Millisecond), p.previews.Round(time.Millisecond))
+		if total := p.rows + p.previews; total > 10*time.Second {
+			t.Errorf("INBOX page took %v, want under 10s", total)
+		}
+		return p
 	}
 
-	first := page("")
-	if len(first) == 0 {
+	first := load("")
+	if len(first.msgs) == 0 {
 		t.Skip("INBOX is empty")
 	}
-	last := first[len(first)-1].(map[string]any)
+	if h.pool != nil {
+		// Page 1's preview fetch asked the pool for more sessions; let them
+		// open, as they would while the user reads page 1.
+		limit := h.pool.Config().PerAccount - 1
+		deadline := time.Now().Add(10 * time.Second)
+		for time.Now().Before(deadline) {
+			if idle, _, _ := h.pool.Stats(h.p.imap.AccountID); idle >= limit {
+				break
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+	last := first.msgs[len(first.msgs)-1].(map[string]any)
 	envelope := last["envelope"].(map[string]any)
-	second := page(fmt.Sprintf("&before=%d&beforeDate=%s", int(last["uid"].(float64)), url.QueryEscape(envelope["date"].(string))))
+	second := load(fmt.Sprintf("&before=%d&beforeDate=%s", int(last["uid"].(float64)), url.QueryEscape(envelope["date"].(string))))
 
 	seen := map[float64]bool{}
-	for _, m := range first {
+	for _, m := range first.msgs {
 		seen[m.(map[string]any)["uid"].(float64)] = true
 	}
-	for _, m := range second {
+	for _, m := range second.msgs {
 		if uid := m.(map[string]any)["uid"].(float64); seen[uid] {
 			t.Errorf("UID %v appears on both pages", uid)
 		}
 	}
+
+	if h.pool == nil {
+		return // the targets below are for kept-open connections
+	}
+	// Earlier checks already used the pool, so rows come from a kept-open
+	// connection on both pages (SC-001). Page 1's previews may still run on
+	// a single session while the pool opens more; page 2's run warm.
+	for i, p := range []page{first, second} {
+		if p.rows >= 1500*time.Millisecond {
+			t.Errorf("page %d rows took %v, want under 1.5s (SC-001)", i+1, p.rows)
+		}
+	}
+	if second.previews >= 3*time.Second {
+		t.Errorf("warm page previews took %v, want under 3s (SC-001)", second.previews)
+	}
+
+	cold := h.coldPageTime(t, true)
+	baseline := h.coldPageTime(t, false)
+	t.Logf("cold inbox page with previews: new pool %v, connection per request %v", cold.Round(time.Millisecond), baseline.Round(time.Millisecond))
+	// Allow for network noise between two single samples.
+	if cold > baseline+baseline/4+500*time.Millisecond {
+		t.Errorf("cold page with a new pool took %v, want no slower than connection per request (%v) (SC-003)", cold, baseline)
+	}
+}
+
+// coldPageTime times one inbox page, rows and previews, on a handler that
+// has never connected: with a brand-new pool (rows, then previews), or with
+// a connection per request and previews inline -- the behavior before
+// specs/010.
+func (h *harness) coldPageTime(t *testing.T, pooled bool) time.Duration {
+	t.Helper()
+	var (
+		resolve api.ImapResolver
+		opts    []api.ImapHandlersOption
+	)
+	if pooled {
+		cfg := h.pool.Config()
+		cold := pool.New(cfg)
+		defer cold.Close(context.Background())
+		resolve = func(ctx context.Context, _ string) (imap.Engine, error) {
+			l, err := cold.Lease(ctx, "provider-test", h.p.imap)
+			if err != nil {
+				return nil, err
+			}
+			return l, nil
+		}
+		opts = append(opts, api.WithPreviewParallelism(api.PoolPreviewParallelism(cold)))
+	} else {
+		resolve = func(ctx context.Context, _ string) (imap.Engine, error) {
+			s := &imap.Session{}
+			if err := s.Connect(ctx, h.p.imap); err != nil {
+				return nil, err
+			}
+			return s, nil
+		}
+	}
+	srv := httptest.NewServer(api.NewImapHandlers(resolve, opts...))
+	defer srv.Close()
+
+	query := ""
+	if pooled {
+		query = "&previews=deferred"
+	}
+	start := time.Now()
+	st, body := h.callAt(t, srv.URL, "GET", "/folders/INBOX/messages?limit=50"+query, nil)
+	if st != http.StatusOK {
+		t.Fatalf("cold list: %d %v", st, body)
+	}
+	if pooled {
+		msgs, _ := body["messages"].([]any)
+		if uids := uidsOf(msgs); len(uids) > 0 {
+			if st, body := h.callAt(t, srv.URL, "POST", "/folders/INBOX/previews", map[string]any{"uids": uids}); st != http.StatusOK {
+				t.Fatalf("cold previews: %d %v", st, body)
+			}
+		}
+	}
+	return time.Since(start)
+}
+
+// uidsOf returns the "uid" of each message in a list response.
+func uidsOf(msgs []any) []uint32 {
+	uids := make([]uint32, 0, len(msgs))
+	for _, m := range msgs {
+		uids = append(uids, uint32(m.(map[string]any)["uid"].(float64)))
+	}
+	return uids
 }
 
 func (h *harness) testSentMailDetection(t *testing.T) {
@@ -291,14 +455,21 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 		t.Errorf("saved draft flags = %v, want \\Draft", msgs[0].Flags)
 	}
 
-	for i := range 3 {
+	// With kept-open connections, autosave is timed over 20 replaces
+	// against specs/010 SC-002.
+	replaces := 3
+	if h.pool != nil {
+		replaces = 20
+	}
+	var took []time.Duration
+	for i := range replaces {
 		body["textBody"] = fmt.Sprintf("version %d", i)
 		start := time.Now()
 		st, r := h.call(t, "PUT", fmt.Sprintf("/drafts/%d", uid), body)
 		if st != http.StatusOK || r["previousRemoved"] != true {
 			t.Fatalf("replace %d: %d %v", i, st, r)
 		}
-		t.Logf("replace %d took %v", i, time.Since(start).Round(time.Millisecond))
+		took = append(took, time.Since(start))
 		stale := uid
 		uid = uint32(r["uid"].(float64))
 
@@ -309,6 +480,19 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 			}
 		}
 	}
+	sort.Slice(took, func(i, j int) bool { return took[i] < took[j] })
+	median := took[len(took)/2]
+	t.Logf("%d replaces: median %v, fastest %v, slowest %v", len(took), median.Round(time.Millisecond), took[0].Round(time.Millisecond), took[len(took)-1].Round(time.Millisecond))
+	// Gmail's own APPEND and EXPUNGE take ~0.8 s; it is held to 2 s instead
+	// of 1 s (specs/010 SC-002).
+	target := time.Second
+	if strings.Contains(h.p.imap.Host, "gmail") {
+		target = 2 * time.Second
+	}
+	if h.pool != nil && median >= target {
+		t.Errorf("median autosave %v, want under %v (specs/010 SC-002)", median, target)
+	}
+
 	h.expectCount(t, drafts, subject, 1)
 	allMail := h.allMailFolder(t)
 	if allMail != "" {
@@ -318,7 +502,7 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 	}
 
 	raw := h.rawMessage(t, drafts, uid)
-	for _, want := range []string{"Bcc: <" + h.p.bcc + ">", "version 2", "notes.txt"} {
+	for _, want := range []string{"Bcc: <" + h.p.bcc + ">", fmt.Sprintf("version %d", replaces-1), "notes.txt"} {
 		if !strings.Contains(raw, want) {
 			t.Errorf("loaded draft missing %q", want)
 		}
@@ -455,12 +639,18 @@ func (h *harness) draftBody(subject string) map[string]any {
 
 func (h *harness) call(t *testing.T, method, path string, body any) (int, map[string]any) {
 	t.Helper()
+	return h.callAt(t, h.srv.URL, method, path, body)
+}
+
+// callAt is call against the server at base.
+func (h *harness) callAt(t *testing.T, base, method, path string, body any) (int, map[string]any) {
+	t.Helper()
 	var reader io.Reader
 	if body != nil {
 		b, _ := json.Marshal(body)
 		reader = bytes.NewReader(b)
 	}
-	req, _ := http.NewRequestWithContext(h.ctx, method, h.srv.URL+"/api/v1/accounts/"+h.p.imap.AccountID+path, reader)
+	req, _ := http.NewRequestWithContext(h.ctx, method, base+"/api/v1/accounts/"+h.p.imap.AccountID+path, reader)
 	req.Header.Set("Content-Type", "application/json")
 	resp, err := http.DefaultClient.Do(req)
 	if err != nil {
@@ -705,4 +895,388 @@ func hasFlag(m imap.MessageSummary, flag string) bool {
 		}
 	}
 	return false
+}
+
+// testFreshAfterOutsideChange: with kept-open connections, a list sees what
+// another connection changed since the previous list -- a saved draft, a
+// flag, a delete (specs/010 US2, SC-004; the stale view seen on Stalwart
+// in specs/009).
+func (h *harness) testFreshAfterOutsideChange(t *testing.T) {
+	drafts, err := h.observer.EnsureSpecialFolder(h.ctx, imap.SpecialFolderDrafts)
+	if err != nil {
+		t.Fatalf("resolve Drafts: %v", err)
+	}
+	list := func() map[string]map[string]any {
+		t.Helper()
+		st, body := h.call(t, "GET", "/folders/"+url.PathEscape(drafts)+"/messages?limit=50", nil)
+		if st != http.StatusOK {
+			t.Fatalf("list %s: %d %v", drafts, st, body)
+		}
+		out := map[string]map[string]any{}
+		msgs, _ := body["messages"].([]any)
+		for _, m := range msgs {
+			msg := m.(map[string]any)
+			subject, _ := msg["envelope"].(map[string]any)["subject"].(string)
+			out[subject] = msg
+		}
+		return out
+	}
+	list() // the pooled session now has Drafts selected
+
+	subject := h.runTag + " outside"
+	messageID := strings.TrimPrefix(h.runTag, "imapio-provider-test-") + ".outside@imapio.test"
+	raw := "From: <" + h.p.address + ">\r\nTo: <" + h.p.address + ">\r\nSubject: " + subject +
+		"\r\nMessage-Id: <" + messageID + ">\r\nDate: " + time.Now().Format(time.RFC1123Z) +
+		"\r\nContent-Type: text/plain\r\n\r\nImapio provider test. Safe to delete.\r\n"
+	_, uid, err := h.observer.SaveDraft(h.ctx, []byte(raw), messageID)
+	if err != nil {
+		t.Fatalf("save draft through the observer: %v", err)
+	}
+
+	got, ok := list()[subject]
+	if !ok {
+		t.Fatalf("a draft saved through another connection is missing from the next list")
+	}
+	if uint32(got["uid"].(float64)) != uid {
+		t.Fatalf("listed uid %v, want %d", got["uid"], uid)
+	}
+
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, []string{`\Flagged`}, nil); err != nil {
+		t.Fatalf("flag through the observer: %v", err)
+	}
+	flagged := false
+	if m, ok := list()[subject]; ok {
+		flags, _ := m["flags"].([]any)
+		for _, f := range flags {
+			flagged = flagged || f == `\Flagged`
+		}
+	}
+	if !flagged {
+		t.Fatalf("a flag set through another connection is missing from the next list")
+	}
+
+	// Unstar first: Gmail leaves a starred draft in Drafts after UID EXPUNGE
+	// (seen 2026-10-11; a drafts bug of its own, not a freshness one).
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, nil, []string{`\Flagged`}); err != nil {
+		t.Fatalf("unflag through the observer: %v", err)
+	}
+	if err := h.observer.DeleteDraft(h.ctx, uid); err != nil {
+		t.Fatalf("delete through the observer: %v", err)
+	}
+	if _, ok := list()[subject]; ok {
+		t.Fatalf("a draft deleted through another connection is still listed")
+	}
+}
+
+// testConnectionLimit: a burst of 30 requests for one account all succeed
+// on at most the per-account number of connections (specs/010 SC-005).
+func (h *harness) testConnectionLimit(t *testing.T) {
+	if h.pool == nil {
+		t.Skip("IMAP pool off")
+	}
+	limit := h.pool.Config().PerAccount
+	var (
+		wg       sync.WaitGroup
+		mu       sync.Mutex
+		failures []string
+		maxSeen  int
+	)
+	sample := func() {
+		idle, inUse, watching := h.pool.Stats(h.p.imap.AccountID)
+		mu.Lock()
+		maxSeen = max(maxSeen, idle+inUse+watching)
+		mu.Unlock()
+	}
+	stopSampling := make(chan struct{})
+	sampled := make(chan struct{})
+	go func() {
+		defer close(sampled)
+		for {
+			select {
+			case <-stopSampling:
+				return
+			case <-time.After(5 * time.Millisecond):
+				sample()
+			}
+		}
+	}()
+	start := time.Now()
+	for range 30 {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			req, _ := http.NewRequestWithContext(h.ctx, "GET", h.srv.URL+"/api/v1/accounts/"+h.p.imap.AccountID+"/folders/INBOX/messages?limit=10", nil)
+			resp, err := http.DefaultClient.Do(req)
+			sample()
+			mu.Lock()
+			defer mu.Unlock()
+			if err != nil {
+				failures = append(failures, err.Error())
+				return
+			}
+			_, _ = io.Copy(io.Discard, resp.Body)
+			resp.Body.Close()
+			if resp.StatusCode != http.StatusOK {
+				failures = append(failures, resp.Status)
+			}
+		}()
+	}
+	wg.Wait()
+	close(stopSampling)
+	<-sampled
+	t.Logf("30 concurrent inbox pages took %v, at most %d connections", time.Since(start).Round(time.Millisecond), maxSeen)
+	if len(failures) > 0 {
+		t.Fatalf("%d of 30 requests failed: %v", len(failures), failures)
+	}
+	if maxSeen > limit {
+		t.Fatalf("account held %d connections, want at most %d", maxSeen, limit)
+	}
+}
+
+// sseEvent is one event read from the live-events stream.
+type sseEvent struct {
+	id, event string
+	data      map[string]any
+	at        time.Time
+}
+
+// eventStream is an open GET .../events stream.
+type eventStream struct {
+	events chan sseEvent
+	close  func()
+}
+
+// openEvents opens the live-events stream on folder, failing the test on an
+// error response.
+func (h *harness) openEvents(t *testing.T, folder, lastEventID string) *eventStream {
+	t.Helper()
+	ctx, cancel := context.WithCancel(h.ctx)
+	req, _ := http.NewRequestWithContext(ctx, "GET", h.srv.URL+"/api/v1/accounts/"+h.p.imap.AccountID+"/events?folder="+url.QueryEscape(folder), nil)
+	if lastEventID != "" {
+		req.Header.Set("Last-Event-ID", lastEventID)
+	}
+	resp, err := http.DefaultClient.Do(req)
+	if err != nil {
+		cancel()
+		t.Fatalf("open events: %v", err)
+	}
+	if resp.StatusCode != http.StatusOK {
+		b, _ := io.ReadAll(resp.Body)
+		resp.Body.Close()
+		cancel()
+		t.Fatalf("open events: %d %s", resp.StatusCode, b)
+	}
+	s := &eventStream{events: make(chan sseEvent, 64)}
+	s.close = func() { cancel(); resp.Body.Close() }
+	t.Cleanup(s.close)
+	go func() {
+		defer close(s.events)
+		r := bufio.NewReader(resp.Body)
+		var cur sseEvent
+		for {
+			line, err := r.ReadString('\n')
+			if err != nil {
+				return
+			}
+			line = strings.TrimRight(line, "\r\n")
+			switch {
+			case line == "":
+				if cur.event != "" {
+					cur.at = time.Now()
+					s.events <- cur
+				}
+				cur = sseEvent{}
+			case strings.HasPrefix(line, "id: "):
+				cur.id = strings.TrimPrefix(line, "id: ")
+			case strings.HasPrefix(line, "event: "):
+				cur.event = strings.TrimPrefix(line, "event: ")
+			case strings.HasPrefix(line, "data: "):
+				_ = json.Unmarshal([]byte(strings.TrimPrefix(line, "data: ")), &cur.data)
+			}
+		}
+	}()
+	return s
+}
+
+// waitEvent returns the first event for which match is true, within d.
+func (s *eventStream) waitEvent(t *testing.T, d time.Duration, what string, match func(sseEvent) bool) sseEvent {
+	t.Helper()
+	timeout := time.After(d)
+	for {
+		select {
+		case e, ok := <-s.events:
+			if !ok {
+				t.Fatalf("stream ended while waiting for %s", what)
+			}
+			if match(e) {
+				return e
+			}
+		case <-timeout:
+			t.Fatalf("no %s event within %v", what, d)
+		}
+	}
+}
+
+func hasUID(e sseEvent, uid uint32) bool {
+	uids, _ := e.data["uids"].([]any)
+	for _, u := range uids {
+		if uint32(u.(float64)) == uid {
+			return true
+		}
+	}
+	return false
+}
+
+// testLiveNewMail: with the inbox stream open, mail sent from the other
+// provider arrives as a "new" event within 10 s of reaching the mailbox
+// (specs/010 SC-008).
+func (h *harness) testLiveNewMail(t *testing.T) {
+	if h.pool == nil {
+		t.Skip("IMAP pool off: no live updates")
+	}
+	if h.recipient.name == h.p.name || h.recipient.smtp.Host == "" || !h.p.checkInbox {
+		t.Skip("needs a second provider to send from")
+	}
+	stream := h.openEvents(t, "INBOX", "")
+
+	subject := h.runTag + " live"
+	if _, err := (&smtp.Client{}).Send(h.ctx, h.recipient.smtp, smtp.OutgoingMessage{
+		From:     h.recipient.address,
+		To:       []string{h.p.address},
+		Subject:  subject,
+		TextBody: "Imapio provider test. Safe to delete.",
+	}); err != nil {
+		t.Fatalf("send from %s: %v", h.recipient.name, err)
+	}
+
+	// Delivery between providers takes a while; time the event from when
+	// a separate session first sees the message.
+	arrived := make(chan struct {
+		uid uint32
+		at  time.Time
+	}, 1)
+	go func() {
+		deadline := time.Now().Add(3 * time.Minute)
+		for time.Now().Before(deadline) && h.ctx.Err() == nil {
+			if msgs := h.find(t, "INBOX", subject); len(msgs) > 0 {
+				arrived <- struct {
+					uid uint32
+					at  time.Time
+				}{msgs[0].UID, time.Now()}
+				return
+			}
+			time.Sleep(time.Second)
+		}
+		close(arrived)
+	}()
+	a, ok := <-arrived
+	if !ok {
+		t.Fatal("the message never reached the inbox")
+	}
+	e := stream.waitEvent(t, 20*time.Second, "new", func(e sseEvent) bool { return e.event == "new" && hasUID(e, a.uid) })
+	lag := e.at.Sub(a.at)
+	t.Logf("new event %v after the message was visible (polled every 1s)", lag.Round(time.Millisecond))
+	if lag > 10*time.Second {
+		t.Errorf("new event came %v after the message arrived, want within 10s (SC-008)", lag)
+	}
+}
+
+// saveOutsideDraft saves a tagged draft through the observer (another
+// connection) and returns its UID.
+func (h *harness) saveOutsideDraft(t *testing.T, label string) (string, uint32) {
+	t.Helper()
+	drafts, err := h.observer.EnsureSpecialFolder(h.ctx, imap.SpecialFolderDrafts)
+	if err != nil {
+		t.Fatalf("resolve Drafts: %v", err)
+	}
+	messageID := strings.TrimPrefix(h.runTag, "imapio-provider-test-") + "." + strings.ReplaceAll(label, " ", "-") + "@imapio.test"
+	raw := "From: <" + h.p.address + ">\r\nSubject: " + h.runTag + " " + label +
+		"\r\nMessage-Id: <" + messageID + ">\r\nDate: " + time.Now().Format(time.RFC1123Z) +
+		"\r\nContent-Type: text/plain\r\n\r\nImapio provider test. Safe to delete.\r\n"
+	_, uid, err := h.observer.SaveDraft(h.ctx, []byte(raw), messageID)
+	if err != nil {
+		t.Fatalf("save draft through the observer: %v", err)
+	}
+	return drafts, uid
+}
+
+// testLiveChanges: with the stream open, a message added, flagged and
+// deleted through another connection arrives as events within 10 s each
+// (specs/010 SC-009).
+func (h *harness) testLiveChanges(t *testing.T) {
+	if h.pool == nil {
+		t.Skip("IMAP pool off: no live updates")
+	}
+	drafts, err := h.observer.EnsureSpecialFolder(h.ctx, imap.SpecialFolderDrafts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	stream := h.openEvents(t, drafts, "")
+
+	start := time.Now()
+	_, uid := h.saveOutsideDraft(t, "live changes")
+	stream.waitEvent(t, 10*time.Second, "new", func(e sseEvent) bool { return e.event == "new" && hasUID(e, uid) })
+	t.Logf("new after %v", time.Since(start).Round(time.Millisecond))
+
+	start = time.Now()
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, []string{`\Flagged`}, nil); err != nil {
+		t.Fatal(err)
+	}
+	e := stream.waitEvent(t, 10*time.Second, "flags", func(e sseEvent) bool {
+		return e.event == "flagsMayHaveChanged" || e.event == "flags"
+	})
+	t.Logf("%s after %v", e.event, time.Since(start).Round(time.Millisecond))
+
+	// Unstar first: Gmail leaves a starred draft in Drafts (see
+	// testFreshAfterOutsideChange).
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, nil, []string{`\Flagged`}); err != nil {
+		t.Fatal(err)
+	}
+	start = time.Now()
+	if err := h.observer.DeleteDraft(h.ctx, uid); err != nil {
+		t.Fatal(err)
+	}
+	stream.waitEvent(t, 10*time.Second, "removed", func(e sseEvent) bool { return e.event == "removed" && hasUID(e, uid) })
+	t.Logf("removed after %v", time.Since(start).Round(time.Millisecond))
+}
+
+// testRecovery: a stream that reconnects with Last-Event-ID gets the
+// changes it missed within 30 s; an unknown id gets "reload" (specs/010
+// SC-010).
+func (h *harness) testRecovery(t *testing.T) {
+	if h.pool == nil {
+		t.Skip("IMAP pool off: no live updates")
+	}
+	drafts, err := h.observer.EnsureSpecialFolder(h.ctx, imap.SpecialFolderDrafts)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// keep holds the watch while the other stream is away, as another open
+	// tab would; the watch would otherwise stop after its grace period.
+	keep := h.openEvents(t, drafts, "")
+	first := h.openEvents(t, drafts, "")
+	_, uid1 := h.saveOutsideDraft(t, "recovery one")
+	seen := first.waitEvent(t, 10*time.Second, "new", func(e sseEvent) bool { return e.event == "new" && hasUID(e, uid1) })
+	first.close()
+
+	_, uid2 := h.saveOutsideDraft(t, "recovery two")
+	keep.waitEvent(t, 10*time.Second, "new", func(e sseEvent) bool { return e.event == "new" && hasUID(e, uid2) })
+	if err := h.observer.DeleteDraft(h.ctx, uid1); err != nil {
+		t.Fatal(err)
+	}
+	keep.waitEvent(t, 10*time.Second, "removed", func(e sseEvent) bool { return e.event == "removed" && hasUID(e, uid1) })
+
+	start := time.Now()
+	again := h.openEvents(t, drafts, seen.id)
+	again.waitEvent(t, 30*time.Second, "replayed new", func(e sseEvent) bool { return e.event == "new" && hasUID(e, uid2) })
+	again.waitEvent(t, 30*time.Second, "replayed removed", func(e sseEvent) bool { return e.event == "removed" && hasUID(e, uid1) })
+	t.Logf("missed changes replayed %v after reconnecting", time.Since(start).Round(time.Millisecond))
+	if err := h.observer.DeleteDraft(h.ctx, uid2); err != nil {
+		t.Fatal(err)
+	}
+
+	unknown := h.openEvents(t, drafts, "0")
+	if e := unknown.waitEvent(t, 10*time.Second, "first", func(sseEvent) bool { return true }); e.event != "reload" {
+		t.Fatalf("first event after an unknown Last-Event-ID = %q, want reload", e.event)
+	}
 }

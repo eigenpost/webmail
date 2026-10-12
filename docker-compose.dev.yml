@@ -97,6 +97,10 @@ services:
       # http-only local dev (see cors.go's default-allowed-origin comment for the
       # matching frontend-side assumption: localhost:5173).
       IMAPIO_COOKIE_SECURE: "false"
+      # Persistent IMAP connections and live updates use their defaults; see
+      # backend/server.env.example for IMAPIO_IMAP_POOL (on|off),
+      # IMAPIO_IMAP_POOL_PER_ACCOUNT, IMAPIO_IMAP_POOL_MAX, IMAPIO_IMAP_POOL_IDLE,
+      # IMAPIO_LIVE_POLL_INTERVAL and IMAPIO_LIVE_RECOVERY_WINDOW.
     volumes:
       - ./backend:/app
       - imapio-dev-go-mod:/root/go/pkg/mod

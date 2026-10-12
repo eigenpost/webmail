@@ -16,6 +16,8 @@ import (
 	"github.com/imapio/imapio/backend/internal/auth"
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/imapio/backend/internal/live"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 	"github.com/jackc/pgx/v5/pgxpool"
@@ -45,9 +47,42 @@ func main() {
 	// database/encryption prerequisites degrades gracefully: a warning is
 	// logged, and only the auth-dependent routes are left unmounted --
 	// /healthz keeps working either way.
-	pool, authService, store, encryptor, ok := setupAuth(logger)
+	// --- Persistent IMAP connections (specs/010) ---
+	//
+	// With the pool on (the default), resolveIMAPEngine below lends a
+	// logged-in session per request instead of connecting and logging in
+	// every time, and the auth service closes an account's sessions when its
+	// credentials change, it is removed, or its user logs out.
+	// IMAPIO_IMAP_POOL=off keeps the connection-per-request path (FR-010).
+	poolCfg, err := pool.ConfigFromEnv()
+	if err != nil {
+		logger.Warn("invalid IMAP pool settings; using the defaults", "error", err)
+		poolCfg = pool.DefaultConfig()
+	}
+	// credentialStore is set once setupAuth succeeds, before the server
+	// starts; the pool's login hook only runs during requests.
+	var credentialStore auth.Store
+	var imapPool *pool.Pool
+	var hub *live.Hub
+	var authOpts []auth.ServiceOption
+	if poolCfg.Enabled {
+		poolCfg.Logger = logger
+		// Every login the pool performs -- for a request, a reconnect or a
+		// replacement -- keeps the account's credential status current.
+		poolCfg.OnLogin = func(userID, accountID string, err error) {
+			recordLoginResult(logger, credentialStore, userID, accountID, err, "")
+		}
+		imapPool = pool.New(poolCfg)
+		authOpts = append(authOpts, auth.WithConnectionCloser(imapPool))
+		logger.Info("imap connection pool on", "perAccount", poolCfg.PerAccount, "maxTotal", poolCfg.MaxTotal, "idleTimeout", poolCfg.IdleTimeout.String())
+	} else {
+		logger.Info("imap connection pool off: one connection per request (IMAPIO_IMAP_POOL=off)")
+	}
+
+	dbPool, authService, store, encryptor, ok := setupAuth(logger, authOpts...)
 	if ok {
-		defer pool.Close()
+		defer dbPool.Close()
+		credentialStore = store
 
 		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies()))
 
@@ -165,58 +200,81 @@ func main() {
 			return api.RequireAccessToken(encryptor)(api.RequireAccountOwnership(checkOwnership)(h))
 		}
 
-		resolveIMAPEngine := func(ctx context.Context, accountID string) (imap.Engine, error) {
+		// resolveIMAPConfig looks up the caller's account and its IMAP
+		// settings; shared by the request resolver and the live-events
+		// stream below.
+		resolveIMAPConfig := func(ctx context.Context, accountID string) (auth.User, auth.MailAccount, imap.SessionConfig, error) {
 			user, ok := api.UserFromContext(ctx)
 			if !ok {
-				return nil, fmt.Errorf("auth: no authenticated user in request context")
+				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, fmt.Errorf("auth: no authenticated user in request context")
 			}
 			account, err := store.GetMailAccount(ctx, user.ID, accountID)
 			if err != nil {
-				return nil, err
+				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 			}
 			secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
 			if err != nil {
-				return nil, err
+				return auth.User{}, auth.MailAccount{}, imap.SessionConfig{}, err
 			}
-
-			sess := &imap.Session{Logger: logger}
-			cfg := imap.SessionConfig{
+			return user, account, imap.SessionConfig{
 				AccountID: account.ID,
 				Host:      account.IMAPHost,
 				Port:      account.IMAPPort,
 				TLSMode:   account.IMAPTLSMode,
 				Username:  account.IMAPUsername,
 				Secret:    string(secret),
-			}
-			if err := sess.Connect(ctx, cfg); err != nil {
-				// tasks.md T031: a live connect failing specifically
-				// because the stored secret was rejected
-				// (imap.ErrReauthRequired -- as opposed to
-				// imap.ErrUnavailable, an infrastructure problem) means
-				// this Mail Account's stored credential has gone stale
-				// (data-model.md's ok -> needs_update transition, FR-009).
-				// Best-effort: a failure to persist this status update
-				// must not mask the original connect error.
-				var reauth *imap.ErrReauthRequired
-				if errors.As(err, &reauth) {
-					if statusErr := store.SetMailAccountCredentialStatus(ctx, user.ID, accountID, auth.CredentialStatusNeedsUpdate); statusErr != nil {
-						logger.Warn("failed to mark mail account needs_update after a reauth-required connect failure", "accountId", accountID, "error", statusErr)
-					}
-				}
+			}, nil
+		}
+
+		resolveIMAPEngine := func(ctx context.Context, accountID string) (imap.Engine, error) {
+			user, account, cfg, err := resolveIMAPConfig(ctx, accountID)
+			if err != nil {
 				return nil, err
 			}
-			// The inverse transition (data-model.md's needs_update -> ok):
-			// any successful live connect using the stored secret clears a
-			// previously-set needs_update status, not only an explicit
-			// UpdateCredentials call.
-			if account.CredentialStatus == auth.CredentialStatusNeedsUpdate {
-				if statusErr := store.SetMailAccountCredentialStatus(ctx, user.ID, accountID, auth.CredentialStatusOK); statusErr != nil {
-					logger.Warn("failed to reset mail account credential status to ok after a successful connect", "accountId", accountID, "error", statusErr)
+
+			if imapPool != nil {
+				lease, err := imapPool.Lease(ctx, user.ID, cfg)
+				if err != nil {
+					return nil, err
 				}
+				return lease, nil
+			}
+
+			sess := &imap.Session{Logger: logger}
+			err = sess.Connect(ctx, cfg)
+			recordLoginResult(logger, store, user.ID, accountID, err, account.CredentialStatus)
+			if err != nil {
+				return nil, err
 			}
 			return sess, nil
 		}
-		mux.Handle("/api/v1/accounts/", requireAuth(api.NewImapHandlers(resolveIMAPEngine)))
+		// Deferred previews fetch over several pooled sessions at once.
+		var imapOpts []api.ImapHandlersOption
+		if imapPool != nil {
+			imapOpts = append(imapOpts, api.WithPreviewParallelism(api.PoolPreviewParallelism(imapPool)))
+		}
+		mux.Handle("/api/v1/accounts/", requireAuth(api.NewImapHandlers(resolveIMAPEngine, imapOpts...)))
+
+		// --- Live updates (specs/010 P2) ---
+		//
+		// One hub watches the folders open in browsers, on watch sessions
+		// from the pool; with the pool off the endpoint answers 404
+		// unsupported_extension.
+		var liveEvents api.LiveEvents
+		if imapPool != nil {
+			liveCfg, err := live.ConfigFromEnv()
+			if err != nil {
+				logger.Warn("invalid live-update settings; using the defaults", "error", err)
+				liveCfg = live.Config{}
+			}
+			hub = live.NewHub(liveCfg, imapPool, logger)
+			liveEvents = hub
+		}
+		resolveLiveConfig := func(ctx context.Context, accountID string) (string, imap.SessionConfig, error) {
+			user, _, cfg, err := resolveIMAPConfig(ctx, accountID)
+			return user.ID, cfg, err
+		}
+		mux.Handle("GET /api/v1/accounts/{accountID}/events", requireAuth(api.NewEventsHandler(liveEvents, resolveLiveConfig)))
 
 		// specs/009-drafts-backend: one AccountLocks shared by the draft
 		// endpoints and the send endpoint's draft removal, so a send and a
@@ -302,6 +360,12 @@ func main() {
 		Handler: api.WithCORS(mux),
 	}
 
+	if hub != nil {
+		// Live-event streams never finish by themselves, so Shutdown would
+		// wait for them until it times out: ending the watches ends them.
+		srv.RegisterOnShutdown(hub.Close)
+	}
+
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -322,6 +386,12 @@ func main() {
 	if err := srv.Shutdown(shutdownCtx); err != nil {
 		logger.Error("graceful shutdown failed", "error", err)
 		os.Exit(1)
+	}
+	if imapPool != nil {
+		// After Shutdown: no request holds a lease any more.
+		if err := imapPool.Close(shutdownCtx); err != nil {
+			logger.Warn("closing IMAP connections timed out", "error", err)
+		}
 	}
 }
 
@@ -344,7 +414,7 @@ func secureCookies() bool {
 	return os.Getenv("IMAPIO_COOKIE_SECURE") != "false"
 }
 
-func setupAuth(logger *slog.Logger) (pool *pgxpool.Pool, service auth.Service, store auth.Store, encryptor *auth.Encryptor, ok bool) {
+func setupAuth(logger *slog.Logger, opts ...auth.ServiceOption) (pool *pgxpool.Pool, service auth.Service, store auth.Store, encryptor *auth.Encryptor, ok bool) {
 	dbURL := os.Getenv("IMAPIO_DATABASE_URL")
 	if dbURL == "" {
 		logger.Warn("IMAPIO_DATABASE_URL not set; auth/account/IMAP/SMTP/Sieve routes will not be mounted")
@@ -374,7 +444,7 @@ func setupAuth(logger *slog.Logger) (pool *pgxpool.Pool, service auth.Service, s
 	}
 
 	pgStore := auth.NewPostgresStore(pool)
-	svc := auth.NewService(pgStore, encryptor)
+	svc := auth.NewService(pgStore, encryptor, opts...)
 
 	logger.Info("connected to auth database")
 	return pool, svc, pgStore, encryptor, true
@@ -405,4 +475,42 @@ func (c *accountCache) pop(accountID string) (auth.MailAccount, bool) {
 		delete(c.byID, accountID)
 	}
 	return account, ok
+}
+
+// recordLoginResult keeps a Mail Account's credential status in step with
+// live logins (data-model.md's ok <-> needs_update transitions, FR-009): a
+// login the server rejects (imap.ErrReauthRequired, as opposed to an
+// infrastructure failure) marks the stored secret stale, and any successful
+// login clears a previously set needs_update. known is the account's status
+// when the caller already has it, or "" to look it up. Best-effort: a
+// failure to write the status is logged and never masks the login result.
+func recordLoginResult(logger *slog.Logger, store auth.Store, userID, accountID string, loginErr error, known string) {
+	if store == nil {
+		return
+	}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	var reauth *imap.ErrReauthRequired
+	switch {
+	case errors.As(loginErr, &reauth):
+		if err := store.SetMailAccountCredentialStatus(ctx, userID, accountID, auth.CredentialStatusNeedsUpdate); err != nil {
+			logger.Warn("failed to mark mail account needs_update after a reauth-required connect failure", "accountId", accountID, "error", err)
+		}
+	case loginErr == nil:
+		status := known
+		if status == "" {
+			account, err := store.GetMailAccount(ctx, userID, accountID)
+			if err != nil {
+				logger.Warn("failed to read mail account credential status after a successful connect", "accountId", accountID, "error", err)
+				return
+			}
+			status = account.CredentialStatus
+		}
+		if status == auth.CredentialStatusNeedsUpdate {
+			if err := store.SetMailAccountCredentialStatus(ctx, userID, accountID, auth.CredentialStatusOK); err != nil {
+				logger.Warn("failed to reset mail account credential status to ok after a successful connect", "accountId", accountID, "error", err)
+			}
+		}
+	}
 }

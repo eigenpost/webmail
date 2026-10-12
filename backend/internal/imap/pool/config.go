@@ -1,0 +1,147 @@
+package pool
+
+import (
+	"fmt"
+	"log/slog"
+	"os"
+	"strconv"
+	"strings"
+	"time"
+)
+
+// Config tunes a Pool (data-model.md "Pool", "Configuration").
+type Config struct {
+	// Enabled is false when IMAPIO_IMAP_POOL=off: callers then keep the
+	// connection-per-request path and disable live events (FR-010).
+	Enabled bool
+	// PerAccount is the most sessions one account may hold at once, normal
+	// and watching together.
+	PerAccount int
+	// MaxTotal is the most sessions across all accounts.
+	MaxTotal int
+	// IdleTimeout closes a session that has been idle this long.
+	IdleTimeout time.Duration
+	// LivenessAfter makes a lease NOOP-check a session idle longer than
+	// this before handing it out.
+	LivenessAfter time.Duration
+	// ReapInterval is how often idle sessions are checked against
+	// IdleTimeout.
+	ReapInterval time.Duration
+	// MaxBackoff caps the wait between connect attempts for an account
+	// whose server keeps failing (spec edge case "provider throttles").
+	MaxBackoff time.Duration
+
+	// OnLogin, if set, is called after every fresh connect+login the pool
+	// performs, with its error (nil on success), so the caller can keep the
+	// account's credential status current. It must not block for long.
+	OnLogin func(userID, accountID string, err error)
+	// Logger receives the pool's DEBUG lifecycle events; nil means
+	// slog.Default().
+	Logger *slog.Logger
+}
+
+// Default values (data-model.md "Configuration").
+const (
+	DefaultPerAccount    = 4
+	DefaultMaxTotal      = 200
+	DefaultIdleTimeout   = 5 * time.Minute
+	DefaultLivenessAfter = 60 * time.Second
+	DefaultReapInterval  = 30 * time.Second
+	DefaultMaxBackoff    = 30 * time.Second
+)
+
+// DefaultConfig returns an enabled Config with every default applied.
+func DefaultConfig() Config {
+	return Config{
+		Enabled:       true,
+		PerAccount:    DefaultPerAccount,
+		MaxTotal:      DefaultMaxTotal,
+		IdleTimeout:   DefaultIdleTimeout,
+		LivenessAfter: DefaultLivenessAfter,
+		ReapInterval:  DefaultReapInterval,
+		MaxBackoff:    DefaultMaxBackoff,
+	}
+}
+
+// ConfigFromEnv reads IMAPIO_IMAP_POOL, IMAPIO_IMAP_POOL_PER_ACCOUNT,
+// IMAPIO_IMAP_POOL_MAX and IMAPIO_IMAP_POOL_IDLE. Unset variables keep their
+// defaults; unparseable or out-of-range values are an error.
+func ConfigFromEnv() (Config, error) {
+	return configFrom(os.Getenv)
+}
+
+func configFrom(getenv func(string) string) (Config, error) {
+	cfg := DefaultConfig()
+
+	switch v := strings.ToLower(strings.TrimSpace(getenv("IMAPIO_IMAP_POOL"))); v {
+	case "", "on", "true", "1":
+	case "off", "false", "0":
+		cfg.Enabled = false
+	default:
+		return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL: want on or off, got %q", v)
+	}
+
+	if v := strings.TrimSpace(getenv("IMAPIO_IMAP_POOL_PER_ACCOUNT")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_PER_ACCOUNT: %w", err)
+		}
+		// One session may be watching a folder, so a request always needs
+		// at least one more.
+		if n < 2 {
+			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_PER_ACCOUNT: must be at least 2, got %d", n)
+		}
+		cfg.PerAccount = n
+	}
+
+	if v := strings.TrimSpace(getenv("IMAPIO_IMAP_POOL_MAX")); v != "" {
+		n, err := strconv.Atoi(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_MAX: %w", err)
+		}
+		if n < cfg.PerAccount {
+			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_MAX: must be at least the per-account limit (%d), got %d", cfg.PerAccount, n)
+		}
+		cfg.MaxTotal = n
+	}
+
+	if v := strings.TrimSpace(getenv("IMAPIO_IMAP_POOL_IDLE")); v != "" {
+		d, err := time.ParseDuration(v)
+		if err != nil {
+			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_IDLE: %w", err)
+		}
+		if d <= 0 {
+			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_IDLE: must be positive, got %s", d)
+		}
+		cfg.IdleTimeout = d
+	}
+
+	return cfg, nil
+}
+
+// withDefaults fills zero fields of a hand-built Config.
+func (c Config) withDefaults() Config {
+	d := DefaultConfig()
+	if c.PerAccount <= 0 {
+		c.PerAccount = d.PerAccount
+	}
+	if c.MaxTotal <= 0 {
+		c.MaxTotal = d.MaxTotal
+	}
+	if c.IdleTimeout <= 0 {
+		c.IdleTimeout = d.IdleTimeout
+	}
+	if c.LivenessAfter < 0 {
+		c.LivenessAfter = 0
+	}
+	if c.ReapInterval <= 0 {
+		c.ReapInterval = d.ReapInterval
+	}
+	if c.MaxBackoff <= 0 {
+		c.MaxBackoff = d.MaxBackoff
+	}
+	if c.Logger == nil {
+		c.Logger = slog.Default()
+	}
+	return c
+}

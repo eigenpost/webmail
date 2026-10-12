@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"log/slog"
 	"sync"
 	"time"
 
@@ -272,12 +273,35 @@ type service struct {
 	// pendingLogin's doc comment for why this is in-memory, not persisted.
 	pendingMu sync.Mutex
 	pending   map[string]pendingLogin
+
+	// closer, if set, closes kept-open mail-server connections when
+	// credentials change, an account is removed or a user logs out
+	// (specs/010 FR-008). nil means there is nothing to close.
+	closer ConnectionCloser
+}
+
+// ConnectionCloser closes kept-open mail-server connections (the IMAP pool,
+// specs/010) for one account or for every account of one user. Both must
+// finish before returning, so the user's action completes only once the
+// old connections are gone.
+type ConnectionCloser interface {
+	CloseAccount(ctx context.Context, accountID string) error
+	CloseUser(ctx context.Context, userID string) error
+}
+
+// ServiceOption configures NewService.
+type ServiceOption func(*service)
+
+// WithConnectionCloser makes the Service close kept-open connections on
+// UpdateCredentials, RemoveAccount and Logout. A nil closer is ignored.
+func WithConnectionCloser(c ConnectionCloser) ServiceOption {
+	return func(s *service) { s.closer = c }
 }
 
 // NewService constructs a Service backed by store, encrypting/decrypting
 // stored secrets with encryptor.
-func NewService(store Store, encryptor *Encryptor) Service {
-	return &service{
+func NewService(store Store, encryptor *Encryptor, opts ...ServiceOption) Service {
+	s := &service{
 		store:           store,
 		encryptor:       encryptor,
 		sessionDuration: DefaultSessionDuration,
@@ -287,6 +311,10 @@ func NewService(store Store, encryptor *Encryptor) Service {
 		connectSieve:    defaultSieveConnect,
 		pending:         make(map[string]pendingLogin),
 	}
+	for _, opt := range opts {
+		opt(s)
+	}
+	return s
 }
 
 // Login implements Service.Login (tasks.md T017). See research.md §6 for
@@ -574,7 +602,29 @@ func (s *service) Logout(ctx context.Context, token string) error {
 	if token == "" {
 		return nil
 	}
-	return s.store.DeleteSession(ctx, token)
+	// Resolve the user before the session is gone, to close their
+	// connections after.
+	var userID string
+	if s.closer != nil {
+		if sess, err := s.store.GetSession(ctx, token); err == nil {
+			userID = sess.UserID
+		}
+	}
+	if err := s.store.DeleteSession(ctx, token); err != nil {
+		return err
+	}
+	if userID != "" {
+		s.closeConnections(ctx, "logout", func() error { return s.closer.CloseUser(ctx, userID) })
+	}
+	return nil
+}
+
+// closeConnections runs a ConnectionCloser call. A failure is logged but
+// never fails the user's action, which has already succeeded.
+func (s *service) closeConnections(ctx context.Context, action string, close func() error) {
+	if err := close(); err != nil {
+		slog.Default().WarnContext(ctx, "auth: closing kept-open mail connections failed", "action", action, "error", err)
+	}
 }
 
 // CurrentUser implements Service.CurrentUser (tasks.md T018): missing and
@@ -753,6 +803,9 @@ func (s *service) RemoveAccount(ctx context.Context, userID string, accountID st
 	if err := s.store.DeleteMailAccount(ctx, userID, accountID); err != nil {
 		return fmt.Errorf("auth: remove account: %w", err)
 	}
+	if s.closer != nil {
+		s.closeConnections(ctx, "remove account", func() error { return s.closer.CloseAccount(ctx, accountID) })
+	}
 	return nil
 }
 
@@ -833,6 +886,9 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 
 	if err := s.store.UpdateMailAccountCredentials(ctx, userID, accountID, account); err != nil {
 		return fmt.Errorf("auth: update credentials: %w", err)
+	}
+	if s.closer != nil {
+		s.closeConnections(ctx, "update credentials", func() error { return s.closer.CloseAccount(ctx, accountID) })
 	}
 	return nil
 }

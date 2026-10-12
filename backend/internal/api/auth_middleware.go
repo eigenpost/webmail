@@ -21,6 +21,18 @@ func UserFromContext(ctx context.Context) (auth.User, bool) {
 	return u, ok
 }
 
+// tokenExpiryContextKey holds the expiry of the access token that
+// authenticated the request (RequireAccessToken).
+type tokenExpiryContextKey struct{}
+
+// TokenExpiryFromContext returns when the request's access token expires,
+// if it was authenticated by RequireAccessToken. Long-lived responses (the
+// live-events stream) end at that time.
+func TokenExpiryFromContext(ctx context.Context) (time.Time, bool) {
+	t, ok := ctx.Value(tokenExpiryContextKey{}).(time.Time)
+	return t, ok
+}
+
 // withUserContext attaches user to ctx under userContextKey{} -- the one
 // place RequireSession and RequireAccessToken share this line, so
 // UserFromContext/RequireAccountOwnership/every downstream handler works
@@ -93,7 +105,9 @@ func RequireAccessToken(encryptor *auth.Encryptor) func(http.Handler) http.Handl
 			}
 
 			user := auth.User{ID: claims.UserID, IsAdministrator: claims.IsAdministrator}
-			next.ServeHTTP(w, r.WithContext(withUserContext(r.Context(), user)))
+			ctx := withUserContext(r.Context(), user)
+			ctx = context.WithValue(ctx, tokenExpiryContextKey{}, claims.ExpiresAt)
+			next.ServeHTTP(w, r.WithContext(ctx))
 		})
 	}
 }

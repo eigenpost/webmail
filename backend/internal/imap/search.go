@@ -115,7 +115,7 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions(s.partialFetchSafe()))
 
 	var buffers []*imapclient.FetchMessageBuffer
-	err = s.runCommand(ctx, func(c *imapclient.Client) error {
+	err = s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		fetchCmd := c.Fetch(fetchSet, options)
 		bufs, err := fetchCmd.Collect()
 		if err != nil {
@@ -279,7 +279,7 @@ func (s *Session) searchKeywordUIDs(ctx context.Context, folder, keyword string)
 // uidSearch issues one UID SEARCH in the selected folder.
 func (s *Session) uidSearch(ctx context.Context, criteria *imap.SearchCriteria) ([]imap.UID, error) {
 	var searchData *imap.SearchData
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		data, err := c.UIDSearch(criteria, nil).Wait()
 		if err != nil {
 			return err

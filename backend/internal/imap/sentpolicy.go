@@ -50,6 +50,8 @@ func (s *Session) SaveSentCopy(ctx context.Context, raw []byte) error {
 	}
 
 	if _, err := s.appendMessage(ctx, folder, raw, []imap.Flag{imap.FlagSeen}, ""); err != nil {
+		// Re-resolve next time, in case the cached Sent folder is gone.
+		s.forgetSpecialFolder(SpecialFolderSent)
 		return fmt.Errorf("imap: save sent copy: %w", err)
 	}
 

@@ -1,0 +1,521 @@
+// Package live watches open folders for changes and fans them out to the
+// browser streams that show them (specs/010-persistent-imap-connections
+// US4–US6, research.md §10–§11).
+//
+// One watch runs per (account, folder), shared by every stream open on it.
+// It holds a dedicated pooled session, idles on the folder (or polls, on a
+// server without IDLE), and on each wake-up works out the delta itself
+// (imap.Session.FolderDelta) -- the server's own notifications are only
+// triggers. Events carry hub-wide increasing ids and are kept for the
+// recovery window, so a stream that reconnects with Last-Event-ID gets what
+// it missed, or "reload" when that can't be known.
+package live
+
+import (
+	"context"
+	"errors"
+	"log/slog"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap/pool"
+)
+
+// Event types (contracts/live-events.md).
+const (
+	EventNew                 = "new"
+	EventRemoved             = "removed"
+	EventFlags               = "flags"
+	EventFlagsMayHaveChanged = "flagsMayHaveChanged"
+	EventInbox               = "inbox"
+	EventReload              = "reload"
+	EventFolderGone          = "folderGone"
+)
+
+// Event is one change pushed to a stream. Data marshals to the event's
+// JSON payload.
+type Event struct {
+	ID   uint64
+	Type string
+	Data any
+}
+
+// UIDsData is the payload of "new" and "removed".
+type UIDsData struct {
+	Folder string   `json:"folder"`
+	UIDs   []uint32 `json:"uids"`
+}
+
+// FlagChange is one entry of FlagsData.
+type FlagChange struct {
+	UID   uint32   `json:"uid"`
+	Flags []string `json:"flags"`
+}
+
+// FlagsData is the payload of "flags".
+type FlagsData struct {
+	Folder  string       `json:"folder"`
+	Changes []FlagChange `json:"changes"`
+}
+
+// FolderData is the payload of "flagsMayHaveChanged" and "folderGone".
+type FolderData struct {
+	Folder string `json:"folder"`
+}
+
+// InboxData is the payload of "inbox".
+type InboxData struct {
+	Messages uint32 `json:"messages"`
+	Unseen   uint32 `json:"unseen"`
+}
+
+// ReloadData is the payload of "reload".
+type ReloadData struct {
+	Folder string `json:"folder"`
+	Reason string `json:"reason"`
+}
+
+// Pool is what the hub needs from the IMAP pool.
+type Pool interface {
+	Watch(ctx context.Context, userID string, cfg imap.SessionConfig) (*imap.Session, func(), error)
+	Lease(ctx context.Context, userID string, cfg imap.SessionConfig) (*pool.Lease, error)
+}
+
+// subscriberBuffer is how many events a slow stream may fall behind before
+// it is ended; it reconnects with Last-Event-ID and gets them replayed.
+const subscriberBuffer = 64
+
+// Hub runs the watches. Create one with NewHub and stop it with Close.
+type Hub struct {
+	cfg    Config
+	pool   Pool
+	logger *slog.Logger
+
+	// Tunables, replaced by tests.
+	idleRefresh time.Duration // re-issue IDLE this often (Gmail ends idles at ~10 min)
+	// delayedIdleRefresh replaces idleRefresh on servers whose IDLE
+	// notifications come late (Gmail, imap.Session.IdleNotificationsDelayed):
+	// the watcher re-checks this often, with a cheap SELECT when nothing
+	// changed, to stay within SC-008's 10 s.
+	delayedIdleRefresh time.Duration
+	debounce           time.Duration // wait this long after a wake-up, to batch changes
+	stopGrace          time.Duration // keep a watch this long after its last stream closes
+	inboxEvery         time.Duration // inbox count poll while another folder is open
+	maxBackoff         time.Duration // cap between watch restarts (SC-010's 30 s)
+	now                func() time.Time
+
+	nextID atomic.Uint64
+
+	ctx    context.Context
+	cancel context.CancelFunc
+	wg     sync.WaitGroup
+
+	mu      sync.Mutex
+	watches map[string]*watch
+	inboxes map[string]*inboxPoller
+}
+
+// NewHub returns a hub using p for its sessions.
+func NewHub(cfg Config, p Pool, logger *slog.Logger) *Hub {
+	if logger == nil {
+		logger = slog.Default()
+	}
+	if cfg.PollInterval <= 0 {
+		cfg.PollInterval = DefaultPollInterval
+	}
+	if cfg.RecoveryWindow <= 0 {
+		cfg.RecoveryWindow = DefaultRecoveryWindow
+	}
+	ctx, cancel := context.WithCancel(context.Background())
+	h := &Hub{
+		cfg:                cfg,
+		pool:               p,
+		logger:             logger,
+		idleRefresh:        9 * time.Minute,
+		delayedIdleRefresh: 5 * time.Second,
+		debounce:           300 * time.Millisecond,
+		stopGrace:          60 * time.Second,
+		inboxEvery:         30 * time.Second,
+		maxBackoff:         10 * time.Second,
+		now:                time.Now,
+		ctx:                ctx,
+		cancel:             cancel,
+		watches:            make(map[string]*watch),
+		inboxes:            make(map[string]*inboxPoller),
+	}
+	// Ids start from the clock, so they keep increasing across restarts of
+	// the server and a stale Last-Event-ID is never mistaken for a new one.
+	h.nextID.Store(uint64(time.Now().UnixMilli()))
+	return h
+}
+
+// Close stops every watch and ends every stream.
+func (h *Hub) Close() {
+	h.cancel()
+	h.wg.Wait()
+}
+
+// Subscription is one stream's view of a watch.
+type Subscription struct {
+	// Events delivers the stream's events; it is closed when the watch
+	// ends (the folder is gone, the account's credentials stopped working,
+	// the hub closed) or the stream fell too far behind.
+	Events <-chan Event
+	close  func()
+}
+
+// Close ends the subscription. Safe to call more than once.
+func (s *Subscription) Close() { s.close() }
+
+// Subscribe opens a stream on folder of cfg's account. It returns once the
+// watch has its first view of the folder (so an unknown folder fails here
+// with imap.ErrFolderGone) or ctx ends. With lastEventID it first replays
+// what the stream missed, or sends "reload" when that is unknown.
+func (h *Hub) Subscribe(ctx context.Context, userID string, cfg imap.SessionConfig, folder, lastEventID string) (*Subscription, error) {
+	key := cfg.AccountID + "\x00" + folder
+
+	h.mu.Lock()
+	if h.ctx.Err() != nil {
+		h.mu.Unlock()
+		return nil, errors.New("live: hub closed")
+	}
+	w, ok := h.watches[key]
+	if !ok {
+		w = h.newWatch(key, userID, cfg, folder)
+		h.watches[key] = w
+	}
+	w.refs++
+	if w.stopTimer != nil {
+		w.stopTimer.Stop()
+		w.stopTimer = nil
+	}
+	h.mu.Unlock()
+
+	select {
+	case <-w.ready:
+	case <-w.done:
+	case <-ctx.Done():
+		h.unref(w)
+		return nil, ctx.Err()
+	}
+
+	sub := &subscriber{ch: make(chan Event, subscriberBuffer)}
+	w.mu.Lock()
+	if w.ended {
+		err := w.err
+		w.mu.Unlock()
+		h.unref(w)
+		if err == nil {
+			err = errors.New("live: watch ended")
+		}
+		return nil, err
+	}
+	if lastEventID != "" {
+		id, err := strconv.ParseUint(strings.TrimSpace(lastEventID), 10, 64)
+		missed, ok := w.ring.since(id, h.now())
+		if err != nil || !ok {
+			sub.ch <- Event{ID: w.ring.lastID(), Type: EventReload, Data: ReloadData{Folder: folder, Reason: "missed events unavailable"}}
+		} else {
+			for _, e := range missed {
+				if len(sub.ch) == cap(sub.ch) {
+					break // more than a stream buffers: it reconnects again
+				}
+				sub.ch <- e
+			}
+		}
+	}
+	w.subs[sub] = true
+	w.mu.Unlock()
+
+	var once sync.Once
+	return &Subscription{
+		Events: sub.ch,
+		close: func() {
+			once.Do(func() {
+				w.mu.Lock()
+				if w.subs[sub] {
+					delete(w.subs, sub)
+					close(sub.ch)
+				}
+				w.mu.Unlock()
+				h.unref(w)
+			})
+		},
+	}, nil
+}
+
+// unref drops one stream's hold on w; the last one stops it after
+// stopGrace (a quick reload or folder switch back reuses it).
+func (h *Hub) unref(w *watch) {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	w.refs--
+	if w.refs > 0 {
+		return
+	}
+	if w.stopTimer != nil {
+		w.stopTimer.Stop()
+	}
+	w.stopTimer = time.AfterFunc(h.stopGrace, func() {
+		h.mu.Lock()
+		defer h.mu.Unlock()
+		if w.refs == 0 && h.watches[w.key] == w {
+			delete(h.watches, w.key)
+			w.cancel()
+		}
+	})
+}
+
+// WatchCount reports how many watches are running (for tests).
+func (h *Hub) WatchCount() int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.watches)
+}
+
+type subscriber struct {
+	ch chan Event
+}
+
+// watch is one (account, folder) being watched.
+type watch struct {
+	h         *Hub
+	key       string
+	userID    string
+	accountID string
+	cfg       imap.SessionConfig
+	folder    string
+	cancel    context.CancelFunc
+
+	ready chan struct{} // closed once the first snapshot is taken
+	done  chan struct{} // closed when the watch has ended
+
+	// refs and stopTimer are guarded by h.mu.
+	refs      int
+	stopTimer *time.Timer
+
+	mu    sync.Mutex
+	subs  map[*subscriber]bool
+	ring  *ring
+	ended bool
+	err   error
+}
+
+func (h *Hub) newWatch(key, userID string, cfg imap.SessionConfig, folder string) *watch {
+	ctx, cancel := context.WithCancel(h.ctx)
+	w := &watch{
+		h:         h,
+		key:       key,
+		userID:    userID,
+		accountID: cfg.AccountID,
+		cfg:       cfg,
+		folder:    folder,
+		cancel:    cancel,
+		ready:     make(chan struct{}),
+		done:      make(chan struct{}),
+		subs:      make(map[*subscriber]bool),
+		ring:      newRing(h.cfg.RecoveryWindow, h.nextID.Load()),
+	}
+	h.wg.Add(1)
+	go w.run(ctx)
+	return w
+}
+
+// emit gives e the next id, keeps it for replay and sends it to every
+// stream. A stream whose buffer is full is ended instead of blocking the
+// watch; it reconnects with Last-Event-ID.
+func (w *watch) emit(typ string, data any) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	e := Event{ID: w.h.nextID.Add(1), Type: typ, Data: data}
+	w.ring.add(e, w.h.now())
+	for sub := range w.subs {
+		select {
+		case sub.ch <- e:
+		default:
+			delete(w.subs, sub)
+			close(sub.ch)
+		}
+	}
+}
+
+// end stops delivering: every stream's channel is closed.
+func (w *watch) end(err error) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	if w.ended {
+		return
+	}
+	w.ended, w.err = true, err
+	for sub := range w.subs {
+		delete(w.subs, sub)
+		close(sub.ch)
+	}
+}
+
+// run keeps a session watching the folder until ctx ends, restarting with
+// backoff after a failure. After a restart it sends "reload": changes made
+// meanwhile are unknown.
+func (w *watch) run(ctx context.Context) {
+	h := w.h
+	defer h.wg.Done()
+	defer close(w.done)
+	defer func() {
+		h.mu.Lock()
+		if h.watches[w.key] == w {
+			delete(h.watches, w.key)
+		}
+		h.mu.Unlock()
+	}()
+
+	inbox := h.joinInbox(w)
+	defer h.leaveInbox(w, inbox)
+
+	started := false
+	backoff := time.Second
+	for ctx.Err() == nil {
+		sess, release, err := h.pool.Watch(ctx, w.userID, w.cfg)
+		if err == nil {
+			var healthy bool
+			healthy, err = w.watchOn(ctx, sess, inbox, started)
+			release()
+			if healthy {
+				started = true
+				backoff = time.Second
+			}
+		}
+		if ctx.Err() != nil {
+			break
+		}
+		var reauth *imap.ErrReauthRequired
+		switch {
+		case errors.Is(err, imap.ErrFolderGone):
+			if started {
+				w.emit(EventFolderGone, FolderData{Folder: w.folder})
+			}
+			w.end(err)
+			w.markReady()
+			return
+		case errors.As(err, &reauth), errors.Is(err, pool.ErrClosed):
+			// The streams reconnect and resolve the account afresh.
+			w.end(err)
+			w.markReady()
+			return
+		}
+		h.logger.Info("live: watch interrupted; restarting", "accountID", w.accountID, "backoff", backoff.String(), "error", err)
+		select {
+		case <-ctx.Done():
+		case <-time.After(backoff):
+		}
+		backoff = min(backoff*2, h.maxBackoff)
+	}
+	w.end(ctx.Err())
+	w.markReady()
+}
+
+func (w *watch) markReady() {
+	select {
+	case <-w.ready:
+	default:
+		close(w.ready)
+	}
+}
+
+// watchOn watches on one session until it fails. healthy reports whether it
+// got as far as a first snapshot (the restart backoff then resets).
+func (w *watch) watchOn(ctx context.Context, sess *imap.Session, inbox *inboxPoller, restarted bool) (healthy bool, err error) {
+	h := w.h
+	state, _, err := sess.FolderDelta(ctx, w.folder, nil)
+	if err != nil {
+		return false, err
+	}
+	if restarted {
+		w.emit(EventReload, ReloadData{Folder: w.folder, Reason: "watch restarted"})
+	}
+	w.markReady()
+
+	idle := sess.SupportsIdle()
+	refresh := h.idleRefresh
+	if sess.IdleNotificationsDelayed() {
+		refresh = h.delayedIdleRefresh
+	}
+	var ticker *time.Ticker
+	if !idle {
+		ticker = time.NewTicker(h.cfg.PollInterval)
+		defer ticker.Stop()
+	}
+	for {
+		woken := true
+		if idle {
+			woken, err = sess.WaitForChange(ctx, refresh)
+			if err != nil {
+				return true, err
+			}
+		} else {
+			select {
+			case <-ctx.Done():
+				return true, ctx.Err()
+			case <-ticker.C:
+			}
+		}
+		if woken && h.debounce > 0 {
+			select {
+			case <-ctx.Done():
+				return true, ctx.Err()
+			case <-time.After(h.debounce):
+			}
+		}
+
+		next, delta, err := sess.FolderDelta(ctx, w.folder, &state)
+		if err != nil {
+			return true, err
+		}
+		state = next
+		if w.emitDelta(delta, woken) && inbox != nil && strings.EqualFold(w.folder, "INBOX") {
+			inbox.pollNow()
+		}
+	}
+}
+
+// emitDelta sends delta's events and reports whether anything changed.
+// Without CONDSTORE a hint is sent only after an actual wake-up, not after
+// the periodic IDLE refresh.
+func (w *watch) emitDelta(d imap.FolderDelta, woken bool) bool {
+	if d.Reset {
+		w.emit(EventReload, ReloadData{Folder: w.folder, Reason: "folder reset"})
+		return true
+	}
+	changed := false
+	if len(d.New) > 0 {
+		w.emit(EventNew, UIDsData{Folder: w.folder, UIDs: d.New})
+		changed = true
+	}
+	if len(d.Removed) > 0 {
+		w.emit(EventRemoved, UIDsData{Folder: w.folder, UIDs: d.Removed})
+		changed = true
+	}
+	if len(d.Flags) > 0 {
+		changes := make([]FlagChange, 0, len(d.Flags))
+		for _, c := range d.Flags {
+			changes = append(changes, FlagChange{UID: c.UID, Flags: c.Flags})
+		}
+		w.emit(EventFlags, FlagsData{Folder: w.folder, Changes: changes})
+		changed = true
+	}
+	if d.FlagsUnknown && woken {
+		w.emit(EventFlagsMayHaveChanged, FolderData{Folder: w.folder})
+		changed = true
+	}
+	return changed
+}
+
+// NewSubscription wraps an event channel and its close function, for
+// adapters and tests that feed a stream without a Hub.
+func NewSubscription(events <-chan Event, close func()) *Subscription {
+	var once sync.Once
+	return &Subscription{Events: events, close: func() { once.Do(close) }}
+}

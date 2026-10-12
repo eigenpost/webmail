@@ -364,9 +364,7 @@ func TestBulkSetFlags_PartialFailure(t *testing.T) {
 	// Now make every subsequent SELECT hang -- only "Receipts" (processed
 	// second, since sortedFolderKeys orders "INBOX" < "Receipts") will ever
 	// need one.
-	srv.mu.Lock()
-	srv.hangCmds["SELECT"] = true
-	srv.mu.Unlock()
+	srv.HangCommand("SELECT")
 
 	bulkCtx, cancelBulk := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancelBulk()
@@ -390,17 +388,12 @@ func TestBulkSetFlags_PartialFailure(t *testing.T) {
 	// The successful target's flag change must have actually landed
 	// server-side -- "real per-target results, not aborted" means the
 	// successful group wasn't just marked nil by accident.
-	srv.mu.Lock()
-	idx := srv.findFolderIndexLocked("INBOX")
 	var inboxFlags []string
-	if idx >= 0 {
-		for _, m := range srv.folders[idx].Messages {
-			if m.UID == 1 {
-				inboxFlags = m.Flags
-			}
+	for _, m := range srv.MessagesIn("INBOX") {
+		if m.UID == 1 {
+			inboxFlags = m.Flags
 		}
 	}
-	srv.mu.Unlock()
 	if !containsFold(inboxFlags, `\Seen`) {
 		t.Errorf("INBOX uid 1 flags = %v, want to contain \\Seen (bulk set flags on the successful group)", inboxFlags)
 	}
@@ -575,9 +568,7 @@ func TestBulkMove_PartialFailure(t *testing.T) {
 		t.Fatalf("selectFolder(INBOX) error = %v, want nil", err)
 	}
 
-	srv.mu.Lock()
-	srv.hangCmds["SELECT"] = true
-	srv.mu.Unlock()
+	srv.HangCommand("SELECT")
 
 	bulkCtx, cancelBulk := context.WithTimeout(context.Background(), 300*time.Millisecond)
 	defer cancelBulk()

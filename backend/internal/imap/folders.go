@@ -55,7 +55,7 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 			applyStatus(&f, ld.Status)
 		} else if !noSelect {
 			var statusData *imap.StatusData
-			err := s.runCommand(ctx, func(c *imapclient.Client) error {
+			err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 				data, err := c.Status(ld.Mailbox, &imap.StatusOptions{
 					NumMessages: true,
 					NumUnseen:   true,
@@ -143,7 +143,7 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) ([]*imap.L
 	}
 
 	var listData []*imap.ListData
-	if err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	if err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		data, err := c.List("", "*", listOptions).Collect()
 		if err != nil {
 			return err

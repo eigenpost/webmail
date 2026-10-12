@@ -204,11 +204,9 @@ func TestListFolders_LiveRoundTripEveryCall(t *testing.T) {
 	// external change on the IMAP server between calls) and confirm the
 	// second call reflects it rather than returning a cached copy of the
 	// first call's result.
-	srv.mu.Lock()
-	srv.folders = []fakeFolder{
+	srv.SetFolders([]fakeFolder{
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Exists: 99, Unseen: 5},
-	}
-	srv.mu.Unlock()
+	})
 
 	second, err := s.ListFolders(ctx)
 	if err != nil {
@@ -800,8 +798,8 @@ func TestListFolders_UsesListStatusWhenAvailable(t *testing.T) {
 	if _, err := s.ResolveSpecialFolder(ctx, SpecialFolderDrafts); err != nil {
 		t.Fatalf("ResolveSpecialFolder() error = %v", err)
 	}
-	if slices.Contains(srv.commands(), "STATUS") {
-		t.Fatalf("commands = %v, want no STATUS", srv.commands())
+	if slices.Contains(srv.Commands(), "STATUS") {
+		t.Fatalf("commands = %v, want no STATUS", srv.Commands())
 	}
 }
 
@@ -818,7 +816,7 @@ func TestResolveSpecialFolder_NoStatusRoundTrips(t *testing.T) {
 	if _, err := s.ResolveSpecialFolder(ctx, SpecialFolderDrafts); err != nil {
 		t.Fatalf("ResolveSpecialFolder() error = %v", err)
 	}
-	if slices.Contains(srv.commands(), "STATUS") {
-		t.Fatalf("commands = %v, want no STATUS", srv.commands())
+	if slices.Contains(srv.Commands(), "STATUS") {
+		t.Fatalf("commands = %v, want no STATUS", srv.Commands())
 	}
 }

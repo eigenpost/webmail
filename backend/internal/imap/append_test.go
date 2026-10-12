@@ -111,7 +111,7 @@ func TestAppendMessage(t *testing.T) {
 					t.Fatalf("appendMessage() uid = %d, want %d", uid, tt.wantUID)
 				}
 			}
-			if got := len(srv.messagesIn("Drafts")); got != tt.wantCount {
+			if got := len(srv.MessagesIn("Drafts")); got != tt.wantCount {
 				t.Fatalf("Drafts holds %d messages, want %d", got, tt.wantCount)
 			}
 		})

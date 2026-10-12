@@ -42,22 +42,43 @@ func (s *Session) FetchBodyPart(ctx context.Context, folder string, uid uint32, 
 	}
 
 	s.mu.Lock()
-	releaseLock := true
-	defer func() {
-		if releaseLock {
-			s.mu.Unlock()
+	rc, meta, err := s.fetchBodyLocked(ctx, folder, uid)
+	if err != nil && s.shouldRetryBodyLocked(ctx, err) {
+		// A read: reconnect once and retry (specs/010 research.md §4).
+		s.logger().Info("imap: fetch body part failed on a dropped connection; reconnecting once", "accountID", s.AccountID, "error", err)
+		if cerr := s.connectLocked(ctx, s.cfg); cerr == nil {
+			rc, meta, err = s.fetchBodyLocked(ctx, folder, uid)
 		}
-	}()
+	}
+	if err != nil {
+		s.mu.Unlock()
+		return nil, BodyPartMeta{}, err
+	}
+	// Ownership of s.mu transfers to the returned reader; it is released
+	// in bodyPartReader.Close().
+	return rc, meta, nil
+}
 
+// shouldRetryBodyLocked is shouldRetryRead for FetchBodyPart, which already
+// holds s.mu.
+func (s *Session) shouldRetryBodyLocked(ctx context.Context, err error) bool {
+	return ctx.Err() == nil && !isCtxErr(err) && s.broken && s.cfg.Host != ""
+}
+
+// fetchBodyLocked does FetchBodyPart's work with s.mu held. On success the
+// returned reader owns s.mu; on error s.mu is still held by the caller.
+func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32) (io.ReadCloser, BodyPartMeta, error) {
 	if s.conn == nil {
 		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: %w", &ErrUnavailable{Err: errors.New("session not connected")})
 	}
 
 	if s.selectedFolder != folder {
-		if err := s.awaitLocked(ctx, s.conn, func(c *imapclient.Client) error {
+		conn := s.conn
+		if err := s.awaitLocked(ctx, conn, func(c *imapclient.Client) error {
 			_, err := c.Select(folder, nil).Wait()
 			return err
 		}); err != nil {
+			s.noteResultLocked(conn, err)
 			if isCtxErr(err) {
 				s.logger().Info("imap: fetch body part: select canceled", "accountID", s.AccountID, "folder", folder, "error", err)
 				return nil, BodyPartMeta{}, err
@@ -118,6 +139,7 @@ func (s *Session) FetchBodyPart(ctx context.Context, folder string, uid uint32, 
 		// secondary to the not-found condition, but is still reported if
 		// present.
 		if err := cmd.Close(); err != nil {
+			s.noteResultLocked(conn, err)
 			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d: %w", uid, err)
 		}
 		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d not found in folder %q", uid, folder)
@@ -152,9 +174,6 @@ func (s *Session) FetchBodyPart(ctx context.Context, folder string, uid uint32, 
 
 	s.logger().Debug("imap: fetched body part", "accountID", s.AccountID, "folder", folder, "uid", uid, "size", meta.Size)
 
-	// Ownership of s.mu transfers to the returned reader; it is released in
-	// bodyPartReader.Close().
-	releaseLock = false
 	return &bodyPartReader{s: s, cmd: cmd, literal: literal}, meta, nil
 }
 
@@ -193,6 +212,7 @@ func (r *bodyPartReader) Close() error {
 	r.closed = true
 
 	err := r.cmd.Close()
+	r.s.noteResultLocked(r.s.conn, err)
 	r.s.mu.Unlock()
 	return err
 }

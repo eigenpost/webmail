@@ -164,11 +164,5 @@ func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
 func folderMessageCount(t *testing.T, srv *fakeIMAPServer, folder string) int {
 	t.Helper()
 
-	srv.mu.Lock()
-	defer srv.mu.Unlock()
-	idx := srv.findFolderIndexLocked(folder)
-	if idx < 0 {
-		return 0
-	}
-	return len(srv.folders[idx].Messages)
+	return len(srv.MessagesIn(folder))
 }

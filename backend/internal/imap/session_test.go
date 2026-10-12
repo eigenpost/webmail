@@ -355,13 +355,13 @@ func TestListMessages_PreviewFetchIsByteLimitedExceptOnGreenmail(t *testing.T) {
 				t.Fatalf("ListMessages() error = %v", err)
 			}
 			partial := false
-			for _, l := range srv.lines() {
+			for _, l := range srv.Lines() {
 				if strings.Contains(l, "FETCH") && strings.Contains(l, fmt.Sprintf("<0.%d>", snippetByteBudget)) {
 					partial = true
 				}
 			}
 			if partial != tt.wantPartial {
-				t.Fatalf("byte-limited preview fetch = %v, want %v; commands: %v", partial, tt.wantPartial, srv.lines())
+				t.Fatalf("byte-limited preview fetch = %v, want %v; commands: %v", partial, tt.wantPartial, srv.Lines())
 			}
 		})
 	}

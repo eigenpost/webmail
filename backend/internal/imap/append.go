@@ -86,7 +86,7 @@ func (s *Session) uidByMessageID(ctx context.Context, folder, messageID string) 
 	}
 
 	var searchData *imap.SearchData
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		data, err := c.UIDSearch(criteria, nil).Wait()
 		if err != nil {
 			return err

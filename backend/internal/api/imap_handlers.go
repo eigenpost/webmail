@@ -29,11 +29,16 @@ type ImapResolver func(ctx context.Context, accountID string) (imap.Engine, erro
 // account Engine resolution (accountID -> live Session/Engine) is now a
 // per-request concern (cmd/server/main.go, tasks.md T022) rather than one
 // Engine fixed at construction time -- see ImapResolver's doc comment.
-func NewImapHandlers(resolve ImapResolver) http.Handler {
+func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Handler {
+	cfg := imapHandlersConfig{}
+	for _, opt := range opts {
+		opt(&cfg)
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders", handleListFolders(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/previews", handleFetchPreviews(resolve, cfg.previewParallelism))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
 	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/flags", handleSetFlags(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
@@ -142,6 +147,11 @@ type messageResponse struct {
 	// from BODYSTRUCTURE fetched alongside Envelope/Flags/Snippet, never a
 	// second round trip.
 	HasAttachments bool `json:"hasAttachments"`
+	// PreviewPending is true when the list was requested with
+	// previews=deferred: Snippet is empty until POST .../previews fills it
+	// (specs/010 research.md §9). Omitted otherwise, so the default response
+	// is unchanged.
+	PreviewPending bool `json:"previewPending,omitempty"`
 }
 
 func handleListFolders(resolve ImapResolver) http.HandlerFunc {
@@ -489,6 +499,19 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 			}
 			window.BeforeDate = &beforeDate
 		}
+		// previews=deferred returns rows without preview text, for the client
+		// to fill in with POST .../previews (specs/010 research.md §9).
+		switch v := q.Get("previews"); v {
+		case "", "inline":
+		case "deferred":
+			window.DeferPreviews = true
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid previews query parameter: want inline or deferred, got " + strconv.Quote(v),
+			})
+			return
+		}
 
 		engine, err := resolve(r.Context(), accountID)
 		if err != nil {
@@ -518,6 +541,7 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 				Size:           m.Size,
 				Snippet:        m.Snippet,
 				HasAttachments: m.HasAttachments,
+				PreviewPending: m.PreviewPending,
 			})
 		}
 
@@ -819,16 +843,16 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 			writeImapError(w, err)
 			return
 		}
+		defer func() { _ = engine.Close(r.Context()) }()
 
 		body, meta, err := engine.FetchBodyPart(r.Context(), folder, uid, partPath)
 		if err != nil {
 			writeImapError(w, err)
 			return
 		}
-		// Close the body stream before the underlying Engine connection --
-		// the streamed literal depends on that connection staying open
-		// until fully read (research.md §4, feature 002).
-		defer func() { _ = engine.Close(r.Context()) }()
+		// Deferred after engine.Close, so it runs first: the streamed literal
+		// needs the connection until fully read (research.md §4, feature
+		// 002), and a pooled session can only be returned once it is free.
 		defer body.Close()
 
 		w.Header().Set("Content-Type", meta.MIMEType)

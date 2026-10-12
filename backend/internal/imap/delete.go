@@ -174,13 +174,17 @@ func (s *Session) hardDeleteSelected(ctx context.Context, folder string, uidSet 
 // \Deleted (most clients hide them; the next EXPUNGE by any client removes
 // them) and ErrUnsupported{Capability: "UIDPLUS"} is returned.
 func (s *Session) hardDeleteUIDPlusOnly(ctx context.Context, folder string, uidSet imap.UIDSet) error {
+	// STORE and UID EXPUNGE must not be pipelined: RFC 3501 §5.5 lets a
+	// server run commands sent without waiting concurrently, and Stalwart
+	// then expunged before the \Deleted flag landed, leaving the message
+	// (specs/010 T038, seen 2026-10-11).
 	if err := s.storeFlags(ctx, uidSet, imap.StoreFlagsAdd, []string{string(imap.FlagDeleted)}); err != nil {
 		return fmt.Errorf("store %s flag: %w", imap.FlagDeleted, err)
 	}
 
 	caps, capErr := s.Capabilities(ctx)
 	if capErr != nil || !hasCapability(caps, "UIDPLUS") {
-		s.logger().Warn("imap: hard delete: server lacks UIDPLUS; message left flagged \\Deleted", "accountID", s.AccountID, "folder", folder)
+		s.logger().Warn("imap: hard delete: server lacks UIDPLUS; message left \\Deleted", "accountID", s.AccountID, "folder", folder)
 		return &ErrUnsupported{Capability: "UIDPLUS"}
 	}
 

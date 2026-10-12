@@ -178,6 +178,11 @@ type Engine interface {
 	// \Seen (FR-016, FR-018).
 	SaveSentCopy(ctx context.Context, raw []byte) error
 
+	// FetchPreviews returns the preview text of each existing message in
+	// uids (at most MaxPreviewUIDs), keyed by UID -- the second half of a
+	// list fetched with FetchWindow.DeferPreviews (specs/010 research.md §9).
+	FetchPreviews(ctx context.Context, folder string, uids []uint32) (map[uint32]string, error)
+
 	// ServerFilesSentMail reports whether the provider stores mail
 	// submitted over SMTP in Sent by itself -- Gmail (X-GM-EXT-1) or a known
 	// Microsoft 365 / Outlook.com host -- so SaveSentCopy must be skipped to
@@ -351,6 +356,10 @@ type FetchWindow struct {
 	Limit      int        // max messages to return
 	Before     uint32     // UID tiebreak cursor
 	BeforeDate *time.Time // date cursor; nil = start from newest
+	// DeferPreviews leaves the preview text out (Snippet empty,
+	// PreviewPending set), so rows come back faster; the caller fetches the
+	// previews with FetchPreviews (specs/010 research.md §9).
+	DeferPreviews bool
 }
 
 // Folder represents one IMAP mailbox/folder.
@@ -453,6 +462,10 @@ type MessageSummary struct {
 	// itself about whether it "has an attachment" depending on which view
 	// is looking.
 	HasAttachments bool
+	// PreviewPending is set when the list was fetched with
+	// FetchWindow.DeferPreviews: Snippet is empty because it was not
+	// fetched yet, not because the message has no text.
+	PreviewPending bool
 }
 
 // BodyPartMeta describes a fetched MIME part's metadata, returned alongside

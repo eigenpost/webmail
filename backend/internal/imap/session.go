@@ -6,10 +6,12 @@ import (
 	"crypto/tls"
 	"errors"
 	"fmt"
+	"io"
 	"log/slog"
 	"net"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -48,6 +50,28 @@ type Session struct {
 	// Server GreenMail v2.1.0 ready"), used only to work around known
 	// server bugs (partialFetchSafe).
 	greeting string
+
+	// cfg is the config of the last successful Connect, kept so
+	// runReadCommand can reconnect after a dropped connection (read.go).
+	cfg SessionConfig
+	// broken is set when a command failed because the connection itself
+	// failed (transport error or cancellation), as opposed to a NO/BAD
+	// answer. A broken Session must not be reused (Usable).
+	broken bool
+	// lastUsed is when the last command finished (LastUsed).
+	lastUsed time.Time
+	// notify, when set (EnableUnilateralNotifications), receives a signal
+	// whenever the server reports a change on its own initiative (EXISTS,
+	// EXPUNGE, FETCH) -- watching sessions only (idle.go).
+	notify chan struct{}
+	// live is the current connection, readable without s.mu so Abort can
+	// interrupt a command (an IDLE) that holds s.mu.
+	live atomic.Pointer[imapclient.Client]
+	// specialNames caches EnsureSpecialFolder's result per kind for the life
+	// of the connection: folder names only, never mail data. It is not
+	// cleared by ResetSelection, only by (re)connecting, and selectDrafts
+	// re-resolves when a SELECT of a cached name fails (specs/010 T038).
+	specialNames map[SpecialFolder]string
 }
 
 // logger returns s.Logger, falling back to slog.Default() when unset, so
@@ -71,6 +95,14 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 
 	s.mu.Lock()
 	defer s.mu.Unlock()
+	return s.connectLocked(ctx, cfg)
+}
+
+// connectLocked is Connect with s.mu already held.
+func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
 
 	// Close any existing (possibly half-open) connection before retrying,
 	// so Connect is safe to call repeatedly.
@@ -108,7 +140,7 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 	}
 
 	greeting := &greetingRecorder{}
-	client, err := dialRecordingGreeting(cfg.TLSMode, cfg.Host, addr, greeting)
+	client, err := dialRecordingGreeting(cfg.TLSMode, cfg.Host, addr, greeting, s.unilateralHandler())
 	if err != nil {
 		s.logger().Error("imap: connect: dial failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: err})
@@ -123,6 +155,12 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 			return fmt.Errorf("imap: connect: login: %w", err)
 		}
 		s.logger().Error("imap: connect: login failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
+		// Only the server answering NO means the credentials were rejected;
+		// a connection that failed during LOGIN says nothing about them.
+		var imapErr *imap.Error
+		if !errors.As(err, &imapErr) {
+			return fmt.Errorf("imap: connect: login: %w", &ErrUnavailable{Err: err})
+		}
 		return fmt.Errorf("imap: connect: login: %w", &ErrReauthRequired{Err: err})
 	}
 
@@ -147,8 +185,13 @@ func (s *Session) Connect(ctx context.Context, cfg SessionConfig) error {
 	}
 
 	s.conn = client
+	s.live.Store(client)
 	s.capabilities = caps
 	s.greeting = greeting.Line()
+	s.cfg = cfg
+	s.broken = false
+	s.specialNames = nil
+	s.lastUsed = time.Now()
 
 	s.logger().Info("imap: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "capabilityCount", len(caps))
 
@@ -223,9 +266,12 @@ func (s *Session) runCommand(ctx context.Context, fn func(*imapclient.Client) er
 		return fmt.Errorf("imap: command: %w", &ErrUnavailable{Err: errors.New("session not connected")})
 	}
 
-	return s.awaitLocked(ctx, s.conn, func(c *imapclient.Client) error {
+	conn := s.conn
+	err := s.awaitLocked(ctx, conn, func(c *imapclient.Client) error {
 		return fn(c)
 	})
+	s.noteResultLocked(conn, err)
+	return err
 }
 
 // awaitLocked runs fn(client) in a goroutine and blocks until either it
@@ -272,27 +318,29 @@ func isCtxErr(err error) bool {
 // writes LOGIN before it has read the greeting, so a two-way tap would see
 // the client's credentials first). With STARTTLS the greeting arrives in
 // plaintext before the upgrade.
-func dialRecordingGreeting(mode TLSMode, host, addr string, greeting *greetingRecorder) (*imapclient.Client, error) {
+func dialRecordingGreeting(mode TLSMode, host, addr string, greeting *greetingRecorder, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, error) {
 	dialer := &net.Dialer{Timeout: 30 * time.Second}
+	opts := &imapclient.Options{UnilateralDataHandler: unilateral}
 	switch mode {
 	case TLSModeTLS:
 		conn, err := tls.DialWithDialer(dialer, "tcp", addr, &tls.Config{ServerName: host, NextProtos: []string{"imap"}})
 		if err != nil {
 			return nil, err
 		}
-		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, nil), nil
+		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, opts), nil
 	case TLSModeStartTLS:
 		conn, err := dialer.Dial("tcp", addr)
 		if err != nil {
 			return nil, err
 		}
-		return imapclient.NewStartTLS(&greetingConn{Conn: conn, rec: greeting}, &imapclient.Options{TLSConfig: &tls.Config{ServerName: host}})
+		opts.TLSConfig = &tls.Config{ServerName: host}
+		return imapclient.NewStartTLS(&greetingConn{Conn: conn, rec: greeting}, opts)
 	case TLSModeNone:
 		conn, err := dialer.Dial("tcp", addr)
 		if err != nil {
 			return nil, err
 		}
-		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, nil), nil
+		return imapclient.New(&greetingConn{Conn: conn, rec: greeting}, opts), nil
 	default:
 		return nil, fmt.Errorf("unknown TLS mode %q", mode)
 	}
@@ -350,4 +398,113 @@ func (g *greetingRecorder) Line() string {
 		return ""
 	}
 	return strings.TrimRight(string(g.buf), "\r")
+}
+
+// noteResultLocked records a finished command on conn: the time, and
+// whether its error means the connection itself failed. Callers must hold
+// s.mu.
+func (s *Session) noteResultLocked(conn *imapclient.Client, err error) {
+	s.lastUsed = time.Now()
+	if err == nil {
+		return
+	}
+	if isCtxErr(err) || isTransportErr(err) || connClosed(conn) {
+		s.broken = true
+	}
+}
+
+// isTransportErr reports whether err came from the connection failing
+// (EOF, a closed or reset socket, a network timeout) rather than from the
+// server answering NO or BAD.
+func isTransportErr(err error) bool {
+	if err == nil || isCtxErr(err) {
+		return false
+	}
+	var imapErr *imap.Error
+	if errors.As(err, &imapErr) {
+		return false
+	}
+	var netErr net.Error
+	return errors.Is(err, io.EOF) || errors.Is(err, io.ErrUnexpectedEOF) ||
+		errors.Is(err, net.ErrClosed) || errors.Is(err, io.ErrClosedPipe) ||
+		errors.As(err, &netErr)
+}
+
+// connClosed reports whether conn's read loop has stopped. go-imap marks
+// the client logged out before it fails the pending commands, so this is
+// reliable right after a command returned.
+func connClosed(conn *imapclient.Client) bool {
+	if conn == nil {
+		return true
+	}
+	if conn.State() == imap.ConnStateLogout {
+		return true
+	}
+	select {
+	case <-conn.Closed():
+		return true
+	default:
+		return false
+	}
+}
+
+// Usable reports whether the Session can serve another request: it is
+// connected, no command has failed on a broken connection, and the server
+// has not closed the connection.
+func (s *Session) Usable() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.conn != nil && !s.broken && !connClosed(s.conn)
+}
+
+// ResetSelection forgets the selected folder, so the next folder operation
+// issues a fresh SELECT and sees every change made since (specs/010
+// research.md §3).
+func (s *Session) ResetSelection() {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.selectedFolder = ""
+}
+
+// LastUsed returns when the last command finished (or the connect, if no
+// command ran since).
+func (s *Session) LastUsed() time.Time {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastUsed
+}
+
+// Ping checks the connection with a NOOP.
+func (s *Session) Ping(ctx context.Context) error {
+	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		return c.Noop().Wait()
+	})
+	if err != nil {
+		return fmt.Errorf("imap: ping: %w", err)
+	}
+	return nil
+}
+
+// Logout ends the IMAP session politely (LOGOUT) when the connection is
+// still usable, then closes it. The connection is closed either way.
+func (s *Session) Logout(ctx context.Context) error {
+	var err error
+	if s.Usable() {
+		err = s.runCommand(ctx, func(c *imapclient.Client) error {
+			return c.Logout().Wait()
+		})
+	}
+	if cerr := s.Close(ctx); err == nil {
+		err = cerr
+	}
+	return err
+}
+
+// Abort closes the connection at once, without waiting for a command in
+// progress (an IDLE holds the session for minutes): that command fails and
+// the session becomes unusable. For closing watching sessions.
+func (s *Session) Abort() {
+	if c := s.live.Load(); c != nil {
+		_ = c.Close()
+	}
 }

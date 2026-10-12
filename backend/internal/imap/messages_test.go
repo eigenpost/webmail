@@ -617,8 +617,7 @@ func TestListMessages_LiveRoundTripEveryCall(t *testing.T) {
 	// external change on the IMAP server between calls) and confirm the
 	// second call reflects it rather than returning a cached copy of the
 	// first call's result.
-	srv.mu.Lock()
-	srv.folders = []fakeFolder{
+	srv.SetFolders([]fakeFolder{
 		{
 			Name:        "INBOX",
 			Delimiter:   "/",
@@ -630,8 +629,7 @@ func TestListMessages_LiveRoundTripEveryCall(t *testing.T) {
 				{UID: 1, Subject: "initial", Body: "initial-body"},
 			},
 		},
-	}
-	srv.mu.Unlock()
+	})
 
 	second, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 	if err != nil {

@@ -52,7 +52,7 @@ func TestSaveSentCopy(t *testing.T) {
 		if err := s.SaveSentCopy(ctx, rawTestMessage("s1@x", "sent")); err != nil {
 			t.Fatalf("SaveSentCopy() error = %v", err)
 		}
-		msgs := srv.messagesIn("Sent Items")
+		msgs := srv.MessagesIn("Sent Items")
 		if len(msgs) != 1 || !containsFold(msgs[0].Flags, `\Seen`) || containsFold(msgs[0].Flags, `\Draft`) {
 			t.Fatalf("Sent Items = %+v, want one \\Seen non-draft message", msgs)
 		}
@@ -66,7 +66,7 @@ func TestSaveSentCopy(t *testing.T) {
 		if err := s.SaveSentCopy(ctx, rawTestMessage("s1@x", "sent")); err != nil {
 			t.Fatalf("SaveSentCopy() error = %v", err)
 		}
-		if n := len(srv.messagesIn("Sent")); n != 1 {
+		if n := len(srv.MessagesIn("Sent")); n != 1 {
 			t.Fatalf("Sent holds %d messages, want 1", n)
 		}
 	})

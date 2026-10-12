@@ -89,6 +89,7 @@ type fakeEngine struct {
 	DeleteDraftFunc         func(uid uint32) error
 	SaveSentCopyFunc        func(raw []byte) error
 	ServerFilesSentMailFunc func() (bool, error)
+	FetchPreviewsFunc       func(folder string, uids []uint32) (map[uint32]string, error)
 
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
@@ -2217,4 +2218,11 @@ func (f *fakeEngine) ServerFilesSentMail(ctx context.Context) (bool, error) {
 		return f.ServerFilesSentMailFunc()
 	}
 	panic("fakeEngine: ServerFilesSentMailFunc not set")
+}
+
+func (f *fakeEngine) FetchPreviews(ctx context.Context, folder string, uids []uint32) (map[uint32]string, error) {
+	if f.FetchPreviewsFunc != nil {
+		return f.FetchPreviewsFunc(folder, uids)
+	}
+	panic("fakeEngine: FetchPreviewsFunc not set")
 }
