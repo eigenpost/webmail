@@ -7,9 +7,22 @@ import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
 import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
 
+/** A mocked `useMessages` result; `dataFor` defaults to the request it was called with. */
+type MockResult = Omit<UseMessagesResult, 'dataFor'> & Partial<Pick<UseMessagesResult, 'dataFor'>>
+
+const mockedUseMessages = vi.hoisted(() =>
+  vi.fn<(accountId: string, folder: string | null, win: MessageWindow) => MockResult>(),
+)
+
 vi.mock('@/hooks/use-messages', async () => {
   const actual = await vi.importActual<typeof import('@/hooks/use-messages')>('@/hooks/use-messages')
-  return { ...actual, useMessages: vi.fn() }
+  return {
+    ...actual,
+    useMessages: (accountId: string, folder: string | null, win: MessageWindow): UseMessagesResult => {
+      const result = mockedUseMessages(accountId, folder, win)
+      return { ...result, dataFor: result.dataFor ?? (folder === null ? null : { accountId, folder }) }
+    },
+  }
 })
 
 vi.mock('@/lib/api', async () => {
@@ -30,17 +43,15 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
-import { useMessages } from '@/hooks/use-messages'
 import { bulkMessageAction, emptyTrash, fetchPreviews, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
 
-const mockedUseMessages = vi.mocked(useMessages)
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
 const mockedSearchMessages = vi.mocked(searchMessages)
 const mockedEmptyTrash = vi.mocked(emptyTrash)
 const mockedBulkMessageAction = vi.mocked(bulkMessageAction)
 
-function makeResult(overrides: Partial<UseMessagesResult>): UseMessagesResult {
+function makeResult(overrides: Partial<UseMessagesResult>): MockResult {
   return {
     data: null,
     error: null,

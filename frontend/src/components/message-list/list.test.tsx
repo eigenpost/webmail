@@ -1,4 +1,5 @@
 import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { StrictMode, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
 import type { MessageSummary } from '@/lib/api-types'
@@ -190,5 +191,55 @@ describe('MessageListBody (scroll component)', () => {
     expect(second).toHaveAttribute('tabindex', '0')
     expect(scrollIntoView).toHaveBeenCalledTimes(1)
     expect(scrollIntoView.mock.contexts[0]).toBe(second)
+  })
+})
+
+describe.each([
+  ['', (ui: ReactNode) => ui],
+  [' (StrictMode)', (ui: ReactNode) => <StrictMode>{ui}</StrictMode>],
+])('MessageList folder switches%s', (_label, wrap) => {
+  beforeEach(() => {
+    mockedListMessages.mockReset()
+    mockedFetchPreviews.mockReset()
+    mockedFetchPreviews.mockResolvedValue({})
+    FakeIntersectionObserver.instances = []
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+  })
+  afterEach(() => {
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function list(folder: string | null) {
+    return wrap(<MessageList accountId="acc" folder={folder} selectedUid={null} onSelectMessage={vi.fn()} />)
+  }
+
+  it('shows the rows of a folder chosen after mounting', async () => {
+    mockedListMessages.mockImplementation(
+      () => new Promise((resolve) => setTimeout(() => resolve(page(200, 5)), 20)),
+    )
+    const { rerender } = render(list(null))
+    rerender(list('INBOX'))
+
+    await screen.findByText('Subject 200', undefined, SLOW)
+    expect(screen.getByText('Subject 196')).toBeInTheDocument()
+    expect(mockedFetchPreviews).toHaveBeenCalledWith('acc', 'INBOX', [200, 199, 198, 197, 196])
+  })
+
+  it("shows only the new folder's rows when switched while a page is in flight", async () => {
+    const inbox = deferred<MessageSummary[]>()
+    const sent = deferred<MessageSummary[]>()
+    mockedListMessages.mockImplementation((_account, folder) => (folder === 'INBOX' ? inbox.promise : sent.promise))
+    const { rerender } = render(list('INBOX'))
+    rerender(list('Sent'))
+
+    await act(async () => inbox.resolve(page(200, 3)))
+    expect(screen.queryByText('Subject 200')).not.toBeInTheDocument()
+
+    await act(async () => sent.resolve(page(500, 3)))
+    await screen.findByText('Subject 500', undefined, SLOW)
+    expect(screen.queryByText('Subject 200')).not.toBeInTheDocument()
+    expect(mockedFetchPreviews).toHaveBeenCalledTimes(1)
+    expect(mockedFetchPreviews).toHaveBeenCalledWith('acc', 'Sent', [500, 499, 498])
   })
 })

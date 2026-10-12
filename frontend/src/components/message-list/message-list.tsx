@@ -39,7 +39,7 @@
  * open message and so lives in `message-view.tsx`'s menu instead). This header already
  * carries the folder's name and is the one place always visible while Trash is open.
  */
-import { forwardRef, useEffect, useEffectEvent, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
 import { BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
 import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
@@ -124,16 +124,17 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // result is tagged with the generation current when it started.
   const listGeneration = useRef(0)
   const searchGeneration = useRef(0)
-  function resetList(): number {
+  // Stable (refs and dispatch only), so effects can list them as dependencies.
+  const resetList = useCallback((): number => {
     listGeneration.current += 1
     listDispatch({ type: 'reset', generation: listGeneration.current })
     return listGeneration.current
-  }
-  function resetSearch(): number {
+  }, [])
+  const resetSearch = useCallback((): number => {
     searchGeneration.current += 1
     searchDispatch({ type: 'reset', generation: searchGeneration.current })
     return searchGeneration.current
-  }
+  }, [])
   // The last committed state, for handlers that resume after an `await` and need to
   // read (never write back) the rows as they are now — e.g. to pick the next message.
   const latest = useRef<{ list: ListState; search: ListState; selectedUid: number | null }>({
@@ -193,9 +194,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setBulkError(null)
     setBulkFailures([])
     setPendingLargeBulkAction(null)
-  }, [accountId, folder])
+  }, [accountId, folder, resetList, resetSearch])
 
-  const { data, error, loading, refetch } = useMessages(accountId, folder, win)
+  const { data, error, dataFor, loading, refetch } = useMessages(accountId, folder, win)
   const {
     hasActiveSearch,
     results: searchResultsData,
@@ -207,7 +208,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   useEffect(() => {
     const generation = resetSearch()
     searchDispatch({ type: 'pageLoaded', generation, rows: searchResultsData, hasMore: false })
-  }, [searchResultsData])
+  }, [searchResultsData, resetSearch])
 
   // A changed query or scope clears the selection in both lists (F11), so a bulk
   // action never acts on messages that are no longer shown.
@@ -248,36 +249,40 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // page's previews still land after the next page has loaded. Results tagged with an
   // older generation (the folder or list changed since) are dropped.
   //
-  // The effect reacts to a new page or error only; the folder and account it belongs
-  // to are read as they are now (an effect event), since on a switch `useMessages`
-  // still holds the previous folder's page until the new one lands.
-  const onPage = useEffectEvent((page: MessageSummary[] | null, pageError: Error | null) => {
-    if (pageError) {
-      pageBusy.current = false
-      listDispatch({ type: 'pageFailed', generation: listGeneration.current, error: pageError })
+  // A page or error is applied once, and only if it belongs to the account and folder
+  // shown now (`dataFor`): on a switch, `useMessages` still holds the previous folder's
+  // result until the new one lands, and that result is ignored.
+  const applied = useRef<{ data: MessageSummary[] | null; error: Error | null }>({ data: null, error: null })
+  useEffect(() => {
+    const isNewPage = data !== null && data !== applied.current.data
+    const isNewError = error !== null && error !== applied.current.error
+    applied.current = { data, error }
+    if (!isNewPage && !isNewError) return
+    if (dataFor === null || dataFor.accountId !== accountId || dataFor.folder !== folder) return
+
+    pageBusy.current = false
+    if (error !== null) {
+      listDispatch({ type: 'pageFailed', generation: listGeneration.current, error })
       return
     }
-    if (page === null || folder === null) return
-    pageBusy.current = false
+    if (data === null) return
     const generation = pageKind.current === 'more' ? listGeneration.current : resetList()
+    const pageFolder = dataFor.folder
     listDispatch({
       type: 'pageLoaded',
       generation,
-      rows: page.map((message) => ({ folder, message })),
-      hasMore: page.length >= PAGE_SIZE,
+      rows: data.map((message) => ({ folder: pageFolder, message })),
+      hasMore: data.length >= PAGE_SIZE,
     })
 
-    const pending = page.filter((m) => m.previewPending).map((m) => m.uid)
+    const pending = data.filter((m) => m.previewPending).map((m) => m.uid)
     if (pending.length === 0) return
-    fetchAllPreviews(accountId, folder, pending)
+    fetchAllPreviews(dataFor.accountId, pageFolder, pending)
       .catch(() => ({}) as Record<number, string>) // keep the rows, with empty previews
       .then((previews) => {
-        listDispatch({ type: 'previewsLoaded', generation, folder, previews, uids: pending })
+        listDispatch({ type: 'previewsLoaded', generation, folder: pageFolder, previews, uids: pending })
       })
-  })
-  useEffect(() => {
-    onPage(data, error)
-  }, [data, error])
+  }, [data, error, dataFor, accountId, folder, resetList])
 
   // Cursors off the last loaded page (`list.pages`): ListMessages sorts by envelope
   // date rather than uid, so `before`/`beforeDate` travel together

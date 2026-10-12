@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergePreviews, useMessages } from '@/hooks/use-messages'
 import type { MessageSummary } from '@/lib/api-types'
@@ -45,6 +45,7 @@ describe('useMessages', () => {
 
     expect(result.current.loading).toBe(false)
     expect(result.current.data).toBeNull()
+    expect(result.current.dataFor).toBeNull()
     expect(listMessages).not.toHaveBeenCalled()
   })
 
@@ -59,6 +60,7 @@ describe('useMessages', () => {
 
     expect(result.current.data).toEqual(messages)
     expect(result.current.error).toBeNull()
+    expect(result.current.dataFor).toEqual({ accountId: 'test', folder: 'INBOX' })
     expect(listMessages).toHaveBeenCalledWith('test', 'INBOX', { limit: 20, deferPreviews: true })
   })
 
@@ -71,6 +73,7 @@ describe('useMessages', () => {
 
     expect(result.current.data).toBeNull()
     expect(result.current.error?.message).toBe('boom')
+    expect(result.current.dataFor).toEqual({ accountId: 'test', folder: 'INBOX' })
   })
 
   it('re-fetches when folder changes', async () => {
@@ -104,6 +107,31 @@ describe('useMessages', () => {
 
     await waitFor(() => expect(listMessages).toHaveBeenCalledTimes(2))
     expect(listMessages).toHaveBeenLastCalledWith('test', 'INBOX', { limit: 20, before: 500, deferPreviews: true })
+  })
+
+  it('keeps the previous folder as dataFor until the new folder lands, and drops a cancelled page', async () => {
+    let resolveInbox!: (rows: MessageSummary[]) => void
+    let resolveSent!: (rows: MessageSummary[]) => void
+    vi.mocked(listMessages)
+      .mockResolvedValueOnce(messages)
+      .mockReturnValueOnce(new Promise((resolve) => (resolveInbox = resolve)))
+      .mockReturnValueOnce(new Promise((resolve) => (resolveSent = resolve)))
+    const { result, rerender } = renderHook(({ folder }) => useMessages('test', folder, {}), {
+      initialProps: { folder: 'Drafts' },
+    })
+    await waitFor(() => expect(result.current.dataFor).toEqual({ accountId: 'test', folder: 'Drafts' }))
+
+    rerender({ folder: 'INBOX' })
+    rerender({ folder: 'Sent' })
+    expect(result.current.dataFor).toEqual({ accountId: 'test', folder: 'Drafts' })
+
+    const sentRows = [{ ...messages[0], uid: 5 }]
+    await act(async () => {
+      resolveInbox([{ ...messages[0], uid: 4 }])
+      resolveSent(sentRows)
+    })
+    expect(result.current.data).toEqual(sentRows)
+    expect(result.current.dataFor).toEqual({ accountId: 'test', folder: 'Sent' })
   })
 
   it('refetch() manually triggers another call', async () => {

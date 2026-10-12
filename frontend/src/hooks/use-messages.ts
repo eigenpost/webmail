@@ -21,9 +21,18 @@ export interface MessageWindow {
   beforeDate?: string
 }
 
+/** The request a result belongs to. */
+export interface MessagesRequest {
+  accountId: string
+  folder: string
+}
+
 export interface UseMessagesResult {
   data: MessageSummary[] | null
   error: ApiError | Error | null
+  /** The request `data`/`error` came from; `null` when neither is set. On a switch,
+   * the previous folder's result is still held until the new one lands. */
+  dataFor: MessagesRequest | null
   loading: boolean
   refetch: () => void
 }
@@ -71,6 +80,7 @@ export function useMessages(
 ): UseMessagesResult {
   const [data, setData] = useState<MessageSummary[] | null>(null)
   const [error, setError] = useState<ApiError | Error | null>(null)
+  const [dataFor, setDataFor] = useState<MessagesRequest | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [version, setVersion] = useState<number>(0)
 
@@ -86,6 +96,7 @@ export function useMessages(
     if (folder === null) {
       setData(null)
       setError(null)
+      setDataFor(null)
       setLoading(false)
       return
     }
@@ -99,12 +110,14 @@ export function useMessages(
         if (cancelled) return
         setData(messages)
         setError(null)
+        setDataFor({ accountId, folder })
         setLoading(false)
       })
       .catch((err: unknown) => {
         if (cancelled) return
         setData(null)
         setError(err instanceof Error ? err : new Error(String(err)))
+        setDataFor({ accountId, folder })
         setLoading(false)
       })
 
@@ -113,5 +126,5 @@ export function useMessages(
     }
   }, [accountId, folder, limit, before, beforeDate, version])
 
-  return { data, error, loading, refetch }
+  return { data, error, dataFor, loading, refetch }
 }
