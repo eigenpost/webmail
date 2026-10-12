@@ -82,11 +82,9 @@ func (s *Session) storeFlags(ctx context.Context, numSet imap.NumSet, op imap.St
 			return err
 		}
 		s.logger().Error("imap: store flags: STORE failed", "accountID", s.AccountID, "error", err)
-		// Per contracts/engine.go.md's Move doc (same taxonomy note applies
-		// here): a STORE failure most commonly means the UID no longer
-		// exists in the selected folder, not that the server is
-		// unreachable -- return a plain wrapped error (no sentinel type) so
-		// writeImapError's default branch maps it to 404 not_found.
+		// UID STORE on a UID that no longer exists succeeds (RFC 3501
+		// §6.4.8), so a NO here is an unexpected server reply, not a
+		// missing message: returned as is (500 internal_error at the API).
 		return err
 	}
 	return nil
@@ -187,11 +185,9 @@ func (s *Session) Move(ctx context.Context, folder string, uid uint32, destFolde
 			return 0, false, moveErr
 		}
 		s.logger().Error("imap: move: failed", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "error", moveErr)
-		// Per contracts/engine.go.md: e.g. a nonexistent destFolder returns a
-		// plain wrapped error (no sentinel type), which writeImapError's
-		// default branch maps to 404 not_found -- same as any other "no such
-		// mailbox" NO response elsewhere in this package.
-		return 0, false, fmt.Errorf("imap: move: uid %d from %q to %q: %w", uid, folder, destFolder, moveErr)
+		// A destFolder the server reports missing is ErrNotFound (404);
+		// any other failure is returned as is.
+		return 0, false, fmt.Errorf("imap: move: uid %d from %q to %q: %w", uid, folder, destFolder, missingMailboxFailure(destFolder, moveErr))
 	}
 
 	newUID, ok = destUIDFromMoveData(data)

@@ -393,7 +393,7 @@ func TestSend_InvalidAttachmentRejectedBeforeMailFrom(t *testing.T) {
 }
 
 // TestComposeMIME_OverCapFails proves composing stops with
-// errMessageTooLarge once the bounded buffer's cap is reached, so a message
+// ErrMessageTooLarge once the bounded buffer's cap is reached, so a message
 // over maxMessageBytes is never held whole. It uses a small cap through the
 // same writer path; a real 35 MiB compose is too slow for the unit suite.
 func TestComposeMIME_OverCapFails(t *testing.T) {
@@ -408,18 +408,74 @@ func TestComposeMIME_OverCapFails(t *testing.T) {
 
 	out := &boundedBuffer{max: 16 * 1024}
 	err := writeMessage(out, buildHeader(msg, false), msg)
-	if !errors.Is(err, errMessageTooLarge) {
-		t.Fatalf("writeMessage() error = %v, want errMessageTooLarge", err)
+	if !errors.Is(err, ErrMessageTooLarge) {
+		t.Fatalf("writeMessage() error = %v, want ErrMessageTooLarge", err)
 	}
 	if out.buf.Len() > out.max {
 		t.Fatalf("buffer holds %d bytes, cap %d", out.buf.Len(), out.max)
 	}
-	if maxMessageBytes != 35<<20 {
-		t.Fatalf("maxMessageBytes = %d, want 35 MiB (the compose request cap)", maxMessageBytes)
+	if got := maxMessageBytes.Load(); got != 35<<20 {
+		t.Fatalf("maxMessageBytes = %d, want 35 MiB (the compose request cap)", got)
+	}
+}
+
+// TestSend_OverCapIsTooLarge covers the 413 path end to end through the
+// package API: an attachment that composes past maxMessageBytes fails Send
+// with an *ErrInvalidMessage wrapping ErrMessageTooLarge (which the API
+// maps to 413 payload_too_large), before any SMTP command.
+func TestSend_OverCapIsTooLarge(t *testing.T) {
+	big := func() OutgoingMessage {
+		return OutgoingMessage{
+			From:     "alice@example.com",
+			To:       []string{"bob@example.com"},
+			TextBody: "big",
+			// 8 KiB raw is about 11 KiB as base64, over the lowered cap.
+			Attachments: []Attachment{{Filename: "big.bin", Content: io.LimitReader(zeroReader{}, 8<<10)}},
+		}
+	}
+
+	defer SetMaxMessageBytesForTest(4 << 10)()
+	srv := newFakeSMTPServer(t)
+	defer srv.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	_, err := (&Client{}).Send(ctx, testSMTPConfig(srv.Addr()), big())
+	var invalid *ErrInvalidMessage
+	if !errors.As(err, &invalid) || !errors.Is(err, ErrMessageTooLarge) {
+		t.Fatalf("Send() error = %v, want *ErrInvalidMessage wrapping ErrMessageTooLarge", err)
+	}
+	if n := srv.mailCount(); n != 0 {
+		t.Errorf("server saw %d MAIL command(s), want 0", n)
+	}
+}
+
+// TestComposeStored_OverCapFails: drafts and Sent copies are bounded like
+// a delivered message, with the same small-cap writer path as
+// TestComposeMIME_OverCapFails (the real 35 MiB case runs end to end in
+// internal/api TestSaveDraftHandler_ComposedOverCap).
+func TestComposeStored_OverCapFails(t *testing.T) {
+	msg := OutgoingMessage{
+		TextBody:    "big",
+		Attachments: []Attachment{{Filename: "big.bin", Content: io.LimitReader(zeroReader{}, 64*1024)}},
+	}
+	out := &boundedBuffer{max: 16 * 1024}
+	if err := writeMessage(out, buildHeader(msg, true), msg); !errors.Is(err, ErrMessageTooLarge) {
+		t.Fatalf("writeMessage() error = %v, want ErrMessageTooLarge", err)
 	}
 }
 
 type zeroReader struct{}
+
+// TestMaxMessageBytes_Production pins the production cap at the 35 MiB of
+// the compose request cap, and SetMaxMessageBytesForTest's restore.
+func TestMaxMessageBytes_Production(t *testing.T) {
+	restore := SetMaxMessageBytesForTest(1)
+	restore()
+	if got := maxMessageBytes.Load(); got != 35<<20 || defaultMaxMessageBytes != 35<<20 {
+		t.Fatalf("maxMessageBytes = %d (default %d), want 35 MiB", got, defaultMaxMessageBytes)
+	}
+}
 
 func (zeroReader) Read(p []byte) (int, error) {
 	clear(p)

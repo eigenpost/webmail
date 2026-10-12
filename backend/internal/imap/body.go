@@ -86,7 +86,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 				return nil, BodyPartMeta{}, err
 			}
 			s.logger().Error("imap: fetch body part: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
-			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: select %q: %w", folder, &ErrUnavailable{Err: err})
+			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: select %q: %w", folder, selectFailure(folder, err))
 		}
 		s.selectedFolder = folder
 	}
@@ -144,7 +144,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 			s.noteResultLocked(conn, err)
 			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d: %w", uid, err)
 		}
-		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d not found in folder %q", uid, folder)
+		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: %w", &ErrNotFound{Folder: folder, UID: uid})
 	}
 
 	var literal imap.LiteralReader

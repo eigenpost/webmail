@@ -63,10 +63,8 @@ type Engine interface {
 	// anything is copied (specs/011 research.md R1). destFolder is a
 	// real folder name (typically the result of ResolveSpecialFolder), not a
 	// symbolic role -- this keeps Move general enough to reuse for a future
-	// "move to any folder" feature. If destFolder doesn't exist, returns a
-	// plain wrapped error (none of the three sentinel types) -- same as any
-	// other "no such mailbox" IMAP `NO` response elsewhere in this package --
-	// which writeImapError's default branch already maps to 404 not_found.
+	// "move to any folder" feature. If folder or destFolder doesn't exist,
+	// returns ErrNotFound (404 not_found at the API).
 	//
 	// IMAP UIDs are unique only within one mailbox: the moved message gets a
 	// *new* UID in destFolder, unrelated to uid. newUID/ok surface that new

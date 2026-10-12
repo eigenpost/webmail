@@ -19,6 +19,7 @@ import (
 	"github.com/emersion/go-message/mail"
 
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
 // fullDraftJSON is a draft request body exercising every DraftInput field.
@@ -66,7 +67,7 @@ func TestSaveDraftHandler(t *testing.T) {
 		{name: "empty draft is valid", body: `{}`, wantStatus: http.StatusCreated},
 		{name: "malformed json", body: `{`, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
 		{name: "invalid attachment base64", body: `{"attachments":[{"filename":"a","contentBase64":"!!!"}]}`, wantStatus: http.StatusBadRequest, wantError: "invalid_request"},
-		{name: "reauth", body: `{}`, saveErr: &imap.ErrReauthRequired{Err: errors.New("no")}, wantStatus: http.StatusUnauthorized, wantError: "reauth_required"},
+		{name: "reauth", body: `{}`, saveErr: &imap.ErrReauthRequired{Err: errors.New("no")}, wantStatus: http.StatusConflict, wantError: "reauth_required"},
 		{name: "uid unknown", body: `{}`, saveErr: &imap.ErrUIDUnknown{Folder: "Drafts"}, wantStatus: http.StatusBadGateway, wantError: "imap_unavailable"},
 	}
 
@@ -241,7 +242,7 @@ func TestDeleteDraftHandler(t *testing.T) {
 		wantError  string
 	}{
 		{name: "deleted", wantStatus: http.StatusNoContent},
-		{name: "missing uid", deleteErr: errors.New("imap: delete draft: uid 812 not found"), wantStatus: http.StatusNotFound, wantError: "not_found"},
+		{name: "missing uid", deleteErr: &imap.ErrNotFound{Folder: "Drafts", UID: 812}, wantStatus: http.StatusNotFound, wantError: "not_found"},
 		{name: "server lacks UIDPLUS", deleteErr: &imap.ErrUnsupported{Capability: "UIDPLUS"}, wantStatus: http.StatusNotFound, wantError: "unsupported_extension"},
 	}
 
@@ -329,5 +330,27 @@ func TestDraftRoundTrip(t *testing.T) {
 	}
 	if text != "plain body" || html != "<p>html body</p>" || attachment != "attached notes" {
 		t.Fatalf("bodies = %q / %q / attachment %q, want all fields intact", text, html, attachment)
+	}
+}
+
+// TestSaveDraftHandler_ComposedOverCap: a request under the body cap whose
+// composed message is over the message cap is 413 payload_too_large, not
+// 400, and nothing is saved (fakeEngine panics on SaveDraft). The message
+// cap is lowered to 4 KiB so this runs on a few KiB, not 35 MiB.
+func TestSaveDraftHandler_ComposedOverCap(t *testing.T) {
+	defer smtp.SetMaxMessageBytesForTest(4 << 10)()
+	content := base64.StdEncoding.EncodeToString(make([]byte, 8<<10))
+	body := `{"textBody":"x","attachments":[{"filename":"a.bin","mimeType":"application/octet-stream","contentBase64":"` + content + `"}]}`
+	if len(body) >= maxComposeRequestBytes {
+		t.Fatalf("request is %d bytes, want it under the %d cap", len(body), maxComposeRequestBytes)
+	}
+	h := NewDraftHandlers(fixedImapResolver(&fakeEngine{}), NewAccountLocks())
+
+	rec := doDraftRequest(t, h, http.MethodPost, "/api/v1/accounts/acct1/drafts", body)
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want 413; body %.200s", rec.Code, rec.Body.String())
+	}
+	if got := decodeBody(t, rec); got["error"] != "payload_too_large" {
+		t.Fatalf("error = %v, want payload_too_large", got["error"])
 	}
 }

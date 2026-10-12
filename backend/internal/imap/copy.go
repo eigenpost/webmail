@@ -47,12 +47,9 @@ func (s *Session) Copy(ctx context.Context, folder string, uid uint32, destFolde
 			return 0, false, copyErr
 		}
 		s.logger().Error("imap: copy: failed", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "error", copyErr)
-		// Per contracts/engine.go.md's Move doc (same taxonomy note applies
-		// here): e.g. a nonexistent destFolder returns a plain wrapped error
-		// (no sentinel type), which writeImapError's default branch maps to
-		// 404 not_found -- same as any other "no such mailbox" NO response
-		// elsewhere in this package.
-		return 0, false, fmt.Errorf("imap: copy: uid %d from %q to %q: %w", uid, folder, destFolder, copyErr)
+		// A destFolder the server reports missing is ErrNotFound (404);
+		// any other failure is returned as is.
+		return 0, false, fmt.Errorf("imap: copy: uid %d from %q to %q: %w", uid, folder, destFolder, missingMailboxFailure(destFolder, copyErr))
 	}
 
 	newUID, ok = destUIDFromCopyData(data)

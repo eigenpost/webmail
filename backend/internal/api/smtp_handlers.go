@@ -75,10 +75,8 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 
 		cfg, err := resolveConfig(r.Context(), accountID)
 		if err != nil {
-			writeJSON(w, http.StatusBadGateway, map[string]any{
-				"error":   "imap_unavailable",
-				"message": err.Error(),
-			})
+			// Store or decryption failure: nothing to do with the server.
+			writeInternalError(w, r, err)
 			return
 		}
 
@@ -86,7 +84,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 		if err != nil {
 			// No recipient accepted (or delivery never started): nothing is
 			// written to Sent and any draft is left untouched (FR-012).
-			writeSmtpError(w, err)
+			writeSmtpError(w, r, err)
 			return
 		}
 
@@ -173,24 +171,25 @@ func sentCopyFailureReason(err error) string {
 	}
 }
 
-// writeSmtpError maps the Sender's error taxonomy (contracts/smtp-engine.go.md,
-// data-model.md's "Error types (SMTP addition)") to the shared HTTP error
-// body shape from contracts/rest-api.md's send-endpoint amendment.
-func writeSmtpError(w http.ResponseWriter, err error) {
-	var unavailable *smtp.ErrUnavailable
+// writeSmtpError maps the Sender's error taxonomy to the shared error body
+// (specs/011 contracts/error-codes.md): reauth 409, unavailable 502, a
+// missing extension 404, a refused message 422, an invalid message 400 (413
+// when it is over the 35 MiB cap), anything else 500 internal_error.
+func writeSmtpError(w http.ResponseWriter, r *http.Request, err error) {
 	var reauth *smtp.ErrReauthRequired
+	var unsupported *smtp.ErrUnsupported
 	var rejected *smtp.SendRejected
 	var invalid *smtp.ErrInvalidMessage
 
 	switch {
-	case errors.As(err, &unavailable):
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   "imap_unavailable",
+	case errors.As(err, &reauth):
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   "reauth_required",
 			"message": err.Error(),
 		})
-	case errors.As(err, &reauth):
-		writeJSON(w, http.StatusUnauthorized, map[string]any{
-			"error":   "reauth_required",
+	case errors.As(err, &unsupported):
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error":   "unsupported_extension",
 			"message": err.Error(),
 		})
 	case errors.As(err, &rejected):
@@ -199,15 +198,22 @@ func writeSmtpError(w http.ResponseWriter, err error) {
 			"message":  err.Error(),
 			"rejected": rejected.Rejected,
 		})
+	case errors.As(err, &invalid) && errors.Is(err, smtp.ErrMessageTooLarge):
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"error":   "payload_too_large",
+			"message": err.Error(),
+		})
 	case errors.As(err, &invalid):
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": err.Error(),
 		})
-	default:
+	case isUnavailable(err):
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error":   "imap_unavailable",
 			"message": err.Error(),
 		})
+	default:
+		writeInternalError(w, r, err)
 	}
 }

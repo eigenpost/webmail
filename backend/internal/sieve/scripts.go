@@ -53,7 +53,7 @@ func (c *Client) ListScripts(ctx context.Context, cfg SieveConfig) ([]ScriptSumm
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: listscripts: rejected", "accountID", cfg.AccountID, "reason", resp.Human)
-		return nil, &ScriptRejected{Reason: resp.Human}
+		return nil, &ScriptRejected{Reason: resp.Human, Code: resp.Code}
 	}
 
 	out := make([]ScriptSummary, 0, len(resp.Data))
@@ -95,7 +95,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: getscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return SieveScript{}, &ScriptRejected{Name: name, Reason: resp.Human}
+		return SieveScript{}, &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	content := strings.Join(resp.Data, "")
@@ -148,7 +148,7 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: putscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return &ScriptRejected{Name: name, Reason: resp.Human}
+		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	c.logger().Info("sieve: putscript: complete", "accountID", cfg.AccountID, "name", name)
@@ -178,7 +178,7 @@ func (c *Client) DeleteScript(ctx context.Context, cfg SieveConfig, name string)
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: deletescript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return &ScriptRejected{Name: name, Reason: resp.Human}
+		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	c.logger().Info("sieve: deletescript: complete", "accountID", cfg.AccountID, "name", name)
@@ -207,7 +207,7 @@ func (c *Client) SetActive(ctx context.Context, cfg SieveConfig, name string) er
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: setactive: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return &ScriptRejected{Name: name, Reason: resp.Human}
+		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	c.logger().Info("sieve: setactive: complete", "accountID", cfg.AccountID, "name", name)

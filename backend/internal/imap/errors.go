@@ -99,3 +99,39 @@ func (e *ErrUIDUnknown) Error() string {
 func (e *ErrUIDUnknown) Unwrap() error {
 	return e.Err
 }
+
+// ErrNotFound indicates the folder or message an operation targeted does
+// not exist: a SELECT the server answered NO (NONEXISTENT), a COPY/MOVE
+// whose destination the server reports missing (TRYCREATE/NONEXISTENT), or
+// a UID with no message behind it. The API layer maps this to 404
+// not_found (specs/011 contracts/error-codes.md); every other server NO is
+// an unexpected reply, not a not-found.
+type ErrNotFound struct {
+	// Folder is the mailbox that is missing, or that the missing message
+	// was looked up in.
+	Folder string
+	// UID is the missing message's UID; 0 when the folder itself is
+	// missing.
+	UID uint32
+	// Err is the server's response, when one caused this; nil when the
+	// absence was observed (e.g. no FETCH data for the UID).
+	Err error
+}
+
+func (e *ErrNotFound) Error() string {
+	var what string
+	if e.UID != 0 {
+		what = fmt.Sprintf("imap: message %d not found in %q", e.UID, e.Folder)
+	} else {
+		what = fmt.Sprintf("imap: folder %q not found", e.Folder)
+	}
+	if e.Err != nil {
+		return what + ": " + e.Err.Error()
+	}
+	return what
+}
+
+// Unwrap allows errors.Is/errors.As to reach the server's response.
+func (e *ErrNotFound) Unwrap() error {
+	return e.Err
+}

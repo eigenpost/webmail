@@ -87,13 +87,22 @@ type Attachment struct {
 // validation rules (data-model.md "OutgoingMessage" validation rules: non-
 // empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody)
 // before any SMTP connection was attempted (S016). The REST layer maps this
-// to 400 invalid_request (contracts/rest-api.md Amendment).
+// to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
+// payload_too_large when Err is ErrMessageTooLarge.
 type ErrInvalidMessage struct {
 	Reason string
+	// Err is the compose failure behind Reason, if any (e.g.
+	// ErrMessageTooLarge); nil for a validation failure.
+	Err error
 }
 
 func (e *ErrInvalidMessage) Error() string {
 	return "smtp: invalid message: " + e.Reason
+}
+
+// Unwrap allows errors.Is/errors.As to reach the compose failure.
+func (e *ErrInvalidMessage) Unwrap() error {
+	return e.Err
 }
 
 // validate checks msg against data-model.md's OutgoingMessage validation

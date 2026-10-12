@@ -507,7 +507,7 @@ func TestRenameFolder(t *testing.T) {
 			wantErr:       true,
 		},
 		{
-			name: "renaming a nonexistent folder surfaces the server's NO as a plain error",
+			name: "renaming a nonexistent folder surfaces the server's NO as ErrNotFound",
 			initial: []fakeFolder{
 				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 			},
@@ -614,7 +614,7 @@ func TestDeleteFolder(t *testing.T) {
 			wantErr:       true,
 		},
 		{
-			name: "deleting a nonexistent folder surfaces the server's NO as a plain error",
+			name: "deleting a nonexistent folder surfaces the server's NO as ErrNotFound",
 			initial: []fakeFolder{
 				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 			},

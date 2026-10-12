@@ -279,9 +279,9 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 			wantCode:   "imap_unavailable",
 		},
 		{
-			name:       "ErrReauthRequired maps to 401 reauth_required",
+			name:       "ErrReauthRequired maps to 409 reauth_required",
 			err:        &smtp.ErrReauthRequired{Err: errNewForTest("535 authentication failed")},
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusConflict,
 			wantCode:   "reauth_required",
 		},
 		{
@@ -292,6 +292,30 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 			wantStatus:   http.StatusUnprocessableEntity,
 			wantCode:     "send_rejected",
 			wantRejected: map[string]string{"bad@example.com": "550 no such user"},
+		},
+		{
+			name:       "over-cap ErrInvalidMessage maps to 413 payload_too_large",
+			err:        &smtp.ErrInvalidMessage{Reason: "compose: too large", Err: smtp.ErrMessageTooLarge},
+			wantStatus: http.StatusRequestEntityTooLarge,
+			wantCode:   "payload_too_large",
+		},
+		{
+			name:       "other ErrInvalidMessage maps to 400 invalid_request",
+			err:        &smtp.ErrInvalidMessage{Reason: "from is required"},
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "invalid_request",
+		},
+		{
+			name:       "ErrUnsupported maps to 404 unsupported_extension",
+			err:        &smtp.ErrUnsupported{Capability: "STARTTLS"},
+			wantStatus: http.StatusNotFound,
+			wantCode:   "unsupported_extension",
+		},
+		{
+			name:       "unclassified error maps to 500 internal_error",
+			err:        errNewForTest("smtp: unexpected reply"),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
 		},
 	}
 

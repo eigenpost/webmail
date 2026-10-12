@@ -118,10 +118,10 @@ func TestCopy_NoUIDPLUS(t *testing.T) {
 	}
 }
 
-// TestCopy_DestFolderNotFound_PlainError proves Copy's contract that a
-// nonexistent destFolder returns a plain wrapped error (none of the three
-// sentinel types), matching Move's equivalent contract.
-func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
+// TestCopy_DestFolderNotFound proves Copy's contract that a nonexistent
+// destFolder returns ErrNotFound for it (404 at the API), matching Move's
+// equivalent contract.
+func TestCopy_DestFolderNotFound(t *testing.T) {
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -145,7 +145,7 @@ func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
 
 	_, ok, err := s.Copy(ctx, "INBOX", 1, "NoSuchFolder")
 	if err == nil {
-		t.Fatalf("Copy() error = nil, want a plain wrapped error")
+		t.Fatalf("Copy() error = nil, want ErrNotFound")
 	}
 	if ok {
 		t.Errorf("Copy() ok = true on error, want false")
@@ -156,6 +156,10 @@ func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
 	var unsupported *ErrUnsupported
 	if errors.As(err, &unavailable) || errors.As(err, &reauth) || errors.As(err, &unsupported) {
 		t.Errorf("Copy() error = %v, want none of the three sentinel types", err)
+	}
+	var notFound *ErrNotFound
+	if !errors.As(err, &notFound) || notFound.Folder != "NoSuchFolder" {
+		t.Errorf("Copy() error = %v, want *ErrNotFound for folder NoSuchFolder", err)
 	}
 }
 

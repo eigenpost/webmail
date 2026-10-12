@@ -67,13 +67,13 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	}
 	flusher, ok := w.(http.Flusher)
 	if !ok {
-		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal", "message": "streaming unsupported"})
+		writeInternalError(w, r, errors.New("api: events: response writer cannot stream"))
 		return
 	}
 
 	userID, cfg, err := h.resolve(r.Context(), r.PathValue("accountID"))
 	if err != nil {
-		writeImapError(w, err)
+		writeImapError(w, r, err)
 		return
 	}
 	sub, err := h.events.Subscribe(r.Context(), userID, cfg, folder, r.Header.Get("Last-Event-ID"))
@@ -82,7 +82,7 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "folder not found"})
 			return
 		}
-		writeImapError(w, err)
+		writeImapError(w, r, err)
 		return
 	}
 	defer sub.Close()

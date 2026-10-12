@@ -450,3 +450,23 @@ func TestGetScript_MaxSizeScriptFits(t *testing.T) {
 		t.Fatalf("GetScript() = %d bytes, active %v; want %d bytes, active true", len(got.Content), got.Active, maxLiteralSize)
 	}
 }
+
+// TestResponseCode covers the RFC 5804 §1.3 response code carried into
+// ScriptRejected.Code, so the API can tell a missing script (NONEXISTENT,
+// 404) from any other refusal (422).
+func TestResponseCode(t *testing.T) {
+	for line, want := range map[string]string{
+		`NO (NONEXISTENT) "There is no script by that name"`: "NONEXISTENT",
+		`NO (nonexistent) "lower case"`:                      "NONEXISTENT",
+		`NO (QUOTA/MAXSIZE) "Script too large"`:              "QUOTA/MAXSIZE",
+		`NO (TAG "a1") "tagged"`:                             "TAG",
+		`NO "Syntax error"`:                                  "",
+		`NO`:                                                 "",
+		`OK`:                                                 "",
+		`NO (unterminated`:                                   "",
+	} {
+		if got := responseCode(line); got != want {
+			t.Errorf("responseCode(%q) = %q, want %q", line, got, want)
+		}
+	}
+}

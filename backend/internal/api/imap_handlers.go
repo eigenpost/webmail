@@ -160,7 +160,7 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			folders, err := engine.ListFolders(r.Context())
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -189,12 +189,12 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 			// and is surfaced via writeImapError same as ListFolders' own error.
 			trash, err := resolveSpecialFolderOrNil(r.Context(), engine, imap.SpecialFolderTrash)
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 			archive, err := resolveSpecialFolderOrNil(r.Context(), engine, imap.SpecialFolderArchive)
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -246,7 +246,7 @@ func handleSetFlags(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.SetFlags(r.Context(), folder, uid, body.Add, body.Remove); err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -274,7 +274,7 @@ func handleMoveMessage(resolve ImapResolver) http.HandlerFunc {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			newUID, ok, err := engine.Move(r.Context(), folder, uid, body.DestFolder)
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -315,7 +315,7 @@ func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			newUID, ok, err := engine.Copy(r.Context(), folder, uid, body.DestFolder)
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -348,7 +348,7 @@ func handlePermanentDelete(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.PermanentDelete(r.Context(), uid); err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -366,7 +366,7 @@ func handleEmptyTrash(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.EmptyTrash(r.Context()); err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -432,7 +432,7 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			messages, err := engine.ListMessages(r.Context(), folder, window)
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -525,7 +525,7 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 				Window:  window,
 			})
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -580,7 +580,7 @@ func handleCreateFolder(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.CreateFolder(r.Context(), body.Parent, body.Name); err != nil {
-				writeFolderMutationError(w, err)
+				writeFolderMutationError(w, r, err)
 				return
 			}
 
@@ -617,7 +617,7 @@ func handleRenameFolder(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.RenameFolder(r.Context(), folder, body.NewName); err != nil {
-				writeFolderMutationError(w, err)
+				writeFolderMutationError(w, r, err)
 				return
 			}
 
@@ -635,7 +635,7 @@ func handleDeleteFolder(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.DeleteFolder(r.Context(), folder); err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -653,7 +653,7 @@ func handleSubscribeFolder(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.SubscribeFolder(r.Context(), folder); err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -671,7 +671,7 @@ func handleUnsubscribeFolder(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.UnsubscribeFolder(r.Context(), folder); err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 
@@ -699,7 +699,7 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			body, meta, err := engine.FetchBodyPart(r.Context(), folder, uid, partPath)
 			if err != nil {
-				writeImapError(w, err)
+				writeImapError(w, r, err)
 				return
 			}
 			// Deferred inside withEngine's fn, so it runs before the engine is
@@ -730,7 +730,7 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 // maxBulkTargets is the request-shape cap FR-018/Clarifications document:
 // enforced here at the handler layer (not inside internal/imap -- research.md
 // §8's "Batch cap" note), before any Engine call, so a caller submitting an
-// over-cap batch gets a clean 400 rejection with nothing touched, rather
+// over-cap batch gets a clean 413 batch_too_large with nothing touched, rather
 // than internal/imap's Bulk* methods (which accept whatever target list
 // they're given) silently processing part of an oversized request.
 const maxBulkTargets = 500
@@ -779,7 +779,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 		}
 		// FR-018: reject before any Engine call so nothing is touched.
 		if len(body.Targets) > maxBulkTargets {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 				"error":   "batch_too_large",
 				"message": "targets must not exceed " + strconv.Itoa(maxBulkTargets) + " entries",
 			})
@@ -852,23 +852,31 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 	}
 }
 
-// writeImapError maps the Engine's error taxonomy (contracts/engine.go.md,
-// data-model.md "Error types") to the shared HTTP error body shape from
-// contracts/rest-api.md.
-func writeImapError(w http.ResponseWriter, err error) {
-	var unavailable *imap.ErrUnavailable
+// writeImapError maps the Engine's error taxonomy to the shared error body
+// (specs/011 contracts/error-codes.md):
+//
+//	ErrReauthRequired                   409 reauth_required
+//	ErrUnsupported                      404 unsupported_extension
+//	ErrProtectedFolder                  409 protected_folder
+//	ErrNotFound, ErrFolderGone          404 not_found
+//	ErrUnavailable, a dropped
+//	connection, a deadline              502 imap_unavailable
+//	anything else                       500 internal_error
+//
+// The last covers database, decryption and pool failures and unexpected
+// server replies: the body carries a generic message and the error itself
+// is only logged (writeInternalError).
+func writeImapError(w http.ResponseWriter, r *http.Request, err error) {
 	var reauth *imap.ErrReauthRequired
 	var unsupported *imap.ErrUnsupported
 	var protected *imap.ErrProtectedFolder
+	var notFound *imap.ErrNotFound
 
 	switch {
-	case errors.As(err, &unavailable):
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   "imap_unavailable",
-			"message": err.Error(),
-		})
 	case errors.As(err, &reauth):
-		writeJSON(w, http.StatusUnauthorized, map[string]any{
+		// 409, not 401: the Imapio session is fine, the stored mail
+		// credentials are not, so a client must not refresh its token.
+		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "reauth_required",
 			"message": err.Error(),
 		})
@@ -878,48 +886,86 @@ func writeImapError(w http.ResponseWriter, err error) {
 			"message": err.Error(),
 		})
 	case errors.As(err, &protected):
-		// contracts/search-folder-api.md: RenameFolder/DeleteFolder targeting
-		// a system/special-use folder (FR-008) -- 409 conflict with the
-		// "protected_folder" code, distinct from the generic "conflict" code
-		// writeFolderMutationError's fallback branch below uses.
+		// RenameFolder/DeleteFolder targeting a system/special-use folder
+		// (FR-008): distinct from writeFolderMutationError's "conflict".
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "protected_folder",
 			"message": err.Error(),
 		})
-	default:
+	case errors.As(err, &notFound), errors.Is(err, imap.ErrFolderGone):
 		writeJSON(w, http.StatusNotFound, map[string]any{
 			"error":   "not_found",
 			"message": err.Error(),
 		})
+	case isUnavailable(err):
+		writeJSON(w, http.StatusBadGateway, map[string]any{
+			"error":   "imap_unavailable",
+			"message": err.Error(),
+		})
+	default:
+		writeInternalError(w, r, err)
 	}
 }
 
-// writeFolderMutationError maps errors from CreateFolder/RenameFolder --
-// endpoints whose contract (contracts/search-folder-api.md) treats any
-// error that isn't one of the three sentinel types or ErrProtectedFolder as
-// a naming conflict (409 conflict, e.g. "already exists" or a server-side
-// policy rejection) rather than writeImapError's own shared default of 404
-// not_found. That 404 default fits DeleteFolder and every other IMAP
-// endpoint's "target doesn't exist" semantics, but not create/rename's
-// "server rejected this name" case -- so Create/RenameFolder's handlers use
-// this instead of writeImapError directly, while DeleteFolder keeps using
-// writeImapError unchanged (contracts/search-folder-api.md documents no
-// special non-protected-folder DeleteFolder error case).
-func writeFolderMutationError(w http.ResponseWriter, err error) {
-	var unavailable *imap.ErrUnavailable
+// writeFolderMutationError maps errors from CreateFolder/RenameFolder.
+// Their contract (contracts/search-folder-api.md) treats the server
+// refusing the name (already exists, a naming policy) as 409 conflict;
+// those refusals reach here as plain errors. Everything writeImapError
+// classifies -- including a missing source folder (404) and a dead
+// connection (502) -- keeps writeImapError's mapping.
+func writeFolderMutationError(w http.ResponseWriter, r *http.Request, err error) {
+	if isClassifiedImapError(err) {
+		writeImapError(w, r, err)
+		return
+	}
+	writeJSON(w, http.StatusConflict, map[string]any{
+		"error":   "conflict",
+		"message": err.Error(),
+	})
+}
+
+// isClassifiedImapError reports whether writeImapError maps err to
+// something other than 500 internal_error, or err is the request's own
+// context ending.
+func isClassifiedImapError(err error) bool {
 	var reauth *imap.ErrReauthRequired
 	var unsupported *imap.ErrUnsupported
 	var protected *imap.ErrProtectedFolder
+	var notFound *imap.ErrNotFound
+	return errors.As(err, &reauth) || errors.As(err, &unsupported) ||
+		errors.As(err, &protected) || errors.As(err, &notFound) ||
+		errors.Is(err, imap.ErrFolderGone) || isUnavailable(err) ||
+		errors.Is(err, context.Canceled)
+}
 
-	switch {
-	case errors.As(err, &unavailable), errors.As(err, &reauth), errors.As(err, &unsupported), errors.As(err, &protected):
-		writeImapError(w, err)
-	default:
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "conflict",
-			"message": err.Error(),
-		})
+// isUnavailable reports whether err means the mail server could not be
+// reached or did not answer in time: an ErrUnavailable from the protocol
+// packages, a connection that failed mid-command, or a deadline.
+func isUnavailable(err error) bool {
+	var unavailable *imap.ErrUnavailable
+	return errors.As(err, &unavailable) || imap.IsConnectionFailure(err) ||
+		errors.Is(err, context.DeadlineExceeded)
+}
+
+// internalErrorMessage is the whole message of every 500: internal error
+// text (database, decryption, server replies) never reaches the client.
+const internalErrorMessage = "internal error"
+
+// writeInternalError writes 500 internal_error with the generic message
+// and logs err with the account and route. err never carries credentials
+// or mail content: the protocol packages wrap server status lines and
+// local failures only.
+func writeInternalError(w http.ResponseWriter, r *http.Request, err error) {
+	level := slog.LevelError
+	if errors.Is(err, context.Canceled) {
+		// The client went away; nothing failed on our side.
+		level = slog.LevelInfo
 	}
+	slog.Default().Log(r.Context(), level, "api: request failed", "accountID", r.PathValue("accountID"), "method", r.Method, "route", r.Pattern, "error", err)
+	writeJSON(w, http.StatusInternalServerError, map[string]any{
+		"error":   "internal_error",
+		"message": internalErrorMessage,
+	})
 }
 
 func writeJSON(w http.ResponseWriter, status int, v any) {

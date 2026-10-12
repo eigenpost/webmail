@@ -184,6 +184,7 @@ func (c *conn) readLine() (string, error) {
 // followed by a terminating OK/NO/BYE status line (RFC 5804 §1.3).
 type response struct {
 	Status string   // "OK", "NO", or "BYE"
+	Code   string   // response code, upper-cased (e.g. "NONEXISTENT"), if any
 	Human  string   // human-readable text from the status line, if any
 	Data   []string // data lines preceding the status line
 }
@@ -208,7 +209,7 @@ func (c *conn) readResponse() (*response, error) {
 		}
 		status, human, ok := parseStatusLine(line)
 		if ok {
-			return &response{Status: status, Human: human, Data: data}, nil
+			return &response{Status: status, Code: responseCode(line), Human: human, Data: data}, nil
 		}
 		total += len(line)
 		if len(data) >= maxResponseLines {
@@ -243,6 +244,26 @@ func parseStatusLine(line string) (status, human string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+// responseCode returns the response code of status line line, upper-cased
+// and without arguments (RFC 5804 §1.3: `NO (NONEXISTENT) "..."` gives
+// "NONEXISTENT"), or "" when it has none.
+func responseCode(line string) string {
+	rest := strings.TrimSpace(line)
+	if i := strings.IndexByte(rest, ' '); i >= 0 {
+		rest = strings.TrimSpace(rest[i+1:])
+	} else {
+		return ""
+	}
+	if !strings.HasPrefix(rest, "(") {
+		return ""
+	}
+	end := strings.IndexAny(rest, " )")
+	if end < 0 {
+		return ""
+	}
+	return strings.ToUpper(rest[1:end])
 }
 
 // unquote strips a single layer of surrounding double quotes, if present.

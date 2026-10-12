@@ -218,7 +218,7 @@ func TestWithEngine(t *testing.T) {
 				}
 				return engine, nil
 			}
-			writeErr := func(w http.ResponseWriter, err error) {
+			writeErr := func(w http.ResponseWriter, _ *http.Request, err error) {
 				if !errors.Is(err, errResolve) {
 					t.Errorf("writeErr got %v, want %v", err, errResolve)
 				}

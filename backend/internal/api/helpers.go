@@ -97,10 +97,10 @@ func parseUID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
 // with it and closes it once fn returns. A resolve failure is written with
 // writeErr and fn is not called. Anything fn defers (such as closing a
 // streamed body) runs before the engine is closed.
-func withEngine(w http.ResponseWriter, r *http.Request, resolve ImapResolver, writeErr func(http.ResponseWriter, error), fn func(engine imap.Engine)) {
+func withEngine(w http.ResponseWriter, r *http.Request, resolve ImapResolver, writeErr func(http.ResponseWriter, *http.Request, error), fn func(engine imap.Engine)) {
 	engine, err := resolve(r.Context(), r.PathValue("accountID"))
 	if err != nil {
-		writeErr(w, err)
+		writeErr(w, r, err)
 		return
 	}
 	defer closeEngine(r.Context(), engine)

@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -970,5 +971,66 @@ func TestContentHeadersFromBodyStructure(t *testing.T) {
 	want := "Content-Type: text/html; charset=ISO-8859-1\r\nContent-Transfer-Encoding: base64\r\n"
 	if got != want {
 		t.Fatalf("got %q, want %q", got, want)
+	}
+}
+
+// TestUnknownFolderIsNotFound is B16: a folder the server answers NO
+// [NONEXISTENT] for, and a UID with no message, are ErrNotFound (404 at the
+// API), never ErrUnavailable (502), on every path that selects or targets
+// one.
+func TestUnknownFolderIsNotFound(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
+		Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1,
+		Messages: []fakeMessage{{UID: 1, Subject: "hi", Body: "body"}},
+	}}))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v", err)
+	}
+	defer s.Close(context.Background())
+
+	fetchBody := func(folder string, uid uint32) error {
+		rc, _, err := s.FetchBodyPart(ctx, folder, uid, "")
+		if err == nil {
+			return rc.Close()
+		}
+		return err
+	}
+	tests := []struct {
+		name    string
+		run     func() error
+		wantUID uint32
+		folder  string
+	}{
+		{"list messages", func() error { _, err := s.ListMessages(ctx, "Nope", FetchWindow{Limit: 10}); return err }, 0, "Nope"},
+		{"set flags", func() error { return s.SetFlags(ctx, "Nope", 1, []string{`\Seen`}, nil) }, 0, "Nope"},
+		{"body of a missing folder", func() error { return fetchBody("Nope", 1) }, 0, "Nope"},
+		{"body of a missing uid", func() error { return fetchBody("INBOX", 99) }, 99, "INBOX"},
+		{"rename", func() error { return s.RenameFolder(ctx, "Nope", "Other") }, 0, "Nope"},
+		{"delete", func() error { return s.DeleteFolder(ctx, "Nope") }, 0, "Nope"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			err := tt.run()
+			var notFound *ErrNotFound
+			if !errors.As(err, &notFound) {
+				t.Fatalf("error = %v, want *ErrNotFound", err)
+			}
+			if notFound.Folder != tt.folder || notFound.UID != tt.wantUID {
+				t.Errorf("ErrNotFound = %+v, want folder %q uid %d", notFound, tt.folder, tt.wantUID)
+			}
+			var unavailable *ErrUnavailable
+			if errors.As(err, &unavailable) {
+				t.Errorf("error = %v is also ErrUnavailable", err)
+			}
+		})
+	}
+	// The session is still usable: a NO is an answer, not a dead connection.
+	if _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
+		t.Fatalf("ListMessages(INBOX) after the failures: %v", err)
 	}
 }

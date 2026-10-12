@@ -174,8 +174,8 @@ func TestEvents_Errors(t *testing.T) {
 	}
 	reauth := newFakeLiveEvents()
 	reauth.err = &imap.ErrReauthRequired{Err: errors.New("no")}
-	if rec := get(NewEventsHandler(reauth, staticLiveResolver), "?folder=INBOX"); rec.Code != http.StatusUnauthorized {
-		t.Errorf("rejected credentials: %d, want 401", rec.Code)
+	if rec := get(NewEventsHandler(reauth, staticLiveResolver), "?folder=INBOX"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "reauth_required") {
+		t.Errorf("rejected credentials: %d %s, want 409 reauth_required", rec.Code, rec.Body.String())
 	}
 }
 

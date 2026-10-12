@@ -68,7 +68,7 @@ func handleListScripts(manager sieve.Manager, resolveConfig SieveConfigResolver)
 
 		scripts, err := manager.ListScripts(r.Context(), cfg)
 		if err != nil {
-			writeSieveError(w, err, false)
+			writeSieveError(w, r, err, false)
 			return
 		}
 
@@ -94,7 +94,7 @@ func handleGetScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 			// GetScript's only per-name failure mode is "no such script" on
 			// the server, which contracts/rest-api.md's GET endpoint
 			// documents as 404 not_found rather than 422 script_rejected.
-			writeSieveError(w, err, true)
+			writeSieveError(w, r, err, true)
 			return
 		}
 
@@ -124,7 +124,7 @@ func handlePutScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 		}
 
 		if err := manager.PutScript(r.Context(), cfg, name, string(content)); err != nil {
-			writeSieveError(w, err, false)
+			writeSieveError(w, r, err, false)
 			return
 		}
 
@@ -141,7 +141,7 @@ func handleDeleteScript(manager sieve.Manager, resolveConfig SieveConfigResolver
 		name := r.PathValue("name")
 
 		if err := manager.DeleteScript(r.Context(), cfg, name); err != nil {
-			writeSieveError(w, err, false)
+			writeSieveError(w, r, err, false)
 			return
 		}
 
@@ -161,7 +161,7 @@ func handleActivateScript(manager sieve.Manager, resolveConfig SieveConfigResolv
 		}
 
 		if err := manager.SetActive(r.Context(), cfg, name); err != nil {
-			writeSieveError(w, err, false)
+			writeSieveError(w, r, err, false)
 			return
 		}
 
@@ -186,37 +186,29 @@ func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig Si
 			})
 			return sieve.SieveConfig{}, err
 		}
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   "imap_unavailable",
-			"message": err.Error(),
-		})
+		// Store or decryption failure: nothing to do with the server.
+		writeInternalError(w, r, err)
 		return sieve.SieveConfig{}, err
 	}
 
 	return cfg, nil
 }
 
-// writeSieveError maps the Manager's error taxonomy
-// (contracts/sieve-engine.go.md, data-model.md's "Error types (Sieve
-// addition)") to the shared HTTP error body shape from
-// contracts/rest-api.md's Sieve Amendment. notFoundOnReject is set by the
-// GET single-script handler, whose only ScriptRejected cause is an unknown
-// script name (documented there as 404 not_found rather than 422
-// script_rejected).
-func writeSieveError(w http.ResponseWriter, err error, notFoundOnReject bool) {
-	var unavailable *sieve.ErrUnavailable
+// writeSieveError maps the Manager's error taxonomy to the shared error
+// body (specs/011 contracts/error-codes.md): reauth 409, unavailable 502,
+// no ManageSieve 404 unsupported_extension, a script that does not exist
+// 404 not_found, any other refusal 422 script_rejected, anything else 500
+// internal_error. notFoundOnReject is set by the GET single-script handler,
+// whose only ScriptRejected cause is an unknown script name, for servers
+// that send no NONEXISTENT code.
+func writeSieveError(w http.ResponseWriter, r *http.Request, err error, notFoundOnReject bool) {
 	var reauth *sieve.ErrReauthRequired
 	var unsupported *sieve.ErrUnsupported
 	var rejected *sieve.ScriptRejected
 
 	switch {
-	case errors.As(err, &unavailable):
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   "imap_unavailable",
-			"message": err.Error(),
-		})
 	case errors.As(err, &reauth):
-		writeJSON(w, http.StatusUnauthorized, map[string]any{
+		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "reauth_required",
 			"message": err.Error(),
 		})
@@ -225,22 +217,22 @@ func writeSieveError(w http.ResponseWriter, err error, notFoundOnReject bool) {
 			"error":   "unsupported_extension",
 			"message": err.Error(),
 		})
+	case errors.As(err, &rejected) && (notFoundOnReject || rejected.Code == "NONEXISTENT"):
+		writeJSON(w, http.StatusNotFound, map[string]any{
+			"error":   "not_found",
+			"message": err.Error(),
+		})
 	case errors.As(err, &rejected):
-		if notFoundOnReject {
-			writeJSON(w, http.StatusNotFound, map[string]any{
-				"error":   "not_found",
-				"message": err.Error(),
-			})
-			return
-		}
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"error":   "script_rejected",
 			"message": err.Error(),
 		})
-	default:
+	case isUnavailable(err):
 		writeJSON(w, http.StatusBadGateway, map[string]any{
 			"error":   "imap_unavailable",
 			"message": err.Error(),
 		})
+	default:
+		writeInternalError(w, r, err)
 	}
 }

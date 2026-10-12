@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"sort"
@@ -526,7 +527,7 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 			return nil, err
 		}
 		s.logger().Error("imap: select folder: SELECT failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, &ErrUnavailable{Err: err}
+		return nil, selectFailure(folder, err)
 	}
 
 	s.mu.Lock()
@@ -534,6 +535,37 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 	s.mu.Unlock()
 
 	return data, nil
+}
+
+// selectFailure classifies a failed SELECT of folder (not a context
+// error): the server answering NO means the folder does not exist or
+// cannot be opened, so ErrNotFound; anything else (a dropped connection, a
+// BAD) is ErrUnavailable as before (specs/011 research.md R6, B16).
+func selectFailure(folder string, err error) error {
+	var imapErr *imap.Error
+	if errors.As(err, &imapErr) && imapErr.Type == imap.StatusResponseTypeNo {
+		return &ErrNotFound{Folder: folder, Err: err}
+	}
+	return &ErrUnavailable{Err: err}
+}
+
+// missingMailboxFailure returns ErrNotFound for folder when err is the
+// server saying it does not exist (NO [NONEXISTENT], NO [TRYCREATE] on
+// COPY/MOVE/APPEND, or IsNonexistent's wording), otherwise err unchanged.
+func missingMailboxFailure(folder string, err error) error {
+	var imapErr *imap.Error
+	if IsNonexistent(err) || (errors.As(err, &imapErr) && imapErr.Code == imap.ResponseCodeTryCreate) {
+		return &ErrNotFound{Folder: folder, Err: err}
+	}
+	return err
+}
+
+// IsConnectionFailure reports whether err is the connection to the server
+// failing (EOF, a closed or reset socket, a network timeout) rather than
+// the server answering, so the API layer can report it as unavailable
+// even when it reached the caller without an ErrUnavailable wrapper.
+func IsConnectionFailure(err error) bool {
+	return isTransportErr(err)
 }
 
 // mapFetchMessageBuffer maps one go-imap FetchMessageBuffer into a

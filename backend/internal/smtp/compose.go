@@ -4,20 +4,41 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-message/mail"
 )
 
-// maxMessageBytes caps the composed message Send delivers. It is the same
-// 35 MiB as the API's compose request cap (internal/api
-// maxComposeRequestBytes, specs/009 research.md §8); that constant is
-// unexported and api imports this package, so the value is repeated here.
-const maxMessageBytes = 35 << 20
+// defaultMaxMessageBytes caps the composed message Send delivers and
+// ComposeStored stores. It is the same 35 MiB as the API's compose request
+// cap (internal/api maxComposeRequestBytes, specs/009 research.md §8); that
+// constant is unexported and api imports this package, so the value is
+// repeated here.
+const defaultMaxMessageBytes = 35 << 20
 
-// errMessageTooLarge is returned by boundedBuffer once maxMessageBytes would
-// be exceeded.
-var errMessageTooLarge = errors.New("composed message exceeds the 35 MiB limit")
+// maxMessageBytes is the cap in force: defaultMaxMessageBytes, lowered only
+// by SetMaxMessageBytesForTest. Atomic so a test lowering it cannot race a
+// compose still running from an earlier test.
+var maxMessageBytes atomic.Int64
+
+func init() {
+	maxMessageBytes.Store(defaultMaxMessageBytes)
+}
+
+// SetMaxMessageBytesForTest lowers the composed-message cap to n bytes so
+// tests (here and in internal/api) can cross it with a few KiB instead of
+// composing 35 MiB. It returns a func restoring the previous cap. Never
+// call it outside tests.
+func SetMaxMessageBytesForTest(n int) (restore func()) {
+	prev := maxMessageBytes.Swap(int64(n))
+	return func() { maxMessageBytes.Store(prev) }
+}
+
+// ErrMessageTooLarge is returned (inside *ErrInvalidMessage from Send, or
+// as is from ComposeStored) once a composed message would exceed the cap
+// (35 MiB). The API layer maps it to 413 payload_too_large.
+var ErrMessageTooLarge = errors.New("composed message exceeds the 35 MiB limit")
 
 // boundedBuffer is a bytes.Buffer that refuses to grow past max bytes.
 type boundedBuffer struct {
@@ -27,7 +48,7 @@ type boundedBuffer struct {
 
 func (b *boundedBuffer) Write(p []byte) (int, error) {
 	if b.buf.Len()+len(p) > b.max {
-		return 0, errMessageTooLarge
+		return 0, ErrMessageTooLarge
 	}
 	return b.buf.Write(p)
 }
@@ -61,9 +82,9 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 
 	header := buildHeader(msg, false)
 
-	out := &boundedBuffer{max: maxMessageBytes}
+	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
 	if err := writeMessage(out, header, msg); err != nil {
-		return nil, nil, &ErrInvalidMessage{Reason: "compose: " + err.Error()}
+		return nil, nil, &ErrInvalidMessage{Reason: "compose: " + err.Error(), Err: err}
 	}
 
 	return bytes.NewReader(out.buf.Bytes()), recipients, nil
@@ -81,16 +102,17 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 //   - msg is not validated: a draft may have every field empty (FR-005).
 //
 // The result is a []byte because IMAP APPEND needs the literal's length up
-// front; callers bound its size at the HTTP layer (research.md §8).
+// front. It is bounded like a delivered message: past maxMessageBytes the
+// error wraps ErrMessageTooLarge.
 func ComposeStored(msg OutgoingMessage, messageID string, date time.Time) ([]byte, error) {
 	msg.MessageID = messageID
 	msg.Date = date
 
-	var buf bytes.Buffer
-	if err := writeMessage(&buf, buildHeader(msg, true), msg); err != nil {
+	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
+	if err := writeMessage(out, buildHeader(msg, true), msg); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return out.buf.Bytes(), nil
 }
 
 // buildHeader constructs the top-level mail.Header for msg. Bcc is written

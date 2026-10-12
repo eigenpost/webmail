@@ -312,11 +312,10 @@ func TestMove_CopyStoreExpungeFallback(t *testing.T) {
 	assertFolderMessageUIDs(t, srv, "Archive", []uint32{newUID})
 }
 
-// TestMove_DestFolderNotFound_PlainError proves Move's contract that a
-// nonexistent destFolder returns a plain wrapped error (none of the three
-// sentinel types), so writeImapError's default branch maps it to 404
-// not_found.
-func TestMove_DestFolderNotFound_PlainError(t *testing.T) {
+// TestMove_DestFolderNotFound proves Move's contract that a nonexistent
+// destFolder (the server's NO [TRYCREATE]) returns ErrNotFound for it, which
+// the API maps to 404 not_found, and none of the other sentinel types.
+func TestMove_DestFolderNotFound(t *testing.T) {
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -340,7 +339,7 @@ func TestMove_DestFolderNotFound_PlainError(t *testing.T) {
 
 	_, ok, err := s.Move(ctx, "INBOX", 1, "NoSuchFolder")
 	if err == nil {
-		t.Fatalf("Move() error = nil, want a plain wrapped error")
+		t.Fatalf("Move() error = nil, want ErrNotFound")
 	}
 	if ok {
 		t.Errorf("Move() ok = true on error, want false")
@@ -351,6 +350,10 @@ func TestMove_DestFolderNotFound_PlainError(t *testing.T) {
 	var unsupported *ErrUnsupported
 	if errors.As(err, &unavailable) || errors.As(err, &reauth) || errors.As(err, &unsupported) {
 		t.Errorf("Move() error = %v, want none of the three sentinel types", err)
+	}
+	var notFound *ErrNotFound
+	if !errors.As(err, &notFound) || notFound.Folder != "NoSuchFolder" || notFound.UID != 0 {
+		t.Errorf("Move() error = %v, want *ErrNotFound for folder NoSuchFolder", err)
 	}
 }
 

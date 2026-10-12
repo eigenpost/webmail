@@ -194,8 +194,7 @@ func applyStatus(f *Folder, st *imap.StatusData) {
 // Validation is deliberately minimal (non-empty name, sensible length,
 // research.md §4/Clarifications) -- deeper naming rules are left to the
 // server; a rejection surfaces as a plain wrapped error (no sentinel type),
-// which the API layer maps to 409 conflict rather than writeImapError's
-// shared 404 default (contracts/search-folder-api.md).
+// which the API layer maps to 409 conflict (contracts/search-folder-api.md).
 func (s *Session) CreateFolder(ctx context.Context, parent, name string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -283,7 +282,7 @@ func (s *Session) RenameFolder(ctx context.Context, folder, newName string) erro
 			return fmt.Errorf("imap: rename folder: %w", err)
 		}
 		s.logger().Error("imap: rename folder: RENAME failed", "accountID", s.AccountID, "folder", folder, "newName", newName, "error", err)
-		return fmt.Errorf("imap: rename folder %q to %q: %w", folder, newName, err)
+		return fmt.Errorf("imap: rename folder %q to %q: %w", folder, newName, missingMailboxFailure(folder, err))
 	}
 
 	s.logger().Debug("imap: renamed folder", "accountID", s.AccountID, "folder", folder, "newName", newName)
@@ -317,7 +316,7 @@ func (s *Session) DeleteFolder(ctx context.Context, folder string) error {
 			return fmt.Errorf("imap: delete folder: %w", err)
 		}
 		s.logger().Error("imap: delete folder: DELETE failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return fmt.Errorf("imap: delete folder %q: %w", folder, err)
+		return fmt.Errorf("imap: delete folder %q: %w", folder, missingMailboxFailure(folder, err))
 	}
 
 	s.logger().Debug("imap: deleted folder", "accountID", s.AccountID, "folder", folder)
@@ -362,7 +361,7 @@ func (s *Session) SubscribeFolder(ctx context.Context, folder string) error {
 			return fmt.Errorf("imap: subscribe folder: %w", err)
 		}
 		s.logger().Error("imap: subscribe folder: SUBSCRIBE failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return fmt.Errorf("imap: subscribe folder %q: %w", folder, err)
+		return fmt.Errorf("imap: subscribe folder %q: %w", folder, missingMailboxFailure(folder, err))
 	}
 
 	s.logger().Debug("imap: subscribed folder", "accountID", s.AccountID, "folder", folder)
@@ -384,7 +383,7 @@ func (s *Session) UnsubscribeFolder(ctx context.Context, folder string) error {
 			return fmt.Errorf("imap: unsubscribe folder: %w", err)
 		}
 		s.logger().Error("imap: unsubscribe folder: UNSUBSCRIBE failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return fmt.Errorf("imap: unsubscribe folder %q: %w", folder, err)
+		return fmt.Errorf("imap: unsubscribe folder %q: %w", folder, missingMailboxFailure(folder, err))
 	}
 
 	s.logger().Debug("imap: unsubscribed folder", "accountID", s.AccountID, "folder", folder)

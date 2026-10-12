@@ -45,7 +45,7 @@ func handleSaveDraft(resolve ImapResolver) http.HandlerFunc {
 		withEngine(w, r, resolve, writeDraftError, func(engine imap.Engine) {
 			folder, uid, err := engine.SaveDraft(r.Context(), raw, messageID)
 			if err != nil {
-				writeDraftError(w, err)
+				writeDraftError(w, r, err)
 				return
 			}
 
@@ -75,7 +75,7 @@ func handleReplaceDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerF
 			folder, newUID, oldRemoved, err := engine.ReplaceDraft(r.Context(), oldUID, raw, messageID)
 			unlock()
 			if err != nil {
-				writeDraftError(w, err)
+				writeDraftError(w, r, err)
 				return
 			}
 
@@ -97,7 +97,7 @@ func handleDeleteDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerFu
 			err := engine.DeleteDraft(r.Context(), uid)
 			unlock()
 			if err != nil {
-				writeDraftError(w, err)
+				writeDraftError(w, r, err)
 				return
 			}
 
@@ -118,7 +118,14 @@ func composeDraft(w http.ResponseWriter, r *http.Request) (messageID string, raw
 	messageID = smtp.GenerateMessageID()
 	raw, err := smtp.ComposeStored(toOutgoingMessage(req), messageID, time.Now())
 	if err != nil {
-		// The only input-dependent failure is invalid attachment base64.
+		if errors.Is(err, smtp.ErrMessageTooLarge) {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+				"error":   "payload_too_large",
+				"message": "could not compose draft: " + err.Error(),
+			})
+			return "", nil, false
+		}
+		// The other input-dependent failure is invalid attachment base64.
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": "could not compose draft: " + err.Error(),
@@ -147,7 +154,7 @@ func parseDraftUID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
 
 // writeDraftError adds the draft-specific errors (contracts/drafts-api.md)
 // in front of writeImapError's shared mapping.
-func writeDraftError(w http.ResponseWriter, err error) {
+func writeDraftError(w http.ResponseWriter, r *http.Request, err error) {
 	var gone *imap.ErrDraftGone
 	var uidUnknown *imap.ErrUIDUnknown
 
@@ -165,6 +172,6 @@ func writeDraftError(w http.ResponseWriter, err error) {
 			"message": err.Error(),
 		})
 	default:
-		writeImapError(w, err)
+		writeImapError(w, r, err)
 	}
 }
