@@ -62,6 +62,21 @@ just the one folder. Run `make seed` once after starting it to create the usual
 messages (idempotent — safe to re-run; `FORCE=1 make seed` reseeds messages into
 folders that already have some).
 
+## Running behind a proxy
+
+- **Live updates** use a long-lived `text/event-stream` response
+  (`GET /api/v1/accounts/{id}/events`). The backend sends
+  `X-Accel-Buffering: no`, flushes every event and writes a heartbeat every 25 s,
+  but a proxy in front of it must not buffer responses or close idle ones sooner
+  than about a minute. For nginx: `proxy_buffering off;` and
+  `proxy_read_timeout 120s;` on that path.
+- **One instance.** Kept-open IMAP connections and live-update watches live in
+  the backend process's memory. Running several backend instances works, but each
+  keeps its own connections (more per mail account) and a browser's live stream
+  must stay on one instance; there is no coordination between them.
+- Settings: see `backend/server.env.example` (`IMAPIO_IMAP_POOL=off` turns both
+  features off).
+
 ## License
 
 Imapio is licensed under the [GNU Affero General Public License v3.0](LICENSE).
