@@ -5,7 +5,7 @@ An IMAP webmail client: Go backend, React + shadcn/ui frontend.
 ## Layout
 
 - `backend/` — Go module (`github.com/imapio/imapio/backend`). IMAP access via
-  `go-imap`; exposes a structured RPC/REST API to the frontend.
+  `go-imap`; exposes a typed REST API to the frontend.
 - `frontend/` — React + TypeScript, built with Vite, styled with Tailwind CSS and
   shadcn/ui.
 - `.specify/` — Spec Kit workflow config and templates.
@@ -57,8 +57,8 @@ by tests or CI.
 for local dev (`docker compose -f backend/docker-compose.test.yml up -d greenmail`;
 plaintext IMAP on `localhost:3143`, account `test`/`testpass`). It only provisions
 `INBOX` for that account — real accounts show whatever folders their actual mail
-server has, and Imapio doesn't create folders itself, so a fresh Greenmail login has
-just the one folder. Run `make seed` once after starting it to create the usual
+server has. Imapio creates only `Drafts` when saving a draft needs one, so a fresh
+Greenmail login has just `INBOX`. Run `make seed` once after starting it to create the usual
 `Sent`/`Drafts`/`Trash`/`Junk`/`Archive` set and populate a handful of sample
 messages (idempotent — safe to re-run; `FORCE=1 make seed` reseeds messages into
 folders that already have some).
