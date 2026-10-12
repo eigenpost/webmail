@@ -132,7 +132,7 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 	}
 	defer cn.Close()
 
-	resp, err := awaitConn(ctx, cn, func(cc *conn) (*response, error) {
+	resp, err := runCommand(ctx, cn, func(cc *conn) (*response, error) {
 		if err := cc.writeLiteralLine(fmt.Sprintf("PUTSCRIPT %s {%d+}", quoteString(name), len(content)), content); err != nil {
 			return nil, err
 		}
@@ -215,13 +215,13 @@ func (c *Client) SetActive(ctx context.Context, cfg SieveConfig, name string) er
 }
 
 // runSimpleCommand writes cmd, then reads the resulting response, honoring
-// ctx cancellation via awaitConn — the common shape shared by every
+// ctx cancellation and the per-command deadline via runCommand — the common shape shared by every
 // no-literal-argument command (LISTSCRIPTS, GETSCRIPT, DELETESCRIPT,
 // SETACTIVE). PUTSCRIPT is the one exception, since its content argument
 // must be sent as a string literal (see writeLiteralLine / PutScript
 // above).
 func runSimpleCommand(ctx context.Context, c *conn, cmd string) (*response, error) {
-	return awaitConn(ctx, c, func(cc *conn) (*response, error) {
+	return runCommand(ctx, c, func(cc *conn) (*response, error) {
 		if err := cc.writeLine(cmd); err != nil {
 			return nil, err
 		}

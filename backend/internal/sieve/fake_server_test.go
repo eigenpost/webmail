@@ -33,6 +33,9 @@ type fakeSieveServer struct {
 	mu              sync.Mutex
 	rejectAuth      bool
 	noManageSieve   bool
+	rawGreeting     string
+	silent          bool
+	floodCmds       map[string]string
 	hangCmds        map[string]bool
 	scripts         map[string]string
 	active          string
@@ -61,6 +64,28 @@ func withSieveAuthReject() fakeSieveOption {
 // ErrUnsupported path, research.md §17).
 func withNoManageSieveGreeting() fakeSieveOption {
 	return func(s *fakeSieveServer) { s.noManageSieve = true }
+}
+
+// withSieveRawGreeting makes the server write raw (verbatim, no CRLF added)
+// before its normal capability greeting, so a test can inject an oversized
+// line or literal exactly as a hostile server would send it.
+func withSieveRawGreeting(raw string) fakeSieveOption {
+	return func(s *fakeSieveServer) { s.rawGreeting = raw }
+}
+
+// withSieveSilent makes the server accept the TCP connection and then send
+// nothing at all until Close(), simulating a server that never greets.
+func withSieveSilent() fakeSieveOption {
+	return func(s *fakeSieveServer) { s.silent = true }
+}
+
+// withSieveFloodCommand makes the server answer the named command with the
+// data line `line` repeated endlessly and no status line, until the client
+// hangs up or the server is Close()'d, simulating a hostile server trying
+// to exhaust the client's memory with an unbounded response.
+func withSieveFloodCommand(cmd, line string) fakeSieveOption {
+	cmd = strings.ToUpper(strings.TrimSpace(cmd))
+	return func(s *fakeSieveServer) { s.floodCmds[cmd] = line }
 }
 
 // withSieveHangCommand configures the server to never respond to the named
@@ -116,6 +141,7 @@ func newFakeSieveServer(t *testing.T, opts ...fakeSieveOption) *fakeSieveServer 
 		ln:              ln,
 		addr:            ln.Addr().String(),
 		hangCmds:        make(map[string]bool),
+		floodCmds:       make(map[string]string),
 		scripts:         make(map[string]string),
 		rejectPut:       make(map[string]string),
 		rejectDelete:    make(map[string]string),
@@ -182,6 +208,32 @@ func (s *fakeSieveServer) waitIfHang(cmd string) {
 	<-s.closed
 }
 
+// floodIfConfigured writes the configured flood line for cmd until a write
+// fails or the server closes, and reports whether cmd was a flood command.
+func (s *fakeSieveServer) floodIfConfigured(c *conn, cmd string) bool {
+	s.mu.Lock()
+	line, ok := s.floodCmds[cmd]
+	s.mu.Unlock()
+	if !ok {
+		return false
+	}
+	for {
+		select {
+		case <-s.closed:
+			return true
+		default:
+		}
+		if _, err := c.w.WriteString(line + "\r\n"); err != nil {
+			return true
+		}
+		if c.w.Buffered() > 32<<10 {
+			if err := c.w.Flush(); err != nil {
+				return true
+			}
+		}
+	}
+}
+
 func (s *fakeSieveServer) handleConn(nc net.Conn) {
 	defer s.wg.Done()
 	defer func() {
@@ -195,7 +247,23 @@ func (s *fakeSieveServer) handleConn(nc net.Conn) {
 
 	s.mu.Lock()
 	noMS := s.noManageSieve
+	raw := s.rawGreeting
+	silent := s.silent
 	s.mu.Unlock()
+
+	if silent {
+		<-s.closed
+		return
+	}
+
+	if raw != "" {
+		if _, err := c.w.WriteString(raw); err != nil {
+			return
+		}
+		if err := c.w.Flush(); err != nil {
+			return
+		}
+	}
 
 	if noMS {
 		// A reachable server that doesn't speak ManageSieve: send a line
@@ -239,6 +307,9 @@ func (s *fakeSieveServer) handleConn(nc net.Conn) {
 		kw = strings.ToUpper(kw)
 
 		s.waitIfHang(kw)
+		if s.floodIfConfigured(c, kw) {
+			return
+		}
 		select {
 		case <-s.closed:
 			return
