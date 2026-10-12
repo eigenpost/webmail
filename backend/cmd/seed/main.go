@@ -38,10 +38,12 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"mime/quotedprintable"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -66,7 +68,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("could not connect to %s — is the greenmail container running? (%v)", addr, err)
 	}
-	defer c.Close()
+	defer func() {
+		if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Printf("close connection to %s: %v", addr, err)
+		}
+	}()
 
 	if err := c.Login(user, pass).Wait(); err != nil {
 		log.Fatalf("login failed for %s@%s: %v", user, addr, err)
@@ -346,8 +352,14 @@ func encodeWordUTF8B(s string) string {
 func quotedPrintableString(s string) string {
 	var buf bytes.Buffer
 	w := quotedprintable.NewWriter(&buf)
-	_, _ = w.Write([]byte(s))
-	_ = w.Close()
+	// Writes go to a bytes.Buffer, which cannot fail; an error here is a
+	// broken invariant, so the seed stops rather than send a mangled body.
+	if _, err := w.Write([]byte(s)); err != nil {
+		log.Fatalf("quoted-printable encode: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		log.Fatalf("quoted-printable encode: %v", err)
+	}
 	return buf.String()
 }
 

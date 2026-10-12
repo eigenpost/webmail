@@ -130,7 +130,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 		cmd, msgData = res.cmd, res.msgData
 	case <-ctx.Done():
 		s.logger().Info("imap: fetch body part: canceled; closing connection to unblock", "accountID", s.AccountID, "folder", folder, "uid", uid, "error", ctx.Err())
-		_ = s.conn.Close()
+		closeClient(s.logger(), s.conn, "imap: fetch body part: close after cancel", "accountID", s.AccountID)
 		s.conn = nil
 		return nil, BodyPartMeta{}, ctx.Err()
 	}
@@ -164,7 +164,9 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 	}
 
 	if literal == nil {
-		_ = cmd.Close()
+		if err := cmd.Close(); err != nil {
+			s.logger().Debug("imap: fetch body part: close fetch without body section", "accountID", s.AccountID, "uid", uid, "error", err)
+		}
 		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d: server returned no body section", uid)
 	}
 

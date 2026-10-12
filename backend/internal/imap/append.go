@@ -35,7 +35,9 @@ func (s *Session) appendMessage(ctx context.Context, folder string, raw []byte, 
 	err := s.runCommand(ctx, func(c *imapclient.Client) error {
 		cmd := c.Append(folder, int64(len(raw)), &imap.AppendOptions{Flags: flags, Time: time.Now()})
 		if _, err := cmd.Write(raw); err != nil {
-			_ = cmd.Close()
+			if cerr := cmd.Close(); cerr != nil {
+				s.logger().Debug("imap: append: close after failed write", "accountID", s.AccountID, "error", cerr)
+			}
 			return err
 		}
 		if err := cmd.Close(); err != nil {

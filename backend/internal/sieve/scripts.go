@@ -40,7 +40,7 @@ func (c *Client) ListScripts(ctx context.Context, cfg SieveConfig) ([]ScriptSumm
 		c.logger().Error("sieve: listscripts: connect failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return nil, err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: listscripts: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "LISTSCRIPTS")
 	if err != nil {
@@ -82,7 +82,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 		c.logger().Error("sieve: getscript: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return SieveScript{}, err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: getscript: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "GETSCRIPT "+quoteString(name))
 	if err != nil {
@@ -130,7 +130,7 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 		c.logger().Error("sieve: putscript: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: putscript: close", "accountID", cfg.AccountID)
 
 	resp, err := runCommand(ctx, cn, func(cc *conn) (*response, error) {
 		if err := cc.writeLiteralLine(fmt.Sprintf("PUTSCRIPT %s {%d+}", quoteString(name), len(content)), content); err != nil {
@@ -165,7 +165,7 @@ func (c *Client) DeleteScript(ctx context.Context, cfg SieveConfig, name string)
 		c.logger().Error("sieve: deletescript: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: deletescript: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "DELETESCRIPT "+quoteString(name))
 	if err != nil {
@@ -194,7 +194,7 @@ func (c *Client) SetActive(ctx context.Context, cfg SieveConfig, name string) er
 		c.logger().Error("sieve: setactive: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: setactive: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "SETACTIVE "+quoteString(name))
 	if err != nil {

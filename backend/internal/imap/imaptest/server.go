@@ -2,6 +2,7 @@ package imaptest
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -353,9 +354,20 @@ func (s *Server) FetchedUIDs() []uint32 {
 func (s *Server) Close() {
 	s.closeOnce.Do(func() {
 		close(s.closed)
-		_ = s.ln.Close()
+		s.closeQuietly(s.ln, "listener")
 	})
 	s.wg.Wait()
+}
+
+// closeQuietly closes c, reporting a failure through the test log. A
+// socket that is already closed is not a failure: the fake closes the same
+// connection from several teardown paths (DropConnections, server Close,
+// handler exit). Callers run before Close returns, so the test is still
+// live for Logf.
+func (s *Server) closeQuietly(c io.Closer, what string) {
+	if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		s.t.Logf("imaptest: close %s: %v", what, err)
+	}
 }
 
 func (s *Server) acceptLoop() {
@@ -377,7 +389,7 @@ func (s *Server) acceptLoop() {
 
 func (s *Server) handleConn(conn net.Conn) {
 	defer s.wg.Done()
-	defer conn.Close()
+	defer s.closeQuietly(conn, "connection")
 
 	if s.refusing() {
 		return
@@ -386,12 +398,16 @@ func (s *Server) handleConn(conn net.Conn) {
 	// Unblock this connection's blocking reads/writes when the server is
 	// closed, so Close() never hangs waiting on a stuck-by-design
 	// connection (the hang-command tests rely on this).
+	// Counted in s.wg (handleConn's own count keeps it above zero) so that
+	// it, and its Logf, finish before Close returns.
 	done := make(chan struct{})
 	defer close(done)
+	s.wg.Add(1)
 	go func() {
+		defer s.wg.Done()
 		select {
 		case <-s.closed:
-			_ = conn.Close()
+			s.closeQuietly(conn, "connection on server close")
 		case <-done:
 		}
 	}()

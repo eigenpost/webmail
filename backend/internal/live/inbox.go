@@ -142,7 +142,9 @@ func (p *inboxPoller) poll(ctx context.Context, userID string, cfg imap.SessionC
 		return
 	}
 	messages, unseen, err := lease.FolderStatus(ctx, "INBOX")
-	_ = lease.Close(ctx)
+	if cerr := lease.Close(ctx); cerr != nil {
+		p.h.logger.Debug("live: inbox poll: release session", "accountID", p.accountID, "error", cerr)
+	}
 	if err != nil {
 		p.h.logger.Debug("live: inbox poll failed", "accountID", p.accountID, "error", err)
 		return

@@ -73,6 +73,9 @@ func (s *Session) unilateralHandler() *imapclient.UnilateralDataHandler {
 	if ch == nil {
 		return nil
 	}
+	// Captured now (called from connectLocked with s.mu held): the handler
+	// runs on go-imap's read goroutine, which must not read s's fields.
+	log, accountID := s.logger(), s.AccountID
 	signal := func() {
 		select {
 		case ch <- struct{}{}:
@@ -87,7 +90,11 @@ func (s *Session) unilateralHandler() *imapclient.UnilateralDataHandler {
 			}
 		},
 		Fetch: func(msg *imapclient.FetchMessageData) {
-			_, _ = msg.Collect() // must be consumed, or the reader stalls
+			// Must be consumed, or the reader stalls. The data is only a
+			// trigger, so a failed read is logged, not acted on.
+			if _, err := msg.Collect(); err != nil {
+				log.Debug("imap: unilateral fetch: collect", "accountID", accountID, "error", err)
+			}
 			signal()
 		},
 	}

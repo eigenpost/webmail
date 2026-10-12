@@ -96,6 +96,16 @@ func (c *conn) Close() error {
 	return c.nc.Close()
 }
 
+// closeConn closes c on a teardown or already-failing path, logging (not
+// returning) a close failure at Debug: the error that led here, if any, is
+// what the caller reports. A connection already closed (awaitConn closes it
+// on cancellation) is not worth a log line.
+func closeConn(log *slog.Logger, c *conn, msg string, attrs ...any) {
+	if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Debug(msg, append(attrs[:len(attrs):len(attrs)], "error", err)...)
+	}
+}
+
 // rebind re-wraps c's framing around a new net.Conn (used after a STARTTLS
 // upgrade swaps the underlying transport in place).
 func (c *conn) rebind(nc net.Conn) {
@@ -344,7 +354,7 @@ func awaitConn[T any](ctx context.Context, c *conn, fn func(*conn) (T, error)) (
 	case r := <-done:
 		return r.val, r.err
 	case <-ctx.Done():
-		_ = c.Close()
+		closeConn(slog.Default(), c, "sieve: close after cancel")
 		var zero T
 		return zero, ctx.Err()
 	}
@@ -447,7 +457,7 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 		return cc.readResponse()
 	})
 	if err != nil {
-		_ = c.Close()
+		closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 		if isCtxErr(err) {
 			return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", err)
 		}
@@ -458,7 +468,7 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 		return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
 	}
 	if greet.Status != "OK" {
-		_ = c.Close()
+		closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 		return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
 	}
 
@@ -466,7 +476,7 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 
 	if cfg.TLSMode == imap.TLSModeStartTLS {
 		if err := starttls(ctx, c, cfg.Host); err != nil {
-			_ = c.Close()
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
 				return nil, nil, fmt.Errorf("sieve: connect: starttls: %w", err)
 			}
@@ -479,14 +489,14 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 			return cc.readResponse()
 		})
 		if err != nil {
-			_ = c.Close()
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
 				return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", err)
 			}
 			return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: err})
 		}
 		if greet2.Status != "OK" {
-			_ = c.Close()
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: errors.New(greet2.Human)})
 		}
 		caps = capsFromData(greet2.Data)
@@ -494,7 +504,7 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 
 	if cfg.Username != "" {
 		if err := authenticate(ctx, c, cfg); err != nil {
-			_ = c.Close()
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
 				return nil, nil, fmt.Errorf("sieve: connect: auth: %w", err)
 			}

@@ -108,7 +108,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	// Close any existing (possibly half-open) connection before retrying,
 	// so Connect is safe to call repeatedly.
 	if s.conn != nil {
-		_ = s.conn.Close()
+		closeClient(s.logger(), s.conn, "imap: connect: close previous connection", "accountID", s.AccountID)
 		s.conn = nil
 	}
 	s.capabilities = nil
@@ -159,7 +159,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	if err := s.awaitLocked(ctx, client, func(c *imapclient.Client) error {
 		return c.Login(cfg.Username, cfg.Secret).Wait()
 	}); err != nil {
-		_ = client.Close()
+		closeClient(s.logger(), client, "imap: connect: close after failed setup", "accountID", cfg.AccountID)
 		if isCtxErr(err) {
 			s.logger().Info("imap: connect: login canceled", "accountID", cfg.AccountID, "error", err)
 			return fmt.Errorf("imap: connect: login: %w", err)
@@ -180,7 +180,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 		capSet, err = c.Capability().Wait()
 		return err
 	}); err != nil {
-		_ = client.Close()
+		closeClient(s.logger(), client, "imap: connect: close after failed setup", "accountID", cfg.AccountID)
 		if isCtxErr(err) {
 			s.logger().Info("imap: connect: capability discovery canceled", "accountID", cfg.AccountID, "error", err)
 			return fmt.Errorf("imap: connect: capability: %w", err)
@@ -193,7 +193,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	// the pool. If it already passed, the read loop has failed and the
 	// connection is useless.
 	if err := conn.endSetup(); err != nil {
-		closeClient(s.logger(), client)
+		closeClient(s.logger(), client, "imap: connect: close after failed setup", "accountID", cfg.AccountID)
 		s.logger().Error("imap: connect: handshake deadline", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return fmt.Errorf("imap: connect: %w", &ErrUnavailable{Err: err})
 	}
@@ -315,7 +315,7 @@ func (s *Session) awaitLocked(ctx context.Context, client *imapclient.Client, fn
 		return err
 	case <-ctx.Done():
 		s.logger().Info("imap: command canceled; closing connection to unblock", "accountID", s.AccountID, "error", ctx.Err())
-		_ = client.Close()
+		closeClient(s.logger(), client, "imap: close after cancel", "accountID", s.AccountID)
 		if s.conn == client {
 			s.conn = nil
 		}
@@ -411,12 +411,13 @@ func dialRecordingGreeting(ctx context.Context, deadline time.Time, mode TLSMode
 	return client, conn, nil
 }
 
-// closeClient closes a client being discarded during setup, logging (not
-// returning) a close failure: the setup error that led here is what the
+// closeClient closes a client being discarded (failed setup, canceled
+// command, replaced connection), logging (not returning) a close failure at
+// Debug under msg with attrs: the error that led here, if any, is what the
 // caller reports.
-func closeClient(log *slog.Logger, client *imapclient.Client) {
+func closeClient(log *slog.Logger, client io.Closer, msg string, attrs ...any) {
 	if err := client.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		log.Debug("imap: close after failed setup", "error", err)
+		log.Debug(msg, append(attrs[:len(attrs):len(attrs)], "error", err)...)
 	}
 }
 
@@ -659,6 +660,7 @@ func (s *Session) Logout(ctx context.Context) error {
 // the session becomes unusable. For closing watching sessions.
 func (s *Session) Abort() {
 	if c := s.live.Load(); c != nil {
-		_ = c.Close()
+		// No accountID: Abort runs without s.mu, and Connect writes it.
+		closeClient(s.logger(), c, "imap: abort")
 	}
 }

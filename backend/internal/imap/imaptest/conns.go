@@ -65,7 +65,7 @@ func (s *Server) DropConnections() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for cs := range s.conns {
-		_ = cs.conn.Close()
+		s.closeQuietly(cs.conn, "dropped connection")
 	}
 }
 

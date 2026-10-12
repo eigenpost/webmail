@@ -28,7 +28,9 @@ func main() {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
-		_, _ = w.Write([]byte("ok"))
+		if _, err := w.Write([]byte("ok")); err != nil {
+			logger.Debug("healthz: write response", "error", err)
+		}
 	})
 
 	// --- Account Management wiring (tasks.md T022) ---
