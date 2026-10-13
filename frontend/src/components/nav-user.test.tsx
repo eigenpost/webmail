@@ -85,7 +85,7 @@ describe('NavUser', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows a display name derived from the active account email, with an Administrator badge when applicable', () => {
+  it('shows a display name derived from the active account email', () => {
     mockedUseAccounts.mockReturnValue(
       makeAccountsResult({
         data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -103,7 +103,6 @@ describe('NavUser', () => {
 
     expect(screen.getAllByText('Alice').length).toBeGreaterThan(0)
     expect(screen.getAllByText('alice@example.com').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Administrator').length).toBeGreaterThan(0)
   })
 
   it('navigates to the account detail page when the current-account card is clicked', () => {
@@ -193,7 +192,9 @@ describe('NavUser', () => {
   })
 
   it('signs out and clears the session even if the request fails', async () => {
-    vi.mocked(logout).mockRejectedValueOnce(new Error('offline'))
+    const failure = new Error('offline')
+    vi.mocked(logout).mockRejectedValueOnce(failure)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const setUnauthenticated = vi.fn()
     mockedUseAccounts.mockReturnValue(
       makeAccountsResult({
@@ -207,5 +208,6 @@ describe('NavUser', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }))
 
     await waitFor(() => expect(setUnauthenticated).toHaveBeenCalled())
+    expect(warn).toHaveBeenCalledWith(expect.any(String), failure)
   })
 })

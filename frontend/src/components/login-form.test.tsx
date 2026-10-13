@@ -99,7 +99,7 @@ describe('LoginForm', () => {
     fillConnectionDetails()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't sign you in/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed')
     // Never reveals which field was wrong.
     expect(screen.queryByText(/password/i, { selector: '[role="alert"] *' })).not.toBeInTheDocument()
   })
@@ -114,7 +114,7 @@ describe('LoginForm', () => {
     fillConnectionDetails()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent(/could not be reached/i)
+    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable')
   })
 
   it('transitions to the two-factor step on two_factor_required', async () => {

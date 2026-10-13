@@ -2,20 +2,68 @@ package smtp
 
 import (
 	"bytes"
+	"errors"
 	"io"
+	"sync/atomic"
 	"time"
 
 	"github.com/emersion/go-message/mail"
 )
 
-// composeMIME turns msg into a streamed RFC 5322/MIME message, per S013 and
+// defaultMaxMessageBytes caps the composed message Send delivers and
+// ComposeStored stores. It is the same 35 MiB as the API's compose request
+// cap (internal/api maxComposeRequestBytes, specs/009 research.md §8); that
+// constant is unexported and api imports this package, so the value is
+// repeated here.
+const defaultMaxMessageBytes = 35 << 20
+
+// maxMessageBytes is the cap in force: defaultMaxMessageBytes, lowered only
+// by SetMaxMessageBytesForTest. Atomic so a test lowering it cannot race a
+// compose still running from an earlier test.
+var maxMessageBytes atomic.Int64
+
+func init() {
+	maxMessageBytes.Store(defaultMaxMessageBytes)
+}
+
+// SetMaxMessageBytesForTest lowers the composed-message cap to n bytes so
+// tests (here and in internal/api) can cross it with a few KiB instead of
+// composing 35 MiB. It returns a func restoring the previous cap. Never
+// call it outside tests.
+func SetMaxMessageBytesForTest(n int) (restore func()) {
+	prev := maxMessageBytes.Swap(int64(n))
+	return func() { maxMessageBytes.Store(prev) }
+}
+
+// ErrMessageTooLarge is returned (inside *ErrInvalidMessage from Send, or
+// as is from ComposeStored) once a composed message would exceed the cap
+// (35 MiB). The API layer maps it to 413 payload_too_large.
+var ErrMessageTooLarge = errors.New("composed message exceeds the 35 MiB limit")
+
+// boundedBuffer is a bytes.Buffer that refuses to grow past max bytes.
+type boundedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > b.max {
+		return 0, ErrMessageTooLarge
+	}
+	return b.buf.Write(p)
+}
+
+// composeMIME turns msg into a complete RFC 5322/MIME message, per S013 and
 // research.md §10 / data-model.md's OutgoingMessage notes:
 //
-//   - The returned io.Reader is the fully composed message (headers + body),
-//     produced via go-message/mail.Writer on the other end of an io.Pipe so
-//     that draining the reader (e.g. via the SMTP DATA command's writer)
-//     pulls Attachment.Content through in whatever chunks the caller reads
-//     in — this package never buffers attachment content in memory.
+//   - The whole message is composed (attachment content read and encoded)
+//     before Send issues any SMTP command, so invalid input -- e.g. bad
+//     base64 behind an Attachment.Content reader -- fails the send before
+//     MAIL FROM instead of truncating a message mid-DATA (specs/011
+//     research.md R2, B6). Any compose failure is an *ErrInvalidMessage.
+//   - Principle I: holding the message in memory is acceptable here only
+//     because it is size-bounded by maxMessageBytes; exceeding it is an
+//     *ErrInvalidMessage too. Attachment content is still read in chunks.
 //   - The returned []string is the full SMTP envelope recipient list
 //     (To ∪ Cc ∪ Bcc) the caller should RCPT TO. Bcc addresses are included
 //     here but are never written into the composed headers, so recipients
@@ -34,12 +82,12 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 
 	header := buildHeader(msg, false)
 
-	pr, pw := io.Pipe()
-	go func() {
-		pw.CloseWithError(writeMessage(pw, header, msg))
-	}()
+	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
+	if err := writeMessage(out, header, msg); err != nil {
+		return nil, nil, &ErrInvalidMessage{Reason: "compose: " + err.Error(), Err: err}
+	}
 
-	return pr, recipients, nil
+	return bytes.NewReader(out.buf.Bytes()), recipients, nil
 }
 
 // ComposeStored composes msg as a complete message for storing in a mail
@@ -54,16 +102,17 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 //   - msg is not validated: a draft may have every field empty (FR-005).
 //
 // The result is a []byte because IMAP APPEND needs the literal's length up
-// front; callers bound its size at the HTTP layer (research.md §8).
+// front. It is bounded like a delivered message: past maxMessageBytes the
+// error wraps ErrMessageTooLarge.
 func ComposeStored(msg OutgoingMessage, messageID string, date time.Time) ([]byte, error) {
 	msg.MessageID = messageID
 	msg.Date = date
 
-	var buf bytes.Buffer
-	if err := writeMessage(&buf, buildHeader(msg, true), msg); err != nil {
+	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
+	if err := writeMessage(out, buildHeader(msg, true), msg); err != nil {
 		return nil, err
 	}
-	return buf.Bytes(), nil
+	return out.buf.Bytes(), nil
 }
 
 // buildHeader constructs the top-level mail.Header for msg. Bcc is written

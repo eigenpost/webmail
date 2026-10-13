@@ -39,6 +39,10 @@ type ScriptRejected struct {
 	// Reason is the server's own human-readable NO response text, passed
 	// through verbatim — never client-reparsed (research.md §15).
 	Reason string
+	// Code is the NO response's code, upper-cased, if the server sent one
+	// (RFC 5804 §1.3), e.g. "NONEXISTENT" for a script that does not
+	// exist, which the API layer maps to 404 not_found.
+	Code string
 	// Err is the underlying protocol error, when present.
 	Err error
 }

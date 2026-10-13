@@ -199,7 +199,7 @@ func newHarness(t *testing.T, p, recipient provider) *harness {
 		}
 		return s, nil
 	}
-	resolveSMTP := func(string) (smtp.SMTPConfig, error) {
+	resolveSMTP := func(context.Context, string) (smtp.SMTPConfig, error) {
 		if p.smtp.Host == "" {
 			return smtp.SMTPConfig{}, fmt.Errorf("IMAPIO_PROVIDER_%s_SMTP_HOST not set", strings.ToUpper(p.name))
 		}

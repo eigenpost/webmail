@@ -456,3 +456,77 @@ func TestWarm_OpensIdleSessionsInBackground(t *testing.T) {
 		t.Fatalf("idle = %d, want 4", i)
 	}
 }
+
+// TestWatch_CapLeavesRoomForLeases: four folders opened in quick succession
+// (each watch still inside the hub's grace period, so none is released)
+// hold at most MaxWatches watching sessions, the oldest replaced first, and
+// a request still gets a session at once (specs/011 B5, research.md R7).
+func TestWatch_CapLeavesRoomForLeases(t *testing.T) {
+	srv := newServer(t)
+	p := newTestPool(t, Config{PerAccount: 4})
+	ctx := testCtx(t)
+	cfg := sessionConfig(t, srv, "acct-1")
+	if n := p.MaxWatches(); n != 2 {
+		t.Fatalf("MaxWatches() = %d with PerAccount 4, want 2", n)
+	}
+
+	var sessions []*imap.Session
+	var releases []func()
+	for i := 0; i < 4; i++ {
+		s, release, err := p.Watch(ctx, "user-1", cfg)
+		if err != nil {
+			t.Fatalf("Watch() #%d error = %v", i+1, err)
+		}
+		sessions = append(sessions, s)
+		releases = append(releases, release)
+	}
+	if _, _, watching := p.Stats("acct-1"); watching != 2 {
+		t.Fatalf("watching = %d after four watches, want 2", watching)
+	}
+	for i, s := range sessions[:2] {
+		if !waitFor(func() bool { return !s.Usable() }) {
+			t.Fatalf("replaced watch #%d is still open", i+1)
+		}
+	}
+	for i, s := range sessions[2:] {
+		if !s.Usable() {
+			t.Fatalf("watch #%d, one of the two newest, was closed", i+3)
+		}
+	}
+
+	leaseCtx, cancel := context.WithTimeout(ctx, time.Second)
+	defer cancel()
+	l, err := p.Lease(leaseCtx, "user-1", cfg)
+	if err != nil {
+		t.Fatalf("Lease() with four recent watches = %v, want a session at once", err)
+	}
+	if err := l.Close(ctx); err != nil {
+		t.Fatalf("Lease.Close() = %v", err)
+	}
+
+	// Releasing a replaced watch frees nothing twice.
+	for _, release := range releases[:2] {
+		release()
+	}
+	if idle, inUse, watching := p.Stats("acct-1"); idle != 1 || inUse != 0 || watching != 2 {
+		t.Fatalf("Stats() = %d, %d, %d after releasing the replaced watches; want 1 idle, 0, 2 watching", idle, inUse, watching)
+	}
+	if n := p.Total(); n != 3 {
+		t.Fatalf("Total() = %d, want 3", n)
+	}
+	for _, release := range releases[2:] {
+		release()
+	}
+	if _, _, watching := p.Stats("acct-1"); watching != 0 {
+		t.Fatalf("watching = %d after the last release, want 0", watching)
+	}
+}
+
+func TestPool_MaxWatches(t *testing.T) {
+	for _, tc := range []struct{ perAccount, want int }{{2, 1}, {3, 1}, {4, 2}, {6, 4}} {
+		p := newTestPool(t, Config{PerAccount: tc.perAccount})
+		if got := p.MaxWatches(); got != tc.want {
+			t.Errorf("MaxWatches() with PerAccount %d = %d, want %d", tc.perAccount, got, tc.want)
+		}
+	}
+}

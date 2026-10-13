@@ -21,9 +21,18 @@ export interface MessageWindow {
   beforeDate?: string
 }
 
+/** The request a result belongs to. */
+export interface MessagesRequest {
+  accountId: string
+  folder: string
+}
+
 export interface UseMessagesResult {
   data: MessageSummary[] | null
   error: ApiError | Error | null
+  /** The request `data`/`error` came from; `null` when neither is set. On a switch,
+   * the previous folder's result is still held until the new one lands. */
+  dataFor: MessagesRequest | null
   loading: boolean
   refetch: () => void
 }
@@ -71,6 +80,7 @@ export function useMessages(
 ): UseMessagesResult {
   const [data, setData] = useState<MessageSummary[] | null>(null)
   const [error, setError] = useState<ApiError | Error | null>(null)
+  const [dataFor, setDataFor] = useState<MessagesRequest | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
   const [version, setVersion] = useState<number>(0)
 
@@ -78,10 +88,15 @@ export function useMessages(
     setVersion((v) => v + 1)
   }, [])
 
+  // The window's fields, not `win` itself: callers commonly pass an inline object
+  // literal, a new reference every render, which must not refetch.
+  const { limit, before, beforeDate } = win
+
   useEffect(() => {
     if (folder === null) {
       setData(null)
       setError(null)
+      setDataFor(null)
       setLoading(false)
       return
     }
@@ -90,28 +105,26 @@ export function useMessages(
     setLoading(true)
     setError(null)
 
-    listMessages(accountId, folder, { ...win, deferPreviews: true })
+    listMessages(accountId, folder, { limit, before, beforeDate, deferPreviews: true })
       .then((messages) => {
         if (cancelled) return
         setData(messages)
         setError(null)
+        setDataFor({ accountId, folder })
         setLoading(false)
       })
       .catch((err: unknown) => {
         if (cancelled) return
         setData(null)
         setError(err instanceof Error ? err : new Error(String(err)))
+        setDataFor({ accountId, folder })
         setLoading(false)
       })
 
     return () => {
       cancelled = true
     }
-    // Depend on win's fields, not `win` itself: callers commonly pass an inline
-    // object literal that's a new reference every render, which would otherwise
-    // refetch on every render regardless of whether limit/before actually changed.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [accountId, folder, win.limit, win.before, win.beforeDate, version])
+  }, [accountId, folder, limit, before, beforeDate, version])
 
-  return { data, error, loading, refetch }
+  return { data, error, dataFor, loading, refetch }
 }

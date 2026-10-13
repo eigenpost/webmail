@@ -13,6 +13,7 @@ import {
   deleteScript,
   DEACTIVATE_ALL_SCRIPT_NAME,
   disableTwoFactor,
+  downloadAuthorizedFile,
   emptyTrash,
   enrollTwoFactor,
   fetchBodyPartUrl,
@@ -567,11 +568,11 @@ describe('api.ts', () => {
 
     it('throws a distinguishable ApiError for reauth_required', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(401, { error: 'reauth_required', message: 'expired' }),
+        jsonResponse(409, { error: 'reauth_required', message: 'expired' }),
       )
 
       await expect(searchMessages('acct-1', { q: 'invoice' }, BASE_URL)).rejects.toMatchObject({
-        status: 401,
+        status: 409,
         code: 'reauth_required',
       })
     })
@@ -737,7 +738,7 @@ describe('api.ts', () => {
   describe('error handling', () => {
     it.each([
       ['imap_unavailable', 502],
-      ['reauth_required', 401],
+      ['reauth_required', 409],
       ['unsupported_extension', 404],
       ['not_found', 404],
     ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -778,6 +779,8 @@ describe('api.ts', () => {
         accepted: ['them@example.com'],
         rejected: {},
         messageId: '<abc@imapio>',
+        sentCopy: 'saved',
+        draftRemoved: null,
       }
     }
 
@@ -786,6 +789,8 @@ describe('api.ts', () => {
         accepted: ['good@example.com'],
         rejected: { 'bad@example.com': '550 no such user' },
         messageId: '<def@imapio>',
+        sentCopy: 'saved',
+        draftRemoved: null,
       }
     }
 
@@ -865,7 +870,7 @@ describe('api.ts', () => {
 
     it.each([
       ['imap_unavailable', 502],
-      ['reauth_required', 401],
+      ['reauth_required', 409],
       ['send_rejected', 422],
       ['invalid_request', 400],
     ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -971,7 +976,7 @@ describe('api.ts', () => {
 
       it.each([
         ['imap_unavailable', 502],
-        ['reauth_required', 401],
+        ['reauth_required', 409],
         ['unsupported_extension', 404],
         ['sieve_not_configured', 404],
       ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -1610,6 +1615,173 @@ describe('api.ts', () => {
       // Exactly 2 calls: the original attempt and the failed refresh — no retry attempted.
       expect(fetch).toHaveBeenCalledTimes(2)
       expect(onExpired).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh on a 409 reauth_required and rejects with that code', async () => {
+      setAccessToken('valid-token')
+      const onRefreshed = vi.fn()
+      const onExpired = vi.fn()
+      setSessionRefreshHandlers({ onRefreshed, onExpired })
+
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'reauth_required', message: 'mail server rejected credentials' }),
+      )
+
+      const err = await listFolders('acct-1', BASE_URL).catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(ApiError)
+      expect(err).toMatchObject({ status: 409, code: 'reauth_required' })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(fetch).toHaveBeenCalledWith(url, { headers: { Authorization: 'Bearer valid-token' } })
+      expect(onRefreshed).not.toHaveBeenCalled()
+      expect(onExpired).not.toHaveBeenCalled()
+      expect(getAccessToken()).toBe('valid-token')
+    })
+
+    describe('single-flight refresh (F8)', () => {
+      const sessionUrl = `${BASE_URL}/api/v1/auth/session`
+      const freshSession = {
+        userId: 'user-1',
+        isAdministrator: false,
+        twoFactorEnabled: false,
+        accessToken: 'fresh-token',
+        accessTokenExpiresAt: '2026-07-28T10:20:00Z',
+      }
+
+      function authHeader(init: RequestInit | undefined): string | undefined {
+        return (init?.headers as Record<string, string> | undefined)?.Authorization
+      }
+
+      // Folder calls 401 with the stale token and succeed with the fresh one; the
+      // session call waits until the test answers it.
+      function mockConcurrentRefresh(): { answerSession: (response: Response) => void } {
+        let answerSession: (response: Response) => void = () => {}
+        const sessionResponse = new Promise<Response>((resolve) => {
+          answerSession = resolve
+        })
+        vi.mocked(fetch).mockImplementation((input, init) => {
+          if (String(input) === sessionUrl) return sessionResponse
+          if (authHeader(init) === 'Bearer fresh-token') {
+            return Promise.resolve(jsonResponse(200, { folders: [] }))
+          }
+          return Promise.resolve(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+        })
+        return { answerSession: (response) => answerSession(response) }
+      }
+
+      function sessionCalls(): number {
+        return vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === sessionUrl).length
+      }
+
+      function folderCalls(): number {
+        return vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === url).length
+      }
+
+      it('three concurrent 401s share one refresh', async () => {
+        setAccessToken('stale-token')
+        const onRefreshed = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed, onExpired: vi.fn() })
+        const { answerSession } = mockConcurrentRefresh()
+
+        const calls = [listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL)]
+        await vi.waitFor(() => expect(folderCalls()).toBe(3))
+        answerSession(jsonResponse(200, freshSession))
+
+        await expect(Promise.all(calls)).resolves.toEqual([{ folders: [] }, { folders: [] }, { folders: [] }])
+        expect(sessionCalls()).toBe(1)
+        expect(onRefreshed).toHaveBeenCalledTimes(1)
+        expect(getAccessToken()).toBe('fresh-token')
+      })
+
+      it('a 503 on refresh keeps the user signed in and rejects the original call', async () => {
+        setAccessToken('stale-token')
+        const onExpired = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired })
+
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockResolvedValueOnce(jsonResponse(503, { error: 'internal', message: 'unavailable' }))
+
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 503 })
+        expect(onExpired).not.toHaveBeenCalled()
+        expect(getAccessToken()).toBe('stale-token')
+      })
+
+      it('a network failure on refresh keeps the user signed in and rejects the original call', async () => {
+        setAccessToken('stale-token')
+        const onExpired = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired })
+
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
+        expect(onExpired).not.toHaveBeenCalled()
+      })
+
+      it('a 401 from the session endpoint signs out once for concurrent callers', async () => {
+        setAccessToken('stale-token')
+        const onExpired = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired })
+        const { answerSession } = mockConcurrentRefresh()
+
+        const calls = [listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL)]
+        await vi.waitFor(() => expect(folderCalls()).toBe(3))
+        answerSession(jsonResponse(401, { error: 'unauthenticated', message: 'no active session' }))
+
+        const results = await Promise.allSettled(calls)
+        for (const result of results) {
+          expect(result).toMatchObject({ status: 'rejected', reason: { status: 401, code: 'unauthenticated' } })
+        }
+        expect(sessionCalls()).toBe(1)
+        expect(onExpired).toHaveBeenCalledTimes(1)
+      })
+
+      it('starts a new refresh after the previous one settled', async () => {
+        setAccessToken('stale-token')
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired: vi.fn() })
+
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockResolvedValueOnce(jsonResponse(503, { error: 'internal', message: 'unavailable' }))
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockResolvedValueOnce(jsonResponse(200, freshSession))
+          .mockResolvedValueOnce(jsonResponse(200, { folders: [] }))
+
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 503 })
+        await expect(listFolders('acct-1', BASE_URL)).resolves.toEqual({ folders: [] })
+        expect(getAccessToken()).toBe('fresh-token')
+      })
+    })
+  })
+
+  describe('downloadAuthorizedFile', () => {
+    const originalCreate = URL.createObjectURL
+    const originalRevoke = URL.revokeObjectURL
+
+    afterEach(() => {
+      vi.useRealTimers()
+      URL.createObjectURL = originalCreate
+      URL.revokeObjectURL = originalRevoke
+    })
+
+    it('revokes the object URL only after a delay, not right after the click (F20)', async () => {
+      vi.useFakeTimers()
+      const createObjectURL = vi.fn(() => 'blob:http://localhost/one')
+      const revokeObjectURL = vi.fn()
+      URL.createObjectURL = createObjectURL
+      URL.revokeObjectURL = revokeObjectURL
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+      vi.mocked(fetch).mockResolvedValueOnce(new Response('raw', { status: 200 }))
+
+      await downloadAuthorizedFile(`${BASE_URL}/file`, 'message.eml', BASE_URL)
+
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(revokeObjectURL).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(60_000)
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/one')
+      click.mockRestore()
     })
   })
 })

@@ -86,8 +86,8 @@ func configFrom(getenv func(string) string) (Config, error) {
 		if err != nil {
 			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_PER_ACCOUNT: %w", err)
 		}
-		// One session may be watching a folder, so a request always needs
-		// at least one more.
+		// Watches may take PerAccount-2 sessions (at least one, Pool.
+		// MaxWatches), so a request always has one more.
 		if n < 2 {
 			return Config{}, fmt.Errorf("IMAPIO_IMAP_POOL_PER_ACCOUNT: must be at least 2, got %d", n)
 		}

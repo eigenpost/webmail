@@ -101,14 +101,10 @@ export function LoginForm() {
       const returnTo = searchParams.get('returnTo')
       navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/', { replace: true })
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'imap_unavailable') {
-        setErrorMessage('Your mail server could not be reached. Please try again shortly.')
-      } else if (err instanceof ApiError && err.code === 'invalid_credentials') {
-        // FR-004: one generic message, never revealing which field was wrong.
-        setErrorMessage("We couldn't sign you in. Please check your details and try again.")
-      } else {
-        setErrorMessage("We couldn't sign you in. Please check your details and try again.")
-      }
+      // FR-004: one generic failure message, never revealing which field was wrong.
+      setErrorMessage(
+        err instanceof ApiError && err.code === 'imap_unavailable' ? 'Server unreachable' : 'Sign-in failed',
+      )
     } finally {
       setSubmitting(false)
     }

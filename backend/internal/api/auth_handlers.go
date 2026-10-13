@@ -1,9 +1,9 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"fmt"
+	"log/slog"
 	"net/http"
 	"strings"
 	"time"
@@ -42,11 +42,7 @@ type loginRequestBody struct {
 func handleLogin(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req loginRequestBody
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": "malformed JSON request body: " + err.Error(),
-			})
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
 
@@ -120,11 +116,7 @@ type completeTwoFactorLoginRequestBody struct {
 func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req completeTwoFactorLoginRequestBody
-		if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": "malformed JSON request body: " + err.Error(),
-			})
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
 
@@ -155,8 +147,11 @@ func handleLogout(service auth.Service, secureCookies bool) http.HandlerFunc {
 		if cookie, err := r.Cookie(auth.SessionCookieName); err == nil {
 			// Best-effort: Logout is idempotent, and logout must succeed
 			// from the caller's point of view regardless of whether the
-			// token was already invalid/expired.
-			_ = service.Logout(r.Context(), cookie.Value)
+			// token was already invalid/expired. A failure is only logged
+			// (never the token).
+			if err := service.Logout(r.Context(), cookie.Value); err != nil {
+				slog.Default().Warn("api: logout: ending the session failed", "error", err)
+			}
 		}
 		http.SetCookie(w, auth.ExpiredSessionCookie(secureCookies))
 		w.WriteHeader(http.StatusNoContent)
@@ -202,10 +197,8 @@ func handleGetSession(service auth.Service) http.HandlerFunc {
 	}
 }
 
-// parseTLSMode maps a case-insensitive string to an imap.TLSMode, mirroring
-// internal/config's unexported parseTLSMode (kept package-local here since
-// that helper isn't exported and this feature's request bodies are
-// JSON-sourced, not env-var-sourced).
+// parseTLSMode maps a case-insensitive request-body string to an
+// imap.TLSMode.
 func parseTLSMode(s string) (imap.TLSMode, error) {
 	switch strings.ToLower(s) {
 	case string(imap.TLSModeTLS):

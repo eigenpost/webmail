@@ -185,17 +185,25 @@ export function connectLiveFolder(
       onEnd: (error) => {
         closeStream = null
         if (stopped) return
-        if (error instanceof ApiError && (error.code === 'unsupported_extension' || error.status === 401)) {
-          // Live updates are off on this server, or the session is gone: the user
-          // refreshes by hand from here on.
+        if (
+          error instanceof ApiError &&
+          (error.code === 'unsupported_extension' || error.code === 'reauth_required' || error.status === 401)
+        ) {
+          // Live updates are off on this server, the account's mail credentials need
+          // updating, or the session is gone: the user refreshes by hand from here on.
           setStatus('unavailable')
           return
         }
         if (tokenExpired) {
-          void refresh().then((ok) => {
-            if (ok) connect()
-            else setStatus('unavailable')
-          })
+          // Signed out (false): stop. Server unreachable (rejected): back off and retry.
+          refresh().then(
+            (ok) => {
+              if (stopped) return
+              if (ok) connect()
+              else setStatus('unavailable')
+            },
+            () => scheduleReconnect(),
+          )
           return
         }
         scheduleReconnect()

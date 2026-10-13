@@ -112,20 +112,44 @@ func RequireAccessToken(encryptor *auth.Encryptor) func(http.Handler) http.Handl
 	}
 }
 
+// accountContextKey is the unexported context key RequireAccountOwnership
+// stores the resolved auth.MailAccount under, retrievable via
+// AccountFromContext.
+type accountContextKey struct{}
+
+// AccountFromContext returns the Mail Account RequireAccountOwnership
+// resolved for this request's {accountID}, if any. The account lives only
+// in the request's context, so concurrent requests on one account never
+// share or consume each other's state, and nothing outlives the request.
+func AccountFromContext(ctx context.Context) (auth.MailAccount, bool) {
+	a, ok := ctx.Value(accountContextKey{}).(auth.MailAccount)
+	return a, ok
+}
+
+// withAccountContext attaches account to ctx under accountContextKey{}.
+func withAccountContext(ctx context.Context, account auth.MailAccount) context.Context {
+	return context.WithValue(ctx, accountContextKey{}, account)
+}
+
+// AccountLookup fetches the Mail Account accountID, scoped to
+// ownerUserID; any error (not found, not owned, store failure) denies
+// access. cmd/server/main.go passes Store.GetMailAccount.
+type AccountLookup func(ctx context.Context, ownerUserID string, accountID string) (auth.MailAccount, error)
+
 // RequireAccountOwnership is HTTP middleware rejecting a request with 404
-// not_found if the authenticated User (set by a preceding RequireSession)
-// doesn't own the {accountID} path value -- research.md §9's deliberate
-// choice of 404 over 403, so a mismatched accountID never confirms to a
-// non-owner whether that account exists at all. checkOwnership is supplied
-// by the caller (cmd/server/main.go, tasks.md T022) and is expected to
-// perform an owner-scoped Store lookup (e.g. Store.GetMailAccount(ctx,
-// ownerUserID, accountID)) -- this middleware has no Store access itself,
-// only the ownership predicate.
+// not_found if the authenticated User (set by a preceding RequireSession
+// or RequireAccessToken) doesn't own the {accountID} path value --
+// research.md §9's deliberate choice of 404 over 403, so a mismatched
+// accountID never confirms to a non-owner whether that account exists at
+// all. lookup is supplied by the caller (cmd/server/main.go) and performs
+// an owner-scoped Store lookup; this middleware has no Store access
+// itself. On success the resolved account is attached to the request
+// context (AccountFromContext) for the protocol resolvers downstream.
 //
-// Must be mounted behind RequireSession (it reads the User RequireSession
-// attaches to the request context); a missing User is itself treated as
-// unauthenticated rather than not-found.
-func RequireAccountOwnership(checkOwnership func(ctx context.Context, ownerUserID string, accountID string) error) func(http.Handler) http.Handler {
+// Must be mounted behind RequireSession or RequireAccessToken (it reads
+// the User they attach to the request context); a missing User is itself
+// treated as unauthenticated rather than not-found.
+func RequireAccountOwnership(lookup AccountLookup) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {
 		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 			user, ok := UserFromContext(r.Context())
@@ -135,17 +159,28 @@ func RequireAccountOwnership(checkOwnership func(ctx context.Context, ownerUserI
 			}
 
 			accountID := accountIDFromRequest(r)
-			if accountID == "" || checkOwnership(r.Context(), user.ID, accountID) != nil {
-				writeJSON(w, http.StatusNotFound, map[string]any{
-					"error":   "not_found",
-					"message": "account not found",
-				})
+			if accountID == "" {
+				writeAccountNotFound(w)
+				return
+			}
+			account, err := lookup(r.Context(), user.ID, accountID)
+			if err != nil {
+				writeAccountNotFound(w)
 				return
 			}
 
-			next.ServeHTTP(w, r)
+			next.ServeHTTP(w, r.WithContext(withAccountContext(r.Context(), account)))
 		})
 	}
+}
+
+// writeAccountNotFound is RequireAccountOwnership's single 404 response,
+// identical for a missing, unknown or someone else's account.
+func writeAccountNotFound(w http.ResponseWriter) {
+	writeJSON(w, http.StatusNotFound, map[string]any{
+		"error":   "not_found",
+		"message": "account not found",
+	})
 }
 
 // accountIDFromRequest extracts the {accountID} path segment. It prefers

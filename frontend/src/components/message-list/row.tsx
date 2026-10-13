@@ -1,0 +1,194 @@
+/** One message row, shared by the normal folder list and search results. */
+import type React from 'react'
+import { CheckIcon, PaperclipIcon } from 'lucide-react'
+import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
+import { formatCompactTimestamp } from '@/lib/format-date'
+import { formatAddressName, formatInitials } from '@/lib/format-address'
+import type { MessageSummary } from '@/lib/api-types'
+import { cn } from '@/lib/utils'
+
+export interface MessageRowProps {
+  message: MessageSummary
+  /** The folder this particular message actually lives in (always `folder` for a
+   * normal row, but the result's own folder for a search row, which can differ). */
+  rowFolder: string
+  /** False in Sent and Drafts: the row always renders as read. */
+  showsReadState: boolean
+  /** When provided, renders a small badge naming the source folder (only meaningful
+   * for an all-folders search). */
+  folderLabel: string | undefined
+  /** This row is the open message. */
+  isSelected: boolean
+  /** This row's checkbox is checked. */
+  isChecked: boolean
+  /** Number of checked rows across the list (bulk mode when above zero). */
+  selectionSize: number
+  /** This row's button is the roving-tabindex target. */
+  isActive: boolean
+  onToggleSelected: (rowFolder: string, uid: number, shiftKey: boolean) => void
+  registerButton: (rowKey: string, el: HTMLButtonElement | null) => void
+  onFocusRow: (rowKey: string) => void
+  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void
+  onSelectMessage: (message: MessageSummary) => void
+}
+
+/** Shared row markup for both the normal accumulated folder list and rendered
+ * `SearchResult`s — every action handler acts on `rowFolder`, so the right mailbox is
+ * used regardless of which list produced the row. */
+export function MessageRow({
+  message,
+  rowFolder,
+  showsReadState,
+  folderLabel,
+  isSelected,
+  isChecked,
+  selectionSize,
+  isActive,
+  onToggleSelected,
+  registerButton,
+  onFocusRow,
+  onKeyDown,
+  onSelectMessage,
+}: MessageRowProps) {
+  const isUnread = showsReadState && !message.flags.includes('\\Seen')
+  const from = message.envelope.from[0] ? formatAddressName(message.envelope.from[0]) : '(unknown sender)'
+  const dateLabel = formatCompactTimestamp(message.envelope.date)
+  const subjectLabel = message.envelope.subject || '(no subject)'
+  const rowKey = `${rowFolder}:${message.uid}`
+  // Distinct from the transient hover-revealed square: this row is the one the
+  // toolbar will act on with nothing checked (`findOpenMessage`), so it gets its
+  // own persistent ring rather than looking identical to "just hovering,
+  // unchecked" — critique finding: reflexively hitting Delete while believing
+  // nothing is "selected" could otherwise delete the open message unintentionally.
+  // Moot once bulk mode has its own selection, since the toolbar then acts on the
+  // checked set instead.
+  const armedViaOpen = isSelected && selectionSize === 0 && !isChecked
+  return (
+    <li className="group" data-row-key={rowKey}>
+      {/* The card: checkbox, avatar, and text all live inside this one highlighted
+          container, so hover/selected background covers the whole row rather than
+          stopping short of the checkbox — previously the checkbox sat outside the
+          card's own hover background as a visually disconnected sibling. */}
+      <div
+        className={cn(
+          'flex items-start gap-2 px-2 py-2 transition-colors',
+          isSelected ? 'bg-muted' : 'hover:bg-muted',
+        )}
+      >
+        {/* The avatar doubles as the row's select control (Superhuman/Gmail's own
+            "hover the avatar to select" pattern) instead of a separate small
+            checkbox competing for the same slot: it's the avatar's own circle
+            with initials by default, morphing into a smaller, letter-free square
+            — the universal "this is a checkbox now" shape — on hover/focus/touch,
+            so the shape change itself is the affordance rather than a second
+            overlaid glyph. A checked row keeps the square and shows a solid
+            checkmark in the initials' place. `isSelected` (this row is the open
+            message) and `selectionSize > 0` (bulk mode already active) both keep
+            it squared off without needing to hover first, same reveal rule the
+            old standalone checkbox used. */}
+        <CheckboxPrimitive.Root
+          checked={isChecked}
+          onCheckedChange={(_checked, eventDetails) =>
+            onToggleSelected(
+              rowFolder,
+              message.uid,
+              'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
+            )
+          }
+          aria-label={`Select message from ${from}: ${subjectLabel}`}
+          // Skipped by sequential Tab navigation on purpose — every row would
+          // otherwise add its own checkbox as a second Tab stop, undermining the
+          // one-stop-per-row roving tabindex on the button below. Still fully
+          // operable: a click/tap works regardless of tabIndex, and the "x"
+          // keyboard shortcut (`handleRowKeyDown` in `list.tsx`) toggles the focused
+          // row's own selection without ever needing to reach the checkbox directly.
+          tabIndex={-1}
+          // `size-8` never changes — shrinking is a `group-hover`/`group-focus-
+          // within`-only transform, deliberately NOT triggered by `any-pointer-
+          // coarse` (touch) or by the persistent checked/bulk/armed states, so a
+          // touch device's real tap target never drops below the resting size.
+          className={cn(
+            'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-all after:absolute after:inset-0 after:border after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring/50 dark:after:mix-blend-lighten',
+            isChecked || selectionSize > 0 || isSelected
+              ? 'rounded-lg after:rounded-lg'
+              : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
+            'group-hover:scale-[0.875] group-focus-within:scale-[0.875]',
+            isChecked
+              ? 'bg-primary text-primary-foreground after:border-border'
+              : armedViaOpen
+                ? 'bg-muted text-muted-foreground ring-2 ring-primary/50 after:border-primary'
+                : 'bg-muted text-muted-foreground after:border-border',
+          )}
+        >
+          {isChecked ? (
+            <CheckIcon className="size-3.5" />
+          ) : (
+            <span
+              className={cn(
+                'transition-opacity',
+                selectionSize > 0 || isSelected
+                  ? 'opacity-0'
+                  : 'group-hover:opacity-0 group-focus-within:opacity-0 any-pointer-coarse:opacity-0',
+              )}
+            >
+              {formatInitials(from)}
+            </span>
+          )}
+        </CheckboxPrimitive.Root>
+        <button
+          type="button"
+          ref={(el) => registerButton(rowKey, el)}
+          // Roving tabindex (Alex/Sam personas: no keyboard list navigation existed
+          // at all) — exactly one row is a normal Tab stop at a time; ArrowUp/Down/
+          // Home/End move both `activeRowKey` and real focus together, see
+          // `handleRowKeyDown` in `list.tsx`.
+          tabIndex={isActive ? 0 : -1}
+          onFocus={() => onFocusRow(rowKey)}
+          onKeyDown={onKeyDown}
+          onClick={() => onSelectMessage(message)}
+          aria-current={isSelected ? 'true' : undefined}
+          className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm"
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+            {/* Sender above subject (not below it) — matches every mail client's
+                own convention for "who is this from" being the first thing read. */}
+            <span className="flex w-full items-center gap-1.5">
+              {isUnread && (
+                <span
+                  role="img"
+                  aria-label="Unread"
+                  className="inline-block size-2 shrink-0 rounded-full bg-primary"
+                />
+              )}
+              <span className={cn('min-w-0 flex-1 truncate', isUnread && 'font-semibold')}>{from}</span>
+              {folderLabel && (
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                  {folderLabel}
+                </span>
+              )}
+              {message.hasAttachments && (
+                <PaperclipIcon
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-label="Has attachments"
+                />
+              )}
+              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>
+            </span>
+            <span className={cn('w-full min-w-0 truncate', isUnread ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+              {subjectLabel}
+            </span>
+            {message.previewPending ? (
+              // The preview is on its way (deferred previews, specs/010): hold its
+              // line so the row does not grow when it arrives.
+              <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
+            ) : (
+              message.snippet && (
+                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+              )
+            )}
+          </span>
+        </button>
+      </div>
+    </li>
+  )
+}

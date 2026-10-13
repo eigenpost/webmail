@@ -28,10 +28,17 @@ const accessTokenHMACInfo = "imapio-access-token-v1"
 // masterKey, domain-separated from crypto.go's AES-256-GCM use of the same
 // key via accessTokenHMACInfo.
 func accessTokenSubkey(masterKey []byte) []byte {
-	mac := hmac.New(sha256.New, masterKey)
-	// hmac.Hash.Write never returns an error (crypto/hmac's documented
-	// contract).
-	_, _ = mac.Write([]byte(accessTokenHMACInfo))
+	return hmacSHA256(masterKey, []byte(accessTokenHMACInfo))
+}
+
+// hmacSHA256 returns HMAC-SHA256(key, data). hash.Hash documents that Write
+// never returns an error, so one would be a broken invariant: it panics
+// rather than being dropped or threaded through callers that cannot fail.
+func hmacSHA256(key, data []byte) []byte {
+	mac := hmac.New(sha256.New, key)
+	if _, err := mac.Write(data); err != nil {
+		panic("auth: hash.Hash.Write returned an error: " + err.Error())
+	}
 	return mac.Sum(nil)
 }
 
@@ -57,9 +64,7 @@ func encodeAccessTokenPayload(claims AccessTokenClaims) []byte {
 func (e *Encryptor) MintAccessToken(claims AccessTokenClaims) (string, error) {
 	payload := encodeAccessTokenPayload(claims)
 
-	mac := hmac.New(sha256.New, accessTokenSubkey(e.key))
-	_, _ = mac.Write(payload)
-	signature := mac.Sum(nil)
+	signature := hmacSHA256(accessTokenSubkey(e.key), payload)
 
 	return base64.RawURLEncoding.EncodeToString(payload) + "." + base64.RawURLEncoding.EncodeToString(signature), nil
 }
@@ -87,9 +92,7 @@ func (e *Encryptor) VerifyAccessToken(token string, now time.Time) (AccessTokenC
 		return AccessTokenClaims{}, ErrInvalidAccessToken
 	}
 
-	mac := hmac.New(sha256.New, accessTokenSubkey(e.key))
-	_, _ = mac.Write(payload)
-	expectedSignature := mac.Sum(nil)
+	expectedSignature := hmacSHA256(accessTokenSubkey(e.key), payload)
 
 	if len(signature) != len(expectedSignature) || subtle.ConstantTimeCompare(signature, expectedSignature) != 1 {
 		return AccessTokenClaims{}, ErrInvalidAccessToken

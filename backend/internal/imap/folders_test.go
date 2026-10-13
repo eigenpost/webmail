@@ -507,7 +507,7 @@ func TestRenameFolder(t *testing.T) {
 			wantErr:       true,
 		},
 		{
-			name: "renaming a nonexistent folder surfaces the server's NO as a plain error",
+			name: "renaming a nonexistent folder surfaces the server's NO as ErrNotFound",
 			initial: []fakeFolder{
 				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 			},
@@ -614,7 +614,7 @@ func TestDeleteFolder(t *testing.T) {
 			wantErr:       true,
 		},
 		{
-			name: "deleting a nonexistent folder surfaces the server's NO as a plain error",
+			name: "deleting a nonexistent folder surfaces the server's NO as ErrNotFound",
 			initial: []fakeFolder{
 				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
 			},
@@ -818,5 +818,53 @@ func TestResolveSpecialFolder_NoStatusRoundTrips(t *testing.T) {
 	}
 	if slices.Contains(srv.Commands(), "STATUS") {
 		t.Fatalf("commands = %v, want no STATUS", srv.Commands())
+	}
+}
+
+// TestFolderMutations_NoStatusWithoutListStatus: rename, delete and create
+// under a parent check the folder name with one LIST, never a STATUS per
+// folder, on a server without LIST-STATUS (specs/011 B22).
+func TestFolderMutations_NoStatusWithoutListStatus(t *testing.T) {
+	folders := func() []fakeFolder {
+		return []fakeFolder{
+			{Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 1},
+			{Name: "Projects", Delimiter: ".", UIDValidity: 2, Exists: 1},
+			{Name: "Old", Delimiter: "/", UIDValidity: 3, Exists: 1},
+		}
+	}
+	tests := []struct {
+		name string
+		run  func(ctx context.Context, s *Session) error
+	}{
+		{"rename", func(ctx context.Context, s *Session) error { return s.RenameFolder(ctx, "Old", "New") }},
+		{"delete", func(ctx context.Context, s *Session) error { return s.DeleteFolder(ctx, "Old") }},
+		{"create under parent", func(ctx context.Context, s *Session) error { return s.CreateFolder(ctx, "Projects", "2026") }},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newFakeIMAPServer(t, withFolders(folders()))
+			defer srv.Close()
+			s, ctx := connectFake(t, srv)
+
+			if err := tt.run(ctx, s); err != nil {
+				t.Fatalf("error = %v", err)
+			}
+			if n := srv.CountCommand("STATUS"); n != 0 {
+				t.Errorf("STATUS sent %d times, want 0 (commands: %v)", n, srv.Commands())
+			}
+			if n := srv.CountCommand("LIST"); n != 1 {
+				t.Errorf("LIST sent %d times, want 1 (commands: %v)", n, srv.Commands())
+			}
+		})
+	}
+	// The parent's own delimiter is still used.
+	srv := newFakeIMAPServer(t, withFolders(folders()))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+	if err := s.CreateFolder(ctx, "Projects", "2026"); err != nil {
+		t.Fatalf("CreateFolder() error = %v", err)
+	}
+	if !srv.HasFolder("Projects.2026") {
+		t.Errorf("folder Projects.2026 not created (commands: %v)", srv.Lines())
 	}
 }

@@ -137,10 +137,7 @@ func (s *Session) DeleteDraft(ctx context.Context, uid uint32) error {
 		return fmt.Errorf("imap: delete draft: %w", err)
 	}
 	if !exists {
-		// A plain wrapped error (no sentinel type): writeImapError's
-		// default branch maps it to 404 not_found, same as every other
-		// "no such message" case in this package.
-		return fmt.Errorf("imap: delete draft: uid %d not found in %q", uid, folder)
+		return fmt.Errorf("imap: delete draft: %w", &ErrNotFound{Folder: folder, UID: uid})
 	}
 
 	if err := s.removeDraft(ctx, folder, uid, flags); err != nil {

@@ -40,7 +40,7 @@ func (c *Client) ListScripts(ctx context.Context, cfg SieveConfig) ([]ScriptSumm
 		c.logger().Error("sieve: listscripts: connect failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return nil, err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: listscripts: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "LISTSCRIPTS")
 	if err != nil {
@@ -53,7 +53,7 @@ func (c *Client) ListScripts(ctx context.Context, cfg SieveConfig) ([]ScriptSumm
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: listscripts: rejected", "accountID", cfg.AccountID, "reason", resp.Human)
-		return nil, &ScriptRejected{Reason: resp.Human}
+		return nil, &ScriptRejected{Reason: resp.Human, Code: resp.Code}
 	}
 
 	out := make([]ScriptSummary, 0, len(resp.Data))
@@ -82,7 +82,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 		c.logger().Error("sieve: getscript: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return SieveScript{}, err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: getscript: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "GETSCRIPT "+quoteString(name))
 	if err != nil {
@@ -95,7 +95,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: getscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return SieveScript{}, &ScriptRejected{Name: name, Reason: resp.Human}
+		return SieveScript{}, &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	content := strings.Join(resp.Data, "")
@@ -130,9 +130,9 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 		c.logger().Error("sieve: putscript: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: putscript: close", "accountID", cfg.AccountID)
 
-	resp, err := awaitConn(ctx, cn, func(cc *conn) (*response, error) {
+	resp, err := runCommand(ctx, cn, func(cc *conn) (*response, error) {
 		if err := cc.writeLiteralLine(fmt.Sprintf("PUTSCRIPT %s {%d+}", quoteString(name), len(content)), content); err != nil {
 			return nil, err
 		}
@@ -148,7 +148,7 @@ func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, co
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: putscript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return &ScriptRejected{Name: name, Reason: resp.Human}
+		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	c.logger().Info("sieve: putscript: complete", "accountID", cfg.AccountID, "name", name)
@@ -165,7 +165,7 @@ func (c *Client) DeleteScript(ctx context.Context, cfg SieveConfig, name string)
 		c.logger().Error("sieve: deletescript: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: deletescript: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "DELETESCRIPT "+quoteString(name))
 	if err != nil {
@@ -178,7 +178,7 @@ func (c *Client) DeleteScript(ctx context.Context, cfg SieveConfig, name string)
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: deletescript: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return &ScriptRejected{Name: name, Reason: resp.Human}
+		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	c.logger().Info("sieve: deletescript: complete", "accountID", cfg.AccountID, "name", name)
@@ -194,7 +194,7 @@ func (c *Client) SetActive(ctx context.Context, cfg SieveConfig, name string) er
 		c.logger().Error("sieve: setactive: connect failed", "accountID", cfg.AccountID, "name", name, "error", err)
 		return err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: setactive: close", "accountID", cfg.AccountID)
 
 	resp, err := runSimpleCommand(ctx, cn, "SETACTIVE "+quoteString(name))
 	if err != nil {
@@ -207,7 +207,7 @@ func (c *Client) SetActive(ctx context.Context, cfg SieveConfig, name string) er
 	}
 	if resp.Status != "OK" {
 		c.logger().Info("sieve: setactive: rejected", "accountID", cfg.AccountID, "name", name, "reason", resp.Human)
-		return &ScriptRejected{Name: name, Reason: resp.Human}
+		return &ScriptRejected{Name: name, Reason: resp.Human, Code: resp.Code}
 	}
 
 	c.logger().Info("sieve: setactive: complete", "accountID", cfg.AccountID, "name", name)
@@ -215,13 +215,13 @@ func (c *Client) SetActive(ctx context.Context, cfg SieveConfig, name string) er
 }
 
 // runSimpleCommand writes cmd, then reads the resulting response, honoring
-// ctx cancellation via awaitConn — the common shape shared by every
+// ctx cancellation and the per-command deadline via runCommand — the common shape shared by every
 // no-literal-argument command (LISTSCRIPTS, GETSCRIPT, DELETESCRIPT,
 // SETACTIVE). PUTSCRIPT is the one exception, since its content argument
 // must be sent as a string literal (see writeLiteralLine / PutScript
 // above).
 func runSimpleCommand(ctx context.Context, c *conn, cmd string) (*response, error) {
-	return awaitConn(ctx, c, func(cc *conn) (*response, error) {
+	return runCommand(ctx, c, func(cc *conn) (*response, error) {
 		if err := cc.writeLine(cmd); err != nil {
 			return nil, err
 		}

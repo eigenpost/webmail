@@ -158,10 +158,7 @@ export function CredentialUpdateDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Update credentials</DialogTitle>
-          <DialogDescription>
-            {imapUsername}&apos;s stored credentials no longer work. Enter the corrected connection
-            details to restore access.
-          </DialogDescription>
+          <DialogDescription>{imapUsername}</DialogDescription>
         </DialogHeader>
 
         {errorMessage && (

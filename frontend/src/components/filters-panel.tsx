@@ -89,16 +89,11 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
           )}
 
           {status === 'not-configured' && (
-            <p className="text-sm text-muted-foreground">
-              This account does not have Sieve filtering configured.
-            </p>
+            <p className="text-sm text-muted-foreground">Filters not configured</p>
           )}
 
           {status === 'unsupported' && (
-            <p className="text-sm text-muted-foreground">
-              This account&apos;s mail server does not support Sieve filtering (ManageSieve
-              unavailable).
-            </p>
+            <p className="text-sm text-muted-foreground">Filters not supported</p>
           )}
 
           {status === 'error' && (

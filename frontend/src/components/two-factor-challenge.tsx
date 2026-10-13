@@ -68,10 +68,7 @@ export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProp
   }
 
   return (
-    <AuthShell
-      title="Two-factor verification"
-      subtitle="Enter the verification code from your authenticator app, or a recovery code."
-    >
+    <AuthShell title="Two-factor verification">
       {errorMessage && (
         <div role="alert" className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
           {errorMessage}

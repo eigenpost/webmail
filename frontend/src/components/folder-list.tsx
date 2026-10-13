@@ -1,8 +1,7 @@
 /**
  * `FolderList` renders a column of icon-only `SidebarMenu` buttons on the icon rail
  * (`app-sidebar.tsx`) from the live folder list its parent (`App.tsx`) fetches via
- * `useFolders` — an icon per folder (guessed from its name; IMAP servers don't
- * reliably expose SPECIAL-USE attributes this app can depend on), an unseen-count
+ * `useFolders` — an icon per folder (from its role, `lib/folder-role.ts`), an unseen-count
  * badge, and a hover tooltip carrying the actual name, since the rail never shows
  * text. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
  * rather than shown as one generic message, since "server unreachable" and "please
@@ -23,9 +22,11 @@ import {
   SendIcon,
   ShieldAlertIcon,
   Trash2Icon,
+  type LucideIcon,
 } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
+import { folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 
@@ -37,18 +38,22 @@ export interface FolderListProps {
   onSelectFolder: (folderName: string) => void
 }
 
-/** Best-effort icon guess from a folder's name — real servers vary wildly in naming
- * ("Trash" vs "Deleted Items" vs "Deleted Messages"), so this matches loosely rather
- * than relying on any single canonical name. */
-function iconForFolder(name: string) {
-  const lower = name.toLowerCase()
-  if (lower === 'inbox') return InboxIcon
-  if (lower.includes('sent')) return SendIcon
-  if (lower.includes('draft')) return FileTextIcon
-  if (lower.includes('trash') || lower.includes('deleted')) return Trash2Icon
-  if (lower.includes('junk') || lower.includes('spam')) return ShieldAlertIcon
-  if (lower.includes('archive')) return ArchiveIcon
-  return FolderIcon
+const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
+  inbox: InboxIcon,
+  sent: SendIcon,
+  drafts: FileTextIcon,
+  trash: Trash2Icon,
+  junk: ShieldAlertIcon,
+  archive: ArchiveIcon,
+}
+
+/**
+ * Unread counts show only on INBOX and the person's own folders. Mail can be unread
+ * in Archive, Trash or Junk, and other clients can leave Sent or Drafts unread, but a
+ * count there is noise.
+ */
+function showsUnreadCount(role: FolderRole | null): boolean {
+  return role === 'inbox' || role === null
 }
 
 export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
@@ -73,9 +78,9 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
       const code = error instanceof ApiError ? error.code : undefined
       let message = 'Something went wrong loading folders.'
       if (code === 'imap_unavailable') {
-        message = 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+        message = 'Server unreachable'
       } else if (code === 'reauth_required') {
-        message = 'Please sign in again to view your folders.'
+        message = 'Sign in again'
       }
       return (
         <div className="p-3 text-sm text-destructive" role="alert">
@@ -106,22 +111,27 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
     <SidebarMenu aria-label="Folders">
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
-        const Icon = iconForFolder(folder.name)
+        const role = folderRole(folder.name, folder.attributes)
+        const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
+        const unread = showsUnreadCount(role) ? folder.unseen : 0
         return (
           <SidebarMenuItem key={folder.name}>
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              aria-label={folder.name}
+              aria-label={unread > 0 ? `${folder.name}, ${unread} unread` : folder.name}
               onClick={() => onSelectFolder(folder.name)}
               tooltip={{ children: folder.name, hidden: false }}
               className="size-9 justify-center p-0"
             >
               <Icon />
             </SidebarMenuButton>
-            {folder.unseen > 0 && (
-              <span className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
-                {folder.unseen > 99 ? '99+' : folder.unseen}
+            {unread > 0 && (
+              <span
+                aria-hidden="true"
+                className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums"
+              >
+                {unread > 99 ? '99+' : unread}
               </span>
             )}
           </SidebarMenuItem>

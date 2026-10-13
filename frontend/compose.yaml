@@ -1,0 +1,26 @@
+# Vite dev server on :5173. The browser calls the backend on its published port,
+# so this stack needs no network of its own.
+name: imapio-frontend
+
+services:
+  frontend:
+    image: node:22-alpine
+    working_dir: /app/frontend
+    environment:
+      COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
+      VITE_API_BASE_URL: http://localhost:8080
+    volumes:
+      # The workspace root holds the lockfile.
+      - ..:/app
+      - node-modules:/app/node_modules
+      - frontend-node-modules:/app/frontend/node_modules
+      - pnpm-store:/pnpm-store
+    # Installing on start keeps node_modules in step with the lockfile.
+    command: ["sh", "-c", "corepack enable && pnpm install --frozen-lockfile --store-dir /pnpm-store && exec pnpm exec vite --host 0.0.0.0"]
+    ports:
+      - "5173:5173"
+
+volumes:
+  node-modules:
+  frontend-node-modules:
+  pnpm-store:

@@ -5,7 +5,9 @@ import (
 	"errors"
 	"fmt"
 	"io"
+	"net"
 	"sync"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -84,7 +86,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 				return nil, BodyPartMeta{}, err
 			}
 			s.logger().Error("imap: fetch body part: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
-			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: select %q: %w", folder, &ErrUnavailable{Err: err})
+			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: select %q: %w", folder, selectFailure(folder, err))
 		}
 		s.selectedFolder = folder
 	}
@@ -114,6 +116,22 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 	// cancellation, which would otherwise be an unsynchronized read/write
 	// race on the same field.
 	conn := s.conn
+	// The command deadline runs from the FETCH until the reader is closed:
+	// each read of the literal must make progress within commandTimeout,
+	// however long the whole download takes. On success the reader lifts
+	// it in Close.
+	wire := s.wireFor(conn)
+	if err := wire.arm(); err != nil {
+		s.noteResultLocked(conn, err)
+		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: %w", &ErrUnavailable{Err: err})
+	}
+	streaming := false
+	defer func() {
+		if !streaming {
+			s.disarm(wire)
+		}
+	}()
+
 	resultCh := make(chan fetchResult, 1)
 	go func() {
 		cmd := conn.Fetch(uidSet, options)
@@ -128,7 +146,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 		cmd, msgData = res.cmd, res.msgData
 	case <-ctx.Done():
 		s.logger().Info("imap: fetch body part: canceled; closing connection to unblock", "accountID", s.AccountID, "folder", folder, "uid", uid, "error", ctx.Err())
-		_ = s.conn.Close()
+		closeClient(s.logger(), s.conn, "imap: fetch body part: close after cancel", "accountID", s.AccountID)
 		s.conn = nil
 		return nil, BodyPartMeta{}, ctx.Err()
 	}
@@ -139,10 +157,13 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 		// secondary to the not-found condition, but is still reported if
 		// present.
 		if err := cmd.Close(); err != nil {
+			if wire.timedOut() {
+				err = s.commandTimedOut(conn, err)
+			}
 			s.noteResultLocked(conn, err)
 			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d: %w", uid, err)
 		}
-		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d not found in folder %q", uid, folder)
+		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: %w", &ErrNotFound{Folder: folder, UID: uid})
 	}
 
 	var literal imap.LiteralReader
@@ -162,7 +183,13 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 	}
 
 	if literal == nil {
-		_ = cmd.Close()
+		if err := cmd.Close(); err != nil {
+			if wire.timedOut() {
+				err = s.commandTimedOut(conn, err)
+			}
+			s.noteResultLocked(conn, err)
+			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d: %w", uid, err)
+		}
 		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: uid %d: server returned no body section", uid)
 	}
 
@@ -174,34 +201,62 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 
 	s.logger().Debug("imap: fetched body part", "accountID", s.AccountID, "folder", folder, "uid", uid, "size", meta.Size)
 
-	return &bodyPartReader{s: s, cmd: cmd, literal: literal}, meta, nil
+	streaming = true
+	return &bodyPartReader{s: s, client: conn, wire: wire, cmd: cmd, literal: literal}, meta, nil
 }
 
 // bodyPartReader streams an IMAP FETCH BODY[] literal through to the caller
-// and, on Close, fully drains/closes the underlying FetchCommand (releasing
-// the connection for the next command) and releases the Session's mutex that
-// FetchBodyPart acquired on the caller's behalf.
+// and, on Close, releases the connection for the next command and the
+// Session's mutex that FetchBodyPart acquired on the caller's behalf.
 type bodyPartReader struct {
 	s       *Session
+	client  *imapclient.Client
+	wire    *setupConn // holds the command deadline until Close
 	cmd     *imapclient.FetchCommand
 	literal imap.LiteralReader
+
+	// read and eof track how much of the literal the caller consumed, so
+	// Close knows whether the connection is back at a command boundary.
+	read int64
+	eof  bool
+	// failed is the error a read of the literal ended with, if not EOF.
+	// go-imap hands the decoder back to its read loop once a literal read
+	// fails, so the literal must not be read again after that.
+	failed error
 
 	closeMu sync.Mutex
 	closed  bool
 }
 
 // Read streams directly from the underlying IMAP literal; no buffering
-// beyond what the caller's own read buffer provides.
+// beyond what the caller's own read buffer provides. A read that got
+// nothing from the server for commandTimeout fails with ErrUnavailable.
 func (r *bodyPartReader) Read(p []byte) (int, error) {
-	return r.literal.Read(p)
+	if r.failed != nil {
+		return 0, r.failed
+	}
+	n, err := r.literal.Read(p)
+	r.read += int64(n)
+	switch {
+	case errors.Is(err, io.EOF):
+		r.eof = true
+	case err != nil:
+		if r.wire.timedOut() {
+			err = &ErrUnavailable{Err: fmt.Errorf("%w: %w", errCommandTimeout, err)}
+		}
+		r.failed = err
+	}
+	return n, err
 }
 
-// Close drains any unread portion of the literal (via FetchCommand.Close,
-// which discards the still-pending FetchMessageData and its literal before
-// waiting for the command's final status), then releases the session mutex
-// so the next command can be issued on this connection. Safe to call more
-// than once; only the first call's error (if any) is meaningful, subsequent
-// calls are no-ops returning nil.
+// Close releases the session. After a full read it finishes the FETCH
+// (FetchCommand.Close reads the closing parenthesis and tagged status) and
+// the connection stays usable. After an early close (the caller stopped,
+// say a client disconnected mid-download) it does not drain the rest of
+// the literal, which on a stalled server could take forever: it aborts the
+// connection and marks the session unusable, so the pool discards it
+// (specs/011 research.md R5). Safe to call more than once; later calls are
+// no-ops returning nil.
 func (r *bodyPartReader) Close() error {
 	r.closeMu.Lock()
 	defer r.closeMu.Unlock()
@@ -210,9 +265,55 @@ func (r *bodyPartReader) Close() error {
 		return nil
 	}
 	r.closed = true
+	defer r.s.mu.Unlock()
+
+	if !r.eof && r.read < r.literal.Size() {
+		r.abort()
+		return nil
+	}
 
 	err := r.cmd.Close()
-	r.s.noteResultLocked(r.s.conn, err)
-	r.s.mu.Unlock()
+	if err != nil && r.wire.timedOut() {
+		err = r.s.commandTimedOut(r.client, err)
+	}
+	r.s.disarm(r.wire)
+	r.s.noteResultLocked(r.client, err)
 	return err
+}
+
+// abort closes the connection mid-literal and forgets it. Errors from the
+// dying connection are expected here and only logged: the caller chose to
+// stop reading, and the connection is discarded either way.
+func (r *bodyPartReader) abort() {
+	s := r.s
+	s.logger().Info("imap: body stream closed early; dropping the connection", "accountID", s.AccountID, "read", r.read, "size", r.literal.Size())
+
+	// Client.Close closes the socket and then waits for go-imap's read
+	// loop, which is parked until this literal is consumed; so close in
+	// the background and consume what is left, which fails as soon as the
+	// socket is closed. Only once the read loop has exited (Close
+	// returned) is the FetchCommand released: before that, its discard
+	// would read the shared buffer alongside the read loop.
+	// After a failed read the read loop is no longer parked (go-imap
+	// resumed it), so the literal is not touched again.
+	closed := make(chan error, 1)
+	go func() { closed <- r.client.Close() }()
+	if r.failed == nil {
+		if _, err := io.Copy(io.Discard, r.literal); err != nil {
+			s.logger().Debug("imap: body stream: discard after abort", "accountID", s.AccountID, "error", err)
+		}
+	}
+	if err := <-closed; err != nil && !errors.Is(err, net.ErrClosed) {
+		s.logger().Debug("imap: body stream: close after abort", "accountID", s.AccountID, "error", err)
+	}
+	if err := r.cmd.Close(); err != nil {
+		s.logger().Debug("imap: body stream: fetch after abort", "accountID", s.AccountID, "error", err)
+	}
+
+	if s.conn == r.client {
+		s.conn = nil
+	}
+	s.selectedFolder = ""
+	s.broken = true
+	s.lastUsed = time.Now()
 }

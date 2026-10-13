@@ -42,8 +42,8 @@ type Sender interface {
 // SMTPConfig carries the connection/auth parameters for one account's
 // outgoing SMTP relay, structurally parallel to imap.SessionConfig
 // (research.md §11): same TLSMode enum, same credential shape, so the
-// account-config resolver (backend/internal/config) can source both from
-// one consistent shape.
+// account-config resolver (cmd/server/main.go) can source both from one
+// consistent shape.
 type SMTPConfig struct {
 	AccountID string
 	Host      string
@@ -73,9 +73,10 @@ type OutgoingMessage struct {
 	Date time.Time
 }
 
-// Attachment is one file attached to an OutgoingMessage. Content is streamed
-// into the MIME writer, never fully buffered by this package (mirrors
-// internal/imap's BodyPartMeta streaming contract on the fetch side).
+// Attachment is one file attached to an OutgoingMessage. Content is read in
+// chunks into the MIME writer. Send composes the whole message before MAIL
+// FROM into a buffer capped at 35 MiB (composeMIME), so a read error fails
+// the send before anything is delivered.
 type Attachment struct {
 	Filename string
 	MIMEType string
@@ -86,13 +87,22 @@ type Attachment struct {
 // validation rules (data-model.md "OutgoingMessage" validation rules: non-
 // empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody)
 // before any SMTP connection was attempted (S016). The REST layer maps this
-// to 400 invalid_request (contracts/rest-api.md Amendment).
+// to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
+// payload_too_large when Err is ErrMessageTooLarge.
 type ErrInvalidMessage struct {
 	Reason string
+	// Err is the compose failure behind Reason, if any (e.g.
+	// ErrMessageTooLarge); nil for a validation failure.
+	Err error
 }
 
 func (e *ErrInvalidMessage) Error() string {
 	return "smtp: invalid message: " + e.Reason
+}
+
+// Unwrap allows errors.Is/errors.As to reach the compose failure.
+func (e *ErrInvalidMessage) Unwrap() error {
+	return e.Err
 }
 
 // validate checks msg against data-model.md's OutgoingMessage validation

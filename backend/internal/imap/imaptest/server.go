@@ -2,6 +2,7 @@ package imaptest
 
 import (
 	"bufio"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -30,8 +31,10 @@ type Server struct {
 	ln   net.Listener
 	addr string
 
-	mu           sync.Mutex
-	rejectLogin  bool
+	mu          sync.Mutex
+	rejectLogin bool
+	// password, when set, is the only secret LOGIN accepts (SetPassword).
+	password     string
 	hangCmds     map[string]bool
 	folders      []Folder
 	capabilities []string
@@ -53,9 +56,14 @@ type Server struct {
 	greeting string
 	// appendFails makes APPEND respond NO (WithAppendFailure).
 	appendFails bool
+	// copyFails makes COPY/UID COPY respond NO (WithCopyFailure).
+	copyFails bool
 	// fromSearchQuirk makes SEARCH respond BAD when a FROM value contains a
 	// space, ":", ",", ";" or "(" (WithGreenmailFromSearchQuirk).
 	fromSearchQuirk bool
+	// failCmds holds command verbs (as logged, e.g. "UID SORT") answered
+	// with a tagged NO instead of being handled (WithFailCommand).
+	failCmds map[string]bool
 
 	// conns are the open client connections (conns.go); maxOpen is the
 	// highest len(conns) seen; refuse makes new connections close at once.
@@ -72,6 +80,11 @@ type Server struct {
 	// snapshotViews freezes each connection's view of its selected folder at
 	// SELECT time (WithSnapshotViews).
 	snapshotViews bool
+	// stallBody makes a BODY[] literal stop halfway (WithStallMidBody).
+	stallBody bool
+	// bodyChunkDelay is the pause between the small chunks a BODY[]
+	// literal is written in (WithBodyChunkDelay); zero means 1ms.
+	bodyChunkDelay time.Duration
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -118,6 +131,10 @@ type Folder struct {
 	// container is listed without \Noselect, yet STATUS on it fails
 	// NONEXISTENT), for folders_test.go's ListFolders coverage of that case.
 	StatusNonExistent bool
+	// SelectFails makes SELECT/EXAMINE answer "NO [NONEXISTENT]" for this
+	// folder although LIST reports it, as a server listing a mailbox it
+	// won't open would (all-folders search skips such folders).
+	SelectFails bool
 	// SpecialUseOnRequest are SPECIAL-USE attributes (e.g. `\Drafts`)
 	// reported only when the LIST command's RETURN clause includes
 	// SPECIAL-USE -- Gmail's behavior once any RETURN option is sent.
@@ -198,6 +215,15 @@ func WithAppendFailure() Option {
 	}
 }
 
+// WithCopyFailure makes every COPY/UID COPY respond NO without copying
+// anything (MOVE is unaffected), for the move fallback's "COPY failed" case
+// (specs/011 research.md R1).
+func WithCopyFailure() Option {
+	return func(s *Server) {
+		s.copyFails = true
+	}
+}
+
 // WithRejectLogin makes every LOGIN/AUTHENTICATE attempt fail with a tagged
 // NO response, simulating invalid/expired credentials (the
 // ErrReauthRequired path).
@@ -215,6 +241,37 @@ func WithHangCommand(cmd string) Option {
 	cmd = strings.ToUpper(strings.TrimSpace(cmd))
 	return func(s *Server) {
 		s.hangCmds[cmd] = true
+	}
+}
+
+// WithFailCommand makes the server answer every occurrence of cmd (a
+// verb as the command log records it, e.g. "UID SORT") with a tagged NO,
+// as a server that advertises an extension but fails it would.
+func WithFailCommand(cmd string) Option {
+	cmd = strings.ToUpper(strings.TrimSpace(cmd))
+	return func(s *Server) {
+		if s.failCmds == nil {
+			s.failCmds = make(map[string]bool)
+		}
+		s.failCmds[cmd] = true
+	}
+}
+
+// WithStallMidBody makes the server send only the first half of every
+// BODY[] literal and then go silent until the server is Close()'d, as a
+// stalled server would mid-download (specs/011 research.md R5).
+func WithStallMidBody() Option {
+	return func(s *Server) {
+		s.stallBody = true
+	}
+}
+
+// WithBodyChunkDelay makes the server pause d between the 8-byte chunks of
+// every BODY[] literal (default 1ms), as a slow but steadily progressing
+// server would on a large download.
+func WithBodyChunkDelay(d time.Duration) Option {
+	return func(s *Server) {
+		s.bodyChunkDelay = d
 	}
 }
 
@@ -309,9 +366,20 @@ func (s *Server) FetchedUIDs() []uint32 {
 func (s *Server) Close() {
 	s.closeOnce.Do(func() {
 		close(s.closed)
-		_ = s.ln.Close()
+		s.closeQuietly(s.ln, "listener")
 	})
 	s.wg.Wait()
+}
+
+// closeQuietly closes c, reporting a failure through the test log. A
+// socket that is already closed is not a failure: the fake closes the same
+// connection from several teardown paths (DropConnections, server Close,
+// handler exit). Callers run before Close returns, so the test is still
+// live for Logf.
+func (s *Server) closeQuietly(c io.Closer, what string) {
+	if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		s.t.Logf("imaptest: close %s: %v", what, err)
+	}
 }
 
 func (s *Server) acceptLoop() {
@@ -333,7 +401,7 @@ func (s *Server) acceptLoop() {
 
 func (s *Server) handleConn(conn net.Conn) {
 	defer s.wg.Done()
-	defer conn.Close()
+	defer s.closeQuietly(conn, "connection")
 
 	if s.refusing() {
 		return
@@ -342,12 +410,16 @@ func (s *Server) handleConn(conn net.Conn) {
 	// Unblock this connection's blocking reads/writes when the server is
 	// closed, so Close() never hangs waiting on a stuck-by-design
 	// connection (the hang-command tests rely on this).
+	// Counted in s.wg (handleConn's own count keeps it above zero) so that
+	// it, and its Logf, finish before Close returns.
 	done := make(chan struct{})
 	defer close(done)
+	s.wg.Add(1)
 	go func() {
+		defer s.wg.Done()
 		select {
 		case <-s.closed:
-			_ = conn.Close()
+			s.closeQuietly(conn, "connection on server close")
 		case <-done:
 		}
 	}()
@@ -404,6 +476,15 @@ func (s *Server) handleConn(conn net.Conn) {
 			return
 		}
 
+		s.mu.Lock()
+		shouldFail := s.failCmds[logged]
+		s.mu.Unlock()
+		if shouldFail {
+			writeLine(w, tag+" NO [SERVERBUG] command failed (WithFailCommand)")
+			w.Flush()
+			continue
+		}
+
 		switch cmdUpper {
 		case "CAPABILITY":
 			s.mu.Lock()
@@ -415,7 +496,7 @@ func (s *Server) handleConn(conn net.Conn) {
 
 		case "LOGIN":
 			s.mu.Lock()
-			reject := s.rejectLogin
+			reject := s.rejectLogin || (s.password != "" && loginPassword(rest) != s.password)
 			s.mu.Unlock()
 			if reject {
 				writeLine(w, tag+" NO [AUTHENTICATIONFAILED] LOGIN failed")
@@ -678,6 +759,16 @@ func (s *Server) resolveFolder(name string) Folder {
 // e.g. []string{`\Noselect`, `\HasChildren`} -> `\Noselect \HasChildren`.
 func joinAttrs(attrs []string) string {
 	return strings.Join(attrs, " ")
+}
+
+// loginPassword returns the password argument of a LOGIN command line
+// (the last of its two arguments; test passwords hold no spaces).
+func loginPassword(rest string) string {
+	fields := strings.Fields(rest)
+	if len(fields) == 0 {
+		return ""
+	}
+	return unquoteIMAPString(fields[len(fields)-1])
 }
 
 // unquoteIMAPString strips a single layer of surrounding double quotes from
@@ -1313,6 +1404,12 @@ func (s *Server) handleCopyOrMove(cs *connState, w *bufio.Writer, tag string, is
 	destName := unquoteIMAPString(strings.TrimSpace(rest[len(setTok):]))
 
 	s.mu.Lock()
+	if !isMove && s.copyFails {
+		s.mu.Unlock()
+		writeLine(w, tag+" NO [OVERQUOTA] COPY rejected")
+		w.Flush()
+		return
+	}
 	srcIdx := s.findFolderIndexLocked(cs.selected)
 	destIdx := s.findFolderIndexLocked(destName)
 
@@ -1673,6 +1770,20 @@ func (s *Server) writeFetchResponse(
 		// between each, so a real socket read on the other end observes
 		// multiple Read calls rather than the whole literal arriving as one
 		// packet.
+		s.mu.Lock()
+		stall := s.stallBody
+		delay := s.bodyChunkDelay
+		s.mu.Unlock()
+		if delay == 0 {
+			delay = time.Millisecond
+		}
+		if stall {
+			w.WriteString(body[:len(body)/2])
+			w.Flush()
+			<-s.closed
+			return
+		}
+
 		const chunkSize = 8
 		for i := 0; i < len(body); i += chunkSize {
 			end := i + chunkSize
@@ -1681,7 +1792,7 @@ func (s *Server) writeFetchResponse(
 			}
 			w.WriteString(body[i:end])
 			w.Flush()
-			time.Sleep(time.Millisecond)
+			time.Sleep(delay)
 		}
 	}
 

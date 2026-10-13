@@ -1,0 +1,46 @@
+/** A folder's role: its special-use attribute (RFC 6154), else a guess from its name
+ * (many servers, Greenmail included, report no attributes). `null` is a folder of the
+ * person's own. */
+import type { Folder } from '@/lib/api-types'
+
+export type FolderRole = 'inbox' | 'sent' | 'drafts' | 'trash' | 'junk' | 'archive' | 'all' | 'flagged'
+
+const SPECIAL_USE: Record<string, FolderRole> = {
+  '\\Sent': 'sent',
+  '\\Drafts': 'drafts',
+  '\\Trash': 'trash',
+  '\\Junk': 'junk',
+  '\\Archive': 'archive',
+  '\\All': 'all',
+  '\\Flagged': 'flagged',
+}
+
+export function folderRole(name: string, attributes: string[]): FolderRole | null {
+  for (const attribute of attributes) {
+    const role = SPECIAL_USE[attribute]
+    if (role) return role
+  }
+  if (name.toLowerCase() === 'inbox') return 'inbox'
+  // Whole words of the last path segment ("[Gmail]/Sent Mail" → sent, "Deleted Items"
+  // → trash), so "Presentations" or "INBOX/Sent/Receipts" are not Sent.
+  const segment = (name.split(/[/.]/).pop() ?? '').toLowerCase()
+  const words = segment.split(/[^a-z0-9]+/)
+  if (words.includes('sent')) return 'sent'
+  if (words.includes('drafts') || words.includes('draft')) return 'drafts'
+  if (words.includes('trash') || words.includes('deleted') || segment === 'bin') return 'trash'
+  if (words.includes('junk') || words.includes('spam')) return 'junk'
+  if (words.includes('archive') || words.includes('archives')) return 'archive'
+  return null
+}
+
+/** The person wrote every message in Sent and Drafts, so read/unread means nothing there. */
+export function ignoresReadState(role: FolderRole | null): boolean {
+  return role === 'sent' || role === 'drafts'
+}
+
+/** `ignoresReadState` for the folder named `name`, using its attributes from `folders`
+ * when listed there. */
+export function folderIgnoresReadState(name: string, folders: Folder[] | null | undefined): boolean {
+  const folder = folders?.find((candidate) => candidate.name === name)
+  return ignoresReadState(folderRole(name, folder?.attributes ?? []))
+}

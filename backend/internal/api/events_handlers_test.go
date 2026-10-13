@@ -174,8 +174,8 @@ func TestEvents_Errors(t *testing.T) {
 	}
 	reauth := newFakeLiveEvents()
 	reauth.err = &imap.ErrReauthRequired{Err: errors.New("no")}
-	if rec := get(NewEventsHandler(reauth, staticLiveResolver), "?folder=INBOX"); rec.Code != http.StatusUnauthorized {
-		t.Errorf("rejected credentials: %d, want 401", rec.Code)
+	if rec := get(NewEventsHandler(reauth, staticLiveResolver), "?folder=INBOX"); rec.Code != http.StatusConflict || !strings.Contains(rec.Body.String(), "reauth_required") {
+		t.Errorf("rejected credentials: %d %s, want 409 reauth_required", rec.Code, rec.Body.String())
 	}
 }
 
@@ -204,11 +204,11 @@ func TestEvents_OtherUsersAccount(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	owns := func(ctx context.Context, userID, accountID string) error {
+	owns := func(ctx context.Context, userID, accountID string) (auth.MailAccount, error) {
 		if userID == "user-a" && accountID == "acct1" {
-			return nil
+			return auth.MailAccount{ID: accountID, OwnerUserID: userID}, nil
 		}
-		return errors.New("not found")
+		return auth.MailAccount{}, errors.New("not found")
 	}
 	fake := newFakeLiveEvents()
 	h := RequireAccessToken(enc)(RequireAccountOwnership(owns)(NewEventsHandler(fake, staticLiveResolver)))

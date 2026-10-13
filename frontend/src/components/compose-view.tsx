@@ -10,12 +10,13 @@
  *
  * Reply/Reply-All/Forward pre-fill (specs/008-message-actions-frontend):
  * `initialValues` seeds `to`/`cc`/`subject`/`body`/`attachments` when opened from
- * `message-view.tsx`'s Reply/Reply-All/Forward buttons — `App.tsx` mounts a fresh
- * `ComposeView` instance per compose/reply/forward action, so this only needs to read
+ * `message-view.tsx`'s Reply/Reply-All/Forward buttons — `App.tsx` keys `ComposeView`
+ * by a fresh compose id per compose/reply/forward action, so this only needs to read
  * `initialValues` once via lazy `useState` initialization, not react to it changing
- * post-mount.
+ * post-mount. `onDirtyChange` reports whether the draft differs from those values, so
+ * App can ask before navigating away from it.
  */
-import { useId, useRef, useState } from 'react'
+import { useEffect, useId, useRef, useState } from 'react'
 import {
   FileArchiveIcon,
   FileIcon,
@@ -51,6 +52,8 @@ export interface ComposeInitialValues {
 
 export interface ComposeViewProps {
   accountId: string
+  /** The active account's address: shown read-only and sent as From. */
+  fromAddress: string
   onClose: () => void
   initialValues?: ComposeInitialValues
   /** Whether this instance is currently expanded to fill the whole window — only
@@ -59,6 +62,8 @@ export interface ComposeViewProps {
    * open) passes neither, since it has nothing smaller to expand from. */
   isFullScreen?: boolean
   onToggleFullScreen?: () => void
+  /** Called with whether the unsent draft differs from its initial values. */
+  onDirtyChange?: (dirty: boolean) => void
 }
 
 /** Splits a comma-or-newline-separated address field into a trimmed, non-empty list. */
@@ -70,7 +75,6 @@ function parseAddressList(value: string): string[] {
 }
 
 const initialFormState = {
-  from: '',
   to: '',
   cc: '',
   bcc: '',
@@ -98,22 +102,34 @@ function fileIcon(file: File) {
   return FileIcon
 }
 
-export function ComposeView({
-  accountId,
-  onClose,
-  initialValues,
-  isFullScreen,
-  onToggleFullScreen,
-}: ComposeViewProps) {
-  const { status, result, error, send, reset } = useSendMessage(accountId)
-  const [form, setForm] = useState(() => ({
+function initialForm(initialValues: ComposeInitialValues | undefined) {
+  return {
     ...initialFormState,
     to: initialValues?.to ?? initialFormState.to,
     cc: initialValues?.cc ?? initialFormState.cc,
     subject: initialValues?.subject ?? initialFormState.subject,
     body: initialValues?.body ?? initialFormState.body,
+  }
+}
+
+export function ComposeView({
+  accountId,
+  fromAddress,
+  onClose,
+  initialValues,
+  isFullScreen,
+  onToggleFullScreen,
+  onDirtyChange,
+}: ComposeViewProps) {
+  const { status, result, error, send, reset } = useSendMessage(accountId)
+  // The values this instance started from, kept to tell an edited draft from an
+  // untouched one (a new key, not a prop change, starts a new draft).
+  const [initial] = useState(() => ({
+    form: initialForm(initialValues),
+    attachments: initialValues?.attachments ?? [],
   }))
-  const [attachments, setAttachments] = useState<File[]>(initialValues?.attachments ?? [])
+  const [form, setForm] = useState(initial.form)
+  const [attachments, setAttachments] = useState<File[]>(initial.attachments)
   // Reply-All pre-fills `cc`, so the field should already be visible rather than
   // hidden behind the manual "Cc" toggle the user would otherwise have to click.
   const [showCc, setShowCc] = useState(() => Boolean(initialValues?.cc))
@@ -124,6 +140,20 @@ export function ComposeView({
   const sending = status === 'sending'
   const fullySent = status === 'sent' && result !== null && Object.keys(result.rejected).length === 0
   const partiallySent = status === 'sent' && result !== null && Object.keys(result.rejected).length > 0
+
+  const edited =
+    form.to !== initial.form.to ||
+    form.cc !== initial.form.cc ||
+    form.bcc !== initial.form.bcc ||
+    form.subject !== initial.form.subject ||
+    form.body !== initial.form.body ||
+    attachments.length !== initial.attachments.length ||
+    attachments.some((file, index) => file !== initial.attachments[index])
+  const dirty = status !== 'sent' && edited
+
+  useEffect(() => {
+    onDirtyChange?.(dirty)
+  }, [dirty, onDirtyChange])
 
   function handleDiscard() {
     reset()
@@ -136,7 +166,7 @@ export function ComposeView({
     event.preventDefault()
 
     const message: OutgoingComposeMessage = {
-      from: form.from.trim(),
+      from: fromAddress,
       to: parseAddressList(form.to),
       cc: parseAddressList(form.cc),
       bcc: parseAddressList(form.bcc),
@@ -171,10 +201,10 @@ export function ComposeView({
   if (status === 'error' && error) {
     switch (error.code) {
       case 'imap_unavailable':
-        errorMessage = 'Could not send: the mail server is unreachable right now.'
+        errorMessage = 'Server unreachable'
         break
       case 'reauth_required':
-        errorMessage = 'Could not send: please sign in again.'
+        errorMessage = 'Sign in again'
         break
       case 'send_rejected':
         // contracts/rest-api.md's 422 body carries a `rejected` map (address ->
@@ -228,7 +258,7 @@ export function ComposeView({
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
         {fullySent && (
           <div role="status" className="mb-3 bg-primary/10 p-3 text-sm text-primary">
-            Message sent successfully to {result?.accepted.join(', ')}.
+            Sent
           </div>
         )}
 
@@ -275,11 +305,9 @@ export function ComposeView({
               </Label>
               <Input
                 id={`${formId}-from`}
-                type="email"
-                required
-                value={form.from}
-                onChange={(event) => setForm((prev) => ({ ...prev, from: event.target.value }))}
-                disabled={sending}
+                readOnly
+                value={fromAddress}
+                className="h-auto border-transparent bg-transparent px-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
               />
             </div>
             <div className="flex items-center gap-3">
@@ -291,19 +319,30 @@ export function ComposeView({
                 value={form.to}
                 onChange={(event) => setForm((prev) => ({ ...prev, to: event.target.value }))}
                 disabled={sending}
-                placeholder="comma or newline separated"
                 className="flex-1"
               />
-              <div className="flex shrink-0 gap-2 text-xs text-muted-foreground">
+              <div className="flex shrink-0 gap-0.5">
                 {!showCc && (
-                  <button type="button" onClick={() => setShowCc(true)} className="hover:text-foreground">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setShowCc(true)}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
                     Cc
-                  </button>
+                  </Button>
                 )}
                 {!showBcc && (
-                  <button type="button" onClick={() => setShowBcc(true)} className="hover:text-foreground">
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setShowBcc(true)}
+                    className="text-muted-foreground hover:text-foreground"
+                  >
                     Bcc
-                  </button>
+                  </Button>
                 )}
               </div>
             </div>
@@ -372,14 +411,16 @@ export function ComposeView({
                         <span className="max-w-36 truncate text-xs font-medium">{file.name}</span>
                         <span className="text-[11px] text-muted-foreground">{formatFileSize(file.size)}</span>
                       </span>
-                      <button
+                      <Button
                         type="button"
+                        variant="ghost"
+                        size="icon-xs"
                         onClick={() => handleRemoveAttachment(index)}
                         aria-label={`Remove ${file.name}`}
-                        className="ml-1 shrink-0 rounded-full p-0.5 text-muted-foreground hover:bg-muted hover:text-foreground"
+                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
-                        <XIcon className="size-3.5" />
-                      </button>
+                        <XIcon />
+                      </Button>
                     </li>
                   )
                 })}

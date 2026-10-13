@@ -19,10 +19,27 @@ function isTheme(value: string | null): value is Theme {
   return value === 'light' || value === 'dark' || value === 'system'
 }
 
+/** The stored theme, or `system` when there is none or storage is blocked (private
+ * modes, disabled site data). */
 function getStoredTheme(): Theme {
   if (typeof window === 'undefined') return 'system'
-  const stored = window.localStorage.getItem(STORAGE_KEY)
+  let stored: string | null
+  try {
+    stored = window.localStorage.getItem(STORAGE_KEY)
+  } catch {
+    return 'system'
+  }
   return isTheme(stored) ? stored : 'system'
+}
+
+/** Stores the theme; returns false when storage is blocked. */
+function storeTheme(theme: Theme): boolean {
+  try {
+    window.localStorage.setItem(STORAGE_KEY, theme)
+  } catch {
+    return false
+  }
+  return true
 }
 
 function systemPrefersDark(): boolean {
@@ -65,9 +82,12 @@ export function useTheme() {
   }, [theme])
 
   function setTheme(next: Theme) {
-    window.localStorage.setItem(STORAGE_KEY, next)
     setThemeState(next)
-    window.dispatchEvent(new Event(THEME_EVENT))
+    // Other instances sync by reading storage; when it is blocked the change applies to
+    // this instance only (syncing would read back `system` and undo it).
+    if (storeTheme(next)) {
+      window.dispatchEvent(new Event(THEME_EVENT))
+    }
   }
 
   return { theme, resolvedTheme: resolveTheme(theme), setTheme }

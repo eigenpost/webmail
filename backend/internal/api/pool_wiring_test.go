@@ -134,3 +134,79 @@ func TestPoolWiring_ConcurrentDraftReplaces(t *testing.T) {
 		t.Fatal("the original draft is still there; the replace did not happen")
 	}
 }
+
+// TestPoolWiring_ShutdownEndsBlockedPoolWait: a request waiting for a pool
+// session (the account's only one is leased elsewhere) must end as soon as
+// shutdown starts, not hold Shutdown until its timeout (B23).
+func TestPoolWiring_ShutdownEndsBlockedPoolWait(t *testing.T) {
+	imapSrv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true}}))
+	defer imapSrv.Close()
+	resolve, _ := poolResolver(t, imapSrv, pool.Config{PerAccount: 1})
+
+	held, err := resolve(context.Background(), "acct1")
+	if err != nil {
+		t.Fatal(err)
+	}
+	t.Cleanup(func() {
+		if err := held.Close(context.Background()); err != nil {
+			t.Errorf("returning the held lease: %v", err)
+		}
+	})
+
+	entered := make(chan struct{}, 1)
+	waiting := func(ctx context.Context, accountID string) (imap.Engine, error) {
+		entered <- struct{}{}
+		return resolve(ctx, accountID)
+	}
+
+	srv := NewServer("127.0.0.1:0", NewImapHandlers(waiting))
+	if srv.HTTP.ReadHeaderTimeout != 10*time.Second || srv.HTTP.IdleTimeout != 120*time.Second || srv.HTTP.WriteTimeout != 0 {
+		t.Fatalf("timeouts: readHeader %v, idle %v, write %v; want 10s, 120s, none",
+			srv.HTTP.ReadHeaderTimeout, srv.HTTP.IdleTimeout, srv.HTTP.WriteTimeout)
+	}
+	ln, err := net.Listen("tcp", "127.0.0.1:0")
+	if err != nil {
+		t.Fatal(err)
+	}
+	served := make(chan error, 1)
+	go func() { served <- srv.Serve(ln) }()
+
+	reqDone := make(chan error, 1)
+	go func() {
+		resp, err := http.Get("http://" + ln.Addr().String() + "/api/v1/accounts/acct1/folders/INBOX/messages?limit=10")
+		if err == nil {
+			err = resp.Body.Close()
+		}
+		reqDone <- err
+	}()
+
+	select {
+	case <-entered:
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request never reached the resolver")
+	}
+	// Give the request time to settle into the pool wait.
+	time.Sleep(50 * time.Millisecond)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+	start := time.Now()
+	if err := srv.Shutdown(ctx); err != nil {
+		t.Fatalf("Shutdown = %v after %v; the blocked request outlived shutdown", err, time.Since(start))
+	}
+	if elapsed := time.Since(start); elapsed > time.Second {
+		t.Fatalf("Shutdown took %v; the blocked request was not cancelled", elapsed)
+	}
+
+	select {
+	case err := <-reqDone:
+		if err != nil {
+			t.Fatalf("request: %v", err)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatal("the request did not end after shutdown")
+	}
+	if err := <-served; err != nil {
+		t.Fatalf("Serve = %v, want nil after Shutdown", err)
+	}
+}

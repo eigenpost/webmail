@@ -9,6 +9,7 @@
  */
 import type { ReactNode } from 'react'
 import { Navigate, useLocation } from 'react-router'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/hooks/use-session'
 
@@ -26,8 +27,21 @@ function SessionLoading() {
   )
 }
 
+/** The session check could not reach the server (offline, 5xx); the session may
+ * still be valid, so this offers a retry instead of sign-in (F23). */
+function SessionUnreachable({ onRetry }: { onRetry: () => void }) {
+  return (
+    <div className="flex h-svh flex-col items-center justify-center gap-4" role="alert">
+      <p className="text-sm text-muted-foreground">Can't reach server</p>
+      <Button variant="outline" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  )
+}
+
 /**
- * `loading` renders a neutral loading state; `unauthenticated` redirects to
+ * `loading` renders a neutral loading state; `unreachable` offers a retry; `unauthenticated` redirects to
  * `/login?returnTo=<current path>` (FR-022); `authenticated` renders `children`.
  * `two-factor-pending` is not sufficient to unlock a protected route (data-model.md's
  * "no mail-viewing or account-management route reads this state as sufficient") — it
@@ -40,6 +54,10 @@ export function ProtectedRoute({ children }: { children: ReactNode }) {
 
   if (session.status === 'loading') {
     return <SessionLoading />
+  }
+
+  if (session.status === 'unreachable') {
+    return <SessionUnreachable onRetry={session.retry} />
   }
 
   if (session.status !== 'authenticated') {

@@ -1,0 +1,963 @@
+/**
+ * `MessageList` renders the live message summary list for a folder (via `useMessages`),
+ * with "load more" cursor pagination on the `before` `FetchWindow` field
+ * (contracts/rest-api.md: `GET .../messages?limit=&before=`). Since `useMessages` only
+ * ever reflects the *latest* fetched window/page, the loaded pages, previews,
+ * selection and active row live in the list-state reducer (`list-state.ts`).
+ *
+ * Message actions (mark read/unread, flag/unflag, archive, move, delete-as-move-to-
+ * trash) live in one compact, icon-only toolbar folded into the header's own title
+ * row (`toolbar.tsx`, rendered inline next to the folder name/Empty Trash) rather
+ * than a separate stacked band — an Outlook-style unification of what used to be two
+ * separate surfaces (per-row hover icons plus a bulk selection bar). Clicking a row
+ * both opens it (`onSelectMessage`) and implicitly "arms" the
+ * toolbar for that one message (`findOpenMessage` below) without requiring its own
+ * checkbox too; checking one or more boxes switches the toolbar into bulk mode
+ * (`bulkModeActive`) and every button then acts on the checked set instead. Per-row
+ * checkboxes stay hidden until hover/focus/a coarse pointer, until the row's own
+ * message is the open one, or until any selection is active (then every row's
+ * checkbox shows, matching Outlook). Archive only renders when the account's
+ * `specialFolders.archive` resolves to a real folder name (and Delete needs
+ * `.trash`) — `App.tsx` supplies `specialFolders` from its one shared `useFolders`
+ * call, so this component never re-derives that resolution itself. When the folder
+ * being *viewed* is itself the Archive folder, the Archive button becomes Unarchive
+ * (move back to `INBOX`) instead — archiving an already-archived message isn't a
+ * real action.
+ *
+ * The header's search input (`useMessageSearch`, debounced via `useDebouncedValue`,
+ * `specs/006-search-and-folder-management-frontend`) searches either the open folder
+ * or every folder (a scope toggle) and renders `SearchResult[]` through the exact same
+ * row markup as the normal accumulated list — each row's action handlers use the
+ * *result's own* folder (which may differ from the folder currently open) rather than
+ * assuming every visible row lives in `folder`, since an all-folders search result can
+ * belong to any folder.
+ *
+ * User Story 4's "Empty trash" (FR-014) lives in this header, not `folder-list.tsx`'s
+ * sidebar rail or `message-view.tsx`'s per-message toolbar: it's a whole-folder action
+ * that only makes sense while *viewing* Trash, and it needs to be reachable even with
+ * no message currently open (unlike "Permanently delete," which acts on one already-
+ * open message and so lives in `message-view.tsx`'s menu instead). This header already
+ * carries the folder's name and is the one place always visible while Trash is open.
+ */
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
+import { BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
+import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
+import { useMessageSearch } from '@/hooks/use-message-search'
+import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchResult, SearchScope } from '@/lib/api-types'
+import { BulkFailures, EmptyTrashDialog, LargeBulkActionDialog, UndoBanner } from './bulk-actions'
+import { folderIgnoresReadState } from '@/lib/folder-role'
+import { buildBulkRequest, describeActionError, isComposeOnlyFolder } from './helpers'
+import {
+  displayMessage,
+  initialListState,
+  keyOf,
+  listReducer,
+  nextAfterRemoval,
+  rowKey,
+  type ListEvent,
+  type ListRow,
+  type ListState,
+} from './list-state'
+import { MessageListBody } from './list'
+import { MessageListHeader, MessageListToolbar } from './toolbar'
+import {
+  LARGE_BULK_ACTION_THRESHOLD,
+  PAGE_SIZE,
+  type BulkActionKind,
+  type BulkUndoItem,
+  type MessageListHandle,
+  type MessageListProps,
+  type MoveKind,
+  type OpenMessage,
+  type PendingBulkUndo,
+  type PendingUndo,
+} from './types'
+
+/** The flag change a bulk set_flags kind makes. */
+function flagChange(kind: BulkActionKind): { add: string[]; remove: string[] } {
+  switch (kind) {
+    case 'mark_read':
+      return { add: ['\\Seen'], remove: [] }
+    case 'mark_unread':
+      return { add: [], remove: ['\\Seen'] }
+    case 'flag':
+      return { add: ['\\Flagged'], remove: [] }
+    case 'unflag':
+      return { add: [], remove: ['\\Flagged'] }
+    default:
+      return { add: [], remove: [] }
+  }
+}
+
+export const MessageList = forwardRef<MessageListHandle, MessageListProps>(function MessageList(
+  {
+    accountId,
+    folder,
+    selectedUid,
+    onSelectMessage,
+    specialFolders,
+    folders,
+    onMessageRemoved,
+    onFoldersChanged,
+    onMessagesChanged,
+    onReadStateChanged,
+    liveReconnecting,
+  },
+  ref,
+) {
+  const [win, setWin] = useState<MessageWindow>({ limit: PAGE_SIZE })
+  // What the window in `win` asks for: the first page (a fresh list) or the next one
+  // (appended). Kept after a failure, so Retry repeats the same kind of request.
+  const pageKind = useRef<'first' | 'more'>('first')
+  // A page request is out: the single-flight guard. Set synchronously (unlike
+  // `useMessages`' `loading`, which flips a render later), so back-to-back sentinel
+  // callbacks can't both start a request.
+  const pageBusy = useRef(true)
+
+  // Two lists, one reducer each (list-state.ts): the folder's loaded pages, and the
+  // search results. Each holds its own rows, previews, selection and active row; the
+  // one shown is the one the toolbar and keyboard act on. Every update is an event
+  // applied to the current state, so handlers that resume after an `await` never
+  // write back a list they read before it (F4).
+  const [list, listDispatch] = useReducer(listReducer, 0, initialListState)
+  const [search, searchDispatch] = useReducer(listReducer, 0, initialListState)
+  // The generation each list is on: `reset` moves to the next one, and a request's
+  // result is tagged with the generation current when it started.
+  const listGeneration = useRef(0)
+  const searchGeneration = useRef(0)
+  // Stable (refs and dispatch only), so effects can list them as dependencies.
+  const resetList = useCallback((): number => {
+    listGeneration.current += 1
+    listDispatch({ type: 'reset', generation: listGeneration.current })
+    return listGeneration.current
+  }, [])
+  const resetSearch = useCallback((): number => {
+    searchGeneration.current += 1
+    searchDispatch({ type: 'reset', generation: searchGeneration.current })
+    return searchGeneration.current
+  }, [])
+  // The last committed state, for handlers that resume after an `await` and need to
+  // read (never write back) the rows as they are now — e.g. to pick the next message.
+  const latest = useRef<{ list: ListState; search: ListState; selectedUid: number | null }>({
+    list,
+    search,
+    selectedUid,
+  })
+  useEffect(() => {
+    latest.current = { list, search, selectedUid }
+  })
+
+  const [actionError, setActionError] = useState<string | null>(null)
+  const [undo, setUndo] = useState<PendingUndo | PendingBulkUndo | null>(null)
+
+  const [searchQuery, setSearchQuery] = useState('')
+  const [searchScope, setSearchScope] = useState<SearchScope>('folder')
+
+  const [emptyTrashOpen, setEmptyTrashOpen] = useState(false)
+  const [emptyTrashPending, setEmptyTrashPending] = useState(false)
+  const [emptyTrashError, setEmptyTrashError] = useState<string | null>(null)
+
+  // User Story 5 (bulk actions). The last row toggled via checkbox (its
+  // `${folder}:${uid}` key) is the anchor for a Shift+click range-select.
+  // `bulkMoveDest` is the Move `Select`'s own controlled value, reset after every bulk
+  // attempt. `bulkError` covers both the client-side batch-cap guard (FR-019) and any
+  // thrown request failure; `bulkFailures` holds the last request's per-target
+  // failures (FR-018), since a bulk request can resolve `200 OK` with failures.
+  const [lastToggledKey, setLastToggledKey] = useState<string | null>(null)
+  const [bulkPending, setBulkPending] = useState(false)
+  const [bulkMoveDest, setBulkMoveDest] = useState('')
+  const [bulkError, setBulkError] = useState<string | null>(null)
+  const [bulkFailures, setBulkFailures] = useState<BulkActionResultItem[]>([])
+  // A move/delete against more than `LARGE_BULK_ACTION_THRESHOLD` targets waits
+  // here for confirmation instead of firing immediately — `destFolder` is only
+  // meaningful for 'move' (mirrors `handleBulkAction`'s own optional param).
+  const [pendingLargeBulkAction, setPendingLargeBulkAction] = useState<{
+    kind: 'move' | 'delete'
+    destFolder?: string
+  } | null>(null)
+
+  // Reset both lists, the fetch window, and any active search whenever the account
+  // or folder changes — none of this view-scoped state survives a switch (F11).
+  useEffect(() => {
+    pageKind.current = 'first'
+    pageBusy.current = true
+    setWin({ limit: PAGE_SIZE })
+    resetList()
+    resetSearch()
+    setActionError(null)
+    setUndo(null)
+    setSearchQuery('')
+    setSearchScope('folder')
+    setEmptyTrashOpen(false)
+    setEmptyTrashPending(false)
+    setEmptyTrashError(null)
+    setLastToggledKey(null)
+    setBulkError(null)
+    setBulkFailures([])
+    setPendingLargeBulkAction(null)
+  }, [accountId, folder, resetList, resetSearch])
+
+  const { data, error, dataFor, loading, refetch } = useMessages(accountId, folder, win)
+  const {
+    hasActiveSearch,
+    results: searchResultsData,
+    error: searchError,
+    loading: searchLoading,
+  } = useMessageSearch(accountId, searchQuery, searchScope, folder)
+
+  // Each new set of search results is a fresh list: rows, selection and all.
+  useEffect(() => {
+    const generation = resetSearch()
+    searchDispatch({ type: 'pageLoaded', generation, rows: searchResultsData, hasMore: false })
+  }, [searchResultsData, resetSearch])
+
+  // A changed query or scope clears the selection in both lists (F11), so a bulk
+  // action never acts on messages that are no longer shown.
+  function clearSelections() {
+    listDispatch({ type: 'selectionCleared' })
+    searchDispatch({ type: 'selectionCleared' })
+    setLastToggledKey(null)
+  }
+  function changeSearchQuery(value: string) {
+    setSearchQuery(value)
+    clearSelections()
+  }
+  function changeSearchScope(scope: SearchScope) {
+    setSearchScope(scope)
+    clearSelections()
+  }
+
+  const accumulated = useMemo(
+    () => list.rows.map((row) => displayMessage(list.previews, row)),
+    [list.rows, list.previews],
+  )
+  const searchResultsList: SearchResult[] = useMemo(
+    () => search.rows.map((row) => ({ folder: row.folder, message: displayMessage(search.previews, row) })),
+    [search.rows, search.previews],
+  )
+
+  // Mirrors `accumulated` out to `App.tsx` purely so `message-view.tsx`'s
+  // Previous/Next header buttons can step through the same ordering this list
+  // renders, without `App.tsx` reaching into this component imperatively for it.
+  useEffect(() => {
+    onMessagesChanged?.(accumulated)
+  }, [accumulated, onMessagesChanged])
+
+  // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
+  // page (a new folder, or a reload) starts a fresh list. A failed page keeps the
+  // loaded rows and shows a retry row (F5). Each page arrives without previews
+  // (deferred, specs/010); they are fetched here, per page, and merged by key — so a
+  // page's previews still land after the next page has loaded. Results tagged with an
+  // older generation (the folder or list changed since) are dropped.
+  //
+  // A page or error is applied once, and only if it belongs to the account and folder
+  // shown now (`dataFor`): on a switch, `useMessages` still holds the previous folder's
+  // result until the new one lands, and that result is ignored.
+  const applied = useRef<{ data: MessageSummary[] | null; error: Error | null }>({ data: null, error: null })
+  useEffect(() => {
+    const isNewPage = data !== null && data !== applied.current.data
+    const isNewError = error !== null && error !== applied.current.error
+    applied.current = { data, error }
+    if (!isNewPage && !isNewError) return
+    if (dataFor === null || dataFor.accountId !== accountId || dataFor.folder !== folder) return
+
+    pageBusy.current = false
+    if (error !== null) {
+      listDispatch({ type: 'pageFailed', generation: listGeneration.current, error })
+      return
+    }
+    if (data === null) return
+    const generation = pageKind.current === 'more' ? listGeneration.current : resetList()
+    const pageFolder = dataFor.folder
+    listDispatch({
+      type: 'pageLoaded',
+      generation,
+      rows: data.map((message) => ({ folder: pageFolder, message })),
+      hasMore: data.length >= PAGE_SIZE,
+    })
+
+    const pending = data.filter((m) => m.previewPending).map((m) => m.uid)
+    if (pending.length === 0) return
+    fetchAllPreviews(dataFor.accountId, pageFolder, pending)
+      .catch(() => ({}) as Record<number, string>) // keep the rows, with empty previews
+      .then((previews) => {
+        listDispatch({ type: 'previewsLoaded', generation, folder: pageFolder, previews, uids: pending })
+      })
+  }, [data, error, dataFor, accountId, folder, resetList])
+
+  // Cursors off the last loaded page (`list.pages`): ListMessages sorts by envelope
+  // date rather than uid, so `before`/`beforeDate` travel together
+  // (contracts/rest-api.md). Single-flight through `pageBusy`; nothing loads on past
+  // a failed page until Retry.
+  function handleLoadMore() {
+    if (pageBusy.current || list.pages.error || list.rows.length === 0 || list.pages.before === null) return
+    pageBusy.current = true
+    pageKind.current = 'more'
+    setWin({ limit: PAGE_SIZE, before: list.pages.before, beforeDate: list.pages.beforeDate ?? undefined })
+  }
+
+  /** Repeats the failed page request (same window, same kind). */
+  function handleRetry() {
+    if (pageBusy.current) return
+    pageBusy.current = true
+    refetch()
+  }
+
+  /** Removes `key` from the folder list and returns the message to open next (the
+   * following row, else the preceding one, else `null`), read from `rows` — the
+   * current rows, which the caller passes in. */
+  function removeFromList(rows: ListRow[], previews: ListState['previews'], key: string): MessageSummary | null {
+    const next = nextAfterRemoval(rows, new Set([key]), key)
+    listDispatch({ type: 'moved', keys: [key] })
+    return next ? displayMessage(previews, next) : null
+  }
+
+  function setFlagsInList(uid: number, add: string[], remove: string[]) {
+    if (folder === null) return
+    listDispatch({ type: 'flagsSet', keys: [rowKey(folder, uid)], add, remove })
+  }
+
+  // No deps array: the handle reads this render's `list` and `folder`.
+  useImperativeHandle(ref, () => ({
+    removeMessage: (uid) => (folder === null ? null : removeFromList(list.rows, list.previews, rowKey(folder, uid))),
+    markRead: (uid) => setFlagsInList(uid, ['\\Seen'], []),
+    markUnread: (uid) => setFlagsInList(uid, [], ['\\Seen']),
+    applyLive: {
+      insert: (rows) => {
+        if (folder === null) return
+        listDispatch({ type: 'liveNew', rows: rows.map((message) => ({ folder, message })) })
+      },
+      previews: (previews, uids) => {
+        if (folder === null) return
+        listDispatch({ type: 'previewsLoaded', generation: listGeneration.current, folder, previews, uids })
+      },
+      remove: (uids) => {
+        if (folder === null) return
+        listDispatch({ type: 'liveRemoved', keys: uids.map((uid) => rowKey(folder, uid)) })
+      },
+      flags: (changes) => {
+        if (folder === null) return
+        listDispatch({
+          type: 'liveFlags',
+          changes: changes.map((c) => ({ key: rowKey(folder, c.uid), flags: c.flags })),
+        })
+      },
+      // The reloaded first page starts a fresh list when it lands (the data effect).
+      reload: () => {
+        pageKind.current = 'first'
+        pageBusy.current = true
+        setWin({ limit: PAGE_SIZE })
+        refetch()
+      },
+    },
+  }))
+
+  /** Messages in `messageFolder` (Sent, Drafts) have no meaningful read state. */
+  function ignoresReadState(messageFolder: string): boolean {
+    return folderIgnoresReadState(messageFolder, folders)
+  }
+
+  function dispatchTo(isSearchRow: boolean): (event: ListEvent) => void {
+    return isSearchRow ? searchDispatch : listDispatch
+  }
+
+  /** Toggles read/unread for `message`, which lives in `messageFolder` — the
+   * currently-open `folder` prop for a normal row, or the result's own `folder` field
+   * for a search-result row (`isSearchRow`), since those can differ. */
+  async function handleToggleRead(
+    message: MessageSummary,
+    messageFolder: string,
+    isSearchRow: boolean,
+    // `React.SyntheticEvent`, not `React.MouseEvent`: this fires from both a row
+    // action button's onClick and the row's own onKeyDown (the "u" shortcut) — both
+    // need `stopPropagation`/`preventDefault`, which every synthetic event carries.
+    event: React.SyntheticEvent,
+  ) {
+    if (ignoresReadState(messageFolder)) return
+    event.stopPropagation()
+    event.preventDefault()
+    const isUnread = !message.flags.includes('\\Seen')
+    try {
+      if (isUnread) {
+        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Seen'], [])
+      } else {
+        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Seen'])
+      }
+      setActionError(null)
+      dispatchTo(isSearchRow)({
+        type: 'flagsSet',
+        keys: [rowKey(messageFolder, message.uid)],
+        add: isUnread ? ['\\Seen'] : [],
+        remove: isUnread ? [] : ['\\Seen'],
+      })
+      // `isUnread` is the *pre*-toggle state, so the row is now the opposite — tell
+      // `App.tsx` which way this went so it can keep its explicit-unread protection
+      // set in sync with this row toggle too, not just `message-view.tsx`'s button.
+      onReadStateChanged?.(message.uid, isUnread)
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    }
+  }
+
+  /** Toggles the `\Flagged` flag for `message` in `messageFolder` — same
+   * normal-row-vs-search-row distinction as `handleToggleRead`. */
+  async function handleToggleFlag(
+    message: MessageSummary,
+    messageFolder: string,
+    isSearchRow: boolean,
+    event: React.SyntheticEvent,
+  ) {
+    event.stopPropagation()
+    event.preventDefault()
+    const isFlagged = message.flags.includes('\\Flagged')
+    try {
+      if (isFlagged) {
+        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Flagged'])
+      } else {
+        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Flagged'], [])
+      }
+      setActionError(null)
+      dispatchTo(isSearchRow)({
+        type: 'flagsSet',
+        keys: [rowKey(messageFolder, message.uid)],
+        add: isFlagged ? [] : ['\\Flagged'],
+        remove: isFlagged ? ['\\Flagged'] : [],
+      })
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    }
+  }
+
+  /** Moves `message` (living in `messageFolder`) to `destFolder` — same
+   * normal-row-vs-search-row distinction as `handleToggleRead` above. `event` is
+   * optional because the unified toolbar's Move-to-folder `Select` (single-message
+   * mode) has no DOM event to forward — nothing there needs stopPropagation. */
+  async function handleMove(
+    message: MessageSummary,
+    messageFolder: string,
+    destFolder: string,
+    kind: MoveKind,
+    isSearchRow: boolean,
+    // Same reasoning as `handleToggleRead` above — the "e" and "#"/Delete row
+    // shortcuts call this from a `KeyboardEvent`, not just a button's `onClick`.
+    event?: React.SyntheticEvent,
+  ) {
+    event?.stopPropagation()
+    event?.preventDefault()
+    try {
+      const { newUid } = await moveMessage(accountId, messageFolder, message.uid, destFolder)
+      setActionError(null)
+      const key = rowKey(messageFolder, message.uid)
+      if (isSearchRow) {
+        const now = latest.current
+        const nextRow = nextAfterRemoval(now.search.rows, new Set([key]), key)
+        searchDispatch({ type: 'moved', keys: [key] })
+        listDispatch({ type: 'moved', keys: [key] })
+        if (message.uid === now.selectedUid) {
+          // App opens messages in the current folder only (F1), so a next result
+          // from another folder would open the wrong message: close the pane instead.
+          onMessageRemoved?.(
+            nextRow && nextRow.folder === folder ? displayMessage(now.search.previews, nextRow) : null,
+          )
+        }
+      } else {
+        // Read after the await: the rows and the open message as they are now.
+        const now = latest.current
+        const next = removeFromList(now.list.rows, now.list.previews, key)
+        if (message.uid === now.selectedUid) {
+          onMessageRemoved?.(next)
+        }
+      }
+      setUndo({
+        type: 'single',
+        message,
+        kind,
+        sourceFolder: messageFolder,
+        destFolder,
+        uidInDestFolder: newUid,
+        fromSearch: isSearchRow,
+      })
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    }
+  }
+
+  async function handleUndo() {
+    if (!undo) return
+    if (undo.type === 'bulk') {
+      await handleUndoBulk(undo)
+      return
+    }
+    // uidInDestFolder is required, not just undo itself: without a UID the server
+    // actually confirmed for this message in destFolder, there is no reliable target
+    // to move back — moving undo.message.uid would address whatever message now
+    // happens to hold that UID number in destFolder.
+    if (undo.uidInDestFolder === null) return
+    const generation = undo.fromSearch ? searchGeneration.current : listGeneration.current
+    try {
+      const { newUid } = await moveMessage(accountId, undo.destFolder, undo.uidInDestFolder, undo.sourceFolder)
+      setActionError(null)
+      // The restored message gets yet another new UID back in `sourceFolder` (moving
+      // it back is still a move) — reflect that rather than resurrecting the stale
+      // pre-move UID, which would desync this row from what's really in the mailbox.
+      const restoredMessage = newUid !== null ? { ...undo.message, uid: newUid } : undo.message
+      dispatchTo(undo.fromSearch)({
+        type: 'liveNew',
+        generation,
+        rows: [{ folder: undo.sourceFolder, message: restoredMessage }],
+      })
+      setUndo(null)
+      onFoldersChanged?.()
+    } catch (err) {
+      setActionError(describeActionError(err))
+    }
+  }
+
+  /** Undo for a bulk move/delete (User Story 5) — moves every restorable item back to
+   * its own `sourceFolder` in parallel, then puts each restored message back into the
+   * list(s) it was removed from, at its sorted position. Restores as many items as it
+   * can rather than all-or-nothing: one failed move shouldn't strand every other
+   * message that undid successfully back in the wrong folder. */
+  async function handleUndoBulk(bulkUndo: PendingBulkUndo) {
+    const generations = { list: listGeneration.current, search: searchGeneration.current }
+    const outcomes = await Promise.allSettled(
+      bulkUndo.items.map((item) =>
+        moveMessage(accountId, bulkUndo.destFolder, item.uidInDestFolder, item.sourceFolder),
+      ),
+    )
+
+    const restoredToList: ListRow[] = []
+    const restoredToSearch: ListRow[] = []
+    let failedCount = 0
+
+    outcomes.forEach((outcome, i) => {
+      const item = bulkUndo.items[i]
+      if (outcome.status === 'rejected') {
+        failedCount += 1
+        return
+      }
+      // Same reasoning as the single-message path: the restored message gets yet
+      // another new UID back in `sourceFolder`.
+      const restoredMessage = outcome.value.newUid !== null ? { ...item.message, uid: outcome.value.newUid } : item.message
+      const row = { folder: item.sourceFolder, message: restoredMessage }
+      if (item.inList) restoredToList.push(row)
+      if (item.inSearch) restoredToSearch.push(row)
+    })
+
+    if (restoredToList.length > 0) {
+      listDispatch({ type: 'liveNew', generation: generations.list, rows: restoredToList })
+    }
+    if (restoredToSearch.length > 0) {
+      searchDispatch({ type: 'liveNew', generation: generations.search, rows: restoredToSearch })
+    }
+
+    setUndo(null)
+    if (failedCount === 0) {
+      setActionError(null)
+    } else {
+      setActionError(`${failedCount} not restored`)
+    }
+    onFoldersChanged?.()
+  }
+
+  /** Empties Trash entirely (FR-014). On success the list becomes one empty, final
+   * page (the folder really is now empty) rather than waiting on a refetch. */
+  async function handleEmptyTrashConfirm() {
+    if (folder === null) return
+    setEmptyTrashPending(true)
+    setEmptyTrashError(null)
+    try {
+      await emptyTrash(accountId)
+      setEmptyTrashOpen(false)
+      const generation = resetList()
+      listDispatch({ type: 'pageLoaded', generation, rows: [], hasMore: false })
+      if (latest.current.selectedUid !== null) {
+        onMessageRemoved?.(null)
+      }
+      onFoldersChanged?.()
+    } catch (err) {
+      setEmptyTrashError(describeActionError(err))
+    } finally {
+      setEmptyTrashPending(false)
+    }
+  }
+
+  function handleEmptyTrashOpenChange(nextOpen: boolean) {
+    setEmptyTrashOpen(nextOpen)
+    if (!nextOpen) {
+      setEmptyTrashError(null)
+    }
+  }
+
+  // "Select all visible" (FR-016) means exactly what's currently rendered — the
+  // folder's loaded rows, or the search results when a search is actually showing
+  // (not errored) — never every message the folder holds (spec.md's Edge Cases).
+  const isShowingSearchResults = hasActiveSearch && !searchError
+  const shown = isShowingSearchResults ? search : list
+  const shownDispatch = dispatchTo(isShowingSearchResults)
+  const selection = shown.selection
+  const activeRowKey = shown.activeKey
+  const visibleRows = folder === null ? [] : shown.rows
+  const visibleTargets: BulkTarget[] = visibleRows.map((row) => ({ folder: row.folder, uid: row.message.uid }))
+  const visibleKeys = visibleRows.map(keyOf)
+  const selectedVisibleCount = visibleKeys.filter((key) => selection.has(key)).length
+  const allVisibleSelected = visibleKeys.length > 0 && selectedVisibleCount === visibleKeys.length
+  const someVisibleSelected = selectedVisibleCount > 0 && !allVisibleSelected
+
+  function setActiveRowKey(key: string) {
+    shownDispatch({ type: 'activeSet', key })
+  }
+
+  /** `shiftKey` extends the selection from `lastToggledKey` (the anchor) through
+   * `rowFolder:uid` across every row in between, in the order shown. Falls back to a
+   * plain single toggle when there's no anchor yet, or the anchor is no longer shown
+   * — a range against a stale anchor would be meaningless. */
+  function toggleSelected(rowFolder: string, uid: number, shiftKey: boolean) {
+    const key = rowKey(rowFolder, uid)
+    const anchorIndex = lastToggledKey ? visibleKeys.indexOf(lastToggledKey) : -1
+    const targetIndex = visibleKeys.indexOf(key)
+    if (shiftKey && anchorIndex !== -1 && targetIndex !== -1) {
+      const [start, end] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex]
+      shownDispatch({ type: 'selected', targets: visibleTargets.slice(start, end + 1), checked: true })
+    } else {
+      shownDispatch({ type: 'selected', targets: [{ folder: rowFolder, uid }], checked: !selection.has(key) })
+    }
+    setLastToggledKey(key)
+  }
+
+  function handleToggleSelectAllVisible() {
+    shownDispatch({ type: 'selected', targets: visibleTargets, checked: !allVisibleSelected })
+  }
+
+  /** Applies a bulk request's *successful* per-target results to whichever list(s)
+   * hold each affected message, reading the lists as they are now (after the request)
+   * through `latest`. Failed targets are left untouched — only `bulkFailures` reflects
+   * them, per FR-018. */
+  function applyBulkSuccess(
+    kind: BulkActionKind,
+    succeeded: BulkActionResultItem[],
+    currentFolder: string,
+    /** Where the bulk request moved/deleted these messages *to* — the picked Move
+     * destination, or the resolved Trash folder for a bulk delete. `undefined` skips
+     * undo rather than offering it against an unknown folder. */
+    undoDestFolder: string | undefined,
+  ): PendingBulkUndo | null {
+    if (succeeded.length === 0) return null
+    const successKeys = new Set(succeeded.map((r) => rowKey(r.folder, r.uid)))
+
+    if (kind === 'move' || kind === 'delete') {
+      const now = latest.current
+      const messagesIn = (state: ListState) =>
+        new Map(
+          state.rows
+            .filter((row) => successKeys.has(keyOf(row)))
+            .map((row) => [keyOf(row), displayMessage(state.previews, row)] as const),
+        )
+      const inList = messagesIn(now.list)
+      const inSearch = messagesIn(now.search)
+      const openKey = now.selectedUid === null ? null : rowKey(currentFolder, now.selectedUid)
+      const openWasRemoved = openKey !== null && inList.has(openKey)
+      const next = openWasRemoved ? nextAfterRemoval(now.list.rows, successKeys, openKey) : null
+
+      const keys = [...successKeys]
+      listDispatch({ type: 'moved', keys })
+      searchDispatch({ type: 'moved', keys })
+
+      if (openWasRemoved) {
+        onMessageRemoved?.(next ? displayMessage(now.list.previews, next) : null)
+      }
+
+      if (!undoDestFolder) return null
+      // Only targets both (a) shown locally (so there's a message to restore) and (b)
+      // confirmed with a destination UID (no UIDPLUS means no reliable address to move
+      // back) make it into `items`; `succeededCount` still reflects everything the
+      // request succeeded at, so the banner can distinguish "moved" from "undoable."
+      const items: BulkUndoItem[] = []
+      succeeded.forEach((r) => {
+        const key = rowKey(r.folder, r.uid)
+        const message = inList.get(key) ?? inSearch.get(key)
+        const uidInDestFolder = r.newUid ?? null
+        if (!message || uidInDestFolder === null) return
+        items.push({
+          message,
+          sourceFolder: r.folder,
+          uidInDestFolder,
+          inList: inList.has(key),
+          inSearch: inSearch.has(key),
+        })
+      })
+      return {
+        type: 'bulk',
+        kind: kind === 'move' ? 'bulk_moved' : 'bulk_deleted',
+        destFolder: undoDestFolder,
+        succeededCount: succeeded.length,
+        items,
+      }
+    }
+
+    // The four `set_flags`-derived kinds: apply the same add/remove pair every
+    // successful target got, in both lists.
+    const keys = [...successKeys]
+    listDispatch({ type: 'flagsSet', keys, ...flagChange(kind) })
+    searchDispatch({ type: 'flagsSet', keys, ...flagChange(kind) })
+    if (kind === 'mark_read' || kind === 'mark_unread') {
+      // Keeps `App.tsx`'s explicit-unread protection set in sync with every row this
+      // bulk action changed in the currently-open folder.
+      succeeded.forEach((r) => {
+        if (r.folder === currentFolder) onReadStateChanged?.(r.uid, kind === 'mark_read')
+      })
+    }
+    // The set_flags-derived kinds have no Undo, same as the row-level toggles.
+    return null
+  }
+
+  /** Runs one bulk action against the whole current selection (FR-017). Enforces the
+   * client-side batch-cap guard (FR-019, research.md §5) BEFORE ever calling
+   * `bulkMessageAction`. On a fully-successful response the selection clears
+   * (FR-017); on any per-target failure it's left alone so the person can see exactly
+   * what failed and retry (FR-018). */
+  async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
+    if (folder === null) return
+    // Read state means nothing in Sent and Drafts: a mixed selection marks only the rest.
+    const targets = Array.from(selection.values()).filter(
+      (t) => (kind !== 'mark_read' && kind !== 'mark_unread') || !ignoresReadState(t.folder),
+    )
+    if (targets.length === 0) return
+    if (targets.length > BULK_ACTION_MAX_TARGETS) {
+      setBulkError(`Max ${BULK_ACTION_MAX_TARGETS} messages`)
+      return
+    }
+    setBulkError(null)
+    setBulkFailures([])
+    setBulkPending(true)
+    try {
+      const request = buildBulkRequest(kind, targets, destFolder)
+      const { results } = await bulkMessageAction(accountId, request)
+      const succeeded = results.filter((r) => r.error === null)
+      const failed = results.filter((r) => r.error !== null)
+      // Delete has no explicit destFolder of its own (the server resolves Trash),
+      // but Undo still needs to know where these messages actually ended up.
+      const undoDestFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : destFolder
+      const bulkUndo = applyBulkSuccess(kind, succeeded, folder, undoDestFolder)
+      if (bulkUndo) {
+        setUndo(bulkUndo)
+      }
+      setBulkFailures(failed)
+      if (failed.length === 0) {
+        clearSelections()
+      }
+      if (succeeded.length > 0) {
+        onFoldersChanged?.()
+      }
+    } catch (err) {
+      setBulkError(describeActionError(err))
+    } finally {
+      setBulkPending(false)
+      setBulkMoveDest('')
+    }
+  }
+
+  /** Gate in front of `handleBulkAction` for its two potentially costly kinds
+   * ('move' — including Archive — and 'delete'): above `LARGE_BULK_ACTION_THRESHOLD`
+   * targets, this asks first via `pendingLargeBulkAction`. */
+  function requestBulkAction(kind: 'move' | 'delete', destFolder?: string) {
+    if (selection.size > LARGE_BULK_ACTION_THRESHOLD) {
+      setPendingLargeBulkAction({ kind, destFolder })
+      return
+    }
+    void handleBulkAction(kind, destFolder)
+  }
+
+  async function handleConfirmLargeBulkAction() {
+    if (!pendingLargeBulkAction) return
+    const { kind, destFolder } = pendingLargeBulkAction
+    setPendingLargeBulkAction(null)
+    await handleBulkAction(kind, destFolder)
+  }
+
+  // The rail is icon-only now (folder-list.tsx) — this header is the only place the
+  // selected folder's actual name is visible outside a tooltip.
+  const trimmedSearchQuery = searchQuery.trim()
+  const isViewingTrash = folder !== null && specialFolders?.trash === folder
+  const isViewingArchive = folder !== null && specialFolders?.archive === folder
+
+  /** Best-effort label for a bulk-failure item (FR-018). Looks the message up in
+   * whichever local list still has it; otherwise falls back to the raw address. */
+  function findMessageLabel(targetFolder: string, uid: number): string {
+    const fromAccumulated = targetFolder === folder ? accumulated.find((m) => m.uid === uid) : undefined
+    if (fromAccumulated) return fromAccumulated.envelope.subject || '(no subject)'
+    const fromSearch = searchResultsList.find((r) => r.folder === targetFolder && r.message.uid === uid)
+    if (fromSearch) return fromSearch.message.envelope.subject || '(no subject)'
+    return `${targetFolder} #${uid}`
+  }
+
+  const moveDestinations = (folders ?? []).filter(
+    (candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate),
+  )
+
+  /** The single message the fixed toolbar acts on when nothing is checked —
+   * Outlook-style: clicking a row both opens it (`onSelectMessage`) and implicitly
+   * "arms" the toolbar for that one message. Returns `null` once any checkbox is
+   * checked (bulk mode takes over) or nothing is open. */
+  function findOpenMessage(): OpenMessage | null {
+    if (selection.size > 0 || selectedUid === null) return null
+    if (isShowingSearchResults) {
+      const found = searchResultsList.find((r) => r.message.uid === selectedUid)
+      return found ? { message: found.message, rowFolder: found.folder, isSearchRow: true } : null
+    }
+    if (folder === null) return null
+    const found = accumulated.find((m) => m.uid === selectedUid)
+    return found ? { message: found, rowFolder: folder, isSearchRow: false } : null
+  }
+
+  const openMessage = findOpenMessage()
+  const bulkModeActive = selection.size > 0
+  // Sent and Drafts have no read/unread toggle (`folderIgnoresReadState`).
+  const readTargets = Array.from(selection.values()).filter((t) => !ignoresReadState(t.folder))
+  const showReadToggle = bulkModeActive
+    ? readTargets.length > 0
+    : !ignoresReadState(openMessage?.rowFolder ?? folder ?? '')
+  const openMessageIsUnread = openMessage ? !openMessage.message.flags.includes('\\Seen') : false
+  const openMessageIsFlagged = openMessage ? openMessage.message.flags.includes('\\Flagged') : false
+  // Drives the toolbar's grayed-out-vs-lit-up state (Outlook-style): nothing checked
+  // and nothing open means every button is disabled, not just hidden.
+  const toolbarActiveCount = bulkModeActive ? selection.size : openMessage ? 1 : 0
+
+  /** Looks up a checked target's actual message so the merged read/unread and
+   * flag/unflag toggle buttons can inspect real flags for a bulk selection. */
+  function findSelectedMessage(target: BulkTarget): MessageSummary | undefined {
+    const fromAccumulated = target.folder === folder ? accumulated.find((m) => m.uid === target.uid) : undefined
+    if (fromAccumulated) return fromAccumulated
+    return searchResultsList.find((r) => r.folder === target.folder && r.message.uid === target.uid)?.message
+  }
+
+  /** Merges "Mark read"/"Mark unread" (and "Flag"/"Unflag") into one toggle button
+   * each, mirroring Gmail: a mixed selection toggles toward "mark read". */
+  const toolbarIsUnread = bulkModeActive
+    ? readTargets.some((t) => {
+        const m = findSelectedMessage(t)
+        return m ? !m.flags.includes('\\Seen') : false
+      })
+    : openMessageIsUnread
+  const toolbarIsFlagged = bulkModeActive
+    ? !Array.from(selection.values()).some((t) => {
+        const m = findSelectedMessage(t)
+        return m ? !m.flags.includes('\\Flagged') : false
+      })
+    : openMessageIsFlagged
+
+  // A compact, icon-only toolbar (Outlook-style) that lives in the header's own
+  // title row rather than a separate stacked band. Only rendered once there's at
+  // least one visible message to act on.
+  const toolbar = visibleTargets.length > 0 && (
+    <MessageListToolbar
+      specialFolders={specialFolders}
+      allVisibleSelected={allVisibleSelected}
+      someVisibleSelected={someVisibleSelected}
+      onToggleSelectAllVisible={handleToggleSelectAllVisible}
+      bulkModeActive={bulkModeActive}
+      bulkPending={bulkPending}
+      openMessage={openMessage}
+      toolbarActiveCount={toolbarActiveCount}
+      showReadToggle={showReadToggle}
+      toolbarIsUnread={toolbarIsUnread}
+      toolbarIsFlagged={toolbarIsFlagged}
+      isViewingArchive={isViewingArchive}
+      isViewingTrash={isViewingTrash}
+      moveDestinations={moveDestinations}
+      bulkMoveDest={bulkMoveDest}
+      setBulkMoveDest={setBulkMoveDest}
+      handleBulkAction={handleBulkAction}
+      requestBulkAction={requestBulkAction}
+      handleToggleRead={handleToggleRead}
+      handleToggleFlag={handleToggleFlag}
+      handleMove={handleMove}
+    />
+  )
+
+  return (
+    <div className="flex h-full flex-col">
+      {folder !== null && (
+        <MessageListHeader
+          folder={folder}
+          bulkModeActive={bulkModeActive}
+          selectionSize={selection.size}
+          bulkPending={bulkPending}
+          liveReconnecting={liveReconnecting}
+          toolbar={toolbar}
+          isViewingTrash={isViewingTrash}
+          onEmptyTrash={() => setEmptyTrashOpen(true)}
+          searchQuery={searchQuery}
+          setSearchQuery={changeSearchQuery}
+          trimmedSearchQuery={trimmedSearchQuery}
+          searchScope={searchScope}
+          setSearchScope={changeSearchScope}
+        />
+      )}
+      {actionError && (
+        <div role="alert" className="p-2 text-xs text-destructive">
+          {actionError}
+        </div>
+      )}
+      {undo && <UndoBanner undo={undo} onUndo={() => void handleUndo()} />}
+      {bulkError && (
+        <div role="alert" className="p-2 text-xs text-destructive">
+          {bulkError}
+        </div>
+      )}
+      {bulkFailures.length > 0 && (
+        <BulkFailures
+          failures={bulkFailures}
+          selectionSize={selection.size}
+          findMessageLabel={findMessageLabel}
+          onDismiss={() => setBulkFailures([])}
+        />
+      )}
+      <MessageListBody
+        folder={folder}
+        selectedUid={selectedUid}
+        specialFolders={specialFolders}
+        onSelectMessage={onSelectMessage}
+        accumulated={accumulated}
+        hasMore={list.pages.hasMore}
+        loading={loading || list.pages.loading}
+        error={list.pages.error}
+        onLoadMore={handleLoadMore}
+        onRetry={handleRetry}
+        hasActiveSearch={hasActiveSearch}
+        searchError={searchError}
+        searchLoading={searchLoading}
+        searchResultsList={searchResultsList}
+        searchScope={searchScope}
+        trimmedSearchQuery={trimmedSearchQuery}
+        selection={selection}
+        activeRowKey={activeRowKey}
+        visibleKeys={visibleKeys}
+        setActiveRowKey={setActiveRowKey}
+        toggleSelected={toggleSelected}
+        ignoresReadState={ignoresReadState}
+        onToggleRead={handleToggleRead}
+        onMove={handleMove}
+      />
+
+      <EmptyTrashDialog
+        open={emptyTrashOpen}
+        onOpenChange={handleEmptyTrashOpenChange}
+        pending={emptyTrashPending}
+        error={emptyTrashError}
+        onConfirm={() => void handleEmptyTrashConfirm()}
+      />
+
+      <LargeBulkActionDialog
+        pendingAction={pendingLargeBulkAction}
+        selectionSize={selection.size}
+        bulkPending={bulkPending}
+        onCancel={() => setPendingLargeBulkAction(null)}
+        onConfirm={() => void handleConfirmLargeBulkAction()}
+      />
+    </div>
+  )
+})

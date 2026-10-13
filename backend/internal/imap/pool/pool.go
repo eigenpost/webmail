@@ -61,6 +61,8 @@ type Pool struct {
 	// globalWaiters wait for room under MaxTotal.
 	globalWaiters []chan struct{}
 	closed        bool
+	// watchSeq orders watch sessions by registration.
+	watchSeq uint64
 
 	stop     chan struct{}
 	reaperWG sync.WaitGroup
@@ -85,8 +87,9 @@ type accountSlot struct {
 	idle     []idleSession // LIFO: the warmest session is lent first
 	inUse    int           // leased plus being connected
 	watching int           // watch sessions, including ones being connected
-	// watchers are the open watch sessions, closed with the slot.
-	watchers map[*imap.Session]bool
+	// watchers are the open watch sessions, closed with the slot, each
+	// with the order it registered in (the lowest is the oldest).
+	watchers map[*imap.Session]uint64
 	waiters  []chan struct{} // FIFO
 	closing  bool
 
@@ -444,11 +447,22 @@ func (p *Pool) forgetIfEmptyLocked(sl *accountSlot) {
 	}
 }
 
-// closeSession logs s out (bounded by logoutTimeout) and closes it.
+// closeSession logs s out (bounded by logoutTimeout) and closes it. A
+// failed logout is logged, not returned: the session is gone either way.
+// It is a Warn when the session looked healthy (the server or network
+// misbehaved) and a Debug when it was already broken, where failing is
+// expected.
 func (p *Pool) closeSession(s *imap.Session, accountID, reason string) {
 	ctx, cancel := context.WithTimeout(context.Background(), logoutTimeout)
 	defer cancel()
-	_ = s.Logout(ctx)
+	healthy := s.Usable()
+	if err := s.Logout(ctx); err != nil {
+		if healthy {
+			p.cfg.Logger.Warn("imap pool: logout failed", "accountID", accountID, "reason", reason, "error", err)
+		} else {
+			p.debug("imap pool: logout of unusable session failed", accountID, "reason", reason, "error", err)
+		}
+	}
 	p.debug("imap pool: session closed", accountID, "reason", reason)
 }
 

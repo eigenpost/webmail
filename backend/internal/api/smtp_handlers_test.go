@@ -15,7 +15,7 @@ import (
 // This file assumes S017/S018 expose the send endpoint from
 // contracts/rest-api.md's "Amendment (2026-07-25): send endpoint" via:
 //
-//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error), resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
+//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
 //
 // serving:
 //
@@ -24,9 +24,9 @@ import (
 // resolveConfig maps the {accountID} path value to the smtp.SMTPConfig
 // Sender.Send should use, mirroring how NewImapHandlers takes a live Engine
 // (per-account resolution for the IMAP side is likewise deferred past the
-// handler layer). Real per-account resolution (backend/internal/config,
-// extended by S005a) is wired in by S019's main.go via a closure passed as
-// resolveConfig; at this handler-test layer a fixed fakeConfig stands in
+// handler layer). Real per-account resolution over the auth store is wired
+// in by cmd/server/main.go via a closure passed as resolveConfig; at this
+// handler-test layer a fixed fakeConfig stands in
 // regardless of accountID, matching imap_handlers_test.go's fakeEngine
 // pattern.
 
@@ -63,8 +63,8 @@ func (f *fakeSender) Capabilities(ctx context.Context, cfg smtp.SMTPConfig) (map
 // fixedConfigResolver always resolves to the same smtp.SMTPConfig,
 // regardless of accountID, standing in for S019's real per-account resolver
 // at this handler-test layer.
-func fixedConfigResolver(cfg smtp.SMTPConfig) func(accountID string) (smtp.SMTPConfig, error) {
-	return func(accountID string) (smtp.SMTPConfig, error) {
+func fixedConfigResolver(cfg smtp.SMTPConfig) SmtpConfigResolver {
+	return func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
 		return cfg, nil
 	}
 }
@@ -279,9 +279,9 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 			wantCode:   "imap_unavailable",
 		},
 		{
-			name:       "ErrReauthRequired maps to 401 reauth_required",
+			name:       "ErrReauthRequired maps to 409 reauth_required",
 			err:        &smtp.ErrReauthRequired{Err: errNewForTest("535 authentication failed")},
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusConflict,
 			wantCode:   "reauth_required",
 		},
 		{
@@ -292,6 +292,30 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 			wantStatus:   http.StatusUnprocessableEntity,
 			wantCode:     "send_rejected",
 			wantRejected: map[string]string{"bad@example.com": "550 no such user"},
+		},
+		{
+			name:       "over-cap ErrInvalidMessage maps to 413 payload_too_large",
+			err:        &smtp.ErrInvalidMessage{Reason: "compose: too large", Err: smtp.ErrMessageTooLarge},
+			wantStatus: http.StatusRequestEntityTooLarge,
+			wantCode:   "payload_too_large",
+		},
+		{
+			name:       "other ErrInvalidMessage maps to 400 invalid_request",
+			err:        &smtp.ErrInvalidMessage{Reason: "from is required"},
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "invalid_request",
+		},
+		{
+			name:       "ErrUnsupported maps to 404 unsupported_extension",
+			err:        &smtp.ErrUnsupported{Capability: "STARTTLS"},
+			wantStatus: http.StatusNotFound,
+			wantCode:   "unsupported_extension",
+		},
+		{
+			name:       "unclassified error maps to 500 internal_error",
+			err:        errNewForTest("smtp: unexpected reply"),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
 		},
 	}
 

@@ -2,7 +2,6 @@ package api
 
 import (
 	"context"
-	"encoding/json"
 	"net/http"
 	"strconv"
 	"sync"
@@ -48,17 +47,20 @@ func handleFetchPreviews(resolve ImapResolver, parallelism func(accountID string
 		folder := r.PathValue("folder")
 
 		var req previewsRequest
-		if err := json.NewDecoder(http.MaxBytesReader(w, r.Body, 64<<10)).Decode(&req); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "bad_request",
-				"message": "invalid request body: " + err.Error(),
-			})
+		if !decodeJSON(w, r, &req, badRequestBody) {
 			return
 		}
-		if len(req.UIDs) == 0 || len(req.UIDs) > imap.MaxPreviewUIDs {
+		if len(req.UIDs) == 0 {
 			writeJSON(w, http.StatusBadRequest, map[string]any{
 				"error":   "bad_request",
 				"message": "uids must hold between 1 and " + strconv.Itoa(imap.MaxPreviewUIDs) + " UIDs",
+			})
+			return
+		}
+		if len(req.UIDs) > imap.MaxPreviewUIDs {
+			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+				"error":   "batch_too_large",
+				"message": "uids must hold at most " + strconv.Itoa(imap.MaxPreviewUIDs) + " UIDs",
 			})
 			return
 		}
@@ -69,7 +71,7 @@ func handleFetchPreviews(resolve ImapResolver, parallelism func(accountID string
 		}
 		previews, err := fetchPreviewsParallel(r.Context(), resolve, accountID, folder, req.UIDs, n)
 		if err != nil {
-			writeImapError(w, err)
+			writeImapError(w, r, err)
 			return
 		}
 		out := make(map[string]string, len(previews))
@@ -114,7 +116,7 @@ func fetchPreviewsParallel(ctx context.Context, resolve ImapResolver, accountID,
 				fail(err)
 				return
 			}
-			defer func() { _ = engine.Close(ctx) }()
+			defer closeEngine(ctx, engine)
 			got, err := engine.FetchPreviews(ctx, folder, chunk)
 			if err != nil {
 				fail(err)

@@ -2,6 +2,7 @@ package live
 
 import (
 	"context"
+	"errors"
 	"strings"
 	"sync"
 	"time"
@@ -13,12 +14,16 @@ import (
 // (FR-013): a STATUS INBOX on a normal pooled session every inboxEvery
 // while a folder other than the inbox is watched, and right away when the
 // inbox watch saw a change. It sends "inbox" only when the counts change.
+// It polls with the current settings of one of its watches, so a restarted
+// watch's fresh credentials are used, and a credential rejection ends the
+// account's watches.
 type inboxPoller struct {
 	h         *Hub
 	accountID string
 
 	now    chan struct{}
 	cancel context.CancelFunc
+	done   chan struct{} // closed when run returns
 
 	// Guarded by h.mu.
 	watches map[*watch]bool
@@ -36,10 +41,10 @@ func (h *Hub) joinInbox(w *watch) *inboxPoller {
 	p, ok := h.inboxes[w.accountID]
 	if !ok {
 		ctx, cancel := context.WithCancel(h.ctx)
-		p = &inboxPoller{h: h, accountID: w.accountID, now: make(chan struct{}, 1), cancel: cancel, watches: make(map[*watch]bool)}
+		p = &inboxPoller{h: h, accountID: w.accountID, now: make(chan struct{}, 1), cancel: cancel, done: make(chan struct{}), watches: make(map[*watch]bool)}
 		h.inboxes[w.accountID] = p
 		h.wg.Add(1)
-		go p.run(ctx, w)
+		go p.run(ctx)
 	}
 	p.watches[w] = true
 	return p
@@ -77,11 +82,11 @@ func (p *inboxPoller) wantsTicks() bool {
 	return false
 }
 
-func (p *inboxPoller) run(ctx context.Context, first *watch) {
+func (p *inboxPoller) run(ctx context.Context) {
 	defer p.h.wg.Done()
+	defer close(p.done)
 	ticker := time.NewTicker(p.h.inboxEvery)
 	defer ticker.Stop()
-	userID, cfg := first.userID, first.cfg
 	for {
 		select {
 		case <-ctx.Done():
@@ -92,8 +97,28 @@ func (p *inboxPoller) run(ctx context.Context, first *watch) {
 			}
 		case <-p.now:
 		}
+		userID, cfg, ok := p.config()
+		if !ok {
+			continue
+		}
 		p.poll(ctx, userID, cfg)
 	}
+}
+
+// config returns the current settings of one of the poller's watches.
+func (p *inboxPoller) config() (string, imap.SessionConfig, bool) {
+	p.h.mu.Lock()
+	var source *watch
+	for w := range p.watches {
+		source = w
+		break
+	}
+	p.h.mu.Unlock()
+	if source == nil {
+		return "", imap.SessionConfig{}, false
+	}
+	userID, cfg := source.config()
+	return userID, cfg, true
 }
 
 // poll reads the inbox counts on a pooled session and, when they changed
@@ -102,11 +127,24 @@ func (p *inboxPoller) run(ctx context.Context, first *watch) {
 func (p *inboxPoller) poll(ctx context.Context, userID string, cfg imap.SessionConfig) {
 	lease, err := p.h.pool.Lease(ctx, userID, cfg)
 	if err != nil {
+		var reauth *imap.ErrReauthRequired
+		if errors.As(err, &reauth) {
+			// The credentials stopped working: end the account's watches
+			// (and so this poller) instead of retrying them; the streams
+			// reconnect and resolve the account afresh.
+			p.h.logger.Info("live: inbox poll: credentials rejected; ending the account's watches", "accountID", p.accountID)
+			p.h.mu.Lock()
+			p.h.endAccountLocked(p.accountID)
+			p.h.mu.Unlock()
+			return
+		}
 		p.h.logger.Debug("live: inbox poll: no session", "accountID", p.accountID, "error", err)
 		return
 	}
 	messages, unseen, err := lease.FolderStatus(ctx, "INBOX")
-	_ = lease.Close(ctx)
+	if cerr := lease.Close(ctx); cerr != nil {
+		p.h.logger.Debug("live: inbox poll: release session", "accountID", p.accountID, "error", cerr)
+	}
 	if err != nil {
 		p.h.logger.Debug("live: inbox poll failed", "accountID", p.accountID, "error", err)
 		return

@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -95,15 +94,12 @@ type accountConfigRequestBody struct {
 // by handleAddAccount and handleUpdateCredentials since
 // PUT /api/v1/accounts/{accountID}/credentials uses "the same request shape
 // as POST /api/v1/accounts" (contracts/auth-api.md). On failure it writes
-// the 400 invalid_request response itself and returns ok=false so the
-// caller can simply return.
+// the 400 invalid_request (or, for an oversized body, 413
+// payload_too_large) response itself and returns ok=false so the caller can
+// simply return.
 func decodeAccountConfigRequestBody(w http.ResponseWriter, r *http.Request) (auth.AccountConfig, bool) {
 	var req accountConfigRequestBody
-	if err := json.NewDecoder(r.Body).Decode(&req); err != nil {
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error":   "invalid_request",
-			"message": "malformed JSON request body: " + err.Error(),
-		})
+	if !decodeJSON(w, r, &req, invalidRequestBody) {
 		return auth.AccountConfig{}, false
 	}
 

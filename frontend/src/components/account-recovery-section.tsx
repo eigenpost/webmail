@@ -70,10 +70,6 @@ export function AccountRecoverySection() {
     <div className="flex flex-col gap-6">
       <header>
         <h2 className="text-base font-semibold">Recovery</h2>
-        <p className="text-sm text-muted-foreground">
-          Locate a locked-out person by their user ID and disable their two-factor
-          authentication so they can sign in again with just their mailbox password.
-        </p>
       </header>
 
       <section className="flex max-w-lg flex-col gap-3 rounded-lg border p-4">

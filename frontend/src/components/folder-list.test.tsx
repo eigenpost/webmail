@@ -31,16 +31,47 @@ describe('FolderList', () => {
   it('renders an icon-only button per folder (accessible name) with unseen-count badges', () => {
     renderFolderList({ folders })
 
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^INBOX\b/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
+  })
+
+  it('puts the unseen count in the folder accessible name', () => {
+    renderFolderList({ folders })
+
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
+  })
+
+  it('shows unread counts only on INBOX and the person\'s own folders', () => {
+    const f = (name: string, unseen: number, attributes: string[] = []) => ({ name, delimiter: '/', attributes, unseen, exists: 10, uidValidity: 1 })
+    renderFolderList({
+      folders: [
+        f('INBOX', 5),
+        f('Archive', 2),
+        f('Junk', 22),
+        f('Trash', 2),
+        f('Sent', 1),
+        f('Drafts', 1),
+        f('Bulk', 4, ['\\Junk']),
+        f('Projects', 3),
+      ],
+    })
+
+    expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
+    for (const name of ['Archive', 'Junk', 'Trash', 'Sent', 'Drafts', 'Bulk']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+    expect(screen.queryByText('22')).not.toBeInTheDocument()
+    expect(screen.queryByText('4')).not.toBeInTheDocument()
   })
 
   it('calls onSelectFolder with the folder name when clicked', () => {
     const onSelectFolder = vi.fn()
 
     renderFolderList({ folders, onSelectFolder })
-    fireEvent.click(screen.getByRole('button', { name: 'INBOX' }))
+    fireEvent.click(screen.getByRole('button', { name: /^INBOX\b/ }))
 
     expect(onSelectFolder).toHaveBeenCalledWith('INBOX')
   })
@@ -64,13 +95,13 @@ describe('FolderList', () => {
     renderFolderList({ folders, loading: true })
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
   })
 
   it('keeps rendering existing folders when a background revalidation fails, instead of showing an error', () => {
     renderFolderList({ folders, error: new Error('boom') })
 
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
   })
 
@@ -88,7 +119,7 @@ describe('FolderList', () => {
 
     renderFolderList({ folders: withNoSelect })
 
-    expect(screen.getByRole('button', { name: 'INBOX' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '[Gmail]' })).not.toBeInTheDocument()
   })
@@ -106,11 +137,11 @@ describe('FolderList', () => {
   it('renders a distinct message for imap_unavailable', () => {
     renderFolderList({ error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }) })
 
-    expect(screen.getByText(/mail server unreachable/i)).toBeInTheDocument()
+    expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument()
   })
 
   it('renders a distinct message for reauth_required', () => {
-    renderFolderList({ error: new ApiError({ status: 401, code: 'reauth_required', message: 'x' }) })
+    renderFolderList({ error: new ApiError({ status: 409, code: 'reauth_required', message: 'x' }) })
 
     expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
   })
@@ -119,7 +150,7 @@ describe('FolderList', () => {
     renderFolderList({ error: new Error('boom') })
 
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument()
-    expect(screen.queryByText(/mail server unreachable/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/^Server unreachable$/)).not.toBeInTheDocument()
     expect(screen.queryByText(/sign in again/i)).not.toBeInTheDocument()
   })
 })

@@ -5,7 +5,7 @@ package imap
 // Integration test suite for tasks.md T022, exercising the real Session/
 // Engine implementation (session.go, folders.go, messages.go, body.go)
 // against a real IMAP server (Greenmail, started via
-// backend/docker-compose.test.yml) rather than the in-process fake server
+// backend/compose.test.yaml) rather than the in-process fake server
 // harness used by folders_test.go/messages_test.go/body_test.go/
 // session_test.go.
 //
@@ -58,7 +58,7 @@ func integrationConfig(t *testing.T) SessionConfig {
 		AccountID: "integration-test",
 		Host:      host,
 		Port:      port,
-		// Greenmail's plain IMAP port (3143) per docker-compose.test.yml
+		// Greenmail's plain IMAP port (3143) per compose.test.yaml
 		// does not offer TLS/STARTTLS; TLSModeNone is dev/local-test only
 		// per engine.go's TLSMode doc.
 		TLSMode:  TLSModeNone,
@@ -78,7 +78,7 @@ func connectIntegrationSession(ctx context.Context, t *testing.T) *Session {
 
 	s := &Session{}
 	if err := s.Connect(ctx, cfg); err != nil {
-		t.Fatalf("Connect() error = %v, want nil (is the Greenmail container from backend/docker-compose.test.yml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
+		t.Fatalf("Connect() error = %v, want nil (is the Greenmail container from backend/compose.test.yaml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
 	}
 	t.Cleanup(func() {
 		_ = s.Close(context.Background())
@@ -91,7 +91,7 @@ func connectIntegrationSession(ctx context.Context, t *testing.T) *Session {
 // test on any error. It is used by TestEngine_Integration_MessageList and
 // TestEngine_Integration_StreamedFetch to self-seed a message rather than
 // depending on out-of-band seeding: as of this writing,
-// backend/docker-compose.test.yml's GREENMAIL_OPTS only provisions the
+// backend/compose.test.yaml's GREENMAIL_OPTS only provisions the
 // test@example.com account (-Dgreenmail.users=...) — it does not seed any
 // messages into INBOX, and quickstart.md documents no separate seeding
 // step. Self-seeding via APPEND (go-imap/v2's imapclient.Client.Append,

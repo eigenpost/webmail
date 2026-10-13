@@ -1,18 +1,27 @@
 package api
 
 import (
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
+	"log/slog"
 	"net/http"
 	"net/http/httptest"
 	"strconv"
 	"strings"
+	"sync"
 	"testing"
 	"time"
 
+	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/imap/imaptest"
+	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
 // addressJSON mirrors addressResponse's JSON shape for decoding REST
@@ -296,13 +305,10 @@ func (f *fakeEngine) BulkDelete(ctx context.Context, targets []imap.BulkTarget) 
 	panic("fakeEngine: BulkDeleteFunc not set")
 }
 
-// errMailboxNotFound simulates a generic (non-sentinel) error surfaced by the
-// Engine layer for a nonexistent mailbox, e.g. wrapping a raw \Noselect/NO
-// IMAP response. None of imap.ErrUnavailable / ErrReauthRequired /
-// ErrUnsupported obviously represents "not found" (see report ambiguity
-// note); this test exercises the handler's fallback mapping of an
-// unrecognized error to 404 "not_found".
-var errMailboxNotFound = errors.New("imap: NO [NONEXISTENT] mailbox does not exist")
+// errMailboxNotFound is the Engine's not-found sentinel for a nonexistent
+// mailbox, as selectFolder/Move/Copy/DeleteFolder return it for a server
+// NO [NONEXISTENT] (specs/011 contracts/error-codes.md: 404 not_found).
+var errMailboxNotFound = &imap.ErrNotFound{Folder: "NoSuchFolder", Err: errors.New("NO [NONEXISTENT] mailbox does not exist")}
 
 // apiErrorBody mirrors the shared error body shape from contracts/rest-api.md.
 type apiErrorBody struct {
@@ -322,14 +328,11 @@ func TestListFolders_OK(t *testing.T) {
 					Exists:      42,
 					Unseen:      3,
 				},
+				{Name: "Trash", Delimiter: "/"},
 			}, nil
 		},
-		ResolveSpecialFolderFunc: func(kind imap.SpecialFolder) (string, error) {
-			if kind == imap.SpecialFolderTrash {
-				return "Trash", nil
-			}
-			return "", &imap.ErrUnsupported{Capability: "special-use:" + string(kind)}
-		},
+		// No ResolveSpecialFolderFunc: specialFolders come from the
+		// ListFolders result, and a call would panic (specs/011 B22).
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
@@ -361,8 +364,8 @@ func TestListFolders_OK(t *testing.T) {
 	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
 		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
 	}
-	if len(got.Folders) != 1 {
-		t.Fatalf("len(folders) = %d, want 1", len(got.Folders))
+	if len(got.Folders) != 2 {
+		t.Fatalf("len(folders) = %d, want 2", len(got.Folders))
 	}
 	f := got.Folders[0]
 	if f.Name != "INBOX" || f.Delimiter != "/" || f.UIDValidity != 12345 || f.Exists != 42 || f.Unseen != 3 {
@@ -520,6 +523,66 @@ func TestListMessages_InvalidBeforeDate_BadRequest(t *testing.T) {
 	}
 }
 
+// TestListMessages_LimitBounds: `limit` defaults to 50 and may be at most
+// 200; zero, negative, non-numeric or over 200 is 400 bad_request and never
+// reaches the engine (specs/011 contracts/error-codes.md change 6, B9).
+func TestListMessages_LimitBounds(t *testing.T) {
+	tests := []struct {
+		name      string
+		query     string
+		wantCode  int
+		wantLimit int // checked only on 200
+	}{
+		{name: "absent defaults to 50", query: "", wantCode: http.StatusOK, wantLimit: 50},
+		{name: "empty defaults to 50", query: "?limit=", wantCode: http.StatusOK, wantLimit: 50},
+		{name: "frontend page size", query: "?limit=50", wantCode: http.StatusOK, wantLimit: 50},
+		{name: "one", query: "?limit=1", wantCode: http.StatusOK, wantLimit: 1},
+		{name: "maximum", query: "?limit=200", wantCode: http.StatusOK, wantLimit: 200},
+		{name: "over maximum", query: "?limit=201", wantCode: http.StatusBadRequest},
+		{name: "huge", query: "?limit=99999999999999999999", wantCode: http.StatusBadRequest},
+		{name: "zero", query: "?limit=0", wantCode: http.StatusBadRequest},
+		{name: "negative (was unlimited)", query: "?limit=-1", wantCode: http.StatusBadRequest},
+		{name: "non-numeric", query: "?limit=abc", wantCode: http.StatusBadRequest},
+		{name: "fractional", query: "?limit=1.5", wantCode: http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			called := false
+			engine := &fakeEngine{
+				ListMessagesFunc: func(folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
+					called = true
+					return []imap.MessageSummary{}, nil
+				},
+			}
+			handler := NewImapHandlers(fixedImapResolver(engine))
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages"+tt.query, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantCode {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantCode, rec.Body.String())
+			}
+			if tt.wantCode != http.StatusOK {
+				if called {
+					t.Errorf("engine.ListMessages called for a rejected limit")
+				}
+				var body apiErrorBody
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+					t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+				}
+				if body.Error != "bad_request" {
+					t.Errorf("error code = %q, want %q", body.Error, "bad_request")
+				}
+				return
+			}
+			if engine.gotWindow.Limit != tt.wantLimit {
+				t.Errorf("FetchWindow.Limit = %d, want %d", engine.gotWindow.Limit, tt.wantLimit)
+			}
+		})
+	}
+}
+
 func TestFetchBodyPart_OK_Streaming(t *testing.T) {
 	const partBody = "hello part bytes"
 
@@ -663,9 +726,9 @@ func TestErrorMapping(t *testing.T) {
 			wantCode:   "imap_unavailable",
 		},
 		{
-			name:       "ErrReauthRequired maps to 401 reauth_required",
+			name:       "ErrReauthRequired maps to 409 reauth_required",
 			err:        &imap.ErrReauthRequired{Err: errors.New("NO [AUTHENTICATIONFAILED] invalid credentials")},
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusConflict,
 			wantCode:   "reauth_required",
 		},
 		{
@@ -675,7 +738,7 @@ func TestErrorMapping(t *testing.T) {
 			wantCode:   "unsupported_extension",
 		},
 		{
-			name:       "unrecognized/generic error (nonexistent mailbox) maps to 404 not_found",
+			name:       "ErrNotFound (nonexistent mailbox) maps to 404 not_found",
 			err:        errMailboxNotFound,
 			wantStatus: http.StatusNotFound,
 			wantCode:   "not_found",
@@ -774,9 +837,6 @@ func TestListFolders_SpecialFoldersBothNull(t *testing.T) {
 	engine := &fakeEngine{
 		ListFoldersFunc: func() ([]imap.Folder, error) {
 			return []imap.Folder{{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}}}, nil
-		},
-		ResolveSpecialFolderFunc: func(kind imap.SpecialFolder) (string, error) {
-			return "", &imap.ErrUnsupported{Capability: "special-use:" + string(kind)}
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1341,7 +1401,7 @@ func TestCreateFolder_OversizedName_BadRequest(t *testing.T) {
 func TestCreateFolder_ServerRejectsName_ConflictNotNotFound(t *testing.T) {
 	// contracts/search-folder-api.md: a plain (non-sentinel) error from
 	// Engine.CreateFolder -- e.g. "already exists" -- maps to 409 conflict,
-	// not writeImapError's shared 404 not_found default.
+	// not writeImapError's 500 internal_error default.
 	engine := &fakeEngine{
 		CreateFolderFunc: func(parent, name string) error {
 			return errors.New("imap: NO [ALREADYEXISTS] mailbox already exists")
@@ -2096,8 +2156,8 @@ func TestBulkAction_TooManyTargets_BatchTooLarge(t *testing.T) {
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
-	if rec.Code != http.StatusBadRequest {
-		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	if rec.Code != http.StatusRequestEntityTooLarge {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusRequestEntityTooLarge, rec.Body.String())
 	}
 	var respBody apiErrorBody
 	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
@@ -2225,4 +2285,357 @@ func (f *fakeEngine) FetchPreviews(ctx context.Context, folder string, uids []ui
 		return f.FetchPreviewsFunc(folder, uids)
 	}
 	panic("fakeEngine: FetchPreviewsFunc not set")
+}
+
+// errorCodeCase is one row of TestErrorCodes_Writers: an error handed to
+// one of the error writers, and the status and code
+// specs/011-review-fixes/contracts/error-codes.md gives it.
+type errorCodeCase struct {
+	name       string
+	write      func(w http.ResponseWriter, r *http.Request, err error)
+	err        error
+	wantStatus int
+	wantCode   string
+}
+
+func writeSieveErrorPlain(w http.ResponseWriter, r *http.Request, err error) {
+	writeSieveError(w, r, err, false)
+}
+
+// syncBuffer is a bytes.Buffer safe for a log handler and a test to share.
+type syncBuffer struct {
+	mu  sync.Mutex
+	buf bytes.Buffer
+}
+
+func (b *syncBuffer) Write(p []byte) (int, error) {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.Write(p)
+}
+
+func (b *syncBuffer) String() string {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	return b.buf.String()
+}
+
+// captureLog routes slog's default logger into a buffer for the rest of
+// the test.
+func captureLog(t *testing.T) *syncBuffer {
+	t.Helper()
+	buf := &syncBuffer{}
+	prev := slog.Default()
+	slog.SetDefault(slog.New(slog.NewTextHandler(buf, nil)))
+	t.Cleanup(func() { slog.SetDefault(prev) })
+	return buf
+}
+
+// TestErrorCodes_Writers pins every error-writer row of the mail table in
+// specs/011-review-fixes/contracts/error-codes.md. The 400 bad_request and
+// 413 batch_too_large / sieve_not_configured rows are produced by handlers
+// before any writer runs; TestErrorCodes_Handlers covers those.
+func TestErrorCodes_Writers(t *testing.T) {
+	notFoundFolder := &imap.ErrNotFound{Folder: "Nope", Err: errors.New("NO [NONEXISTENT] Unknown Mailbox")}
+	notFoundUID := &imap.ErrNotFound{Folder: "INBOX", UID: 42}
+	reauth := &imap.ErrReauthRequired{Err: errors.New("NO [AUTHENTICATIONFAILED] invalid credentials")}
+	unavailable := &imap.ErrUnavailable{Err: errors.New("dial tcp 192.0.2.1:993: connection refused")}
+
+	tests := []errorCodeCase{
+		// invalid_request 400
+		{"send body invalid", writeSmtpError, &smtp.ErrInvalidMessage{Reason: "from is required"}, http.StatusBadRequest, "invalid_request"},
+		// not_found 404
+		{"missing folder", writeImapError, fmt.Errorf("imap: list messages: select %q: %w", "Nope", notFoundFolder), http.StatusNotFound, "not_found"},
+		{"missing uid", writeImapError, fmt.Errorf("imap: fetch body part: %w", notFoundUID), http.StatusNotFound, "not_found"},
+		{"folder gone (events)", writeImapError, fmt.Errorf("imap: folder delta: %w", imap.ErrFolderGone), http.StatusNotFound, "not_found"},
+		{"missing draft uid on discard", writeDraftError, notFoundUID, http.StatusNotFound, "not_found"},
+		{"rename of a missing folder", writeFolderMutationError, notFoundFolder, http.StatusNotFound, "not_found"},
+		{"missing sieve script", writeSieveErrorPlain, &sieve.ScriptRejected{Name: "x", Reason: "no such script", Code: "NONEXISTENT"}, http.StatusNotFound, "not_found"},
+		// draft_gone 409 (009 contract; the 011 table is being corrected)
+		{"draft replaced elsewhere", writeDraftError, &imap.ErrDraftGone{UID: 812}, http.StatusConflict, "draft_gone"},
+		// unsupported_extension 404
+		{"imap capability missing", writeImapError, &imap.ErrUnsupported{Capability: "UIDPLUS"}, http.StatusNotFound, "unsupported_extension"},
+		{"smtp capability missing", writeSmtpError, &smtp.ErrUnsupported{Capability: "STARTTLS"}, http.StatusNotFound, "unsupported_extension"},
+		{"no managesieve", writeSieveErrorPlain, &sieve.ErrUnsupported{Capability: "ManageSieve"}, http.StatusNotFound, "unsupported_extension"},
+		// conflict 409
+		{"folder name exists", writeFolderMutationError, errors.New("imap: create folder \"Work\": imap: NO [ALREADYEXISTS] mailbox already exists"), http.StatusConflict, "conflict"},
+		// protected_folder 409
+		{"protected folder (delete)", writeImapError, &imap.ErrProtectedFolder{Folder: "INBOX"}, http.StatusConflict, "protected_folder"},
+		{"protected folder (rename)", writeFolderMutationError, &imap.ErrProtectedFolder{Folder: "Sent"}, http.StatusConflict, "protected_folder"},
+		// reauth_required 409 (was 401)
+		{"imap reauth", writeImapError, reauth, http.StatusConflict, "reauth_required"},
+		{"imap reauth (folder mutation)", writeFolderMutationError, reauth, http.StatusConflict, "reauth_required"},
+		{"imap reauth (draft)", writeDraftError, reauth, http.StatusConflict, "reauth_required"},
+		{"smtp reauth", writeSmtpError, &smtp.ErrReauthRequired{Err: errors.New("535 authentication failed")}, http.StatusConflict, "reauth_required"},
+		{"sieve reauth", writeSieveErrorPlain, &sieve.ErrReauthRequired{Err: errors.New("NO authentication failed")}, http.StatusConflict, "reauth_required"},
+		// payload_too_large 413
+		{"composed message over 35 MiB", writeSmtpError, &smtp.ErrInvalidMessage{Reason: "compose: too large", Err: smtp.ErrMessageTooLarge}, http.StatusRequestEntityTooLarge, "payload_too_large"},
+		// send_rejected 422
+		{"smtp refused", writeSmtpError, &smtp.SendRejected{Rejected: map[string]string{"bob@example.com": "550 no such user"}}, http.StatusUnprocessableEntity, "send_rejected"},
+		// script_rejected 422
+		{"sieve refused", writeSieveErrorPlain, &sieve.ScriptRejected{Name: "x", Reason: "syntax error"}, http.StatusUnprocessableEntity, "script_rejected"},
+		// imap_unavailable 502
+		{"imap unreachable", writeImapError, unavailable, http.StatusBadGateway, "imap_unavailable"},
+		{"connection dropped mid-command", writeImapError, fmt.Errorf("imap: set flags: %w", io.ErrUnexpectedEOF), http.StatusBadGateway, "imap_unavailable"},
+		{"timeout", writeImapError, fmt.Errorf("imap: list folders: %w", context.DeadlineExceeded), http.StatusBadGateway, "imap_unavailable"},
+		{"draft saved, uid unknown", writeDraftError, &imap.ErrUIDUnknown{Folder: "Drafts"}, http.StatusBadGateway, "imap_unavailable"},
+		{"imap unreachable (folder mutation)", writeFolderMutationError, unavailable, http.StatusBadGateway, "imap_unavailable"},
+		{"smtp unreachable", writeSmtpError, &smtp.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}, http.StatusBadGateway, "imap_unavailable"},
+		{"sieve unreachable", writeSieveErrorPlain, &sieve.ErrUnavailable{Err: errors.New("dial tcp: connection refused")}, http.StatusBadGateway, "imap_unavailable"},
+		// internal_error 500 (was 404 not_found)
+		{"decryption failure", writeImapError, errors.New("auth: decrypt imap secret: cipher: message authentication failed"), http.StatusInternalServerError, "internal_error"},
+		{"database failure", writeImapError, errors.New("auth: get account: pq: connection to db.internal refused"), http.StatusInternalServerError, "internal_error"},
+		{"pool closed", writeImapError, fmt.Errorf("lease: %w", pool.ErrClosed), http.StatusInternalServerError, "internal_error"},
+		{"unexpected server reply", writeImapError, errors.New("imap: set flags: NO [SERVERBUG] secret-internal-detail"), http.StatusInternalServerError, "internal_error"},
+		{"draft: unexpected", writeDraftError, errors.New("imap: save draft: NO [SERVERBUG] secret-internal-detail"), http.StatusInternalServerError, "internal_error"},
+		{"smtp: unexpected", writeSmtpError, errors.New("smtp: secret-internal-detail"), http.StatusInternalServerError, "internal_error"},
+		{"sieve: unexpected", writeSieveErrorPlain, errors.New("sieve: connect: unknown TLS mode secret-internal-detail"), http.StatusInternalServerError, "internal_error"},
+	}
+
+	logs := captureLog(t)
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/x", nil)
+			req.SetPathValue("accountID", "acct1")
+			rec := httptest.NewRecorder()
+			tt.write(rec, req, tt.err)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			var body apiErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+			}
+			if body.Error != tt.wantCode {
+				t.Errorf("error = %q, want %q", body.Error, tt.wantCode)
+			}
+			if tt.wantStatus != http.StatusInternalServerError {
+				if body.Message == "" {
+					t.Error("message is empty")
+				}
+				return
+			}
+			// 500: a generic message, the detail only in the log.
+			if body.Message != internalErrorMessage {
+				t.Errorf("message = %q, want the generic %q", body.Message, internalErrorMessage)
+			}
+			if strings.Contains(rec.Body.String(), tt.err.Error()) || strings.Contains(rec.Body.String(), "secret-internal-detail") {
+				t.Errorf("body leaks the internal error: %s", rec.Body.String())
+			}
+			if got := logs.String(); !strings.Contains(got, "accountID=acct1") || !strings.Contains(got, tt.err.Error()) {
+				t.Errorf("log does not carry the account and the error; log = %s", got)
+			}
+		})
+	}
+}
+
+// TestErrorCodes_Handlers covers the rows real handlers produce, end to
+// end: request validation before any writer runs, the resolver's own
+// failures, and an unknown folder answered NO by the fake IMAP server.
+func TestErrorCodes_Handlers(t *testing.T) {
+	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true,
+		Messages: []imaptest.Message{{UID: 1, Subject: "hello", Body: "Subject: hello\r\n\r\nhi\r\n"}},
+	}}))
+	defer srv.Close()
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	real := NewImapHandlers(poolResolve)
+
+	decryptFails := NewImapHandlers(func(ctx context.Context, accountID string) (imap.Engine, error) {
+		return nil, errors.New("auth: decrypt imap secret: cipher: message authentication failed")
+	})
+	reauthFails := NewImapHandlers(func(ctx context.Context, accountID string) (imap.Engine, error) {
+		return nil, fmt.Errorf("imap: connect: login: %w", &imap.ErrReauthRequired{Err: errors.New("NO [AUTHENTICATIONFAILED]")})
+	})
+	sieveUnconfigured := NewSieveHandlers(&fakeManager{}, func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
+		return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+	})
+	sieveDecryptFails := NewSieveHandlers(&fakeManager{}, func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
+		return sieve.SieveConfig{}, errors.New("auth: decrypt sieve secret: cipher: message authentication failed")
+	})
+	smtpDecryptFails := NewSmtpHandlers(&fakeSender{}, func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
+		return smtp.SMTPConfig{}, errors.New("auth: decrypt smtp secret: cipher: message authentication failed")
+	}, fixedImapResolver(&fakeEngine{}), NewAccountLocks())
+
+	bulk := func(n int) string {
+		targets := make([]string, n)
+		for i := range targets {
+			targets[i] = fmt.Sprintf(`{"folder":"INBOX","uid":%d}`, i+1)
+		}
+		return `{"action":"set_flags","add":["\\Seen"],"targets":[` + strings.Join(targets, ",") + `]}`
+	}
+
+	tests := []struct {
+		name       string
+		handler    http.Handler
+		method     string
+		path       string
+		body       string
+		wantStatus int
+		wantCode   string
+	}{
+		{"bad uid", real, http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages/abc/parts/-", "", http.StatusBadRequest, "bad_request"},
+		{"bad limit", real, http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages?limit=0", "", http.StatusBadRequest, "bad_request"},
+		{"unknown folder (SELECT NO)", real, http.MethodGet, "/api/v1/accounts/acct1/folders/Nope/messages", "", http.StatusNotFound, "not_found"},
+		{"unknown folder on a body fetch", real, http.MethodGet, "/api/v1/accounts/acct1/folders/Nope/messages/1/parts/-", "", http.StatusNotFound, "not_found"},
+		{"unknown uid", real, http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages/99/parts/-", "", http.StatusNotFound, "not_found"},
+		{"move to an unknown folder", real, http.MethodPost, "/api/v1/accounts/acct1/folders/INBOX/messages/1/copy", `{"destFolder":"Nope"}`, http.StatusNotFound, "not_found"},
+		{"bulk over 500", real, http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", bulk(501), http.StatusRequestEntityTooLarge, "batch_too_large"},
+		{"previews over 100", real, http.MethodPost, "/api/v1/accounts/acct1/folders/INBOX/previews", uidsJSON(imap.MaxPreviewUIDs + 1), http.StatusRequestEntityTooLarge, "batch_too_large"},
+		{"json body over 64 KiB", real, http.MethodPatch, "/api/v1/accounts/acct1/folders/INBOX/messages/1/flags", `{"add":["` + strings.Repeat("a", maxJSONBodyBytes) + `"]}`, http.StatusRequestEntityTooLarge, "payload_too_large"},
+		{"resolver: decryption failure", decryptFails, http.MethodGet, "/api/v1/accounts/acct1/folders", "", http.StatusInternalServerError, "internal_error"},
+		{"resolver: reauth", reauthFails, http.MethodGet, "/api/v1/accounts/acct1/folders", "", http.StatusConflict, "reauth_required"},
+		{"sieve not configured", sieveUnconfigured, http.MethodGet, "/api/v1/accounts/acct1/sieve/scripts", "", http.StatusNotFound, "sieve_not_configured"},
+		{"sieve resolver: decryption failure", sieveDecryptFails, http.MethodGet, "/api/v1/accounts/acct1/sieve/scripts", "", http.StatusInternalServerError, "internal_error"},
+		{"smtp resolver: decryption failure", smtpDecryptFails, http.MethodPost, "/api/v1/accounts/acct1/messages", `{"from":"alice@example.com","to":["bob@example.org"],"textBody":"hi"}`, http.StatusInternalServerError, "internal_error"},
+		{"send body malformed", smtpDecryptFails, http.MethodPost, "/api/v1/accounts/acct1/messages", `{`, http.StatusBadRequest, "invalid_request"},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			req := httptest.NewRequest(tt.method, tt.path, strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+			tt.handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			var body apiErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+			}
+			if body.Error != tt.wantCode {
+				t.Errorf("error = %q, want %q", body.Error, tt.wantCode)
+			}
+			if tt.wantStatus == http.StatusInternalServerError && (body.Message != internalErrorMessage || strings.Contains(rec.Body.String(), "cipher")) {
+				t.Errorf("500 body = %s, want only the generic message", rec.Body.String())
+			}
+		})
+	}
+}
+
+// noFlushWriter is a ResponseWriter that cannot stream.
+type noFlushWriter struct{ rec *httptest.ResponseRecorder }
+
+func (n noFlushWriter) Header() http.Header         { return n.rec.Header() }
+func (n noFlushWriter) Write(b []byte) (int, error) { return n.rec.Write(b) }
+func (n noFlushWriter) WriteHeader(status int)      { n.rec.WriteHeader(status) }
+
+// TestEvents_InternalErrorCode: the events route's 500 uses the shared
+// internal_error code, not "internal" (C4).
+func TestEvents_InternalErrorCode(t *testing.T) {
+	mux := http.NewServeMux()
+	mux.Handle("GET /api/v1/accounts/{accountID}/events", NewEventsHandler(newFakeLiveEvents(), staticLiveResolver))
+	rec := httptest.NewRecorder()
+	mux.ServeHTTP(noFlushWriter{rec}, httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/events?folder=INBOX", nil))
+
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if rec.Code != http.StatusInternalServerError || body.Error != "internal_error" || body.Message != internalErrorMessage {
+		t.Fatalf("got %d %s, want 500 internal_error with the generic message", rec.Code, rec.Body.String())
+	}
+}
+
+// TestListFolders_OneList: GET folders resolves specialFolders from the
+// LIST it already fetched, so the server sees exactly one LIST (specs/011
+// B22). Trash resolves by SPECIAL-USE, Archive by name.
+func TestListFolders_OneList(t *testing.T) {
+	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
+		{Name: "INBOX", Delimiter: "/", UIDValidity: 1},
+		{Name: "Bin", Delimiter: "/", Attributes: []string{`\Trash`}, UIDValidity: 2},
+		{Name: "Archive", Delimiter: "/", UIDValidity: 3},
+	}))
+	defer srv.Close()
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Folders        []struct{ Name string } `json:"folders"`
+		SpecialFolders struct {
+			Trash   *string `json:"trash"`
+			Archive *string `json:"archive"`
+		} `json:"specialFolders"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Folders) != 3 {
+		t.Errorf("len(folders) = %d, want 3", len(got.Folders))
+	}
+	if got.SpecialFolders.Trash == nil || *got.SpecialFolders.Trash != "Bin" {
+		t.Errorf("specialFolders.trash = %v, want \"Bin\"", got.SpecialFolders.Trash)
+	}
+	if got.SpecialFolders.Archive == nil || *got.SpecialFolders.Archive != "Archive" {
+		t.Errorf("specialFolders.archive = %v, want \"Archive\"", got.SpecialFolders.Archive)
+	}
+	if n := srv.CountCommand("LIST"); n != 1 {
+		t.Errorf("LIST sent %d times, want 1 (commands: %v)", n, srv.Commands())
+	}
+}
+
+// TestSearch_AllFoldersCursor: with scope=all_folders, before is
+// "folder:uid" (split at the last colon); anything else is 400
+// bad_request. scope=folder keeps its numeric UID cursor (specs/011 R4).
+func TestSearch_AllFoldersCursor(t *testing.T) {
+	tests := []struct {
+		name       string
+		query      string
+		wantStatus int
+		wantAfter  *imap.SearchCursor
+		wantBefore uint32
+	}{
+		{"folder:uid", "scope=all_folders&limit=5&before=Archive%3A42", http.StatusOK, &imap.SearchCursor{Folder: "Archive", UID: 42}, 0},
+		{"folder name with a colon", "scope=all_folders&before=Lists%3A2026%3A7", http.StatusOK, &imap.SearchCursor{Folder: "Lists:2026", UID: 7}, 0},
+		{"no cursor", "scope=all_folders&limit=5", http.StatusOK, nil, 0},
+		{"bare uid", "scope=all_folders&before=42", http.StatusBadRequest, nil, 0},
+		{"empty folder", "scope=all_folders&before=%3A42", http.StatusBadRequest, nil, 0},
+		{"empty uid", "scope=all_folders&before=INBOX%3A", http.StatusBadRequest, nil, 0},
+		{"zero uid", "scope=all_folders&before=INBOX%3A0", http.StatusBadRequest, nil, 0},
+		{"non-numeric uid", "scope=all_folders&before=INBOX%3Aabc", http.StatusBadRequest, nil, 0},
+		{"folder scope keeps uid cursor", "folder=INBOX&before=500", http.StatusOK, nil, 500},
+		{"folder scope rejects folder:uid", "folder=INBOX&before=INBOX%3A5", http.StatusBadRequest, nil, 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			engine := &fakeEngine{
+				SearchFunc: func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+					return []imap.SearchResult{}, nil
+				},
+			}
+			handler := NewImapHandlers(fixedImapResolver(engine))
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/search?q=x&"+tt.query, nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if tt.wantStatus != http.StatusOK {
+				var body struct {
+					Error string `json:"error"`
+				}
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil || body.Error != "bad_request" {
+					t.Errorf("body = %s, want error bad_request", rec.Body.String())
+				}
+				return
+			}
+			got := engine.gotSearchQuery
+			if (got.After == nil) != (tt.wantAfter == nil) || (got.After != nil && *got.After != *tt.wantAfter) {
+				t.Errorf("After = %+v, want %+v", got.After, tt.wantAfter)
+			}
+			if got.Window.Before != tt.wantBefore {
+				t.Errorf("Window.Before = %d, want %d", got.Window.Before, tt.wantBefore)
+			}
+		})
+	}
 }

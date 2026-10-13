@@ -9,6 +9,16 @@ import { MessageView } from '@/components/message-view'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { TwoFactorChallenge } from '@/components/two-factor-challenge'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -16,6 +26,7 @@ import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
 import { setMessageFlags } from '@/lib/api'
+import { folderIgnoresReadState } from '@/lib/folder-role'
 import { cn } from '@/lib/utils'
 import type { MessageSummary } from '@/lib/api-types'
 
@@ -45,6 +56,13 @@ function MailboxView() {
   const [selectedMessage, setSelectedMessage] = useState<MessageSummary | null>(null)
   const [composing, setComposing] = useState(false)
   const [composeInitialValues, setComposeInitialValues] = useState<ComposeInitialValues | undefined>(undefined)
+  // A new id per New message / Reply / Forward remounts ComposeView with that
+  // action's initial values (F6).
+  const [composeKey, setComposeKey] = useState(0)
+  // Reported by ComposeView: the draft differs from its initial values.
+  const [composeDirty, setComposeDirty] = useState(false)
+  // A navigation held back by "Discard draft?" until the person answers.
+  const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null)
   // The docked composer's height is a resizable split of `MessageView`'s pane (drag
   // handle below), not a fixed size — `composeFullScreen` overrides that split by
   // having the composer grow to fill all of `<main>` instead of its fixed slice,
@@ -71,6 +89,16 @@ function MailboxView() {
   const [openMessageGone, setOpenMessageGone] = useState(false)
   // Shown above the list after the open folder was deleted or renamed elsewhere.
   const [folderNotice, setFolderNotice] = useState<string | null>(null)
+  // The latest selection and list order, for reading-pane actions that finish after
+  // later renders (F9, F10).
+  const selectedRef = useRef<MessageSummary | null>(null)
+  const orderRef = useRef<MessageSummary[]>([])
+  useEffect(() => {
+    selectedRef.current = selectedMessage
+    orderRef.current = messageOrder
+  }, [selectedMessage, messageOrder])
+  // The list order when each in-flight reading-pane move started, by uid.
+  const moveStartOrders = useRef(new Map<number, MessageSummary[]>())
 
   function protectUnread(uid: number) {
     setProtectedUnreadUids((prev) => new Set(prev).add(uid))
@@ -132,7 +160,7 @@ function MailboxView() {
     onReload: () => messageListRef.current?.applyLive.reload(),
     onInbox: ({ messages, unseen }) => setFolderCounts('INBOX', { exists: messages, unseen }),
     onFolderGone: () => {
-      setFolderNotice(`"${selectedFolder}" was deleted or renamed elsewhere.`)
+      setFolderNotice(`Folder "${selectedFolder}" not found`)
       setSelectedFolder(null) // the default-folder effect opens the inbox again
       setSelectedMessage(null)
       setOpenMessageGone(false)
@@ -140,7 +168,21 @@ function MailboxView() {
     },
   })
 
+  /** Runs `action` (which closes compose) now, or after "Discard draft?" when the
+   * open draft has been edited. */
+  function guardDraft(action: () => void) {
+    if (composing && composeDirty) {
+      setPendingDiscard(() => action)
+    } else {
+      action()
+    }
+  }
+
   function handleSelectFolder(folderName: string) {
+    guardDraft(() => selectFolder(folderName))
+  }
+
+  function selectFolder(folderName: string) {
     setFolderNotice(null)
     setOpenMessageGone(false)
     setSelectedFolder(folderName)
@@ -149,7 +191,16 @@ function MailboxView() {
     closeCompose()
   }
 
-  async function handleSelectMessage(message: MessageSummary) {
+  function handleSelectMessage(message: MessageSummary) {
+    // Re-selecting the open message is not navigation: compose stays as it is.
+    if (selectedMessage?.uid === message.uid) {
+      void openMessage(message)
+      return
+    }
+    guardDraft(() => void openMessage(message))
+  }
+
+  async function openMessage(message: MessageSummary) {
     // Re-selecting the message that's already open (e.g. clicking its row again
     // right after marking it unread from that same row) must not re-run the
     // auto-mark-read logic below — otherwise an explicit "mark unread" on the open
@@ -159,8 +210,8 @@ function MailboxView() {
     const isAlreadyOpen = selectedMessage?.uid === message.uid
     setOpenMessageGone(false)
     setSelectedMessage(message)
-    closeCompose()
     if (isAlreadyOpen) return
+    closeCompose()
     // Opening a message never implicitly marks it read on its own: the backend
     // fetches the body with IMAP's Peek flag specifically to avoid that side effect
     // (body.go), so the frontend has to do it explicitly here. Best-effort — if the
@@ -174,6 +225,8 @@ function MailboxView() {
     if (
       !activeAccountId ||
       selectedFolder === null ||
+      // Sent and Drafts: read state means nothing there.
+      folderIgnoresReadState(selectedFolder, folders) ||
       message.flags.includes('\\Seen') ||
       protectedUnreadUids.has(message.uid)
     )
@@ -182,27 +235,39 @@ function MailboxView() {
       await setMessageFlags(activeAccountId, selectedFolder, message.uid, ['\\Seen'], [])
       messageListRef.current?.markRead(message.uid)
       refetchFolders()
-    } catch {
-      // Silently ignored — see comment above.
+    } catch (err) {
+      // Best-effort (see above): the message is open either way, so log, don't show.
+      console.warn('Mark-as-read on open failed', err)
     }
   }
 
   function closeCompose() {
     setComposing(false)
+    setComposeDirty(false)
     setComposeInitialValues(undefined)
     setComposeFullScreen(false)
+  }
+
+  function openCompose(initialValues: ComposeInitialValues | undefined) {
+    setComposeInitialValues(initialValues)
+    setComposeKey((key) => key + 1)
+    setComposeDirty(false)
+    setComposeFullScreen(false)
+    setComposing(true)
   }
 
   function handleCompose() {
-    setComposeInitialValues(undefined)
-    setComposeFullScreen(false)
-    setComposing(true)
+    guardDraft(() => openCompose(undefined))
   }
 
   function handleReply(initialValues: ComposeInitialValues) {
-    setComposeInitialValues(initialValues)
-    setComposeFullScreen(false)
-    setComposing(true)
+    guardDraft(() => openCompose(initialValues))
+  }
+
+  function handleDiscardDraft() {
+    const action = pendingDiscard
+    setPendingDiscard(null)
+    action?.()
   }
 
   const MIN_DOCK_HEIGHT = 220
@@ -228,6 +293,20 @@ function MailboxView() {
     window.addEventListener('mouseup', onUp)
   }
 
+  /** Keyboard resize for the same split: ArrowUp grows the composer (the handle moves
+   * up), ArrowDown shrinks it, Home/End jump to the limits. */
+  function handleDockResizeKeyDown(event: React.KeyboardEvent) {
+    const STEP = 24
+    let next: number
+    if (event.key === 'ArrowUp') next = composeDockHeight + STEP
+    else if (event.key === 'ArrowDown') next = composeDockHeight - STEP
+    else if (event.key === 'Home') next = MIN_DOCK_HEIGHT
+    else if (event.key === 'End') next = MAX_DOCK_HEIGHT
+    else return
+    event.preventDefault()
+    setComposeDockHeight(Math.min(MAX_DOCK_HEIGHT, Math.max(MIN_DOCK_HEIGHT, next)))
+  }
+
   const currentMessageIndex = selectedMessage
     ? messageOrder.findIndex((message) => message.uid === selectedMessage.uid)
     : -1
@@ -241,11 +320,11 @@ function MailboxView() {
       : undefined
 
   function handleSelectPreviousMessage() {
-    if (hasPreviousMessage) void handleSelectMessage(messageOrder[currentMessageIndex - 1])
+    if (hasPreviousMessage) handleSelectMessage(messageOrder[currentMessageIndex - 1])
   }
 
   function handleSelectNextMessage() {
-    if (hasNextMessage) void handleSelectMessage(messageOrder[currentMessageIndex + 1])
+    if (hasNextMessage) handleSelectMessage(messageOrder[currentMessageIndex + 1])
   }
 
   /** Called by `MessageList`'s row archive/delete actions when the removed message
@@ -262,8 +341,22 @@ function MailboxView() {
    * list needs to be told separately to drop it too (its imperative handle mirrors
    * the same next-message logic `handleMessageRemoved` above relies on). */
   function handleMessageMovedFromView(uid: number) {
-    const next = messageListRef.current?.removeMessage(uid) ?? null
+    const startOrder = moveStartOrders.current.get(uid)
+    moveStartOrders.current.delete(uid)
+    const listNext = messageListRef.current?.removeMessage(uid) ?? null
+    // Another message was opened while this one moved: keep it (F9).
+    if (selectedRef.current?.uid !== uid) return
+    // "Next" comes from the order before the request; a live removal may already
+    // have dropped `uid` from the list (F10).
+    const next = startOrder?.some((message) => message.uid === uid)
+      ? nextStillListed(startOrder, uid, orderRef.current)
+      : listNext
+    setOpenMessageGone(false)
     setSelectedMessage(next)
+  }
+
+  function handleMoveStart(uid: number) {
+    moveStartOrders.current.set(uid, orderRef.current)
   }
 
   if (activeAccountId === null) {
@@ -281,13 +374,13 @@ function MailboxView() {
       // fail closed with a clear message rather than a blank screen if it does.
       return (
         <div className="flex h-svh items-center justify-center p-4">
-          <p className="text-sm text-muted-foreground">No mail accounts are configured yet.</p>
+          <p className="text-sm text-muted-foreground">No accounts</p>
         </div>
       )
     }
     return (
       <div className="flex h-svh items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading your accounts…</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       </div>
     )
   }
@@ -304,7 +397,6 @@ function MailboxView() {
   // to, so compose falls back to filling the whole pane as before.
   const hasOpenMessage = selectedMessage !== null
   const dockedCompose = composing && hasOpenMessage
-  const paneCompose = composing && !hasOpenMessage
 
   return (
     <SidebarProvider className="h-svh">
@@ -323,9 +415,15 @@ function MailboxView() {
             {folderNotice && (
               <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
                 <span>{folderNotice}</span>
-                <button type="button" onClick={() => setFolderNotice(null)} className="shrink-0 hover:text-foreground">
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  onClick={() => setFolderNotice(null)}
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
+                >
                   Dismiss
-                </button>
+                </Button>
               </div>
             )}
             <div className="min-h-0 flex-1">
@@ -346,68 +444,112 @@ function MailboxView() {
             </div>
           </section>
           <main className="flex min-h-0 flex-col">
-            {paneCompose ? (
-              <ComposeView accountId={accountId} onClose={closeCompose} initialValues={composeInitialValues} />
-            ) : (
-              <>
-                <div className={cn('min-h-0 flex-1', dockedCompose && composeFullScreen && 'hidden')}>
-                  <MessageView
-                    accountId={accountId}
-                    folder={selectedFolder}
-                    uid={selectedMessage?.uid ?? null}
-                    envelope={selectedMessage?.envelope}
-                    specialFolders={specialFolders}
-                    folders={folders}
-                    imapUsername={imapUsername}
-                    onReply={handleReply}
-                    onMessageMoved={handleMessageMovedFromView}
-                    onMarkedUnread={(uid) => {
-                      protectUnread(uid)
-                      messageListRef.current?.markUnread(uid)
-                    }}
-                    onFoldersChanged={refetchFolders}
-                    onPrevious={handleSelectPreviousMessage}
-                    onNext={handleSelectNextMessage}
-                    hasPrevious={hasPreviousMessage}
-                    hasNext={hasNextMessage}
-                    positionLabel={messagePositionLabel}
-                    gone={openMessageGone}
-                    onBackToList={() => {
-                      setOpenMessageGone(false)
-                      setSelectedMessage(null)
-                    }}
-                  />
-                </div>
-                {dockedCompose && !composeFullScreen && (
-                  <div
-                    role="separator"
-                    aria-orientation="horizontal"
-                    aria-label="Resize compose panel"
-                    onMouseDown={handleDockResizeStart}
-                    className="h-1.5 shrink-0 cursor-row-resize bg-border transition-colors hover:bg-primary/50"
-                  />
+            <div className={cn('min-h-0 flex-1', composing && (!hasOpenMessage || composeFullScreen) && 'hidden')}>
+              <MessageView
+                accountId={accountId}
+                folder={selectedFolder}
+                uid={selectedMessage?.uid ?? null}
+                envelope={selectedMessage?.envelope}
+                specialFolders={specialFolders}
+                folders={folders}
+                imapUsername={imapUsername}
+                onReply={handleReply}
+                onMessageMoved={handleMessageMovedFromView}
+                onMoveStart={handleMoveStart}
+                onMarkedUnread={(uid) => {
+                  protectUnread(uid)
+                  messageListRef.current?.markUnread(uid)
+                }}
+                onFoldersChanged={refetchFolders}
+                onPrevious={handleSelectPreviousMessage}
+                onNext={handleSelectNextMessage}
+                hasPrevious={hasPreviousMessage}
+                hasNext={hasNextMessage}
+                positionLabel={messagePositionLabel}
+                gone={openMessageGone}
+                onBackToList={() => {
+                  setOpenMessageGone(false)
+                  setSelectedMessage(null)
+                }}
+              />
+            </div>
+            {dockedCompose && !composeFullScreen && (
+              <div
+                role="separator"
+                aria-orientation="horizontal"
+                aria-label="Resize compose panel"
+                aria-valuenow={composeDockHeight}
+                aria-valuemin={MIN_DOCK_HEIGHT}
+                aria-valuemax={MAX_DOCK_HEIGHT}
+                tabIndex={0}
+                onMouseDown={handleDockResizeStart}
+                onKeyDown={handleDockResizeKeyDown}
+                className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+              />
+            )}
+            {/* One ComposeView at one place in the tree whether docked or filling the
+                pane, so the draft survives the switch when the open message goes away. */}
+            {composing && (
+              <div
+                style={dockedCompose && !composeFullScreen ? { height: composeDockHeight } : undefined}
+                className={cn(
+                  'flex flex-col',
+                  dockedCompose && !composeFullScreen ? 'shrink-0 border-t' : 'min-h-0 flex-1',
+                  dockedCompose && composeFullScreen && 'border-t',
                 )}
-                {dockedCompose && (
-                  <div
-                    style={composeFullScreen ? undefined : { height: composeDockHeight }}
-                    className={cn('flex flex-col border-t', composeFullScreen ? 'min-h-0 flex-1' : 'shrink-0')}
-                  >
-                    <ComposeView
-                      accountId={accountId}
-                      onClose={closeCompose}
-                      initialValues={composeInitialValues}
-                      isFullScreen={composeFullScreen}
-                      onToggleFullScreen={() => setComposeFullScreen((full) => !full)}
-                    />
-                  </div>
-                )}
-              </>
+              >
+                <ComposeView
+                  key={composeKey}
+                  accountId={accountId}
+                  fromAddress={imapUsername ?? ''}
+                  onClose={closeCompose}
+                  initialValues={composeInitialValues}
+                  isFullScreen={dockedCompose ? composeFullScreen : undefined}
+                  onToggleFullScreen={dockedCompose ? () => setComposeFullScreen((full) => !full) : undefined}
+                  onDirtyChange={setComposeDirty}
+                />
+              </div>
             )}
           </main>
         </div>
       </SidebarInset>
+      <AlertDialog
+        open={pendingDiscard !== null}
+        onOpenChange={(open) => {
+          if (!open) setPendingDiscard(null)
+        }}
+      >
+        <AlertDialogContent size="sm">
+          <AlertDialogHeader>
+            <AlertDialogTitle>Discard draft?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Keep editing</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={handleDiscardDraft}>
+              Discard
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </SidebarProvider>
   )
+}
+
+/** The message to open after `uid` leaves the list: the first message after it in
+ * `startOrder` that is still in `currentOrder`, else the nearest one before it. */
+function nextStillListed(startOrder: MessageSummary[], uid: number, currentOrder: MessageSummary[]) {
+  const current = new Map(currentOrder.map((message) => [message.uid, message]))
+  const index = startOrder.findIndex((message) => message.uid === uid)
+  if (index === -1) return null
+  for (let i = index + 1; i < startOrder.length; i++) {
+    const message = current.get(startOrder[i].uid)
+    if (message) return message
+  }
+  for (let i = index - 1; i >= 0; i--) {
+    const message = current.get(startOrder[i].uid)
+    if (message) return message
+  }
+  return null
 }
 
 /**

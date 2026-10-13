@@ -239,8 +239,8 @@ func (s *PostgresStore) UpdateMailAccountCredentials(ctx context.Context, ownerU
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE mail_accounts SET
 			imap_secret_encrypted = $1,
-			smtp_secret_encrypted = $2,
-			sieve_secret_encrypted = $3,
+			smtp_secret_encrypted = COALESCE($2::bytea, smtp_secret_encrypted),
+			sieve_secret_encrypted = COALESCE($3::bytea, sieve_secret_encrypted),
 			credential_status = $4,
 			updated_at = now()
 		 WHERE owner_user_id = $5 AND id = $6`,

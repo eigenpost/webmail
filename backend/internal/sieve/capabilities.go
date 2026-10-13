@@ -17,7 +17,7 @@ func (c *Client) Capabilities(ctx context.Context, cfg SieveConfig) (map[string]
 		c.logger().Error("sieve: capabilities: connect failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
 		return nil, err
 	}
-	defer cn.Close()
+	defer closeConn(c.logger(), cn, "sieve: capabilities: close", "accountID", cfg.AccountID)
 
 	c.logger().Debug("sieve: capabilities: complete", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port)
 	return caps, nil

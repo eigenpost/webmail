@@ -89,7 +89,6 @@ func TestFetchPreviewsHandler_Validation(t *testing.T) {
 	h := NewImapHandlers(fixedImapResolver(&fakeEngine{}))
 	for name, body := range map[string]string{
 		"no uids":   `{"uids":[]}`,
-		"too many":  uidsJSON(imap.MaxPreviewUIDs + 1),
 		"not json":  `uids`,
 		"no field":  `{}`,
 		"bad types": `{"uids":["a"]}`,
@@ -97,6 +96,10 @@ func TestFetchPreviewsHandler_Validation(t *testing.T) {
 		if rec, _ := postPreviews(t, h, body); rec.Code != http.StatusBadRequest {
 			t.Errorf("%s: status = %d, want 400", name, rec.Code)
 		}
+	}
+	// Over the cap is 413 batch_too_large (specs/011 contracts/error-codes.md).
+	if rec, out := postPreviews(t, h, uidsJSON(imap.MaxPreviewUIDs+1)); rec.Code != http.StatusRequestEntityTooLarge || out["error"] != "batch_too_large" {
+		t.Errorf("too many: %d %v, want 413 batch_too_large", rec.Code, out)
 	}
 }
 

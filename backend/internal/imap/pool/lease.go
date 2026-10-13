@@ -49,7 +49,9 @@ func (l *Lease) session() (*imap.Session, error) {
 func (l *Lease) check(err error) {
 	var reauth *imap.ErrReauthRequired
 	if err != nil && errors.As(err, &reauth) {
-		_ = l.p.CloseAccount(context.Background(), l.slot.accountID)
+		if cerr := l.p.CloseAccount(context.Background(), l.slot.accountID); cerr != nil {
+			l.p.cfg.Logger.Warn("imap pool: closing sessions after reauth failed", "accountID", l.slot.accountID, "error", cerr)
+		}
 	}
 }
 

@@ -53,14 +53,10 @@ func TestPermanentDelete_UIDExpunge(t *testing.T) {
 	assertFolderMessageUIDs(t, srv, "INBOX", []uint32{1})
 }
 
-// TestPermanentDelete_ExpungeFallback proves Session.PermanentDelete falls
-// back to a plain EXPUNGE when the server does not advertise UIDPLUS, and
-// that the fallback is still safe (removes only the \Deleted-flagged target,
-// not other messages in the same Trash folder) because both PermanentDelete
-// and EmptyTrash always operate against the currently-selected Trash folder
-// only (research.md §7).
-func TestPermanentDelete_ExpungeFallback(t *testing.T) {
-	folders := []fakeFolder{
+// noUIDPlusTrashFolders is a Trash with UID 10 to delete and UID 11 that
+// another client already flagged \Deleted.
+func noUIDPlusTrashFolders() []fakeFolder {
+	return []fakeFolder{
 		{
 			Name:        "Trash",
 			Delimiter:   "/",
@@ -68,38 +64,46 @@ func TestPermanentDelete_ExpungeFallback(t *testing.T) {
 			UIDValidity: 1,
 			Messages: []fakeMessage{
 				{UID: 10, Subject: "delete-me", Body: "body"},
-				{UID: 11, Subject: "keep-in-trash", Body: "body"},
+				{UID: 11, Subject: "flagged-elsewhere", Body: "body", Flags: []string{`\Deleted`}},
 			},
 		},
 	}
-	srv := newFakeIMAPServer(t,
-		withFolders(folders),
-		withCapabilities([]string{"IMAP4rev1", "AUTH=PLAIN", "IDLE"}), // no UIDPLUS
-	)
-	defer srv.Close()
+}
 
-	s := &Session{}
+// TestPermanentDelete_NoUIDPlus_ErrUnsupported: without UIDPLUS a permanent
+// delete returns ErrUnsupported and removes nothing; it never sends a plain
+// EXPUNGE, which would also remove UID 11 (specs/011 research.md R1).
+func TestPermanentDelete_NoUIDPlus_ErrUnsupported(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(noUIDPlusTrashFolders()), withCapabilities(capsNoMoveNoUIDPlus))
 
-	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
-		t.Fatalf("Connect() error = %v, want nil", err)
-	}
-	defer s.Close(context.Background())
-
-	caps, err := s.Capabilities(ctx)
-	if err != nil {
-		t.Fatalf("Capabilities() error = %v, want nil", err)
-	}
-	if hasCapability(caps, "UIDPLUS") {
-		t.Fatalf("Capabilities() = %v, want UIDPLUS absent for this test's premise", caps)
+	err := s.PermanentDelete(ctx, 10)
+	var unsupported *ErrUnsupported
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("PermanentDelete() error = %v, want ErrUnsupported", err)
 	}
 
-	if err := s.PermanentDelete(ctx, 10); err != nil {
-		t.Fatalf("PermanentDelete() error = %v, want nil", err)
+	assertFolderMessageUIDs(t, srv, "Trash", []uint32{10, 11})
+	assertNeverSent(t, srv, "EXPUNGE", "UID EXPUNGE")
+}
+
+// TestEmptyTrash_NoUIDPlus_ErrUnsupported: same rule for EmptyTrash.
+func TestEmptyTrash_NoUIDPlus_ErrUnsupported(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	srv, s := connectFakeSession(t, ctx,
+		withFolders(noUIDPlusTrashFolders()), withCapabilities(capsNoMoveNoUIDPlus))
+
+	err := s.EmptyTrash(ctx)
+	var unsupported *ErrUnsupported
+	if !errors.As(err, &unsupported) {
+		t.Fatalf("EmptyTrash() error = %v, want ErrUnsupported", err)
 	}
 
-	assertFolderMessageUIDs(t, srv, "Trash", []uint32{11})
+	assertFolderMessageUIDs(t, srv, "Trash", []uint32{10, 11})
+	assertNeverSent(t, srv, "EXPUNGE", "UID EXPUNGE")
 }
 
 // TestPermanentDelete_TrashUnresolved_ErrUnsupported proves PermanentDelete

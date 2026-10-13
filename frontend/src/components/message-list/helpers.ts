@@ -1,0 +1,87 @@
+/** Pure helpers shared by the `message-list/` modules. */
+import { ApiError } from '@/lib/api'
+import type { BulkActionRequest, BulkTarget, Folder } from '@/lib/api-types'
+import { folderRole } from '@/lib/folder-role'
+import type { BulkActionKind, PendingBulkUndo, PendingUndo } from './types'
+
+/** Distinct-per-`ApiErrorCode` copy for the mark read/unread, archive, and delete
+ * actions — matches the same pattern already used for the list's own load
+ * error state (and folder-list.tsx/message-view.tsx's equivalents). */
+export function describeActionError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'imap_unavailable':
+        return 'Server unreachable'
+      case 'reauth_required':
+        return 'Sign in again'
+      case 'not_found':
+        return 'Message not found'
+      default:
+        return err.message || 'Something went wrong performing that action.'
+    }
+  }
+  return err instanceof Error ? err.message : 'Something went wrong performing that action.'
+}
+
+/** Distinct-per-`ApiErrorCode` copy for a failed search request. */
+export function describeSearchError(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'imap_unavailable':
+        return 'Server unreachable'
+      case 'reauth_required':
+        return 'Sign in again'
+      case 'unsupported_extension':
+        return 'Search is not supported by this mail server.'
+      default:
+        return err.message || 'Something went wrong searching your messages.'
+    }
+  }
+  return err instanceof Error ? err.message : 'Something went wrong searching your messages.'
+}
+
+/** Sent/Drafts hold copies of messages *you* authored — never a folder a person
+ * would manually file an arbitrary received message into, unlike every other
+ * folder (including Trash/Archive/Junk, all legitimate destinations). Filtered
+ * out of the "Move to…" picker for that reason — moving a message *out of*
+ * Sent/Drafts to somewhere else is unaffected, since this only ever excludes
+ * candidate destinations, never the currently-open folder's own toolbar actions.
+ * The role comes from `folderRole` (special-use attribute, else whole-word name). */
+export function isComposeOnlyFolder(candidate: Folder): boolean {
+  const role = folderRole(candidate.name, candidate.attributes)
+  return role === 'sent' || role === 'drafts'
+}
+
+export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], destFolder?: string): BulkActionRequest {
+  switch (kind) {
+    case 'mark_read':
+      return { action: 'set_flags', targets, add: ['\\Seen'], remove: [] }
+    case 'mark_unread':
+      return { action: 'set_flags', targets, add: [], remove: ['\\Seen'] }
+    case 'flag':
+      return { action: 'set_flags', targets, add: ['\\Flagged'], remove: [] }
+    case 'unflag':
+      return { action: 'set_flags', targets, add: [], remove: ['\\Flagged'] }
+    case 'move':
+      return { action: 'move', targets, destFolder: destFolder ?? '' }
+    case 'delete':
+      return { action: 'delete', targets }
+  }
+}
+
+/** Copy for the undo banner (`role="status"` container) — the one function shared by
+ * both the single-message and bulk paths, so a screen reader and a sighted user
+ * always hear/see the same sentence the banner renders. */
+export function describeUndoBanner(undo: PendingUndo | PendingBulkUndo): string {
+  if (undo.type === 'single') {
+    if (undo.kind === 'archived') return 'Message archived.'
+    if (undo.kind === 'unarchived') return 'Message moved to Inbox.'
+    if (undo.kind === 'moved') return `Message moved to ${undo.destFolder}.`
+    return 'Message moved to trash.'
+  }
+  const count = undo.succeededCount
+  const verb = undo.kind === 'bulk_moved' ? 'moved' : 'moved to trash'
+  const base = `${count} message${count === 1 ? '' : 's'} ${verb}.`
+  const unrestorable = count - undo.items.length
+  return unrestorable > 0 ? `${base} ${unrestorable} can't be undone.` : base
+}

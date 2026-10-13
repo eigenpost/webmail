@@ -86,15 +86,14 @@ var testAccountSieveConfig = sieve.SieveConfig{
 // fixedSieveConfigResolver always resolves to the same sieve.SieveConfig,
 // regardless of accountID, standing in for G021's real per-account resolver
 // at this handler-test layer.
-func fixedSieveConfigResolver(cfg sieve.SieveConfig) func(accountID string) (sieve.SieveConfig, error) {
-	return func(accountID string) (sieve.SieveConfig, error) {
+func fixedSieveConfigResolver(cfg sieve.SieveConfig) SieveConfigResolver {
+	return func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 		return cfg, nil
 	}
 }
 
-// notConfiguredResolver simulates config.ResolveSieveAccount finding no
-// Sieve env vars for the account at all.
-func notConfiguredResolver(accountID string) (sieve.SieveConfig, error) {
+// notConfiguredResolver simulates an account that has no Sieve settings.
+func notConfiguredResolver(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 	return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 }
 
@@ -400,9 +399,9 @@ func TestSieveEndpoints_ErrorMapping(t *testing.T) {
 			wantCode:   "imap_unavailable",
 		},
 		{
-			name:       "ErrReauthRequired maps to 401 reauth_required",
+			name:       "ErrReauthRequired maps to 409 reauth_required",
 			err:        &sieve.ErrReauthRequired{Err: errNewForTest("authentication failed")},
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusConflict,
 			wantCode:   "reauth_required",
 		},
 		{
@@ -410,6 +409,24 @@ func TestSieveEndpoints_ErrorMapping(t *testing.T) {
 			err:        &sieve.ErrUnsupported{Capability: "ManageSieve"},
 			wantStatus: http.StatusNotFound,
 			wantCode:   "unsupported_extension",
+		},
+		{
+			name:       "ScriptRejected with NONEXISTENT maps to 404 not_found",
+			err:        &sieve.ScriptRejected{Name: "my-filters", Reason: "no such script", Code: "NONEXISTENT"},
+			wantStatus: http.StatusNotFound,
+			wantCode:   "not_found",
+		},
+		{
+			name:       "other ScriptRejected maps to 422 script_rejected",
+			err:        &sieve.ScriptRejected{Name: "my-filters", Reason: "syntax error"},
+			wantStatus: http.StatusUnprocessableEntity,
+			wantCode:   "script_rejected",
+		},
+		{
+			name:       "unclassified error maps to 500 internal_error",
+			err:        errNewForTest("sieve: connect: unknown TLS mode \"bogus\""),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
 		},
 	}
 

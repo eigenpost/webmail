@@ -3,6 +3,8 @@ package imap
 import (
 	"context"
 	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -337,5 +339,113 @@ func TestSearch_SingleWordUnaffectedByFallback(t *testing.T) {
 	}
 	if searches != 1 {
 		t.Fatalf("issued %d UID SEARCH commands, want 1", searches)
+	}
+}
+
+// searchTestFolders returns three selectable folders, each holding four
+// messages that all match "shared" (UIDs 1-4).
+func searchTestFolders() []fakeFolder {
+	mk := func(name string) fakeFolder {
+		var msgs []fakeMessage
+		for uid := uint32(4); uid >= 1; uid-- {
+			msgs = append(msgs, fakeMessage{UID: uid, Subject: "shared " + name, Body: "shared body"})
+		}
+		return fakeFolder{Name: name, Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Exists: 4, Messages: msgs}
+	}
+	// Listed out of order on purpose: the search orders folders itself.
+	return []fakeFolder{mk("Work"), mk("INBOX"), mk("Archive")}
+}
+
+// searchPositions renders results as "folder:uid" for comparison.
+func searchPositions(results []SearchResult) []string {
+	out := make([]string, len(results))
+	for i, r := range results {
+		out[i] = fmt.Sprintf("%s:%d", r.Folder, r.Message.UID)
+	}
+	return out
+}
+
+// TestSearch_AllFolders_LimitAppliesToTotal: with scope=all_folders the
+// limit caps the whole result, not each folder (specs/011 R4, B18). Folders
+// are searched INBOX first, then by name; each newest UID first.
+func TestSearch_AllFolders_LimitAppliesToTotal(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	want := []string{"INBOX:4", "INBOX:3", "INBOX:2", "INBOX:1", "Archive:4"}
+	if !slices.Equal(searchPositions(got), want) {
+		t.Fatalf("Search() = %v, want %v", searchPositions(got), want)
+	}
+	// Work is never reached once the limit is met.
+	if slices.ContainsFunc(srv.Lines(), func(l string) bool { return strings.Contains(l, "SELECT") && strings.Contains(l, "Work") }) {
+		t.Errorf("commands = %v, want Work never selected", srv.Lines())
+	}
+}
+
+// TestSearch_AllFolders_SkipsUnselectableFolder: a listed folder that
+// refuses SELECT is skipped; the other folders still return results.
+func TestSearch_AllFolders_SkipsUnselectableFolder(t *testing.T) {
+	folders := searchTestFolders()
+	folders[2].SelectFails = true // Archive
+	srv := newFakeIMAPServer(t, withFolders(folders))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 6}})
+	if err != nil {
+		t.Fatalf("Search() error = %v, want the unselectable folder skipped", err)
+	}
+	want := []string{"INBOX:4", "INBOX:3", "INBOX:2", "INBOX:1", "Work:4", "Work:3"}
+	if !slices.Equal(searchPositions(got), want) {
+		t.Fatalf("Search() = %v, want %v", searchPositions(got), want)
+	}
+}
+
+// TestSearch_AllFolders_CursorPages: paging with the last result as the
+// folder:uid cursor visits every match exactly once, in order, including
+// across folder boundaries (specs/011 R4, B18).
+func TestSearch_AllFolders_CursorPages(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	want := []string{
+		"INBOX:4", "INBOX:3", "INBOX:2", "INBOX:1",
+		"Archive:4", "Archive:3", "Archive:2", "Archive:1",
+		"Work:4", "Work:3", "Work:2", "Work:1",
+	}
+	var all []string
+	var after *SearchCursor
+	for page := 0; page < 10; page++ {
+		got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}, After: after})
+		if err != nil {
+			t.Fatalf("page %d: Search() error = %v", page, err)
+		}
+		if len(got) > 5 {
+			t.Fatalf("page %d: %d results, want at most 5", page, len(got))
+		}
+		if len(got) == 0 {
+			break
+		}
+		all = append(all, searchPositions(got)...)
+		last := got[len(got)-1]
+		after = &SearchCursor{Folder: last.Folder, UID: last.Message.UID}
+	}
+	if !slices.Equal(all, want) {
+		t.Fatalf("paged results = %v, want %v", all, want)
+	}
+
+	// A cursor in a folder that no longer exists resumes at the next name.
+	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 2}, After: &SearchCursor{Folder: "Gone", UID: 7}})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if w := []string{"Work:4", "Work:3"}; !slices.Equal(searchPositions(got), w) {
+		t.Fatalf("after a deleted folder = %v, want %v", searchPositions(got), w)
 	}
 }

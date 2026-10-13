@@ -78,11 +78,11 @@ export function useFolderActions(accountId: string, refetch: () => void): UseFol
         // subscription rather than protection) — so a create on such a server
         // could otherwise succeed but the new folder wouldn't appear anywhere.
         // A failure here must never surface as a failed *create* (the folder was
-        // created); it's swallowed, not surfaced to `state`.
+        // created); it's logged, not surfaced to `state`.
         try {
           await subscribeFolderRequest(accountId, name)
-        } catch {
-          // Intentionally ignored — see comment above.
+        } catch (err) {
+          console.warn('Subscribe after create failed', err)
         }
       }),
     renameFolder: (folder, newName) => run('rename', folder, () => renameFolderRequest(accountId, folder, newName)),

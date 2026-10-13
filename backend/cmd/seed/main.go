@@ -1,5 +1,5 @@
-// Command seed provisions the disposable dev/test Greenmail server
-// (backend/docker-compose.test.yml) with the folder set and sample messages
+// Command seed provisions the disposable dev Greenmail server
+// (mail/compose.yaml) with the folder set and sample messages
 // used for manually clicking through the frontend during development —
 // Imapio's own backend has no IMAP-folder/message-creation capability by
 // design (it only ever shows whatever a real account's server actually
@@ -9,7 +9,7 @@
 //
 // Most of the volume is generated filler (`generateBulkReceived`/
 // `generateBulkSent`) — a few hundred messages per folder so pagination
-// ("Load more", `PAGE_SIZE` = 50 in `message-list.tsx`), bulk-select, and
+// (load-more, `PAGE_SIZE` = 50 in `message-list/types.ts`), bulk-select, and
 // scrolling can be exercised at something resembling real scale, not just the
 // handful of hand-crafted messages below that each exist to exercise one
 // specific parsing path (HTML, attachments, RFC 2047 encoded-word subjects,
@@ -23,10 +23,10 @@
 //
 // Usage:
 //
-//	docker compose -f backend/docker-compose.test.yml up -d greenmail
-//	go run ./cmd/seed
+//	make seed            # in the mail stack's network
+//	go run ./cmd/seed     # from the host, against localhost:3143
 //
-// Env vars (all optional, defaults match docker-compose.test.yml's greenmail
+// Env vars (all optional, defaults match mail/compose.yaml's greenmail
 // service):
 //
 //	IMAPIO_SEED_IMAP_HOST (default: localhost)
@@ -38,10 +38,12 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"mime/quotedprintable"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -66,7 +68,11 @@ func main() {
 	if err != nil {
 		log.Fatalf("could not connect to %s — is the greenmail container running? (%v)", addr, err)
 	}
-	defer c.Close()
+	defer func() {
+		if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Printf("close connection to %s: %v", addr, err)
+		}
+	}()
 
 	if err := c.Login(user, pass).Wait(); err != nil {
 		log.Fatalf("login failed for %s@%s: %v", user, addr, err)
@@ -346,8 +352,14 @@ func encodeWordUTF8B(s string) string {
 func quotedPrintableString(s string) string {
 	var buf bytes.Buffer
 	w := quotedprintable.NewWriter(&buf)
-	_, _ = w.Write([]byte(s))
-	_ = w.Close()
+	// Writes go to a bytes.Buffer, which cannot fail; an error here is a
+	// broken invariant, so the seed stops rather than send a mangled body.
+	if _, err := w.Write([]byte(s)); err != nil {
+		log.Fatalf("quoted-printable encode: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		log.Fatalf("quoted-printable encode: %v", err)
+	}
 	return buf.String()
 }
 

@@ -56,15 +56,15 @@ type Engine interface {
 	// Returns ErrUnsupported if neither resolves.
 	ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error)
 
-	// Move relocates one message from folder to destFolder, delegating to
-	// go-imap/v2's own Client.Move (UID-MOVE-vs-COPY+STORE+EXPUNGE branching
-	// per RFC 6851/4315 -- not re-implemented by hand here). destFolder is a
+	// Move relocates one message from folder to destFolder: UID MOVE when
+	// the server supports it (RFC 6851), otherwise a checked UID COPY, then
+	// UID STORE \Deleted and UID EXPUNGE of exactly that UID (RFC 4315). A
+	// server with neither MOVE nor UIDPLUS gets ErrUnsupported before
+	// anything is copied (specs/011 research.md R1). destFolder is a
 	// real folder name (typically the result of ResolveSpecialFolder), not a
 	// symbolic role -- this keeps Move general enough to reuse for a future
-	// "move to any folder" feature. If destFolder doesn't exist, returns a
-	// plain wrapped error (none of the three sentinel types) -- same as any
-	// other "no such mailbox" IMAP `NO` response elsewhere in this package --
-	// which writeImapError's default branch already maps to 404 not_found.
+	// "move to any folder" feature. If folder or destFolder doesn't exist,
+	// returns ErrNotFound (404 not_found at the API).
 	//
 	// IMAP UIDs are unique only within one mailbox: the moved message gets a
 	// *new* UID in destFolder, unrelated to uid. newUID/ok surface that new
@@ -204,7 +204,22 @@ const (
 type SearchQuery struct {
 	Keyword string
 	Scope   SearchScope
-	Window  FetchWindow // reused unchanged from engine.go
+	// Window: with SearchScopeFolder, Before (a UID) and Limit page the one
+	// folder. With SearchScopeAllFolders only Limit is used, and it caps the
+	// total across every folder; After is that scope's cursor instead
+	// (specs/011 research.md R4).
+	Window FetchWindow
+	// After, for SearchScopeAllFolders, is the last result of the previous
+	// page: results resume after it (lower UIDs in After.Folder, then the
+	// folders that follow it in search order). Nil starts from the top.
+	After *SearchCursor
+}
+
+// SearchCursor is a position in an all-folders search: a folder and a UID
+// in it (the API's "folder:uid" cursor). UID is non-zero.
+type SearchCursor struct {
+	Folder string
+	UID    uint32
 }
 
 // SearchResult (data-model.md) -- one match, tagged with the folder it was

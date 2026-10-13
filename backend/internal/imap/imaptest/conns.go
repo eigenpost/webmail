@@ -65,7 +65,7 @@ func (s *Server) DropConnections() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	for cs := range s.conns {
-		_ = cs.conn.Close()
+		s.closeQuietly(cs.conn, "dropped connection")
 	}
 }
 
@@ -75,6 +75,15 @@ func (s *Server) SetRefuseConnections(refuse bool) {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.refuse = refuse
+}
+
+// SetPassword makes LOGIN accept only password from now on, as a server
+// whose account password was changed would; "" accepts any password.
+// Sessions already logged in stay open.
+func (s *Server) SetPassword(password string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.password = password
 }
 
 // Logins returns how many LOGIN and AUTHENTICATE commands were received.
@@ -319,12 +328,17 @@ func (s *Server) visible(cs *connState, folder Folder) Folder {
 }
 
 // folderExists reports whether SELECT may open name: always when no folders
-// were configured (the default single INBOX), else only a configured one.
+// were configured (the default single INBOX), else only a configured one
+// without SelectFails.
 func (s *Server) folderExists(name string) bool {
 	name = unquoteIMAPString(name)
 	s.mu.Lock()
 	defer s.mu.Unlock()
-	return len(s.folders) == 0 || s.findFolderIndexLocked(name) >= 0
+	if len(s.folders) == 0 {
+		return true
+	}
+	idx := s.findFolderIndexLocked(name)
+	return idx >= 0 && !s.folders[idx].SelectFails
 }
 
 // highestModSeq is the HIGHESTMODSEQ a SELECT reports, when the server

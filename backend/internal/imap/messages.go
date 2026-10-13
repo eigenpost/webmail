@@ -2,10 +2,12 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"mime"
 	"sort"
 	"strings"
+	"time"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -39,10 +41,11 @@ import (
 // here would need every message's Date first: the old full-scan fallback did
 // exactly that and never finished on a ~12,000-message Gmail INBOX.
 //
-// The full scan remains only for the rare case where a capability-advertised
-// SORT fails, or a page's cursor UID can no longer be found in the
-// freshly-sorted list (e.g. that message was deleted between two page loads)
-// -- see windowSortedUIDs' doc comment.
+// No path FETCHes the whole folder (specs/011 research.md R4, B9): when a
+// page's cursor UID is gone from the sorted list (that message was deleted
+// between two page loads), the page resumes where that message stood
+// (resumeAfterMissingCursor); when a capability-advertised SORT fails, the
+// call degrades to arrival order, still bounded by window.Limit.
 func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
 	summaries, err := s.listMessages(ctx, folder, window)
 	if err == nil && window.DeferPreviews {
@@ -79,26 +82,36 @@ func (s *Session) listMessages(ctx context.Context, folder string, window FetchW
 	if s.sortAvailable(ctx) {
 		orderedUIDs, err := s.sortedUIDsNewestFirst(ctx)
 		if err != nil {
-			if isCtxErr(err) {
-				s.logger().Info("imap: list messages: sort canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+			// A server that stopped answering won't answer the fallback
+			// either: report it rather than wait out another timeout.
+			if isCtxErr(err) || errors.Is(err, errCommandTimeout) {
+				s.logger().Info("imap: list messages: sort canceled or timed out", "accountID", s.AccountID, "folder", folder, "error", err)
 				return nil, fmt.Errorf("imap: list messages: sort %q: %w", folder, err)
 			}
 			// Not a hard failure: a capability-advertised SORT unexpectedly
-			// erroring is unusual, but the full-scan fallback below is
-			// still a completely valid (if more expensive) way to answer
-			// this same request, so degrade rather than fail the call.
-			s.logger().Info("imap: list messages: SORT failed; falling back to full scan", "accountID", s.AccountID, "folder", folder, "error", err)
-		} else if windowed, ok := windowSortedUIDs(orderedUIDs, window); ok {
-			summaries, err := s.fetchSummariesForUIDs(ctx, folder, windowed, window.DeferPreviews)
-			if err != nil {
-				return nil, err
-			}
-			s.logger().Debug("imap: listed messages (sorted)", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
-			return summaries, nil
+			// erroring is unusual, and arrival order still answers the
+			// request with one bounded page.
+			s.logger().Info("imap: list messages: SORT failed; falling back to arrival order", "accountID", s.AccountID, "folder", folder, "error", err)
+			return s.listMessagesByArrival(ctx, folder, window)
 		}
-		// windowSortedUIDs returning ok=false (cursor UID no longer present)
-		// falls through to the full scan below.
-		return s.listMessagesFullScan(ctx, folder, window)
+		windowed, ok := windowSortedUIDs(orderedUIDs, window)
+		if !ok {
+			start, err := s.resumeAfterMissingCursor(ctx, orderedUIDs, window)
+			if err != nil {
+				if isCtxErr(err) {
+					return nil, fmt.Errorf("imap: list messages: resume %q: %w", folder, err)
+				}
+				s.logger().Error("imap: list messages: locating a missing cursor failed", "accountID", s.AccountID, "folder", folder, "error", err)
+				return nil, fmt.Errorf("imap: list messages: resume %q: %w", folder, &ErrUnavailable{Err: err})
+			}
+			windowed = pageFrom(orderedUIDs, start, window.Limit)
+		}
+		summaries, err := s.fetchSummariesForUIDs(ctx, folder, windowed, window.DeferPreviews)
+		if err != nil {
+			return nil, err
+		}
+		s.logger().Debug("imap: listed messages (sorted)", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
+		return summaries, nil
 	}
 
 	return s.listMessagesByArrival(ctx, folder, window)
@@ -189,11 +202,8 @@ func (s *Session) sortedUIDsNewestFirst(ctx context.Context) ([]uint32, error) {
 //
 // Returns ok=false only when window.Before is non-zero (a page after the
 // first) and that UID can no longer be found in orderedUIDs -- the message
-// it pointed to was moved/expunged since the previous page was loaded. That
-// specific race is rare enough (and correctness-only, never a crash or an
-// infinite loop either way) that the caller falls back to a full re-scan for
-// that one request rather than this function guessing an approximate
-// resume point.
+// it pointed to was moved/expunged since the previous page was loaded. The
+// caller then locates the page start with resumeAfterMissingCursor.
 func windowSortedUIDs(orderedUIDs []uint32, window FetchWindow) (windowed []uint32, ok bool) {
 	start := 0
 	if window.Before != 0 {
@@ -210,19 +220,153 @@ func windowSortedUIDs(orderedUIDs []uint32, window FetchWindow) (windowed []uint
 		start = idx + 1
 	}
 
-	if start >= len(orderedUIDs) {
-		return []uint32{}, true
-	}
-
-	end := len(orderedUIDs)
-	if window.Limit > 0 && start+window.Limit < end {
-		end = start + window.Limit
-	}
-	return orderedUIDs[start:end], true
+	return pageFrom(orderedUIDs, start, window.Limit), true
 }
 
-// fetchSummariesForUIDs FETCHes full per-message data (the same fields
-// listMessagesFullScan requests) for exactly uids, and returns the results
+// pageFrom returns at most limit UIDs of orderedUIDs from index start on
+// (all of them when limit <= 0), or an empty slice past the end.
+func pageFrom(orderedUIDs []uint32, start, limit int) []uint32 {
+	if start >= len(orderedUIDs) {
+		return []uint32{}
+	}
+	end := len(orderedUIDs)
+	if limit > 0 && start+limit < end {
+		end = start + limit
+	}
+	return orderedUIDs[start:end]
+}
+
+// resumeAfterMissingCursor returns the index in orderedUIDs (newest first,
+// as UID SORT (REVERSE DATE) returned it) where the page after a vanished
+// cursor message starts: the position that message would have had.
+//
+// With window.BeforeDate it binary-searches the list by date, FETCHing the
+// date of one message per probe (about 2*log2(n) small FETCHes, never the
+// folder): the messages dated after the cursor came before it, those dated
+// before it come after. Messages sharing the cursor's date sit in the
+// server's tie order, which is UID order (RFC 5256 breaks ties by sequence
+// number, so ascending on real servers); the cursor UID's place in that
+// run splits it. A run of one is taken as UID-descending, FetchWindow's own
+// tiebreak.
+//
+// Without BeforeDate it continues from the next lower UID present.
+func (s *Session) resumeAfterMissingCursor(ctx context.Context, orderedUIDs []uint32, window FetchWindow) (int, error) {
+	if window.BeforeDate == nil {
+		return nextLowerUIDIndex(orderedUIDs, window.Before), nil
+	}
+	cursor := *window.BeforeDate
+
+	dates := make(map[uint32]time.Time)
+	dateAt := func(i int) (time.Time, error) {
+		uid := orderedUIDs[i]
+		if d, ok := dates[uid]; ok {
+			return d, nil
+		}
+		d, err := s.sortDateOf(ctx, uid)
+		if err != nil {
+			return time.Time{}, err
+		}
+		dates[uid] = d
+		return d, nil
+	}
+
+	// lo: first message not newer than the cursor; hi: first message
+	// strictly older. Dates descend along orderedUIDs, so both predicates
+	// are monotone.
+	lo, err := searchIndex(0, len(orderedUIDs), func(i int) (bool, error) {
+		d, err := dateAt(i)
+		return !d.After(cursor), err
+	})
+	if err != nil {
+		return 0, err
+	}
+	hi, err := searchIndex(lo, len(orderedUIDs), func(i int) (bool, error) {
+		d, err := dateAt(i)
+		return d.Before(cursor), err
+	})
+	if err != nil {
+		return 0, err
+	}
+	return lo + tieRunResume(orderedUIDs[lo:hi], window.Before), nil
+}
+
+// searchIndex is sort.Search over [from, to) for a predicate that may fail:
+// the first index where pred is true, or to if none is.
+func searchIndex(from, to int, pred func(int) (bool, error)) (int, error) {
+	for from < to {
+		mid := int(uint(from+to) >> 1)
+		ok, err := pred(mid)
+		if err != nil {
+			return 0, err
+		}
+		if ok {
+			to = mid
+		} else {
+			from = mid + 1
+		}
+	}
+	return from, nil
+}
+
+// tieRunResume returns how many messages of run (all sharing the cursor's
+// date, in the server's order) came before the vanished cursor UID before.
+func tieRunResume(run []uint32, before uint32) int {
+	ascending := len(run) >= 2 && run[0] < run[len(run)-1]
+	for i, uid := range run {
+		if (ascending && uid > before) || (!ascending && uid < before) {
+			return i
+		}
+	}
+	return len(run)
+}
+
+// nextLowerUIDIndex returns the index of the highest UID in orderedUIDs
+// below before, or len(orderedUIDs) when there is none.
+func nextLowerUIDIndex(orderedUIDs []uint32, before uint32) int {
+	idx := len(orderedUIDs)
+	var best uint32
+	for i, uid := range orderedUIDs {
+		if uid < before && uid > best {
+			best, idx = uid, i
+		}
+	}
+	return idx
+}
+
+// sortDateOf FETCHes the date UID SORT DATE orders uid by: its envelope
+// Date, or its INTERNALDATE when the Date header is missing or unparseable
+// (RFC 5256). A message that vanished meanwhile is an error.
+func (s *Session) sortDateOf(ctx context.Context, uid uint32) (time.Time, error) {
+	var set imap.UIDSet
+	set.AddNum(imap.UID(uid))
+	options := &imap.FetchOptions{UID: true, Envelope: true, InternalDate: true}
+
+	var buffers []*imapclient.FetchMessageBuffer
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
+		bufs, err := c.Fetch(set, options).Collect()
+		if err != nil {
+			return err
+		}
+		buffers = bufs
+		return nil
+	})
+	if err != nil {
+		return time.Time{}, err
+	}
+	for _, b := range buffers {
+		if uint32(b.UID) != uid {
+			continue
+		}
+		if b.Envelope != nil && !b.Envelope.Date.IsZero() {
+			return b.Envelope.Date, nil
+		}
+		return b.InternalDate, nil
+	}
+	return time.Time{}, fmt.Errorf("imap: message UID %d vanished while locating a page", uid)
+}
+
+// fetchSummariesForUIDs FETCHes full per-message data
+// (listMessagesFetchOptions) for exactly uids, and returns the results
 // in uids' own order -- FETCH response order for an arbitrary discrete UID
 // set isn't guaranteed by RFC 3501, mirroring search.go's searchFolder's
 // identical "build results in windowed's order explicitly" handling. Returns
@@ -292,7 +436,7 @@ func (s *Session) summaryFetchOptions(deferPreviews bool) *imap.FetchOptions {
 }
 
 // listMessagesFetchOptions is the baseline *imap.FetchOptions every
-// ListMessages path (sorted or full-scan) requests, factored out so both
+// ListMessages path (sorted or arrival order) requests, factored out so both
 // paths stay identical rather than risking drift between two copies.
 //
 // partial limits the TEXT section to snippetByteBudget bytes on the wire
@@ -353,86 +497,6 @@ func listMessagesFetchOptions(partial bool) *imap.FetchOptions {
 	return opts
 }
 
-// listMessagesFullScan is ListMessages' original algorithm (research.md §20:
-// now the fallback path for servers without SORT, or the rare cursor-UID-
-// not-found race in windowSortedUIDs): FETCH every message in the folder
-// ("1:*") and apply window client-side afterward. Still correct on its own,
-// just not scalable to a large mailbox on its own -- see ListMessages' doc
-// comment for why it's no longer the only path.
-func (s *Session) listMessagesFullScan(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
-	// Fetch the full UID range ("1:*") and apply the FetchWindow cursor/limit
-	// client-side below. This avoids depending on the server's reported
-	// UIDNEXT to determine the "newest" boundary, since UIDNEXT is not always
-	// a tight/reliable bound and the SELECT response alone doesn't give us
-	// the actual highest assigned UID.
-	var uidSet imap.UIDSet
-	uidSet.AddRange(1, 0) // 0 = "*" (unbounded)
-
-	options := s.fetchOptionsFor(ctx, s.summaryFetchOptions(window.DeferPreviews))
-
-	var buffers []*imapclient.FetchMessageBuffer
-	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
-		fetchCmd := c.Fetch(uidSet, options)
-		bufs, err := fetchCmd.Collect()
-		if err != nil {
-			return err
-		}
-		buffers = bufs
-		return nil
-	})
-	if err != nil {
-		if isCtxErr(err) {
-			s.logger().Info("imap: list messages: fetch canceled", "accountID", s.AccountID, "folder", folder, "error", err)
-			return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, err)
-		}
-		s.logger().Error("imap: list messages: FETCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, &ErrUnavailable{Err: err})
-	}
-
-	summaries := make([]MessageSummary, 0, len(buffers))
-	for _, b := range buffers {
-		summaries = append(summaries, mapFetchMessageBuffer(b))
-	}
-
-	// Explicitly sort most-recent-first (per contracts/engine.go.md), rather
-	// than trusting the server's FETCH response order: a UID/sequence FETCH
-	// for "1:*" is returned in ascending sequence-number order by real
-	// servers (oldest first), not descending, and nothing about RFC 3501
-	// guarantees FETCH response order matches Envelope.Date anyway (e.g.
-	// backdated/misdated messages). UID descending is the tiebreaker for
-	// messages sharing a Date (or missing one), keeping the order
-	// deterministic and consistent with the UID-cursor pagination below.
-	sort.SliceStable(summaries, func(i, j int) bool {
-		di, dj := summaries[i].Envelope.Date, summaries[j].Envelope.Date
-		if !di.Equal(dj) {
-			return di.After(dj)
-		}
-		return summaries[i].UID > summaries[j].UID
-	})
-
-	// Cursor comparison mirrors the sort's own key/tiebreak (see FetchWindow's
-	// doc comment): BeforeDate == nil means no cursor at all (first page).
-	if window.BeforeDate != nil {
-		cursor := *window.BeforeDate
-		filtered := summaries[:0:0]
-		for _, m := range summaries {
-			if m.Envelope.Date.Before(cursor) ||
-				(m.Envelope.Date.Equal(cursor) && m.UID < window.Before) {
-				filtered = append(filtered, m)
-			}
-		}
-		summaries = filtered
-	}
-
-	if window.Limit > 0 && len(summaries) > window.Limit {
-		summaries = summaries[:window.Limit]
-	}
-
-	s.logger().Debug("imap: listed messages (full scan)", "accountID", s.AccountID, "folder", folder, "count", len(summaries))
-
-	return summaries, nil
-}
-
 // selectFolder ensures folder is the currently SELECTed mailbox on this
 // session's connection, issuing a SELECT command only when it differs from
 // Session.selectedFolder (connection-scoped SELECT state per data-model.md's
@@ -465,7 +529,7 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 			return nil, err
 		}
 		s.logger().Error("imap: select folder: SELECT failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, &ErrUnavailable{Err: err}
+		return nil, selectFailure(folder, err)
 	}
 
 	s.mu.Lock()
@@ -473,6 +537,37 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 	s.mu.Unlock()
 
 	return data, nil
+}
+
+// selectFailure classifies a failed SELECT of folder (not a context
+// error): the server answering NO means the folder does not exist or
+// cannot be opened, so ErrNotFound; anything else (a dropped connection, a
+// BAD) is ErrUnavailable as before (specs/011 research.md R6, B16).
+func selectFailure(folder string, err error) error {
+	var imapErr *imap.Error
+	if errors.As(err, &imapErr) && imapErr.Type == imap.StatusResponseTypeNo {
+		return &ErrNotFound{Folder: folder, Err: err}
+	}
+	return &ErrUnavailable{Err: err}
+}
+
+// missingMailboxFailure returns ErrNotFound for folder when err is the
+// server saying it does not exist (NO [NONEXISTENT], NO [TRYCREATE] on
+// COPY/MOVE/APPEND, or IsNonexistent's wording), otherwise err unchanged.
+func missingMailboxFailure(folder string, err error) error {
+	var imapErr *imap.Error
+	if IsNonexistent(err) || (errors.As(err, &imapErr) && imapErr.Code == imap.ResponseCodeTryCreate) {
+		return &ErrNotFound{Folder: folder, Err: err}
+	}
+	return err
+}
+
+// IsConnectionFailure reports whether err is the connection to the server
+// failing (EOF, a closed or reset socket, a network timeout) rather than
+// the server answering, so the API layer can report it as unavailable
+// even when it reached the caller without an ErrUnavailable wrapper.
+func IsConnectionFailure(err error) bool {
+	return isTransportErr(err)
 }
 
 // mapFetchMessageBuffer maps one go-imap FetchMessageBuffer into a
