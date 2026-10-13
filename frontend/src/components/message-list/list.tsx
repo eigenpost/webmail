@@ -32,7 +32,8 @@ export interface MessageListBodyProps {
   specialFolders?: SpecialFolders | null
   onSelectMessage: (message: MessageSummary, folder: string) => void
 
-  accumulated: MessageSummary[]
+  /** The folder's loaded rows, each with the folder it belongs to. */
+  listRows: ListRow[]
   hasMore: boolean
   /** A page request is out. */
   loading: boolean
@@ -80,7 +81,7 @@ export function MessageListBody({
   selectedKey,
   specialFolders,
   onSelectMessage,
-  accumulated,
+  listRows,
   hasMore,
   loading,
   error,
@@ -135,7 +136,7 @@ export function MessageListBody({
   // Scroll anchoring: the first visible row and its offset from the viewport top,
   // taken after every scroll and every commit; a commit that moved it scrolls back.
   const anchor = useRef<{ key: string; top: number } | null>(null)
-  const shownRows = hasActiveSearch ? searchResultsList : accumulated
+  const shownRows = hasActiveSearch ? searchResultsList : listRows
   useLayoutEffect(() => {
     if (!viewport) return
     const previous = anchor.current
@@ -302,7 +303,7 @@ export function MessageListBody({
         </div>
       )
     }
-  } else if (accumulated.length === 0) {
+  } else if (listRows.length === 0) {
     if (error) {
       body = (
         <div className="p-3 text-sm text-destructive" role="alert">
@@ -341,7 +342,7 @@ export function MessageListBody({
       // observer reports at once whether the end is still within reach.
       footer = (
         <div
-          key={accumulated.length}
+          key={listRows.length}
           ref={setSentinel}
           className="p-3 text-center text-sm text-muted-foreground"
           role="status"
@@ -353,7 +354,7 @@ export function MessageListBody({
     body = (
       <div className="flex flex-col">
         <ul className="flex flex-col" aria-label="Messages">
-          {accumulated.map((message) => renderMessageRow(message, folder, false, undefined))}
+          {listRows.map((row) => renderMessageRow(row.message, row.folder, false, undefined))}
         </ul>
         {footer}
       </div>

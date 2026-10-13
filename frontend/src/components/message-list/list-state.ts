@@ -52,11 +52,15 @@ export interface ListState {
   uidValidity: number | null
   /** The folder's numbering changed under this list: reload it. */
   stale: boolean
+  /** The folder the rows belong to, set by `reset`; `null` for search results. Until
+   * the owner resets on a folder change, the rows are the previous folder's. */
+  folder: string | null
 }
 
 export type ListEvent =
-  /** Folder, account, query or scope change: empty everything, start `generation`. */
-  | { type: 'reset'; generation: number }
+  /** Folder, account, query or scope change: empty everything, start `generation`.
+   * `folder` is the one the new rows will belong to; omitted, it stays the same. */
+  | { type: 'reset'; generation: number; folder?: string | null }
   /** A page arrived: append the rows not already present. `uidValidity` is the folder's,
    * from the response. */
   | { type: 'pageLoaded'; generation: number; rows: ListRow[]; hasMore: boolean; uidValidity?: number }
@@ -93,7 +97,7 @@ export function keyOf(row: ListRow): string {
   return rowKey(row.folder, row.message.uid)
 }
 
-export function initialListState(generation = 0): ListState {
+export function initialListState(generation = 0, folder: string | null = null): ListState {
   return {
     rows: [],
     pages: { before: null, beforeDate: null, hasMore: true, loading: true, error: null },
@@ -103,6 +107,7 @@ export function initialListState(generation = 0): ListState {
     generation,
     uidValidity: null,
     stale: false,
+    folder,
   }
 }
 
@@ -113,7 +118,7 @@ function changesUidValidity(state: ListState, uidValidity: number | undefined): 
 
 /** The list emptied and marked for a reload, on the same generation. */
 function staleList(state: ListState): ListState {
-  return { ...initialListState(state.generation), stale: true }
+  return { ...initialListState(state.generation, state.folder), stale: true }
 }
 
 /** The row's message with its preview state (`ListState.previews`) applied. */
@@ -205,7 +210,7 @@ function patchFlags(state: ListState, flagsFor: (key: string, flags: string[]) =
 export function listReducer(state: ListState, event: ListEvent): ListState {
   switch (event.type) {
     case 'reset':
-      return initialListState(event.generation)
+      return initialListState(event.generation, event.folder === undefined ? state.folder : event.folder)
 
     case 'pageLoaded': {
       if (event.generation !== state.generation) return state

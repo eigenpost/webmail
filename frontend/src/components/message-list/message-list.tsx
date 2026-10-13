@@ -141,16 +141,20 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // one shown is the one the toolbar and keyboard act on. Every update is an event
   // applied to the current state, so handlers that resume after an `await` never
   // write back a list they read before it (F4).
-  const [list, listDispatch] = useReducer(listReducer, 0, initialListState)
+  const [listState, listDispatch] = useReducer(listReducer, 0, initialListState)
   const [search, searchDispatch] = useReducer(listReducer, 0, initialListState)
+  // Between a folder change and the reset effect below, `listState` still holds the
+  // previous folder's rows: until then the folder shows (and acts on) a fresh list.
+  const freshList = useMemo(() => initialListState(listState.generation, folder), [listState.generation, folder])
+  const list = listState.folder === folder ? listState : freshList
   // The generation each list is on: `reset` moves to the next one, and a request's
   // result is tagged with the generation current when it started.
   const listGeneration = useRef(0)
   const searchGeneration = useRef(0)
   // Stable (refs and dispatch only), so effects can list them as dependencies.
-  const resetList = useCallback((): number => {
+  const resetList = useCallback((listFolder?: string | null): number => {
     listGeneration.current += 1
-    listDispatch({ type: 'reset', generation: listGeneration.current })
+    listDispatch({ type: 'reset', generation: listGeneration.current, folder: listFolder })
     return listGeneration.current
   }, [])
   const resetSearch = useCallback((): number => {
@@ -202,7 +206,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     pageKind.current = 'first'
     pageBusy.current = true
     setWin({ limit: PAGE_SIZE })
-    resetList()
+    resetList(folder)
     resetSearch()
     setActionError(null)
     setUndo(null)
@@ -252,7 +256,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     () => list.rows.map((row) => ({ ...row, message: displayMessage(list.previews, row) })),
     [list.rows, list.previews],
   )
-  const accumulated = useMemo(() => listShown.map((row) => row.message), [listShown])
   const searchResultsList: ListRow[] = useMemo(
     () => search.rows.map((row) => ({ ...row, message: displayMessage(search.previews, row) })),
     [search.rows, search.previews],
@@ -297,8 +300,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       return
     }
     if (data === null) return
-    const generation = pageKind.current === 'more' ? listGeneration.current : resetList()
     const pageFolder = dataFor.folder
+    const generation = pageKind.current === 'more' ? listGeneration.current : resetList(pageFolder)
     const pageUidValidity = dataUidValidity ?? undefined
     listDispatch({
       type: 'pageLoaded',
@@ -922,10 +925,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** Best-effort label for a bulk-failure item (FR-018). Looks the message up in
    * whichever local list still has it; otherwise falls back to the raw address. */
   function findMessageLabel(targetFolder: string, uid: number): string {
-    const fromAccumulated = targetFolder === folder ? accumulated.find((m) => m.uid === uid) : undefined
-    if (fromAccumulated) return fromAccumulated.envelope.subject || '(no subject)'
-    const fromSearch = searchResultsList.find((r) => r.folder === targetFolder && r.message.uid === uid)
-    if (fromSearch) return fromSearch.message.envelope.subject || '(no subject)'
+    const key = rowKey(targetFolder, uid)
+    const found = listShown.find((r) => keyOf(r) === key) ?? searchResultsList.find((r) => keyOf(r) === key)
+    if (found) return found.message.envelope.subject || '(no subject)'
     return `${targetFolder} #${uid}`
   }
 
@@ -939,7 +941,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * checked (bulk mode takes over) or nothing is open. */
   function findOpenMessage(): OpenMessage | null {
     if (selection.size > 0 || selectedKey === null || folder === null) return null
-    const found = orderShown.find((row) => rowKey(row.folder, row.message.uid) === selectedKey)
+    const found = orderShown.find((row) => keyOf(row) === selectedKey)
     return found ? { message: found.message, rowFolder: found.folder, isSearchRow: isShowingSearchResults } : null
   }
 
@@ -959,9 +961,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** Looks up a checked target's actual message so the merged read/unread and
    * flag/unflag toggle buttons can inspect real flags for a bulk selection. */
   function findSelectedMessage(target: BulkTarget): MessageSummary | undefined {
-    const fromAccumulated = target.folder === folder ? accumulated.find((m) => m.uid === target.uid) : undefined
-    if (fromAccumulated) return fromAccumulated
-    return searchResultsList.find((r) => r.folder === target.folder && r.message.uid === target.uid)?.message
+    const key = rowKey(target.folder, target.uid)
+    return (listShown.find((r) => keyOf(r) === key) ?? searchResultsList.find((r) => keyOf(r) === key))?.message
   }
 
   /** Merges "Mark read"/"Mark unread" (and "Flag"/"Unflag") into one toggle button
@@ -1051,7 +1052,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         selectedKey={selectedKey}
         specialFolders={specialFolders}
         onSelectMessage={selectMessage}
-        accumulated={accumulated}
+        listRows={listShown}
         hasMore={list.pages.hasMore}
         loading={loading || list.pages.loading}
         error={list.pages.error}

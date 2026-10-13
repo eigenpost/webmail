@@ -1,6 +1,6 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef } from 'react'
+import { createRef, useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
@@ -217,6 +217,47 @@ describe('MessageList', () => {
 
     const button = screen.getByText('Middle').closest('button')
     expect(button).toHaveAttribute('aria-current', 'true')
+  })
+
+  it("never shows or acts on the previous folder's rows as the new folder's (FR-001)", () => {
+    mockedUseMessages.mockImplementation((_accountId: string, renderFolder: string | null) =>
+      renderFolder === 'INBOX' ? makeResult({ data: page1 }) : makeResult({ loading: true }),
+    )
+    const onSelectMessage = vi.fn()
+    // Runs at every commit the rerender causes, before the list's own reset effect:
+    // records the rows on screen and clicks one if there is any.
+    const shownAtCommit: string[][] = []
+    let armed = false
+    function Probe() {
+      useLayoutEffect(() => {
+        if (!armed) return
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-row-key]'))
+        shownAtCommit.push(rows.map((row) => row.dataset.rowKey ?? ''))
+        if (rows.length > 0) fireEvent.click(screen.getByText('Newest'))
+      })
+      return null
+    }
+
+    const { rerender } = render(
+      <>
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={onSelectMessage} />
+        <Probe />
+      </>,
+    )
+    expect(screen.getByText('Newest')).toBeInTheDocument()
+    armed = true
+
+    rerender(
+      <>
+        <MessageList accountId="test" folder="Archive" selectedKey={null} onSelectMessage={onSelectMessage} />
+        <Probe />
+      </>,
+    )
+
+    expect(shownAtCommit.flat()).toEqual([])
+    expect(onSelectMessage).not.toHaveBeenCalled()
+    expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+    expect(screen.getByText('Loading messages…')).toBeInTheDocument()
   })
 
   it('loads and appends the next page using the last loaded message as the (date, uid) cursor', () => {

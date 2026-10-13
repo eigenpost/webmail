@@ -253,6 +253,13 @@ describe('listReducer', () => {
       const state = apply(loaded({ previewPending: true }), { type: 'reset', generation: 7 })
       expect(state).toEqual(initialListState(7))
     })
+
+    it('records the folder the rows will belong to, keeping it when omitted', () => {
+      const archive = apply(loaded(), { type: 'reset', generation: 2, folder: 'Archive' })
+      expect(archive.folder).toBe('Archive')
+      expect(apply(archive, { type: 'reset', generation: 3 }).folder).toBe('Archive')
+      expect(apply(archive, { type: 'uidValidityChanged', generation: 2 }).folder).toBe('Archive')
+    })
   })
 
   describe('interleaving (F4)', () => {

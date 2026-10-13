@@ -142,7 +142,7 @@ export interface MessageViewProps {
   /** Which real folder names "Trash"/"Archive" resolve to for this account (from
    * `App.tsx`'s one shared `useFolders` call) — Archive/Delete only render when the
    * corresponding entry is non-null (hidden, not disabled). Also used to determine
-   * whether the currently-open folder *is* Trash, gating "Permanently delete"
+   * whether `folder` *is* Trash, gating "Permanently delete"
    * (FR-015 — never offered outside Trash). */
   specialFolders?: SpecialFolders | null
   /**
@@ -488,14 +488,14 @@ export function MessageView({
     dateLabel = parsedDate.toLocaleString()
   }
 
-  // Viewing the Archive folder itself: Archive becomes Unarchive (move back to
+  // A message in the Archive folder itself: Archive becomes Unarchive (move back to
   // INBOX) — archiving an already-archived message isn't a real action.
   const isViewingArchive = specialFolders?.archive !== undefined && currentFolder === specialFolders.archive
   // Sent and Drafts: no "Mark unread".
   const showsReadState = !folderIgnoresReadState(currentFolder, folders)
 
-  // FR-015: "Permanently delete" is only ever offered while viewing Trash itself —
-  // determined by comparing the open folder against specialFolders.trash, same
+  // FR-015: "Permanently delete" is only ever offered for a message in Trash itself —
+  // determined by comparing its folder against specialFolders.trash, same
   // resolved-name source every other Archive/Delete affordance in this component
   // already reads from (research.md §3's "derive from the server, don't guess").
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
