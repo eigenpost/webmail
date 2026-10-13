@@ -1,6 +1,7 @@
 /** Pure helpers shared by the `message-list/` modules. */
 import { ApiError } from '@/lib/api'
 import type { BulkActionRequest, BulkTarget, Folder } from '@/lib/api-types'
+import { folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, PendingBulkUndo, PendingUndo } from './types'
 
 /** Distinct-per-`ApiErrorCode` copy for the mark read/unread, archive, and delete
@@ -45,21 +46,10 @@ export function describeSearchError(err: unknown): string {
  * out of the "Move to…" picker for that reason — moving a message *out of*
  * Sent/Drafts to somewhere else is unaffected, since this only ever excludes
  * candidate destinations, never the currently-open folder's own toolbar actions.
- * Matches primarily on name (like `folder-list.tsx`'s own `iconForFolder`) rather
- * than trusting the SPECIAL-USE `\Sent`/`\Drafts` attributes alone — that file's
- * own doc comment notes real IMAP servers don't reliably expose them — checking
- * the attribute too as a secondary signal for servers that do. Name matching is
- * whole-word (split on non-alphanumeric), not a raw substring check, so a folder
- * like "Presentations" or "Consent Forms" doesn't false-positive on "sent". */
+ * The role comes from `folderRole` (special-use attribute, else whole-word name). */
 export function isComposeOnlyFolder(candidate: Folder): boolean {
-  const words = candidate.name.toLowerCase().split(/[^a-z0-9]+/)
-  return (
-    candidate.attributes.includes('\\Sent') ||
-    candidate.attributes.includes('\\Drafts') ||
-    words.includes('sent') ||
-    words.includes('draft') ||
-    words.includes('drafts')
-  )
+  const role = folderRole(candidate.name, candidate.attributes)
+  return role === 'sent' || role === 'drafts'
 }
 
 export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], destFolder?: string): BulkActionRequest {

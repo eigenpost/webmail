@@ -316,6 +316,26 @@ describe('MessageView', () => {
       expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Reply', 'Archive', 'Delete', 'Mark unread'])
     })
 
+    it('hides Mark unread in Drafts', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="Work in progress"
+          uid={1}
+          specialFolders={bothSpecialFolders}
+          folders={[
+            { name: 'Work in progress', delimiter: '/', attributes: ['\\Drafts'], uidValidity: 1, exists: 1, unseen: 0 },
+          ]}
+        />,
+      )
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Mark unread' })).not.toBeInTheDocument()
+    })
+
     it('hides Archive when specialFolders.archive is null', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
 

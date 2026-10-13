@@ -81,6 +81,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import { folderIgnoresReadState } from '@/lib/folder-role'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -453,6 +454,8 @@ export function MessageView({
   // Viewing the Archive folder itself: Archive becomes Unarchive (move back to
   // INBOX) — archiving an already-archived message isn't a real action.
   const isViewingArchive = specialFolders?.archive !== undefined && currentFolder === specialFolders.archive
+  // Sent and Drafts: no "Mark unread".
+  const showsReadState = !folderIgnoresReadState(currentFolder, folders)
 
   // FR-015: "Permanently delete" is only ever offered while viewing Trash itself —
   // determined by comparing the open folder against specialFolders.trash, same
@@ -778,9 +781,11 @@ export function MessageView({
                 <Trash2Icon />
               </ToolbarIconButton>
             )}
-            <ToolbarIconButton label="Mark unread" onClick={() => void handleMarkUnread()} disabled={actionPending}>
-              <MailIcon />
-            </ToolbarIconButton>
+            {showsReadState && (
+              <ToolbarIconButton label="Mark unread" onClick={() => void handleMarkUnread()} disabled={actionPending}>
+                <MailIcon />
+              </ToolbarIconButton>
+            )}
             <DropdownMenu>
               <Tooltip>
                 <TooltipTrigger

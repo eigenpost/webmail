@@ -45,6 +45,7 @@ import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-m
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchResult, SearchScope } from '@/lib/api-types'
 import { BulkFailures, EmptyTrashDialog, LargeBulkActionDialog, UndoBanner } from './bulk-actions'
+import { folderIgnoresReadState } from '@/lib/folder-role'
 import { buildBulkRequest, describeActionError, isComposeOnlyFolder } from './helpers'
 import {
   displayMessage,
@@ -351,6 +352,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     },
   }))
 
+  /** Messages in `messageFolder` (Sent, Drafts) have no meaningful read state. */
+  function ignoresReadState(messageFolder: string): boolean {
+    return folderIgnoresReadState(messageFolder, folders)
+  }
+
   function dispatchTo(isSearchRow: boolean): (event: ListEvent) => void {
     return isSearchRow ? searchDispatch : listDispatch
   }
@@ -367,6 +373,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     // need `stopPropagation`/`preventDefault`, which every synthetic event carries.
     event: React.SyntheticEvent,
   ) {
+    if (ignoresReadState(messageFolder)) return
     event.stopPropagation()
     event.preventDefault()
     const isUnread = !message.flags.includes('\\Seen')
@@ -714,7 +721,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * what failed and retry (FR-018). */
   async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
     if (folder === null) return
-    const targets = Array.from(selection.values())
+    // Read state means nothing in Sent and Drafts: a mixed selection marks only the rest.
+    const targets = Array.from(selection.values()).filter(
+      (t) => (kind !== 'mark_read' && kind !== 'mark_unread') || !ignoresReadState(t.folder),
+    )
     if (targets.length === 0) return
     if (targets.length > BULK_ACTION_MAX_TARGETS) {
       setBulkError(`Max ${BULK_ACTION_MAX_TARGETS} messages`)
@@ -805,6 +815,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   const openMessage = findOpenMessage()
   const bulkModeActive = selection.size > 0
+  // Sent and Drafts have no read/unread toggle (`folderIgnoresReadState`).
+  const readTargets = Array.from(selection.values()).filter((t) => !ignoresReadState(t.folder))
+  const showReadToggle = bulkModeActive
+    ? readTargets.length > 0
+    : !ignoresReadState(openMessage?.rowFolder ?? folder ?? '')
   const openMessageIsUnread = openMessage ? !openMessage.message.flags.includes('\\Seen') : false
   const openMessageIsFlagged = openMessage ? openMessage.message.flags.includes('\\Flagged') : false
   // Drives the toolbar's grayed-out-vs-lit-up state (Outlook-style): nothing checked
@@ -822,7 +837,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** Merges "Mark read"/"Mark unread" (and "Flag"/"Unflag") into one toggle button
    * each, mirroring Gmail: a mixed selection toggles toward "mark read". */
   const toolbarIsUnread = bulkModeActive
-    ? Array.from(selection.values()).some((t) => {
+    ? readTargets.some((t) => {
         const m = findSelectedMessage(t)
         return m ? !m.flags.includes('\\Seen') : false
       })
@@ -847,6 +862,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       bulkPending={bulkPending}
       openMessage={openMessage}
       toolbarActiveCount={toolbarActiveCount}
+      showReadToggle={showReadToggle}
       toolbarIsUnread={toolbarIsUnread}
       toolbarIsFlagged={toolbarIsFlagged}
       isViewingArchive={isViewingArchive}
@@ -922,6 +938,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         visibleKeys={visibleKeys}
         setActiveRowKey={setActiveRowKey}
         toggleSelected={toggleSelected}
+        ignoresReadState={ignoresReadState}
         onToggleRead={handleToggleRead}
         onMove={handleMove}
       />

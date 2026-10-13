@@ -26,6 +26,7 @@ import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
 import { setMessageFlags } from '@/lib/api'
+import { folderIgnoresReadState } from '@/lib/folder-role'
 import { cn } from '@/lib/utils'
 import type { MessageSummary } from '@/lib/api-types'
 
@@ -224,6 +225,8 @@ function MailboxView() {
     if (
       !activeAccountId ||
       selectedFolder === null ||
+      // Sent and Drafts: read state means nothing there.
+      folderIgnoresReadState(selectedFolder, folders) ||
       message.flags.includes('\\Seen') ||
       protectedUnreadUids.has(message.uid)
     )

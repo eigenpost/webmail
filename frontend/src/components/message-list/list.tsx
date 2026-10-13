@@ -55,6 +55,8 @@ export interface MessageListBodyProps {
 
   setActiveRowKey: (key: string) => void
   toggleSelected: (rowFolder: string, uid: number, shiftKey: boolean) => void
+  /** Messages in this folder (Sent, Drafts) show as read and have no "u". */
+  ignoresReadState: (rowFolder: string) => boolean
   onToggleRead: (
     message: MessageSummary,
     messageFolder: string,
@@ -93,6 +95,7 @@ export function MessageListBody({
   visibleKeys,
   setActiveRowKey,
   toggleSelected,
+  ignoresReadState,
   onToggleRead,
   onMove,
 }: MessageListBodyProps) {
@@ -195,7 +198,7 @@ export function MessageListBody({
       return
     }
 
-    if (event.key.toLowerCase() === 'u') {
+    if (event.key.toLowerCase() === 'u' && !ignoresReadState(rowFolder)) {
       event.preventDefault()
       void onToggleRead(message, rowFolder, isSearchRow, event)
       return
@@ -238,6 +241,7 @@ export function MessageListBody({
         key={isSearchRow ? rowKey : message.uid}
         message={message}
         rowFolder={rowFolder}
+        showsReadState={!ignoresReadState(rowFolder)}
         folderLabel={folderLabel}
         isSelected={message.uid === selectedUid}
         isChecked={selection.has(rowKey)}

@@ -2168,4 +2168,96 @@ describe('MessageList', () => {
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
     })
   })
+
+  describe('Sent and Drafts ignore read state', () => {
+    // "Outbox" is Sent only by its attribute, so the role must come from `folders`.
+    const sentFolders: Folder[] = [
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 1 },
+      { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 2, unseen: 1 },
+      { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 1, unseen: 1 },
+    ]
+
+    it('renders an unread row in Sent as read, with no read/unread action and no "u"', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(
+        <MessageList
+          accountId="test"
+          folder="Outbox"
+          folders={sentFolders}
+          selectedUid={9}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      const unreadInSent = screen.getByText('Middle').closest('button')
+      if (!unreadInSent) throw new Error('row button not found')
+      expect(within(unreadInSent).queryByRole('img', { name: 'Unread' })).toBeNull()
+      expect(within(unreadInSent).getByText('a@example.com').className).not.toContain('font-semibold')
+      expect(screen.queryByRole('button', { name: 'Mark read' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Mark unread' })).toBeNull()
+
+      unreadInSent.focus()
+      fireEvent.keyDown(unreadInSent, { key: 'u' })
+      expect(mockedSetMessageFlags).not.toHaveBeenCalled()
+    })
+
+    it('hides bulk mark read/unread when every checked message is in Drafts', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+      render(<MessageList accountId="test" folder="Drafts" selectedUid={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' }))
+      expect(screen.getByText('1 selected')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Mark read' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Mark unread' })).toBeNull()
+    })
+
+    it('a mixed search selection marks read only the messages outside Sent and Drafts', async () => {
+      vi.useFakeTimers()
+      try {
+        mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+        mockedSearchMessages.mockResolvedValue({
+          results: [
+            { folder: 'Outbox', message: summary(70, 'Sent hit', false) },
+            { folder: 'Projects', message: summary(71, 'Project hit', false) },
+          ],
+        })
+        mockedBulkMessageAction.mockResolvedValueOnce({
+          results: [{ folder: 'Projects', uid: 71, error: null }],
+        })
+
+        render(
+          <MessageList
+            accountId="test"
+            folder="INBOX"
+            folders={sentFolders}
+            selectedUid={null}
+            onSelectMessage={vi.fn()}
+          />,
+        )
+        fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'hit' } })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(300)
+        })
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Sent hit' }))
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Project hit' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0)
+        })
+
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: [{ folder: 'Projects', uid: 71 }],
+          add: ['\\Seen'],
+          remove: [],
+        })
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+  })
 })

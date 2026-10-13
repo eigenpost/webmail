@@ -12,6 +12,8 @@ export interface MessageRowProps {
   /** The folder this particular message actually lives in (always `folder` for a
    * normal row, but the result's own folder for a search row, which can differ). */
   rowFolder: string
+  /** False in Sent and Drafts: the row always renders as read. */
+  showsReadState: boolean
   /** When provided, renders a small badge naming the source folder (only meaningful
    * for an all-folders search). */
   folderLabel: string | undefined
@@ -36,6 +38,7 @@ export interface MessageRowProps {
 export function MessageRow({
   message,
   rowFolder,
+  showsReadState,
   folderLabel,
   isSelected,
   isChecked,
@@ -47,7 +50,7 @@ export function MessageRow({
   onKeyDown,
   onSelectMessage,
 }: MessageRowProps) {
-  const isUnread = !message.flags.includes('\\Seen')
+  const isUnread = showsReadState && !message.flags.includes('\\Seen')
   const from = message.envelope.from[0] ? formatAddressName(message.envelope.from[0]) : '(unknown sender)'
   const dateLabel = formatCompactTimestamp(message.envelope.date)
   const subjectLabel = message.envelope.subject || '(no subject)'

@@ -1,8 +1,7 @@
 /**
  * `FolderList` renders a column of icon-only `SidebarMenu` buttons on the icon rail
  * (`app-sidebar.tsx`) from the live folder list its parent (`App.tsx`) fetches via
- * `useFolders` — an icon per folder (guessed from its name; IMAP servers don't
- * reliably expose SPECIAL-USE attributes this app can depend on), an unseen-count
+ * `useFolders` — an icon per folder (from its role, `lib/folder-role.ts`), an unseen-count
  * badge, and a hover tooltip carrying the actual name, since the rail never shows
  * text. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
  * rather than shown as one generic message, since "server unreachable" and "please
@@ -23,9 +22,11 @@ import {
   SendIcon,
   ShieldAlertIcon,
   Trash2Icon,
+  type LucideIcon,
 } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
+import { folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 
@@ -37,32 +38,22 @@ export interface FolderListProps {
   onSelectFolder: (folderName: string) => void
 }
 
-/** Best-effort icon guess from a folder's name — real servers vary wildly in naming
- * ("Trash" vs "Deleted Items" vs "Deleted Messages"), so this matches loosely rather
- * than relying on any single canonical name. */
-function iconForFolder(name: string) {
-  const lower = name.toLowerCase()
-  if (lower === 'inbox') return InboxIcon
-  if (lower.includes('sent')) return SendIcon
-  if (lower.includes('draft')) return FileTextIcon
-  if (lower.includes('trash') || lower.includes('deleted')) return Trash2Icon
-  if (lower.includes('junk') || lower.includes('spam')) return ShieldAlertIcon
-  if (lower.includes('archive')) return ArchiveIcon
-  return FolderIcon
+const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
+  inbox: InboxIcon,
+  sent: SendIcon,
+  drafts: FileTextIcon,
+  trash: Trash2Icon,
+  junk: ShieldAlertIcon,
+  archive: ArchiveIcon,
 }
-
-const SPECIAL_USE = ['\\Sent', '\\Drafts', '\\Trash', '\\Junk', '\\Archive', '\\All', '\\Flagged']
 
 /**
  * Unread counts show only on INBOX and the person's own folders. Mail can be unread
  * in Archive, Trash or Junk, and other clients can leave Sent or Drafts unread, but a
- * count there is noise. A folder's role comes from its special-use attribute, else
- * from its name (many servers, Greenmail included, report no attributes).
+ * count there is noise.
  */
-function showsUnreadCount(folder: Folder): boolean {
-  if (folder.name.toLowerCase() === 'inbox') return true
-  if (folder.attributes.some((a) => SPECIAL_USE.includes(a))) return false
-  return iconForFolder(folder.name) === FolderIcon
+function showsUnreadCount(role: FolderRole | null): boolean {
+  return role === 'inbox' || role === null
 }
 
 export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
@@ -120,8 +111,9 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
     <SidebarMenu aria-label="Folders">
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
-        const Icon = iconForFolder(folder.name)
-        const unread = showsUnreadCount(folder) ? folder.unseen : 0
+        const role = folderRole(folder.name, folder.attributes)
+        const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
+        const unread = showsUnreadCount(role) ? folder.unseen : 0
         return (
           <SidebarMenuItem key={folder.name}>
             <SidebarMenuButton

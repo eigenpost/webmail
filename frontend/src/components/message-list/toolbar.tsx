@@ -74,6 +74,8 @@ export interface MessageListToolbarProps {
   bulkPending: boolean
   openMessage: OpenMessage | null
   toolbarActiveCount: number
+  /** False in Sent and Drafts, where read state means nothing. */
+  showReadToggle: boolean
   toolbarIsUnread: boolean
   toolbarIsFlagged: boolean
   isViewingArchive: boolean
@@ -118,6 +120,7 @@ export function MessageListToolbar({
   bulkPending,
   openMessage,
   toolbarActiveCount,
+  showReadToggle,
   toolbarIsUnread,
   toolbarIsFlagged,
   isViewingArchive,
@@ -145,18 +148,20 @@ export function MessageListToolbar({
             direction (and its icon/label) follows `toolbarIsUnread`/`toolbarIsFlagged`
             rather than four separate always-rendered buttons, only two of
             which were ever actually actionable at once. */}
-        <ToolbarIconButton
-          label={toolbarIsUnread ? 'Mark read' : 'Mark unread'}
-          disabled={toolbarActiveCount === 0 || bulkPending}
-          onClick={(event) =>
-            bulkModeActive
-              ? void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread')
-              : openMessage &&
-                void handleToggleRead(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event)
-          }
-        >
-          {toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />}
-        </ToolbarIconButton>
+        {showReadToggle && (
+          <ToolbarIconButton
+            label={toolbarIsUnread ? 'Mark read' : 'Mark unread'}
+            disabled={toolbarActiveCount === 0 || bulkPending}
+            onClick={(event) =>
+              bulkModeActive
+                ? void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread')
+                : openMessage &&
+                  void handleToggleRead(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event)
+            }
+          >
+            {toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />}
+          </ToolbarIconButton>
+        )}
         <ToolbarIconButton
           label={toolbarIsFlagged ? 'Unflag' : 'Flag'}
           disabled={toolbarActiveCount === 0 || bulkPending}

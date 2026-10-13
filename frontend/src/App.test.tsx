@@ -119,6 +119,7 @@ import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useSession } from '@/hooks/use-session'
+import { setMessageFlags } from '@/lib/api'
 
 function makeMessage(uid: number): MessageSummary {
   return {
@@ -294,6 +295,59 @@ describe('App reading-pane actions', () => {
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
     expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
   })
+})
+
+describe('App auto-mark-read on open', () => {
+  function withUnreadMessage2(run: () => Promise<void>) {
+    return async () => {
+      messages[1].flags = []
+      try {
+        await run()
+      } finally {
+        messages[1].flags = ['\\Seen']
+      }
+    }
+  }
+
+  beforeEach(() => {
+    vi.mocked(setMessageFlags).mockReset()
+    vi.mocked(setMessageFlags).mockResolvedValue(undefined)
+    vi.mocked(useFolders).mockReturnValue({
+      data: [
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1 },
+        { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 3, unseen: 1 },
+      ],
+      specialFolders: { trash: null, archive: null },
+      error: null,
+      loading: false,
+      refetch: vi.fn(),
+      setFolderCounts: vi.fn(),
+    })
+  })
+
+  it(
+    'marks an unread message read when opened in INBOX',
+    withUnreadMessage2(async () => {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
+
+      await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 2, ['\\Seen'], []))
+    }),
+  )
+
+  it(
+    'sends no flag request when an unread message is opened in Sent',
+    withUnreadMessage2(async () => {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Folder Outbox' }))
+      await screen.findByRole('list', { name: 'List Outbox' })
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
+
+      expect(await screen.findByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+      await act(async () => {})
+      expect(setMessageFlags).not.toHaveBeenCalled()
+    }),
+  )
 })
 
 describe('App compose resize handle', () => {
