@@ -82,8 +82,10 @@ func (s *Session) listMessages(ctx context.Context, folder string, window FetchW
 	if s.sortAvailable(ctx) {
 		orderedUIDs, err := s.sortedUIDsNewestFirst(ctx)
 		if err != nil {
-			if isCtxErr(err) {
-				s.logger().Info("imap: list messages: sort canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+			// A server that stopped answering won't answer the fallback
+			// either: report it rather than wait out another timeout.
+			if isCtxErr(err) || errors.Is(err, errCommandTimeout) {
+				s.logger().Info("imap: list messages: sort canceled or timed out", "accountID", s.AccountID, "folder", folder, "error", err)
 				return nil, fmt.Errorf("imap: list messages: sort %q: %w", folder, err)
 			}
 			// Not a hard failure: a capability-advertised SORT unexpectedly

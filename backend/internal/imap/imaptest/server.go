@@ -82,6 +82,9 @@ type Server struct {
 	snapshotViews bool
 	// stallBody makes a BODY[] literal stop halfway (WithStallMidBody).
 	stallBody bool
+	// bodyChunkDelay is the pause between the small chunks a BODY[]
+	// literal is written in (WithBodyChunkDelay); zero means 1ms.
+	bodyChunkDelay time.Duration
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -260,6 +263,15 @@ func WithFailCommand(cmd string) Option {
 func WithStallMidBody() Option {
 	return func(s *Server) {
 		s.stallBody = true
+	}
+}
+
+// WithBodyChunkDelay makes the server pause d between the 8-byte chunks of
+// every BODY[] literal (default 1ms), as a slow but steadily progressing
+// server would on a large download.
+func WithBodyChunkDelay(d time.Duration) Option {
+	return func(s *Server) {
+		s.bodyChunkDelay = d
 	}
 }
 
@@ -1760,7 +1772,11 @@ func (s *Server) writeFetchResponse(
 		// packet.
 		s.mu.Lock()
 		stall := s.stallBody
+		delay := s.bodyChunkDelay
 		s.mu.Unlock()
+		if delay == 0 {
+			delay = time.Millisecond
+		}
 		if stall {
 			w.WriteString(body[:len(body)/2])
 			w.Flush()
@@ -1776,7 +1792,7 @@ func (s *Server) writeFetchResponse(
 			}
 			w.WriteString(body[i:end])
 			w.Flush()
-			time.Sleep(time.Millisecond)
+			time.Sleep(delay)
 		}
 	}
 
