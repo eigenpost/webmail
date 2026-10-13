@@ -633,6 +633,30 @@ func (s *Session) checkUIDValidity(want uint32) error {
 	return nil
 }
 
+// selectForAction selects folder for an action on UIDs the caller read
+// under uidValidity, then checks it (checkUIDValidity). A non-zero
+// uidValidity always issues a fresh SELECT, even when folder is already
+// selected: the UIDVALIDITY recorded with an older SELECT may predate the
+// folder being deleted and recreated by another client, and would then
+// pass the check (specs/012 research.md R4 "Freshness"). Pooled sessions
+// are reset on every lease, so this costs no extra round trip there.
+//
+// A SELECT failure is returned as selectFolder returns it; a mismatch as
+// *ErrUIDValidityChanged, before anything else is sent for the action.
+func (s *Session) selectForAction(ctx context.Context, folder string, uidValidity uint32) (selectErr, staleErr error) {
+	if uidValidity != 0 {
+		s.ResetSelection()
+	}
+	if _, err := s.selectFolder(ctx, folder); err != nil {
+		return err, nil
+	}
+	if err := s.checkUIDValidity(uidValidity); err != nil {
+		s.logger().Info("imap: action refused: folder uidvalidity changed", "accountID", s.AccountID, "folder", folder, "error", err)
+		return nil, err
+	}
+	return nil, nil
+}
+
 // selectFailure classifies a failed SELECT of folder (not a context
 // error): the server answering NO means the folder does not exist or
 // cannot be opened, so ErrNotFound; anything else (a dropped connection, a

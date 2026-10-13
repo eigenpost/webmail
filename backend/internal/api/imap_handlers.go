@@ -217,15 +217,16 @@ func handleSetFlags(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		var body struct {
-			Add    []string `json:"add"`
-			Remove []string `json:"remove"`
+			Add         []string `json:"add"`
+			Remove      []string `json:"remove"`
+			UIDValidity uint32   `json:"uidValidity"`
 		}
 		if !decodeJSON(w, r, &body, badRequestBody) {
 			return
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			if err := engine.SetFlags(r.Context(), folder, uid, body.Add, body.Remove); err != nil {
+			if err := engine.SetFlags(r.Context(), folder, uid, body.UIDValidity, body.Add, body.Remove); err != nil {
 				writeImapError(w, r, err)
 				return
 			}
@@ -244,15 +245,13 @@ func handleMoveMessage(resolve ImapResolver) http.HandlerFunc {
 			return
 		}
 
-		var body struct {
-			DestFolder string `json:"destFolder"`
-		}
+		var body moveRequest
 		if !decodeJSON(w, r, &body, badRequestBody) {
 			return
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			newUID, ok, err := engine.Move(r.Context(), folder, uid, body.DestFolder)
+			dest, err := engine.Move(r.Context(), folder, uid, body.UIDValidity, body.DestFolder)
 			if err != nil {
 				writeImapError(w, r, err)
 				return
@@ -261,14 +260,27 @@ func handleMoveMessage(resolve ImapResolver) http.HandlerFunc {
 			// contracts/rest-api.md: 200 (not 204) -- the body carries the moved
 			// message's new UID in destFolder, since IMAP UIDs are only unique
 			// within one mailbox. null when the server didn't report one
-			// (ok == false, no UIDPLUS) -- never a guessed/stale value.
-			var newUIDJSON any
-			if ok {
-				newUIDJSON = newUID
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"newUid": newUIDJSON})
+			// (no UIDPLUS) -- never a guessed/stale value.
+			writeJSON(w, http.StatusOK, destUIDResponse(dest))
 		})
 	}
+}
+
+// moveRequest is the body of the move and copy routes. UIDValidity is the
+// source folder's, optional (specs/012 contracts/message-identity.md).
+type moveRequest struct {
+	DestFolder  string `json:"destFolder"`
+	UIDValidity uint32 `json:"uidValidity"`
+}
+
+// destUIDResponse renders where a moved or copied message landed:
+// {"newUid": n, "uidValidity": v}, or {"newUid": null} without a COPYUID.
+// Built as a map so an unknown UID is an explicit null rather than omitted.
+func destUIDResponse(dest imap.DestUID) map[string]any {
+	if !dest.Known {
+		return map[string]any{"newUid": nil}
+	}
+	return map[string]any{"newUid": dest.UID, "uidValidity": dest.UIDValidity}
 }
 
 // handleCopyMessage implements
@@ -285,15 +297,13 @@ func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
 			return
 		}
 
-		var body struct {
-			DestFolder string `json:"destFolder"`
-		}
+		var body moveRequest
 		if !decodeJSON(w, r, &body, badRequestBody) {
 			return
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			newUID, ok, err := engine.Copy(r.Context(), folder, uid, body.DestFolder)
+			dest, err := engine.Copy(r.Context(), folder, uid, body.UIDValidity, body.DestFolder)
 			if err != nil {
 				writeImapError(w, r, err)
 				return
@@ -301,13 +311,9 @@ func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
 
 			// contracts/search-folder-api.md: 200 (not 204) -- the body carries
 			// the copied message's new UID in destFolder, null when the server
-			// didn't report one (ok == false, no UIDPLUS) -- never a guessed/
-			// stale value, same contract as the existing move endpoint.
-			var newUIDJSON any
-			if ok {
-				newUIDJSON = newUID
-			}
-			writeJSON(w, http.StatusOK, map[string]any{"newUid": newUIDJSON})
+			// didn't report one (no UIDPLUS) -- never a guessed/stale value,
+			// same contract as the existing move endpoint.
+			writeJSON(w, http.StatusOK, destUIDResponse(dest))
 		})
 	}
 }
@@ -326,8 +332,16 @@ func handlePermanentDelete(resolve ImapResolver) http.HandlerFunc {
 			return
 		}
 
+		// The body is optional (specs/012): older callers send none.
+		var body struct {
+			UIDValidity uint32 `json:"uidValidity"`
+		}
+		if !decodeOptionalJSON(w, r, &body, badRequestBody) {
+			return
+		}
+
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			if err := engine.PermanentDelete(r.Context(), uid); err != nil {
+			if err := engine.PermanentDelete(r.Context(), uid, body.UIDValidity); err != nil {
 				writeImapError(w, r, err)
 				return
 			}
@@ -507,8 +521,9 @@ func parseUIDsQuery(w http.ResponseWriter, q url.Values) (uids []uint32, ok bool
 // searchResultResponse mirrors one entry of contracts/search-folder-api.md's
 // GET .../search "results" array shape.
 type searchResultResponse struct {
-	Folder  string          `json:"folder"`
-	Message messageResponse `json:"message"`
+	Folder      string          `json:"folder"`
+	UIDValidity uint32          `json:"uidValidity"`
+	Message     messageResponse `json:"message"`
 }
 
 func handleSearch(resolve ImapResolver) http.HandlerFunc {
@@ -591,7 +606,8 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 			out := make([]searchResultResponse, 0, len(results))
 			for _, res := range results {
 				out = append(out, searchResultResponse{
-					Folder: res.Folder,
+					Folder:      res.Folder,
+					UIDValidity: res.UIDValidity,
 					Message: messageResponse{
 						UID: res.Message.UID,
 						Envelope: envelopeResponse{
@@ -825,8 +841,9 @@ type bulkActionRequest struct {
 
 // bulkTargetRequest mirrors one entry of the request body's "targets" array.
 type bulkTargetRequest struct {
-	Folder string `json:"folder"`
-	UID    uint32 `json:"uid"`
+	Folder      string `json:"folder"`
+	UID         uint32 `json:"uid"`
+	UIDValidity uint32 `json:"uidValidity"`
 }
 
 // handleBulkAction implements POST /api/v1/accounts/{accountID}/messages/bulk
@@ -873,7 +890,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 
 		targets := make([]imap.BulkTarget, len(body.Targets))
 		for i, t := range body.Targets {
-			targets[i] = imap.BulkTarget{Folder: t.Folder, UID: t.UID}
+			targets[i] = imap.BulkTarget{Folder: t.Folder, UID: t.UID, UIDValidity: t.UIDValidity}
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
@@ -912,11 +929,13 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 					"error":  errJSON,
 				}
 				if body.Action == "move" || body.Action == "delete" {
-					var newUIDJSON any
+					// The destination's uidValidity goes with a known newUid
+					// (specs/012 contracts/message-identity.md).
+					item["newUid"] = nil
 					if res.NewUIDKnown {
-						newUIDJSON = res.NewUID
+						item["newUid"] = res.NewUID
+						item["uidValidity"] = res.NewUIDValidity
 					}
-					item["newUid"] = newUIDJSON
 				}
 				out = append(out, item)
 			}

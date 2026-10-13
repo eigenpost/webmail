@@ -1007,7 +1007,7 @@ func TestUnknownFolderIsNotFound(t *testing.T) {
 		folder  string
 	}{
 		{"list messages", func() error { _, _, err := s.ListMessages(ctx, "Nope", FetchWindow{Limit: 10}); return err }, 0, "Nope"},
-		{"set flags", func() error { return s.SetFlags(ctx, "Nope", 1, []string{`\Seen`}, nil) }, 0, "Nope"},
+		{"set flags", func() error { return s.SetFlags(ctx, "Nope", 1, 0, []string{`\Seen`}, nil) }, 0, "Nope"},
 		{"body of a missing folder", func() error { return fetchBody("Nope", 1) }, 0, "Nope"},
 		{"body of a missing uid", func() error { return fetchBody("INBOX", 99) }, 99, "INBOX"},
 		{"rename", func() error { return s.RenameFolder(ctx, "Nope", "Other") }, 0, "Nope"},

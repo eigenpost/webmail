@@ -20,12 +20,12 @@ import (
 // server without UIDPLUS: the message is then left flagged \Deleted but not
 // expunged, since a plain EXPUNGE would also remove anything else flagged
 // \Deleted in Trash (hardDeleteUIDPlusOnly, specs/011 research.md R1).
-func (s *Session) PermanentDelete(ctx context.Context, uid uint32) error {
+func (s *Session) PermanentDelete(ctx context.Context, uid, uidValidity uint32) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	trash, err := s.selectTrash(ctx, "permanent delete")
+	trash, err := s.selectTrash(ctx, "permanent delete", uidValidity)
 	if err != nil {
 		return err
 	}
@@ -54,7 +54,7 @@ func (s *Session) EmptyTrash(ctx context.Context) error {
 		return err
 	}
 
-	trash, err := s.selectTrash(ctx, "empty trash")
+	trash, err := s.selectTrash(ctx, "empty trash", 0)
 	if err != nil {
 		return err
 	}
@@ -84,18 +84,23 @@ func (s *Session) EmptyTrash(ctx context.Context) error {
 // selectTrash resolves the account's Trash folder (ResolveSpecialFolder) and
 // SELECTs it, the shared first step of both PermanentDelete and EmptyTrash
 // (research.md §7). op names the calling operation for error-wrapping
-// context ("permanent delete" / "empty trash").
-func (s *Session) selectTrash(ctx context.Context, op string) (string, error) {
+// context ("permanent delete" / "empty trash"). A non-zero uidValidity is
+// checked against Trash's (selectForAction).
+func (s *Session) selectTrash(ctx context.Context, op string, uidValidity uint32) (string, error) {
 	trash, err := s.ResolveSpecialFolder(ctx, SpecialFolderTrash)
 	if err != nil {
 		return "", fmt.Errorf("imap: %s: %w", op, err)
 	}
 
-	if _, err := s.selectFolder(ctx, trash); err != nil {
-		if !isCtxErr(err) {
-			s.logger().Error("imap: "+op+": select failed", "accountID", s.AccountID, "folder", trash, "error", err)
+	selectErr, staleErr := s.selectForAction(ctx, trash, uidValidity)
+	if selectErr != nil {
+		if !isCtxErr(selectErr) {
+			s.logger().Error("imap: "+op+": select failed", "accountID", s.AccountID, "folder", trash, "error", selectErr)
 		}
-		return "", fmt.Errorf("imap: %s: select %q: %w", op, trash, err)
+		return "", fmt.Errorf("imap: %s: select %q: %w", op, trash, selectErr)
+	}
+	if staleErr != nil {
+		return "", fmt.Errorf("imap: %s: %q: %w", op, trash, staleErr)
 	}
 
 	return trash, nil

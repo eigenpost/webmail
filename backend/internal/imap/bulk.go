@@ -73,6 +73,41 @@ func newResultsForTargets(targets []BulkTarget) []BulkResult {
 	return results
 }
 
+// groupUIDValidity is the UIDVALIDITY one folder group's targets were read
+// under, for selectForAction: the first non-zero value among them. A
+// target whose own value differs from it is reported by checkGroup.
+func groupUIDValidity(targets []BulkTarget, idxs []int) uint32 {
+	for _, i := range idxs {
+		if v := targets[i].UIDValidity; v != 0 {
+			return v
+		}
+	}
+	return 0
+}
+
+// selectGroup selects folder for one bulk folder group and checks every
+// target's UIDVALIDITY against it. Any stale target fails the whole group,
+// so nothing in that folder is touched (specs/012 contracts/
+// message-identity.md). op names the calling method for messages.
+func (s *Session) selectGroup(ctx context.Context, op, folder string, targets []BulkTarget, idxs []int) error {
+	selectErr, staleErr := s.selectForAction(ctx, folder, groupUIDValidity(targets, idxs))
+	if selectErr != nil {
+		if !isCtxErr(selectErr) {
+			s.logger().Error("imap: "+op+": select failed", "accountID", s.AccountID, "folder", folder, "error", selectErr)
+		}
+		return fmt.Errorf("imap: %s: select %q: %w", op, folder, selectErr)
+	}
+	if staleErr != nil {
+		return fmt.Errorf("imap: %s: %q: %w", op, folder, staleErr)
+	}
+	for _, i := range idxs {
+		if err := s.checkUIDValidity(targets[i].UIDValidity); err != nil {
+			return fmt.Errorf("imap: %s: %q: %w", op, folder, err)
+		}
+	}
+	return nil
+}
+
 // setResultsErr sets err on every result at the given original indices, the
 // shared "this whole folder group failed" fan-out used by BulkSetFlags and
 // BulkMove below (FR-015: a target's own SELECT/STORE/MOVE failure does not
@@ -107,11 +142,8 @@ func (s *Session) BulkSetFlags(ctx context.Context, targets []BulkTarget, add, r
 		uids := groups[folder]
 		idxs := indices[folder]
 
-		if _, err := s.selectFolder(ctx, folder); err != nil {
-			if !isCtxErr(err) {
-				s.logger().Error("imap: bulk set flags: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
-			}
-			setResultsErr(results, idxs, fmt.Errorf("imap: bulk set flags: select %q: %w", folder, err))
+		if err := s.selectGroup(ctx, "bulk set flags", folder, targets, idxs); err != nil {
+			setResultsErr(results, idxs, err)
 			continue
 		}
 
@@ -172,11 +204,8 @@ func (s *Session) BulkMove(ctx context.Context, targets []BulkTarget, destFolder
 		uids := groups[folder]
 		idxs := indices[folder]
 
-		if _, err := s.selectFolder(ctx, folder); err != nil {
-			if !isCtxErr(err) {
-				s.logger().Error("imap: bulk move: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
-			}
-			setResultsErr(results, idxs, fmt.Errorf("imap: bulk move: select %q: %w", folder, err))
+		if err := s.selectGroup(ctx, "bulk move", folder, targets, idxs); err != nil {
+			setResultsErr(results, idxs, err)
 			continue
 		}
 
@@ -202,6 +231,7 @@ func (s *Session) BulkMove(ctx context.Context, targets []BulkTarget, destFolder
 				idx := idxs[i]
 				results[idx].NewUID = newUID
 				results[idx].NewUIDKnown = true
+				results[idx].NewUIDValidity = data.UIDValidity
 			}
 		}
 	}

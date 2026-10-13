@@ -69,7 +69,7 @@ func TestSetFlags_AddRemove(t *testing.T) {
 			}
 			defer s.Close(context.Background())
 
-			if err := s.SetFlags(ctx, "INBOX", 1, tt.add, tt.remove); err != nil {
+			if err := s.SetFlags(ctx, "INBOX", 1, 0, tt.add, tt.remove); err != nil {
 				t.Fatalf("SetFlags() error = %v, want nil", err)
 			}
 
@@ -243,7 +243,8 @@ func TestMove_UIDMove(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want MOVE present for this test's premise", caps)
 	}
 
-	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Trash")
+	dest, err := s.Move(ctx, "INBOX", 2, 0, "Trash")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Move() error = %v, want nil", err)
 	}
@@ -298,7 +299,8 @@ func TestMove_CopyStoreExpungeFallback(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want MOVE absent for this test's premise", caps)
 	}
 
-	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	dest, err := s.Move(ctx, "INBOX", 2, 0, "Archive")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Move() error = %v, want nil", err)
 	}
@@ -337,7 +339,8 @@ func TestMove_DestFolderNotFound(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	_, ok, err := s.Move(ctx, "INBOX", 1, "NoSuchFolder")
+	dest, err := s.Move(ctx, "INBOX", 1, 0, "NoSuchFolder")
+	ok := dest.Known
 	if err == nil {
 		t.Fatalf("Move() error = nil, want ErrNotFound")
 	}
@@ -465,7 +468,8 @@ func TestMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
 	srv, s := connectFakeSession(t, ctx,
 		withFolders(moveFallbackFolders()), withCapabilities(capsNoMove), withCopyFailure())
 
-	_, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	dest, err := s.Move(ctx, "INBOX", 2, 0, "Archive")
+	ok := dest.Known
 	if err == nil {
 		t.Fatalf("Move() error = nil, want the rejected COPY's error")
 	}
@@ -488,7 +492,8 @@ func TestMove_NoMove_UIDPlus_KeepsOtherDeleted(t *testing.T) {
 	srv, s := connectFakeSession(t, ctx,
 		withFolders(moveFallbackFolders()), withCapabilities(capsNoMove))
 
-	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	dest, err := s.Move(ctx, "INBOX", 2, 0, "Archive")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Move() error = %v, want nil", err)
 	}
@@ -510,7 +515,8 @@ func TestMove_NoMoveNoUIDPlus_ErrUnsupported(t *testing.T) {
 	srv, s := connectFakeSession(t, ctx,
 		withFolders(moveFallbackFolders()), withCapabilities(capsNoMoveNoUIDPlus))
 
-	_, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	dest, err := s.Move(ctx, "INBOX", 2, 0, "Archive")
+	ok := dest.Known
 	var unsupported *ErrUnsupported
 	if !errors.As(err, &unsupported) {
 		t.Fatalf("Move() error = %v, want ErrUnsupported", err)
@@ -532,7 +538,8 @@ func TestMove_WithMove_SingleUIDMove(t *testing.T) {
 	defer cancel()
 	srv, s := connectFakeSession(t, ctx, withFolders(moveFallbackFolders()))
 
-	newUID, ok, err := s.Move(ctx, "INBOX", 2, "Archive")
+	dest, err := s.Move(ctx, "INBOX", 2, 0, "Archive")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Move() error = %v, want nil", err)
 	}

@@ -111,7 +111,7 @@ func TestFreshness_ConcurrentMoveAndList(t *testing.T) {
 			return
 		}
 		defer l.Close(ctx)
-		if _, _, err := l.Move(ctx, "INBOX", 7, "Archive"); err != nil {
+		if _, err := l.Move(ctx, "INBOX", 7, 0, "Archive"); err != nil {
 			t.Errorf("Move() error = %v", err)
 		}
 	}()

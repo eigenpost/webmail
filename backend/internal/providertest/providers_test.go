@@ -509,7 +509,7 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 	}
 
 	// Star it first: Gmail used to keep a starred draft after the discard.
-	if err := h.observer.SetFlags(h.ctx, drafts, uid, []string{`\Flagged`}, nil); err != nil {
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, 0, []string{`\Flagged`}, nil); err != nil {
 		t.Fatalf("star the draft: %v", err)
 	}
 	st, r := h.call(t, "DELETE", fmt.Sprintf("/drafts/%d", uid), nil)
@@ -863,14 +863,14 @@ func (h *harness) cleanupIn(t *testing.T, cfg imap.SessionConfig) {
 	}
 	for _, folder := range folders {
 		for _, m := range h.findIn(t, cfg, folder, h.runTag) {
-			if _, _, err := s.Move(h.ctx, folder, m.UID, trash); err != nil {
+			if _, err := s.Move(h.ctx, folder, m.UID, 0, trash); err != nil {
 				t.Logf("cleanup %s: move %s/%d to %s: %v", cfg.AccountID, folder, m.UID, trash, err)
 			}
 		}
 	}
 
 	for _, m := range h.findIn(t, cfg, trash, h.runTag) {
-		if err := s.PermanentDelete(h.ctx, m.UID); err != nil {
+		if err := s.PermanentDelete(h.ctx, m.UID, 0); err != nil {
 			t.Logf("cleanup %s: permanent delete %d in %s: %v", cfg.AccountID, m.UID, trash, err)
 		}
 	}
@@ -945,7 +945,7 @@ func (h *harness) testFreshAfterOutsideChange(t *testing.T) {
 		t.Fatalf("listed uid %v, want %d", got["uid"], uid)
 	}
 
-	if err := h.observer.SetFlags(h.ctx, drafts, uid, []string{`\Flagged`}, nil); err != nil {
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, 0, []string{`\Flagged`}, nil); err != nil {
 		t.Fatalf("flag through the observer: %v", err)
 	}
 	flagged := false
@@ -1220,7 +1220,7 @@ func (h *harness) testLiveChanges(t *testing.T) {
 	t.Logf("new after %v", time.Since(start).Round(time.Millisecond))
 
 	start = time.Now()
-	if err := h.observer.SetFlags(h.ctx, drafts, uid, []string{`\Flagged`}, nil); err != nil {
+	if err := h.observer.SetFlags(h.ctx, drafts, uid, 0, []string{`\Flagged`}, nil); err != nil {
 		t.Fatal(err)
 	}
 	e := stream.waitEvent(t, 10*time.Second, "flags", func(e sseEvent) bool {

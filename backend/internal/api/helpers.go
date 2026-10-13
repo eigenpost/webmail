@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"io"
 	"log/slog"
 	"net/http"
 	"strconv"
@@ -52,6 +53,26 @@ func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, style bodyError
 		return false
 	}
 	return true
+}
+
+// decodeOptionalJSON is decodeJSON for a route whose body may be absent:
+// an empty body (no bytes at all) leaves dst unchanged and succeeds; any
+// other body must be valid JSON as with decodeJSON.
+func decodeOptionalJSON(w http.ResponseWriter, r *http.Request, dst any, style bodyErrorStyle) bool {
+	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
+	err := json.NewDecoder(r.Body).Decode(dst)
+	if err == nil || errors.Is(err, io.EOF) {
+		return true
+	}
+	if isBodyTooLarge(err) {
+		writePayloadTooLarge(w, maxJSONBodyBytes)
+		return false
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]any{
+		"error":   style.code,
+		"message": style.prefix + err.Error(),
+	})
+	return false
 }
 
 // isBodyTooLarge reports whether err comes from an http.MaxBytesReader
