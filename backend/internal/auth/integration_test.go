@@ -66,7 +66,7 @@ func integrationStore(t *testing.T) *PostgresStore {
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		t.Fatalf("pool.Ping: %v (is the postgres container from backend/docker-compose.test.yml running and migrated -- backend/migrations/0001_account_management.up.sql?)", err)
+		t.Fatalf("pool.Ping: %v (is the postgres container from backend/compose.test.yaml running and migrated -- backend/migrations/0001_account_management.up.sql?)", err)
 	}
 	t.Cleanup(pool.Close)
 

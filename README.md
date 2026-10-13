@@ -36,35 +36,21 @@ make test-integration  # integration tests against disposable Greenmail, Mailpit
 make lint    # vet backend, lint frontend
 ```
 
-### Docker (full stack, no local Go/Node/Postgres needed)
+### Docker (no local Go, Node or Postgres needed)
 
 ```sh
-make dev-docker       # builds and starts everything in the background
-make dev-docker-logs  # follow the stack's logs (Ctrl+C stops following, not the stack)
-make dev-docker-down  # stop and remove the containers (data persists in named volumes)
+make up      # start the stacks: database, mail, backend, frontend
+make logs    # follow the backend's logs (STACK=frontend|mail|database for others)
+make seed    # sample folders and mail (FORCE=1 adds more)
+make down    # stop everything except the database (make db-down stops it)
 ```
 
-Starts Postgres, a disposable Greenmail IMAP server (pre-seeded with the default
-folder set and sample messages), and the backend + frontend themselves — backend and
-frontend both hot-reload on source changes, same as `make dev-backend`/`dev-frontend`.
-Frontend at http://localhost:5173, backend at http://localhost:8080, IMAP at
-`localhost:3143` (`test`/`testpass`). See
-[docker-compose.dev.yml](docker-compose.dev.yml) for details; it's dev-only — not used
-by tests or CI.
-
-### Local IMAP test server
-
-The dev stack's `greenmail` service is a disposable IMAP server for local dev
-(`docker compose -f docker-compose.dev.yml up -d greenmail`; plaintext IMAP on
-`localhost:3143`, account `test`/`testpass`). The test stack in
-`backend/docker-compose.test.yml` publishes no ports; `make test-integration` runs the
-tests inside its network. It only provisions
-`INBOX` for that account — real accounts show whatever folders their actual mail
-server has. Imapio creates only `Drafts` when saving a draft needs one, so a fresh
-Greenmail login has just `INBOX`. Run `make seed` once after starting it to create the usual
-`Sent`/`Drafts`/`Trash`/`Junk`/`Archive` set and populate a handful of sample
-messages (idempotent — safe to re-run; `FORCE=1 make seed` reseeds messages into
-folders that already have some).
+Each stack is its own compose project (`database/`, `mail/`, `backend/`, `frontend/`),
+joined on the `imapio` network. Frontend at http://localhost:5173, backend at
+http://localhost:8080; both hot-reload. Greenmail, a disposable IMAP server, is on
+`localhost:3143` (`test` / `testpass`); in the app, sign in with host `greenmail`,
+port 3143, no TLS. `make test-integration` runs the integration tests in their own
+stack (`backend/compose.test.yaml`), which publishes no ports.
 
 ## Running behind a proxy
 

@@ -4,7 +4,7 @@ package sieve
 
 // Integration test suite for tasks-sieve.md G023, exercising the real
 // Client implementation (scripts.go, client.go) against a real ManageSieve
-// server (Dovecot Pigeonhole, started via backend/docker-compose.test.yml)
+// server (Dovecot Pigeonhole, started via backend/compose.test.yaml)
 // rather than the in-process fake server harness used by
 // scripts_test.go/client_test.go/capabilities_test.go.
 //
@@ -57,8 +57,8 @@ func integrationSieveConfig(t *testing.T) SieveConfig {
 		AccountID: "integration-test",
 		Host:      host,
 		Port:      port,
-		// Dovecot Pigeonhole's ManageSieve listener (container-internal
-		// 4190, mapped to host 4190 in docker-compose.test.yml) offers no
+		// Dovecot's ManageSieve listener (dovecot:4190 in compose.test.yaml)
+		// offers no
 		// TLS/STARTTLS in the disposable test config; TLSModeNone is
 		// dev/local-test only, same caveat as the IMAP/SMTP integration
 		// suites' TLSModeNone use against Greenmail/Mailpit.
@@ -85,7 +85,7 @@ func TestManager_Integration(t *testing.T) {
 
 	// Upload.
 	if err := client.PutScript(ctx, cfg, name, content); err != nil {
-		t.Fatalf("PutScript() error = %v, want nil (is the dovecot-pigeonhole container from backend/docker-compose.test.yml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
+		t.Fatalf("PutScript() error = %v, want nil (is the dovecot container from backend/compose.test.yaml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
 	}
 
 	// List: the uploaded script should be present and not yet active.

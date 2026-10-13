@@ -9,8 +9,7 @@ backend/*.exe
 /dist/
 go.work
 go.work.sum
-# air's build output (docker-compose.dev.yml's backend service), bind-mounted onto
-# the host at backend/tmp since it builds inside the container's copy of backend/.
+# Mount point of air's build volume (backend/compose.yaml); stays empty.
 backend/tmp/
 
 # --- Node / frontend (frontend/) ---

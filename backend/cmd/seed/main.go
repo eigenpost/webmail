@@ -1,5 +1,5 @@
 // Command seed provisions the disposable dev Greenmail server
-// (docker-compose.dev.yml, localhost:3143) with the folder set and sample messages
+// (mail/compose.yaml) with the folder set and sample messages
 // used for manually clicking through the frontend during development —
 // Imapio's own backend has no IMAP-folder/message-creation capability by
 // design (it only ever shows whatever a real account's server actually
@@ -23,10 +23,10 @@
 //
 // Usage:
 //
-//	docker compose -f docker-compose.dev.yml up -d greenmail
-//	go run ./cmd/seed
+//	make seed            # in the mail stack's network
+//	go run ./cmd/seed     # from the host, against localhost:3143
 //
-// Env vars (all optional, defaults match docker-compose.dev.yml's greenmail
+// Env vars (all optional, defaults match mail/compose.yaml's greenmail
 // service):
 //
 //	IMAPIO_SEED_IMAP_HOST (default: localhost)

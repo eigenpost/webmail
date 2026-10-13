@@ -1,0 +1,83 @@
+# Integration tests: `make test-integration`. The tests run in the `tests`
+# container and reach every service by name; nothing is published.
+name: imapio-test
+
+services:
+  greenmail:
+    image: greenmail/standalone:2.1.0
+    environment:
+      GREENMAIL_OPTS: -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=test:testpass@example.com
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3143"]
+      interval: 2s
+      retries: 30
+
+  # SMTP catcher with a REST API to check what arrived; accepts any login.
+  mailpit:
+    image: axllent/mailpit:v1.31.5
+    environment:
+      MP_SMTP_AUTH_ACCEPT_ANY: "1"
+      MP_SMTP_AUTH_ALLOW_INSECURE: "1"
+
+  dovecot:
+    build: ../docker/dovecot
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/4190"]
+      interval: 2s
+      retries: 30
+
+  # No volume: every run starts empty and applies the migrations on first start.
+  postgres:
+    image: postgres:16-alpine
+    environment:
+      POSTGRES_DB: imapio
+      POSTGRES_USER: imapio
+      POSTGRES_PASSWORD: imapio
+    volumes:
+      - ./migrations/0001_account_management.up.sql:/docker-entrypoint-initdb.d/0001.sql:ro
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
+      interval: 2s
+      retries: 15
+
+  tests:
+    image: imapio-go
+    build:
+      context: ../docker
+      dockerfile: go.Dockerfile
+    volumes:
+      - .:/src
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    environment:
+      IMAPIO_TEST_IMAP_HOST: greenmail
+      IMAPIO_TEST_IMAP_PORT: "3143"
+      IMAPIO_TEST_IMAP_USER: test
+      IMAPIO_TEST_IMAP_PASS: testpass
+      IMAPIO_TEST_SMTP_HOST: mailpit
+      IMAPIO_TEST_SMTP_PORT: "1025"
+      IMAPIO_TEST_SMTP_API_PORT: "8025"
+      IMAPIO_TEST_SIEVE_HOST: dovecot
+      IMAPIO_TEST_SIEVE_PORT: "4190"
+      IMAPIO_TEST_SIEVE_USER: test
+      IMAPIO_TEST_SIEVE_PASS: testpass
+      IMAPIO_TEST_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable
+    command: ["go", "test", "-race", "-count=1", "-tags", "integration", "./..."]
+    depends_on:
+      greenmail:
+        condition: service_healthy
+      mailpit:
+        condition: service_healthy
+      dovecot:
+        condition: service_healthy
+      postgres:
+        condition: service_healthy
+
+volumes:
+  # Shared Go caches, created by make.
+  go-mod:
+    name: imapio-go-mod
+    external: true
+  go-build:
+    name: imapio-go-build
+    external: true

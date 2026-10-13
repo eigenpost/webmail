@@ -1,0 +1,46 @@
+# Greenmail, a disposable IMAP server for development: test / testpass.
+# Published on :3143 for a local mail client; the backend uses greenmail:3143.
+name: imapio-mail
+
+services:
+  greenmail:
+    image: greenmail/standalone:2.1.0
+    environment:
+      GREENMAIL_OPTS: -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=test:testpass@example.com
+    ports:
+      - "3143:3143"
+    networks: [imapio]
+    healthcheck:
+      test: ["CMD", "bash", "-c", "exec 3<>/dev/tcp/127.0.0.1/3143"]
+      interval: 2s
+      retries: 30
+
+  # Sample folders and mail (`make seed`); idempotent.
+  seed:
+    profiles: [tools]
+    image: imapio-go
+    build:
+      context: ../docker
+      dockerfile: go.Dockerfile
+    environment:
+      IMAPIO_SEED_IMAP_HOST: greenmail
+    volumes:
+      - ../backend:/src
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+    networks: [imapio]
+    command: ["go", "run", "./cmd/seed"]
+
+networks:
+  imapio:
+    name: imapio
+    external: true
+
+volumes:
+  # Shared Go caches, created by make.
+  go-mod:
+    name: imapio-go-mod
+    external: true
+  go-build:
+    name: imapio-go-build
+    external: true

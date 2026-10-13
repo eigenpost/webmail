@@ -117,7 +117,7 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) ([]*imap.L
 	// LIST-EXTENDED (or IMAP4rev2) support, which not every server
 	// advertises (e.g. this project's own dev/test Greenmail instance:
 	// CAPABILITY IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA -- no
-	// LIST-EXTENDED, discovered live against docker-compose.dev.yml). Same
+	// LIST-EXTENDED, discovered live against the dev Greenmail). Same
 	// degrade-gracefully pattern as selectOptionsFor/fetchOptionsFor
 	// (capabilities.go): request it only when supported; unsupported servers
 	// simply don't get "\Subscribed" in Folder.Attributes, rather than every
