@@ -43,6 +43,30 @@ describe('FolderList', () => {
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
   })
 
+  it('shows unread counts only on INBOX and the person\'s own folders', () => {
+    const f = (name: string, unseen: number, attributes: string[] = []) => ({ name, delimiter: '/', attributes, unseen, exists: 10, uidValidity: 1 })
+    renderFolderList({
+      folders: [
+        f('INBOX', 5),
+        f('Archive', 2),
+        f('Junk', 22),
+        f('Trash', 2),
+        f('Sent', 1),
+        f('Drafts', 1),
+        f('Bulk', 4, ['\\Junk']),
+        f('Projects', 3),
+      ],
+    })
+
+    expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
+    for (const name of ['Archive', 'Junk', 'Trash', 'Sent', 'Drafts', 'Bulk']) {
+      expect(screen.getByRole('button', { name })).toBeInTheDocument()
+    }
+    expect(screen.queryByText('22')).not.toBeInTheDocument()
+    expect(screen.queryByText('4')).not.toBeInTheDocument()
+  })
+
   it('calls onSelectFolder with the folder name when clicked', () => {
     const onSelectFolder = vi.fn()
 

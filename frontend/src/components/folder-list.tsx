@@ -51,6 +51,20 @@ function iconForFolder(name: string) {
   return FolderIcon
 }
 
+const SPECIAL_USE = ['\\Sent', '\\Drafts', '\\Trash', '\\Junk', '\\Archive', '\\All', '\\Flagged']
+
+/**
+ * Unread counts show only on INBOX and the person's own folders. Mail can be unread
+ * in Archive, Trash or Junk, and other clients can leave Sent or Drafts unread, but a
+ * count there is noise. A folder's role comes from its special-use attribute, else
+ * from its name (many servers, Greenmail included, report no attributes).
+ */
+function showsUnreadCount(folder: Folder): boolean {
+  if (folder.name.toLowerCase() === 'inbox') return true
+  if (folder.attributes.some((a) => SPECIAL_USE.includes(a))) return false
+  return iconForFolder(folder.name) === FolderIcon
+}
+
 export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list
   // has loaded once, a `refetch()` (fired after every mark-read/unread, archive, or
@@ -107,24 +121,25 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
         const Icon = iconForFolder(folder.name)
+        const unread = showsUnreadCount(folder) ? folder.unseen : 0
         return (
           <SidebarMenuItem key={folder.name}>
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              aria-label={folder.unseen > 0 ? `${folder.name}, ${folder.unseen} unread` : folder.name}
+              aria-label={unread > 0 ? `${folder.name}, ${unread} unread` : folder.name}
               onClick={() => onSelectFolder(folder.name)}
               tooltip={{ children: folder.name, hidden: false }}
               className="size-9 justify-center p-0"
             >
               <Icon />
             </SidebarMenuButton>
-            {folder.unseen > 0 && (
+            {unread > 0 && (
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums"
               >
-                {folder.unseen > 99 ? '99+' : folder.unseen}
+                {unread > 99 ? '99+' : unread}
               </span>
             )}
           </SidebarMenuItem>
