@@ -68,6 +68,11 @@ export function rowKey(folder: string, uid: number): string {
   return `${folder}:${uid}`
 }
 
+/** The folder part of a `rowKey`: everything before the last ':' (a UID has none). */
+export function folderOfKey(key: string): string {
+  return key.slice(0, key.lastIndexOf(':'))
+}
+
 export function keyOf(row: ListRow): string {
   return rowKey(row.folder, row.message.uid)
 }

@@ -301,6 +301,45 @@ describe('MessageView', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
+  it('does not show a late body for the same UID in the previous folder (012 R5)', async () => {
+    let resolveOld: (response: Response) => void = () => {}
+    vi.mocked(fetch)
+      .mockReturnValueOnce(
+        new Promise<Response>((resolve) => {
+          resolveOld = resolve
+        }),
+      )
+      .mockReturnValueOnce(new Promise<Response>(() => {}))
+    const onLoaded = vi.fn()
+
+    const { rerender } = render(<MessageView accountId="test" folder="INBOX" uid={1} onLoaded={onLoaded} />)
+    rerender(<MessageView accountId="test" folder="Archive" uid={1} onLoaded={onLoaded} />)
+    await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
+    resolveOld(textResponse(200, 'Subject: Old\n\nOld body.'))
+    await new Promise((resolve) => setTimeout(resolve, 0))
+
+    expect(screen.queryByText('Old body.')).not.toBeInTheDocument()
+    expect(onLoaded).not.toHaveBeenCalled()
+  })
+
+  it('reports a found body with onLoaded and a 404 with onNotFound', async () => {
+    vi.mocked(fetch)
+      .mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nHello.'))
+      .mockResolvedValueOnce(jsonErrorResponse(404, { error: 'not_found', message: 'nope' }))
+    const onLoaded = vi.fn()
+    const onNotFound = vi.fn()
+
+    const { rerender } = render(
+      <MessageView accountId="test" folder="INBOX" uid={1} onLoaded={onLoaded} onNotFound={onNotFound} />,
+    )
+    await waitFor(() => expect(onLoaded).toHaveBeenCalledWith('INBOX', 1))
+
+    rerender(<MessageView accountId="test" folder="Archive" uid={2} onLoaded={onLoaded} onNotFound={onNotFound} />)
+    await waitFor(() => expect(onNotFound).toHaveBeenCalledWith('Archive', 2))
+    expect(onLoaded).toHaveBeenCalledTimes(1)
+    expect(onNotFound).toHaveBeenCalledTimes(1)
+  })
+
   describe('header actions', () => {
     it('renders Reply, Archive, Delete, and Mark unread in that order when both special folders resolve', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
@@ -415,7 +454,7 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Archive'))
-      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith(42))
+      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith('INBOX', 42))
       await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
     })
 
@@ -439,7 +478,7 @@ describe('MessageView', () => {
       const { rerender } = render(<MessageView {...props} />)
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-      expect(onMoveStart).toHaveBeenCalledWith(42)
+      expect(onMoveStart).toHaveBeenCalledWith('INBOX', 42)
 
       rerender(<MessageView {...props} gone />)
       expect(screen.queryByText('Message removed')).not.toBeInTheDocument()
@@ -467,7 +506,7 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Trash'))
-      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith(42))
+      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith('INBOX', 42))
     })
 
     it('marks the open message unread via PATCH flags and notifies onFoldersChanged', async () => {
@@ -894,7 +933,7 @@ describe('MessageView', () => {
       fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
 
       await waitFor(() => expect(mockedPermanentlyDeleteMessage).toHaveBeenCalledWith('test', 42))
-      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith(42))
+      await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith('Trash', 42))
       await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
     })
 

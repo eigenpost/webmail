@@ -49,6 +49,7 @@ import { folderIgnoresReadState } from '@/lib/folder-role'
 import { buildBulkRequest, describeActionError, isComposeOnlyFolder } from './helpers'
 import {
   displayMessage,
+  folderOfKey,
   initialListState,
   keyOf,
   listReducer,
@@ -93,7 +94,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   {
     accountId,
     folder,
-    selectedUid,
+    selectedKey,
     onSelectMessage,
     specialFolders,
     folders,
@@ -138,13 +139,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }, [])
   // The last committed state, for handlers that resume after an `await` and need to
   // read (never write back) the rows as they are now — e.g. to pick the next message.
-  const latest = useRef<{ list: ListState; search: ListState; selectedUid: number | null }>({
+  const latest = useRef<{ list: ListState; search: ListState; selectedKey: string | null; showingSearch: boolean }>({
     list,
     search,
-    selectedUid,
-  })
-  useEffect(() => {
-    latest.current = { list, search, selectedUid }
+    selectedKey,
+    showingSearch: false,
   })
 
   const [actionError, setActionError] = useState<string | null>(null)
@@ -227,21 +226,30 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     clearSelections()
   }
 
-  const accumulated = useMemo(
-    () => list.rows.map((row) => displayMessage(list.previews, row)),
+  const listShown: ListRow[] = useMemo(
+    () => list.rows.map((row) => ({ folder: row.folder, message: displayMessage(list.previews, row) })),
     [list.rows, list.previews],
   )
+  const accumulated = useMemo(() => listShown.map((row) => row.message), [listShown])
   const searchResultsList: SearchResult[] = useMemo(
     () => search.rows.map((row) => ({ folder: row.folder, message: displayMessage(search.previews, row) })),
     [search.rows, search.previews],
   )
 
-  // Mirrors `accumulated` out to `App.tsx` purely so `message-view.tsx`'s
-  // Previous/Next header buttons can step through the same ordering this list
-  // renders, without `App.tsx` reaching into this component imperatively for it.
+  // The list the toolbar, keyboard and Previous/Next act on: the search results while
+  // a search is shown (not errored), else the folder's loaded rows.
+  const isShowingSearchResults = hasActiveSearch && !searchError
+  const orderShown = isShowingSearchResults ? searchResultsList : listShown
   useEffect(() => {
-    onMessagesChanged?.(accumulated)
-  }, [accumulated, onMessagesChanged])
+    latest.current = { list, search, selectedKey, showingSearch: isShowingSearchResults }
+  })
+
+  // Mirrors the order shown out to `App.tsx`, each row with its folder, so
+  // `message-view.tsx`'s Previous/Next step through it and open each neighbour in its
+  // own folder (012 US1).
+  useEffect(() => {
+    onMessagesChanged?.(orderShown)
+  }, [orderShown, onMessagesChanged])
 
   // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
   // page (a new folder, or a reload) starts a fresh list. A failed page keeps the
@@ -303,25 +311,26 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     refetch()
   }
 
-  /** Removes `key` from the folder list and returns the message to open next (the
-   * following row, else the preceding one, else `null`), read from `rows` — the
-   * current rows, which the caller passes in. */
-  function removeFromList(rows: ListRow[], previews: ListState['previews'], key: string): MessageSummary | null {
-    const next = nextAfterRemoval(rows, new Set([key]), key)
+  /** Removes `key` from both lists and returns the row to open next in `from` (the
+   * following row, else the preceding one, else `null`) — the current state of the
+   * list shown, which the caller passes in. */
+  function removeEverywhere(from: ListState, key: string): ListRow | null {
+    const next = nextAfterRemoval(from.rows, new Set([key]), key)
     listDispatch({ type: 'moved', keys: [key] })
-    return next ? displayMessage(previews, next) : null
+    searchDispatch({ type: 'moved', keys: [key] })
+    return next ? { folder: next.folder, message: displayMessage(from.previews, next) } : null
   }
 
-  function setFlagsInList(uid: number, add: string[], remove: string[]) {
-    if (folder === null) return
-    listDispatch({ type: 'flagsSet', keys: [rowKey(folder, uid)], add, remove })
+  function setFlagsEverywhere(key: string, add: string[], remove: string[]) {
+    listDispatch({ type: 'flagsSet', keys: [key], add, remove })
+    searchDispatch({ type: 'flagsSet', keys: [key], add, remove })
   }
 
-  // No deps array: the handle reads this render's `list` and `folder`.
+  // No deps array: the handle reads this render's lists and `folder`.
   useImperativeHandle(ref, () => ({
-    removeMessage: (uid) => (folder === null ? null : removeFromList(list.rows, list.previews, rowKey(folder, uid))),
-    markRead: (uid) => setFlagsInList(uid, ['\\Seen'], []),
-    markUnread: (uid) => setFlagsInList(uid, [], ['\\Seen']),
+    removeMessage: (rowFolder, uid) => removeEverywhere(isShowingSearchResults ? search : list, rowKey(rowFolder, uid)),
+    markRead: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), ['\\Seen'], []),
+    markUnread: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), [], ['\\Seen']),
     applyLive: {
       insert: (rows) => {
         if (folder === null) return
@@ -393,7 +402,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       // `isUnread` is the *pre*-toggle state, so the row is now the opposite — tell
       // `App.tsx` which way this went so it can keep its explicit-unread protection
       // set in sync with this row toggle too, not just `message-view.tsx`'s button.
-      onReadStateChanged?.(message.uid, isUnread)
+      onReadStateChanged?.(messageFolder, message.uid, isUnread)
       onFoldersChanged?.()
     } catch (err) {
       setActionError(describeActionError(err))
@@ -450,25 +459,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       const { newUid } = await moveMessage(accountId, messageFolder, message.uid, destFolder)
       setActionError(null)
       const key = rowKey(messageFolder, message.uid)
-      if (isSearchRow) {
-        const now = latest.current
-        const nextRow = nextAfterRemoval(now.search.rows, new Set([key]), key)
-        searchDispatch({ type: 'moved', keys: [key] })
-        listDispatch({ type: 'moved', keys: [key] })
-        if (message.uid === now.selectedUid) {
-          // App opens messages in the current folder only (F1), so a next result
-          // from another folder would open the wrong message: close the pane instead.
-          onMessageRemoved?.(
-            nextRow && nextRow.folder === folder ? displayMessage(now.search.previews, nextRow) : null,
-          )
-        }
-      } else {
-        // Read after the await: the rows and the open message as they are now.
-        const now = latest.current
-        const next = removeFromList(now.list.rows, now.list.previews, key)
-        if (message.uid === now.selectedUid) {
-          onMessageRemoved?.(next)
-        }
+      // Read after the await: the rows and the open message as they are now. The next
+      // row comes from the list the action started in, and opens in its own folder.
+      const now = latest.current
+      const next = removeEverywhere(isSearchRow ? now.search : now.list, key)
+      if (key === now.selectedKey) {
+        onMessageRemoved?.(next)
       }
       setUndo({
         type: 'single',
@@ -574,7 +570,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       setEmptyTrashOpen(false)
       const generation = resetList()
       listDispatch({ type: 'pageLoaded', generation, rows: [], hasMore: false })
-      if (latest.current.selectedUid !== null) {
+      const openKey = latest.current.selectedKey
+      if (openKey !== null && folderOfKey(openKey) === folder) {
         onMessageRemoved?.(null)
       }
       onFoldersChanged?.()
@@ -595,7 +592,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // "Select all visible" (FR-016) means exactly what's currently rendered — the
   // folder's loaded rows, or the search results when a search is actually showing
   // (not errored) — never every message the folder holds (spec.md's Edge Cases).
-  const isShowingSearchResults = hasActiveSearch && !searchError
   const shown = isShowingSearchResults ? search : list
   const shownDispatch = dispatchTo(isShowingSearchResults)
   const selection = shown.selection
@@ -639,7 +635,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   function applyBulkSuccess(
     kind: BulkActionKind,
     succeeded: BulkActionResultItem[],
-    currentFolder: string,
     /** Where the bulk request moved/deleted these messages *to* — the picked Move
      * destination, or the resolved Trash folder for a bulk delete. `undefined` skips
      * undo rather than offering it against an unknown folder. */
@@ -658,16 +653,17 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         )
       const inList = messagesIn(now.list)
       const inSearch = messagesIn(now.search)
-      const openKey = now.selectedUid === null ? null : rowKey(currentFolder, now.selectedUid)
-      const openWasRemoved = openKey !== null && inList.has(openKey)
-      const next = openWasRemoved ? nextAfterRemoval(now.list.rows, successKeys, openKey) : null
+      const openKey = now.selectedKey
+      const openWasRemoved = openKey !== null && successKeys.has(openKey)
+      const from = now.showingSearch ? now.search : now.list
+      const next = openWasRemoved ? nextAfterRemoval(from.rows, successKeys, openKey) : null
 
       const keys = [...successKeys]
       listDispatch({ type: 'moved', keys })
       searchDispatch({ type: 'moved', keys })
 
       if (openWasRemoved) {
-        onMessageRemoved?.(next ? displayMessage(now.list.previews, next) : null)
+        onMessageRemoved?.(next ? { folder: next.folder, message: displayMessage(from.previews, next) } : null)
       }
 
       if (!undoDestFolder) return null
@@ -705,10 +701,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     searchDispatch({ type: 'flagsSet', keys, ...flagChange(kind) })
     if (kind === 'mark_read' || kind === 'mark_unread') {
       // Keeps `App.tsx`'s explicit-unread protection set in sync with every row this
-      // bulk action changed in the currently-open folder.
-      succeeded.forEach((r) => {
-        if (r.folder === currentFolder) onReadStateChanged?.(r.uid, kind === 'mark_read')
-      })
+      // bulk action changed, in whichever folder it lives.
+      succeeded.forEach((r) => onReadStateChanged?.(r.folder, r.uid, kind === 'mark_read'))
     }
     // The set_flags-derived kinds have no Undo, same as the row-level toggles.
     return null
@@ -741,7 +735,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       // Delete has no explicit destFolder of its own (the server resolves Trash),
       // but Undo still needs to know where these messages actually ended up.
       const undoDestFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : destFolder
-      const bulkUndo = applyBulkSuccess(kind, succeeded, folder, undoDestFolder)
+      const bulkUndo = applyBulkSuccess(kind, succeeded, undoDestFolder)
       if (bulkUndo) {
         setUndo(bulkUndo)
       }
@@ -803,14 +797,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * "arms" the toolbar for that one message. Returns `null` once any checkbox is
    * checked (bulk mode takes over) or nothing is open. */
   function findOpenMessage(): OpenMessage | null {
-    if (selection.size > 0 || selectedUid === null) return null
-    if (isShowingSearchResults) {
-      const found = searchResultsList.find((r) => r.message.uid === selectedUid)
-      return found ? { message: found.message, rowFolder: found.folder, isSearchRow: true } : null
-    }
-    if (folder === null) return null
-    const found = accumulated.find((m) => m.uid === selectedUid)
-    return found ? { message: found, rowFolder: folder, isSearchRow: false } : null
+    if (selection.size > 0 || selectedKey === null || folder === null) return null
+    const found = orderShown.find((row) => rowKey(row.folder, row.message.uid) === selectedKey)
+    return found ? { message: found.message, rowFolder: found.folder, isSearchRow: isShowingSearchResults } : null
   }
 
   const openMessage = findOpenMessage()
@@ -918,7 +907,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       )}
       <MessageListBody
         folder={folder}
-        selectedUid={selectedUid}
+        selectedKey={selectedKey}
         specialFolders={specialFolders}
         onSelectMessage={onSelectMessage}
         accumulated={accumulated}

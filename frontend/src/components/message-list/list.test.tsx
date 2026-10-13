@@ -92,7 +92,7 @@ function reachEnd() {
 }
 
 function renderList() {
-  return render(<MessageList accountId="acc" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+  return render(<MessageList accountId="acc" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 }
 
 describe('MessageListBody (scroll component)', () => {
@@ -211,7 +211,7 @@ describe.each([
   })
 
   function list(folder: string | null) {
-    return wrap(<MessageList accountId="acc" folder={folder} selectedUid={null} onSelectMessage={vi.fn()} />)
+    return wrap(<MessageList accountId="acc" folder={folder} selectedKey={null} onSelectMessage={vi.fn()} />)
   }
 
   it('shows the rows of a folder chosen after mounting', async () => {

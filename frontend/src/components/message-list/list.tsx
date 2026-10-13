@@ -21,14 +21,16 @@ import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { describeSearchError } from './helpers'
+import { rowKey } from './list-state'
 import { MessageRow } from './row'
 import type { MessageSelection, MoveKind } from './types'
 
 export interface MessageListBodyProps {
   folder: string | null
-  selectedUid: number | null
+  /** The open message's row key, or `null`. */
+  selectedKey: string | null
   specialFolders?: SpecialFolders | null
-  onSelectMessage: (message: MessageSummary) => void
+  onSelectMessage: (message: MessageSummary, folder: string) => void
 
   accumulated: MessageSummary[]
   hasMore: boolean
@@ -75,7 +77,7 @@ export interface MessageListBodyProps {
 
 export function MessageListBody({
   folder,
-  selectedUid,
+  selectedKey,
   specialFolders,
   onSelectMessage,
   accumulated,
@@ -160,7 +162,7 @@ export function MessageListBody({
    * focus (`MessageRow`'s `onKeyDown`) — never a document-level listener, which is
    * what makes the shortcuts safe: they can only ever fire when a row itself is
    * focused, never while typing in the search input or anywhere else. `key` is the
-   * row's own `${folder}:${uid}` identity, its position in `visibleKeys` giving the
+   * row's own `rowKey(folder, uid)` identity, its position in `visibleKeys` giving the
    * roving-nav order. A modifier key (Ctrl/Alt/Meta) held down always falls through
    * untouched, so this never shadows a browser or OS shortcut that happens to share
    * a letter. */
@@ -235,22 +237,23 @@ export function MessageListBody({
     isSearchRow: boolean,
     folderLabel: string | undefined,
   ) {
-    const rowKey = `${rowFolder}:${message.uid}`
+    const key = rowKey(rowFolder, message.uid)
     return (
       <MessageRow
-        key={isSearchRow ? rowKey : message.uid}
+        key={key}
+        rowKey={key}
         message={message}
         rowFolder={rowFolder}
         showsReadState={!ignoresReadState(rowFolder)}
         folderLabel={folderLabel}
-        isSelected={message.uid === selectedUid}
-        isChecked={selection.has(rowKey)}
+        isSelected={key === selectedKey}
+        isChecked={selection.has(key)}
         selectionSize={selection.size}
-        isActive={rowKey === activeRowKey}
+        isActive={key === activeRowKey}
         onToggleSelected={toggleSelected}
         registerButton={registerRowButton}
         onFocusRow={setActiveRowKey}
-        onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, rowKey)}
+        onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, key)}
         onSelectMessage={onSelectMessage}
       />
     )
