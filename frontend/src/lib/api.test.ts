@@ -902,6 +902,17 @@ describe('api.ts', () => {
         expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`, {})
         expect(result).toEqual(scripts)
       })
+
+      it('passes the abort signal to fetch', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { scripts: [] }))
+        const controller = new AbortController()
+
+        await listScripts('acct-1', BASE_URL, controller.signal)
+
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`, {
+          signal: controller.signal,
+        })
+      })
     })
 
     describe('getScript', () => {

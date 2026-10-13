@@ -849,12 +849,15 @@ function sieveScriptsUrl(accountId: string, baseUrl: string): string {
 
 /**
  * GET /api/v1/accounts/{accountID}/sieve/scripts
+ *
+ * `signal` aborts the request; the promise then rejects with the fetch's `AbortError`.
  */
 export async function listScripts(
   accountId: string,
   baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
 ): Promise<ScriptSummary[]> {
-  const response = await authorizedFetch(sieveScriptsUrl(accountId, baseUrl), {}, baseUrl)
+  const response = await authorizedFetch(sieveScriptsUrl(accountId, baseUrl), signal ? { signal } : {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
