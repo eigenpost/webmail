@@ -534,9 +534,27 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 
 	s.mu.Lock()
 	s.selectedFolder = folder
+	s.selectedUIDValidity = data.UIDValidity
 	s.mu.Unlock()
 
 	return data, nil
+}
+
+// checkUIDValidity reports whether want, the UIDVALIDITY a caller read its
+// UIDs under, still matches the selected folder's. It assumes the caller
+// has just called selectFolder for the folder. want == 0 means the caller
+// sent none, and always passes.
+func (s *Session) checkUIDValidity(want uint32) error {
+	if want == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	folder, got := s.selectedFolder, s.selectedUIDValidity
+	s.mu.Unlock()
+	if got != want {
+		return &ErrUIDValidityChanged{Folder: folder, Want: want, Got: got}
+	}
+	return nil
 }
 
 // selectFailure classifies a failed SELECT of folder (not a context

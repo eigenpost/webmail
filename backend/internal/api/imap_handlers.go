@@ -838,7 +838,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 			for _, res := range results {
 				var errJSON any
 				if res.Err != nil {
-					errJSON = res.Err.Error()
+					errJSON = bulkTargetError(res.Err)
 				}
 				item := map[string]any{
 					"folder": res.Folder,
@@ -866,6 +866,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 //	ErrReauthRequired                   409 reauth_required
 //	ErrUnsupported                      404 unsupported_extension
 //	ErrProtectedFolder                  409 protected_folder
+//	ErrUIDValidityChanged               409 uid_validity_changed
 //	ErrNotFound, ErrFolderGone          404 not_found
 //	ErrUnavailable, a dropped
 //	connection, a deadline              502 imap_unavailable
@@ -879,6 +880,7 @@ func writeImapError(w http.ResponseWriter, r *http.Request, err error) {
 	var unsupported *imap.ErrUnsupported
 	var protected *imap.ErrProtectedFolder
 	var notFound *imap.ErrNotFound
+	var staleValidity *imap.ErrUIDValidityChanged
 
 	switch {
 	case errors.As(err, &reauth):
@@ -899,6 +901,13 @@ func writeImapError(w http.ResponseWriter, r *http.Request, err error) {
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "protected_folder",
 			"message": err.Error(),
+		})
+	case errors.As(err, &staleValidity):
+		// specs/012 contracts/message-identity.md: nothing was changed;
+		// the client reloads the folder.
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   uidValidityChangedCode,
+			"message": uidValidityChangedMessage,
 		})
 	case errors.As(err, &notFound), errors.Is(err, imap.ErrFolderGone):
 		writeJSON(w, http.StatusNotFound, map[string]any{
@@ -940,10 +949,31 @@ func isClassifiedImapError(err error) bool {
 	var unsupported *imap.ErrUnsupported
 	var protected *imap.ErrProtectedFolder
 	var notFound *imap.ErrNotFound
+	var staleValidity *imap.ErrUIDValidityChanged
 	return errors.As(err, &reauth) || errors.As(err, &unsupported) ||
 		errors.As(err, &protected) || errors.As(err, &notFound) ||
+		errors.As(err, &staleValidity) ||
 		errors.Is(err, imap.ErrFolderGone) || isUnavailable(err) ||
 		errors.Is(err, context.Canceled)
+}
+
+// uidValidityChangedCode and uidValidityChangedMessage are the error body
+// for imap.ErrUIDValidityChanged (specs/012 contracts/message-identity.md).
+const (
+	uidValidityChangedCode    = "uid_validity_changed"
+	uidValidityChangedMessage = "folder changed; reload"
+)
+
+// bulkTargetError renders one bulk target's failure for the "error" field.
+// A stale uidValidity starts with its code, "uid_validity_changed: …", so
+// clients can tell it apart (specs/012 contracts/message-identity.md);
+// every other failure keeps its text as before.
+func bulkTargetError(err error) string {
+	var staleValidity *imap.ErrUIDValidityChanged
+	if errors.As(err, &staleValidity) {
+		return uidValidityChangedCode + ": " + uidValidityChangedMessage
+	}
+	return err.Error()
 }
 
 // isUnavailable reports whether err means the mail server could not be

@@ -135,3 +135,21 @@ func (e *ErrNotFound) Error() string {
 func (e *ErrNotFound) Unwrap() error {
 	return e.Err
 }
+
+// ErrUIDValidityChanged indicates an action carried the UIDVALIDITY its
+// UIDs were read under and the selected folder now reports another one:
+// the UIDs may name different messages, so nothing was sent to the server
+// (specs/012 research.md R4). The API layer maps this to 409
+// uid_validity_changed.
+type ErrUIDValidityChanged struct {
+	// Folder is the mailbox the action targeted.
+	Folder string
+	// Want is the UIDVALIDITY the caller sent.
+	Want uint32
+	// Got is the UIDVALIDITY the folder's SELECT reported.
+	Got uint32
+}
+
+func (e *ErrUIDValidityChanged) Error() string {
+	return fmt.Sprintf("imap: folder %q changed (uidvalidity %d, now %d); reload", e.Folder, e.Want, e.Got)
+}

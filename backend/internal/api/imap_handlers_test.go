@@ -2111,6 +2111,48 @@ func TestBulkAction_PerTargetError_StillReturns200(t *testing.T) {
 	}
 }
 
+func TestBulkAction_UIDValidityChanged_ErrorCodePrefix(t *testing.T) {
+	// specs/012 contracts/message-identity.md: a stale target's error starts
+	// with "uid_validity_changed"; the other targets are unaffected.
+	engine := &fakeEngine{
+		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
+			return []imap.BulkResult{
+				{Folder: "INBOX", UID: 101},
+				{Folder: "Receipts", UID: 55, Err: fmt.Errorf("imap: bulk set flags: %w", &imap.ErrUIDValidityChanged{Folder: "Receipts", Want: 7, Got: 8})},
+			}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{
+		"action": "set_flags",
+		"targets": [{"folder": "INBOX", "uid": 101}, {"folder": "Receipts", "uid": 55}],
+		"add": ["\\Seen"]
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var got struct {
+		Results []bulkResultBody `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(got.Results))
+	}
+	if got.Results[0].Error != nil {
+		t.Errorf("results[0].error = %q, want null", *got.Results[0].Error)
+	}
+	if got.Results[1].Error == nil || !strings.HasPrefix(*got.Results[1].Error, "uid_validity_changed: ") {
+		t.Errorf("results[1].error = %v, want a string starting %q", got.Results[1].Error, "uid_validity_changed: ")
+	}
+}
+
 func TestBulkAction_EmptyTargets_BadRequest(t *testing.T) {
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -2362,6 +2404,10 @@ func TestErrorCodes_Writers(t *testing.T) {
 		// protected_folder 409
 		{"protected folder (delete)", writeImapError, &imap.ErrProtectedFolder{Folder: "INBOX"}, http.StatusConflict, "protected_folder"},
 		{"protected folder (rename)", writeFolderMutationError, &imap.ErrProtectedFolder{Folder: "Sent"}, http.StatusConflict, "protected_folder"},
+		// uid_validity_changed 409 (012)
+		{"stale uidValidity", writeImapError, &imap.ErrUIDValidityChanged{Folder: "INBOX", Want: 7, Got: 8}, http.StatusConflict, "uid_validity_changed"},
+		{"stale uidValidity (wrapped)", writeImapError, fmt.Errorf("imap: set flags: %w", &imap.ErrUIDValidityChanged{Folder: "INBOX", Want: 7, Got: 8}), http.StatusConflict, "uid_validity_changed"},
+		{"stale uidValidity (folder mutation)", writeFolderMutationError, &imap.ErrUIDValidityChanged{Folder: "INBOX", Want: 7, Got: 8}, http.StatusConflict, "uid_validity_changed"},
 		// reauth_required 409 (was 401)
 		{"imap reauth", writeImapError, reauth, http.StatusConflict, "reauth_required"},
 		{"imap reauth (folder mutation)", writeFolderMutationError, reauth, http.StatusConflict, "reauth_required"},

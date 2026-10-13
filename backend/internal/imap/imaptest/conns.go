@@ -232,6 +232,20 @@ func (s *Server) SetFlagsFromOutside(folder string, uid uint32, flags []string) 
 	return false
 }
 
+// SetUIDValidity changes folder's UIDVALIDITY, as a server does when the
+// folder is recreated; connections see it on their next SELECT. It reports
+// whether folder exists.
+func (s *Server) SetUIDValidity(folder string, uidValidity uint32) bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.findFolderIndexLocked(folder)
+	if idx < 0 {
+		return false
+	}
+	s.folders[idx].UIDValidity = uidValidity
+	return true
+}
+
 // SetFolders replaces the folder topology.
 func (s *Server) SetFolders(folders []Folder) {
 	s.mu.Lock()
