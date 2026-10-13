@@ -17,7 +17,7 @@ func TestListMessages_DeferPreviewsFetchesNoText(t *testing.T) {
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10, DeferPreviews: true})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10, DeferPreviews: true})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v", err)
 	}
@@ -45,7 +45,7 @@ func TestListMessages_InlinePreviewsByDefault(t *testing.T) {
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v", err)
 	}
@@ -73,7 +73,7 @@ func TestFetchPreviews(t *testing.T) {
 	}
 
 	// Same text as an inline list would have shown.
-	list, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
+	list, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
 	if err != nil {
 		t.Fatal(err)
 	}

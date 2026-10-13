@@ -163,7 +163,7 @@ func TestEngine_Integration_MessageList(t *testing.T) {
 	)
 	appendMessage(ctx, t, s, "INBOX", []byte(msg))
 
-	msgs, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 50})
+	msgs, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 50})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}
@@ -234,7 +234,7 @@ func TestEngine_Integration_StreamedFetch(t *testing.T) {
 	body := []byte(header + payload.String())
 	appendMessage(ctx, t, s, "INBOX", body)
 
-	msgs, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 50})
+	msgs, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 50})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}

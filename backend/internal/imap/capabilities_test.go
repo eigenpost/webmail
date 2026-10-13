@@ -161,7 +161,7 @@ func TestListMessages_CondstoreAbsent_DegradesWithoutError(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want CONDSTORE absent for this test's premise", caps)
 	}
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil (must degrade gracefully when CONDSTORE is absent, per spec Edge Cases)", err)
 	}
@@ -222,7 +222,7 @@ func TestListMessages_CondstorePresent_NoError(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want CONDSTORE present for this test's premise", caps)
 	}
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}

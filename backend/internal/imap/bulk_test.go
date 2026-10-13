@@ -205,7 +205,7 @@ func TestBulkSetFlags_SameFolderBatching(t *testing.T) {
 		}
 	}
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}
@@ -283,7 +283,7 @@ func TestBulkSetFlags_MixedFolderGrouping(t *testing.T) {
 		t.Errorf("results[1] = %+v, want folder=INBOX uid=1 err=nil", results[1])
 	}
 
-	inbox, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+	inbox, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 	if err != nil {
 		t.Fatalf("ListMessages(INBOX) error = %v, want nil", err)
 	}
@@ -294,7 +294,7 @@ func TestBulkSetFlags_MixedFolderGrouping(t *testing.T) {
 		t.Errorf("INBOX uid 1 flags = %v, want to contain \\Flagged", inbox[0].Flags)
 	}
 
-	receipts, err := s.ListMessages(ctx, "Receipts", FetchWindow{})
+	receipts, _, err := s.ListMessages(ctx, "Receipts", FetchWindow{})
 	if err != nil {
 		t.Fatalf("ListMessages(Receipts) error = %v, want nil", err)
 	}

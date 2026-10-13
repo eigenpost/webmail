@@ -74,7 +74,7 @@ func TestSession_ResetSelectionForcesSelect(t *testing.T) {
 	s, ctx := connectFake(t, srv)
 
 	for i := 0; i < 2; i++ {
-		if _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
+		if _, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
 			t.Fatalf("ListMessages() error = %v", err)
 		}
 	}
@@ -83,7 +83,7 @@ func TestSession_ResetSelectionForcesSelect(t *testing.T) {
 	}
 
 	s.ResetSelection()
-	if _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
+	if _, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
 		t.Fatalf("ListMessages() error = %v", err)
 	}
 	if got := srv.CountCommand("SELECT"); got != 2 {

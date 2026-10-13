@@ -100,6 +100,11 @@ type fakeEngine struct {
 	ServerFilesSentMailFunc func() (bool, error)
 	FetchPreviewsFunc       func(folder string, uids []uint32) (map[uint32]string, error)
 
+	// specs/012-message-identity additions. UIDValidity is what
+	// ListMessages and FetchMessagesByUID report alongside their rows.
+	FetchMessagesByUIDFunc func(folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, error)
+	UIDValidity            uint32
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -145,13 +150,23 @@ func (f *fakeEngine) ListFolders(ctx context.Context) ([]imap.Folder, error) {
 	panic("fakeEngine: ListFoldersFunc not set")
 }
 
-func (f *fakeEngine) ListMessages(ctx context.Context, folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
+func (f *fakeEngine) ListMessages(ctx context.Context, folder string, window imap.FetchWindow) ([]imap.MessageSummary, uint32, error) {
 	f.gotFolder = folder
 	f.gotWindow = window
 	if f.ListMessagesFunc != nil {
-		return f.ListMessagesFunc(folder, window)
+		msgs, err := f.ListMessagesFunc(folder, window)
+		return msgs, f.UIDValidity, err
 	}
 	panic("fakeEngine: ListMessagesFunc not set")
+}
+
+func (f *fakeEngine) FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, uint32, error) {
+	f.gotFolder = folder
+	if f.FetchMessagesByUIDFunc != nil {
+		msgs, err := f.FetchMessagesByUIDFunc(folder, uids, deferPreviews)
+		return msgs, f.UIDValidity, err
+	}
+	panic("fakeEngine: FetchMessagesByUIDFunc not set")
 }
 
 func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
@@ -2683,5 +2698,213 @@ func TestSearch_AllFoldersCursor(t *testing.T) {
 				t.Errorf("Window.Before = %d, want %d", got.Window.Before, tt.wantBefore)
 			}
 		})
+	}
+}
+
+// uidsTestServer is an INBOX with UIDVALIDITY 7 holding UIDs 3, 5 and 8,
+// dated so that UID order and date order differ: by date 5 > 3 > 8, by
+// arrival (UID) 8 > 5 > 3. withSort adds SORT to the capabilities.
+func uidsTestServer(t *testing.T, withSort bool) *imaptest.Server {
+	t.Helper()
+	day := func(d int) time.Time { return time.Date(2026, 1, d, 9, 0, 0, 0, time.UTC) }
+	msg := func(uid uint32, date time.Time) imaptest.Message {
+		subject := fmt.Sprintf("message %d", uid)
+		return imaptest.Message{
+			UID: uid, Subject: subject, Date: date, From: []string{"alice@example.com"},
+			Body: "Subject: " + subject + "\r\nContent-Type: text/plain\r\n\r\npreview text\r\n",
+		}
+	}
+	opts := []imaptest.Option{imaptest.WithFolders([]imaptest.Folder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 7, RealFetch: true,
+		Messages: []imaptest.Message{msg(3, day(2)), msg(5, day(3)), msg(8, day(1))},
+	}})}
+	if withSort {
+		opts = append(opts, imaptest.WithCapabilities(append(append([]string{}, imaptest.DefaultCapabilities...), "SORT")))
+	}
+	srv := imaptest.NewServer(t, opts...)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// listResponseJSON is the list response's shape, both forms.
+type listResponseJSON struct {
+	Messages []struct {
+		UID            uint32 `json:"uid"`
+		Snippet        string `json:"snippet"`
+		PreviewPending bool   `json:"previewPending"`
+	} `json:"messages"`
+	UIDValidity *uint32 `json:"uidValidity"`
+}
+
+func getList(t *testing.T, handler http.Handler, query string) (*httptest.ResponseRecorder, listResponseJSON) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages"+query, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var got listResponseJSON
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+		}
+	}
+	return rec, got
+}
+
+func listUIDs(got listResponseJSON) []uint32 {
+	out := make([]uint32, 0, len(got.Messages))
+	for _, m := range got.Messages {
+		out = append(out, m.UID)
+	}
+	return out
+}
+
+func uidList(from, n int) string {
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = strconv.Itoa(from + i)
+	}
+	return strings.Join(parts, ",")
+}
+
+// TestListMessages_ByUIDs: the contract's `uids` test vectors
+// (specs/012 contracts/message-identity.md) plus the validation edges,
+// through the handler against the fake IMAP server.
+func TestListMessages_ByUIDs(t *testing.T) {
+	srv := uidsTestServer(t, true)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	tests := []struct {
+		name       string
+		query      string
+		wantStatus int
+		wantUIDs   []uint32
+	}{
+		{"vector: existing in list order, missing omitted", "?uids=5,3,9", http.StatusOK, []uint32{5, 3}},
+		{"date order, not request or UID order", "?uids=8,3,5", http.StatusOK, []uint32{5, 3, 8}},
+		{"duplicates collapse", "?uids=3,5,3,5", http.StatusOK, []uint32{5, 3}},
+		{"none exist", "?uids=1,2", http.StatusOK, []uint32{}},
+		{"exactly 100", "?uids=" + uidList(1, 100), http.StatusOK, []uint32{5, 3, 8}},
+		{"vector: empty", "?uids=", http.StatusBadRequest, nil},
+		{"vector: with limit", "?uids=1&limit=10", http.StatusBadRequest, nil},
+		{"with before", "?uids=1&before=10", http.StatusBadRequest, nil},
+		{"with beforeDate", "?uids=1&beforeDate=2026-01-02T09%3A00%3A00Z", http.StatusBadRequest, nil},
+		{"vector: 101 uids", "?uids=" + uidList(1, 101), http.StatusBadRequest, nil},
+		{"non-numeric", "?uids=5,abc", http.StatusBadRequest, nil},
+		{"empty element", "?uids=5,,3", http.StatusBadRequest, nil},
+		{"trailing comma", "?uids=5,", http.StatusBadRequest, nil},
+		{"zero", "?uids=0", http.StatusBadRequest, nil},
+		{"negative", "?uids=-5", http.StatusBadRequest, nil},
+		{"over 32 bits", "?uids=4294967296", http.StatusBadRequest, nil},
+		{"repeated parameter", "?uids=5&uids=3", http.StatusBadRequest, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, got := getList(t, handler, tt.query)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if tt.wantStatus != http.StatusOK {
+				var body apiErrorBody
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+					t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+				}
+				if body.Error != "bad_request" {
+					t.Errorf("error = %q, want bad_request", body.Error)
+				}
+				return
+			}
+			if uids := listUIDs(got); fmt.Sprint(uids) != fmt.Sprint(tt.wantUIDs) {
+				t.Errorf("messages = %v, want %v", uids, tt.wantUIDs)
+			}
+			if got.UIDValidity == nil || *got.UIDValidity != 7 {
+				t.Errorf("uidValidity = %v, want 7", got.UIDValidity)
+			}
+		})
+	}
+}
+
+// TestListMessages_ByUIDs_ArrivalOrderWithoutSort: a server without SORT
+// lists newest arrival first, so uids= returns UID descending too.
+func TestListMessages_ByUIDs_ArrivalOrderWithoutSort(t *testing.T) {
+	srv := uidsTestServer(t, false)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	rec, got := getList(t, handler, "?uids=3,8,5,9")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	if uids := listUIDs(got); fmt.Sprint(uids) != fmt.Sprint([]uint32{8, 5, 3}) {
+		t.Errorf("messages = %v, want [8 5 3]", uids)
+	}
+	if n := srv.CountCommand("UID SORT"); n != 0 {
+		t.Errorf("UID SORT sent %d times to a server without SORT", n)
+	}
+}
+
+// TestListMessages_ByUIDs_DeferredPreviews: previews=deferred applies to
+// uids= as to the plain list.
+func TestListMessages_ByUIDs_DeferredPreviews(t *testing.T) {
+	srv := uidsTestServer(t, true)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	rec, got := getList(t, handler, "?uids=5,3&previews=deferred")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	if len(got.Messages) != 2 {
+		t.Fatalf("len(messages) = %d, want 2; body = %s", len(got.Messages), rec.Body.String())
+	}
+	for _, m := range got.Messages {
+		if !m.PreviewPending || m.Snippet != "" {
+			t.Errorf("message %d: previewPending %v, snippet %q; want true, empty", m.UID, m.PreviewPending, m.Snippet)
+		}
+	}
+
+	rec, got = getList(t, handler, "?uids=5")
+	if rec.Code != http.StatusOK || len(got.Messages) != 1 {
+		t.Fatalf("inline: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if m := got.Messages[0]; m.PreviewPending || m.Snippet == "" {
+		t.Errorf("inline: previewPending %v, snippet %q; want false, non-empty", m.PreviewPending, m.Snippet)
+	}
+}
+
+// TestListMessages_UIDValidity: the plain list carries the folder's
+// uidValidity on every request, and an empty folder reports it too. (A
+// lease resets the selection, so the already-selected path is covered in
+// internal/imap's TestFetchMessagesByUID_UIDValidityWhenAlreadySelected.)
+func TestListMessages_UIDValidity(t *testing.T) {
+	srv := uidsTestServer(t, true)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	for i := range 2 {
+		rec, got := getList(t, handler, "?limit=10")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d: status = %d, want 200; body = %s", i, rec.Code, rec.Body.String())
+		}
+		if got.UIDValidity == nil || *got.UIDValidity != 7 {
+			t.Errorf("request %d: uidValidity = %v, want 7", i, got.UIDValidity)
+		}
+		if uids := listUIDs(got); fmt.Sprint(uids) != fmt.Sprint([]uint32{5, 3, 8}) {
+			t.Errorf("request %d: messages = %v, want [5 3 8]", i, uids)
+		}
+	}
+
+	// An empty folder still reports its UIDVALIDITY.
+	empty := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 11, RealFetch: true,
+	}}))
+	t.Cleanup(empty.Close)
+	emptyResolve, _ := poolResolver(t, empty, pool.Config{})
+	rec, got := getList(t, NewImapHandlers(emptyResolve), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty folder: status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	if got.UIDValidity == nil || *got.UIDValidity != 11 || len(got.Messages) != 0 {
+		t.Errorf("empty folder: uidValidity = %v, messages = %v; want 11, []", got.UIDValidity, listUIDs(got))
 	}
 }

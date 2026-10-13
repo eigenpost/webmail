@@ -73,7 +73,7 @@ func TestSetFlags_AddRemove(t *testing.T) {
 				t.Fatalf("SetFlags() error = %v, want nil", err)
 			}
 
-			got, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+			got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 			if err != nil {
 				t.Fatalf("ListMessages() error = %v, want nil", err)
 			}

@@ -714,7 +714,7 @@ func (h *harness) findIn(t *testing.T, cfg imap.SessionConfig, folder, subject s
 			candidates = append(candidates, r.Message)
 		}
 	} else {
-		candidates, err = s.ListMessages(h.ctx, folder, imap.FetchWindow{Limit: 100})
+		candidates, _, err = s.ListMessages(h.ctx, folder, imap.FetchWindow{Limit: 100})
 		if err != nil {
 			t.Fatalf("find in %s: %v", folder, err)
 		}

@@ -4,9 +4,11 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"io"
 	"log/slog"
 	"net/http"
+	"net/url"
 	"strconv"
 	"strings"
 	"time"
@@ -356,15 +358,29 @@ func handleEmptyTrash(resolve ImapResolver) http.HandlerFunc {
 func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
-
-		// limit defaults to 50 and is at most 200, so no request FETCHes a
-		// whole folder (specs/011 research.md R4, B9).
-		limit, ok := parseListLimit(w, r)
-		if !ok {
-			return
-		}
-		window := imap.FetchWindow{Limit: limit}
 		q := r.URL.Query()
+
+		// uids= fetches exactly those messages instead of a page (specs/012
+		// contracts/message-identity.md); it takes no paging parameters.
+		var uids []uint32
+		byUID := q.Has("uids")
+		if byUID {
+			var ok bool
+			if uids, ok = parseUIDsQuery(w, q); !ok {
+				return
+			}
+		}
+
+		var window imap.FetchWindow
+		if !byUID {
+			// limit defaults to 50 and is at most 200, so no request FETCHes a
+			// whole folder (specs/011 research.md R4, B9).
+			limit, ok := parseListLimit(w, r)
+			if !ok {
+				return
+			}
+			window.Limit = limit
+		}
 		if v := q.Get("before"); v != "" {
 			before, err := strconv.ParseUint(v, 10, 32)
 			if err != nil {
@@ -408,7 +424,16 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			messages, err := engine.ListMessages(r.Context(), folder, window)
+			var (
+				messages    []imap.MessageSummary
+				uidValidity uint32
+				err         error
+			)
+			if byUID {
+				messages, uidValidity, err = engine.FetchMessagesByUID(r.Context(), folder, uids, window.DeferPreviews)
+			} else {
+				messages, uidValidity, err = engine.ListMessages(r.Context(), folder, window)
+			}
 			if err != nil {
 				writeImapError(w, r, err)
 				return
@@ -433,9 +458,50 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 				})
 			}
 
-			writeJSON(w, http.StatusOK, map[string]any{"messages": out})
+			writeJSON(w, http.StatusOK, map[string]any{"messages": out, "uidValidity": uidValidity})
 		})
 	}
+}
+
+// parseUIDsQuery parses the list's uids= parameter: one value of 1 to
+// imap.MaxFetchUIDs comma-separated non-zero decimal UIDs, not combined
+// with limit, before or beforeDate. Duplicates collapse. On a bad value
+// it writes 400 bad_request and returns ok false.
+func parseUIDsQuery(w http.ResponseWriter, q url.Values) (uids []uint32, ok bool) {
+	badRequest := func(message string) ([]uint32, bool) {
+		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "bad_request", "message": message})
+		return nil, false
+	}
+	for _, p := range []string{"limit", "before", "beforeDate"} {
+		if q.Has(p) {
+			return badRequest("uids cannot be combined with " + p)
+		}
+	}
+	values := q["uids"]
+	if len(values) != 1 {
+		return badRequest("uids must be given once, as a comma-separated list")
+	}
+	if values[0] == "" {
+		return badRequest("uids must not be empty")
+	}
+	parts := strings.Split(values[0], ",")
+	if len(parts) > imap.MaxFetchUIDs {
+		return badRequest(fmt.Sprintf("uids: at most %d UIDs, got %d", imap.MaxFetchUIDs, len(parts)))
+	}
+	seen := make(map[uint32]bool, len(parts))
+	uids = make([]uint32, 0, len(parts))
+	for _, part := range parts {
+		n, err := strconv.ParseUint(part, 10, 32)
+		if err != nil || n == 0 {
+			return badRequest("uids: invalid UID " + strconv.Quote(part))
+		}
+		uid := uint32(n)
+		if !seen[uid] {
+			seen[uid] = true
+			uids = append(uids, uid)
+		}
+	}
+	return uids, true
 }
 
 // searchResultResponse mirrors one entry of contracts/search-folder-api.md's

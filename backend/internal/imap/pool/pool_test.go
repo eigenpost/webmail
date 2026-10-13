@@ -250,7 +250,7 @@ func TestLease_Burst(t *testing.T) {
 				return
 			}
 			defer l.Close(ctx)
-			if _, err := l.ListMessages(ctx, "INBOX", imap.FetchWindow{Limit: 10}); err != nil {
+			if _, _, err := l.ListMessages(ctx, "INBOX", imap.FetchWindow{Limit: 10}); err != nil {
 				failures.Add(1)
 			}
 		}()

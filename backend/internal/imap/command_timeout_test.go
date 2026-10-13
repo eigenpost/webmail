@@ -60,11 +60,11 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 		}},
 		{"SELECT", "SELECT", func(ctx context.Context, s *Session) error {
 			s.ResetSelection()
-			_, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
+			_, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
 			return err
 		}},
 		{"UID SEARCH", "UID", func(ctx context.Context, s *Session) error {
-			_, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
+			_, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
 			return err
 		}},
 		{"UID STORE", "UID", func(ctx context.Context, s *Session) error {
@@ -93,7 +93,7 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 				t.Fatalf("Connect() error = %v", err)
 			}
 			// Warm: a folder selected, commands answered.
-			if _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
+			if _, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
 				t.Fatalf("ListMessages() before the stall: %v", err)
 			}
 

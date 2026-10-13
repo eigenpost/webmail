@@ -25,9 +25,15 @@ type Engine interface {
 	ListFolders(ctx context.Context) ([]Folder, error)
 
 	// ListMessages returns message summaries for the given folder, most
-	// recent first, bounded by the given window. Selecting the folder is an
-	// internal implementation detail (SELECT/EXAMINE) triggered as needed.
-	ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error)
+	// recent first, bounded by the given window, and the folder's
+	// UIDVALIDITY. Selecting the folder is an internal implementation
+	// detail (SELECT/EXAMINE) triggered as needed.
+	ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, uint32, error)
+
+	// FetchMessagesByUID returns the summaries of exactly uids (1 to
+	// MaxFetchUIDs) in ListMessages' order, omitting UIDs that don't exist,
+	// and the folder's UIDVALIDITY (specs/012 research.md R3).
+	FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]MessageSummary, uint32, error)
 
 	// FetchBodyPart streams a single MIME part (or the whole body when
 	// partPath is empty) of one message. The returned io.ReadCloser streams

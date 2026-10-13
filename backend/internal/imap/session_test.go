@@ -353,7 +353,7 @@ func TestListMessages_PreviewFetchIsByteLimitedExceptOnGreenmail(t *testing.T) {
 			defer srv.Close()
 			s, ctx := connectFake(t, srv)
 
-			if _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
+			if _, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
 				t.Fatalf("ListMessages() error = %v", err)
 			}
 			partial := false

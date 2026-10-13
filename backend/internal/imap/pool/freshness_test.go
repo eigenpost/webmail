@@ -11,7 +11,7 @@ import (
 
 func listUIDs(t *testing.T, ctx context.Context, l *Lease, folder string) map[uint32][]string {
 	t.Helper()
-	msgs, err := l.ListMessages(ctx, folder, imap.FetchWindow{Limit: 50})
+	msgs, _, err := l.ListMessages(ctx, folder, imap.FetchWindow{Limit: 50})
 	if err != nil {
 		t.Fatalf("ListMessages(%s) error = %v", folder, err)
 	}
@@ -129,7 +129,7 @@ func TestFreshness_ConcurrentMoveAndList(t *testing.T) {
 				t.Errorf("lister Lease() error = %v", err)
 				return
 			}
-			got, err := l.ListMessages(ctx, "INBOX", imap.FetchWindow{Limit: 50})
+			got, _, err := l.ListMessages(ctx, "INBOX", imap.FetchWindow{Limit: 50})
 			_ = l.Close(ctx)
 			if err != nil {
 				t.Errorf("ListMessages() error = %v", err)
