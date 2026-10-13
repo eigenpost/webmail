@@ -39,7 +39,8 @@ make lint    # vet backend, lint frontend
 ### Docker (full stack, no local Go/Node/Postgres needed)
 
 ```sh
-make dev-docker       # builds and starts everything, foreground with logs
+make dev-docker       # builds and starts everything in the background
+make dev-docker-logs  # follow the stack's logs (Ctrl+C stops following, not the stack)
 make dev-docker-down  # stop and remove the containers (data persists in named volumes)
 ```
 

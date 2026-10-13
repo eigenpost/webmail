@@ -1,4 +1,4 @@
-.PHONY: dev dev-backend dev-frontend dev-docker dev-docker-down build build-backend build-frontend test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend seed
+.PHONY: dev dev-backend dev-frontend dev-docker dev-docker-logs dev-docker-down build build-backend build-frontend test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend seed
 
 dev:
 	@echo "Run 'make dev-backend' and 'make dev-frontend' in separate terminals."
@@ -8,12 +8,19 @@ dev:
 # dev-frontend/seed do separately, run together with one command and no local
 # Go/Node/Postgres install required. Both backend and frontend hot-reload on source
 # changes (see docker-compose.dev.yml's comments for how). Frontend at
-# http://localhost:5173, backend at http://localhost:8080.
+# http://localhost:5173, backend at http://localhost:8080. Starts in the
+# background; follow the output with `make dev-docker-logs`. (No --wait: it
+# treats the one-shot seed service finishing as a failure.)
+DEV_COMPOSE = docker compose -f docker-compose.dev.yml
+
 dev-docker:
-	docker compose -f docker-compose.dev.yml up --build
+	$(DEV_COMPOSE) up --build --detach
+
+dev-docker-logs:
+	$(DEV_COMPOSE) logs --follow --tail 100
 
 dev-docker-down:
-	docker compose -f docker-compose.dev.yml down
+	$(DEV_COMPOSE) down
 
 # Dev convenience: Greenmail (the dev stack's, on localhost:3143) only provisions
 # INBOX for a user, with nothing in it. This creates the usual
