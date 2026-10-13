@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { mergePreviews, useMessages } from '@/hooks/use-messages'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageListResponse, MessageSummary } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -30,6 +30,10 @@ const messages: MessageSummary[] = [
   },
 ]
 
+function listed(rows: MessageSummary[]): MessageListResponse {
+  return { messages: rows, uidValidity: 7 }
+}
+
 describe('useMessages', () => {
   beforeEach(() => {
     vi.mocked(listMessages).mockReset()
@@ -50,7 +54,7 @@ describe('useMessages', () => {
   })
 
   it('starts loading, then resolves to success state with data populated', async () => {
-    vi.mocked(listMessages).mockResolvedValueOnce(messages)
+    vi.mocked(listMessages).mockResolvedValueOnce(listed(messages))
 
     const { result } = renderHook(() => useMessages('test', 'INBOX', { limit: 20 }))
 
@@ -77,7 +81,7 @@ describe('useMessages', () => {
   })
 
   it('re-fetches when folder changes', async () => {
-    vi.mocked(listMessages).mockResolvedValue(messages)
+    vi.mocked(listMessages).mockResolvedValue(listed(messages))
 
     const { result, rerender } = renderHook(({ folder }) => useMessages('test', folder, {}), {
       initialProps: { folder: 'INBOX' },
@@ -94,7 +98,7 @@ describe('useMessages', () => {
   })
 
   it('re-fetches when the window (limit/before) changes', async () => {
-    vi.mocked(listMessages).mockResolvedValue(messages)
+    vi.mocked(listMessages).mockResolvedValue(listed(messages))
 
     const { result, rerender } = renderHook(({ win }) => useMessages('test', 'INBOX', win), {
       initialProps: { win: { limit: 20 } as { limit?: number; before?: number } },
@@ -110,10 +114,10 @@ describe('useMessages', () => {
   })
 
   it('keeps the previous folder as dataFor until the new folder lands, and drops a cancelled page', async () => {
-    let resolveInbox!: (rows: MessageSummary[]) => void
-    let resolveSent!: (rows: MessageSummary[]) => void
+    let resolveInbox!: (page: MessageListResponse) => void
+    let resolveSent!: (page: MessageListResponse) => void
     vi.mocked(listMessages)
-      .mockResolvedValueOnce(messages)
+      .mockResolvedValueOnce(listed(messages))
       .mockReturnValueOnce(new Promise((resolve) => (resolveInbox = resolve)))
       .mockReturnValueOnce(new Promise((resolve) => (resolveSent = resolve)))
     const { result, rerender } = renderHook(({ folder }) => useMessages('test', folder, {}), {
@@ -127,15 +131,15 @@ describe('useMessages', () => {
 
     const sentRows = [{ ...messages[0], uid: 5 }]
     await act(async () => {
-      resolveInbox([{ ...messages[0], uid: 4 }])
-      resolveSent(sentRows)
+      resolveInbox(listed([{ ...messages[0], uid: 4 }]))
+      resolveSent(listed(sentRows))
     })
     expect(result.current.data).toEqual(sentRows)
     expect(result.current.dataFor).toEqual({ accountId: 'test', folder: 'Sent' })
   })
 
   it('refetch() manually triggers another call', async () => {
-    vi.mocked(listMessages).mockResolvedValue(messages)
+    vi.mocked(listMessages).mockResolvedValue(listed(messages))
 
     const { result } = renderHook(() => useMessages('test', 'INBOX', {}))
 
@@ -162,7 +166,7 @@ describe('useMessages deferred previews', () => {
   })
 
   it('requests rows without previews and leaves fetching them to the caller', async () => {
-    vi.mocked(listMessages).mockResolvedValueOnce([pendingRow(1), pendingRow(2)])
+    vi.mocked(listMessages).mockResolvedValueOnce(listed([pendingRow(1), pendingRow(2)]))
 
     const { result } = renderHook(() => useMessages('test', 'INBOX', { limit: 50 }))
 

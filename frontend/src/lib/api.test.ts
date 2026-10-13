@@ -24,6 +24,7 @@ import {
   listFolders,
   fetchPreviews,
   listMessages,
+  listMessagesByUid,
   listRecoveryActions,
   listScripts,
   login,
@@ -426,7 +427,7 @@ describe('api.ts', () => {
     ]
 
     it('includes limit and before query params when provided', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages }))
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages, uidValidity: 7 }))
 
       const result = await listMessages('acct-1', 'INBOX', { limit: 25, before: 100 }, BASE_URL)
 
@@ -434,16 +435,16 @@ describe('api.ts', () => {
         `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?limit=25&before=100`,
         {},
       )
-      expect(result).toEqual(messages)
+      expect(result).toEqual({ messages, uidValidity: 7 })
     })
 
     it('omits limit and before query params when not provided', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages }))
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages, uidValidity: 7 }))
 
       const result = await listMessages('acct-1', 'INBOX', {}, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages`, {})
-      expect(result).toEqual(messages)
+      expect(result).toEqual({ messages, uidValidity: 7 })
     })
 
     it('percent-encodes the folder name', async () => {
@@ -466,6 +467,50 @@ describe('api.ts', () => {
         `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?limit=50&previews=deferred`,
         {},
       )
+    })
+  })
+
+  describe('listMessagesByUid', () => {
+    it('asks for the UIDs as a comma list in an encoded folder and returns uidValidity', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+
+      const result = await listMessagesByUid('acct-1', 'Sent Items/2026', [12, 7, 3], {}, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders/Sent%20Items%2F2026/messages?uids=12,7,3`,
+        {},
+      )
+      expect(result).toEqual({ messages: [], uidValidity: 9 })
+    })
+
+    it('asks for deferred previews when deferPreviews is set', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+
+      await listMessagesByUid('acct-1', 'INBOX', [5], { deferPreviews: true }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?uids=5&previews=deferred`,
+        {},
+      )
+    })
+
+    it('passes the abort signal', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+      const controller = new AbortController()
+
+      await listMessagesByUid('acct-1', 'INBOX', [5], {}, BASE_URL, controller.signal)
+
+      expect(fetch).toHaveBeenCalledWith(expect.any(String), { signal: controller.signal })
+    })
+
+    it('rejects 0 or more than 100 UIDs without a request', async () => {
+      const many = Array.from({ length: 101 }, (_, i) => i + 1)
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+
+      await expect(listMessagesByUid('acct-1', 'INBOX', [], {}, BASE_URL)).rejects.toThrow(Error)
+      await expect(listMessagesByUid('acct-1', 'INBOX', many, {}, BASE_URL)).rejects.toThrow(Error)
+      await expect(listMessagesByUid('acct-1', 'INBOX', many.slice(0, 100), {}, BASE_URL)).resolves.toBeDefined()
+      expect(fetch).toHaveBeenCalledTimes(1)
     })
   })
 

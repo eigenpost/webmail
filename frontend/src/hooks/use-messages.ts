@@ -106,7 +106,7 @@ export function useMessages(
     setError(null)
 
     listMessages(accountId, folder, { limit, before, beforeDate, deferPreviews: true })
-      .then((messages) => {
+      .then(({ messages }) => {
         if (cancelled) return
         setData(messages)
         setError(null)

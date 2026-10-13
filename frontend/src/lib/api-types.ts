@@ -114,6 +114,12 @@ export interface SearchResult {
   message: MessageSummary
 }
 
+/** `GET .../folders/{folder}/messages`'s `200 OK` body (specs/012 contracts/message-identity.md). */
+export interface MessageListResponse {
+  messages: MessageSummary[]
+  uidValidity: number
+}
+
 /** Mirrors `GET .../search`'s full `200 OK` response shape. An empty `results: []` is
  * a valid response representing "no matches," not an error. */
 export interface SearchResponse {

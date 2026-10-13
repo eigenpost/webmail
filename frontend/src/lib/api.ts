@@ -18,7 +18,7 @@ import type {
   FoldersResponse,
   LoginRequest,
   LoginResult,
-  MessageSummary,
+  MessageListResponse,
   MoveMessageResult,
   RecoveryActionRow,
   RecoveryCodesResponse,
@@ -554,7 +554,7 @@ export async function listMessages(
   folder: string,
   window: { limit?: number; before?: number; beforeDate?: string; deferPreviews?: boolean },
   baseUrl: string = DEFAULT_BASE_URL,
-): Promise<MessageSummary[]> {
+): Promise<MessageListResponse> {
   const params = new URLSearchParams()
   if (window.limit !== undefined) {
     params.set('limit', String(window.limit))
@@ -575,8 +575,44 @@ export async function listMessages(
   if (!response.ok) {
     await throwApiError(response)
   }
-  const body = (await response.json()) as { messages: MessageSummary[] }
-  return body.messages
+  return (await response.json()) as MessageListResponse
+}
+
+/** The most UIDs one `listMessagesByUid` call may ask for (specs/012 contracts/message-identity.md). */
+export const LIST_BY_UID_MAX = 100
+
+/**
+ * GET /api/v1/accounts/{accountID}/folders/{folder}/messages?uids=
+ *
+ * The listed messages with these UIDs, in list order; UIDs that no longer exist are
+ * absent. Takes 1 to `LIST_BY_UID_MAX` UIDs and throws an `Error` otherwise, without
+ * sending a request. `signal` aborts the request.
+ */
+export async function listMessagesByUid(
+  accountId: string,
+  folder: string,
+  uids: number[],
+  options: { deferPreviews?: boolean } = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
+): Promise<MessageListResponse> {
+  if (uids.length === 0 || uids.length > LIST_BY_UID_MAX) {
+    throw new Error(`listMessagesByUid takes 1 to ${LIST_BY_UID_MAX} UIDs, got ${uids.length}`)
+  }
+  if (!uids.every((uid) => Number.isSafeInteger(uid) && uid > 0)) {
+    throw new Error('listMessagesByUid takes positive integer UIDs')
+  }
+  let query = `uids=${uids.join(',')}`
+  if (options.deferPreviews) {
+    query += '&previews=deferred'
+  }
+  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages?${query}`
+
+  const response = await authorizedFetch(url, signal ? { signal } : {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MessageListResponse
 }
 
 /**
