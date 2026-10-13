@@ -16,12 +16,12 @@
 import type React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '@/lib/api'
-import type { MessageSummary, SearchResult, SearchScope, SpecialFolders } from '@/lib/api-types'
+import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { describeSearchError } from './helpers'
-import { rowKey } from './list-state'
+import { rowKey, type ListRow } from './list-state'
 import { MessageRow } from './row'
 import type { MessageSelection, MoveKind } from './types'
 
@@ -46,7 +46,7 @@ export interface MessageListBodyProps {
   hasActiveSearch: boolean
   searchError: Error | null
   searchLoading: boolean
-  searchResultsList: SearchResult[]
+  searchResultsList: ListRow[]
   searchScope: SearchScope
   trimmedSearchQuery: string
 

@@ -71,7 +71,7 @@ describe('useLiveFolder', () => {
 
     emit('new', { folder: 'INBOX', uids: [9, 8] })
     await waitFor(() => expect(handlers.onPreviews).toHaveBeenCalled())
-    expect(handlers.onInsert).toHaveBeenCalledWith([row(9), row(8)])
+    expect(handlers.onInsert).toHaveBeenCalledWith([row(9), row(8)], 7)
     expect(listMessagesByUid).toHaveBeenCalledWith('acct', 'INBOX', [9, 8], { deferPreviews: true }, undefined, expect.any(AbortSignal))
     expect(listMessages).not.toHaveBeenCalled()
     expect(handlers.onPreviews).toHaveBeenCalledWith({ 9: 'nine', 8: 'eight' }, [9, 8])
@@ -98,7 +98,7 @@ describe('useLiveFolder', () => {
     renderHook(() => useLiveFolder('acct', 'INBOX', handlers))
 
     emit('new', { folder: 'INBOX', uids: [42] })
-    await waitFor(() => expect(handlers.onInsert).toHaveBeenCalledWith([row(42, [], '2001-01-01T00:00:00Z')]))
+    await waitFor(() => expect(handlers.onInsert).toHaveBeenCalledWith([row(42, [], '2001-01-01T00:00:00Z')], 7))
   })
 
   it('still inserts the other chunks when one fails', async () => {

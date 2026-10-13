@@ -16,6 +16,8 @@ export function describeActionError(err: unknown): string {
         return 'Sign in again'
       case 'not_found':
         return 'Message not found'
+      case 'uid_validity_changed':
+        return 'Folder changed'
       default:
         return err.message || 'Something went wrong performing that action.'
     }

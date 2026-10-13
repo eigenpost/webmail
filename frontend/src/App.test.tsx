@@ -17,6 +17,7 @@ import type { MessageViewProps } from '@/components/message-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary, SearchResult } from '@/lib/api-types'
+import { ApiError } from '@/lib/api'
 
 vi.mock('@/context/session-context', async () => {
   const actual = await vi.importActual<typeof import('@/context/session-context')>('@/context/session-context')
@@ -61,7 +62,7 @@ vi.mock('@/components/message-list', () => ({
     const [undo, setUndo] = useState(false)
     listAccountIds.push(accountId)
     const shown = useMemo(
-      () => results ?? rows.map((message) => ({ folder: folder ?? '', message })),
+      () => results ?? rows.map((message) => ({ folder: folder ?? '', message, uidValidity: 7 })),
       [results, rows, folder],
     )
     useEffect(() => onMessagesChanged?.(shown), [shown, onMessagesChanged])
@@ -75,6 +76,9 @@ vi.mock('@/components/message-list', () => ({
       },
       markRead: () => {},
       markUnread: () => {},
+      uidValidityChanged: () => {
+        listReloads += 1
+      },
       applyLive: {
         insert: () => {},
         previews: () => {},
@@ -86,10 +90,10 @@ vi.mock('@/components/message-list', () => ({
     return (
       <>
         <ul aria-label={`List ${folder}`}>
-          {shown.map(({ folder: rowFolder, message }) => (
-            <li key={`${rowFolder}:${message.uid}`}>
-              <button type="button" onClick={() => onSelectMessage(message, rowFolder)}>
-                {results ? `Open ${rowFolder} ${message.envelope.subject}` : `Open ${message.envelope.subject}`}
+          {shown.map((row) => (
+            <li key={`${row.folder}:${row.message.uid}`}>
+              <button type="button" onClick={() => onSelectMessage(row)}>
+                {results ? `Open ${row.folder} ${row.message.envelope.subject}` : `Open ${row.message.envelope.subject}`}
               </button>
             </li>
           ))}
@@ -112,8 +116,10 @@ function FakeMessageView({
   accountId,
   folder,
   uid,
+  uidValidity,
   gone,
   onReply,
+  onUidValidityChanged,
   onMoveStart,
   onMessageMoved,
   onBackToList,
@@ -139,7 +145,7 @@ function FakeMessageView({
   if (uid === null || folder === null) return null
   if (gone) return <p>Gone</p>
   return (
-    <article aria-label={`Message ${uid}`} data-folder={folder}>
+    <article aria-label={`Message ${uid}`} data-folder={folder} data-uid-validity={uidValidity}>
       {body && <p>{body}</p>}
       {positionLabel && <p>{positionLabel}</p>}
       <button type="button" onClick={() => onReply?.({ to: 'bob@example.com', subject: `Re: ${uid}`, body: '> hi' })}>
@@ -166,6 +172,9 @@ function FakeMessageView({
       <button type="button" onClick={onBackToList}>
         Back
       </button>
+      <button type="button" onClick={onUidValidityChanged}>
+        Stale
+      </button>
     </article>
   )
 }
@@ -184,6 +193,8 @@ let fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promi
 let searchResults: SearchResult[] | null = null
 // The accountId of every MessageList render, in order.
 let listAccountIds: string[] = []
+// Calls of the fake list's `uidValidityChanged` (a reload).
+let listReloads = 0
 
 // The reading pane's Delete resolves when the test calls `pendingMove.resolve()`.
 let pendingMove = deferred()
@@ -238,6 +249,7 @@ beforeEach(() => {
   fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
   searchResults = null
   listAccountIds = []
+  listReloads = 0
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
     data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -416,7 +428,7 @@ describe('App auto-mark-read on open', () => {
       render(<App />)
       fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
 
-      await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 2, ['\\Seen'], []))
+      await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 2, ['\\Seen'], [], 7))
     }),
   )
 
@@ -624,9 +636,9 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
     })
     // INBOX is open; the all-folders results share UID 17 across Archive and INBOX.
     searchResults = [
-      { folder: 'Archive', message: unread(17, 'archived') },
-      { folder: 'INBOX', message: unread(17, 'inboxed') },
-      { folder: 'Sent', message: unread(5, 'sent') },
+      { folder: 'Archive', uidValidity: 4, message: unread(17, 'archived') },
+      { folder: 'INBOX', uidValidity: 7, message: unread(17, 'inboxed') },
+      { folder: 'Sent', uidValidity: 5, message: unread(5, 'sent') },
     ]
   })
 
@@ -634,7 +646,7 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open Archive archived' }))
 
-    await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'Archive', 17, ['\\Seen'], []))
+    await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'Archive', 17, ['\\Seen'], [], 4))
     expect(setMessageFlags).toHaveBeenCalledTimes(1)
     expect(fetchBody).toHaveBeenCalledWith('acct-1', 'Archive', 17)
     expect(fetchBody).not.toHaveBeenCalledWith('acct-1', 'INBOX', 17)
@@ -701,5 +713,59 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
 
     expect(screen.queryByText('Gone')).not.toBeInTheDocument()
     expect(screen.getByRole('article', { name: 'Message 17' })).toHaveAttribute('data-folder', 'Archive')
+  })
+})
+
+describe('App sends the open message\'s uidValidity (012 US4)', () => {
+  function unread(uid: number): MessageSummary {
+    return { ...makeMessage(uid), flags: [] }
+  }
+
+  beforeEach(() => {
+    vi.mocked(setMessageFlags).mockReset()
+    vi.mocked(setMessageFlags).mockResolvedValue(undefined)
+    searchResults = [
+      { folder: 'Archive', uidValidity: 4, message: unread(17) },
+      { folder: 'INBOX', uidValidity: 7, message: unread(18) },
+    ]
+  })
+
+  it("the pane gets the open row's uidValidity and auto-read sends it", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open INBOX message 18' }))
+
+    await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 18, ['\\Seen'], [], 7))
+    expect(screen.getByRole('article', { name: 'Message 18' })).toHaveAttribute('data-uid-validity', '7')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Previous' }))
+    expect(screen.getByRole('article', { name: 'Message 17' })).toHaveAttribute('data-uid-validity', '4')
+  })
+
+  it('a 409 on auto-read reloads the list once', async () => {
+    vi.mocked(setMessageFlags).mockRejectedValue(
+      new ApiError({ status: 409, code: 'uid_validity_changed', message: 'folder changed; reload' }),
+    )
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Open Archive message 17' }))
+
+      await waitFor(() => expect(listReloads).toBe(1))
+      await act(async () => {})
+      expect(listReloads).toBe(1)
+      expect(setMessageFlags).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it("the pane's uid_validity_changed reloads the list once", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Archive message 17' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stale' }))
+
+    expect(listReloads).toBe(1)
   })
 })

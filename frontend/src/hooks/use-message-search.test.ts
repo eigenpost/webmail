@@ -1,4 +1,4 @@
-import { renderHook, waitFor } from '@testing-library/react'
+import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type { SearchResult } from '@/lib/api-types'
@@ -16,6 +16,7 @@ import { searchMessages } from '@/lib/api'
 const results: SearchResult[] = [
   {
     folder: 'INBOX',
+    uidValidity: 7,
     message: {
       uid: 1,
       envelope: {
@@ -165,5 +166,25 @@ describe('useMessageSearch', () => {
     expect(searchMessages).toHaveBeenCalledTimes(1)
     expect(result.current.hasActiveSearch).toBe(false)
     expect(result.current.results).toEqual([])
+  })
+
+  it('refetch re-runs the current search once, and does nothing without one', async () => {
+    const fresh = [{ ...results[0], uidValidity: 8 }]
+    vi.mocked(searchMessages).mockResolvedValueOnce({ results }).mockResolvedValueOnce({ results: fresh })
+
+    const { result, rerender } = renderHook(({ query }) => useMessageSearch('acct-1', query, 'folder', 'INBOX', 0), {
+      initialProps: { query: '' },
+    })
+    act(() => result.current.refetch())
+    await new Promise((resolve) => setTimeout(resolve, 10))
+    expect(searchMessages).not.toHaveBeenCalled()
+
+    rerender({ query: 'invoice' })
+    await waitFor(() => expect(result.current.results).toEqual(results))
+
+    act(() => result.current.refetch())
+    await waitFor(() => expect(result.current.results).toEqual(fresh))
+    expect(searchMessages).toHaveBeenCalledTimes(2)
+    expect(searchMessages).toHaveBeenLastCalledWith('acct-1', { q: 'invoice', scope: 'folder', folder: 'INBOX' })
   })
 })

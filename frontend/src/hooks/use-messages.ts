@@ -29,6 +29,8 @@ export interface MessagesRequest {
 
 export interface UseMessagesResult {
   data: MessageSummary[] | null
+  /** The folder's UIDVALIDITY reported with `data` (specs/012); `null` without data. */
+  uidValidity: number | null
   error: ApiError | Error | null
   /** The request `data`/`error` came from; `null` when neither is set. On a switch,
    * the previous folder's result is still held until the new one lands. */
@@ -79,6 +81,7 @@ export function useMessages(
   win: MessageWindow,
 ): UseMessagesResult {
   const [data, setData] = useState<MessageSummary[] | null>(null)
+  const [uidValidity, setUidValidity] = useState<number | null>(null)
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [dataFor, setDataFor] = useState<MessagesRequest | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
@@ -95,6 +98,7 @@ export function useMessages(
   useEffect(() => {
     if (folder === null) {
       setData(null)
+      setUidValidity(null)
       setError(null)
       setDataFor(null)
       setLoading(false)
@@ -106,9 +110,10 @@ export function useMessages(
     setError(null)
 
     listMessages(accountId, folder, { limit, before, beforeDate, deferPreviews: true })
-      .then(({ messages }) => {
+      .then((page) => {
         if (cancelled) return
-        setData(messages)
+        setData(page.messages)
+        setUidValidity(page.uidValidity)
         setError(null)
         setDataFor({ accountId, folder })
         setLoading(false)
@@ -116,6 +121,7 @@ export function useMessages(
       .catch((err: unknown) => {
         if (cancelled) return
         setData(null)
+        setUidValidity(null)
         setError(err instanceof Error ? err : new Error(String(err)))
         setDataFor({ accountId, folder })
         setLoading(false)
@@ -126,5 +132,5 @@ export function useMessages(
     }
   }, [accountId, folder, limit, before, beforeDate, version])
 
-  return { data, error, dataFor, loading, refetch }
+  return { data, uidValidity, error, dataFor, loading, refetch }
 }

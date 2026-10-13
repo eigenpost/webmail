@@ -261,7 +261,7 @@ describe('api.ts', () => {
     it('sends a PATCH with the add/remove flag arrays to the percent-encoded folder URL', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
-      await setMessageFlags('acct-1', 'Sub Folder', 991, ['\\Seen'], [], BASE_URL)
+      await setMessageFlags('acct-1', 'Sub Folder', 991, ['\\Seen'], [], undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(
         `${BASE_URL}/api/v1/accounts/acct-1/folders/Sub%20Folder/messages/991/flags`,
@@ -276,7 +276,7 @@ describe('api.ts', () => {
     it('throws a distinguishable ApiError for not_found', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'gone' }))
 
-      await expect(setMessageFlags('acct-1', 'INBOX', 991, [], ['\\Seen'], BASE_URL)).rejects.toMatchObject({
+      await expect(setMessageFlags('acct-1', 'INBOX', 991, [], ['\\Seen'], undefined, BASE_URL)).rejects.toMatchObject({
         status: 404,
         code: 'not_found',
       })
@@ -289,7 +289,7 @@ describe('api.ts', () => {
         new Response(JSON.stringify({ newUid: 1042 }), { status: 200 }),
       )
 
-      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/991/move`, {
         method: 'POST',
@@ -302,7 +302,7 @@ describe('api.ts', () => {
     it('returns a null newUid when the server does not support UIDPLUS', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: null }), { status: 200 }))
 
-      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)
 
       expect(result).toEqual({ newUid: null })
     })
@@ -310,7 +310,7 @@ describe('api.ts', () => {
     it('throws a distinguishable ApiError for imap_unavailable', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
 
-      await expect(moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)).rejects.toMatchObject({
+      await expect(moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)).rejects.toMatchObject({
         status: 502,
         code: 'imap_unavailable',
       })
@@ -321,7 +321,7 @@ describe('api.ts', () => {
     it('sends a POST with destFolder to the percent-encoded folder/uid copy URL and returns newUid', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: 17 }), { status: 200 }))
 
-      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/991/copy`, {
         method: 'POST',
@@ -334,7 +334,7 @@ describe('api.ts', () => {
     it('returns a null newUid when the server does not support UIDPLUS', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: null }), { status: 200 }))
 
-      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', undefined, BASE_URL)
 
       expect(result).toEqual({ newUid: null })
     })
@@ -342,7 +342,7 @@ describe('api.ts', () => {
     it('percent-encodes the folder name in the request URL', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: 1 }), { status: 200 }))
 
-      await copyMessage('acct-1', 'Sub Folder', 7, 'Receipts', BASE_URL)
+      await copyMessage('acct-1', 'Sub Folder', 7, 'Receipts', undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('Sub%20Folder'), expect.anything())
     })
@@ -350,7 +350,7 @@ describe('api.ts', () => {
     it('throws a distinguishable ApiError for imap_unavailable', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
 
-      await expect(copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)).rejects.toMatchObject({
+      await expect(copyMessage('acct-1', 'INBOX', 991, 'Receipts', undefined, BASE_URL)).rejects.toMatchObject({
         status: 502,
         code: 'imap_unavailable',
       })
@@ -361,7 +361,7 @@ describe('api.ts', () => {
     it('sends a POST with no body to the trash permanent-delete URL', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
-      await permanentlyDeleteMessage('acct-1', 42, BASE_URL)
+      await permanentlyDeleteMessage('acct-1', 42, undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/messages/42/permanent-delete`, {
         method: 'POST',
@@ -373,10 +373,99 @@ describe('api.ts', () => {
         jsonResponse(404, { error: 'unsupported_extension', message: 'no trash' }),
       )
 
-      await expect(permanentlyDeleteMessage('acct-1', 42, BASE_URL)).rejects.toMatchObject({
+      await expect(permanentlyDeleteMessage('acct-1', 42, undefined, BASE_URL)).rejects.toMatchObject({
         status: 404,
         code: 'unsupported_extension',
       })
+    })
+  })
+
+  // specs/012 contracts/message-identity.md: actions carry the folder's uidValidity.
+  describe('uidValidity on message actions', () => {
+    function sentBody(): unknown {
+      const init = vi.mocked(fetch).mock.calls[0][1]
+      return init?.body === undefined ? undefined : JSON.parse(init.body as string)
+    }
+
+    it('setMessageFlags sends uidValidity next to add/remove', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await setMessageFlags('acct-1', 'INBOX', 991, ['\\Seen'], [], 7, BASE_URL)
+      expect(sentBody()).toEqual({ add: ['\\Seen'], remove: [], uidValidity: 7 })
+    })
+
+    it('setMessageFlags omits uidValidity when not given', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await setMessageFlags('acct-1', 'INBOX', 991, ['\\Seen'], [], undefined, BASE_URL)
+      expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBe(JSON.stringify({ add: ['\\Seen'], remove: [] }))
+    })
+
+    it('moveMessage sends uidValidity and returns the destination uidValidity', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { newUid: 1042, uidValidity: 9 }))
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', 7, BASE_URL)
+      expect(sentBody()).toEqual({ destFolder: 'Trash', uidValidity: 7 })
+      expect(result).toEqual({ newUid: 1042, uidValidity: 9 })
+    })
+
+    it('moveMessage omits uidValidity when not given', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { newUid: null }))
+      await moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)
+      expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBe(JSON.stringify({ destFolder: 'Trash' }))
+    })
+
+    it('copyMessage sends uidValidity and returns the destination uidValidity', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { newUid: 17, uidValidity: 3 }))
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', 7, BASE_URL)
+      expect(sentBody()).toEqual({ destFolder: 'Receipts', uidValidity: 7 })
+      expect(result).toEqual({ newUid: 17, uidValidity: 3 })
+    })
+
+    it('permanentlyDeleteMessage sends {uidValidity} as a JSON body', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await permanentlyDeleteMessage('acct-1', 42, 7, BASE_URL)
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/messages/42/permanent-delete`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uidValidity: 7 }),
+      })
+    })
+
+    it('bulkMessageAction sends uidValidity per target and omits it where not given', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+      await bulkMessageAction(
+        'acct-1',
+        {
+          action: 'move',
+          targets: [
+            { folder: 'INBOX', uid: 101, uidValidity: 7 },
+            { folder: 'Receipts', uid: 55 },
+          ],
+          destFolder: 'Archive',
+        },
+        BASE_URL,
+      )
+      expect(sentBody()).toEqual({
+        action: 'move',
+        targets: [{ folder: 'INBOX', uid: 101, uidValidity: 7 }, { folder: 'Receipts', uid: 55 }],
+        destFolder: 'Archive',
+      })
+      expect(vi.mocked(fetch).mock.calls[0][1]?.body).not.toContain('"uid":55,"uidValidity"')
+    })
+
+    it('a stale uidValidity is a distinguishable 409 uid_validity_changed', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'uid_validity_changed', message: 'folder changed; reload' }),
+      )
+      await expect(setMessageFlags('acct-1', 'INBOX', 991, ['\\Seen'], [], 7, BASE_URL)).rejects.toMatchObject({
+        status: 409,
+        code: 'uid_validity_changed',
+      })
+    })
+
+    it('searchMessages returns each result with its uidValidity', async () => {
+      const results = [{ folder: 'Archive', uidValidity: 4, message: { uid: 1 } }]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
+      const response = await searchMessages('acct-1', { q: 'x', scope: 'all_folders' }, BASE_URL)
+      expect(response.results[0].uidValidity).toBe(4)
     })
   })
 
@@ -542,6 +631,7 @@ describe('api.ts', () => {
     const results: SearchResult[] = [
       {
         folder: 'INBOX',
+        uidValidity: 7,
         message: {
           uid: 42,
           envelope: {

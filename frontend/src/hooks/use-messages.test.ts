@@ -63,6 +63,7 @@ describe('useMessages', () => {
     await waitFor(() => expect(result.current.loading).toBe(false))
 
     expect(result.current.data).toEqual(messages)
+    expect(result.current.uidValidity).toBe(7)
     expect(result.current.error).toBeNull()
     expect(result.current.dataFor).toEqual({ accountId: 'test', folder: 'INBOX' })
     expect(listMessages).toHaveBeenCalledWith('test', 'INBOX', { limit: 20, deferPreviews: true })

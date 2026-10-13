@@ -27,10 +27,10 @@ import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
-import { setMessageFlags } from '@/lib/api'
+import { isUidValidityChanged, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { cn } from '@/lib/utils'
-import type { AccountListItem, MessageSummary } from '@/lib/api-types'
+import type { AccountListItem } from '@/lib/api-types'
 
 /**
  * Once a person is authenticated, `session-context.tsx`'s `activeAccountId` starts out
@@ -89,8 +89,9 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   const { setActiveAccountId } = useSession()
 
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
-  // The open message and the folder it lives in, which is not always the open folder:
-  // a search result can come from any folder (012 US1, F1).
+  // The open message, the folder it lives in (not always the open folder: a search
+  // result can come from any folder, 012 US1, F1) and that folder's UIDVALIDITY, which
+  // the reading pane's actions send (012 US4).
   const [selectedMessage, setSelectedMessage] = useState<ListRow | null>(null)
   const selectedKey = selectedMessage ? keyOf(selectedMessage) : null
   const [composing, setComposing] = useState(false)
@@ -188,7 +189,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // the open message only when it lives there (a search result may not).
   const openIsInFolder = selectedMessage !== null && selectedMessage.folder === selectedFolder
   const live = useLiveFolder(accountId, selectedFolder, {
-    onInsert: (rows) => messageListRef.current?.applyLive.insert(rows),
+    onInsert: (rows, uidValidity) => messageListRef.current?.applyLive.insert(rows, uidValidity),
     onPreviews: (previews, uids) => messageListRef.current?.applyLive.previews(previews, uids),
     onRemoved: (uids) => {
       messageListRef.current?.applyLive.remove(uids)
@@ -238,15 +239,15 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     closeCompose()
   }
 
-  /** Opens `message`, which lives in `folder` (a search result's own folder, else
-   * the open one). */
-  function handleSelectMessage(message: MessageSummary, folder: string) {
+  /** Opens `row`, whose message lives in `row.folder` (a search result's own folder,
+   * else the open one). */
+  function handleSelectMessage(row: ListRow) {
     // Re-selecting the open message is not navigation: compose stays as it is.
-    if (selectedKey === rowKey(folder, message.uid)) {
-      openMessage({ folder, message })
+    if (selectedKey === keyOf(row)) {
+      openMessage(row)
       return
     }
-    guardDraft(() => openMessage({ folder, message }))
+    guardDraft(() => openMessage(row))
   }
 
   function openMessage(row: ListRow) {
@@ -277,12 +278,14 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     )
       return
     try {
-      await setMessageFlags(accountId, folder, uid, ['\\Seen'], [])
+      await setMessageFlags(accountId, folder, uid, ['\\Seen'], [], open.uidValidity)
       messageListRef.current?.markRead(folder, uid)
       refetchFolders()
     } catch (err) {
       // Best-effort (see above): the message is open either way, so log, don't show.
       console.warn('Mark-as-read on open failed', err)
+      // The folder's numbering changed: the list's UIDs are stale (012 US4).
+      if (isUidValidityChanged(err)) messageListRef.current?.uidValidityChanged()
     }
   }
 
@@ -371,14 +374,12 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 
   function handleSelectPreviousMessage() {
     if (!hasPreviousMessage) return
-    const previous = messageOrder[currentMessageIndex - 1]
-    handleSelectMessage(previous.message, previous.folder)
+    handleSelectMessage(messageOrder[currentMessageIndex - 1])
   }
 
   function handleSelectNextMessage() {
     if (!hasNextMessage) return
-    const next = messageOrder[currentMessageIndex + 1]
-    handleSelectMessage(next.message, next.folder)
+    handleSelectMessage(messageOrder[currentMessageIndex + 1])
   }
 
   /** Called by `MessageList`'s row archive/delete actions when the removed message
@@ -480,6 +481,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   accountId={accountId}
                   folder={selectedMessage?.folder ?? null}
                   uid={selectedMessage?.message.uid ?? null}
+                  uidValidity={selectedMessage?.uidValidity}
                   envelope={selectedMessage?.message.envelope}
                   specialFolders={specialFolders}
                   folders={folders}
@@ -494,6 +496,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   onLoaded={(folder, uid) => void handleBodyLoaded(folder, uid)}
                   onNotFound={handleBodyNotFound}
                   onFoldersChanged={refetchFolders}
+                  onUidValidityChanged={() => messageListRef.current?.uidValidityChanged()}
                   onPrevious={handleSelectPreviousMessage}
                   onNext={handleSelectNextMessage}
                   hasPrevious={hasPreviousMessage}

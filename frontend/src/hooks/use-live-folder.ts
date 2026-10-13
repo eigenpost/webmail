@@ -27,7 +27,8 @@ export interface LiveFlagChange {
 }
 
 export interface LiveFolderHandlers {
-  onInsert: (rows: MessageSummary[]) => void
+  /** `uidValidity` is the folder's, reported with `rows` (specs/012). */
+  onInsert: (rows: MessageSummary[], uidValidity: number) => void
   onPreviews: (previews: Record<number, string>, uids: number[]) => void
   onRemoved: (uids: number[]) => void
   onFlags: (changes: LiveFlagChange[]) => void
@@ -72,9 +73,9 @@ export function useLiveFolder(
     /** Fetches and inserts one chunk of new UIDs; its failure leaves the other chunks alone. */
     const insertNew = (chunk: number[]) =>
       listMessagesByUid(accountId, folder, chunk, { deferPreviews: true }, undefined, aborter.signal)
-        .then(({ messages: added }) => {
+        .then(({ messages: added, uidValidity }) => {
           if (!active || added.length === 0) return
-          h().onInsert(added)
+          h().onInsert(added, uidValidity)
           const pending = added.map((r) => r.uid)
           return fetchAllPreviews(accountId, folder, pending)
             .catch((err: unknown): Record<number, string> => {

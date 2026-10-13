@@ -7,9 +7,9 @@ export interface MessageListProps {
   folder: string | null
   /** The open message's row key (`rowKey(folder, uid)`), or `null`. */
   selectedKey: string | null
-  /** `folder` is the folder the message lives in: a search result's own, else the
-   * open folder (012 US1). */
-  onSelectMessage: (message: MessageSummary, folder: string) => void
+  /** The row opened: its `folder` is the one the message lives in (a search result's
+   * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
+  onSelectMessage: (row: ListRow) => void
   specialFolders?: SpecialFolders | null
   /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
    * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
@@ -57,6 +57,9 @@ export interface MessageListHandle {
   markRead: (folder: string, uid: number) => void
   /** Mirrors `markRead` after `message-view.tsx`'s "Mark unread" succeeds. */
   markUnread: (folder: string, uid: number) => void
+  /** An action outside the list (the reading pane) was refused with
+   * `uid_validity_changed`: reload the folder's list (once per call). */
+  uidValidityChanged: () => void
   /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */
@@ -65,8 +68,9 @@ export interface MessageListHandle {
 
 /** The list mutations a live update can make. */
 export interface LiveListActions {
-  /** Puts new messages at the top, skipping any already listed. */
-  insert: (rows: MessageSummary[]) => void
+  /** Puts new messages at their sorted place, skipping any already listed.
+   * `uidValidity` is the folder's from the fetch that returned them. */
+  insert: (rows: MessageSummary[], uidValidity?: number) => void
   /** Fills in previews of rows inserted with `previewPending`. */
   previews: (previews: Record<number, string>, uids: number[]) => void
   /** Drops rows (and their selection). */
@@ -122,6 +126,8 @@ export interface PendingUndo {
    * server didn't report a new UID (no UIDPLUS support) — Undo is unavailable in that
    * case (see `handleUndo`), since there's no reliable way to address the message. */
   uidInDestFolder: number | null
+  /** `destFolder`'s UIDVALIDITY from the move response, sent with Undo. */
+  destUidValidity?: number
   /** True when this action originated from a rendered `SearchResult` row rather than
    * the normal accumulated folder list — Undo then restores into the search results
    * list instead of the accumulated one. */
@@ -143,6 +149,8 @@ export interface BulkUndoItem {
    * `applyBulkSuccess`'s `unrestorableCount` split), mirroring `PendingUndo`'s
    * single-message contract. */
   uidInDestFolder: number
+  /** The destination's UIDVALIDITY from the bulk response, sent with Undo. */
+  destUidValidity?: number
   /** Removed from the folder's list. */
   inList: boolean
   /** Removed from the search results. */

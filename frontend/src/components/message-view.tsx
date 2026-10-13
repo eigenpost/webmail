@@ -51,6 +51,7 @@ import {
   authorizedFetch,
   downloadAuthorizedFile,
   fetchBodyPartUrl,
+  isUidValidityChanged,
   moveMessage,
   permanentlyDeleteMessage,
   setMessageFlags,
@@ -125,6 +126,12 @@ export interface MessageViewProps {
    * differ from the folder open in the list). */
   folder: string | null
   uid: number | null
+  /** `folder`'s UIDVALIDITY when `uid` was listed: sent with every action here
+   * (specs/012). */
+  uidValidity?: number
+  /** An action was refused with `uid_validity_changed` (the folder's numbering
+   * changed): `App.tsx` reloads the list. Called once per refused action. */
+  onUidValidityChanged?: () => void
   /**
    * The envelope IMAP already parsed server-side (`MessageSummary.envelope`, threaded
    * down from `use-messages.ts` via `message-list.tsx`). Preferred over re-deriving
@@ -216,6 +223,8 @@ function describeActionError(err: unknown): string {
         return 'Sign in again'
       case 'not_found':
         return 'Message not found'
+      case 'uid_validity_changed':
+        return 'Folder changed'
       default:
         return err.message || 'Something went wrong performing that action.'
     }
@@ -330,6 +339,8 @@ export function MessageView({
   accountId,
   folder,
   uid,
+  uidValidity,
+  onUidValidityChanged,
   envelope,
   specialFolders,
   folders = null,
@@ -501,11 +512,11 @@ export function MessageView({
     setActionPending(true)
     setActionError(null)
     try {
-      await moveMessage(accountId, currentFolder, currentUid, destFolder)
+      await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
       onMessageMoved?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      showActionError(err)
     } finally {
       setActionPending(false)
       endMove()
@@ -513,6 +524,11 @@ export function MessageView({
   }
 
   const currentKey = rowKey(currentFolder, currentUid)
+
+  function showActionError(err: unknown) {
+    setActionError(describeActionError(err))
+    if (isUidValidityChanged(err)) onUidValidityChanged?.()
+  }
 
   function beginMove() {
     onMoveStart?.(currentFolder, currentUid)
@@ -541,12 +557,13 @@ export function MessageView({
     setPermanentDeletePending(true)
     setPermanentDeleteError(null)
     try {
-      await permanentlyDeleteMessage(accountId, currentUid)
+      await permanentlyDeleteMessage(accountId, currentUid, uidValidity)
       setPermanentDeleteOpen(false)
       onMessageMoved?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
       setPermanentDeleteError(describeActionError(err))
+      if (isUidValidityChanged(err)) onUidValidityChanged?.()
     } finally {
       setPermanentDeletePending(false)
       endMove()
@@ -564,11 +581,11 @@ export function MessageView({
     setActionPending(true)
     setActionError(null)
     try {
-      await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'])
+      await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'], uidValidity)
       onMarkedUnread?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      showActionError(err)
     } finally {
       setActionPending(false)
     }
@@ -997,6 +1014,8 @@ export function MessageView({
         accountId={accountId}
         folder={currentFolder}
         uid={currentUid}
+        uidValidity={uidValidity}
+        onUidValidityChanged={onUidValidityChanged}
         folders={folders}
       />
 

@@ -40,10 +40,19 @@
  * carries the folder's name and is the one place always visible while Trash is open.
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
-import { BULK_ACTION_MAX_TARGETS, bulkMessageAction, emptyTrash, moveMessage, setMessageFlags } from '@/lib/api'
+import {
+  ApiError,
+  BULK_ACTION_MAX_TARGETS,
+  bulkMessageAction,
+  emptyTrash,
+  isUidValidityChanged,
+  isUidValidityChangedResult,
+  moveMessage,
+  setMessageFlags,
+} from '@/lib/api'
 import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
-import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchResult, SearchScope } from '@/lib/api-types'
+import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchScope } from '@/lib/api-types'
 import { BulkFailures, EmptyTrashDialog, LargeBulkActionDialog, UndoBanner } from './bulk-actions'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { buildBulkRequest, describeActionError, isComposeOnlyFolder } from './helpers'
@@ -73,6 +82,18 @@ import {
   type PendingBulkUndo,
   type PendingUndo,
 } from './types'
+
+/** The generation of the folder list and of the search results when an action started. */
+interface Generations {
+  list: number
+  search: number
+}
+
+/** Undo's target no longer exists where it was moved to (removed, or the destination's
+ * numbering changed), so retrying cannot succeed. */
+function isUndoTargetGone(err: unknown): boolean {
+  return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
+}
 
 /** The flag change a bulk set_flags kind makes. */
 function flagChange(kind: BulkActionKind): { add: string[]; remove: string[] } {
@@ -196,12 +217,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setPendingLargeBulkAction(null)
   }, [accountId, folder, resetList, resetSearch])
 
-  const { data, error, dataFor, loading, refetch } = useMessages(accountId, folder, win)
+  const { data, uidValidity: dataUidValidity, error, dataFor, loading, refetch } = useMessages(accountId, folder, win)
   const {
     hasActiveSearch,
     results: searchResultsData,
     error: searchError,
     loading: searchLoading,
+    refetch: refetchSearch,
   } = useMessageSearch(accountId, searchQuery, searchScope, folder)
 
   // Each new set of search results is a fresh list: rows, selection and all.
@@ -227,12 +249,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }
 
   const listShown: ListRow[] = useMemo(
-    () => list.rows.map((row) => ({ folder: row.folder, message: displayMessage(list.previews, row) })),
+    () => list.rows.map((row) => ({ ...row, message: displayMessage(list.previews, row) })),
     [list.rows, list.previews],
   )
   const accumulated = useMemo(() => listShown.map((row) => row.message), [listShown])
-  const searchResultsList: SearchResult[] = useMemo(
-    () => search.rows.map((row) => ({ folder: row.folder, message: displayMessage(search.previews, row) })),
+  const searchResultsList: ListRow[] = useMemo(
+    () => search.rows.map((row) => ({ ...row, message: displayMessage(search.previews, row) })),
     [search.rows, search.previews],
   )
 
@@ -277,11 +299,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (data === null) return
     const generation = pageKind.current === 'more' ? listGeneration.current : resetList()
     const pageFolder = dataFor.folder
+    const pageUidValidity = dataUidValidity ?? undefined
     listDispatch({
       type: 'pageLoaded',
       generation,
-      rows: data.map((message) => ({ folder: pageFolder, message })),
+      rows: data.map((message) => ({ folder: pageFolder, message, uidValidity: pageUidValidity })),
       hasMore: data.length >= PAGE_SIZE,
+      uidValidity: pageUidValidity,
     })
 
     const pending = data.filter((m) => m.previewPending).map((m) => m.uid)
@@ -291,7 +315,68 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       .then((previews) => {
         listDispatch({ type: 'previewsLoaded', generation, folder: pageFolder, previews, uids: pending })
       })
-  }, [data, error, dataFor, accountId, folder, resetList])
+  }, [data, dataUidValidity, error, dataFor, accountId, folder, resetList])
+
+  // Reloads the folder from its first page on a new generation. The reloaded page
+  // starts a fresh list when it lands (the data effect above).
+  const reloadList = useCallback(() => {
+    pageKind.current = 'first'
+    pageBusy.current = true
+    resetList()
+    setWin({ limit: PAGE_SIZE })
+    refetch()
+  }, [resetList, refetch])
+
+  // The folder's numbering changed under the list (a page, live row or action reported
+  // a different UIDVALIDITY): its UIDs no longer name the same messages (specs/012).
+  useEffect(() => {
+    if (list.stale) reloadList()
+  }, [list.stale, reloadList])
+
+  // The same for the search results: the search runs again on a new generation.
+  useEffect(() => {
+    if (!search.stale) return
+    resetSearch()
+    refetchSearch()
+  }, [search.stale, resetSearch, refetchSearch])
+
+  /** The generation each list is on when an action starts. */
+  function currentGenerations(): Generations {
+    return { list: listGeneration.current, search: searchGeneration.current }
+  }
+
+  /** An action started on `gens` was refused with `uid_validity_changed` for rows of
+   * `rowFolders`: reload the search results when it acted on them, and the folder list
+   * when it acted on it or on rows of the open folder. Once per action: a list ignores
+   * later reports for a generation it has left. */
+  function reloadStale(gens: Generations, fromSearch: boolean, rowFolders: string[]) {
+    if (fromSearch) searchDispatch({ type: 'uidValidityChanged', generation: gens.search })
+    if (!fromSearch || rowFolders.some((rowFolder) => rowFolder === folder)) {
+      listDispatch({ type: 'uidValidityChanged', generation: gens.list })
+    }
+  }
+
+  /** Shows an action's error, reloading what `uid_validity_changed` made stale. */
+  function handleActionError(err: unknown, gens: Generations, fromSearch: boolean, rowFolder: string) {
+    setActionError(describeActionError(err))
+    if (isUidValidityChanged(err)) reloadStale(gens, fromSearch, [rowFolder])
+  }
+
+  /** The UIDVALIDITY to send with an action on `rowFolder:uid`: the row's own, else (a
+   * folder row) the folder's. */
+  function uidValidityOf(rowFolder: string, uid: number, isSearchRow: boolean): number | undefined {
+    const state = isSearchRow ? search : list
+    const key = rowKey(rowFolder, uid)
+    const row = state.rows.find((candidate) => keyOf(candidate) === key)
+    if (row?.uidValidity !== undefined) return row.uidValidity
+    return !isSearchRow && rowFolder === folder ? (list.uidValidity ?? undefined) : undefined
+  }
+
+  /** A row was clicked: report it with its folder's UIDVALIDITY. */
+  function selectMessage(message: MessageSummary, rowFolder: string) {
+    const uidValidity = uidValidityOf(rowFolder, message.uid, isShowingSearchResults)
+    onSelectMessage({ folder: rowFolder, message, uidValidity })
+  }
 
   // Cursors off the last loaded page (`list.pages`): ListMessages sorts by envelope
   // date rather than uid, so `before`/`beforeDate` travel together
@@ -318,7 +403,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const next = nextAfterRemoval(from.rows, new Set([key]), key)
     listDispatch({ type: 'moved', keys: [key] })
     searchDispatch({ type: 'moved', keys: [key] })
-    return next ? { folder: next.folder, message: displayMessage(from.previews, next) } : null
+    return next ? { ...next, message: displayMessage(from.previews, next) } : null
   }
 
   function setFlagsEverywhere(key: string, add: string[], remove: string[]) {
@@ -331,10 +416,18 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     removeMessage: (rowFolder, uid) => removeEverywhere(isShowingSearchResults ? search : list, rowKey(rowFolder, uid)),
     markRead: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), ['\\Seen'], []),
     markUnread: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), [], ['\\Seen']),
+    uidValidityChanged: () => {
+      const gens = currentGenerations()
+      listDispatch({ type: 'uidValidityChanged', generation: gens.list })
+      if (isShowingSearchResults) searchDispatch({ type: 'uidValidityChanged', generation: gens.search })
+    },
     applyLive: {
-      insert: (rows) => {
+      insert: (rows, rowsUidValidity) => {
         if (folder === null) return
-        listDispatch({ type: 'liveNew', rows: rows.map((message) => ({ folder, message })) })
+        listDispatch({
+          type: 'liveNew',
+          rows: rows.map((message) => ({ folder, message, uidValidity: rowsUidValidity })),
+        })
       },
       previews: (previews, uids) => {
         if (folder === null) return
@@ -386,11 +479,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     event.stopPropagation()
     event.preventDefault()
     const isUnread = !message.flags.includes('\\Seen')
+    const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
+    const gens = currentGenerations()
     try {
       if (isUnread) {
-        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Seen'], [])
+        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Seen'], [], uidValidity)
       } else {
-        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Seen'])
+        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Seen'], uidValidity)
       }
       setActionError(null)
       dispatchTo(isSearchRow)({
@@ -405,7 +500,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       onReadStateChanged?.(messageFolder, message.uid, isUnread)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      handleActionError(err, gens, isSearchRow, messageFolder)
     }
   }
 
@@ -420,11 +515,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     event.stopPropagation()
     event.preventDefault()
     const isFlagged = message.flags.includes('\\Flagged')
+    const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
+    const gens = currentGenerations()
     try {
       if (isFlagged) {
-        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Flagged'])
+        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Flagged'], uidValidity)
       } else {
-        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Flagged'], [])
+        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Flagged'], [], uidValidity)
       }
       setActionError(null)
       dispatchTo(isSearchRow)({
@@ -435,7 +532,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       })
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      handleActionError(err, gens, isSearchRow, messageFolder)
     }
   }
 
@@ -455,8 +552,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   ) {
     event?.stopPropagation()
     event?.preventDefault()
+    const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
+    const gens = currentGenerations()
     try {
-      const { newUid } = await moveMessage(accountId, messageFolder, message.uid, destFolder)
+      const moved = await moveMessage(accountId, messageFolder, message.uid, destFolder, uidValidity)
       setActionError(null)
       const key = rowKey(messageFolder, message.uid)
       // Read after the await: the rows and the open message as they are now. The next
@@ -472,12 +571,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         kind,
         sourceFolder: messageFolder,
         destFolder,
-        uidInDestFolder: newUid,
+        uidInDestFolder: moved.newUid,
+        destUidValidity: moved.uidValidity,
         fromSearch: isSearchRow,
       })
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      handleActionError(err, gens, isSearchRow, messageFolder)
     }
   }
 
@@ -492,23 +592,32 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     // to move back — moving undo.message.uid would address whatever message now
     // happens to hold that UID number in destFolder.
     if (undo.uidInDestFolder === null) return
-    const generation = undo.fromSearch ? searchGeneration.current : listGeneration.current
+    const gens = currentGenerations()
+    const generation = undo.fromSearch ? gens.search : gens.list
     try {
-      const { newUid } = await moveMessage(accountId, undo.destFolder, undo.uidInDestFolder, undo.sourceFolder)
+      const restored = await moveMessage(
+        accountId,
+        undo.destFolder,
+        undo.uidInDestFolder,
+        undo.sourceFolder,
+        undo.destUidValidity,
+      )
       setActionError(null)
       // The restored message gets yet another new UID back in `sourceFolder` (moving
       // it back is still a move) — reflect that rather than resurrecting the stale
       // pre-move UID, which would desync this row from what's really in the mailbox.
-      const restoredMessage = newUid !== null ? { ...undo.message, uid: newUid } : undo.message
+      const restoredMessage = restored.newUid !== null ? { ...undo.message, uid: restored.newUid } : undo.message
       dispatchTo(undo.fromSearch)({
         type: 'liveNew',
         generation,
-        rows: [{ folder: undo.sourceFolder, message: restoredMessage }],
+        rows: [{ folder: undo.sourceFolder, message: restoredMessage, uidValidity: restored.uidValidity }],
       })
       setUndo(null)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      handleActionError(err, gens, undo.fromSearch, undo.destFolder)
+      // The message is no longer at `uidInDestFolder`: Undo can never succeed.
+      if (isUndoTargetGone(err)) setUndo((current) => (current === undo ? null : current))
     }
   }
 
@@ -518,12 +627,22 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * can rather than all-or-nothing: one failed move shouldn't strand every other
    * message that undid successfully back in the wrong folder. */
   async function handleUndoBulk(bulkUndo: PendingBulkUndo) {
-    const generations = { list: listGeneration.current, search: searchGeneration.current }
+    const generations = currentGenerations()
     const outcomes = await Promise.allSettled(
       bulkUndo.items.map((item) =>
-        moveMessage(accountId, bulkUndo.destFolder, item.uidInDestFolder, item.sourceFolder),
+        moveMessage(accountId, bulkUndo.destFolder, item.uidInDestFolder, item.sourceFolder, item.destUidValidity),
       ),
     )
+    const failure = (i: number): unknown => {
+      const outcome = outcomes[i]
+      return outcome.status === 'rejected' ? outcome.reason : null
+    }
+    const stale = bulkUndo.items.filter((_, i) => isUidValidityChanged(failure(i)))
+    if (stale.some((item) => item.inSearch)) searchDispatch({ type: 'uidValidityChanged', generation: generations.search })
+    if (stale.some((item) => item.inList)) listDispatch({ type: 'uidValidityChanged', generation: generations.list })
+    // Items that failed for another reason (e.g. the server was unreachable) can be
+    // undone again; those whose destination message is gone cannot.
+    const retry = bulkUndo.items.filter((_, i) => outcomes[i].status === 'rejected' && !isUndoTargetGone(failure(i)))
 
     const restoredToList: ListRow[] = []
     const restoredToSearch: ListRow[] = []
@@ -538,7 +657,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       // Same reasoning as the single-message path: the restored message gets yet
       // another new UID back in `sourceFolder`.
       const restoredMessage = outcome.value.newUid !== null ? { ...item.message, uid: outcome.value.newUid } : item.message
-      const row = { folder: item.sourceFolder, message: restoredMessage }
+      const row = { folder: item.sourceFolder, message: restoredMessage, uidValidity: outcome.value.uidValidity }
       if (item.inList) restoredToList.push(row)
       if (item.inSearch) restoredToSearch.push(row)
     })
@@ -550,7 +669,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       searchDispatch({ type: 'liveNew', generation: generations.search, rows: restoredToSearch })
     }
 
-    setUndo(null)
+    setUndo((current) => {
+      if (current !== bulkUndo) return current
+      return retry.length === 0 ? null : { ...bulkUndo, items: retry, succeededCount: retry.length }
+    })
     if (failedCount === 0) {
       setActionError(null)
     } else {
@@ -663,7 +785,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       searchDispatch({ type: 'moved', keys })
 
       if (openWasRemoved) {
-        onMessageRemoved?.(next ? { folder: next.folder, message: displayMessage(from.previews, next) } : null)
+        onMessageRemoved?.(next ? { ...next, message: displayMessage(from.previews, next) } : null)
       }
 
       if (!undoDestFolder) return null
@@ -681,6 +803,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           message,
           sourceFolder: r.folder,
           uidInDestFolder,
+          destUidValidity: r.uidValidity,
           inList: inList.has(key),
           inSearch: inSearch.has(key),
         })
@@ -727,11 +850,22 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setBulkError(null)
     setBulkFailures([])
     setBulkPending(true)
+    const gens = currentGenerations()
+    const fromSearch = isShowingSearchResults
     try {
       const request = buildBulkRequest(kind, targets, destFolder)
       const { results } = await bulkMessageAction(accountId, request)
       const succeeded = results.filter((r) => r.error === null)
       const failed = results.filter((r) => r.error !== null)
+      // A target refused for a changed folder numbering: reload once (specs/012).
+      const staleTargets = failed.filter(isUidValidityChangedResult)
+      if (staleTargets.length > 0) {
+        reloadStale(
+          gens,
+          fromSearch,
+          staleTargets.map((r) => r.folder),
+        )
+      }
       // Delete has no explicit destFolder of its own (the server resolves Trash),
       // but Undo still needs to know where these messages actually ended up.
       const undoDestFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : destFolder
@@ -748,6 +882,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       }
     } catch (err) {
       setBulkError(describeActionError(err))
+      if (isUidValidityChanged(err)) {
+        reloadStale(
+          gens,
+          fromSearch,
+          targets.map((t) => t.folder),
+        )
+      }
     } finally {
       setBulkPending(false)
       setBulkMoveDest('')
@@ -909,7 +1050,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         folder={folder}
         selectedKey={selectedKey}
         specialFolders={specialFolders}
-        onSelectMessage={onSelectMessage}
+        onSelectMessage={selectMessage}
         accumulated={accumulated}
         hasMore={list.pages.hasMore}
         loading={loading || list.pages.loading}
