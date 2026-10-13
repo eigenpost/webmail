@@ -1,10 +1,11 @@
-import { forwardRef, useEffect, useImperativeHandle, useState, type ReactNode } from 'react'
+import { forwardRef, useEffect, useImperativeHandle, useState, useSyncExternalStore, type ReactNode } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import type { AppSidebarProps } from '@/components/app-sidebar'
 import type { MessageListHandle, MessageListProps } from '@/components/message-list'
 import type { MessageViewProps } from '@/components/message-view'
+import { useAccountSwitch } from '@/context/account-switch-context'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary } from '@/lib/api-types'
 
@@ -30,6 +31,7 @@ vi.mock('@/components/app-sidebar', () => ({
       <button type="button" onClick={onCompose}>
         New message
       </button>
+      <SwitchToBob />
       {folders?.map((folder) => (
         <button key={folder.name} type="button" onClick={() => onSelectFolder(folder.name)}>
           {`Folder ${folder.name}`}
@@ -40,10 +42,13 @@ vi.mock('@/components/app-sidebar', () => ({
 }))
 vi.mock('@/components/message-list', () => ({
   MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList(
-    { folder, onSelectMessage, onMessagesChanged },
+    { accountId, folder, onSelectMessage, onMessagesChanged },
     ref,
   ) {
     const [rows, setRows] = useState(messages)
+    // Stands in for the real list's Undo banner after an archive.
+    const [undo, setUndo] = useState(false)
+    listAccountIds.push(accountId)
     useEffect(() => onMessagesChanged?.(rows), [rows, onMessagesChanged])
     useImperativeHandle(ref, () => ({
       removeMessage: (uid) => {
@@ -63,45 +68,75 @@ vi.mock('@/components/message-list', () => ({
       },
     }))
     return (
-      <ul aria-label={`List ${folder}`}>
-        {rows.map((message) => (
-          <li key={message.uid}>
-            <button type="button" onClick={() => onSelectMessage(message)}>
-              {`Open ${message.envelope.subject}`}
-            </button>
-          </li>
-        ))}
-      </ul>
+      <>
+        <ul aria-label={`List ${folder}`}>
+          {rows.map((message) => (
+            <li key={message.uid}>
+              <button type="button" onClick={() => onSelectMessage(message)}>
+                {`Open ${message.envelope.subject}`}
+              </button>
+            </li>
+          ))}
+        </ul>
+        <button type="button" onClick={() => setUndo(true)}>
+          Archive
+        </button>
+        {undo && <button type="button">Undo</button>}
+      </>
     )
   }),
 }))
 vi.mock('@/components/message-view', () => ({
-  MessageView: ({ uid, gone, onReply, onMoveStart, onMessageMoved, onBackToList }: MessageViewProps) =>
-    uid === null ? null : gone ? (
-      <p>Gone</p>
-    ) : (
-      <article aria-label={`Message ${uid}`}>
-        <button type="button" onClick={() => onReply?.({ to: 'bob@example.com', subject: `Re: ${uid}`, body: '> hi' })}>
-          Reply
-        </button>
-        <button type="button" onClick={() => onReply?.({ subject: `Fwd: ${uid}`, body: '> hi' })}>
-          Forward
-        </button>
-        <button
-          type="button"
-          onClick={() => {
-            onMoveStart?.(uid)
-            void pendingMove.promise.then(() => onMessageMoved?.(uid))
-          }}
-        >
-          Delete
-        </button>
-        <button type="button" onClick={onBackToList}>
-          Back
-        </button>
-      </article>
-    ),
+  MessageView: (props: MessageViewProps) => <FakeMessageView {...props} />,
 }))
+
+// Loads the body through `fetchBody` with no cancellation of its own, like a request
+// that is still in flight when the account changes.
+function FakeMessageView({ accountId, uid, gone, onReply, onMoveStart, onMessageMoved, onBackToList }: MessageViewProps) {
+  const [body, setBody] = useState<string | null>(null)
+  useEffect(() => {
+    if (uid === null) return
+    void fetchBody(accountId, uid).then(setBody)
+  }, [accountId, uid])
+  if (uid === null) return null
+  if (gone) return <p>Gone</p>
+  return (
+    <article aria-label={`Message ${uid}`}>
+      {body && <p>{body}</p>}
+      <button type="button" onClick={() => onReply?.({ to: 'bob@example.com', subject: `Re: ${uid}`, body: '> hi' })}>
+        Reply
+      </button>
+      <button type="button" onClick={() => onReply?.({ subject: `Fwd: ${uid}`, body: '> hi' })}>
+        Forward
+      </button>
+      <button
+        type="button"
+        onClick={() => {
+          onMoveStart?.(uid)
+          void pendingMove.promise.then(() => onMessageMoved?.(uid))
+        }}
+      >
+        Delete
+      </button>
+      <button type="button" onClick={onBackToList}>
+        Back
+      </button>
+    </article>
+  )
+}
+
+function SwitchToBob() {
+  const { requestAccountSwitch } = useAccountSwitch()
+  return (
+    <button type="button" onClick={() => requestAccountSwitch('acct-2')}>
+      Switch to acct-2
+    </button>
+  )
+}
+
+let fetchBody = vi.fn((accountId: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
+// The accountId of every MessageList render, in order.
+let listAccountIds: string[] = []
 
 // The reading pane's Delete resolves when the test calls `pendingMove.resolve()`.
 let pendingMove = deferred()
@@ -153,6 +188,8 @@ function makeSession(): SessionContextValue {
 
 beforeEach(() => {
   pendingMove = deferred()
+  fetchBody = vi.fn((accountId: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
+  listAccountIds = []
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
     data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -366,5 +403,152 @@ describe('App compose resize handle', () => {
     fireEvent.keyDown(handle, { key: 'ArrowDown' })
     fireEvent.keyDown(handle, { key: 'ArrowDown' })
     expect(Number(handle.getAttribute('aria-valuenow'))).toBeLessThan(start)
+  })
+})
+
+describe('App account switch', () => {
+  // A session whose active account really changes, so the mailbox re-renders.
+  let activeAccountId = 'acct-1'
+  const listeners = new Set<() => void>()
+  const setActiveAccountId = vi.fn((id: string | null) => {
+    activeAccountId = id ?? 'acct-1'
+    listeners.forEach((listener) => listener())
+  })
+  function subscribe(listener: () => void) {
+    listeners.add(listener)
+    return () => listeners.delete(listener)
+  }
+  const sessionBase = makeSession()
+  function useSwitchableSession(): SessionContextValue {
+    const id = useSyncExternalStore(subscribe, () => activeAccountId)
+    return { ...sessionBase, activeAccountId: id, setActiveAccountId }
+  }
+
+  const foldersA = {
+    data: [
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 },
+      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 },
+    ],
+    specialFolders: { trash: null, archive: null },
+    error: null,
+    loading: false,
+    refetch: vi.fn(),
+    setFolderCounts: vi.fn(),
+  }
+  // B has no "Work" folder.
+  const foldersB = {
+    ...foldersA,
+    data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 }],
+  }
+
+  beforeEach(() => {
+    activeAccountId = 'acct-1'
+    setActiveAccountId.mockClear()
+    vi.mocked(useSession).mockImplementation(useSwitchableSession)
+    vi.mocked(useAccounts).mockReturnValue({
+      data: [
+        { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
+        { id: 'acct-2', imapUsername: 'bob@example.com', isPrimary: false, credentialStatus: 'ok' },
+      ],
+      error: null,
+      loading: false,
+      refetch: vi.fn(),
+    })
+    vi.mocked(useFolders).mockImplementation((accountId) => (accountId === 'acct-2' ? foldersB : foldersA))
+  })
+
+  /** In A: opens Work, opens message 1, archives (Undo showing). */
+  async function openWorkMessageInA() {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Folder Work' }))
+    await screen.findByRole('list', { name: 'List Work' })
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+    expect(await screen.findByText('Body acct-1 1')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+  }
+
+  it("shows B's INBOX with nothing open and no Undo", async () => {
+    await openWorkMessageInA()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+
+    expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    expect(listAccountIds.at(-1)).toBe('acct-2')
+    expect(screen.queryByRole('list', { name: 'List Work' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    expect(vi.mocked(useLiveFolder).mock.lastCall?.slice(0, 2)).toEqual(['acct-2', 'INBOX'])
+  })
+
+  it("a late body response for A does not render after the switch", async () => {
+    let resolveA: (body: string) => void = () => {}
+    fetchBody.mockImplementation((accountId: string, uid: number) =>
+      accountId === 'acct-1'
+        ? new Promise<string>((resolve) => {
+            resolveA = resolve
+          })
+        : Promise.resolve(`Body ${accountId} ${uid}`),
+    )
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+    await act(async () => resolveA('Body acct-1 1'))
+
+    expect(screen.queryByText('Body acct-1 1')).not.toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+
+  it("A's live stream emitting after the switch changes nothing", async () => {
+    await openWorkMessageInA()
+    const handlersA = vi.mocked(useLiveFolder).mock.calls.filter(([accountId]) => accountId === 'acct-1').at(-1)?.[2]
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+    await screen.findByRole('list', { name: 'List INBOX' })
+    act(() => {
+      handlersA?.onRemoved?.([1, 2])
+      handlersA?.onFolderGone?.()
+    })
+
+    expect(screen.getByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: /^Open message/ })).toHaveLength(3)
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText('Gone')).not.toBeInTheDocument()
+  })
+
+  it('asks "Discard draft?" before switching over a typed draft', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+    expect(await screen.findByRole('alertdialog', { name: 'Discard draft?' })).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(setActiveAccountId).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+    expect(screen.getByLabelText('From')).toHaveValue('alice@example.com')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+    await screen.findByRole('alertdialog', { name: 'Discard draft?' })
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+
+    await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-2'))
+    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+    expect(listAccountIds.at(-1)).toBe('acct-2')
+  })
+
+  it('switches at once when compose is clean', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(setActiveAccountId).toHaveBeenCalledWith('acct-2')
+    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
   })
 })

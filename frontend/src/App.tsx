@@ -20,6 +20,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { AccountSwitchContext } from '@/context/account-switch-context'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
@@ -28,19 +29,21 @@ import { useSession } from '@/hooks/use-session'
 import { setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { cn } from '@/lib/utils'
-import type { MessageSummary } from '@/lib/api-types'
+import type { AccountListItem, MessageSummary } from '@/lib/api-types'
 
 /**
  * Once a person is authenticated, `session-context.tsx`'s `activeAccountId` starts out
  * `null` until `use-accounts.ts`'s first fetch resolves and a primary account can be
  * selected (data-model.md's "initialized to the primary account's id on login" note).
- * `MailboxView` owns that one-time initialization itself (rather than relying on
- * `nav-user.tsx`'s account menu to do it as a side effect of being rendered) so every
- * child that needs a real `accountId` — `FolderList`, `MessageList`, `MessageView`,
- * `FiltersButton`, `ComposeView` — can assume a non-null id and never falls back to
- * a fake one (T058 removed the prior hardcoded-fallback-account-id bridge).
+ * `Mailbox` owns that one-time initialization itself (rather than relying on
+ * `nav-user.tsx`'s account menu to do it as a side effect of being rendered) so
+ * `MailboxView` and every child that needs a real `accountId` can assume a non-null id.
+ *
+ * `MailboxView` is keyed by the account: switching account remounts it, so folder,
+ * open message, selection, search, Undo, list state and the live stream all start
+ * clean and the old account's requests are dropped (spec 012 US2, research R2).
  */
-function MailboxView() {
+function Mailbox() {
   const { activeAccountId, setActiveAccountId } = useSession()
   const { data: accounts, loading, error } = useAccounts()
 
@@ -51,6 +54,38 @@ function MailboxView() {
       setActiveAccountId(primary.id)
     }
   }, [accounts, activeAccountId, setActiveAccountId])
+
+  if (activeAccountId === null) {
+    if (error) {
+      return (
+        <div className="flex h-svh items-center justify-center p-4">
+          <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
+            Couldn't load your accounts: {error.message}
+          </div>
+        </div>
+      )
+    }
+    if (!loading && accounts && accounts.length === 0) {
+      // Shouldn't normally happen (login always establishes a primary account), but
+      // fail closed with a clear message rather than a blank screen if it does.
+      return (
+        <div className="flex h-svh items-center justify-center p-4">
+          <p className="text-sm text-muted-foreground">No accounts</p>
+        </div>
+      )
+    }
+    return (
+      <div className="flex h-svh items-center justify-center">
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      </div>
+    )
+  }
+
+  return <MailboxView key={activeAccountId} accountId={activeAccountId} accounts={accounts} />
+}
+
+function MailboxView({ accountId, accounts }: { accountId: string; accounts: AccountListItem[] | null }) {
+  const { setActiveAccountId } = useSession()
 
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
   const [selectedMessage, setSelectedMessage] = useState<MessageSummary | null>(null)
@@ -126,7 +161,7 @@ function MailboxView() {
     error: foldersError,
     refetch: refetchFolders,
     setFolderCounts,
-  } = useFolders(activeAccountId ?? '')
+  } = useFolders(accountId)
 
   // Once the folder list first loads, open a sensible default rather than leaving the
   // mailbox on a blank "no folder selected" state the person has to click past every
@@ -149,7 +184,7 @@ function MailboxView() {
   // Live updates for the open folder (specs/010 US4–US6): applied to the list in
   // place, so new mail appears without a refresh and the scroll position and the
   // open message stay put.
-  const live = useLiveFolder(activeAccountId ?? '', selectedFolder, {
+  const live = useLiveFolder(accountId, selectedFolder, {
     onInsert: (rows) => messageListRef.current?.applyLive.insert(rows),
     onPreviews: (previews, uids) => messageListRef.current?.applyLive.previews(previews, uids),
     onRemoved: (uids) => {
@@ -176,6 +211,13 @@ function MailboxView() {
     } else {
       action()
     }
+  }
+
+  /** The account switcher's request: asks "Discard draft?" first like any other
+   * navigation, then changes account (which remounts this view). */
+  function requestAccountSwitch(id: string) {
+    if (id === accountId) return
+    guardDraft(() => setActiveAccountId(id))
   }
 
   function handleSelectFolder(folderName: string) {
@@ -223,7 +265,6 @@ function MailboxView() {
     // is updated synchronously the moment that action happens, so it's the one check
     // that can't be fooled by stale data flowing back through a re-selection.
     if (
-      !activeAccountId ||
       selectedFolder === null ||
       // Sent and Drafts: read state means nothing there.
       folderIgnoresReadState(selectedFolder, folders) ||
@@ -232,7 +273,7 @@ function MailboxView() {
     )
       return
     try {
-      await setMessageFlags(activeAccountId, selectedFolder, message.uid, ['\\Seen'], [])
+      await setMessageFlags(accountId, selectedFolder, message.uid, ['\\Seen'], [])
       messageListRef.current?.markRead(message.uid)
       refetchFolders()
     } catch (err) {
@@ -359,33 +400,6 @@ function MailboxView() {
     moveStartOrders.current.set(uid, orderRef.current)
   }
 
-  if (activeAccountId === null) {
-    if (error) {
-      return (
-        <div className="flex h-svh items-center justify-center p-4">
-          <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
-            Couldn't load your accounts: {error.message}
-          </div>
-        </div>
-      )
-    }
-    if (!loading && accounts && accounts.length === 0) {
-      // Shouldn't normally happen (login always establishes a primary account), but
-      // fail closed with a clear message rather than a blank screen if it does.
-      return (
-        <div className="flex h-svh items-center justify-center p-4">
-          <p className="text-sm text-muted-foreground">No accounts</p>
-        </div>
-      )
-    }
-    return (
-      <div className="flex h-svh items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      </div>
-    )
-  }
-
-  const accountId = activeAccountId
   // Reply-All's self-exclusion match (specs/008-message-actions-frontend, research.md
   // §1) — the only "which address is me" signal available client-side, threaded from
   // this component's existing `useAccounts()` call rather than a new fetch.
@@ -399,139 +413,141 @@ function MailboxView() {
   const dockedCompose = composing && hasOpenMessage
 
   return (
-    <SidebarProvider className="h-svh">
-      <AppSidebar
-        accountId={accountId}
-        folders={folders}
-        foldersLoading={foldersLoading}
-        foldersError={foldersError}
-        selectedFolder={selectedFolder}
-        onSelectFolder={handleSelectFolder}
-        onCompose={handleCompose}
-      />
-      <SidebarInset>
-        <div className="grid min-h-0 flex-1 grid-cols-[24rem_1fr]">
-          <section className="flex min-h-0 flex-col border-r">
-            {folderNotice && (
-              <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
-                <span>{folderNotice}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setFolderNotice(null)}
-                  className="shrink-0 text-muted-foreground hover:text-foreground"
-                >
-                  Dismiss
-                </Button>
-              </div>
-            )}
-            <div className="min-h-0 flex-1">
-            <MessageList
-              ref={messageListRef}
-              accountId={accountId}
-              folder={selectedFolder}
-              selectedUid={selectedMessage?.uid ?? null}
-              onSelectMessage={handleSelectMessage}
-              specialFolders={specialFolders}
-              folders={folders}
-              onMessageRemoved={handleMessageRemoved}
-              onFoldersChanged={refetchFolders}
-              onMessagesChanged={setMessageOrder}
-              onReadStateChanged={(uid, read) => (read ? unprotectUnread(uid) : protectUnread(uid))}
-              liveReconnecting={live.reconnecting}
-            />
-            </div>
-          </section>
-          <main className="flex min-h-0 flex-col">
-            <div className={cn('min-h-0 flex-1', composing && (!hasOpenMessage || composeFullScreen) && 'hidden')}>
-              <MessageView
+    <AccountSwitchContext value={requestAccountSwitch}>
+      <SidebarProvider className="h-svh">
+        <AppSidebar
+          accountId={accountId}
+          folders={folders}
+          foldersLoading={foldersLoading}
+          foldersError={foldersError}
+          selectedFolder={selectedFolder}
+          onSelectFolder={handleSelectFolder}
+          onCompose={handleCompose}
+        />
+        <SidebarInset>
+          <div className="grid min-h-0 flex-1 grid-cols-[24rem_1fr]">
+            <section className="flex min-h-0 flex-col border-r">
+              {folderNotice && (
+                <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
+                  <span>{folderNotice}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setFolderNotice(null)}
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              )}
+              <div className="min-h-0 flex-1">
+              <MessageList
+                ref={messageListRef}
                 accountId={accountId}
                 folder={selectedFolder}
-                uid={selectedMessage?.uid ?? null}
-                envelope={selectedMessage?.envelope}
+                selectedUid={selectedMessage?.uid ?? null}
+                onSelectMessage={handleSelectMessage}
                 specialFolders={specialFolders}
                 folders={folders}
-                imapUsername={imapUsername}
-                onReply={handleReply}
-                onMessageMoved={handleMessageMovedFromView}
-                onMoveStart={handleMoveStart}
-                onMarkedUnread={(uid) => {
-                  protectUnread(uid)
-                  messageListRef.current?.markUnread(uid)
-                }}
+                onMessageRemoved={handleMessageRemoved}
                 onFoldersChanged={refetchFolders}
-                onPrevious={handleSelectPreviousMessage}
-                onNext={handleSelectNextMessage}
-                hasPrevious={hasPreviousMessage}
-                hasNext={hasNextMessage}
-                positionLabel={messagePositionLabel}
-                gone={openMessageGone}
-                onBackToList={() => {
-                  setOpenMessageGone(false)
-                  setSelectedMessage(null)
-                }}
+                onMessagesChanged={setMessageOrder}
+                onReadStateChanged={(uid, read) => (read ? unprotectUnread(uid) : protectUnread(uid))}
+                liveReconnecting={live.reconnecting}
               />
-            </div>
-            {dockedCompose && !composeFullScreen && (
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize compose panel"
-                aria-valuenow={composeDockHeight}
-                aria-valuemin={MIN_DOCK_HEIGHT}
-                aria-valuemax={MAX_DOCK_HEIGHT}
-                tabIndex={0}
-                onMouseDown={handleDockResizeStart}
-                onKeyDown={handleDockResizeKeyDown}
-                className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-              />
-            )}
-            {/* One ComposeView at one place in the tree whether docked or filling the
-                pane, so the draft survives the switch when the open message goes away. */}
-            {composing && (
-              <div
-                style={dockedCompose && !composeFullScreen ? { height: composeDockHeight } : undefined}
-                className={cn(
-                  'flex flex-col',
-                  dockedCompose && !composeFullScreen ? 'shrink-0 border-t' : 'min-h-0 flex-1',
-                  dockedCompose && composeFullScreen && 'border-t',
-                )}
-              >
-                <ComposeView
-                  key={composeKey}
+              </div>
+            </section>
+            <main className="flex min-h-0 flex-col">
+              <div className={cn('min-h-0 flex-1', composing && (!hasOpenMessage || composeFullScreen) && 'hidden')}>
+                <MessageView
                   accountId={accountId}
-                  fromAddress={imapUsername ?? ''}
-                  onClose={closeCompose}
-                  initialValues={composeInitialValues}
-                  isFullScreen={dockedCompose ? composeFullScreen : undefined}
-                  onToggleFullScreen={dockedCompose ? () => setComposeFullScreen((full) => !full) : undefined}
-                  onDirtyChange={setComposeDirty}
+                  folder={selectedFolder}
+                  uid={selectedMessage?.uid ?? null}
+                  envelope={selectedMessage?.envelope}
+                  specialFolders={specialFolders}
+                  folders={folders}
+                  imapUsername={imapUsername}
+                  onReply={handleReply}
+                  onMessageMoved={handleMessageMovedFromView}
+                  onMoveStart={handleMoveStart}
+                  onMarkedUnread={(uid) => {
+                    protectUnread(uid)
+                    messageListRef.current?.markUnread(uid)
+                  }}
+                  onFoldersChanged={refetchFolders}
+                  onPrevious={handleSelectPreviousMessage}
+                  onNext={handleSelectNextMessage}
+                  hasPrevious={hasPreviousMessage}
+                  hasNext={hasNextMessage}
+                  positionLabel={messagePositionLabel}
+                  gone={openMessageGone}
+                  onBackToList={() => {
+                    setOpenMessageGone(false)
+                    setSelectedMessage(null)
+                  }}
                 />
               </div>
-            )}
-          </main>
-        </div>
-      </SidebarInset>
-      <AlertDialog
-        open={pendingDiscard !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDiscard(null)
-        }}
-      >
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard draft?</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={handleDiscardDraft}>
-              Discard
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </SidebarProvider>
+              {dockedCompose && !composeFullScreen && (
+                <div
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Resize compose panel"
+                  aria-valuenow={composeDockHeight}
+                  aria-valuemin={MIN_DOCK_HEIGHT}
+                  aria-valuemax={MAX_DOCK_HEIGHT}
+                  tabIndex={0}
+                  onMouseDown={handleDockResizeStart}
+                  onKeyDown={handleDockResizeKeyDown}
+                  className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                />
+              )}
+              {/* One ComposeView at one place in the tree whether docked or filling the
+                  pane, so the draft survives the switch when the open message goes away. */}
+              {composing && (
+                <div
+                  style={dockedCompose && !composeFullScreen ? { height: composeDockHeight } : undefined}
+                  className={cn(
+                    'flex flex-col',
+                    dockedCompose && !composeFullScreen ? 'shrink-0 border-t' : 'min-h-0 flex-1',
+                    dockedCompose && composeFullScreen && 'border-t',
+                  )}
+                >
+                  <ComposeView
+                    key={composeKey}
+                    accountId={accountId}
+                    fromAddress={imapUsername ?? ''}
+                    onClose={closeCompose}
+                    initialValues={composeInitialValues}
+                    isFullScreen={dockedCompose ? composeFullScreen : undefined}
+                    onToggleFullScreen={dockedCompose ? () => setComposeFullScreen((full) => !full) : undefined}
+                    onDirtyChange={setComposeDirty}
+                  />
+                </div>
+              )}
+            </main>
+          </div>
+        </SidebarInset>
+        <AlertDialog
+          open={pendingDiscard !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingDiscard(null)
+          }}
+        >
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard draft?</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleDiscardDraft}>
+                Discard
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </SidebarProvider>
+    </AccountSwitchContext>
   )
 }
 
@@ -595,7 +611,7 @@ function App() {
             path="/"
             element={
               <ProtectedRoute>
-                <MailboxView />
+                <Mailbox />
               </ProtectedRoute>
             }
           />
