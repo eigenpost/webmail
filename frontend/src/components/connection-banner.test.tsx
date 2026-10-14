@@ -1,0 +1,108 @@
+import { act, fireEvent, render, screen } from '@testing-library/react'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { ConnectionBanner } from '@/components/connection-banner'
+import { useConnection, useMailConnection } from '@/context/connection-context'
+import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
+
+function Controls() {
+  const { setImapioDown } = useConnection()
+  const { setMailDown } = useMailConnection()
+  return (
+    <>
+      <button type="button" onClick={() => setImapioDown(true)}>
+        imapio down
+      </button>
+      <button type="button" onClick={() => setImapioDown(false)}>
+        imapio up
+      </button>
+      <button type="button" onClick={() => setMailDown(true)}>
+        mail down
+      </button>
+      <button type="button" onClick={() => setMailDown(false)}>
+        mail up
+      </button>
+    </>
+  )
+}
+
+function renderBanner() {
+  return render(
+    <ConnectionProvider>
+      <ConnectionBanner />
+      <MailConnectionProvider>
+        <Controls />
+      </MailConnectionProvider>
+    </ConnectionProvider>,
+  )
+}
+
+function goOffline() {
+  vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+  act(() => {
+    window.dispatchEvent(new Event('offline'))
+  })
+}
+
+function goOnline() {
+  vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
+  act(() => {
+    window.dispatchEvent(new Event('online'))
+  })
+}
+
+afterEach(() => {
+  vi.restoreAllMocks()
+})
+
+describe('ConnectionBanner', () => {
+  it('renders nothing while connected', () => {
+    const { container } = renderBanner()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(container.querySelector('[role="status"]')).toBeNull()
+  })
+
+  it('shows "You\'re offline" at once when the device goes offline, and hides on online', () => {
+    renderBanner()
+    goOffline()
+    const banner = screen.getByRole('status')
+    expect(banner).toHaveTextContent(/^You're offline$/)
+    expect(banner).toHaveAttribute('aria-live', 'polite')
+
+    goOnline()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('shows "You\'re offline" when the page loads offline', () => {
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    renderBanner()
+    expect(screen.getByRole('status')).toHaveTextContent(/^You're offline$/)
+  })
+
+  it('shows "Server not responding" while Imapio is down', () => {
+    renderBanner()
+    fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+    fireEvent.click(screen.getByRole('button', { name: 'imapio up' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it("shows \"Server not responding\" while the account's mail server is down", () => {
+    renderBanner()
+    fireEvent.click(screen.getByRole('button', { name: 'mail down' }))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+    fireEvent.click(screen.getByRole('button', { name: 'mail up' }))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('offline wins over a down server', () => {
+    renderBanner()
+    fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))
+    fireEvent.click(screen.getByRole('button', { name: 'mail down' }))
+    goOffline()
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^You're offline$/)
+
+    goOnline()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+  })
+})

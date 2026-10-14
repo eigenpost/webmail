@@ -9,12 +9,14 @@ import {
   type ReactNode,
 } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Link } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import type { AppSidebarProps } from '@/components/app-sidebar'
 import type { MessageListHandle, MessageListProps } from '@/components/message-list'
 import type { MessageViewProps } from '@/components/message-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
+import { useConnection, useMailConnection } from '@/context/connection-context'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary, SearchResult } from '@/lib/api-types'
 import { ApiError } from '@/lib/api'
@@ -42,6 +44,9 @@ vi.mock('@/components/app-sidebar', () => ({
         New message
       </button>
       <SwitchToBob />
+      <MarkMailDown />
+      <MarkImapioDown />
+      <Link to="/login">Go to login</Link>
       {folders?.map((folder) => (
         <button key={folder.name} type="button" onClick={() => onSelectFolder(folder.name)}>
           {`Folder ${folder.name}`}
@@ -188,6 +193,24 @@ function SwitchToBob() {
   )
 }
 
+function MarkMailDown() {
+  const { setMailDown } = useMailConnection()
+  return (
+    <button type="button" onClick={() => setMailDown(true)}>
+      Mark mail down
+    </button>
+  )
+}
+
+function MarkImapioDown() {
+  const { setImapioDown } = useConnection()
+  return (
+    <button type="button" onClick={() => setImapioDown(true)}>
+      Mark Imapio down
+    </button>
+  )
+}
+
 let fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
 // Rows the fake list shows as search results instead of the folder's; null for none.
 let searchResults: SearchResult[] | null = null
@@ -245,6 +268,7 @@ function makeSession(): SessionContextValue {
 }
 
 beforeEach(() => {
+  window.history.pushState({}, '', '/')
   pendingMove = deferred()
   fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
   searchResults = null
@@ -275,6 +299,42 @@ beforeEach(() => {
     error: null,
     send: vi.fn(),
     reset: vi.fn(),
+  })
+})
+
+describe('App connection banner', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows "You\'re offline" on a non-mailbox route', () => {
+    window.history.pushState({}, '', '/login')
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    render(<App />)
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^You're offline$/)
+  })
+
+  it('keeps "Server not responding" for Imapio after leaving the mailbox', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark Imapio down' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
+
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+  })
+
+  it("clears the account's mail-down banner after leaving the mailbox", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark mail down' }))
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
+
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
+    expect(screen.queryByText('Server not responding')).not.toBeInTheDocument()
   })
 })
 
@@ -599,6 +659,19 @@ describe('App account switch', () => {
     await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-2'))
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
     expect(listAccountIds.at(-1)).toBe('acct-2')
+  })
+
+  it("clears A's mail-down banner on switching to B", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark mail down' }))
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+
+    expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    expect(listAccountIds.at(-1)).toBe('acct-2')
+    expect(screen.queryByText('Server not responding')).not.toBeInTheDocument()
   })
 
   it('switches at once when compose is clean', async () => {

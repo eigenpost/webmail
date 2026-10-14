@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
+import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeInitialValues } from '@/components/compose-view'
 import { LoginForm } from '@/components/login-form'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
@@ -22,6 +23,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
+import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
@@ -43,6 +45,7 @@ import type { AccountListItem } from '@/lib/api-types'
  * `MailboxView` is keyed by the account: switching account remounts it, so folder,
  * open message, selection, search, Undo, list state and the live stream all start
  * clean and the old account's requests are dropped (spec 012 US2, research R2).
+ * The account's `mailDown` (013) is keyed the same way and clears when it unmounts.
  */
 function Mailbox() {
   const { activeAccountId, setActiveAccountId } = useSession()
@@ -82,7 +85,11 @@ function Mailbox() {
     )
   }
 
-  return <MailboxView key={activeAccountId} accountId={activeAccountId} accounts={accounts} />
+  return (
+    <MailConnectionProvider key={activeAccountId}>
+      <MailboxView accountId={activeAccountId} accounts={accounts} />
+    </MailConnectionProvider>
+  )
 }
 
 function MailboxView({ accountId, accounts }: { accountId: string; accounts: AccountListItem[] | null }) {
@@ -609,35 +616,38 @@ function LoginScreen() {
 function App() {
   return (
     <SessionProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginScreen />} />
-          <Route
-            path="/settings"
-            element={
-              <ProtectedRoute>
-                <SettingsView />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/accounts/:accountId"
-            element={
-              <ProtectedRoute>
-                <AccountDetailView />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <Mailbox />
-              </ProtectedRoute>
-            }
-          />
-        </Routes>
-      </BrowserRouter>
+      <ConnectionProvider>
+        <ConnectionBanner />
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginScreen />} />
+            <Route
+              path="/settings"
+              element={
+                <ProtectedRoute>
+                  <SettingsView />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/accounts/:accountId"
+              element={
+                <ProtectedRoute>
+                  <AccountDetailView />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <Mailbox />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </BrowserRouter>
+      </ConnectionProvider>
     </SessionProvider>
   )
 }
