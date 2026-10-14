@@ -40,6 +40,7 @@ import {
   sendMessage,
   setAccessToken,
   setConnectionReporter,
+  setImapioReporter,
   setMessageFlags,
   setSessionRefreshHandlers,
   subscribeFolder,
@@ -2019,6 +2020,63 @@ describe('api.ts', () => {
       await listFolders('acct-1', BASE_URL)
 
       expect(reporter).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Imapio reporter (013)', () => {
+    let reporter: ReturnType<typeof vi.fn<(down: boolean) => void>>
+    let onLine: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      reporter = vi.fn<(down: boolean) => void>()
+      setImapioReporter(reporter)
+      onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
+    })
+
+    afterEach(() => {
+      setImapioReporter(null)
+      onLine.mockRestore()
+    })
+
+    it('reports Imapio down on a network failure while online, and up on any later response', async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
+      expect(reporter).toHaveBeenLastCalledWith(true)
+
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'no' }))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 404 })
+      expect(reporter).toHaveBeenLastCalledWith(false)
+    })
+
+    it('does not report Imapio down on a network failure while offline', async () => {
+      onLine.mockReturnValue(false)
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
+      expect(reporter).not.toHaveBeenCalledWith(true)
+    })
+
+    it('does not report an abort as Imapio down', async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ name: 'AbortError' })
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('reports a network failure on the session endpoint too', async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(getSession(BASE_URL)).rejects.toBeInstanceOf(TypeError)
+      expect(reporter).toHaveBeenLastCalledWith(true)
+    })
+
+    it('counts a JSON 5xx as Imapio answering, but not a proxy error page', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response('<html>Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }),
+      )
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 502 })
+      expect(reporter).not.toHaveBeenCalled()
+
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 502 })
+      expect(reporter).toHaveBeenLastCalledWith(false)
     })
   })
 

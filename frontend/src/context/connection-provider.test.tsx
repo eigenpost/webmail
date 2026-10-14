@@ -1,8 +1,10 @@
 import { act, render, renderHook } from '@testing-library/react'
 import type { ReactNode } from 'react'
-import { afterEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { bannerText, useConnection, useMailConnection } from '@/context/connection-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
+import { listFolders } from '@/lib/api'
+import { connectLiveFolder, type OpenEventStreamOptions, STREAM_SILENCE_MS } from '@/lib/event-stream'
 
 afterEach(() => {
   vi.restoreAllMocks()
@@ -141,5 +143,125 @@ describe('MailConnectionProvider', () => {
   it('useMailConnection throws outside a MailConnectionProvider', () => {
     vi.spyOn(console, 'error').mockImplementation(() => undefined)
     expect(() => renderHook(() => useMailConnection(), { wrapper: appOnly })).toThrow(/MailConnectionProvider/)
+  })
+})
+
+describe('Imapio down and catch-up (013 US3)', () => {
+  type Opened = OpenEventStreamOptions & { closed: boolean }
+  let opened: Opened[]
+  let stops: (() => void)[]
+  let onLine: ReturnType<typeof vi.spyOn>
+  const openStream = (_a: string, _f: string, options: OpenEventStreamOptions) => {
+    const entry: Opened = { ...options, closed: false }
+    opened.push(entry)
+    return () => {
+      entry.closed = true
+    }
+  }
+  const live = () => stops.push(connectLiveFolder('acct', 'INBOX', { openStream, onEvent: () => {} }))
+
+  beforeEach(() => {
+    opened = []
+    stops = []
+    onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
+    vi.useFakeTimers()
+  })
+  afterEach(() => {
+    for (const stop of stops) stop()
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+  })
+
+  it('40 s of stream silence shows "Server not responding" and a heartbeat clears it', () => {
+    const { result } = renderHook(() => useConnection(), { wrapper: appOnly })
+    live()
+    act(() => opened[0]!.onOpen?.())
+    act(() => vi.advanceTimersByTime(STREAM_SILENCE_MS))
+    expect(result.current.imapioDown).toBe(true)
+    expect(result.current.banner).toBe('Server not responding')
+
+    act(() => {
+      opened[1]!.onOpen?.()
+      opened[1]!.onData?.()
+    })
+    expect(result.current.banner).toBeNull()
+  })
+
+  it('a network failure while online sets it and any later response clears it', async () => {
+    vi.useRealTimers()
+    const fetchMock = vi.fn<typeof fetch>()
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useConnection(), { wrapper: appOnly })
+
+    fetchMock.mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    await act(() => expect(listFolders('acct', 'http://x')).rejects.toBeInstanceOf(TypeError))
+    expect(result.current.banner).toBe('Server not responding')
+
+    fetchMock.mockResolvedValueOnce(new Response('{}', { status: 404, headers: { 'Content-Type': 'application/json' } }))
+    await act(() => expect(listFolders('acct', 'http://x')).rejects.toMatchObject({ status: 404 }))
+    expect(result.current.imapioDown).toBe(false)
+    expect(result.current.banner).toBeNull()
+  })
+
+  it('a network failure while offline shows offline, not imapioDown', async () => {
+    vi.useRealTimers()
+    onLine.mockReturnValue(false)
+    const fetchMock = vi.fn<typeof fetch>().mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    vi.stubGlobal('fetch', fetchMock)
+    const { result } = renderHook(() => useConnection(), { wrapper: appOnly })
+
+    await act(() => expect(listFolders('acct', 'http://x')).rejects.toBeInstanceOf(TypeError))
+    expect(result.current.imapioDown).toBe(false)
+    expect(result.current.banner).toBe("You're offline")
+  })
+
+  it('the banner clearing reconnects the stream once, at once, with Last-Event-ID', () => {
+    const { result } = renderHook(() => useConnection(), { wrapper: appOnly })
+    live()
+    act(() => {
+      opened[0]!.onOpen?.()
+      opened[0]!.onEvent({ id: '33', event: 'new', data: '{}' })
+    })
+    act(() => opened[0]!.onEnd(new Error('network')))
+    // The reconnect fails on the network: Imapio down, next try in 2 s.
+    act(() => vi.advanceTimersByTime(1000))
+    act(() => opened[1]!.onEnd(new TypeError('Failed to fetch')))
+    expect(result.current.banner).toBe('Server not responding')
+    expect(opened).toHaveLength(2)
+
+    act(() => result.current.setImapioDown(false)) // e.g. an API request answered
+    expect(opened).toHaveLength(3)
+    expect(opened[2]!.lastEventId).toBe('33')
+
+    act(() => vi.advanceTimersByTime(30_000))
+    expect(opened).toHaveLength(3)
+  })
+
+  it('going online reconnects the stream exactly once', () => {
+    onLine.mockReturnValue(false)
+    const { result } = renderHook(() => useConnection(), { wrapper: appOnly })
+    live()
+    act(() => {
+      opened[0]!.onOpen?.()
+      opened[0]!.onEvent({ id: '8', event: 'new', data: '{}' })
+      opened[0]!.onEnd(new TypeError('Failed to fetch'))
+    })
+    expect(result.current.banner).toBe("You're offline")
+
+    onLine.mockReturnValue(true)
+    act(() => {
+      window.dispatchEvent(new Event('online'))
+    })
+    expect(result.current.banner).toBeNull()
+    expect(opened).toHaveLength(2)
+    expect(opened[1]!.lastEventId).toBe('8')
+  })
+
+  it('a banner that was never up triggers no reconnect', () => {
+    renderHook(() => useConnection(), { wrapper: appOnly })
+    live()
+    act(() => opened[0]!.onOpen?.())
+    act(() => vi.advanceTimersByTime(10_000))
+    expect(opened).toHaveLength(1)
   })
 })

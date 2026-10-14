@@ -1,11 +1,13 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { ApiError } from '@/lib/api'
+import { ApiError, setImapioReporter } from '@/lib/api'
 import {
   connectLiveFolder,
   HIDDEN_PAUSE_MS,
   openEventStream,
   type OpenEventStreamOptions,
+  reconnectLiveNow,
   SSEParser,
+  STREAM_SILENCE_MS,
 } from '@/lib/event-stream'
 
 describe('SSEParser', () => {
@@ -59,6 +61,15 @@ describe('openEventStream', () => {
     const [url, init] = fetchMock.mock.calls[0]!
     expect(url).toBe('http://x/api/v1/accounts/acct/events?folder=Sent%20Items')
     expect((init!.headers as Record<string, string>)['Last-Event-ID']).toBe('4')
+  })
+
+  it('reports every chunk received, comments included', async () => {
+    vi.spyOn(globalThis, 'fetch').mockResolvedValue(streamResponse([': connected\n\n', ': heartbeat\n\n']))
+    const onData = vi.fn()
+    await new Promise<unknown>((resolve) =>
+      openEventStream('acct', 'INBOX', { baseUrl: 'http://x', onEvent: () => {}, onData, onEnd: resolve }),
+    )
+    expect(onData).toHaveBeenCalledTimes(2)
   })
 
   it('reports an error response as an ApiError', async () => {
@@ -229,12 +240,119 @@ describe('connectLiveFolder', () => {
 
     Object.defineProperty(document, 'hidden', { configurable: true, value: true })
     document.dispatchEvent(new Event('visibilitychange'))
-    vi.advanceTimersByTime(HIDDEN_PAUSE_MS)
+    // Heartbeats keep arriving while hidden, so the 40 s silence check stays quiet.
+    for (let t = 0; t < HIDDEN_PAUSE_MS; t += 25_000) {
+      vi.advanceTimersByTime(Math.min(25_000, HIDDEN_PAUSE_MS - t))
+      if (!opened[0]!.closed) opened[0]!.onData?.()
+    }
+    expect(opened).toHaveLength(1)
     expect(opened[0]!.closed).toBe(true)
 
     Object.defineProperty(document, 'hidden', { configurable: true, value: false })
     document.dispatchEvent(new Event('visibilitychange'))
     expect(opened).toHaveLength(2)
     expect(opened[1]!.lastEventId).toBe('12')
+  })
+  describe('Imapio health (013)', () => {
+    let down: boolean[]
+    let onLine: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      down = []
+      setImapioReporter((d) => down.push(d))
+      onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
+    })
+    afterEach(() => {
+      setImapioReporter(null)
+      onLine.mockRestore()
+    })
+
+    it('reports Imapio down after 40 s of silence and reconnects with the last event id', () => {
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onOpen?.()
+      opened[0]!.onEvent({ id: '7', event: 'new', data: '{}' })
+      vi.advanceTimersByTime(30_000)
+      opened[0]!.onData?.()
+      vi.advanceTimersByTime(STREAM_SILENCE_MS - 1)
+      expect(down).not.toContain(true)
+      expect(opened).toHaveLength(1)
+
+      vi.advanceTimersByTime(1)
+      expect(down.at(-1)).toBe(true)
+      expect(opened[0]!.closed).toBe(true)
+      expect(opened).toHaveLength(2)
+      expect(opened[1]!.lastEventId).toBe('7')
+
+      opened[1]!.onOpen?.()
+      opened[1]!.onData?.() // ": heartbeat"
+      expect(down.at(-1)).toBe(false)
+    })
+
+    it('reports Imapio down when the connect fails on the network while online', () => {
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onEnd(new TypeError('Failed to fetch'))
+      expect(down).toEqual([true])
+    })
+
+    it('does not report Imapio down for a network failure while offline', () => {
+      onLine.mockReturnValue(false)
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onEnd(new TypeError('Failed to fetch'))
+      expect(down).toEqual([])
+    })
+
+    it('reports Imapio down for a 5xx error page before the stream starts', () => {
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onEnd(new ApiError({ status: 502, code: undefined, message: 'Request failed with status 502' }))
+      expect(down).toEqual([true])
+    })
+
+    it('leaves a 502 imap_unavailable to the mail server state', () => {
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onEnd(new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }))
+      expect(down).toEqual([])
+    })
+
+    it('does not report a dropped open stream as Imapio down', () => {
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onOpen?.()
+      opened[0]!.onEnd(new TypeError('network error'))
+      expect(down).not.toContain(true)
+    })
+  })
+
+  describe('reconnectLiveNow', () => {
+    it('skips the backoff once, with the last event id', () => {
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onOpen?.()
+      opened[0]!.onEvent({ id: '21', event: 'new', data: '{}' })
+      opened[0]!.onEnd(new Error('network'))
+      expect(opened).toHaveLength(1)
+
+      reconnectLiveNow()
+      expect(opened).toHaveLength(2)
+      expect(opened[1]!.lastEventId).toBe('21')
+
+      vi.advanceTimersByTime(30_000)
+      expect(opened).toHaveLength(2)
+    })
+
+    it('leaves an open stream and a connect in flight alone', () => {
+      connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      reconnectLiveNow() // connecting
+      expect(opened).toHaveLength(1)
+      opened[0]!.onOpen?.()
+      reconnectLiveNow() // open
+      expect(opened).toHaveLength(1)
+      expect(opened[0]!.closed).toBe(false)
+    })
+
+    it('does nothing once stopped', () => {
+      const stop = connect('acct', 'INBOX', { openStream, onEvent: () => {} })
+      opened[0]!.onEnd(new Error('network'))
+      stop()
+      reconnectLiveNow()
+      expect(opened).toHaveLength(1)
+    })
   })
 })

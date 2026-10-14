@@ -3,7 +3,7 @@
  * data-model.md "Connection state"). `ConnectionProvider` holds all three inputs:
  *
  * - `offline`: `navigator.onLine` and the window `online`/`offline` events.
- * - `imapioDown`: set by the event stream / api layer (T007) via `setImapioDown`.
+ * - `imapioDown`: reported by the api layer and the event stream (`setImapioReporter`).
  * - `mailDown`: belongs to the shown account. Only the account-keyed
  *   `MailConnectionProvider` sets it (`useMailConnection().setMailDown`, T006); it
  *   resets to false when that provider unmounts (account switch, leaving the mailbox),

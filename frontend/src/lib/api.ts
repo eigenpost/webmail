@@ -141,7 +141,8 @@ function withAuthHeader(init: RequestInit): RequestInit {
  * problem), is returned to the caller untouched.
  *
  * Every final response is shown to the connection reporter (`setConnectionReporter`,
- * spec 013), which marks an account's mail server down or up from its mail routes.
+ * spec 013), which marks an account's mail server down or up from its mail routes,
+ * and to the Imapio reporter (`setImapioReporter`) through `send`.
  *
  * `baseUrl` is only used for the internal refresh's `getSession()` call (so it hits
  * the same origin as `url` — mirroring every other wrapper's per-call `baseUrl`
@@ -160,7 +161,7 @@ export async function authorizedFetch(
 
 async function fetchWithRefresh(url: string, init: RequestInit, baseUrl: string): Promise<Response> {
   const tokenUsed = currentAccessToken
-  const response = await fetch(url, withAuthHeader(init))
+  const response = await send(url, withAuthHeader(init))
   if (response.status !== 401) {
     return response
   }
@@ -169,7 +170,43 @@ async function fetchWithRefresh(url: string, init: RequestInit, baseUrl: string)
   if (!tokenReplaced && !(await refreshAccessToken(baseUrl))) {
     return response
   }
-  return fetch(url, withAuthHeader(init))
+  return send(url, withAuthHeader(init))
+}
+
+/**
+ * Whether Imapio itself answers (spec 013, research R4): `true` for down. The app's
+ * `ConnectionProvider` registers one; `null` unregisters. The event stream reports
+ * through `reportImapio` too.
+ */
+export type ImapioReporter = (down: boolean) => void
+
+let imapioReporter: ImapioReporter | null = null
+
+export function setImapioReporter(reporter: ImapioReporter | null): void {
+  imapioReporter = reporter
+}
+
+export function reportImapio(down: boolean): void {
+  imapioReporter?.(down)
+}
+
+/**
+ * `fetch` for every request in this module. A network failure while the browser is
+ * online reports Imapio down; a response reports it up, except a 5xx that isn't
+ * Imapio's JSON error (a proxy's error page says nothing of Imapio).
+ */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(url, init)
+  } catch (err) {
+    if (err instanceof TypeError && navigator.onLine) reportImapio(true)
+    throw err
+  }
+  if (response.status < 500 || (response.headers.get('Content-Type') ?? '').includes('application/json')) {
+    reportImapio(false)
+  }
+  return response
 }
 
 /**
@@ -1110,7 +1147,7 @@ export async function activateScript(
  * unexpected error.
  */
 export async function getSession(baseUrl: string = DEFAULT_BASE_URL): Promise<SessionResponse> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/session`, {
+  const response = await send(`${baseUrl}/api/v1/auth/session`, {
     credentials: 'include',
   })
   if (!response.ok) {
@@ -1131,7 +1168,7 @@ export async function getSession(baseUrl: string = DEFAULT_BASE_URL): Promise<Se
  * specs/003-account-management/contracts/auth-api.md.
  */
 export async function login(req: LoginRequest, baseUrl: string = DEFAULT_BASE_URL): Promise<LoginResult> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
+  const response = await send(`${baseUrl}/api/v1/auth/login`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -1155,7 +1192,7 @@ export async function completeTwoFactorLogin(
   req: { pendingLoginToken: string; code: string },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<LoginResult> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/login/2fa`, {
+  const response = await send(`${baseUrl}/api/v1/auth/login/2fa`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -1173,7 +1210,7 @@ export async function completeTwoFactorLogin(
  * a repeat call as long as the server responds 2xx).
  */
 export async function logout(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+  const response = await send(`${baseUrl}/api/v1/auth/logout`, {
     method: 'POST',
     credentials: 'include',
   })
