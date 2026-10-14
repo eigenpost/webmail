@@ -49,6 +49,8 @@
 }
 
 :root {
+    /* Height of the connection banner while shown (connection-banner.tsx sets it). */
+    --app-top-offset: 0px;
     --background: oklch(1 0 0);
     --foreground: oklch(0.145 0 0);
     --card: oklch(1 0 0);
@@ -127,6 +129,14 @@
   html {
     @apply font-sans;
     }
+}
+
+/* Full height below the connection banner (spec 013 FR-006). */
+@utility h-app {
+  height: calc(100svh - var(--app-top-offset));
+}
+@utility min-h-app {
+  min-height: calc(100svh - var(--app-top-offset));
 }
 
 /*

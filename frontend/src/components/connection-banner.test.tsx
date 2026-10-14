@@ -94,6 +94,30 @@ describe('ConnectionBanner', () => {
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
+  it('offsets the app by its height while shown and by 0 when hidden', () => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockReturnValue(new DOMRect(0, 0, 800, 33))
+    const root = document.documentElement
+    renderBanner()
+    expect(root.style.getPropertyValue('--app-top-offset')).toBe('0px')
+
+    goOffline()
+    expect(screen.getByRole('status')).toHaveAttribute('data-tone', 'warning')
+    expect(root.style.getPropertyValue('--app-top-offset')).toBe('33px')
+
+    goOnline()
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(root.style.getPropertyValue('--app-top-offset')).toBe('0px')
+  })
+
+  it('is in flow, not fixed over the app, and red for a down server', () => {
+    renderBanner()
+    fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))
+    const banner = screen.getByRole('status')
+    expect(banner).toHaveAttribute('data-tone', 'danger')
+    expect(banner).not.toHaveClass('fixed')
+    expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+  })
+
   it('offline wins over a down server', () => {
     renderBanner()
     fireEvent.click(screen.getByRole('button', { name: 'imapio down' }))

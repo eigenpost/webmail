@@ -63,7 +63,7 @@ function Mailbox() {
   if (activeAccountId === null) {
     if (error) {
       return (
-        <div className="flex h-svh items-center justify-center p-4">
+        <div className="flex h-app items-center justify-center p-4">
           <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
             Couldn't load your accounts: {error.message}
           </div>
@@ -74,13 +74,13 @@ function Mailbox() {
       // Shouldn't normally happen (login always establishes a primary account), but
       // fail closed with a clear message rather than a blank screen if it does.
       return (
-        <div className="flex h-svh items-center justify-center p-4">
+        <div className="flex h-app items-center justify-center p-4">
           <p className="text-sm text-muted-foreground">No accounts</p>
         </div>
       )
     }
     return (
-      <div className="flex h-svh items-center justify-center">
+      <div className="flex h-app items-center justify-center">
         <p className="text-sm text-muted-foreground">Loading…</p>
       </div>
     )
@@ -448,7 +448,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
-      <SidebarProvider className="h-svh">
+      <SidebarProvider className="h-app">
         <AppSidebar
           accountId={accountId}
           folders={folders}
