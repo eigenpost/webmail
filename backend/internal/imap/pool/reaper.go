@@ -34,7 +34,7 @@ func (p *Pool) reapOnce() {
 			kept = append(kept, is)
 		}
 		sl.idle = kept
-		if len(sl.idle) == 0 && sl.inUse == 0 && sl.watching == 0 && !now.Before(sl.retryAt) {
+		if len(sl.idle) == 0 && sl.inUse == 0 && sl.watching == 0 && sl.probing == 0 && !now.Before(sl.retryAt) {
 			// Nothing left: drop the slot so idle accounts cost nothing.
 			if p.current[sl.key] == sl {
 				delete(p.current, sl.key)

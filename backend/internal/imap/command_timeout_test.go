@@ -345,7 +345,7 @@ func TestSetupConn_UploadCountsAsProgress(t *testing.T) {
 			t.Errorf("close client end: %v", err)
 		}
 	}()
-	if err := conn.arm(); err != nil {
+	if err := conn.arm(stallHook{}); err != nil {
 		t.Fatalf("arm() error = %v", err)
 	}
 

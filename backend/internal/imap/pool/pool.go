@@ -66,6 +66,8 @@ type Pool struct {
 	// health holds the accounts whose server is not answering, or that
 	// have health subscribers (health.go).
 	health map[string]*accountHealth
+	// probing holds the accounts with a probe running (probe.go).
+	probing map[string]bool
 
 	stop     chan struct{}
 	reaperWG sync.WaitGroup
@@ -90,6 +92,9 @@ type accountSlot struct {
 	idle     []idleSession // LIFO: the warmest session is lent first
 	inUse    int           // leased plus being connected
 	watching int           // watch sessions, including ones being connected
+	// probing counts probe connections being opened or checked; they may
+	// take the slot one past PerAccount (probe.go).
+	probing int
 	// watchers are the open watch sessions, closed with the slot, each
 	// with the order it registered in (the lowest is the oldest).
 	watchers map[*imap.Session]uint64
@@ -111,7 +116,7 @@ type idleSession struct {
 }
 
 func (sl *accountSlot) count() int {
-	return len(sl.idle) + sl.inUse + sl.watching
+	return len(sl.idle) + sl.inUse + sl.watching + sl.probing
 }
 
 // New starts a pool. Zero fields of cfg get their defaults.
@@ -123,6 +128,7 @@ func New(cfg Config) *Pool {
 		current: make(map[string]*accountSlot),
 		slots:   make(map[*accountSlot]bool),
 		health:  make(map[string]*accountHealth),
+		probing: make(map[string]bool),
 		stop:    make(chan struct{}),
 	}
 	p.connect = p.dial

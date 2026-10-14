@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"net"
 	"strings"
+	"time"
 )
 
 // connState is one client connection's own state: its selected folder and
@@ -285,6 +286,18 @@ func (s *Server) bumpModSeqLocked(idx, i int) {
 	// must be above it.
 	s.modSeq = max(s.modSeq, 1) + 1
 	s.folders[idx].Messages[i].ModSeq = s.modSeq
+}
+
+// SetCommandDelay makes the server wait d before answering every verb
+// (as logged by Commands, e.g. "LIST" or "NOOP") from now on, as a slow
+// but working server would; 0 removes the delay.
+func (s *Server) SetCommandDelay(verb string, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.delays == nil {
+		s.delays = make(map[string]time.Duration)
+	}
+	s.delays[strings.ToUpper(strings.TrimSpace(verb))] = d
 }
 
 // DropNextCommand makes the server close the connection, without

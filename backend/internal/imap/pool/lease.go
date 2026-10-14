@@ -43,7 +43,11 @@ var _ imap.Engine = (*Lease)(nil)
 
 // newLease lends s from slot. A lease made while the account is already
 // unreachable starts cancelled.
+//
+// A command of the lease that makes no progress for StallAfter starts an
+// early probe of the account on another connection (probe.go).
 func (p *Pool) newLease(slot *accountSlot, s *imap.Session) *Lease {
+	s.OnStall(p.cfg.StallAfter, func() { p.earlyProbe(slot) })
 	l := &Lease{p: p, slot: slot, s: s}
 	l.down, l.downCancel = context.WithCancelCause(context.Background())
 	p.mu.Lock()

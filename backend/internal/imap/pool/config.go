@@ -37,6 +37,14 @@ type Config struct {
 	// (30 s + 10 s), so a watched account's requests always fail fast
 	// (specs/013 FR-003).
 	UnreachableRecheck time.Duration
+	// ProbeTimeout bounds one Probe, its connect included: a server that
+	// has not answered the probe's NOOP by then is not answering (specs/013
+	// research.md R2).
+	ProbeTimeout time.Duration
+	// StallAfter is how long a command on a leased session may go without
+	// any progress before the pool probes its account on another
+	// connection (the early probe, specs/013 research.md R2).
+	StallAfter time.Duration
 
 	// OnLogin, if set, is called after every fresh connect+login the pool
 	// performs, with its error (nil on success), so the caller can keep the
@@ -58,6 +66,10 @@ const (
 	// DefaultUnreachableRecheck is above the prober's 30 s period plus
 	// its 10 s deadline (specs/013 research.md R2).
 	DefaultUnreachableRecheck = 60 * time.Second
+	// DefaultProbeTimeout and DefaultStallAfter make the first request to
+	// a dead server fail within about 15 s (specs/013 SC-003).
+	DefaultProbeTimeout = 10 * time.Second
+	DefaultStallAfter   = 5 * time.Second
 )
 
 // DefaultConfig returns an enabled Config with every default applied.
@@ -72,6 +84,8 @@ func DefaultConfig() Config {
 		MaxBackoff:    DefaultMaxBackoff,
 
 		UnreachableRecheck: DefaultUnreachableRecheck,
+		ProbeTimeout:       DefaultProbeTimeout,
+		StallAfter:         DefaultStallAfter,
 	}
 }
 
@@ -154,6 +168,12 @@ func (c Config) withDefaults() Config {
 	}
 	if c.UnreachableRecheck <= 0 {
 		c.UnreachableRecheck = d.UnreachableRecheck
+	}
+	if c.ProbeTimeout <= 0 {
+		c.ProbeTimeout = d.ProbeTimeout
+	}
+	if c.StallAfter <= 0 {
+		c.StallAfter = d.StallAfter
 	}
 	if c.Logger == nil {
 		c.Logger = slog.Default()
