@@ -2,7 +2,7 @@ import { act, fireEvent, render, screen, within } from '@testing-library/react'
 import { StrictMode, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageListResponse, MessageSummary } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -36,9 +36,9 @@ function row(uid: number): MessageSummary {
   }
 }
 
-/** `count` rows, newest first, from `top` down. */
-function page(top: number, count: number): MessageSummary[] {
-  return Array.from({ length: count }, (_, i) => row(top - i))
+/** A page of `count` rows, newest first, from `top` down. */
+function page(top: number, count: number): MessageListResponse {
+  return { messages: Array.from({ length: count }, (_, i) => row(top - i)), uidValidity: 7 }
 }
 
 function deferred<T>() {
@@ -92,7 +92,7 @@ function reachEnd() {
 }
 
 function renderList() {
-  return render(<MessageList accountId="acc" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+  return render(<MessageList accountId="acc" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 }
 
 describe('MessageListBody (scroll component)', () => {
@@ -129,13 +129,13 @@ describe('MessageListBody (scroll component)', () => {
     expect(screen.getByText('Subject 200')).toBeInTheDocument()
     expect(screen.queryByText('Retry')).not.toBeInTheDocument()
     expect(mockedListMessages).toHaveBeenCalledTimes(3)
-    const cursor = { limit: 50, before: 151, beforeDate: first[49].envelope.date, deferPreviews: true }
+    const cursor = { limit: 50, before: 151, beforeDate: first.messages[49].envelope.date, deferPreviews: true }
     expect(mockedListMessages.mock.calls[1][2]).toEqual(cursor)
     expect(mockedListMessages.mock.calls[2][2]).toEqual(cursor)
   })
 
   it('has only one page request in flight however often the sentinel fires', async () => {
-    const next = deferred<MessageSummary[]>()
+    const next = deferred<MessageListResponse>()
     mockedListMessages.mockResolvedValueOnce(page(200, 50)).mockReturnValueOnce(next.promise)
     renderList()
     await screen.findByText('Subject 200', undefined, SLOW)
@@ -211,7 +211,7 @@ describe.each([
   })
 
   function list(folder: string | null) {
-    return wrap(<MessageList accountId="acc" folder={folder} selectedUid={null} onSelectMessage={vi.fn()} />)
+    return wrap(<MessageList accountId="acc" folder={folder} selectedKey={null} onSelectMessage={vi.fn()} />)
   }
 
   it('shows the rows of a folder chosen after mounting', async () => {
@@ -227,8 +227,8 @@ describe.each([
   })
 
   it("shows only the new folder's rows when switched while a page is in flight", async () => {
-    const inbox = deferred<MessageSummary[]>()
-    const sent = deferred<MessageSummary[]>()
+    const inbox = deferred<MessageListResponse>()
+    const sent = deferred<MessageListResponse>()
     mockedListMessages.mockImplementation((_account, folder) => (folder === 'INBOX' ? inbox.promise : sent.promise))
     const { rerender } = render(list('INBOX'))
     rerender(list('Sent'))

@@ -76,9 +76,14 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 
 	if s.selectedFolder != folder {
 		conn := s.conn
+		var data *imap.SelectData
 		if err := s.awaitLocked(ctx, conn, func(c *imapclient.Client) error {
-			_, err := c.Select(folder, nil).Wait()
-			return err
+			d, err := c.Select(folder, nil).Wait()
+			if err != nil {
+				return err
+			}
+			data = d
+			return nil
 		}); err != nil {
 			s.noteResultLocked(conn, err)
 			if isCtxErr(err) {
@@ -89,6 +94,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 			return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: select %q: %w", folder, selectFailure(folder, err))
 		}
 		s.selectedFolder = folder
+		s.selectedUIDValidity = data.UIDValidity
 	}
 
 	// awaitLocked closes and clears s.conn on ctx cancellation; re-check
@@ -314,6 +320,7 @@ func (r *bodyPartReader) abort() {
 		s.conn = nil
 	}
 	s.selectedFolder = ""
+	s.selectedUIDValidity = 0
 	s.broken = true
 	s.lastUsed = time.Now()
 }

@@ -72,11 +72,16 @@ export interface MessageSummary {
 export interface SetFlagsRequest {
   add: string[]
   remove: string[]
+  /** The folder's UIDVALIDITY when the UID was listed; a mismatch is a 409
+   * `uid_validity_changed` and nothing changes (specs/012 contracts/message-identity.md). */
+  uidValidity?: number
 }
 
 /** Mirrors `POST .../messages/{uid}/move`'s request body (message-actions plan). */
 export interface MoveMessageRequest {
   destFolder: string
+  /** The source folder's UIDVALIDITY (see `SetFlagsRequest.uidValidity`). */
+  uidValidity?: number
 }
 
 /**
@@ -88,6 +93,8 @@ export interface MoveMessageRequest {
  */
 export interface MoveMessageResult {
   newUid: number | null
+  /** `destFolder`'s UIDVALIDITY, present when `newUid` is not null (specs/012). */
+  uidValidity?: number
 }
 
 /**
@@ -111,7 +118,15 @@ export interface SearchParams {
  * meaningful, but only rendered in the UI when `scope: 'all_folders'`). */
 export interface SearchResult {
   folder: string
+  /** `folder`'s UIDVALIDITY (specs/012 contracts/message-identity.md). */
+  uidValidity: number
   message: MessageSummary
+}
+
+/** `GET .../folders/{folder}/messages`'s `200 OK` body (specs/012 contracts/message-identity.md). */
+export interface MessageListResponse {
+  messages: MessageSummary[]
+  uidValidity: number
 }
 
 /** Mirrors `GET .../search`'s full `200 OK` response shape. An empty `results: []` is
@@ -130,6 +145,8 @@ export interface SearchResponse {
  */
 export interface CopyMessageResponse {
   newUid: number | null
+  /** The destination's UIDVALIDITY, present when `newUid` is not null (specs/012). */
+  uidValidity?: number
 }
 
 /**
@@ -144,6 +161,9 @@ export interface CopyMessageResponse {
 export interface BulkTarget {
   folder: string
   uid: number
+  /** `folder`'s UIDVALIDITY when the UID was listed; a mismatch fails this target with
+   * an `error` starting `uid_validity_changed` (specs/012). Omitted when unknown. */
+  uidValidity?: number
 }
 
 /** Mirrors `POST .../messages/bulk`'s request body — a discriminated union on
@@ -165,6 +185,8 @@ export interface BulkActionResultItem {
   uid: number
   error: string | null
   newUid?: number | null
+  /** The destination's UIDVALIDITY, next to a non-null `newUid` (specs/012). */
+  uidValidity?: number
 }
 
 /** Mirrors `POST .../messages/bulk`'s full `200 OK` response shape. */
@@ -181,6 +203,7 @@ export type ApiErrorCode =
   | 'draft_gone'
   | 'unsupported_extension'
   | 'conflict'
+  | 'uid_validity_changed'
   | 'protected_folder'
   | 'reauth_required'
   | 'batch_too_large'

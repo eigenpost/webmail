@@ -46,7 +46,8 @@ func TestCopy_UIDPLUS(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want UIDPLUS present for this test's premise", caps)
 	}
 
-	newUID, ok, err := s.Copy(ctx, "INBOX", 2, "Receipts")
+	dest, err := s.Copy(ctx, "INBOX", 2, 0, "Receipts")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Copy() error = %v, want nil", err)
 	}
@@ -102,7 +103,8 @@ func TestCopy_NoUIDPLUS(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want UIDPLUS absent for this test's premise", caps)
 	}
 
-	newUID, ok, err := s.Copy(ctx, "INBOX", 2, "Receipts")
+	dest, err := s.Copy(ctx, "INBOX", 2, 0, "Receipts")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Copy() error = %v, want nil", err)
 	}
@@ -143,7 +145,8 @@ func TestCopy_DestFolderNotFound(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	_, ok, err := s.Copy(ctx, "INBOX", 1, "NoSuchFolder")
+	dest, err := s.Copy(ctx, "INBOX", 1, 0, "NoSuchFolder")
+	ok := dest.Known
 	if err == nil {
 		t.Fatalf("Copy() error = nil, want ErrNotFound")
 	}

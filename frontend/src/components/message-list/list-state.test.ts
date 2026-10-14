@@ -253,6 +253,13 @@ describe('listReducer', () => {
       const state = apply(loaded({ previewPending: true }), { type: 'reset', generation: 7 })
       expect(state).toEqual(initialListState(7))
     })
+
+    it('records the folder the rows will belong to, keeping it when omitted', () => {
+      const archive = apply(loaded(), { type: 'reset', generation: 2, folder: 'Archive' })
+      expect(archive.folder).toBe('Archive')
+      expect(apply(archive, { type: 'reset', generation: 3 }).folder).toBe('Archive')
+      expect(apply(archive, { type: 'uidValidityChanged', generation: 2 }).folder).toBe('Archive')
+    })
   })
 
   describe('interleaving (F4)', () => {
@@ -293,6 +300,75 @@ describe('listReducer', () => {
       )
       expect(keys(state)).toEqual(['INBOX:20', 'INBOX:10', 'INBOX:5'])
     })
+  })
+})
+
+// specs/012 data-model "List state": the folder's UIDVALIDITY from the first page.
+describe('uidValidity', () => {
+  const at = (uidValidity: number, ...rows: ListRow[]): ListRow[] => rows.map((r) => ({ ...r, uidValidity }))
+
+  function loadedAt(uidValidity: number): ListState {
+    return apply(
+      initialListState(),
+      { type: 'reset', generation: 1 },
+      { type: 'pageLoaded', generation: 1, rows: at(uidValidity, row(30, 30), row(20, 20)), hasMore: true, uidValidity },
+    )
+  }
+
+  it('is stored from the first page, and reset clears it', () => {
+    const state = loadedAt(7)
+    expect(state.uidValidity).toBe(7)
+    expect(state.stale).toBe(false)
+    expect(apply(state, { type: 'reset', generation: 2 }).uidValidity).toBeNull()
+  })
+
+  it('a later page with the same value appends', () => {
+    const state = apply(loadedAt(7), {
+      type: 'pageLoaded',
+      generation: 1,
+      rows: at(7, row(10, 10)),
+      hasMore: false,
+      uidValidity: 7,
+    })
+    expect(keys(state)).toEqual(['INBOX:30', 'INBOX:20', 'INBOX:10'])
+    expect(state.stale).toBe(false)
+  })
+
+  it('a later page with a different value empties the list and marks it stale', () => {
+    const state = apply(loadedAt(7), {
+      type: 'pageLoaded',
+      generation: 1,
+      rows: at(8, row(10, 10)),
+      hasMore: false,
+      uidValidity: 8,
+    })
+    expect(state.rows).toEqual([])
+    expect(state.stale).toBe(true)
+    expect(state.selection.size).toBe(0)
+  })
+
+  it('live rows fetched under a different value mark the list stale', () => {
+    const state = apply(loadedAt(7), { type: 'liveNew', rows: at(8, row(40, 40)) })
+    expect(state.rows).toEqual([])
+    expect(state.stale).toBe(true)
+  })
+
+  it('uid_validity_changed marks the list stale once per generation', () => {
+    const stale = apply(loadedAt(7), { type: 'uidValidityChanged', generation: 1 })
+    expect(stale.stale).toBe(true)
+    expect(stale.rows).toEqual([])
+    // A reload moves to generation 2; a second failure from the same action is ignored.
+    const reloaded = apply(stale, { type: 'reset', generation: 2 }, { type: 'uidValidityChanged', generation: 1 })
+    expect(reloaded.stale).toBe(false)
+  })
+
+  it('a checked row puts its uidValidity in the selection', () => {
+    const state = apply(loadedAt(7), {
+      type: 'selected',
+      targets: [{ folder: 'INBOX', uid: 30 }],
+      checked: true,
+    })
+    expect([...state.selection.values()]).toEqual([{ folder: 'INBOX', uid: 30, uidValidity: 7 }])
   })
 })
 

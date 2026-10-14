@@ -3,7 +3,8 @@
  * events (specs/010 contracts/live-events.md) into calls on `handlers`, which apply
  * them to the list without disturbing the user's place:
  *
- * - `new`: the new rows are fetched (without previews, which follow) and inserted;
+ * - `new`: the announced UIDs are fetched by UID, 100 per request (without previews,
+ *   which follow), and inserted;
  * - `removed`, `flags`: applied as sent;
  * - `flagsMayHaveChanged` (servers without CONDSTORE): the first page's flags are
  *   refetched and applied;
@@ -15,7 +16,7 @@
  * say it may be out of date.
  */
 import { useEffect, useRef, useState } from 'react'
-import { listMessages } from '@/lib/api'
+import { LIST_BY_UID_MAX, listMessages, listMessagesByUid } from '@/lib/api'
 import type { MessageSummary } from '@/lib/api-types'
 import { connectLiveFolder, type LiveStatus, type StreamEvent } from '@/lib/event-stream'
 import { fetchAllPreviews } from '@/hooks/use-messages'
@@ -26,7 +27,8 @@ export interface LiveFlagChange {
 }
 
 export interface LiveFolderHandlers {
-  onInsert: (rows: MessageSummary[]) => void
+  /** `uidValidity` is the folder's, reported with `rows` (specs/012). */
+  onInsert: (rows: MessageSummary[], uidValidity: number) => void
   onPreviews: (previews: Record<number, string>, uids: number[]) => void
   onRemoved: (uids: number[]) => void
   onFlags: (changes: LiveFlagChange[]) => void
@@ -40,7 +42,7 @@ export interface UseLiveFolderResult {
   reconnecting: boolean
 }
 
-/** How many rows `new` and `flagsMayHaveChanged` look at: the list's first page. */
+/** How many rows `flagsMayHaveChanged` looks at: the list's first page. */
 const FIRST_PAGE = 50
 /** How long the stream may be down before the list says it is reconnecting. */
 export const RECONNECTING_AFTER_MS = 10_000
@@ -61,12 +63,35 @@ export function useLiveFolder(
     if (!accountId || folder === null) return
 
     let active = true
+    const aborter = new AbortController()
     let downTimer: ReturnType<typeof setTimeout> | null = null
     const h = () => handlersRef.current
 
-    const firstPage = () => listMessages(accountId, folder, { limit: FIRST_PAGE, deferPreviews: true })
+    const firstPage = () =>
+      listMessages(accountId, folder, { limit: FIRST_PAGE, deferPreviews: true }).then((page) => page.messages)
+
+    /** Fetches and inserts one chunk of new UIDs; its failure leaves the other chunks alone. */
+    const insertNew = (chunk: number[]) =>
+      listMessagesByUid(accountId, folder, chunk, { deferPreviews: true }, undefined, aborter.signal)
+        .then(({ messages: added, uidValidity }) => {
+          if (!active || added.length === 0) return
+          h().onInsert(added, uidValidity)
+          const pending = added.map((r) => r.uid)
+          return fetchAllPreviews(accountId, folder, pending)
+            .catch((err: unknown): Record<number, string> => {
+              if (active) console.warn('Live update: fetching previews failed', err)
+              return {}
+            })
+            .then((previews) => {
+              if (active) h().onPreviews(previews, pending)
+            })
+        })
+        .catch((err: unknown) => {
+          if (active) console.warn('Live update: fetching new messages failed', err)
+        })
 
     const handle = (event: StreamEvent) => {
+      if (!active) return
       let data: Record<string, unknown> = {}
       try {
         data = JSON.parse(event.data) as Record<string, unknown>
@@ -77,21 +102,11 @@ export function useLiveFolder(
       }
       switch (event.event) {
         case 'new': {
-          const uids = new Set((data.uids as number[] | undefined) ?? [])
-          void firstPage()
-            .then((rows) => {
-              if (!active) return
-              const added = rows.filter((r) => uids.has(r.uid))
-              if (added.length === 0) return
-              h().onInsert(added)
-              const pending = added.map((r) => r.uid)
-              return fetchAllPreviews(accountId, folder, pending)
-                .catch(() => ({}) as Record<number, string>)
-                .then((previews) => {
-                  if (active) h().onPreviews(previews, pending)
-                })
-            })
-            .catch((err: unknown) => console.warn('Live update: fetching new messages failed', err))
+          const raw = Array.isArray(data.uids) ? (data.uids as unknown[]) : []
+          const uids = [...new Set(raw.filter((u): u is number => typeof u === 'number' && Number.isSafeInteger(u) && u > 0))]
+          for (let i = 0; i < uids.length; i += LIST_BY_UID_MAX) {
+            void insertNew(uids.slice(i, i + LIST_BY_UID_MAX))
+          }
           break
         }
         case 'removed':
@@ -137,6 +152,7 @@ export function useLiveFolder(
     })
     return () => {
       active = false
+      aborter.abort()
       if (downTimer) clearTimeout(downTimer)
       stop()
     }

@@ -45,7 +45,7 @@ func TestPermanentDelete_UIDExpunge(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	if err := s.PermanentDelete(ctx, 10); err != nil {
+	if err := s.PermanentDelete(ctx, 10, 0); err != nil {
 		t.Fatalf("PermanentDelete() error = %v, want nil", err)
 	}
 
@@ -79,7 +79,7 @@ func TestPermanentDelete_NoUIDPlus_ErrUnsupported(t *testing.T) {
 	srv, s := connectFakeSession(t, ctx,
 		withFolders(noUIDPlusTrashFolders()), withCapabilities(capsNoMoveNoUIDPlus))
 
-	err := s.PermanentDelete(ctx, 10)
+	err := s.PermanentDelete(ctx, 10, 0)
 	var unsupported *ErrUnsupported
 	if !errors.As(err, &unsupported) {
 		t.Fatalf("PermanentDelete() error = %v, want ErrUnsupported", err)
@@ -127,7 +127,7 @@ func TestPermanentDelete_TrashUnresolved_ErrUnsupported(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	err := s.PermanentDelete(ctx, 1)
+	err := s.PermanentDelete(ctx, 1, 0)
 	if err == nil {
 		t.Fatalf("PermanentDelete() error = nil, want ErrUnsupported")
 	}

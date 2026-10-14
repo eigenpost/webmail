@@ -16,7 +16,7 @@ func TestRunReadCommand_RetriesListAfterDroppedConnection(t *testing.T) {
 	// connection drops at the UID SEARCH, after the SELECT succeeded.
 	srv.DropNextCommand("UID SEARCH")
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want the read retried after reconnecting", err)
 	}

@@ -46,28 +46,96 @@ import (
 // between two page loads), the page resumes where that message stood
 // (resumeAfterMissingCursor); when a capability-advertised SORT fails, the
 // call degrades to arrival order, still bounded by window.Limit.
-func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
-	summaries, err := s.listMessages(ctx, folder, window)
-	if err == nil && window.DeferPreviews {
-		for i := range summaries {
-			summaries[i].PreviewPending = true
-		}
-	}
-	return summaries, err
-}
-
-func (s *Session) listMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error) {
+//
+// The second result is the folder's UIDVALIDITY under which the returned
+// UIDs are valid (specs/012 research.md R4).
+func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, uint32, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, 0, err
 	}
-
-	selectData, err := s.selectFolder(ctx, folder)
+	selectData, uidValidity, err := s.selectFolderValidity(ctx, folder)
 	if err != nil {
 		if !isCtxErr(err) {
 			s.logger().Error("imap: list messages: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
 		}
-		return nil, fmt.Errorf("imap: list messages: select %q: %w", folder, err)
+		return nil, 0, fmt.Errorf("imap: list messages: select %q: %w", folder, err)
 	}
+	summaries, err := s.listMessages(ctx, folder, selectData, window)
+	if err != nil {
+		return nil, 0, err
+	}
+	if window.DeferPreviews {
+		markPreviewPending(summaries)
+	}
+	return summaries, uidValidity, nil
+}
+
+// MaxFetchUIDs is the most UIDs one FetchMessagesByUID call accepts.
+const MaxFetchUIDs = 100
+
+// FetchMessagesByUID returns the summaries of exactly uids (1 to
+// MaxFetchUIDs; duplicates collapse) in folder, in the list's order: by
+// envelope Date descending, then UID descending, when the server has SORT
+// (ListMessages' order there); newest arrival (UID descending) without it.
+// UIDs that don't exist are omitted. The second result is the folder's
+// UIDVALIDITY (specs/012 research.md R3).
+//
+// With SORT the rows are ordered here rather than by a UID SORT over the
+// set: at most MaxFetchUIDs rows, and the caller inserts them into an
+// already-sorted list anyway.
+func (s *Session) FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]MessageSummary, uint32, error) {
+	if len(uids) == 0 || len(uids) > MaxFetchUIDs {
+		return nil, 0, fmt.Errorf("imap: fetch messages by uid: got %d UIDs, want 1 to %d", len(uids), MaxFetchUIDs)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, 0, err
+	}
+	_, uidValidity, err := s.selectFolderValidity(ctx, folder)
+	if err != nil {
+		if !isCtxErr(err) {
+			s.logger().Error("imap: fetch messages by uid: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		}
+		return nil, 0, fmt.Errorf("imap: fetch messages by uid: select %q: %w", folder, err)
+	}
+
+	unique := make([]uint32, 0, len(uids))
+	seen := make(map[uint32]bool, len(uids))
+	for _, uid := range uids {
+		if !seen[uid] {
+			seen[uid] = true
+			unique = append(unique, uid)
+		}
+	}
+
+	summaries, err := s.fetchSummariesForUIDs(ctx, folder, unique, deferPreviews)
+	if err != nil {
+		return nil, 0, err
+	}
+	byDate := s.sortAvailable(ctx)
+	sort.SliceStable(summaries, func(i, j int) bool {
+		a, b := summaries[i], summaries[j]
+		if byDate && !a.Envelope.Date.Equal(b.Envelope.Date) {
+			return a.Envelope.Date.After(b.Envelope.Date)
+		}
+		return a.UID > b.UID
+	})
+	if deferPreviews {
+		markPreviewPending(summaries)
+	}
+	return summaries, uidValidity, nil
+}
+
+// markPreviewPending flags rows fetched without their preview text.
+func markPreviewPending(summaries []MessageSummary) {
+	for i := range summaries {
+		summaries[i].PreviewPending = true
+	}
+}
+
+// listMessages lists one page of folder, which the caller has just
+// selected (selectData is that SELECT's data, nil when it was already
+// selected).
+func (s *Session) listMessages(ctx context.Context, folder string, selectData *imap.SelectData, window FetchWindow) ([]MessageSummary, error) {
 
 	// If this call issued a fresh SELECT (i.e. the folder wasn't already the
 	// connection's selected mailbox), its EXISTS count tells us up front
@@ -504,12 +572,20 @@ func listMessagesFetchOptions(partial bool) *imap.FetchOptions {
 // from a freshly-issued SELECT, or nil if the folder was already selected (no
 // fresh round trip was needed).
 func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.SelectData, error) {
+	data, _, err := s.selectFolderValidity(ctx, folder)
+	return data, err
+}
+
+// selectFolderValidity is selectFolder that also returns folder's
+// UIDVALIDITY: from the fresh SELECT, or the one recorded with the
+// selection when folder was already selected (data nil).
+func (s *Session) selectFolderValidity(ctx context.Context, folder string) (*imap.SelectData, uint32, error) {
 	s.mu.Lock()
-	current := s.selectedFolder
+	current, currentValidity := s.selectedFolder, s.selectedUIDValidity
 	s.mu.Unlock()
 
 	if current == folder {
-		return nil, nil
+		return nil, currentValidity, nil
 	}
 
 	selectOpts := s.selectOptionsFor(ctx)
@@ -526,17 +602,59 @@ func (s *Session) selectFolder(ctx context.Context, folder string) (*imap.Select
 	if err != nil {
 		if isCtxErr(err) {
 			s.logger().Info("imap: select folder: canceled", "accountID", s.AccountID, "folder", folder, "error", err)
-			return nil, err
+			return nil, 0, err
 		}
 		s.logger().Error("imap: select folder: SELECT failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, selectFailure(folder, err)
+		return nil, 0, selectFailure(folder, err)
 	}
 
 	s.mu.Lock()
 	s.selectedFolder = folder
+	s.selectedUIDValidity = data.UIDValidity
 	s.mu.Unlock()
 
-	return data, nil
+	return data, data.UIDValidity, nil
+}
+
+// checkUIDValidity reports whether want, the UIDVALIDITY a caller read its
+// UIDs under, still matches the selected folder's. It assumes the caller
+// has just called selectFolder for the folder. want == 0 means the caller
+// sent none, and always passes.
+func (s *Session) checkUIDValidity(want uint32) error {
+	if want == 0 {
+		return nil
+	}
+	s.mu.Lock()
+	folder, got := s.selectedFolder, s.selectedUIDValidity
+	s.mu.Unlock()
+	if got != want {
+		return &ErrUIDValidityChanged{Folder: folder, Want: want, Got: got}
+	}
+	return nil
+}
+
+// selectForAction selects folder for an action on UIDs the caller read
+// under uidValidity, then checks it (checkUIDValidity). A non-zero
+// uidValidity always issues a fresh SELECT, even when folder is already
+// selected: the UIDVALIDITY recorded with an older SELECT may predate the
+// folder being deleted and recreated by another client, and would then
+// pass the check (specs/012 research.md R4 "Freshness"). Pooled sessions
+// are reset on every lease, so this costs no extra round trip there.
+//
+// A SELECT failure is returned as selectFolder returns it; a mismatch as
+// *ErrUIDValidityChanged, before anything else is sent for the action.
+func (s *Session) selectForAction(ctx context.Context, folder string, uidValidity uint32) (selectErr, staleErr error) {
+	if uidValidity != 0 {
+		s.ResetSelection()
+	}
+	if _, err := s.selectFolder(ctx, folder); err != nil {
+		return err, nil
+	}
+	if err := s.checkUIDValidity(uidValidity); err != nil {
+		s.logger().Info("imap: action refused: folder uidvalidity changed", "accountID", s.AccountID, "folder", folder, "error", err)
+		return nil, err
+	}
+	return nil, nil
 }
 
 // selectFailure classifies a failed SELECT of folder (not a context

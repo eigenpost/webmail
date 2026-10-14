@@ -13,12 +13,13 @@ import type {
   ApiErrorCode,
   BulkActionRequest,
   BulkActionResponse,
+  BulkActionResultItem,
   CopyMessageResponse,
   Folder,
   FoldersResponse,
   LoginRequest,
   LoginResult,
-  MessageSummary,
+  MessageListResponse,
   MoveMessageResult,
   RecoveryActionRow,
   RecoveryCodesResponse,
@@ -389,6 +390,22 @@ export async function unsubscribeFolder(
   }
 }
 
+/** The action named a UID under a folder numbering that has since changed: nothing was
+ * done, and the folder must be reloaded (specs/012 contracts/message-identity.md). */
+export function isUidValidityChanged(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'uid_validity_changed'
+}
+
+/** The same, for one target of a bulk response, whose `error` starts with the code. */
+export function isUidValidityChangedResult(result: BulkActionResultItem): boolean {
+  return result.error !== null && result.error.startsWith('uid_validity_changed')
+}
+
+/** `body` with `uidValidity` added when it is known (specs/012 contracts/message-identity.md). */
+function withUidValidity<T extends object>(body: T, uidValidity: number | undefined): T & { uidValidity?: number } {
+  return uidValidity === undefined ? body : { ...body, uidValidity }
+}
+
 function messageActionUrl(accountId: string, folder: string, uid: number, action: string, baseUrl: string): string {
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/${action}`
 }
@@ -406,6 +423,7 @@ export async function setMessageFlags(
   uid: number,
   add: string[],
   remove: string[],
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
   const response = await authorizedFetch(
@@ -413,7 +431,7 @@ export async function setMessageFlags(
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ add, remove }),
+      body: JSON.stringify(withUidValidity({ add, remove }, uidValidity)),
     },
     baseUrl,
   )
@@ -445,6 +463,7 @@ export async function moveMessage(
   folder: string,
   uid: number,
   destFolder: string,
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<MoveMessageResult> {
   const response = await authorizedFetch(
@@ -452,7 +471,7 @@ export async function moveMessage(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ destFolder }),
+      body: JSON.stringify(withUidValidity({ destFolder }, uidValidity)),
     },
     baseUrl,
   )
@@ -478,6 +497,7 @@ export async function copyMessage(
   folder: string,
   uid: number,
   destFolder: string,
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<CopyMessageResponse> {
   const response = await authorizedFetch(
@@ -485,7 +505,7 @@ export async function copyMessage(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ destFolder }),
+      body: JSON.stringify(withUidValidity({ destFolder }, uidValidity)),
     },
     baseUrl,
   )
@@ -506,15 +526,21 @@ export async function copyMessage(
  * this function itself performs no such check. Resolves on `204 No Content`. Throws
  * `ApiError` with code `unsupported_extension` if Trash can't be resolved for this
  * account.
+ *
+ * `uidValidity` is Trash's; when given it is sent as `{uidValidity}`, otherwise the
+ * request has no body (both allowed, specs/012).
  */
 export async function permanentlyDeleteMessage(
   accountId: string,
   uid: number,
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/trash/messages/${uid}/permanent-delete`,
-    { method: 'POST' },
+    uidValidity === undefined
+      ? { method: 'POST' }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uidValidity }) },
     baseUrl,
   )
   if (!response.ok) {
@@ -554,7 +580,7 @@ export async function listMessages(
   folder: string,
   window: { limit?: number; before?: number; beforeDate?: string; deferPreviews?: boolean },
   baseUrl: string = DEFAULT_BASE_URL,
-): Promise<MessageSummary[]> {
+): Promise<MessageListResponse> {
   const params = new URLSearchParams()
   if (window.limit !== undefined) {
     params.set('limit', String(window.limit))
@@ -575,8 +601,44 @@ export async function listMessages(
   if (!response.ok) {
     await throwApiError(response)
   }
-  const body = (await response.json()) as { messages: MessageSummary[] }
-  return body.messages
+  return (await response.json()) as MessageListResponse
+}
+
+/** The most UIDs one `listMessagesByUid` call may ask for (specs/012 contracts/message-identity.md). */
+export const LIST_BY_UID_MAX = 100
+
+/**
+ * GET /api/v1/accounts/{accountID}/folders/{folder}/messages?uids=
+ *
+ * The listed messages with these UIDs, in list order; UIDs that no longer exist are
+ * absent. Takes 1 to `LIST_BY_UID_MAX` UIDs and throws an `Error` otherwise, without
+ * sending a request. `signal` aborts the request.
+ */
+export async function listMessagesByUid(
+  accountId: string,
+  folder: string,
+  uids: number[],
+  options: { deferPreviews?: boolean } = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
+): Promise<MessageListResponse> {
+  if (uids.length === 0 || uids.length > LIST_BY_UID_MAX) {
+    throw new Error(`listMessagesByUid takes 1 to ${LIST_BY_UID_MAX} UIDs, got ${uids.length}`)
+  }
+  if (!uids.every((uid) => Number.isSafeInteger(uid) && uid > 0)) {
+    throw new Error('listMessagesByUid takes positive integer UIDs')
+  }
+  let query = `uids=${uids.join(',')}`
+  if (options.deferPreviews) {
+    query += '&previews=deferred'
+  }
+  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages?${query}`
+
+  const response = await authorizedFetch(url, signal ? { signal } : {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MessageListResponse
 }
 
 /**
@@ -676,6 +738,7 @@ export const BULK_ACTION_MAX_TARGETS = 500
  * status alone. Throws `ApiError` otherwise, including `400 bad_request` with code
  * `batch_too_large` as a defense-in-depth fallback if a caller skips the
  * `BULK_ACTION_MAX_TARGETS` check above or the constant ever drifts from the backend's.
+ * A target's `uidValidity` is sent when set and left out when undefined (specs/012).
  */
 export async function bulkMessageAction(
   accountId: string,
@@ -849,12 +912,15 @@ function sieveScriptsUrl(accountId: string, baseUrl: string): string {
 
 /**
  * GET /api/v1/accounts/{accountID}/sieve/scripts
+ *
+ * `signal` aborts the request; the promise then rejects with the fetch's `AbortError`.
  */
 export async function listScripts(
   accountId: string,
   baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
 ): Promise<ScriptSummary[]> {
-  const response = await authorizedFetch(sieveScriptsUrl(accountId, baseUrl), {}, baseUrl)
+  const response = await authorizedFetch(sieveScriptsUrl(accountId, baseUrl), signal ? { signal } : {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }

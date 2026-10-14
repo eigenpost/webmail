@@ -12,7 +12,7 @@
  * state, FR-004) — both look like an empty `results` array from this hook's
  * perspective otherwise.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { searchMessages } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import type { SearchResult, SearchScope } from '@/lib/api-types'
@@ -30,6 +30,9 @@ export interface UseMessageSearchResult {
   results: SearchResult[]
   error: ApiError | Error | null
   loading: boolean
+  /** Runs the current search again (no-op without one); a response for a query that
+   * has since changed is still ignored. */
+  refetch: () => void
 }
 
 export function useMessageSearch(
@@ -51,6 +54,8 @@ export function useMessageSearch(
   const [results, setResults] = useState<SearchResult[]>([])
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
+  const [version, setVersion] = useState(0)
+  const refetch = useCallback(() => setVersion((v) => v + 1), [])
 
   useEffect(() => {
     if (!hasActiveSearch) {
@@ -81,7 +86,7 @@ export function useMessageSearch(
     return () => {
       cancelled = true
     }
-  }, [accountId, debouncedQuery, hasActiveSearch, scope, folder])
+  }, [accountId, debouncedQuery, hasActiveSearch, scope, folder, version])
 
-  return { hasActiveSearch, results, error, loading }
+  return { hasActiveSearch, results, error, loading, refetch }
 }

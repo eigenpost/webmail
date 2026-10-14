@@ -151,7 +151,7 @@ func TestListMessages_Mapping(t *testing.T) {
 			}
 			defer s.Close(context.Background())
 
-			got, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+			got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 			if err != nil {
 				t.Fatalf("ListMessages() error = %v, want nil", err)
 			}
@@ -212,7 +212,7 @@ func TestListMessages_FetchWindowPagination(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 4, BeforeDate: &sharedDate})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 4, BeforeDate: &sharedDate})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}
@@ -278,7 +278,7 @@ func TestListMessages_FetchWindowPagination_SurvivesUIDDateMismatch(t *testing.T
 	var got []MessageSummary
 	win := FetchWindow{Limit: 2}
 	for {
-		page, err := s.ListMessages(ctx, "INBOX", win)
+		page, _, err := s.ListMessages(ctx, "INBOX", win)
 		if err != nil {
 			t.Fatalf("ListMessages() error = %v, want nil", err)
 		}
@@ -345,7 +345,7 @@ func TestListMessages_SortPath_Pagination(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 4, BeforeDate: &sharedDate})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 4, BeforeDate: &sharedDate})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}
@@ -410,7 +410,7 @@ func TestListMessages_SortPath_SurvivesUIDDateMismatch(t *testing.T) {
 	var got []MessageSummary
 	win := FetchWindow{Limit: 2}
 	for {
-		page, err := s.ListMessages(ctx, "INBOX", win)
+		page, _, err := s.ListMessages(ctx, "INBOX", win)
 		if err != nil {
 			t.Fatalf("ListMessages() error = %v, want nil", err)
 		}
@@ -476,7 +476,7 @@ func TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound(t *testing.T) {
 
 	// UID 999 was never a real message in this folder -- simulates a cursor
 	// pointing at a message expunged since the previous page was loaded.
-	got, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 999, BeforeDate: &sharedDate})
+	got, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 2, Before: 999, BeforeDate: &sharedDate})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v, want nil", err)
 	}
@@ -552,7 +552,7 @@ func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
 			s, ctx := connectFake(t, srv)
 
 			limit := len(tt.wantFirst)
-			first, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: limit})
+			first, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: limit})
 			if err != nil {
 				t.Fatalf("first page: ListMessages() error = %v", err)
 			}
@@ -569,7 +569,7 @@ func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
 				d := cursor.Envelope.Date
 				win.BeforeDate = &d
 			}
-			second, err := s.ListMessages(ctx, "INBOX", win)
+			second, _, err := s.ListMessages(ctx, "INBOX", win)
 			if err != nil {
 				t.Fatalf("second page: ListMessages() error = %v", err)
 			}
@@ -609,7 +609,7 @@ func TestListMessages_WithoutUsableSORTIsBounded(t *testing.T) {
 			defer srv.Close()
 			s, ctx := connectFake(t, srv)
 
-			page, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 3})
+			page, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 3})
 			if err != nil {
 				t.Fatalf("ListMessages() error = %v", err)
 			}
@@ -747,7 +747,7 @@ func TestListMessages_LiveRoundTripEveryCall(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	first, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+	first, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 	if err != nil {
 		t.Fatalf("ListMessages() [1] error = %v, want nil", err)
 	}
@@ -773,7 +773,7 @@ func TestListMessages_LiveRoundTripEveryCall(t *testing.T) {
 		},
 	})
 
-	second, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
+	second, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{})
 	if err != nil {
 		t.Fatalf("ListMessages() [2] error = %v, want nil", err)
 	}
@@ -869,7 +869,7 @@ func TestListMessages_ArrivalOrderWithoutSORT(t *testing.T) {
 	var got []uint32
 	win := FetchWindow{Limit: 3}
 	for {
-		page, err := s.ListMessages(ctx, "INBOX", win)
+		page, _, err := s.ListMessages(ctx, "INBOX", win)
 		if err != nil {
 			t.Fatalf("ListMessages() error = %v", err)
 		}
@@ -907,7 +907,7 @@ func TestListMessages_ArrivalOrderCursorSurvivesDeletion(t *testing.T) {
 	s, ctx := connectFake(t, srv)
 
 	// Cursor UID 7 never existed (or was deleted): continue below it.
-	page, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10, Before: 7})
+	page, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10, Before: 7})
 	if err != nil {
 		t.Fatalf("ListMessages() error = %v", err)
 	}
@@ -1006,8 +1006,8 @@ func TestUnknownFolderIsNotFound(t *testing.T) {
 		wantUID uint32
 		folder  string
 	}{
-		{"list messages", func() error { _, err := s.ListMessages(ctx, "Nope", FetchWindow{Limit: 10}); return err }, 0, "Nope"},
-		{"set flags", func() error { return s.SetFlags(ctx, "Nope", 1, []string{`\Seen`}, nil) }, 0, "Nope"},
+		{"list messages", func() error { _, _, err := s.ListMessages(ctx, "Nope", FetchWindow{Limit: 10}); return err }, 0, "Nope"},
+		{"set flags", func() error { return s.SetFlags(ctx, "Nope", 1, 0, []string{`\Seen`}, nil) }, 0, "Nope"},
 		{"body of a missing folder", func() error { return fetchBody("Nope", 1) }, 0, "Nope"},
 		{"body of a missing uid", func() error { return fetchBody("INBOX", 99) }, 99, "INBOX"},
 		{"rename", func() error { return s.RenameFolder(ctx, "Nope", "Other") }, 0, "Nope"},
@@ -1030,7 +1030,7 @@ func TestUnknownFolderIsNotFound(t *testing.T) {
 		})
 	}
 	// The session is still usable: a NO is an answer, not a dead connection.
-	if _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
+	if _, _, err := s.ListMessages(ctx, "INBOX", FetchWindow{Limit: 10}); err != nil {
 		t.Fatalf("ListMessages(INBOX) after the failures: %v", err)
 	}
 }

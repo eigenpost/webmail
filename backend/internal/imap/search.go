@@ -129,7 +129,10 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 		return nil, err
 	}
 
-	if _, err := s.selectFolder(ctx, folder); err != nil {
+	// Results carry the folder's UIDVALIDITY, so actions on them can be
+	// checked (specs/012).
+	_, uidValidity, err := s.selectFolderValidity(ctx, folder)
+	if err != nil {
 		if !isCtxErr(err) {
 			s.logger().Error("imap: search: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
 		}
@@ -211,7 +214,7 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 		if !ok {
 			continue
 		}
-		results = append(results, SearchResult{Folder: folder, Message: summary})
+		results = append(results, SearchResult{Folder: folder, UIDValidity: uidValidity, Message: summary})
 	}
 
 	s.logger().Debug("imap: searched", "accountID", s.AccountID, "folder", folder, "matches", len(matched), "returned", len(results))

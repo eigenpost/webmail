@@ -24,7 +24,7 @@
  * pane stayed blank despite a successful 200 response, and it couldn't observe the
  * per-`ApiErrorCode` error states FolderList/MessageList already have either.
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
 import DOMPurify from 'dompurify'
 import {
   ArchiveIcon,
@@ -51,6 +51,7 @@ import {
   authorizedFetch,
   downloadAuthorizedFile,
   fetchBodyPartUrl,
+  isUidValidityChanged,
   moveMessage,
   permanentlyDeleteMessage,
   setMessageFlags,
@@ -82,6 +83,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import { folderIgnoresReadState } from '@/lib/folder-role'
+import { rowKey } from '@/components/message-list/list-state'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -120,8 +122,16 @@ function ToolbarIconButton({
 
 export interface MessageViewProps {
   accountId: string
+  /** The folder the open message lives in (a search result's own folder, which may
+   * differ from the folder open in the list). */
   folder: string | null
   uid: number | null
+  /** `folder`'s UIDVALIDITY when `uid` was listed: sent with every action here
+   * (specs/012). */
+  uidValidity?: number
+  /** An action was refused with `uid_validity_changed` (the folder's numbering
+   * changed): `App.tsx` reloads the list. Called once per refused action. */
+  onUidValidityChanged?: () => void
   /**
    * The envelope IMAP already parsed server-side (`MessageSummary.envelope`, threaded
    * down from `use-messages.ts` via `message-list.tsx`). Preferred over re-deriving
@@ -132,7 +142,7 @@ export interface MessageViewProps {
   /** Which real folder names "Trash"/"Archive" resolve to for this account (from
    * `App.tsx`'s one shared `useFolders` call) — Archive/Delete only render when the
    * corresponding entry is non-null (hidden, not disabled). Also used to determine
-   * whether the currently-open folder *is* Trash, gating "Permanently delete"
+   * whether `folder` *is* Trash, gating "Permanently delete"
    * (FR-015 — never offered outside Trash). */
   specialFolders?: SpecialFolders | null
   /**
@@ -163,17 +173,22 @@ export interface MessageViewProps {
   /** Called after a successful archive/delete of the currently open message, so
    * `App.tsx` can settle the selection on a sensible next message instead of leaving
    * the reading pane pointed at a message that no longer exists in this folder. */
-  onMessageMoved?: (uid: number) => void
-  /** Called just before the archive/delete/permanent-delete request for `uid`, so
-   * `App.tsx` can note the message to open next while the list still has it (F10). */
-  onMoveStart?: (uid: number) => void
+  onMessageMoved?: (folder: string, uid: number) => void
+  /** Called just before the archive/delete/permanent-delete request for `folder:uid`,
+   * so `App.tsx` can note the message to open next while the list still has it (F10). */
+  onMoveStart?: (folder: string, uid: number) => void
   /** Called after a successful "Mark unread" — `App.tsx` uses this to sync
    * `message-list.tsx`'s accumulated row state, which this action has no other way
    * to reach (unlike the row's own mark-read/unread toggle, which updates that state
    * directly). Without this, the row keeps showing read/no-dot indefinitely, and a
    * stale row flowing back through `onSelectMessage` could re-trigger auto-mark-read
    * and silently undo the very thing this button just did. */
-  onMarkedUnread?: (uid: number) => void
+  onMarkedUnread?: (folder: string, uid: number) => void
+  /** The body request for `folder:uid` succeeded (the message exists): `App.tsx`
+   * marks it read then, so a missing message sends no flag request. */
+  onLoaded?: (folder: string, uid: number) => void
+  /** The body request for `folder:uid` returned 404: the message is gone. */
+  onNotFound?: (folder: string, uid: number) => void
   /** Called after any successful mark-unread/archive/delete — these can change a
    * folder's unseen count or message membership, which `App.tsx`'s shared
    * `useFolders` call (and so the sidebar rail's unseen badges) has no other way to
@@ -208,6 +223,8 @@ function describeActionError(err: unknown): string {
         return 'Sign in again'
       case 'not_found':
         return 'Message not found'
+      case 'uid_validity_changed':
+        return 'Folder changed'
       default:
         return err.message || 'Something went wrong performing that action.'
     }
@@ -322,6 +339,8 @@ export function MessageView({
   accountId,
   folder,
   uid,
+  uidValidity,
+  onUidValidityChanged,
   envelope,
   specialFolders,
   folders = null,
@@ -330,6 +349,8 @@ export function MessageView({
   onMessageMoved,
   onMoveStart,
   onMarkedUnread,
+  onLoaded,
+  onNotFound,
   onFoldersChanged,
   onPrevious,
   onNext,
@@ -339,7 +360,15 @@ export function MessageView({
   gone = false,
   onBackToList,
 }: MessageViewProps) {
-  const [state, setState] = useState<ViewState>({ status: 'loading' })
+  // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
+  // shown only while its message is the open one, never for a later message (R5).
+  const [body, setBody] = useState<{ key: string | null; view: ViewState }>({ key: null, view: { status: 'loading' } })
+  const openKey = folder === null || uid === null ? null : rowKey(folder, uid)
+  const state: ViewState = body.key !== null && body.key === openKey ? body.view : { status: 'loading' }
+  const reportLoaded = useEffectEvent((loadedFolder: string, loadedUid: number) => onLoaded?.(loadedFolder, loadedUid))
+  const reportNotFound = useEffectEvent((loadedFolder: string, loadedUid: number) =>
+    onNotFound?.(loadedFolder, loadedUid),
+  )
   const [showRaw, setShowRaw] = useState(false)
   const [actionPending, setActionPending] = useState(false)
   const [actionError, setActionError] = useState<string | null>(null)
@@ -349,7 +378,7 @@ export function MessageView({
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
   // The message whose archive/delete is in flight: its own move answers a live
   // "removed" for it, so `gone` is not shown meanwhile (F10).
-  const [movingUid, setMovingUid] = useState<number | null>(null)
+  const [movingKey, setMovingKey] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
   useEffect(() => {
@@ -362,23 +391,25 @@ export function MessageView({
     setPermanentDeletePending(false)
     setPermanentDeleteError(null)
 
-    if (uid === null || folder === null) {
-      setState({ status: 'loading' })
-      return
-    }
+    if (uid === null || folder === null) return
+    const requestFolder = folder
+    const requestUid = uid
+    const key = rowKey(requestFolder, requestUid)
 
     const controller = new AbortController()
     abortRef.current = controller
-    setState({ status: 'loading' })
+    setBody({ key, view: { status: 'loading' } })
 
     async function run() {
       try {
-        const url = fetchBodyPartUrl(accountId, folder as string, uid as number, '')
+        const url = fetchBodyPartUrl(accountId, requestFolder, requestUid, '')
         const response = await authorizedFetch(url, { signal: controller.signal })
 
         // A non-JSON error body becomes an ApiError with an undefined code; the
         // catch below drops it if the pane has moved on mid-read (F18).
         if (!response.ok) await throwApiError(response)
+        if (controller.signal.aborted) return
+        reportLoaded(requestFolder, requestUid)
 
         const chunks: Uint8Array[] = []
         if (response.body) {
@@ -395,14 +426,20 @@ export function MessageView({
         const bytes = concatChunks(chunks)
         // Byte-safe binary string: see lib/mime.ts's module doc comment.
         const raw = new TextDecoder('iso-8859-1').decode(bytes)
-        setState({ status: 'done', parsed: parseMimeMessage(raw), raw })
+        if (controller.signal.aborted) return
+        setBody({ key, view: { status: 'done', parsed: parseMimeMessage(raw), raw } })
       } catch (err) {
         if (controller.signal.aborted) return
-        setState({
-          status: 'error',
-          code: err instanceof ApiError ? err.code : undefined,
-          message: err instanceof Error ? err.message : 'Failed to load message body.',
+        const code = err instanceof ApiError ? err.code : undefined
+        setBody({
+          key,
+          view: {
+            status: 'error',
+            code,
+            message: err instanceof Error ? err.message : 'Failed to load message body.',
+          },
         })
+        if (code === 'not_found') reportNotFound(requestFolder, requestUid)
       }
     }
 
@@ -413,7 +450,7 @@ export function MessageView({
     }
   }, [accountId, folder, uid])
 
-  if (gone && movingUid !== uid) {
+  if (gone && movingKey !== openKey) {
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
         <span>Message removed</span>
@@ -451,14 +488,14 @@ export function MessageView({
     dateLabel = parsedDate.toLocaleString()
   }
 
-  // Viewing the Archive folder itself: Archive becomes Unarchive (move back to
+  // A message in the Archive folder itself: Archive becomes Unarchive (move back to
   // INBOX) — archiving an already-archived message isn't a real action.
   const isViewingArchive = specialFolders?.archive !== undefined && currentFolder === specialFolders.archive
   // Sent and Drafts: no "Mark unread".
   const showsReadState = !folderIgnoresReadState(currentFolder, folders)
 
-  // FR-015: "Permanently delete" is only ever offered while viewing Trash itself —
-  // determined by comparing the open folder against specialFolders.trash, same
+  // FR-015: "Permanently delete" is only ever offered for a message in Trash itself —
+  // determined by comparing its folder against specialFolders.trash, same
   // resolved-name source every other Archive/Delete affordance in this component
   // already reads from (research.md §3's "derive from the server, don't guess").
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
@@ -475,24 +512,31 @@ export function MessageView({
     setActionPending(true)
     setActionError(null)
     try {
-      await moveMessage(accountId, currentFolder, currentUid, destFolder)
-      onMessageMoved?.(currentUid)
+      await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
+      onMessageMoved?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      showActionError(err)
     } finally {
       setActionPending(false)
       endMove()
     }
   }
 
+  const currentKey = rowKey(currentFolder, currentUid)
+
+  function showActionError(err: unknown) {
+    setActionError(describeActionError(err))
+    if (isUidValidityChanged(err)) onUidValidityChanged?.()
+  }
+
   function beginMove() {
-    onMoveStart?.(currentUid)
-    setMovingUid(currentUid)
+    onMoveStart?.(currentFolder, currentUid)
+    setMovingKey(currentKey)
   }
 
   function endMove() {
-    setMovingUid((moving) => (moving === currentUid ? null : moving))
+    setMovingKey((moving) => (moving === currentKey ? null : moving))
   }
 
   async function handleDelete() {
@@ -513,12 +557,13 @@ export function MessageView({
     setPermanentDeletePending(true)
     setPermanentDeleteError(null)
     try {
-      await permanentlyDeleteMessage(accountId, currentUid)
+      await permanentlyDeleteMessage(accountId, currentUid, uidValidity)
       setPermanentDeleteOpen(false)
-      onMessageMoved?.(currentUid)
+      onMessageMoved?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
       setPermanentDeleteError(describeActionError(err))
+      if (isUidValidityChanged(err)) onUidValidityChanged?.()
     } finally {
       setPermanentDeletePending(false)
       endMove()
@@ -536,11 +581,11 @@ export function MessageView({
     setActionPending(true)
     setActionError(null)
     try {
-      await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'])
-      onMarkedUnread?.(currentUid)
+      await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'], uidValidity)
+      onMarkedUnread?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      showActionError(err)
     } finally {
       setActionPending(false)
     }
@@ -969,6 +1014,8 @@ export function MessageView({
         accountId={accountId}
         folder={currentFolder}
         uid={currentUid}
+        uidValidity={uidValidity}
+        onUidValidityChanged={onUidValidityChanged}
         folders={folders}
       />
 

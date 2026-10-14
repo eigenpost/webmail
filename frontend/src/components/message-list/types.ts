@@ -1,11 +1,15 @@
 /** Shared types and constants for the `message-list/` modules. */
 import type { BulkTarget, Folder, MessageSummary, SpecialFolders } from '@/lib/api-types'
+import type { ListRow } from './list-state'
 
 export interface MessageListProps {
   accountId: string
   folder: string | null
-  selectedUid: number | null
-  onSelectMessage: (message: MessageSummary) => void
+  /** The open message's row key (`rowKey(folder, uid)`), or `null`. */
+  selectedKey: string | null
+  /** The row opened: its `folder` is the one the message lives in (a search result's
+   * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
+  onSelectMessage: (row: ListRow) => void
   specialFolders?: SpecialFolders | null
   /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
    * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
@@ -17,23 +21,23 @@ export interface MessageListProps {
    * currently selected — `nextMessage` is the sensible replacement selection (the
    * next-oldest remaining message, or `null` if the folder is now empty), so
    * `App.tsx` never strands the person on a dead "message not found" pane. */
-  onMessageRemoved?: (nextMessage: MessageSummary | null) => void
+  onMessageRemoved?: (next: ListRow | null) => void
   /** Called after any successful mark-read/unread, archive, delete, or undo — these
    * all can change a folder's unseen count or message membership, which `App.tsx`'s
    * shared `useFolders` call (and so the sidebar rail's unseen badges) has no other
    * way to learn about, since none of that lives in this component's own state. */
   onFoldersChanged?: () => void
-  /** Fired whenever this component's own accumulated page list changes (fresh folder,
-   * page loaded, load-more, row action) — lets `App.tsx` mirror the current ordering
-   * without reaching into this component imperatively, purely so `message-view.tsx`'s
-   * Previous/Next header buttons can step through it. */
-  onMessagesChanged?: (messages: MessageSummary[]) => void
+  /** Fired whenever the rows shown change (the folder's loaded pages, or the search
+   * results while a search is shown), each with the folder it lives in — so
+   * `message-view.tsx`'s Previous/Next can step through the same order and open each
+   * neighbour in its own folder. */
+  onMessagesChanged?: (rows: ListRow[]) => void
   /** Fired after this component's own row-level read/unread toggle succeeds, with the
    * message's new read state — `App.tsx` uses this (alongside `message-view.tsx`'s
    * "Mark unread" button) to keep its explicit-unread protection set in sync, so
    * auto-mark-read never overrides an unread state the person set on purpose,
    * regardless of which of the two mark-unread entry points they used. */
-  onReadStateChanged?: (uid: number, read: boolean) => void
+  onReadStateChanged?: (folder: string, uid: number, read: boolean) => void
   /** Live updates have been disconnected for a while: say the list may be stale. */
   liveReconnecting?: boolean
 }
@@ -44,20 +48,18 @@ export interface MessageListProps {
  * `moveMessage` call themselves, but only this component owns the paginated list
  * that needs to visually drop the moved message. */
 export interface MessageListHandle {
-  /** Removes `uid` from the accumulated list (if present) and returns the sensible
-   * next selection (or `null` if the list is now empty) — mirrors the same logic
-   * used for this component's own row-level archive/delete actions. */
-  removeMessage: (uid: number) => MessageSummary | null
-  /** Optimistically flags `uid` as read in the accumulated list (if present and not
-   * already read) — `App.tsx` calls this after opening a message from
-   * `message-view.tsx`'s Previous/Next (which bypasses this component's own row
-   * click handler entirely), so the row's unread dot/bold clears without waiting on
-   * a full refetch. */
-  markRead: (uid: number) => void
-  /** Mirrors `markRead` for the opposite direction — `App.tsx` calls this after
-   * `message-view.tsx`'s "Mark unread" toolbar button succeeds, since that action
-   * has no other way to reach this component's own accumulated list either. */
-  markUnread: (uid: number) => void
+  /** Removes `folder:uid` from the folder list and the search results (where
+   * present) and returns the row to open next in the list shown (or `null`) — the
+   * same logic as this component's own row-level archive/delete actions. */
+  removeMessage: (folder: string, uid: number) => ListRow | null
+  /** Marks `folder:uid` read in both lists, so the row's unread dot clears without a
+   * refetch after `App.tsx` auto-marks an opened message read. */
+  markRead: (folder: string, uid: number) => void
+  /** Mirrors `markRead` after `message-view.tsx`'s "Mark unread" succeeds. */
+  markUnread: (folder: string, uid: number) => void
+  /** An action outside the list (the reading pane) was refused with
+   * `uid_validity_changed`: reload the folder's list (once per call). */
+  uidValidityChanged: () => void
   /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */
@@ -66,8 +68,9 @@ export interface MessageListHandle {
 
 /** The list mutations a live update can make. */
 export interface LiveListActions {
-  /** Puts new messages at the top, skipping any already listed. */
-  insert: (rows: MessageSummary[]) => void
+  /** Puts new messages at their sorted place, skipping any already listed.
+   * `uidValidity` is the folder's from the fetch that returned them. */
+  insert: (rows: MessageSummary[], uidValidity?: number) => void
   /** Fills in previews of rows inserted with `previewPending`. */
   previews: (previews: Record<number, string>, uids: number[]) => void
   /** Drops rows (and their selection). */
@@ -123,6 +126,8 @@ export interface PendingUndo {
    * server didn't report a new UID (no UIDPLUS support) — Undo is unavailable in that
    * case (see `handleUndo`), since there's no reliable way to address the message. */
   uidInDestFolder: number | null
+  /** `destFolder`'s UIDVALIDITY from the move response, sent with Undo. */
+  destUidValidity?: number
   /** True when this action originated from a rendered `SearchResult` row rather than
    * the normal accumulated folder list — Undo then restores into the search results
    * list instead of the accumulated one. */
@@ -144,6 +149,8 @@ export interface BulkUndoItem {
    * `applyBulkSuccess`'s `unrestorableCount` split), mirroring `PendingUndo`'s
    * single-message contract. */
   uidInDestFolder: number
+  /** The destination's UIDVALIDITY from the bulk response, sent with Undo. */
+  destUidValidity?: number
   /** Removed from the folder's list. */
   inList: boolean
   /** Removed from the search results. */

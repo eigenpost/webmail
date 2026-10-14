@@ -25,7 +25,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { ApiError, copyMessage } from '@/lib/api'
+import { ApiError, copyMessage, isUidValidityChanged } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 
 export interface CopyToFolderDialogProps {
@@ -36,6 +36,10 @@ export interface CopyToFolderDialogProps {
    * below and passed as `copyMessage`'s source `folder` argument. */
   folder: string
   uid: number
+  /** `folder`'s UIDVALIDITY when `uid` was listed, sent with the copy (specs/012). */
+  uidValidity?: number
+  /** The copy was refused with `uid_validity_changed`: the folder needs reloading. */
+  onUidValidityChanged?: () => void
   /** The full account-wide folder list (research.md §8) — `null`/empty is treated as
    * "no destinations available yet" (e.g. `App.tsx` hasn't threaded this prop through
    * to the caller yet, or the shared `useFolders` call hasn't resolved), not an error. */
@@ -60,6 +64,8 @@ function describeCopyError(err: unknown): string {
         return 'Sign in again'
       case 'not_found':
         return 'Message not found'
+      case 'uid_validity_changed':
+        return 'Folder changed'
       default:
         return err.message || 'Could not copy this message.'
     }
@@ -73,6 +79,8 @@ export function CopyToFolderDialog({
   accountId,
   folder,
   uid,
+  uidValidity,
+  onUidValidityChanged,
   folders,
   onCopied,
 }: CopyToFolderDialogProps) {
@@ -97,11 +105,12 @@ export function CopyToFolderDialog({
     if (!destFolder) return
     setState({ status: 'pending' })
     try {
-      const result = await copyMessage(accountId, folder, uid, destFolder)
+      const result = await copyMessage(accountId, folder, uid, destFolder, uidValidity)
       setState({ status: 'success', destFolder })
       onCopied?.({ destFolder, newUid: result.newUid })
     } catch (err) {
       setState({ status: 'error', message: describeCopyError(err) })
+      if (isUidValidityChanged(err)) onUidValidityChanged?.()
     }
   }
 

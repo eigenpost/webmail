@@ -562,7 +562,7 @@ func TestRenameFolder(t *testing.T) {
 			}
 
 			if tt.wantMessageKept {
-				messages, err := s.ListMessages(ctx, tt.newName, FetchWindow{})
+				messages, _, err := s.ListMessages(ctx, tt.newName, FetchWindow{})
 				if err != nil {
 					t.Fatalf("ListMessages(%q) error = %v, want nil", tt.newName, err)
 				}

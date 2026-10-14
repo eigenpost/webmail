@@ -81,6 +81,7 @@ describe('CopyToFolderDialog', () => {
         accountId="acct-1"
         folder="INBOX"
         uid={42}
+        uidValidity={7}
         folders={allFolders}
         onCopied={onCopied}
       />,
@@ -89,7 +90,7 @@ describe('CopyToFolderDialog', () => {
     await chooseDestination(user, 'Receipts')
     await user.click(screen.getByRole('button', { name: 'Copy' }))
 
-    await waitFor(() => expect(mockedCopyMessage).toHaveBeenCalledWith('acct-1', 'INBOX', 42, 'Receipts'))
+    await waitFor(() => expect(mockedCopyMessage).toHaveBeenCalledWith('acct-1', 'INBOX', 42, 'Receipts', 7))
     await waitFor(() => expect(screen.getByText(/copied to "receipts"/i)).toBeInTheDocument())
     expect(onCopied).toHaveBeenCalledWith({ destFolder: 'Receipts', newUid: 17 })
   })

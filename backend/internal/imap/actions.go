@@ -31,16 +31,20 @@ var (
 // mark read, `remove: ["\Seen"]` to mark unread). Implements
 // Engine.SetFlags (contracts/engine.go.md). Per the contract this is a live
 // STORE round trip; no optimistic/cached flag state is kept by this package.
-func (s *Session) SetFlags(ctx context.Context, folder string, uid uint32, add, remove []string) error {
+func (s *Session) SetFlags(ctx context.Context, folder string, uid, uidValidity uint32, add, remove []string) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
 
-	if _, err := s.selectFolder(ctx, folder); err != nil {
-		if !isCtxErr(err) {
-			s.logger().Error("imap: set flags: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
+	selectErr, staleErr := s.selectForAction(ctx, folder, uidValidity)
+	if selectErr != nil {
+		if !isCtxErr(selectErr) {
+			s.logger().Error("imap: set flags: select failed", "accountID", s.AccountID, "folder", folder, "error", selectErr)
 		}
-		return fmt.Errorf("imap: set flags: select %q: %w", folder, err)
+		return fmt.Errorf("imap: set flags: select %q: %w", folder, selectErr)
+	}
+	if staleErr != nil {
+		return fmt.Errorf("imap: set flags: uid %d in %q: %w", uid, folder, staleErr)
 	}
 
 	var uidSet imap.UIDSet
@@ -166,21 +170,26 @@ func SpecialFolderIn(folders []Folder, kind SpecialFolder) (string, error) {
 // exactly the copied UID (specs/011 research.md R1). A server with neither
 // MOVE nor UIDPLUS gets ErrUnsupported before anything is copied.
 //
-// newUID/ok surface the destination UID from the server's COPYUID response
-// code (RFC 4315 UIDPLUS), present on both the native MOVE and fallback COPY
-// paths when the server supports it -- ok is false (newUID meaningless) when
-// it doesn't, since there is then no reliable way to learn the message's new
-// identity in destFolder.
-func (s *Session) Move(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error) {
+// The DestUID carries the destination UID and destFolder's UIDVALIDITY from
+// the server's COPYUID response code (RFC 4315 UIDPLUS), present on both the
+// native MOVE and fallback COPY paths when the server supports it -- Known
+// is false when it doesn't, since there is then no reliable way to learn
+// the message's new identity in destFolder. A non-zero uidValidity is
+// checked against folder's first (selectForAction).
+func (s *Session) Move(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (DestUID, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, false, err
+		return DestUID{}, err
 	}
 
-	if _, err := s.selectFolder(ctx, folder); err != nil {
-		if !isCtxErr(err) {
-			s.logger().Error("imap: move: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
+	selectErr, staleErr := s.selectForAction(ctx, folder, uidValidity)
+	if selectErr != nil {
+		if !isCtxErr(selectErr) {
+			s.logger().Error("imap: move: select failed", "accountID", s.AccountID, "folder", folder, "error", selectErr)
 		}
-		return 0, false, fmt.Errorf("imap: move: select %q: %w", folder, err)
+		return DestUID{}, fmt.Errorf("imap: move: select %q: %w", folder, selectErr)
+	}
+	if staleErr != nil {
+		return DestUID{}, fmt.Errorf("imap: move: uid %d in %q: %w", uid, folder, staleErr)
 	}
 
 	var uidSet imap.UIDSet
@@ -190,17 +199,17 @@ func (s *Session) Move(ctx context.Context, folder string, uid uint32, destFolde
 	if moveErr != nil {
 		if isCtxErr(moveErr) {
 			s.logger().Info("imap: move: canceled", "accountID", s.AccountID, "error", moveErr)
-			return 0, false, moveErr
+			return DestUID{}, moveErr
 		}
 		s.logger().Error("imap: move: failed", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "error", moveErr)
 		// A destFolder the server reports missing is ErrNotFound (404);
 		// any other failure is returned as is.
-		return 0, false, fmt.Errorf("imap: move: uid %d from %q to %q: %w", uid, folder, destFolder, missingMailboxFailure(destFolder, moveErr))
+		return DestUID{}, fmt.Errorf("imap: move: uid %d from %q to %q: %w", uid, folder, destFolder, missingMailboxFailure(destFolder, moveErr))
 	}
 
-	newUID, ok = destUIDFromMoveData(data)
-	s.logger().Debug("imap: moved message", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "newUID", newUID, "newUIDKnown", ok)
-	return newUID, ok, nil
+	dest := destUIDFromMoveData(data)
+	s.logger().Debug("imap: moved message", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "newUID", dest.UID, "newUIDKnown", dest.Known)
+	return dest, nil
 }
 
 // moveUIDs moves uidSet from the currently selected folder (folder is used
@@ -277,21 +286,22 @@ func (s *Session) moveUIDs(ctx context.Context, folder string, uidSet imap.UIDSe
 	return data, nil
 }
 
-// destUIDFromMoveData extracts the single destination UID from a
-// *imapclient.MoveData's DestUIDs (populated only when the server returned a
-// COPYUID response code, i.e. only when it supports UIDPLUS). Returns
-// ok == false whenever that data isn't present/usable, rather than guessing.
-func destUIDFromMoveData(data *imapclient.MoveData) (newUID uint32, ok bool) {
+// destUIDFromMoveData extracts the single destination UID and the
+// destination's UIDVALIDITY from a *imapclient.MoveData (populated only when
+// the server returned a COPYUID response code, i.e. only when it supports
+// UIDPLUS). Known is false whenever that data isn't present/usable, rather
+// than guessing.
+func destUIDFromMoveData(data *imapclient.MoveData) DestUID {
 	if data == nil || data.DestUIDs == nil {
-		return 0, false
+		return DestUID{}
 	}
 	uidSet, isUIDSet := data.DestUIDs.(imap.UIDSet)
 	if !isUIDSet {
-		return 0, false
+		return DestUID{}
 	}
 	nums, dynamicOK := uidSet.Nums()
 	if !dynamicOK || len(nums) != 1 {
-		return 0, false
+		return DestUID{}
 	}
-	return uint32(nums[0]), true
+	return DestUID{UID: uint32(nums[0]), UIDValidity: data.UIDValidity, Known: true}
 }

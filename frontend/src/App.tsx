@@ -5,6 +5,7 @@ import { AppSidebar } from '@/components/app-sidebar'
 import { ComposeView, type ComposeInitialValues } from '@/components/compose-view'
 import { LoginForm } from '@/components/login-form'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
+import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView } from '@/components/message-view'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
@@ -20,27 +21,30 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { AccountSwitchContext } from '@/context/account-switch-context'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
-import { setMessageFlags } from '@/lib/api'
+import { isUidValidityChanged, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { cn } from '@/lib/utils'
-import type { MessageSummary } from '@/lib/api-types'
+import type { AccountListItem } from '@/lib/api-types'
 
 /**
  * Once a person is authenticated, `session-context.tsx`'s `activeAccountId` starts out
  * `null` until `use-accounts.ts`'s first fetch resolves and a primary account can be
  * selected (data-model.md's "initialized to the primary account's id on login" note).
- * `MailboxView` owns that one-time initialization itself (rather than relying on
- * `nav-user.tsx`'s account menu to do it as a side effect of being rendered) so every
- * child that needs a real `accountId` — `FolderList`, `MessageList`, `MessageView`,
- * `FiltersButton`, `ComposeView` — can assume a non-null id and never falls back to
- * a fake one (T058 removed the prior hardcoded-fallback-account-id bridge).
+ * `Mailbox` owns that one-time initialization itself (rather than relying on
+ * `nav-user.tsx`'s account menu to do it as a side effect of being rendered) so
+ * `MailboxView` and every child that needs a real `accountId` can assume a non-null id.
+ *
+ * `MailboxView` is keyed by the account: switching account remounts it, so folder,
+ * open message, selection, search, Undo, list state and the live stream all start
+ * clean and the old account's requests are dropped (spec 012 US2, research R2).
  */
-function MailboxView() {
+function Mailbox() {
   const { activeAccountId, setActiveAccountId } = useSession()
   const { data: accounts, loading, error } = useAccounts()
 
@@ -52,8 +56,44 @@ function MailboxView() {
     }
   }, [accounts, activeAccountId, setActiveAccountId])
 
+  if (activeAccountId === null) {
+    if (error) {
+      return (
+        <div className="flex h-svh items-center justify-center p-4">
+          <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
+            Couldn't load your accounts: {error.message}
+          </div>
+        </div>
+      )
+    }
+    if (!loading && accounts && accounts.length === 0) {
+      // Shouldn't normally happen (login always establishes a primary account), but
+      // fail closed with a clear message rather than a blank screen if it does.
+      return (
+        <div className="flex h-svh items-center justify-center p-4">
+          <p className="text-sm text-muted-foreground">No accounts</p>
+        </div>
+      )
+    }
+    return (
+      <div className="flex h-svh items-center justify-center">
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      </div>
+    )
+  }
+
+  return <MailboxView key={activeAccountId} accountId={activeAccountId} accounts={accounts} />
+}
+
+function MailboxView({ accountId, accounts }: { accountId: string; accounts: AccountListItem[] | null }) {
+  const { setActiveAccountId } = useSession()
+
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
-  const [selectedMessage, setSelectedMessage] = useState<MessageSummary | null>(null)
+  // The open message, the folder it lives in (not always the open folder: a search
+  // result can come from any folder, 012 US1, F1) and that folder's UIDVALIDITY, which
+  // the reading pane's actions send (012 US4).
+  const [selectedMessage, setSelectedMessage] = useState<ListRow | null>(null)
+  const selectedKey = selectedMessage ? keyOf(selectedMessage) : null
   const [composing, setComposing] = useState(false)
   const [composeInitialValues, setComposeInitialValues] = useState<ComposeInitialValues | undefined>(undefined)
   // A new id per New message / Reply / Forward remounts ComposeView with that
@@ -70,19 +110,16 @@ function MailboxView() {
   // than a viewport-covering overlay: the icon rail and message list stay visible.
   const [composeDockHeight, setComposeDockHeight] = useState(384)
   const [composeFullScreen, setComposeFullScreen] = useState(false)
-  // Mirrors `MessageList`'s own accumulated page ordering (kept in sync via its
-  // `onMessagesChanged` prop below) purely so `message-view.tsx`'s Previous/Next
-  // header buttons can step through the same order the list renders in.
-  const [messageOrder, setMessageOrder] = useState<MessageSummary[]>([])
-  // UIDs explicitly marked unread by the person, tracked independently of any
-  // message's own `flags` (which are just a snapshot that can go stale/racy across
-  // MessageList/MessageView/App's three separate copies of "the current message
-  // list"). Auto-mark-read checks this set directly instead of trusting flags, so an
-  // explicit "mark unread" can never be silently overridden by automatic read-on-open
-  // logic, no matter how or when that message gets re-selected. Reset on folder
-  // change; never needs cleanup otherwise since IMAP UIDs are never reused within a
-  // folder (UIDVALIDITY), so a stale entry for an archived/deleted message is inert.
-  const [protectedUnreadUids, setProtectedUnreadUids] = useState<Set<number>>(new Set())
+  // Mirrors the order `MessageList` shows (its folder rows or search results, each
+  // with its folder, via `onMessagesChanged`) so `message-view.tsx`'s Previous/Next
+  // step through it.
+  const [messageOrder, setMessageOrder] = useState<ListRow[]>([])
+  // Row keys (`folder:uid`) explicitly marked unread by the person, tracked
+  // independently of any message's own `flags` (a snapshot that can go stale).
+  // Auto-mark-read checks this set instead of trusting flags, so an explicit "mark
+  // unread" is never overridden by read-on-open. Reset on folder change; a stale entry
+  // is inert since a UID is never reused within a folder (UIDVALIDITY).
+  const [protectedUnreadKeys, setProtectedUnreadKeys] = useState<Set<string>>(new Set())
   const messageListRef = useRef<MessageListHandle>(null)
   // The open message was deleted or moved elsewhere (a live update): the reading
   // pane says so instead of showing it (specs/010 US5).
@@ -91,24 +128,24 @@ function MailboxView() {
   const [folderNotice, setFolderNotice] = useState<string | null>(null)
   // The latest selection and list order, for reading-pane actions that finish after
   // later renders (F9, F10).
-  const selectedRef = useRef<MessageSummary | null>(null)
-  const orderRef = useRef<MessageSummary[]>([])
+  const selectedRef = useRef<ListRow | null>(null)
+  const orderRef = useRef<ListRow[]>([])
   useEffect(() => {
     selectedRef.current = selectedMessage
     orderRef.current = messageOrder
   }, [selectedMessage, messageOrder])
-  // The list order when each in-flight reading-pane move started, by uid.
-  const moveStartOrders = useRef(new Map<number, MessageSummary[]>())
+  // The list order when each in-flight reading-pane move started, by row key.
+  const moveStartOrders = useRef(new Map<string, ListRow[]>())
 
-  function protectUnread(uid: number) {
-    setProtectedUnreadUids((prev) => new Set(prev).add(uid))
+  function protectUnread(key: string) {
+    setProtectedUnreadKeys((prev) => new Set(prev).add(key))
   }
 
-  function unprotectUnread(uid: number) {
-    setProtectedUnreadUids((prev) => {
-      if (!prev.has(uid)) return prev
+  function unprotectUnread(key: string) {
+    setProtectedUnreadKeys((prev) => {
+      if (!prev.has(key)) return prev
       const next = new Set(prev)
-      next.delete(uid)
+      next.delete(key)
       return next
     })
   }
@@ -126,7 +163,7 @@ function MailboxView() {
     error: foldersError,
     refetch: refetchFolders,
     setFolderCounts,
-  } = useFolders(activeAccountId ?? '')
+  } = useFolders(accountId)
 
   // Once the folder list first loads, open a sensible default rather than leaving the
   // mailbox on a blank "no folder selected" state the person has to click past every
@@ -148,13 +185,15 @@ function MailboxView() {
 
   // Live updates for the open folder (specs/010 US4–US6): applied to the list in
   // place, so new mail appears without a refresh and the scroll position and the
-  // open message stay put.
-  const live = useLiveFolder(activeAccountId ?? '', selectedFolder, {
-    onInsert: (rows) => messageListRef.current?.applyLive.insert(rows),
+  // open message stay put. Events name messages of `selectedFolder` only, so they touch
+  // the open message only when it lives there (a search result may not).
+  const openIsInFolder = selectedMessage !== null && selectedMessage.folder === selectedFolder
+  const live = useLiveFolder(accountId, selectedFolder, {
+    onInsert: (rows, uidValidity) => messageListRef.current?.applyLive.insert(rows, uidValidity),
     onPreviews: (previews, uids) => messageListRef.current?.applyLive.previews(previews, uids),
     onRemoved: (uids) => {
       messageListRef.current?.applyLive.remove(uids)
-      if (selectedMessage && uids.includes(selectedMessage.uid)) setOpenMessageGone(true)
+      if (openIsInFolder && uids.includes(selectedMessage.message.uid)) setOpenMessageGone(true)
     },
     onFlags: (changes) => messageListRef.current?.applyLive.flags(changes),
     onReload: () => messageListRef.current?.applyLive.reload(),
@@ -162,8 +201,10 @@ function MailboxView() {
     onFolderGone: () => {
       setFolderNotice(`Folder "${selectedFolder}" not found`)
       setSelectedFolder(null) // the default-folder effect opens the inbox again
-      setSelectedMessage(null)
-      setOpenMessageGone(false)
+      if (openIsInFolder) {
+        setSelectedMessage(null)
+        setOpenMessageGone(false)
+      }
       refetchFolders()
     },
   })
@@ -178,6 +219,13 @@ function MailboxView() {
     }
   }
 
+  /** The account switcher's request: asks "Discard draft?" first like any other
+   * navigation, then changes account (which remounts this view). */
+  function requestAccountSwitch(id: string) {
+    if (id === accountId) return
+    guardDraft(() => setActiveAccountId(id))
+  }
+
   function handleSelectFolder(folderName: string) {
     guardDraft(() => selectFolder(folderName))
   }
@@ -187,58 +235,65 @@ function MailboxView() {
     setOpenMessageGone(false)
     setSelectedFolder(folderName)
     setSelectedMessage(null)
-    setProtectedUnreadUids(new Set())
+    setProtectedUnreadKeys(new Set())
     closeCompose()
   }
 
-  function handleSelectMessage(message: MessageSummary) {
+  /** Opens `row`, whose message lives in `row.folder` (a search result's own folder,
+   * else the open one). */
+  function handleSelectMessage(row: ListRow) {
     // Re-selecting the open message is not navigation: compose stays as it is.
-    if (selectedMessage?.uid === message.uid) {
-      void openMessage(message)
+    if (selectedKey === keyOf(row)) {
+      openMessage(row)
       return
     }
-    guardDraft(() => void openMessage(message))
+    guardDraft(() => openMessage(row))
   }
 
-  async function openMessage(message: MessageSummary) {
-    // Re-selecting the message that's already open (e.g. clicking its row again
-    // right after marking it unread from that same row) must not re-run the
-    // auto-mark-read logic below — otherwise an explicit "mark unread" on the open
-    // message gets silently flipped back to read the moment anything re-fires
-    // `onSelectMessage` for it. Auto-mark-read should only fire when a message is
-    // genuinely being newly opened, not on every re-selection of the same one.
-    const isAlreadyOpen = selectedMessage?.uid === message.uid
+  function openMessage(row: ListRow) {
+    const isAlreadyOpen = selectedKey === keyOf(row)
     setOpenMessageGone(false)
-    setSelectedMessage(message)
+    setSelectedMessage(row)
     if (isAlreadyOpen) return
     closeCompose()
-    // Opening a message never implicitly marks it read on its own: the backend
-    // fetches the body with IMAP's Peek flag specifically to avoid that side effect
-    // (body.go), so the frontend has to do it explicitly here. Best-effort — if the
-    // flag sync fails, the message still opens and reads fine, it just may not
-    // update its unread indicator in the list until the next real toggle/refetch.
-    //
-    // `protectedUnreadUids` wins over `message.flags` here on purpose: flags are just
-    // a snapshot that can lag behind an explicit "mark unread" elsewhere, but this set
-    // is updated synchronously the moment that action happens, so it's the one check
-    // that can't be fooled by stale data flowing back through a re-selection.
+  }
+
+  /** `MessageView` found the body of `folder:uid`: mark it read if it is still the open
+   * message. Done here, after the body request succeeded, rather than on open, so a
+   * message that no longer exists (404) sends no flag request (012 edge case).
+   *
+   * The backend fetches bodies with IMAP's Peek, so reading never sets \Seen on its
+   * own. Best-effort: if the flag sync fails the message still reads fine.
+   * `protectedUnreadKeys` wins over `flags` on purpose: flags are a snapshot that can
+   * lag behind an explicit "mark unread", this set cannot. A re-selected open message
+   * is not refetched, so this runs once per opening. */
+  async function handleBodyLoaded(folder: string, uid: number) {
+    const open = selectedMessage
+    if (open === null || keyOf(open) !== rowKey(folder, uid)) return
     if (
-      !activeAccountId ||
-      selectedFolder === null ||
       // Sent and Drafts: read state means nothing there.
-      folderIgnoresReadState(selectedFolder, folders) ||
-      message.flags.includes('\\Seen') ||
-      protectedUnreadUids.has(message.uid)
+      folderIgnoresReadState(folder, folders) ||
+      open.message.flags.includes('\\Seen') ||
+      protectedUnreadKeys.has(rowKey(folder, uid))
     )
       return
     try {
-      await setMessageFlags(activeAccountId, selectedFolder, message.uid, ['\\Seen'], [])
-      messageListRef.current?.markRead(message.uid)
+      await setMessageFlags(accountId, folder, uid, ['\\Seen'], [], open.uidValidity)
+      messageListRef.current?.markRead(folder, uid)
       refetchFolders()
     } catch (err) {
       // Best-effort (see above): the message is open either way, so log, don't show.
       console.warn('Mark-as-read on open failed', err)
+      // The folder's numbering changed: the list's UIDs are stale (012 US4).
+      if (isUidValidityChanged(err)) messageListRef.current?.uidValidityChanged()
     }
+  }
+
+  /** The body of `folder:uid` is gone (404), e.g. a search result whose folder was
+   * deleted: say so in the pane if it is still the open message. */
+  function handleBodyNotFound(folder: string, uid: number) {
+    if (selectedRef.current === null || keyOf(selectedRef.current) !== rowKey(folder, uid)) return
+    setOpenMessageGone(true)
   }
 
   function closeCompose() {
@@ -307,9 +362,7 @@ function MailboxView() {
     setComposeDockHeight(Math.min(MAX_DOCK_HEIGHT, Math.max(MIN_DOCK_HEIGHT, next)))
   }
 
-  const currentMessageIndex = selectedMessage
-    ? messageOrder.findIndex((message) => message.uid === selectedMessage.uid)
-    : -1
+  const currentMessageIndex = selectedKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === selectedKey)
   const hasPreviousMessage = currentMessageIndex > 0
   const hasNextMessage = currentMessageIndex !== -1 && currentMessageIndex < messageOrder.length - 1
   // "1 of 149" for the header's position readout — only meaningful once the open
@@ -320,72 +373,48 @@ function MailboxView() {
       : undefined
 
   function handleSelectPreviousMessage() {
-    if (hasPreviousMessage) handleSelectMessage(messageOrder[currentMessageIndex - 1])
+    if (!hasPreviousMessage) return
+    handleSelectMessage(messageOrder[currentMessageIndex - 1])
   }
 
   function handleSelectNextMessage() {
-    if (hasNextMessage) handleSelectMessage(messageOrder[currentMessageIndex + 1])
+    if (!hasNextMessage) return
+    handleSelectMessage(messageOrder[currentMessageIndex + 1])
   }
 
   /** Called by `MessageList`'s row archive/delete actions when the removed message
    * was the one currently selected — settles the selection on the sensible next
    * message `MessageList` already computed, rather than leaving the reading pane
    * pointed at a message that no longer exists in this folder. */
-  function handleMessageRemoved(nextMessage: MessageSummary | null) {
+  function handleMessageRemoved(next: ListRow | null) {
     setOpenMessageGone(false)
-    setSelectedMessage(nextMessage)
+    setSelectedMessage(next)
   }
 
   /** Called by `MessageView`'s header archive/delete actions — those act on the
    * message currently open in the reading pane, so `MessageList`'s own accumulated
    * list needs to be told separately to drop it too (its imperative handle mirrors
    * the same next-message logic `handleMessageRemoved` above relies on). */
-  function handleMessageMovedFromView(uid: number) {
-    const startOrder = moveStartOrders.current.get(uid)
-    moveStartOrders.current.delete(uid)
-    const listNext = messageListRef.current?.removeMessage(uid) ?? null
+  function handleMessageMovedFromView(folder: string, uid: number) {
+    const key = rowKey(folder, uid)
+    const startOrder = moveStartOrders.current.get(key)
+    moveStartOrders.current.delete(key)
+    const listNext = messageListRef.current?.removeMessage(folder, uid) ?? null
     // Another message was opened while this one moved: keep it (F9).
-    if (selectedRef.current?.uid !== uid) return
+    if (selectedRef.current === null || keyOf(selectedRef.current) !== key) return
     // "Next" comes from the order before the request; a live removal may already
-    // have dropped `uid` from the list (F10).
-    const next = startOrder?.some((message) => message.uid === uid)
-      ? nextStillListed(startOrder, uid, orderRef.current)
+    // have dropped it from the list (F10).
+    const next = startOrder?.some((row) => keyOf(row) === key)
+      ? nextStillListed(startOrder, key, orderRef.current)
       : listNext
     setOpenMessageGone(false)
     setSelectedMessage(next)
   }
 
-  function handleMoveStart(uid: number) {
-    moveStartOrders.current.set(uid, orderRef.current)
+  function handleMoveStart(folder: string, uid: number) {
+    moveStartOrders.current.set(rowKey(folder, uid), orderRef.current)
   }
 
-  if (activeAccountId === null) {
-    if (error) {
-      return (
-        <div className="flex h-svh items-center justify-center p-4">
-          <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
-            Couldn't load your accounts: {error.message}
-          </div>
-        </div>
-      )
-    }
-    if (!loading && accounts && accounts.length === 0) {
-      // Shouldn't normally happen (login always establishes a primary account), but
-      // fail closed with a clear message rather than a blank screen if it does.
-      return (
-        <div className="flex h-svh items-center justify-center p-4">
-          <p className="text-sm text-muted-foreground">No accounts</p>
-        </div>
-      )
-    }
-    return (
-      <div className="flex h-svh items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading…</p>
-      </div>
-    )
-  }
-
-  const accountId = activeAccountId
   // Reply-All's self-exclusion match (specs/008-message-actions-frontend, research.md
   // §1) — the only "which address is me" signal available client-side, threaded from
   // this component's existing `useAccounts()` call rather than a new fetch.
@@ -399,155 +428,163 @@ function MailboxView() {
   const dockedCompose = composing && hasOpenMessage
 
   return (
-    <SidebarProvider className="h-svh">
-      <AppSidebar
-        accountId={accountId}
-        folders={folders}
-        foldersLoading={foldersLoading}
-        foldersError={foldersError}
-        selectedFolder={selectedFolder}
-        onSelectFolder={handleSelectFolder}
-        onCompose={handleCompose}
-      />
-      <SidebarInset>
-        <div className="grid min-h-0 flex-1 grid-cols-[24rem_1fr]">
-          <section className="flex min-h-0 flex-col border-r">
-            {folderNotice && (
-              <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
-                <span>{folderNotice}</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="xs"
-                  onClick={() => setFolderNotice(null)}
-                  className="shrink-0 text-muted-foreground hover:text-foreground"
-                >
-                  Dismiss
-                </Button>
-              </div>
-            )}
-            <div className="min-h-0 flex-1">
-            <MessageList
-              ref={messageListRef}
-              accountId={accountId}
-              folder={selectedFolder}
-              selectedUid={selectedMessage?.uid ?? null}
-              onSelectMessage={handleSelectMessage}
-              specialFolders={specialFolders}
-              folders={folders}
-              onMessageRemoved={handleMessageRemoved}
-              onFoldersChanged={refetchFolders}
-              onMessagesChanged={setMessageOrder}
-              onReadStateChanged={(uid, read) => (read ? unprotectUnread(uid) : protectUnread(uid))}
-              liveReconnecting={live.reconnecting}
-            />
-            </div>
-          </section>
-          <main className="flex min-h-0 flex-col">
-            <div className={cn('min-h-0 flex-1', composing && (!hasOpenMessage || composeFullScreen) && 'hidden')}>
-              <MessageView
+    <AccountSwitchContext value={requestAccountSwitch}>
+      <SidebarProvider className="h-svh">
+        <AppSidebar
+          accountId={accountId}
+          folders={folders}
+          foldersLoading={foldersLoading}
+          foldersError={foldersError}
+          selectedFolder={selectedFolder}
+          onSelectFolder={handleSelectFolder}
+          onCompose={handleCompose}
+        />
+        <SidebarInset>
+          <div className="grid min-h-0 flex-1 grid-cols-[24rem_1fr]">
+            <section className="flex min-h-0 flex-col border-r">
+              {folderNotice && (
+                <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
+                  <span>{folderNotice}</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="xs"
+                    onClick={() => setFolderNotice(null)}
+                    className="shrink-0 text-muted-foreground hover:text-foreground"
+                  >
+                    Dismiss
+                  </Button>
+                </div>
+              )}
+              <div className="min-h-0 flex-1">
+              <MessageList
+                ref={messageListRef}
                 accountId={accountId}
                 folder={selectedFolder}
-                uid={selectedMessage?.uid ?? null}
-                envelope={selectedMessage?.envelope}
+                selectedKey={selectedKey}
+                onSelectMessage={handleSelectMessage}
                 specialFolders={specialFolders}
                 folders={folders}
-                imapUsername={imapUsername}
-                onReply={handleReply}
-                onMessageMoved={handleMessageMovedFromView}
-                onMoveStart={handleMoveStart}
-                onMarkedUnread={(uid) => {
-                  protectUnread(uid)
-                  messageListRef.current?.markUnread(uid)
-                }}
+                onMessageRemoved={handleMessageRemoved}
                 onFoldersChanged={refetchFolders}
-                onPrevious={handleSelectPreviousMessage}
-                onNext={handleSelectNextMessage}
-                hasPrevious={hasPreviousMessage}
-                hasNext={hasNextMessage}
-                positionLabel={messagePositionLabel}
-                gone={openMessageGone}
-                onBackToList={() => {
-                  setOpenMessageGone(false)
-                  setSelectedMessage(null)
-                }}
+                onMessagesChanged={setMessageOrder}
+                onReadStateChanged={(folder, uid, read) =>
+                  read ? unprotectUnread(rowKey(folder, uid)) : protectUnread(rowKey(folder, uid))
+                }
+                liveReconnecting={live.reconnecting}
               />
-            </div>
-            {dockedCompose && !composeFullScreen && (
-              <div
-                role="separator"
-                aria-orientation="horizontal"
-                aria-label="Resize compose panel"
-                aria-valuenow={composeDockHeight}
-                aria-valuemin={MIN_DOCK_HEIGHT}
-                aria-valuemax={MAX_DOCK_HEIGHT}
-                tabIndex={0}
-                onMouseDown={handleDockResizeStart}
-                onKeyDown={handleDockResizeKeyDown}
-                className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
-              />
-            )}
-            {/* One ComposeView at one place in the tree whether docked or filling the
-                pane, so the draft survives the switch when the open message goes away. */}
-            {composing && (
-              <div
-                style={dockedCompose && !composeFullScreen ? { height: composeDockHeight } : undefined}
-                className={cn(
-                  'flex flex-col',
-                  dockedCompose && !composeFullScreen ? 'shrink-0 border-t' : 'min-h-0 flex-1',
-                  dockedCompose && composeFullScreen && 'border-t',
-                )}
-              >
-                <ComposeView
-                  key={composeKey}
+              </div>
+            </section>
+            <main className="flex min-h-0 flex-col">
+              <div className={cn('min-h-0 flex-1', composing && (!hasOpenMessage || composeFullScreen) && 'hidden')}>
+                <MessageView
                   accountId={accountId}
-                  fromAddress={imapUsername ?? ''}
-                  onClose={closeCompose}
-                  initialValues={composeInitialValues}
-                  isFullScreen={dockedCompose ? composeFullScreen : undefined}
-                  onToggleFullScreen={dockedCompose ? () => setComposeFullScreen((full) => !full) : undefined}
-                  onDirtyChange={setComposeDirty}
+                  folder={selectedMessage?.folder ?? null}
+                  uid={selectedMessage?.message.uid ?? null}
+                  uidValidity={selectedMessage?.uidValidity}
+                  envelope={selectedMessage?.message.envelope}
+                  specialFolders={specialFolders}
+                  folders={folders}
+                  imapUsername={imapUsername}
+                  onReply={handleReply}
+                  onMessageMoved={handleMessageMovedFromView}
+                  onMoveStart={handleMoveStart}
+                  onMarkedUnread={(folder, uid) => {
+                    protectUnread(rowKey(folder, uid))
+                    messageListRef.current?.markUnread(folder, uid)
+                  }}
+                  onLoaded={(folder, uid) => void handleBodyLoaded(folder, uid)}
+                  onNotFound={handleBodyNotFound}
+                  onFoldersChanged={refetchFolders}
+                  onUidValidityChanged={() => messageListRef.current?.uidValidityChanged()}
+                  onPrevious={handleSelectPreviousMessage}
+                  onNext={handleSelectNextMessage}
+                  hasPrevious={hasPreviousMessage}
+                  hasNext={hasNextMessage}
+                  positionLabel={messagePositionLabel}
+                  gone={openMessageGone}
+                  onBackToList={() => {
+                    setOpenMessageGone(false)
+                    setSelectedMessage(null)
+                  }}
                 />
               </div>
-            )}
-          </main>
-        </div>
-      </SidebarInset>
-      <AlertDialog
-        open={pendingDiscard !== null}
-        onOpenChange={(open) => {
-          if (!open) setPendingDiscard(null)
-        }}
-      >
-        <AlertDialogContent size="sm">
-          <AlertDialogHeader>
-            <AlertDialogTitle>Discard draft?</AlertDialogTitle>
-          </AlertDialogHeader>
-          <AlertDialogFooter>
-            <AlertDialogCancel>Keep editing</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" onClick={handleDiscardDraft}>
-              Discard
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
-    </SidebarProvider>
+              {dockedCompose && !composeFullScreen && (
+                <div
+                  role="separator"
+                  aria-orientation="horizontal"
+                  aria-label="Resize compose panel"
+                  aria-valuenow={composeDockHeight}
+                  aria-valuemin={MIN_DOCK_HEIGHT}
+                  aria-valuemax={MAX_DOCK_HEIGHT}
+                  tabIndex={0}
+                  onMouseDown={handleDockResizeStart}
+                  onKeyDown={handleDockResizeKeyDown}
+                  className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                />
+              )}
+              {/* One ComposeView at one place in the tree whether docked or filling the
+                  pane, so the draft survives the switch when the open message goes away. */}
+              {composing && (
+                <div
+                  style={dockedCompose && !composeFullScreen ? { height: composeDockHeight } : undefined}
+                  className={cn(
+                    'flex flex-col',
+                    dockedCompose && !composeFullScreen ? 'shrink-0 border-t' : 'min-h-0 flex-1',
+                    dockedCompose && composeFullScreen && 'border-t',
+                  )}
+                >
+                  <ComposeView
+                    key={composeKey}
+                    accountId={accountId}
+                    fromAddress={imapUsername ?? ''}
+                    onClose={closeCompose}
+                    initialValues={composeInitialValues}
+                    isFullScreen={dockedCompose ? composeFullScreen : undefined}
+                    onToggleFullScreen={dockedCompose ? () => setComposeFullScreen((full) => !full) : undefined}
+                    onDirtyChange={setComposeDirty}
+                  />
+                </div>
+              )}
+            </main>
+          </div>
+        </SidebarInset>
+        <AlertDialog
+          open={pendingDiscard !== null}
+          onOpenChange={(open) => {
+            if (!open) setPendingDiscard(null)
+          }}
+        >
+          <AlertDialogContent size="sm">
+            <AlertDialogHeader>
+              <AlertDialogTitle>Discard draft?</AlertDialogTitle>
+            </AlertDialogHeader>
+            <AlertDialogFooter>
+              <AlertDialogCancel>Keep editing</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleDiscardDraft}>
+                Discard
+              </AlertDialogAction>
+            </AlertDialogFooter>
+          </AlertDialogContent>
+        </AlertDialog>
+      </SidebarProvider>
+    </AccountSwitchContext>
   )
 }
 
-/** The message to open after `uid` leaves the list: the first message after it in
+/** The row to open after `key` leaves the list: the first row after it in
  * `startOrder` that is still in `currentOrder`, else the nearest one before it. */
-function nextStillListed(startOrder: MessageSummary[], uid: number, currentOrder: MessageSummary[]) {
-  const current = new Map(currentOrder.map((message) => [message.uid, message]))
-  const index = startOrder.findIndex((message) => message.uid === uid)
+function nextStillListed(startOrder: ListRow[], key: string, currentOrder: ListRow[]): ListRow | null {
+  const current = new Map(currentOrder.map((row) => [keyOf(row), row]))
+  const index = startOrder.findIndex((row) => keyOf(row) === key)
   if (index === -1) return null
   for (let i = index + 1; i < startOrder.length; i++) {
-    const message = current.get(startOrder[i].uid)
-    if (message) return message
+    const row = current.get(keyOf(startOrder[i]))
+    if (row) return row
   }
   for (let i = index - 1; i >= 0; i--) {
-    const message = current.get(startOrder[i].uid)
-    if (message) return message
+    const row = current.get(keyOf(startOrder[i]))
+    if (row) return row
   }
   return null
 }
@@ -595,7 +632,7 @@ function App() {
             path="/"
             element={
               <ProtectedRoute>
-                <MailboxView />
+                <Mailbox />
               </ProtectedRoute>
             }
           />

@@ -25,9 +25,15 @@ type Engine interface {
 	ListFolders(ctx context.Context) ([]Folder, error)
 
 	// ListMessages returns message summaries for the given folder, most
-	// recent first, bounded by the given window. Selecting the folder is an
-	// internal implementation detail (SELECT/EXAMINE) triggered as needed.
-	ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, error)
+	// recent first, bounded by the given window, and the folder's
+	// UIDVALIDITY. Selecting the folder is an internal implementation
+	// detail (SELECT/EXAMINE) triggered as needed.
+	ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, uint32, error)
+
+	// FetchMessagesByUID returns the summaries of exactly uids (1 to
+	// MaxFetchUIDs) in ListMessages' order, omitting UIDs that don't exist,
+	// and the folder's UIDVALIDITY (specs/012 research.md R3).
+	FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]MessageSummary, uint32, error)
 
 	// FetchBodyPart streams a single MIME part (or the whole body when
 	// partPath is empty) of one message. The returned io.ReadCloser streams
@@ -40,8 +46,12 @@ type Engine interface {
 
 	// SetFlags adds/removes IMAP flags on one message (e.g. `add: ["\Seen"]`
 	// to mark read, `remove: ["\Seen"]` to mark unread). Either slice may be
-	// empty but not both.
-	SetFlags(ctx context.Context, folder string, uid uint32, add, remove []string) error
+	// empty but not both. A non-zero uidValidity is the folder's UIDVALIDITY
+	// the caller read uid under: when the folder now reports another one,
+	// nothing is sent and ErrUIDValidityChanged is returned (specs/012
+	// research.md R4). 0 skips the check. The same parameter on Move, Copy
+	// and PermanentDelete (Trash's), and BulkTarget.UIDValidity, work alike.
+	SetFlags(ctx context.Context, folder string, uid, uidValidity uint32, add, remove []string) error
 
 	// ResolveSpecialFolder finds the real folder name for a well-known
 	// mailbox role, for API-layer feature-gating (message-actions plan) and
@@ -67,12 +77,13 @@ type Engine interface {
 	// returns ErrNotFound (404 not_found at the API).
 	//
 	// IMAP UIDs are unique only within one mailbox: the moved message gets a
-	// *new* UID in destFolder, unrelated to uid. newUID/ok surface that new
-	// UID from the server's COPYUID response code (RFC 4315 UIDPLUS) when
-	// present; ok is false when the server doesn't support it, meaning there
-	// is no reliable way to learn the new UID (callers -- e.g. an "undo"
-	// affordance -- MUST NOT guess it, and MUST re-list destFolder instead).
-	Move(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error)
+	// *new* UID in destFolder, unrelated to uid. The DestUID surfaces that
+	// new UID and destFolder's UIDVALIDITY from the server's COPYUID
+	// response code (RFC 4315 UIDPLUS) when present; Known is false when the
+	// server doesn't support it, meaning there is no reliable way to learn
+	// the new UID (callers -- e.g. an "undo" affordance -- MUST NOT guess it,
+	// and MUST re-list destFolder instead).
+	Move(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (DestUID, error)
 
 	// Search returns messages matching q, using the same MessageSummary
 	// shape as ListMessages (FR-003). folder is the base folder for
@@ -112,19 +123,20 @@ type Engine interface {
 	UnsubscribeFolder(ctx context.Context, folder string) error
 
 	// Copy copies one message into destFolder, leaving the original in
-	// folder untouched (FR-010). Same three-value return contract as the
-	// existing Move method: newUID/ok surface the COPYUID-reported new UID
-	// when the server supports UIDPLUS; ok is false (and newUID must not be
-	// guessed) otherwise (research.md §6).
-	Copy(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error)
+	// folder untouched (FR-010). Same return contract as Move: the DestUID
+	// carries the COPYUID-reported new UID when the server supports UIDPLUS;
+	// Known is false (and the UID must not be guessed) otherwise
+	// (research.md §6).
+	Copy(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (DestUID, error)
 
 	// PermanentDelete permanently removes one message that is already in
 	// the account's Trash folder (FR-011, Clarifications). Takes no folder
 	// argument -- Trash is resolved internally via ResolveSpecialFolder, so
 	// this method cannot be used to hard-delete from any other folder
 	// (data-model.md). Returns ErrUnsupported if Trash cannot be resolved
-	// (mirrors ResolveSpecialFolder's own contract).
-	PermanentDelete(ctx context.Context, uid uint32) error
+	// (mirrors ResolveSpecialFolder's own contract). uidValidity is Trash's,
+	// checked like SetFlags'.
+	PermanentDelete(ctx context.Context, uid, uidValidity uint32) error
 
 	// EmptyTrash permanently removes every message in the account's Trash
 	// folder (FR-012). Same Trash-only scoping as PermanentDelete.
@@ -225,25 +237,45 @@ type SearchCursor struct {
 // SearchResult (data-model.md) -- one match, tagged with the folder it was
 // found in (always the request's folder for SearchScopeFolder).
 type SearchResult struct {
-	Folder  string
-	Message MessageSummary // reused unchanged from engine.go
+	Folder string
+	// UIDValidity is Folder's UIDVALIDITY from the SELECT the result was
+	// found under (specs/012).
+	UIDValidity uint32
+	Message     MessageSummary // reused unchanged from engine.go
 }
 
 // BulkTarget (data-model.md) -- one (folder, uid) pair for a bulk method.
+// UIDValidity, when non-zero, is the folder's UIDVALIDITY the caller read
+// UID under; a folder whose UIDVALIDITY differs fails every target of that
+// folder with ErrUIDValidityChanged and nothing is sent for them (specs/012
+// research.md R4).
 type BulkTarget struct {
-	Folder string
-	UID    uint32
+	Folder      string
+	UID         uint32
+	UIDValidity uint32
 }
 
 // BulkResult (data-model.md) -- one outcome per BulkTarget, same order as
-// the request. Err is nil on success. NewUID/NewUIDKnown are only
-// meaningful for BulkMove results.
+// the request. Err is nil on success. NewUID/NewUIDKnown/NewUIDValidity are
+// only meaningful for BulkMove results; NewUIDValidity is the destination's
+// UIDVALIDITY from COPYUID, set when NewUIDKnown is.
 type BulkResult struct {
-	Folder      string
+	Folder         string
+	UID            uint32
+	Err            error
+	NewUID         uint32
+	NewUIDKnown    bool
+	NewUIDValidity uint32
+}
+
+// DestUID is where Move or Copy put a message: its UID in the destination
+// folder and that folder's UIDVALIDITY, both from the server's COPYUID
+// response code (RFC 4315). Known is false when the server reported none;
+// UID and UIDValidity are then meaningless and must not be guessed.
+type DestUID struct {
 	UID         uint32
-	Err         error
-	NewUID      uint32
-	NewUIDKnown bool
+	UIDValidity uint32
+	Known       bool
 }
 
 // protectedFolderAttrs are the SPECIAL-USE imap.MailboxAttr values

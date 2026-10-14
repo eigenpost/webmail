@@ -1,11 +1,12 @@
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef } from 'react'
+import { createRef, useLayoutEffect } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
 import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
+import type { ListRow } from './list-state'
 
 /** A mocked `useMessages` result; `dataFor` defaults to the request it was called with. */
 type MockResult = Omit<UseMessagesResult, 'dataFor'> & Partial<Pick<UseMessagesResult, 'dataFor'>>
@@ -54,6 +55,7 @@ const mockedBulkMessageAction = vi.mocked(bulkMessageAction)
 function makeResult(overrides: Partial<UseMessagesResult>): MockResult {
   return {
     data: null,
+    uidValidity: 7,
     error: null,
     loading: false,
     refetch: vi.fn(),
@@ -138,7 +140,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({}))
 
     render(
-      <MessageList accountId="test" folder={null} selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder={null} selectedKey={null} onSelectMessage={vi.fn()} />,
     )
     expect(screen.getByText(/select a folder/i)).toBeInTheDocument()
   })
@@ -147,7 +149,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByRole('searchbox', { name: /search mail/i })).toBeEnabled()
@@ -157,7 +159,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByText('Newest')).toBeInTheDocument()
@@ -169,7 +171,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getAllByRole('img', { name: 'Unread' }).length).toBe(1)
@@ -179,7 +181,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     const unreadRow = screen.getByText('Middle').closest('button')
@@ -197,24 +199,65 @@ describe('MessageList', () => {
       <MessageList
         accountId="test"
         folder="INBOX"
-        selectedUid={null}
+        selectedKey={null}
         onSelectMessage={onSelectMessage}
       />,
     )
     fireEvent.click(screen.getByText('Newest'))
 
-    expect(onSelectMessage).toHaveBeenCalledWith(page1[0])
+    expect(onSelectMessage).toHaveBeenCalledWith({ folder: 'INBOX', message: page1[0], uidValidity: 7 })
   })
 
   it('highlights the selected message', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={9} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey="INBOX:9" onSelectMessage={vi.fn()} />,
     )
 
     const button = screen.getByText('Middle').closest('button')
     expect(button).toHaveAttribute('aria-current', 'true')
+  })
+
+  it("never shows or acts on the previous folder's rows as the new folder's (FR-001)", () => {
+    mockedUseMessages.mockImplementation((_accountId: string, renderFolder: string | null) =>
+      renderFolder === 'INBOX' ? makeResult({ data: page1 }) : makeResult({ loading: true }),
+    )
+    const onSelectMessage = vi.fn()
+    // Runs at every commit the rerender causes, before the list's own reset effect:
+    // records the rows on screen and clicks one if there is any.
+    const shownAtCommit: string[][] = []
+    let armed = false
+    function Probe() {
+      useLayoutEffect(() => {
+        if (!armed) return
+        const rows = Array.from(document.querySelectorAll<HTMLElement>('[data-row-key]'))
+        shownAtCommit.push(rows.map((row) => row.dataset.rowKey ?? ''))
+        if (rows.length > 0) fireEvent.click(screen.getByText('Newest'))
+      })
+      return null
+    }
+
+    const { rerender } = render(
+      <>
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={onSelectMessage} />
+        <Probe />
+      </>,
+    )
+    expect(screen.getByText('Newest')).toBeInTheDocument()
+    armed = true
+
+    rerender(
+      <>
+        <MessageList accountId="test" folder="Archive" selectedKey={null} onSelectMessage={onSelectMessage} />
+        <Probe />
+      </>,
+    )
+
+    expect(shownAtCommit.flat()).toEqual([])
+    expect(onSelectMessage).not.toHaveBeenCalled()
+    expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+    expect(screen.getByText('Loading messages…')).toBeInTheDocument()
   })
 
   it('loads and appends the next page using the last loaded message as the (date, uid) cursor', () => {
@@ -226,7 +269,7 @@ describe('MessageList', () => {
     })
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByText('Newest')).toBeInTheDocument()
@@ -260,7 +303,7 @@ describe('MessageList', () => {
       makeResult({ data: win.before === undefined ? pendingFirst : pendingSecond }),
     )
 
-    render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+    render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
     triggerLoadMoreIntersection()
     await waitFor(() => expect(fetchPreviews).toHaveBeenCalledTimes(2))
 
@@ -275,7 +318,7 @@ describe('MessageList', () => {
   it('hides the load-more sentinel once a page comes back shorter than the page size', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: [summary(1, 'Only one', true)] }))
 
-    render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+    render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
     expect(screen.getByText('Only one')).toBeInTheDocument()
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
@@ -289,7 +332,7 @@ describe('MessageList', () => {
       return makeResult({ data: page2 })
     })
 
-    render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+    render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
     expect(screen.getByRole('status')).toBeInTheDocument()
     triggerLoadMoreIntersection()
@@ -315,7 +358,7 @@ describe('MessageList', () => {
     })
 
     const { rerender } = render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     triggerLoadMoreIntersection()
@@ -329,7 +372,7 @@ describe('MessageList', () => {
       }
       return makeResult({ data: page2 })
     })
-    rerender(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+    rerender(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
     expect(screen.getAllByText('Oldest')).toHaveLength(1)
   })
@@ -338,7 +381,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({ loading: true }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByRole('status')).toBeInTheDocument()
@@ -348,7 +391,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: [] }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByText('No messages in this folder')).toBeInTheDocument()
@@ -360,7 +403,7 @@ describe('MessageList', () => {
     )
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument()
@@ -372,7 +415,7 @@ describe('MessageList', () => {
     )
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
@@ -384,7 +427,7 @@ describe('MessageList', () => {
     )
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByText(/folder not found/i)).toBeInTheDocument()
@@ -394,7 +437,7 @@ describe('MessageList', () => {
     mockedUseMessages.mockReturnValue(makeResult({ error: new Error('boom') }))
 
     render(
-      <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+      <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument()
@@ -404,7 +447,7 @@ describe('MessageList', () => {
     it("keeps a row's own avatar-checkbox circular with visible initials by default, morphing to a smaller letter-free square via group-hover/group-focus-within classes (Outlook-style)", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const checkbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
       // `size-8` is fixed (never conditional) — only `scale-*`, a transform rather
@@ -429,7 +472,7 @@ describe('MessageList', () => {
     it("gives the currently open row's avatar-checkbox a persistent ring distinct from the transient hover-revealed square, without needing hover", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={10} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
 
       const openCheckbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
       expect(openCheckbox.className).toContain('rounded-lg')
@@ -449,7 +492,7 @@ describe('MessageList', () => {
     it("does not give a checked row the armed-via-open ring — the checkmark itself is enough", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={10} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
@@ -465,7 +508,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={{ trash: 'Trash', archive: null }}
         />,
@@ -482,7 +525,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={{ trash: null, archive: 'Archive' }}
         />,
@@ -494,7 +537,7 @@ describe('MessageList', () => {
     it('hides both Archive and Delete when specialFolders is not provided', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
@@ -508,7 +551,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Archive"
-          selectedUid={10}
+          selectedKey="Archive:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -517,7 +560,7 @@ describe('MessageList', () => {
       expect(screen.queryAllByRole('button', { name: 'Archive' })).toHaveLength(0)
       fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 10, 'INBOX'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 10, 'INBOX', 7))
       await waitFor(() => expect(screen.getByText(/message moved to inbox/i)).toBeInTheDocument())
     })
 
@@ -529,7 +572,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Trash"
-          selectedUid={10}
+          selectedKey="Trash:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -538,7 +581,7 @@ describe('MessageList', () => {
       expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0)
       fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX', 7))
       await waitFor(() => expect(screen.getByText(/message moved to inbox/i)).toBeInTheDocument())
     })
 
@@ -552,7 +595,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={9}
+          selectedKey="INBOX:9"
           onSelectMessage={onSelectMessage}
           specialFolders={bothSpecialFolders}
           onFoldersChanged={onFoldersChanged}
@@ -561,7 +604,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
 
-      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], []))
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], [], 7))
       expect(onSelectMessage).not.toHaveBeenCalled()
       // Marking read/unread changes a folder's unseen count — the sidebar rail's
       // badge (App.tsx's shared useFolders call) has no other way to learn that.
@@ -576,7 +619,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -584,7 +627,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
 
-      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 10, [], ['\\Seen']))
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 10, [], ['\\Seen'], 7))
     })
 
     it('archives a message via move, removes it from the list, shows undo, and notifies onFoldersChanged', async () => {
@@ -596,7 +639,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
           onFoldersChanged={onFoldersChanged}
@@ -605,7 +648,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive', 7))
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
       expect(screen.getByText(/message archived/i)).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
@@ -622,7 +665,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -630,7 +673,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
       await waitFor(() => expect(screen.getByText(/message moved to trash/i)).toBeInTheDocument())
     })
 
@@ -640,13 +683,13 @@ describe('MessageList', () => {
       // reusing 10 could hit a completely different message that now holds that UID
       // number in "Archive".
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
-      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 }).mockResolvedValueOnce({ newUid: 10 })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501, uidValidity: 9 }).mockResolvedValueOnce({ newUid: 10 })
 
       render(
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -657,7 +700,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9))
       await waitFor(() => expect(screen.getByText('Newest')).toBeInTheDocument())
     })
 
@@ -669,7 +712,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -690,7 +733,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
           onMessageRemoved={onMessageRemoved}
@@ -699,7 +742,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
-      await waitFor(() => expect(onMessageRemoved).toHaveBeenCalledWith(page1[1]))
+      await waitFor(() => expect(onMessageRemoved).toHaveBeenCalledWith({ folder: 'INBOX', message: page1[1], uidValidity: 7 }))
     })
 
     it('renders a distinct message for imap_unavailable action failures', async () => {
@@ -712,7 +755,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -733,7 +776,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={9}
+          selectedKey="INBOX:9"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -752,7 +795,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={10}
+          selectedKey="INBOX:10"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -774,7 +817,7 @@ describe('MessageList', () => {
     it('keeps exactly one row in the Tab order (roving tabindex), defaulting to the first', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       expect(openButtonFor('Newest')).toHaveAttribute('tabindex', '0')
       expect(openButtonFor('Middle')).toHaveAttribute('tabindex', '-1')
@@ -783,7 +826,7 @@ describe('MessageList', () => {
     it('ArrowDown/ArrowUp move both DOM focus and the roving tabindex between rows', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const first = openButtonFor('Newest')
       const second = openButtonFor('Middle')
@@ -804,7 +847,7 @@ describe('MessageList', () => {
     it('clamps at the first/last row instead of wrapping or moving focus off the list', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const first = openButtonFor('Newest')
       first.focus()
@@ -821,7 +864,7 @@ describe('MessageList', () => {
       // fullPage's own doc comment: Newest first, Middle last, 48 filler rows between.
       mockedUseMessages.mockReturnValue(makeResult({ data: fullPage }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const first = openButtonFor('Newest')
       first.focus()
@@ -837,7 +880,7 @@ describe('MessageList', () => {
     it('"x" toggles the focused row\'s own selection checkbox (Gmail\'s own mnemonic)', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const first = openButtonFor('Newest')
       first.focus()
@@ -851,13 +894,13 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSetMessageFlags.mockResolvedValueOnce(undefined)
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const middle = openButtonFor('Middle') // unread in the page1 fixture
       middle.focus()
       fireEvent.keyDown(middle, { key: 'u' })
 
-      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], []))
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], [], 7))
     })
 
     it('"e" archives the focused row when specialFolders.archive is resolved', async () => {
@@ -868,7 +911,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -878,7 +921,7 @@ describe('MessageList', () => {
       first.focus()
       fireEvent.keyDown(first, { key: 'e' })
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive', 7))
     })
 
     it('"#" deletes (moves to trash) the focused row when specialFolders.trash is resolved', async () => {
@@ -889,7 +932,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -899,7 +942,7 @@ describe('MessageList', () => {
       first.focus()
       fireEvent.keyDown(first, { key: '#' })
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
     })
 
     it('"#" restores (moves to Inbox) instead of re-trashing when the focused row is already in Trash', async () => {
@@ -910,7 +953,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Trash"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -920,13 +963,13 @@ describe('MessageList', () => {
       first.focus()
       fireEvent.keyDown(first, { key: '#' })
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX', 7))
     })
 
     it('does nothing for "e"/"#" when the corresponding special folder is unresolved, same as the hover buttons being hidden', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const first = openButtonFor('Newest')
       first.focus()
@@ -939,7 +982,7 @@ describe('MessageList', () => {
     it('ignores shortcut letters when a modifier key is held, so a browser/OS shortcut sharing the letter is never shadowed', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const first = openButtonFor('Newest')
       first.focus()
@@ -963,7 +1006,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1017,7 +1060,7 @@ describe('MessageList', () => {
       ]
       mockedUseMessages.mockReturnValue(makeResult({ data: todays }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       // Compact time-only (e.g. "9:41 AM"), never the old full verbose date-and-time
       // string `Date.prototype.toLocaleString()` used to produce.
@@ -1028,7 +1071,7 @@ describe('MessageList', () => {
     it("keeps the row's checkbox inside the same highlighted card as its open-message button, not a disconnected sibling to its left", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const checkbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
       const openButton = screen.getByText('Newest').closest('button')!
@@ -1062,7 +1105,7 @@ describe('MessageList', () => {
       ]
       mockedUseMessages.mockReturnValue(makeResult({ data: longSubjectData }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const subjectEl = screen.getByText(longSubject)
       // `truncate` (Tailwind's overflow-hidden/text-ellipsis/whitespace-nowrap) only
@@ -1081,7 +1124,7 @@ describe('MessageList', () => {
       ]
       mockedUseMessages.mockReturnValue(makeResult({ data: mixed }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       expect(screen.getByText('With attachment').closest('li')?.querySelector('[aria-label="Has attachments"]')).not.toBeNull()
       expect(screen.getByText('Without attachment').closest('li')?.querySelector('[aria-label="Has attachments"]')).toBeNull()
@@ -1094,7 +1137,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={9}
+          selectedKey="INBOX:9"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1111,7 +1154,7 @@ describe('MessageList', () => {
     it('keeps the timestamp always visible now that row actions live in the fixed toolbar, not a hover-revealed cluster', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const row = screen.getByText('Newest').closest('li')
       const timestamp = row?.querySelector('.tabular-nums')
@@ -1130,7 +1173,7 @@ describe('MessageList', () => {
       ]
       mockedUseMessages.mockReturnValue(makeResult({ data: withName }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       expect(screen.getByText('JD')).toBeInTheDocument()
     })
@@ -1142,7 +1185,7 @@ describe('MessageList', () => {
       ]
       mockedUseMessages.mockReturnValue(makeResult({ data: withSnippet }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       expect(screen.getByText('This is a short preview of the message body.')).toBeInTheDocument()
     })
@@ -1152,14 +1195,14 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: pending }))
 
       const { rerender } = render(
-        <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
       )
       expect(screen.getByTestId('preview-pending')).toBeInTheDocument()
 
       mockedUseMessages.mockReturnValue(
         makeResult({ data: [{ ...pending[0]!, snippet: 'Arrived preview', previewPending: false }] }),
       )
-      rerender(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      rerender(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
       expect(screen.queryByTestId('preview-pending')).not.toBeInTheDocument()
       expect(screen.getByText('Arrived preview')).toBeInTheDocument()
     })
@@ -1167,7 +1210,7 @@ describe('MessageList', () => {
     it("renders the sender's name above the subject line, not below it", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       // page1's fixture uses the same sender address for every row, so this scopes
       // to the first ("Newest") row's own sender element specifically.
@@ -1183,7 +1226,7 @@ describe('MessageList', () => {
 
   describe('search', () => {
     function makeSearchResult(uid: number, subject: string, folder: string, seen: boolean): SearchResult {
-      return { folder, message: summary(uid, subject, seen) }
+      return { folder, uidValidity: 4, message: summary(uid, subject, seen) }
     }
 
     // With fake timers active, `waitFor`'s own internal polling (built on the same
@@ -1210,7 +1253,7 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSearchMessages.mockResolvedValue({ results: [] })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const input = screen.getByRole('searchbox', { name: /search mail/i })
       fireEvent.change(input, { target: { value: 'i' } })
@@ -1229,7 +1272,7 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSearchMessages.mockResolvedValue({ results: [] })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'invoice' } })
       await flush(300)
@@ -1249,7 +1292,7 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSearchMessages.mockResolvedValueOnce({ results: [] })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'nomatch' } })
       await flush(300)
@@ -1264,7 +1307,7 @@ describe('MessageList', () => {
         results: [makeSearchResult(77, 'Found it', 'INBOX', true)],
       })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const input = screen.getByRole('searchbox', { name: /search mail/i })
       fireEvent.change(input, { target: { value: 'found' } })
@@ -1286,7 +1329,7 @@ describe('MessageList', () => {
         results: [makeSearchResult(77, 'Found it', 'Projects', true)],
       })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
       await flush(300)
@@ -1311,7 +1354,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={77}
+          selectedKey="Projects:77"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1324,12 +1367,12 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
       await flush()
 
-      expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'Projects', 77, ['\\Seen'], [])
+      expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'Projects', 77, ['\\Seen'], [], 4)
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
       await flush()
 
-      expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 77, 'Trash')
+      expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 77, 'Trash', 4)
       expect(screen.queryByText('Found it')).not.toBeInTheDocument()
       expect(screen.getByText(/message moved to trash/i)).toBeInTheDocument()
     })
@@ -1347,7 +1390,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={77}
+          selectedKey="INBOX:77"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
           onMessageRemoved={onMessageRemoved}
@@ -1360,12 +1403,12 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
       await flush()
 
-      expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 77, 'Archive')
+      expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 77, 'Archive', 4)
       expect(onMessageRemoved).toHaveBeenCalledTimes(1)
-      expect(onMessageRemoved).toHaveBeenCalledWith(next.message)
+      expect(onMessageRemoved).toHaveBeenCalledWith(next)
     })
 
-    it('moving the open search result passes null when the next result is in another folder (F16)', async () => {
+    it('moving the open search result opens the next result in its own folder (F16, 012 US1)', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSearchMessages.mockResolvedValueOnce({
         results: [makeSearchResult(77, 'Found it', 'INBOX', false), makeSearchResult(76, 'Elsewhere', 'Projects', true)],
@@ -1377,7 +1420,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={77}
+          selectedKey="INBOX:77"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
           onMessageRemoved={onMessageRemoved}
@@ -1391,7 +1434,84 @@ describe('MessageList', () => {
       await flush()
 
       expect(onMessageRemoved).toHaveBeenCalledTimes(1)
-      expect(onMessageRemoved).toHaveBeenCalledWith(null)
+      expect(onMessageRemoved).toHaveBeenCalledWith(makeSearchResult(76, 'Elsewhere', 'Projects', true))
+    })
+  })
+
+  describe('message identity across folders (012 US1, F1)', () => {
+    // Two all-folders results that share UID 17.
+    const archived: SearchResult = { folder: 'Archive', uidValidity: 4, message: summary(17, 'In archive', false) }
+    const inInbox: SearchResult = { folder: 'INBOX', uidValidity: 7, message: summary(17, 'In inbox', false) }
+
+    async function searchAllFolders() {
+      await act(async () => {
+        fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'hit' } })
+        await new Promise((resolve) => setTimeout(resolve, 350))
+      })
+      await screen.findByText('In archive')
+    }
+
+    beforeEach(() => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValue({ results: [archived, inInbox] })
+    })
+
+    it('opening one highlights only that row', async () => {
+      render(<MessageList accountId="test" folder="INBOX" selectedKey="Archive:17" onSelectMessage={vi.fn()} />)
+      await searchAllFolders()
+
+      expect(screen.getByText('In archive').closest('button')).toHaveAttribute('aria-current', 'true')
+      expect(screen.getByText('In inbox').closest('button')).not.toHaveAttribute('aria-current')
+    })
+
+    it('checking one selects only that row', async () => {
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+      await searchAllFolders()
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: In archive' }))
+
+      expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: In archive' })).toBeChecked()
+      expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: In inbox' })).not.toBeChecked()
+      expect(screen.getByText('1 selected')).toBeInTheDocument()
+    })
+
+    it("onSelectMessage receives the result's own folder", async () => {
+      const onSelectMessage = vi.fn()
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={onSelectMessage} />)
+      await searchAllFolders()
+
+      fireEvent.click(screen.getByText('In archive'))
+
+      expect(onSelectMessage).toHaveBeenCalledWith(archived)
+    })
+
+    it('the toolbar acts on the open result in its own folder', async () => {
+      mockedSetMessageFlags.mockResolvedValue(undefined)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey="Archive:17" onSelectMessage={vi.fn()} />)
+      await searchAllFolders()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'Archive', 17, ['\\Seen'], [], 4))
+      expect(mockedSetMessageFlags).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports the shown order with each row’s folder, search results included', async () => {
+      const onMessagesChanged = vi.fn()
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          onMessagesChanged={onMessagesChanged}
+        />,
+      )
+      expect(onMessagesChanged).toHaveBeenLastCalledWith(page1.map((message) => ({ folder: 'INBOX', message, uidValidity: 7 })))
+
+      await searchAllFolders()
+
+      expect(onMessagesChanged).toHaveBeenLastCalledWith([archived, inInbox])
     })
   })
 
@@ -1405,7 +1525,7 @@ describe('MessageList', () => {
           ref={ref}
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1414,12 +1534,12 @@ describe('MessageList', () => {
       expect(screen.getByText('Newest')).toBeInTheDocument()
       expect(screen.getByText('Middle')).toBeInTheDocument()
 
-      let next: MessageSummary | null | undefined
+      let next: ListRow | null | undefined
       act(() => {
-        next = ref.current?.removeMessage(10)
+        next = ref.current?.removeMessage('INBOX', 10)
       })
 
-      expect(next).toEqual(page1[1])
+      expect(next).toEqual({ folder: 'INBOX', message: page1[1], uidValidity: 7 })
       expect(screen.queryByText('Newest')).not.toBeInTheDocument()
     })
 
@@ -1432,15 +1552,15 @@ describe('MessageList', () => {
           ref={ref}
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
       )
 
-      let next: MessageSummary | null | undefined
+      let next: ListRow | null | undefined
       act(() => {
-        next = ref.current?.removeMessage(1)
+        next = ref.current?.removeMessage('INBOX', 1)
       })
 
       expect(next).toBeNull()
@@ -1455,7 +1575,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1466,7 +1586,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Trash"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1483,7 +1603,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Trash"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
           onFoldersChanged={onFoldersChanged}
@@ -1520,7 +1640,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Trash"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1553,7 +1673,7 @@ describe('MessageList', () => {
     it('toggles an individual row via its own checkbox, updating the selection count', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
 
@@ -1571,7 +1691,7 @@ describe('MessageList', () => {
     it('announces the selection count to screen readers via a live region', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
@@ -1584,7 +1704,7 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       const onSelectMessage = vi.fn()
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={onSelectMessage} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={onSelectMessage} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
@@ -1594,7 +1714,7 @@ describe('MessageList', () => {
     it('"select all visible" selects every currently-rendered row, and toggling it again clears them', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
 
@@ -1613,7 +1733,7 @@ describe('MessageList', () => {
       // after a plain click on Newest should select all 4 rows in between, inclusive.
       mockedUseMessages.mockReturnValue(makeResult({ data: fullPage }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Filler 2' }), {
@@ -1629,7 +1749,7 @@ describe('MessageList', () => {
     it('a Shift+click against a stale anchor (row no longer rendered) falls back to a plain toggle instead of a bogus range', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       // Shift+click with no prior toggle at all -- no anchor exists yet.
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' }), {
@@ -1654,7 +1774,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           onFoldersChanged={onFoldersChanged}
         />,
@@ -1667,8 +1787,8 @@ describe('MessageList', () => {
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'set_flags',
           targets: [
-            { folder: 'INBOX', uid: 10 },
-            { folder: 'INBOX', uid: 9 },
+            { folder: 'INBOX', uid: 10, uidValidity: 7 },
+            { folder: 'INBOX', uid: 9, uidValidity: 7 },
           ],
           add: ['\\Seen'],
           remove: [],
@@ -1684,7 +1804,7 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 10, error: null }] })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
       fireEvent.click(screen.getByRole('button', { name: /mark unread/i }))
@@ -1692,7 +1812,7 @@ describe('MessageList', () => {
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'set_flags',
-          targets: [{ folder: 'INBOX', uid: 10 }],
+          targets: [{ folder: 'INBOX', uid: 10, uidValidity: 7 }],
           add: [],
           remove: ['\\Seen'],
         }),
@@ -1703,7 +1823,7 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 10, error: null }] })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
       fireEvent.click(screen.getByRole('button', { name: /^flag$/i }))
@@ -1711,7 +1831,7 @@ describe('MessageList', () => {
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'set_flags',
-          targets: [{ folder: 'INBOX', uid: 10 }],
+          targets: [{ folder: 'INBOX', uid: 10, uidValidity: 7 }],
           add: ['\\Flagged'],
           remove: [],
         }),
@@ -1726,7 +1846,7 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: [flaggedMessage, page1[1]!] }))
       mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 10, error: null }] })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
       fireEvent.click(screen.getByRole('button', { name: /^unflag$/i }))
@@ -1734,7 +1854,7 @@ describe('MessageList', () => {
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'set_flags',
-          targets: [{ folder: 'INBOX', uid: 10 }],
+          targets: [{ folder: 'INBOX', uid: 10, uidValidity: 7 }],
           add: [],
           remove: ['\\Flagged'],
         }),
@@ -1752,7 +1872,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           folders={allFolders}
         />,
@@ -1764,7 +1884,7 @@ describe('MessageList', () => {
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'move',
-          targets: [{ folder: 'INBOX', uid: 10 }],
+          targets: [{ folder: 'INBOX', uid: 10, uidValidity: 7 }],
           destFolder: 'Projects',
         }),
       )
@@ -1774,7 +1894,7 @@ describe('MessageList', () => {
     it('does not offer a Move destination when no folder list is available', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
@@ -1800,7 +1920,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           folders={foldersWithSentAndDrafts}
         />,
@@ -1826,7 +1946,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Sent"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           folders={[folder('Sent'), folder('Projects')]}
         />,
@@ -1838,7 +1958,7 @@ describe('MessageList', () => {
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'move',
-          targets: [{ folder: 'Sent', uid: 10 }],
+          targets: [{ folder: 'Sent', uid: 10, uidValidity: 7 }],
           destFolder: 'Projects',
         }),
       )
@@ -1857,7 +1977,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1870,8 +1990,8 @@ describe('MessageList', () => {
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'delete',
           targets: [
-            { folder: 'INBOX', uid: 10 },
-            { folder: 'INBOX', uid: 9 },
+            { folder: 'INBOX', uid: 10, uidValidity: 7 },
+            { folder: 'INBOX', uid: 9, uidValidity: 7 },
           ],
         }),
       )
@@ -1892,7 +2012,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="Trash"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1906,8 +2026,8 @@ describe('MessageList', () => {
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'move',
           targets: [
-            { folder: 'Trash', uid: 10 },
-            { folder: 'Trash', uid: 9 },
+            { folder: 'Trash', uid: 10, uidValidity: 7 },
+            { folder: 'Trash', uid: 9, uidValidity: 7 },
           ],
           destFolder: 'INBOX',
         }),
@@ -1919,15 +2039,15 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedBulkMessageAction.mockResolvedValueOnce({
         results: [
-          { folder: 'INBOX', uid: 10, error: null, newUid: 900 },
-          { folder: 'INBOX', uid: 9, error: null, newUid: 901 },
+          { folder: 'INBOX', uid: 10, error: null, newUid: 900, uidValidity: 9 },
+          { folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 },
         ],
       })
       mockedMoveMessage.mockResolvedValueOnce({ newUid: 10 }).mockResolvedValueOnce({ newUid: 9 })
       const user = userEvent.setup()
 
       render(
-        <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} folders={allFolders} />,
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} folders={allFolders} />,
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
@@ -1940,8 +2060,8 @@ describe('MessageList', () => {
 
       fireEvent.click(undoButton)
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 900, 'INBOX'))
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 901, 'INBOX'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 900, 'INBOX', 9))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 901, 'INBOX', 9))
       await waitFor(() => expect(screen.getByText('Newest')).toBeInTheDocument())
       await waitFor(() => expect(screen.getByText('Middle')).toBeInTheDocument())
     })
@@ -1950,8 +2070,8 @@ describe('MessageList', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedBulkMessageAction.mockResolvedValueOnce({
         results: [
-          { folder: 'INBOX', uid: 10, error: null, newUid: 900 },
-          { folder: 'INBOX', uid: 9, error: null, newUid: 901 },
+          { folder: 'INBOX', uid: 10, error: null, newUid: 900, uidValidity: 9 },
+          { folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 },
         ],
       })
       mockedMoveMessage.mockResolvedValueOnce({ newUid: 10 }).mockResolvedValueOnce({ newUid: 9 })
@@ -1960,7 +2080,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -1977,8 +2097,8 @@ describe('MessageList', () => {
 
       // Undo moves each message back out of Trash (specialFolders.trash) using the
       // UID it was confirmed to have there, same contract as the single-row path.
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 900, 'INBOX'))
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 901, 'INBOX'))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 900, 'INBOX', 9))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 901, 'INBOX', 9))
       await waitFor(() => expect(screen.getByText('Newest')).toBeInTheDocument())
     })
 
@@ -1993,7 +2113,7 @@ describe('MessageList', () => {
       const user = userEvent.setup()
 
       render(
-        <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} folders={allFolders} />,
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} folders={allFolders} />,
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
@@ -2008,7 +2128,7 @@ describe('MessageList', () => {
     it('does not offer bulk Delete when specialFolders.trash is unavailable', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
@@ -2024,7 +2144,7 @@ describe('MessageList', () => {
         ],
       })
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
       fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
@@ -2047,7 +2167,7 @@ describe('MessageList', () => {
       )
       mockedUseMessages.mockReturnValue(makeResult({ data: overCapMessages }))
 
-      render(<MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
       expect(screen.getByText(`${BULK_ACTION_MAX_TARGETS + 1} selected`)).toBeInTheDocument()
@@ -2071,7 +2191,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -2100,7 +2220,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -2128,7 +2248,7 @@ describe('MessageList', () => {
         <MessageList
           accountId="test"
           folder="INBOX"
-          selectedUid={null}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -2158,12 +2278,12 @@ describe('MessageList', () => {
       })
 
       const { rerender } = render(
-        <MessageList accountId="test" folder="INBOX" selectedUid={null} onSelectMessage={vi.fn()} />,
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
       )
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
       expect(screen.getByText('2 selected')).toBeInTheDocument()
 
-      rerender(<MessageList accountId="test" folder="Archive" selectedUid={null} onSelectMessage={vi.fn()} />)
+      rerender(<MessageList accountId="test" folder="Archive" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
     })
@@ -2185,7 +2305,7 @@ describe('MessageList', () => {
           accountId="test"
           folder="Outbox"
           folders={sentFolders}
-          selectedUid={9}
+          selectedKey="Outbox:9"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
         />,
@@ -2206,7 +2326,7 @@ describe('MessageList', () => {
     it('hides bulk mark read/unread when every checked message is in Drafts', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
-      render(<MessageList accountId="test" folder="Drafts" selectedUid={null} onSelectMessage={vi.fn()} />)
+      render(<MessageList accountId="test" folder="Drafts" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' }))
       expect(screen.getByText('1 selected')).toBeInTheDocument()
@@ -2220,8 +2340,8 @@ describe('MessageList', () => {
         mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
         mockedSearchMessages.mockResolvedValue({
           results: [
-            { folder: 'Outbox', message: summary(70, 'Sent hit', false) },
-            { folder: 'Projects', message: summary(71, 'Project hit', false) },
+            { folder: 'Outbox', uidValidity: 3, message: summary(70, 'Sent hit', false) },
+            { folder: 'Projects', uidValidity: 4, message: summary(71, 'Project hit', false) },
           ],
         })
         mockedBulkMessageAction.mockResolvedValueOnce({
@@ -2233,7 +2353,7 @@ describe('MessageList', () => {
             accountId="test"
             folder="INBOX"
             folders={sentFolders}
-            selectedUid={null}
+            selectedKey={null}
             onSelectMessage={vi.fn()}
           />,
         )
@@ -2251,13 +2371,376 @@ describe('MessageList', () => {
 
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'set_flags',
-          targets: [{ folder: 'Projects', uid: 71 }],
+          targets: [{ folder: 'Projects', uid: 71, uidValidity: 4 }],
           add: ['\\Seen'],
           remove: [],
         })
       } finally {
         vi.useRealTimers()
       }
+    })
+  })
+
+  // specs/012 US4 (B24): every action carries the folder's uidValidity, and a
+  // uid_validity_changed answer reloads the list once.
+  describe('uidValidity (012 US4)', () => {
+    const staleError = () =>
+      new ApiError({ status: 409, code: 'uid_validity_changed', message: 'folder changed; reload' })
+
+    it('clicking a row reports the row with its uidValidity', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+      const onSelectMessage = vi.fn()
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={onSelectMessage} />)
+
+      fireEvent.click(screen.getByText('Newest'))
+
+      expect(onSelectMessage).toHaveBeenCalledWith({ folder: 'INBOX', message: page1[0], uidValidity: 7 })
+    })
+
+    it("row actions send the folder's uidValidity", async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+      mockedSetMessageFlags.mockResolvedValue(undefined)
+      mockedMoveMessage.mockResolvedValue({ newUid: 501, uidValidity: 9 })
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey="INBOX:10"
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 10, [], ['\\Seen'], 7))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
+    })
+
+    it("a search row's actions send that result's uidValidity", async () => {
+      vi.useFakeTimers()
+      try {
+        mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+        mockedSearchMessages.mockResolvedValue({
+          results: [{ folder: 'Projects', uidValidity: 4, message: summary(77, 'Found it', false) }],
+        })
+        mockedSetMessageFlags.mockResolvedValue(undefined)
+        const onSelectMessage = vi.fn()
+        render(
+          <MessageList
+            accountId="test"
+            folder="INBOX"
+            selectedKey="Projects:77"
+            onSelectMessage={onSelectMessage}
+          />,
+        )
+        fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(300)
+        })
+
+        fireEvent.click(screen.getByText('Found it'))
+        expect(onSelectMessage).toHaveBeenCalledWith(expect.objectContaining({ folder: 'Projects', uidValidity: 4 }))
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(0)
+        })
+        expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'Projects', 77, ['\\Seen'], [], 4)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('bulk targets carry their uidValidity', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 10, error: null }] })
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Flag' }))
+
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: [{ folder: 'INBOX', uid: 10, uidValidity: 7 }],
+          add: ['\\Flagged'],
+          remove: [],
+        }),
+      )
+    })
+
+    it('a 409 uid_validity_changed reloads the list once and shows the error', async () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7, refetch }))
+      mockedMoveMessage.mockRejectedValueOnce(staleError())
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey="INBOX:10"
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      expect(await screen.findByText('Folder changed')).toBeInTheDocument()
+      await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
+      await act(async () => {})
+      expect(refetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('a bulk move with one stale target reloads the list once', async () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7, refetch }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 10, error: null, newUid: 900, uidValidity: 9 },
+          { folder: 'INBOX', uid: 9, error: 'uid_validity_changed: folder changed; reload' },
+        ],
+      })
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
+      await act(async () => {})
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(mockedBulkMessageAction).toHaveBeenCalledTimes(1)
+    })
+
+    it('a later page under a different uidValidity reloads the list from its first page', async () => {
+      const refetch = vi.fn()
+      const first = makeResult({ data: fullPage, uidValidity: 7, refetch })
+      const next = makeResult({ data: page2, uidValidity: 8, refetch })
+      mockedUseMessages.mockImplementation((_account, _folder, win) => (win.before === undefined ? first : next))
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+      expect(screen.getByText('Newest')).toBeInTheDocument()
+
+      triggerLoadMoreIntersection()
+
+      await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
+      expect(screen.queryByText('Oldest')).not.toBeInTheDocument()
+      await waitFor(() => expect(screen.getByText('Newest')).toBeInTheDocument())
+      expect(mockedUseMessages).toHaveBeenLastCalledWith('test', 'INBOX', { limit: 50 })
+    })
+
+    it("Undo sends the destination's uidValidity", async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+      mockedMoveMessage
+        .mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+        .mockResolvedValueOnce({ newUid: 10, uidValidity: 7 })
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey="INBOX:10"
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9))
+    })
+
+    it("bulk Undo sends each item's destination uidValidity", async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 10, error: null, newUid: 900, uidValidity: 9 }],
+      })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 10, uidValidity: 7 })
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 900, 'INBOX', 9))
+    })
+
+    it('Undo after the destination message was removed shows the error and sends nothing else', async () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7, refetch }))
+      mockedMoveMessage
+        .mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+        .mockRejectedValueOnce(new ApiError({ status: 404, code: 'not_found', message: 'gone' }))
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey="INBOX:10"
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+      expect(await screen.findByText('Message not found')).toBeInTheDocument()
+      await act(async () => {})
+      expect(mockedMoveMessage).toHaveBeenCalledTimes(2)
+      expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9)
+      expect(mockedSetMessageFlags).not.toHaveBeenCalled()
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      expect(refetch).not.toHaveBeenCalled()
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+      // The destination message is gone: Undo can never succeed.
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    })
+
+    it('bulk Undo drops items whose destination message is gone and keeps the others', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 10, error: null, newUid: 900, uidValidity: 9 },
+          { folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 },
+        ],
+      })
+      mockedMoveMessage
+        .mockRejectedValueOnce(new ApiError({ status: 404, code: 'not_found', message: 'gone' }))
+        .mockRejectedValueOnce(new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }))
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+      expect(await screen.findByText('1 message moved.')).toBeInTheDocument()
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 9, uidValidity: 7 })
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(3))
+      expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 901, 'INBOX', 9)
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument())
+    })
+
+    it('bulk Undo with one destination message gone removes the banner once nothing is left', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 10, error: null, newUid: 900, uidValidity: 9 },
+          { folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 },
+        ],
+      })
+      mockedMoveMessage
+        .mockRejectedValueOnce(new ApiError({ status: 404, code: 'not_found', message: 'gone' }))
+        .mockResolvedValueOnce({ newUid: 9, uidValidity: 7 })
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+
+      expect(await screen.findByText('1 not restored')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    })
+
+    describe('on search results', () => {
+      const hit = (uidValidity: number) => ({ folder: 'Projects', uidValidity, message: summary(77, 'Found it', false) })
+
+      async function renderSearch(refetch = vi.fn()) {
+        mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7, refetch }))
+        mockedSearchMessages
+          .mockResolvedValueOnce({ results: [hit(4)] })
+          .mockResolvedValueOnce({ results: [hit(5)] })
+        render(<MessageList accountId="test" folder="INBOX" selectedKey="Projects:77" onSelectMessage={vi.fn()} />)
+        fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(300)
+        })
+        expect(mockedSearchMessages).toHaveBeenCalledTimes(1)
+      }
+
+      beforeEach(() => {
+        vi.useFakeTimers()
+      })
+
+      afterEach(() => {
+        vi.useRealTimers()
+      })
+
+      it('a stale search-row action re-runs the search exactly once', async () => {
+        const refetch = vi.fn()
+        await renderSearch(refetch)
+        mockedSetMessageFlags.mockRejectedValueOnce(staleError())
+
+        fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000)
+        })
+
+        expect(mockedSearchMessages).toHaveBeenCalledTimes(2)
+        expect(screen.getByText('Folder changed')).toBeInTheDocument()
+        expect(screen.getByText('Found it')).toBeInTheDocument()
+        // The row's folder is not the open one: the folder list is left alone.
+        expect(refetch).not.toHaveBeenCalled()
+      })
+
+      it('a bulk action with a stale search target re-runs the search exactly once', async () => {
+        await renderSearch()
+        mockedBulkMessageAction.mockResolvedValueOnce({
+          results: [{ folder: 'Projects', uid: 77, error: 'uid_validity_changed: folder changed; reload' }],
+        })
+
+        fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Found it' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Flag' }))
+        await act(async () => {
+          await vi.advanceTimersByTimeAsync(1000)
+        })
+
+        expect(mockedSearchMessages).toHaveBeenCalledTimes(2)
+      })
+    })
+
+    it('the handle reloads the list once per stale report', () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7, refetch }))
+      const ref = createRef<MessageListHandle>()
+      render(<MessageList ref={ref} accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+
+      act(() => ref.current?.uidValidityChanged())
+
+      expect(refetch).toHaveBeenCalledTimes(1)
     })
   })
 })

@@ -29,7 +29,7 @@ func TestLease_DroppedIdleSessionIsReplaced(t *testing.T) {
 
 	l = mustLease(t, ctx, p, cfg)
 	defer l.Close(ctx)
-	if _, err := l.ListMessages(ctx, "INBOX", imap.FetchWindow{Limit: 10}); err != nil {
+	if _, _, err := l.ListMessages(ctx, "INBOX", imap.FetchWindow{Limit: 10}); err != nil {
 		t.Fatalf("ListMessages() after the idle connection dropped = %v, want a transparent reconnect", err)
 	}
 	if n := srv.Logins(); n != 2 {

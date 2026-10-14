@@ -42,6 +42,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { useAccountSwitch } from '@/context/account-switch-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { formatInitials } from '@/lib/format-address'
@@ -59,7 +60,8 @@ function nameFromEmail(email: string): string {
 
 export function NavUser() {
   const { isMobile } = useSidebar()
-  const { session, activeAccountId, setActiveAccountId, setUnauthenticated } = useSession()
+  const { session, activeAccountId, setUnauthenticated } = useSession()
+  const { requestAccountSwitch } = useAccountSwitch()
   const { data: accounts, refetch } = useAccounts()
   const navigate = useNavigate()
 
@@ -142,7 +144,7 @@ export function NavUser() {
                       return (
                         <DropdownMenuItem
                           key={account.id}
-                          onClick={() => setActiveAccountId(account.id)}
+                          onClick={() => requestAccountSwitch(account.id)}
                           className="items-center gap-2.5 rounded-lg border p-2.5"
                         >
                           <Avatar>
@@ -189,7 +191,7 @@ export function NavUser() {
         onOpenChange={setAddOpen}
         onAdded={(account) => {
           refetch()
-          setActiveAccountId(account.id)
+          requestAccountSwitch(account.id)
         }}
       />
     </SidebarMenu>

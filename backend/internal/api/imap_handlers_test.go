@@ -73,7 +73,7 @@ type fakeEngine struct {
 	CapabilitiesFunc         func() (map[string]bool, error)
 	SetFlagsFunc             func(folder string, uid uint32, add, remove []string) error
 	ResolveSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
-	MoveFunc                 func(folder string, uid uint32, destFolder string) (uint32, bool, error)
+	MoveFunc                 func(folder string, uid uint32, destFolder string) (imap.DestUID, error)
 
 	// specs/005-search-and-folder-management additions (contracts/
 	// search-folder-engine.go.md). Story-specific tests set the *Func field
@@ -84,7 +84,7 @@ type fakeEngine struct {
 	DeleteFolderFunc      func(folder string) error
 	SubscribeFolderFunc   func(folder string) error
 	UnsubscribeFolderFunc func(folder string) error
-	CopyFunc              func(folder string, uid uint32, destFolder string) (uint32, bool, error)
+	CopyFunc              func(folder string, uid uint32, destFolder string) (imap.DestUID, error)
 	PermanentDeleteFunc   func(uid uint32) error
 	EmptyTrashFunc        func() error
 	BulkSetFlagsFunc      func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult
@@ -100,6 +100,11 @@ type fakeEngine struct {
 	ServerFilesSentMailFunc func() (bool, error)
 	FetchPreviewsFunc       func(folder string, uids []uint32) (map[uint32]string, error)
 
+	// specs/012-message-identity additions. UIDValidity is what
+	// ListMessages and FetchMessagesByUID report alongside their rows.
+	FetchMessagesByUIDFunc func(folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, error)
+	UIDValidity            uint32
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -111,6 +116,9 @@ type fakeEngine struct {
 	gotRemove      []string
 	gotDestFolder  string
 	gotSpecialKind imap.SpecialFolder
+	// gotUIDValidity is the uidValidity of the last single-message action
+	// (SetFlags, Move, Copy, PermanentDelete).
+	gotUIDValidity uint32
 
 	// specs/005-search-and-folder-management additions.
 	gotSearchQuery imap.SearchQuery
@@ -145,13 +153,23 @@ func (f *fakeEngine) ListFolders(ctx context.Context) ([]imap.Folder, error) {
 	panic("fakeEngine: ListFoldersFunc not set")
 }
 
-func (f *fakeEngine) ListMessages(ctx context.Context, folder string, window imap.FetchWindow) ([]imap.MessageSummary, error) {
+func (f *fakeEngine) ListMessages(ctx context.Context, folder string, window imap.FetchWindow) ([]imap.MessageSummary, uint32, error) {
 	f.gotFolder = folder
 	f.gotWindow = window
 	if f.ListMessagesFunc != nil {
-		return f.ListMessagesFunc(folder, window)
+		msgs, err := f.ListMessagesFunc(folder, window)
+		return msgs, f.UIDValidity, err
 	}
 	panic("fakeEngine: ListMessagesFunc not set")
+}
+
+func (f *fakeEngine) FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, uint32, error) {
+	f.gotFolder = folder
+	if f.FetchMessagesByUIDFunc != nil {
+		msgs, err := f.FetchMessagesByUIDFunc(folder, uids, deferPreviews)
+		return msgs, f.UIDValidity, err
+	}
+	panic("fakeEngine: FetchMessagesByUIDFunc not set")
 }
 
 func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
@@ -171,9 +189,10 @@ func (f *fakeEngine) Capabilities(ctx context.Context) (map[string]bool, error) 
 	panic("fakeEngine: CapabilitiesFunc not set")
 }
 
-func (f *fakeEngine) SetFlags(ctx context.Context, folder string, uid uint32, add, remove []string) error {
+func (f *fakeEngine) SetFlags(ctx context.Context, folder string, uid, uidValidity uint32, add, remove []string) error {
 	f.gotFolder = folder
 	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
 	f.gotAdd = add
 	f.gotRemove = remove
 	if f.SetFlagsFunc != nil {
@@ -190,9 +209,10 @@ func (f *fakeEngine) ResolveSpecialFolder(ctx context.Context, kind imap.Special
 	panic("fakeEngine: ResolveSpecialFolderFunc not set")
 }
 
-func (f *fakeEngine) Move(ctx context.Context, folder string, uid uint32, destFolder string) (uint32, bool, error) {
+func (f *fakeEngine) Move(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (imap.DestUID, error) {
 	f.gotFolder = folder
 	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
 	f.gotDestFolder = destFolder
 	if f.MoveFunc != nil {
 		return f.MoveFunc(folder, uid, destFolder)
@@ -253,9 +273,10 @@ func (f *fakeEngine) UnsubscribeFolder(ctx context.Context, folder string) error
 	panic("fakeEngine: UnsubscribeFolderFunc not set")
 }
 
-func (f *fakeEngine) Copy(ctx context.Context, folder string, uid uint32, destFolder string) (uint32, bool, error) {
+func (f *fakeEngine) Copy(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (imap.DestUID, error) {
 	f.gotFolder = folder
 	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
 	f.gotDestFolder = destFolder
 	if f.CopyFunc != nil {
 		return f.CopyFunc(folder, uid, destFolder)
@@ -263,8 +284,9 @@ func (f *fakeEngine) Copy(ctx context.Context, folder string, uid uint32, destFo
 	panic("fakeEngine: CopyFunc not set")
 }
 
-func (f *fakeEngine) PermanentDelete(ctx context.Context, uid uint32) error {
+func (f *fakeEngine) PermanentDelete(ctx context.Context, uid, uidValidity uint32) error {
 	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
 	if f.PermanentDeleteFunc != nil {
 		return f.PermanentDeleteFunc(uid)
 	}
@@ -962,8 +984,8 @@ func TestSetFlags_InvalidUID_BadRequest(t *testing.T) {
 
 func TestMoveMessage_OK_ReturnsNewUID(t *testing.T) {
 	engine := &fakeEngine{
-		MoveFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
-			return 1042, true, nil
+		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
+			return imap.DestUID{UID: 1042, UIDValidity: 9, Known: true}, nil
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1000,8 +1022,8 @@ func TestMoveMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
 	// contracts/rest-api.md: newUid is null (not a guessed/stale value) when
 	// the server doesn't support UIDPLUS, i.e. Engine.Move's ok == false.
 	engine := &fakeEngine{
-		MoveFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
-			return 0, false, nil
+		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
+			return imap.DestUID{}, nil
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1030,8 +1052,8 @@ func TestMoveMessage_DestFolderNotFound(t *testing.T) {
 	// resolve", and contracts/engine.go.md: a nonexistent destFolder returns
 	// a plain wrapped (non-sentinel) error from Engine.Move.
 	engine := &fakeEngine{
-		MoveFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
-			return 0, false, errMailboxNotFound
+		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
+			return imap.DestUID{}, errMailboxNotFound
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1694,8 +1716,8 @@ func TestMoveMessage_InvalidUID_BadRequest(t *testing.T) {
 
 func TestCopyMessage_OK_ReturnsNewUID(t *testing.T) {
 	engine := &fakeEngine{
-		CopyFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
-			return 1042, true, nil
+		CopyFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
+			return imap.DestUID{UID: 1042, UIDValidity: 9, Known: true}, nil
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1733,8 +1755,8 @@ func TestCopyMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
 	// value) when the server doesn't support UIDPLUS, i.e. Engine.Copy's
 	// ok == false -- same contract as the existing move endpoint.
 	engine := &fakeEngine{
-		CopyFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
-			return 0, false, nil
+		CopyFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
+			return imap.DestUID{}, nil
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -1760,8 +1782,8 @@ func TestCopyMessage_OK_NoUIDPlusReturnsNullNewUID(t *testing.T) {
 
 func TestCopyMessage_DestFolderNotFound(t *testing.T) {
 	engine := &fakeEngine{
-		CopyFunc: func(folder string, uid uint32, destFolder string) (uint32, bool, error) {
-			return 0, false, errMailboxNotFound
+		CopyFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
+			return imap.DestUID{}, errMailboxNotFound
 		},
 	}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -2111,6 +2133,48 @@ func TestBulkAction_PerTargetError_StillReturns200(t *testing.T) {
 	}
 }
 
+func TestBulkAction_UIDValidityChanged_ErrorCodePrefix(t *testing.T) {
+	// specs/012 contracts/message-identity.md: a stale target's error starts
+	// with "uid_validity_changed"; the other targets are unaffected.
+	engine := &fakeEngine{
+		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
+			return []imap.BulkResult{
+				{Folder: "INBOX", UID: 101},
+				{Folder: "Receipts", UID: 55, Err: fmt.Errorf("imap: bulk set flags: %w", &imap.ErrUIDValidityChanged{Folder: "Receipts", Want: 7, Got: 8})},
+			}
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+
+	body := strings.NewReader(`{
+		"action": "set_flags",
+		"targets": [{"folder": "INBOX", "uid": 101}, {"folder": "Receipts", "uid": 55}],
+		"add": ["\\Seen"]
+	}`)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var got struct {
+		Results []bulkResultBody `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(got.Results) != 2 {
+		t.Fatalf("len(results) = %d, want 2", len(got.Results))
+	}
+	if got.Results[0].Error != nil {
+		t.Errorf("results[0].error = %q, want null", *got.Results[0].Error)
+	}
+	if got.Results[1].Error == nil || !strings.HasPrefix(*got.Results[1].Error, "uid_validity_changed: ") {
+		t.Errorf("results[1].error = %v, want a string starting %q", got.Results[1].Error, "uid_validity_changed: ")
+	}
+}
+
 func TestBulkAction_EmptyTargets_BadRequest(t *testing.T) {
 	engine := &fakeEngine{}
 	handler := NewImapHandlers(fixedImapResolver(engine))
@@ -2362,6 +2426,10 @@ func TestErrorCodes_Writers(t *testing.T) {
 		// protected_folder 409
 		{"protected folder (delete)", writeImapError, &imap.ErrProtectedFolder{Folder: "INBOX"}, http.StatusConflict, "protected_folder"},
 		{"protected folder (rename)", writeFolderMutationError, &imap.ErrProtectedFolder{Folder: "Sent"}, http.StatusConflict, "protected_folder"},
+		// uid_validity_changed 409 (012)
+		{"stale uidValidity", writeImapError, &imap.ErrUIDValidityChanged{Folder: "INBOX", Want: 7, Got: 8}, http.StatusConflict, "uid_validity_changed"},
+		{"stale uidValidity (wrapped)", writeImapError, fmt.Errorf("imap: set flags: %w", &imap.ErrUIDValidityChanged{Folder: "INBOX", Want: 7, Got: 8}), http.StatusConflict, "uid_validity_changed"},
+		{"stale uidValidity (folder mutation)", writeFolderMutationError, &imap.ErrUIDValidityChanged{Folder: "INBOX", Want: 7, Got: 8}, http.StatusConflict, "uid_validity_changed"},
 		// reauth_required 409 (was 401)
 		{"imap reauth", writeImapError, reauth, http.StatusConflict, "reauth_required"},
 		{"imap reauth (folder mutation)", writeFolderMutationError, reauth, http.StatusConflict, "reauth_required"},
@@ -2637,5 +2705,511 @@ func TestSearch_AllFoldersCursor(t *testing.T) {
 				t.Errorf("Window.Before = %d, want %d", got.Window.Before, tt.wantBefore)
 			}
 		})
+	}
+}
+
+// uidsTestServer is an INBOX with UIDVALIDITY 7 holding UIDs 3, 5 and 8,
+// dated so that UID order and date order differ: by date 5 > 3 > 8, by
+// arrival (UID) 8 > 5 > 3. withSort adds SORT to the capabilities.
+func uidsTestServer(t *testing.T, withSort bool) *imaptest.Server {
+	t.Helper()
+	day := func(d int) time.Time { return time.Date(2026, 1, d, 9, 0, 0, 0, time.UTC) }
+	msg := func(uid uint32, date time.Time) imaptest.Message {
+		subject := fmt.Sprintf("message %d", uid)
+		return imaptest.Message{
+			UID: uid, Subject: subject, Date: date, From: []string{"alice@example.com"},
+			Body: "Subject: " + subject + "\r\nContent-Type: text/plain\r\n\r\npreview text\r\n",
+		}
+	}
+	opts := []imaptest.Option{imaptest.WithFolders([]imaptest.Folder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 7, RealFetch: true,
+		Messages: []imaptest.Message{msg(3, day(2)), msg(5, day(3)), msg(8, day(1))},
+	}})}
+	if withSort {
+		opts = append(opts, imaptest.WithCapabilities(append(append([]string{}, imaptest.DefaultCapabilities...), "SORT")))
+	}
+	srv := imaptest.NewServer(t, opts...)
+	t.Cleanup(srv.Close)
+	return srv
+}
+
+// listResponseJSON is the list response's shape, both forms.
+type listResponseJSON struct {
+	Messages []struct {
+		UID            uint32 `json:"uid"`
+		Snippet        string `json:"snippet"`
+		PreviewPending bool   `json:"previewPending"`
+	} `json:"messages"`
+	UIDValidity *uint32 `json:"uidValidity"`
+}
+
+func getList(t *testing.T, handler http.Handler, query string) (*httptest.ResponseRecorder, listResponseJSON) {
+	t.Helper()
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders/INBOX/messages"+query, nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	var got listResponseJSON
+	if rec.Code == http.StatusOK {
+		if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+			t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+		}
+	}
+	return rec, got
+}
+
+func listUIDs(got listResponseJSON) []uint32 {
+	out := make([]uint32, 0, len(got.Messages))
+	for _, m := range got.Messages {
+		out = append(out, m.UID)
+	}
+	return out
+}
+
+func uidList(from, n int) string {
+	parts := make([]string, n)
+	for i := range parts {
+		parts[i] = strconv.Itoa(from + i)
+	}
+	return strings.Join(parts, ",")
+}
+
+// TestListMessages_ByUIDs: the contract's `uids` test vectors
+// (specs/012 contracts/message-identity.md) plus the validation edges,
+// through the handler against the fake IMAP server.
+func TestListMessages_ByUIDs(t *testing.T) {
+	srv := uidsTestServer(t, true)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	tests := []struct {
+		name       string
+		query      string
+		wantStatus int
+		wantUIDs   []uint32
+	}{
+		{"vector: existing in list order, missing omitted", "?uids=5,3,9", http.StatusOK, []uint32{5, 3}},
+		{"date order, not request or UID order", "?uids=8,3,5", http.StatusOK, []uint32{5, 3, 8}},
+		{"duplicates collapse", "?uids=3,5,3,5", http.StatusOK, []uint32{5, 3}},
+		{"none exist", "?uids=1,2", http.StatusOK, []uint32{}},
+		{"exactly 100", "?uids=" + uidList(1, 100), http.StatusOK, []uint32{5, 3, 8}},
+		{"vector: empty", "?uids=", http.StatusBadRequest, nil},
+		{"vector: with limit", "?uids=1&limit=10", http.StatusBadRequest, nil},
+		{"with before", "?uids=1&before=10", http.StatusBadRequest, nil},
+		{"with beforeDate", "?uids=1&beforeDate=2026-01-02T09%3A00%3A00Z", http.StatusBadRequest, nil},
+		{"vector: 101 uids", "?uids=" + uidList(1, 101), http.StatusBadRequest, nil},
+		{"non-numeric", "?uids=5,abc", http.StatusBadRequest, nil},
+		{"empty element", "?uids=5,,3", http.StatusBadRequest, nil},
+		{"trailing comma", "?uids=5,", http.StatusBadRequest, nil},
+		{"zero", "?uids=0", http.StatusBadRequest, nil},
+		{"negative", "?uids=-5", http.StatusBadRequest, nil},
+		{"over 32 bits", "?uids=4294967296", http.StatusBadRequest, nil},
+		{"repeated parameter", "?uids=5&uids=3", http.StatusBadRequest, nil},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rec, got := getList(t, handler, tt.query)
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if tt.wantStatus != http.StatusOK {
+				var body apiErrorBody
+				if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+					t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+				}
+				if body.Error != "bad_request" {
+					t.Errorf("error = %q, want bad_request", body.Error)
+				}
+				return
+			}
+			if uids := listUIDs(got); fmt.Sprint(uids) != fmt.Sprint(tt.wantUIDs) {
+				t.Errorf("messages = %v, want %v", uids, tt.wantUIDs)
+			}
+			if got.UIDValidity == nil || *got.UIDValidity != 7 {
+				t.Errorf("uidValidity = %v, want 7", got.UIDValidity)
+			}
+		})
+	}
+}
+
+// TestListMessages_ByUIDs_ArrivalOrderWithoutSort: a server without SORT
+// lists newest arrival first, so uids= returns UID descending too.
+func TestListMessages_ByUIDs_ArrivalOrderWithoutSort(t *testing.T) {
+	srv := uidsTestServer(t, false)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	rec, got := getList(t, handler, "?uids=3,8,5,9")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	if uids := listUIDs(got); fmt.Sprint(uids) != fmt.Sprint([]uint32{8, 5, 3}) {
+		t.Errorf("messages = %v, want [8 5 3]", uids)
+	}
+	if n := srv.CountCommand("UID SORT"); n != 0 {
+		t.Errorf("UID SORT sent %d times to a server without SORT", n)
+	}
+}
+
+// TestListMessages_ByUIDs_DeferredPreviews: previews=deferred applies to
+// uids= as to the plain list.
+func TestListMessages_ByUIDs_DeferredPreviews(t *testing.T) {
+	srv := uidsTestServer(t, true)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	rec, got := getList(t, handler, "?uids=5,3&previews=deferred")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	if len(got.Messages) != 2 {
+		t.Fatalf("len(messages) = %d, want 2; body = %s", len(got.Messages), rec.Body.String())
+	}
+	for _, m := range got.Messages {
+		if !m.PreviewPending || m.Snippet != "" {
+			t.Errorf("message %d: previewPending %v, snippet %q; want true, empty", m.UID, m.PreviewPending, m.Snippet)
+		}
+	}
+
+	rec, got = getList(t, handler, "?uids=5")
+	if rec.Code != http.StatusOK || len(got.Messages) != 1 {
+		t.Fatalf("inline: status %d, body %s", rec.Code, rec.Body.String())
+	}
+	if m := got.Messages[0]; m.PreviewPending || m.Snippet == "" {
+		t.Errorf("inline: previewPending %v, snippet %q; want false, non-empty", m.PreviewPending, m.Snippet)
+	}
+}
+
+// TestListMessages_UIDValidity: the plain list carries the folder's
+// uidValidity on every request, and an empty folder reports it too. (A
+// lease resets the selection, so the already-selected path is covered in
+// internal/imap's TestFetchMessagesByUID_UIDValidityWhenAlreadySelected.)
+func TestListMessages_UIDValidity(t *testing.T) {
+	srv := uidsTestServer(t, true)
+	poolResolve, _ := poolResolver(t, srv, pool.Config{})
+	handler := NewImapHandlers(poolResolve)
+
+	for i := range 2 {
+		rec, got := getList(t, handler, "?limit=10")
+		if rec.Code != http.StatusOK {
+			t.Fatalf("request %d: status = %d, want 200; body = %s", i, rec.Code, rec.Body.String())
+		}
+		if got.UIDValidity == nil || *got.UIDValidity != 7 {
+			t.Errorf("request %d: uidValidity = %v, want 7", i, got.UIDValidity)
+		}
+		if uids := listUIDs(got); fmt.Sprint(uids) != fmt.Sprint([]uint32{5, 3, 8}) {
+			t.Errorf("request %d: messages = %v, want [5 3 8]", i, uids)
+		}
+	}
+
+	// An empty folder still reports its UIDVALIDITY.
+	empty := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 11, RealFetch: true,
+	}}))
+	t.Cleanup(empty.Close)
+	emptyResolve, _ := poolResolver(t, empty, pool.Config{})
+	rec, got := getList(t, NewImapHandlers(emptyResolve), "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("empty folder: status = %d; body = %s", rec.Code, rec.Body.String())
+	}
+	if got.UIDValidity == nil || *got.UIDValidity != 11 || len(got.Messages) != 0 {
+		t.Errorf("empty folder: uidValidity = %v, messages = %v; want 11, []", got.UIDValidity, listUIDs(got))
+	}
+}
+
+// identityServer is an IMAP server for the specs/012 action vectors: INBOX
+// (UIDVALIDITY inbox) with UIDs 1 and 2, Archive (9) with UID 4, Trash (5)
+// with UID 6. Requests go through a real pooled Session.
+func identityServer(t *testing.T, inbox uint32) (*imaptest.Server, http.Handler) {
+	t.Helper()
+	msg := func(uid uint32, subject string) imaptest.Message {
+		return imaptest.Message{
+			UID: uid, Subject: subject, From: []string{"alice@example.com"},
+			Body: "Subject: " + subject + "\r\nContent-Type: text/plain\r\n\r\nhello\r\n",
+		}
+	}
+	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{
+		{Name: "INBOX", Delimiter: "/", UIDValidity: inbox, RealFetch: true, Messages: []imaptest.Message{msg(1, "one"), msg(2, "two")}},
+		{Name: "Archive", Delimiter: "/", UIDValidity: 9, RealFetch: true, Messages: []imaptest.Message{msg(4, "four")}},
+		{Name: "Trash", Delimiter: "/", UIDValidity: 5, RealFetch: true, Messages: []imaptest.Message{msg(6, "six")}},
+	}))
+	t.Cleanup(srv.Close)
+	resolve, _ := poolResolver(t, srv, pool.Config{})
+	return srv, NewImapHandlers(resolve)
+}
+
+func serve(handler http.Handler, method, path, body string) *httptest.ResponseRecorder {
+	var r io.Reader
+	if body != "" {
+		r = strings.NewReader(body)
+	}
+	req := httptest.NewRequest(method, path, r)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	return rec
+}
+
+// mutatingIMAPVerbs are the commands that change a mailbox's messages.
+var mutatingIMAPVerbs = []string{"STORE", "UID STORE", "MOVE", "UID MOVE", "COPY", "UID COPY", "EXPUNGE", "UID EXPUNGE"}
+
+func assertNothingSent(t *testing.T, srv *imaptest.Server) {
+	t.Helper()
+	for _, verb := range mutatingIMAPVerbs {
+		if n := srv.CountCommand(verb); n != 0 {
+			t.Errorf("%s sent %d time(s), want 0", verb, n)
+		}
+	}
+}
+
+func assertUIDValidityChangedBody(t *testing.T, rec *httptest.ResponseRecorder) {
+	t.Helper()
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want 409; body = %s", rec.Code, rec.Body.String())
+	}
+	var body apiErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "uid_validity_changed" {
+		t.Errorf("error = %q, want uid_validity_changed", body.Error)
+	}
+}
+
+// TestMessageIdentityVectors_Flags: the flags rows of the test vector
+// table in specs/012 contracts/message-identity.md.
+func TestMessageIdentityVectors_Flags(t *testing.T) {
+	const path = "/api/v1/accounts/acct1/folders/INBOX/messages/1/flags"
+	tests := []struct {
+		name       string
+		inbox      uint32
+		body       string
+		wantStatus int
+		wantStores int
+	}{
+		{"matching uidValidity", 7, `{"add":["\\Flagged"],"remove":[],"uidValidity":7}`, http.StatusNoContent, 1},
+		{"stale uidValidity", 8, `{"add":["\\Flagged"],"remove":[],"uidValidity":7}`, http.StatusConflict, 0},
+		{"no uidValidity", 8, `{"add":["\\Flagged"],"remove":[]}`, http.StatusNoContent, 1},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, handler := identityServer(t, tt.inbox)
+			rec := serve(handler, http.MethodPatch, path, tt.body)
+			if tt.wantStatus == http.StatusConflict {
+				assertUIDValidityChangedBody(t, rec)
+				assertNothingSent(t, srv)
+				return
+			}
+			if rec.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+			}
+			if n := srv.CountCommand("UID STORE"); n != tt.wantStores {
+				t.Errorf("UID STORE sent %d time(s), want %d", n, tt.wantStores)
+			}
+		})
+	}
+}
+
+// destUIDJSON is the move/copy response.
+type destUIDJSON struct {
+	NewUID      *uint32 `json:"newUid"`
+	UIDValidity *uint32 `json:"uidValidity"`
+}
+
+// TestMessageIdentityVectors_MoveCopy: move (the contract's row) and copy
+// return the destination's uidValidity next to newUid; a stale source
+// value is 409 with nothing sent.
+func TestMessageIdentityVectors_MoveCopy(t *testing.T) {
+	for _, action := range []string{"move", "copy"} {
+		t.Run(action, func(t *testing.T) {
+			path := "/api/v1/accounts/acct1/folders/INBOX/messages/1/" + action
+
+			srv, handler := identityServer(t, 7)
+			rec := serve(handler, http.MethodPost, path, `{"destFolder":"Archive","uidValidity":7}`)
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+			}
+			var got destUIDJSON
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+			}
+			if got.NewUID == nil || got.UIDValidity == nil || *got.UIDValidity != 9 {
+				t.Errorf("response = %s, want newUid set and uidValidity 9", rec.Body.String())
+			}
+			if len(srv.MessagesIn("Archive")) != 2 {
+				t.Errorf("Archive holds %d messages, want 2", len(srv.MessagesIn("Archive")))
+			}
+
+			srv, handler = identityServer(t, 8)
+			assertUIDValidityChangedBody(t, serve(handler, http.MethodPost, path, `{"destFolder":"Archive","uidValidity":7}`))
+			assertNothingSent(t, srv)
+		})
+	}
+}
+
+// TestMessageIdentityVectors_MoveWithoutUIDPlus: no COPYUID, so newUid is
+// null and uidValidity is absent.
+func TestMessageIdentityVectors_MoveWithoutUIDPlus(t *testing.T) {
+	engine := &fakeEngine{
+		MoveFunc: func(folder string, uid uint32, destFolder string) (imap.DestUID, error) {
+			return imap.DestUID{}, nil
+		},
+	}
+	handler := NewImapHandlers(fixedImapResolver(engine))
+	rec := serve(handler, http.MethodPost, "/api/v1/accounts/acct1/folders/INBOX/messages/1/move", `{"destFolder":"Archive","uidValidity":7}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	if got := strings.TrimSpace(rec.Body.String()); got != `{"newUid":null}` {
+		t.Errorf("body = %s, want {\"newUid\":null}", got)
+	}
+	if engine.gotUIDValidity != 7 {
+		t.Errorf("Engine.Move uidValidity = %d, want 7", engine.gotUIDValidity)
+	}
+}
+
+// TestMessageIdentityVectors_PermanentDelete: the body is optional; when
+// given, its uidValidity is Trash's.
+func TestMessageIdentityVectors_PermanentDelete(t *testing.T) {
+	const path = "/api/v1/accounts/acct1/trash/messages/6/permanent-delete"
+	tests := []struct {
+		name       string
+		body       string
+		wantStatus int
+	}{
+		{"no body", "", http.StatusNoContent},
+		{"empty object", `{}`, http.StatusNoContent},
+		{"matching Trash uidValidity", `{"uidValidity":5}`, http.StatusNoContent},
+		{"stale uidValidity", `{"uidValidity":7}`, http.StatusConflict},
+		{"malformed body", `{"uidValidity":`, http.StatusBadRequest},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv, handler := identityServer(t, 7)
+			rec := serve(handler, http.MethodPost, path, tt.body)
+			switch tt.wantStatus {
+			case http.StatusConflict:
+				assertUIDValidityChangedBody(t, rec)
+				assertNothingSent(t, srv)
+			case http.StatusNoContent:
+				if rec.Code != tt.wantStatus {
+					t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+				}
+				if n := len(srv.MessagesIn("Trash")); n != 0 {
+					t.Errorf("Trash holds %d messages, want 0", n)
+				}
+			default:
+				if rec.Code != tt.wantStatus {
+					t.Fatalf("status = %d, want %d; body = %s", rec.Code, tt.wantStatus, rec.Body.String())
+				}
+				assertNothingSent(t, srv)
+			}
+		})
+	}
+}
+
+// bulkResultJSON is one entry of the bulk response.
+type bulkResultJSON struct {
+	Folder      string  `json:"folder"`
+	UID         uint32  `json:"uid"`
+	Error       *string `json:"error"`
+	NewUID      *uint32 `json:"newUid"`
+	UIDValidity *uint32 `json:"uidValidity"`
+}
+
+func postBulk(t *testing.T, handler http.Handler, body string) []bulkResultJSON {
+	t.Helper()
+	rec := serve(handler, http.MethodPost, "/api/v1/accounts/acct1/messages/bulk", body)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Results []bulkResultJSON `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	return got.Results
+}
+
+// TestMessageIdentityVectors_Bulk: the bulk row (A current, B stale), for
+// every action; move and delete results carry the destination's
+// uidValidity next to newUid.
+func TestMessageIdentityVectors_Bulk(t *testing.T) {
+	// A: INBOX uid 1 under 7 (current). B: Archive uid 4 under 7, but
+	// Archive is 9.
+	const targets = `[{"folder":"INBOX","uid":1,"uidValidity":7},{"folder":"Archive","uid":4,"uidValidity":7}]`
+	tests := []struct {
+		action   string
+		body     string
+		destUIDV uint32 // 0: no newUid in results
+	}{
+		{"set_flags", `{"action":"set_flags","add":["\\Flagged"],"remove":[],"targets":` + targets + `}`, 0},
+		{"move", `{"action":"move","destFolder":"Trash","targets":` + targets + `}`, 5},
+		{"delete", `{"action":"delete","targets":` + targets + `}`, 5},
+	}
+	for _, tt := range tests {
+		t.Run(tt.action, func(t *testing.T) {
+			srv, handler := identityServer(t, 7)
+			results := postBulk(t, handler, tt.body)
+			if len(results) != 2 {
+				t.Fatalf("results = %+v, want 2", results)
+			}
+			a, b := results[0], results[1]
+			if a.Error != nil {
+				t.Errorf("A error = %q, want null", *a.Error)
+			}
+			if b.Error == nil || !strings.HasPrefix(*b.Error, "uid_validity_changed") {
+				t.Errorf("B error = %v, want a uid_validity_changed prefix", b.Error)
+			}
+			if tt.destUIDV != 0 {
+				if a.NewUID == nil || a.UIDValidity == nil || *a.UIDValidity != tt.destUIDV {
+					t.Errorf("A = %+v, want newUid set and uidValidity %d", a, tt.destUIDV)
+				}
+			} else if a.UIDValidity != nil {
+				t.Errorf("set_flags A uidValidity = %d, want absent", *a.UIDValidity)
+			}
+			if b.UIDValidity != nil {
+				t.Errorf("B uidValidity = %d, want absent (nothing moved)", *b.UIDValidity)
+			}
+			// B's folder untouched.
+			archive := srv.MessagesIn("Archive")
+			if len(archive) != 1 {
+				t.Fatalf("Archive holds %d messages, want 1", len(archive))
+			}
+			for _, f := range archive[0].Flags {
+				if f == `\Flagged` || f == `\Deleted` {
+					t.Errorf("Archive uid 4 flags = %v, want unchanged", archive[0].Flags)
+				}
+			}
+		})
+	}
+}
+
+// TestMessageIdentityVectors_SearchResults: every search result carries
+// its folder's uidValidity.
+func TestMessageIdentityVectors_SearchResults(t *testing.T) {
+	_, handler := identityServer(t, 7)
+	rec := serve(handler, http.MethodGet, "/api/v1/accounts/acct1/search?q=alice&scope=all_folders", "")
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body = %s", rec.Code, rec.Body.String())
+	}
+	var got struct {
+		Results []struct {
+			Folder      string  `json:"folder"`
+			UIDValidity *uint32 `json:"uidValidity"`
+		} `json:"results"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	want := map[string]uint32{"INBOX": 7, "Archive": 9, "Trash": 5}
+	if len(got.Results) != 4 {
+		t.Fatalf("results = %d, want 4; body = %s", len(got.Results), rec.Body.String())
+	}
+	for _, r := range got.Results {
+		if r.UIDValidity == nil {
+			t.Errorf("%s result uidValidity absent, want %d", r.Folder, want[r.Folder])
+		} else if *r.UIDValidity != want[r.Folder] {
+			t.Errorf("%s result uidValidity = %d, want %d", r.Folder, *r.UIDValidity, want[r.Folder])
+		}
 	}
 }

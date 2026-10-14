@@ -50,6 +50,10 @@ type Session struct {
 	wire           *setupConn
 	capabilities   map[string]bool
 	selectedFolder string
+	// selectedUIDValidity is selectedFolder's UIDVALIDITY as its SELECT
+	// reported it; 0 when no folder is selected. It is set and cleared
+	// together with selectedFolder (specs/012 research.md R4).
+	selectedUIDValidity uint32
 	// greeting is the server's untagged greeting line (e.g. "* OK IMAP4rev1
 	// Server GreenMail v2.1.0 ready"), used only to work around known
 	// server bugs (partialFetchSafe).
@@ -117,6 +121,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	}
 	s.capabilities = nil
 	s.selectedFolder = ""
+	s.selectedUIDValidity = 0
 
 	wasConnected := s.conn != nil
 
@@ -237,6 +242,7 @@ func (s *Session) Close(ctx context.Context) error {
 	s.wire = nil
 	s.capabilities = nil
 	s.selectedFolder = ""
+	s.selectedUIDValidity = 0
 
 	if err != nil && !errors.Is(err, net.ErrClosed) {
 		return err
@@ -815,6 +821,7 @@ func (s *Session) ResetSelection() {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	s.selectedFolder = ""
+	s.selectedUIDValidity = 0
 }
 
 // LastUsed returns when the last command finished (or the connect, if no

@@ -12,6 +12,11 @@
  *
  * Selection only ever holds keys present in `rows` (F11), and `activeKey` (the row in
  * the Tab order) always names a present row, falling back to the first.
+ *
+ * `uidValidity` is the folder's UIDVALIDITY from the first page (specs/012). A later
+ * page or a row inserted under a different value, or an action answered with
+ * `uid_validity_changed`, empties the list and sets `stale`: the UIDs it held no
+ * longer name the same messages, and the owner reloads the list (a new generation).
  */
 import type { BulkTarget, MessageSummary } from '@/lib/api-types'
 import type { MessageSelection } from './types'
@@ -19,6 +24,8 @@ import type { MessageSelection } from './types'
 export interface ListRow {
   folder: string
   message: MessageSummary
+  /** `folder`'s UIDVALIDITY when this row was fetched; sent with every action on it. */
+  uidValidity?: number
 }
 
 export interface PagesState {
@@ -40,19 +47,32 @@ export interface ListState {
   selection: MessageSelection
   activeKey: string | null
   generation: number
+  /** The folder's UIDVALIDITY from the first page; `null` before it (and for search
+   * results, which span folders). */
+  uidValidity: number | null
+  /** The folder's numbering changed under this list: reload it. */
+  stale: boolean
+  /** The folder the rows belong to, set by `reset`; `null` for search results. Until
+   * the owner resets on a folder change, the rows are the previous folder's. */
+  folder: string | null
 }
 
 export type ListEvent =
-  /** Folder, account, query or scope change: empty everything, start `generation`. */
-  | { type: 'reset'; generation: number }
-  /** A page arrived: append the rows not already present. */
-  | { type: 'pageLoaded'; generation: number; rows: ListRow[]; hasMore: boolean }
+  /** Folder, account, query or scope change: empty everything, start `generation`.
+   * `folder` is the one the new rows will belong to; omitted, it stays the same. */
+  | { type: 'reset'; generation: number; folder?: string | null }
+  /** A page arrived: append the rows not already present. `uidValidity` is the folder's,
+   * from the response. */
+  | { type: 'pageLoaded'; generation: number; rows: ListRow[]; hasMore: boolean; uidValidity?: number }
   | { type: 'pageFailed'; generation: number; error: Error }
   /** Previews for `uids` of `folder`; a uid missing from `previews` gets an empty one. */
   | { type: 'previewsLoaded'; generation: number; folder: string; previews: Record<number, string>; uids: number[] }
   /** Rows to insert at their sorted position (live inserts, undo restores). Dropped
-   * when tagged with a generation other than the current one. */
+   * when tagged with a generation other than the current one. A row whose
+   * `uidValidity` differs from the list's makes the list stale. */
   | { type: 'liveNew'; rows: ListRow[]; generation?: number }
+  /** An action started on `generation` was refused with `uid_validity_changed`. */
+  | { type: 'uidValidityChanged'; generation: number }
   | { type: 'liveRemoved'; keys: string[] }
   | { type: 'moved'; keys: string[] }
   /** The server replaced these rows' flags. */
@@ -68,11 +88,16 @@ export function rowKey(folder: string, uid: number): string {
   return `${folder}:${uid}`
 }
 
+/** The folder part of a `rowKey`: everything before the last ':' (a UID has none). */
+export function folderOfKey(key: string): string {
+  return key.slice(0, key.lastIndexOf(':'))
+}
+
 export function keyOf(row: ListRow): string {
   return rowKey(row.folder, row.message.uid)
 }
 
-export function initialListState(generation = 0): ListState {
+export function initialListState(generation = 0, folder: string | null = null): ListState {
   return {
     rows: [],
     pages: { before: null, beforeDate: null, hasMore: true, loading: true, error: null },
@@ -80,7 +105,20 @@ export function initialListState(generation = 0): ListState {
     selection: new Map(),
     activeKey: null,
     generation,
+    uidValidity: null,
+    stale: false,
+    folder,
   }
+}
+
+/** True when `uidValidity` is known and is not the list's. */
+function changesUidValidity(state: ListState, uidValidity: number | undefined): boolean {
+  return uidValidity !== undefined && state.uidValidity !== null && uidValidity !== state.uidValidity
+}
+
+/** The list emptied and marked for a reload, on the same generation. */
+function staleList(state: ListState): ListState {
+  return { ...initialListState(state.generation, state.folder), stale: true }
 }
 
 /** The row's message with its preview state (`ListState.previews`) applied. */
@@ -172,10 +210,11 @@ function patchFlags(state: ListState, flagsFor: (key: string, flags: string[]) =
 export function listReducer(state: ListState, event: ListEvent): ListState {
   switch (event.type) {
     case 'reset':
-      return initialListState(event.generation)
+      return initialListState(event.generation, event.folder === undefined ? state.folder : event.folder)
 
     case 'pageLoaded': {
       if (event.generation !== state.generation) return state
+      if (changesUidValidity(state, event.uidValidity)) return staleList(state)
       const present = new Set(state.rows.map(keyOf))
       const added: ListRow[] = []
       for (const row of event.rows) {
@@ -189,6 +228,7 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
         ...state,
         rows: added.length > 0 ? [...state.rows, ...added] : state.rows,
         previews: markPending(state.previews, added),
+        uidValidity: state.uidValidity ?? event.uidValidity ?? null,
         pages: {
           before: last ? last.message.uid : state.pages.before,
           beforeDate: last ? last.message.envelope.date : state.pages.beforeDate,
@@ -219,6 +259,7 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
 
     case 'liveNew': {
       if (event.generation !== undefined && event.generation !== state.generation) return state
+      if (event.rows.some((row) => changesUidValidity(state, row.uidValidity))) return staleList(state)
       const present = new Set(state.rows.map(keyOf))
       const rows = [...state.rows]
       const added: ListRow[] = []
@@ -233,6 +274,10 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
       if (added.length === 0) return state
       return normalize({ ...state, rows, previews: markPending(state.previews, added) })
     }
+
+    case 'uidValidityChanged':
+      if (event.generation !== state.generation || state.stale) return state
+      return staleList(state)
 
     case 'liveRemoved':
     case 'moved':
@@ -254,12 +299,13 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
     }
 
     case 'selected': {
-      const present = new Set(state.rows.map(keyOf))
+      const present = new Map(state.rows.map((row) => [keyOf(row), row]))
       const selection = new Map(state.selection)
       for (const target of event.targets) {
         const key = rowKey(target.folder, target.uid)
-        if (!present.has(key)) continue
-        if (event.checked) selection.set(key, { folder: target.folder, uid: target.uid })
+        const row = present.get(key)
+        if (!row) continue
+        if (event.checked) selection.set(key, { folder: target.folder, uid: target.uid, uidValidity: row.uidValidity })
         else selection.delete(key)
       }
       return { ...state, selection }

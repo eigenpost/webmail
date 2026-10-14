@@ -16,21 +16,24 @@
 import type React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { ApiError } from '@/lib/api'
-import type { MessageSummary, SearchResult, SearchScope, SpecialFolders } from '@/lib/api-types'
+import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { describeSearchError } from './helpers'
+import { rowKey, type ListRow } from './list-state'
 import { MessageRow } from './row'
 import type { MessageSelection, MoveKind } from './types'
 
 export interface MessageListBodyProps {
   folder: string | null
-  selectedUid: number | null
+  /** The open message's row key, or `null`. */
+  selectedKey: string | null
   specialFolders?: SpecialFolders | null
-  onSelectMessage: (message: MessageSummary) => void
+  onSelectMessage: (message: MessageSummary, folder: string) => void
 
-  accumulated: MessageSummary[]
+  /** The folder's loaded rows, each with the folder it belongs to. */
+  listRows: ListRow[]
   hasMore: boolean
   /** A page request is out. */
   loading: boolean
@@ -44,7 +47,7 @@ export interface MessageListBodyProps {
   hasActiveSearch: boolean
   searchError: Error | null
   searchLoading: boolean
-  searchResultsList: SearchResult[]
+  searchResultsList: ListRow[]
   searchScope: SearchScope
   trimmedSearchQuery: string
 
@@ -75,10 +78,10 @@ export interface MessageListBodyProps {
 
 export function MessageListBody({
   folder,
-  selectedUid,
+  selectedKey,
   specialFolders,
   onSelectMessage,
-  accumulated,
+  listRows,
   hasMore,
   loading,
   error,
@@ -133,7 +136,7 @@ export function MessageListBody({
   // Scroll anchoring: the first visible row and its offset from the viewport top,
   // taken after every scroll and every commit; a commit that moved it scrolls back.
   const anchor = useRef<{ key: string; top: number } | null>(null)
-  const shownRows = hasActiveSearch ? searchResultsList : accumulated
+  const shownRows = hasActiveSearch ? searchResultsList : listRows
   useLayoutEffect(() => {
     if (!viewport) return
     const previous = anchor.current
@@ -160,7 +163,7 @@ export function MessageListBody({
    * focus (`MessageRow`'s `onKeyDown`) — never a document-level listener, which is
    * what makes the shortcuts safe: they can only ever fire when a row itself is
    * focused, never while typing in the search input or anywhere else. `key` is the
-   * row's own `${folder}:${uid}` identity, its position in `visibleKeys` giving the
+   * row's own `rowKey(folder, uid)` identity, its position in `visibleKeys` giving the
    * roving-nav order. A modifier key (Ctrl/Alt/Meta) held down always falls through
    * untouched, so this never shadows a browser or OS shortcut that happens to share
    * a letter. */
@@ -235,22 +238,23 @@ export function MessageListBody({
     isSearchRow: boolean,
     folderLabel: string | undefined,
   ) {
-    const rowKey = `${rowFolder}:${message.uid}`
+    const key = rowKey(rowFolder, message.uid)
     return (
       <MessageRow
-        key={isSearchRow ? rowKey : message.uid}
+        key={key}
+        rowKey={key}
         message={message}
         rowFolder={rowFolder}
         showsReadState={!ignoresReadState(rowFolder)}
         folderLabel={folderLabel}
-        isSelected={message.uid === selectedUid}
-        isChecked={selection.has(rowKey)}
+        isSelected={key === selectedKey}
+        isChecked={selection.has(key)}
         selectionSize={selection.size}
-        isActive={rowKey === activeRowKey}
+        isActive={key === activeRowKey}
         onToggleSelected={toggleSelected}
         registerButton={registerRowButton}
         onFocusRow={setActiveRowKey}
-        onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, rowKey)}
+        onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, key)}
         onSelectMessage={onSelectMessage}
       />
     )
@@ -299,7 +303,7 @@ export function MessageListBody({
         </div>
       )
     }
-  } else if (accumulated.length === 0) {
+  } else if (listRows.length === 0) {
     if (error) {
       body = (
         <div className="p-3 text-sm text-destructive" role="alert">
@@ -338,7 +342,7 @@ export function MessageListBody({
       // observer reports at once whether the end is still within reach.
       footer = (
         <div
-          key={accumulated.length}
+          key={listRows.length}
           ref={setSentinel}
           className="p-3 text-center text-sm text-muted-foreground"
           role="status"
@@ -350,7 +354,7 @@ export function MessageListBody({
     body = (
       <div className="flex flex-col">
         <ul className="flex flex-col" aria-label="Messages">
-          {accumulated.map((message) => renderMessageRow(message, folder, false, undefined))}
+          {listRows.map((row) => renderMessageRow(row.message, row.folder, false, undefined))}
         </ul>
         {footer}
       </div>

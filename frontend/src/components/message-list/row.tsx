@@ -8,6 +8,8 @@ import type { MessageSummary } from '@/lib/api-types'
 import { cn } from '@/lib/utils'
 
 export interface MessageRowProps {
+  /** `rowKey(rowFolder, message.uid)`. */
+  rowKey: string
   message: MessageSummary
   /** The folder this particular message actually lives in (always `folder` for a
    * normal row, but the result's own folder for a search row, which can differ). */
@@ -29,13 +31,14 @@ export interface MessageRowProps {
   registerButton: (rowKey: string, el: HTMLButtonElement | null) => void
   onFocusRow: (rowKey: string) => void
   onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void
-  onSelectMessage: (message: MessageSummary) => void
+  onSelectMessage: (message: MessageSummary, folder: string) => void
 }
 
 /** Shared row markup for both the normal accumulated folder list and rendered
  * `SearchResult`s — every action handler acts on `rowFolder`, so the right mailbox is
  * used regardless of which list produced the row. */
 export function MessageRow({
+  rowKey,
   message,
   rowFolder,
   showsReadState,
@@ -54,7 +57,6 @@ export function MessageRow({
   const from = message.envelope.from[0] ? formatAddressName(message.envelope.from[0]) : '(unknown sender)'
   const dateLabel = formatCompactTimestamp(message.envelope.date)
   const subjectLabel = message.envelope.subject || '(no subject)'
-  const rowKey = `${rowFolder}:${message.uid}`
   // Distinct from the transient hover-revealed square: this row is the one the
   // toolbar will act on with nothing checked (`findOpenMessage`), so it gets its
   // own persistent ring rather than looking identical to "just hovering,
@@ -145,7 +147,7 @@ export function MessageRow({
           tabIndex={isActive ? 0 : -1}
           onFocus={() => onFocusRow(rowKey)}
           onKeyDown={onKeyDown}
-          onClick={() => onSelectMessage(message)}
+          onClick={() => onSelectMessage(message, rowFolder)}
           aria-current={isSelected ? 'true' : undefined}
           className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm"
         >

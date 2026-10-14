@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { NavUser } from '@/components/nav-user'
+import { AccountSwitchContext } from '@/context/account-switch-context'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import type { UseAccountsResult } from '@/hooks/use-accounts'
 import type { SessionContextValue } from '@/context/session-context'
@@ -140,6 +141,36 @@ describe('NavUser', () => {
     fireEvent.click(screen.getByText('bob.jones@hobby.example'))
 
     expect(setActiveAccountId).toHaveBeenCalledWith('acct-2')
+  })
+
+  it('inside a mailbox, switching goes through its requestAccountSwitch', async () => {
+    const setActiveAccountId = vi.fn()
+    const requestAccountSwitch = vi.fn()
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({
+        data: [
+          { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'bob@example.com', isPrimary: false, credentialStatus: 'ok' },
+        ],
+      }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1', setActiveAccountId }))
+
+    render(
+      <SidebarProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <AccountSwitchContext value={requestAccountSwitch}>
+            <NavUser />
+          </AccountSwitchContext>
+        </MemoryRouter>
+      </SidebarProvider>,
+    )
+    openMenu()
+    await openSwitchAccountSubmenu()
+    fireEvent.click(screen.getByText('bob@example.com'))
+
+    expect(requestAccountSwitch).toHaveBeenCalledWith('acct-2')
+    expect(setActiveAccountId).not.toHaveBeenCalled()
   })
 
   it('flags an other account with credentialStatus needs_update in the submenu', async () => {
