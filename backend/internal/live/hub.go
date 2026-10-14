@@ -738,7 +738,13 @@ func (w *watch) run(ctx context.Context) {
 			w.markReady()
 			return
 		}
-		h.logger.Info("live: watch interrupted; restarting", "accountID", w.accountID, "backoff", backoff.String(), "error", err)
+		// While the account is unreachable the pool has logged why, once;
+		// a retry per backoff would only repeat it (specs/013 T008).
+		level := slog.LevelInfo
+		if !h.pool.Reachable(w.accountID) {
+			level = slog.LevelDebug
+		}
+		h.logger.Log(ctx, level, "live: watch interrupted; restarting", "accountID", w.accountID, "backoff", backoff.String(), "error", err)
 		w.setPhase(phaseBackoff, nil)
 		timer := time.NewTimer(backoff)
 		select {

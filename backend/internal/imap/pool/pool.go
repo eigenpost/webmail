@@ -13,8 +13,24 @@
 //     every change committed before the request began -- by other requests,
 //     other connections or other mail clients. A selected folder's view is
 //     never carried from one request to the next.
-//   - A session idle longer than LivenessAfter is NOOP-checked before it is
-//     lent, and replaced if the check fails.
+//   - Liveness: a session idle longer than LivenessAfter is NOOP-checked
+//     before it is lent, and replaced if the check fails. One stale idle
+//     session says nothing about the server; its replacement's connect
+//     decides.
+//   - Health (health.go, specs/013): each account is reachable or
+//     unreachable. A connect or command the server did not answer marks it
+//     unreachable, which cancels its in-flight leases; any answer marks it
+//     reachable. While unreachable, Lease fails fast with a 502
+//     (ErrNotAnswering) without dialing, except one trial lease per
+//     UnreachableRecheck. Each change is logged once (Warn down, Info up)
+//     and told to SubscribeHealth callers; nothing logs above Debug in
+//     between (log.go).
+//   - Probes (probe.go): Probe sends one NOOP, on an idle session or a
+//     fresh connection, within ProbeTimeout, ungated by health; it is how
+//     the live prober finds out the server is back. A command on a leased
+//     session that makes no progress for StallAfter starts an early probe
+//     on another connection, which fails the stalled lease fast if the
+//     server is down.
 //   - Sessions are keyed by account ID plus a fingerprint of the
 //     credentials, so a session made with old credentials is never lent
 //     after they change.
@@ -68,6 +84,10 @@ type Pool struct {
 	health map[string]*accountHealth
 	// probing holds the accounts with a probe running (probe.go).
 	probing map[string]bool
+	// quiet holds the IDs of the accounts marked unreachable, read by
+	// quietHandler without p.mu (health.go, log.go). Written under p.mu
+	// with the health state.
+	quiet sync.Map
 
 	stop     chan struct{}
 	reaperWG sync.WaitGroup
@@ -142,7 +162,7 @@ func New(cfg Config) *Pool {
 func (p *Pool) Config() Config { return p.cfg }
 
 func (p *Pool) dial(ctx context.Context, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
-	s := &imap.Session{Logger: p.cfg.Logger}
+	s := &imap.Session{Logger: p.sessionLogger(cfg.AccountID)}
 	if watching {
 		s.EnableUnilateralNotifications()
 	}

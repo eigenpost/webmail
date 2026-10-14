@@ -50,8 +50,9 @@ type Config struct {
 	// performs, with its error (nil on success), so the caller can keep the
 	// account's credential status current. It must not block for long.
 	OnLogin func(userID, accountID string, err error)
-	// Logger receives the pool's DEBUG lifecycle events; nil means
-	// slog.Default().
+	// Logger receives the pool's Debug lifecycle events, its health
+	// transitions (one Warn down, one Info up) and its sessions' lines;
+	// nil means slog.Default().
 	Logger *slog.Logger
 }
 

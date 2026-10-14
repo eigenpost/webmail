@@ -27,11 +27,24 @@ import (
 //     still connecting), which then fail with the same error.
 //
 // Subscribers hear every change once, in order, outside the pool mutex.
+//
+// Logging (specs/013 T008): each change logs one line, a Warn when the
+// account goes unreachable and an Info when it answers again, with the
+// account ID and host. While it is unreachable nothing it does logs above
+// Debug: gated leases log nothing, and the sessions' own lines from
+// failing probes, trial leases, watch restarts and cancelled leases are
+// lowered to Debug (quietHandler).
 
 // ErrNotAnswering is wrapped in the *imap.ErrUnavailable (502
 // imap_unavailable) that Lease returns at once, and that in-flight lease
 // calls fail with, while an account's mail server is known not to answer.
 var ErrNotAnswering = errors.New("imap pool: mail server not answering")
+
+// The two health transition log lines.
+const (
+	msgNotAnswering   = "imap pool: mail server not answering; failing requests fast"
+	msgAnsweringAgain = "imap pool: mail server answering again"
+)
 
 // notAnswering is the error a gated or cancelled lease reports.
 func notAnswering() error {
@@ -149,7 +162,10 @@ func (p *Pool) markReachable(accountID string) {
 		return
 	}
 	h.unreachable = false
+	down := p.now().Sub(h.since)
 	h.since = p.now()
+	p.quiet.Delete(accountID)
+	host := p.hostLocked(accountID)
 	// The server answers: no reason to hold back reconnects.
 	for sl := range p.slots {
 		if sl.accountID == accountID {
@@ -158,6 +174,7 @@ func (p *Pool) markReachable(accountID string) {
 	}
 	deliver := p.queueChangeLocked(h, true)
 	p.mu.Unlock()
+	p.cfg.Logger.Info(msgAnsweringAgain, "accountID", accountID, "host", host, "down", down.Round(time.Second).String())
 	if deliver {
 		p.deliver(accountID, h)
 	}
@@ -176,6 +193,8 @@ func (p *Pool) markUnreachable(accountID string) {
 	}
 	h.unreachable = true
 	h.since = h.checked
+	p.quiet.Store(accountID, struct{}{})
+	host := p.hostLocked(accountID)
 	var cancels []context.CancelCauseFunc
 	for sl := range p.slots {
 		if sl.accountID != accountID {
@@ -188,6 +207,7 @@ func (p *Pool) markUnreachable(accountID string) {
 	}
 	deliver := p.queueChangeLocked(h, false)
 	p.mu.Unlock()
+	p.cfg.Logger.Warn(msgNotAnswering, "accountID", accountID, "host", host)
 
 	for _, cancel := range cancels {
 		cancel(notAnswering())
@@ -195,6 +215,17 @@ func (p *Pool) markUnreachable(accountID string) {
 	if deliver {
 		p.deliver(accountID, h)
 	}
+}
+
+// hostLocked returns the mail server host of accountID's sessions, for the
+// transition log lines, or "" if the pool holds no slot for it.
+func (p *Pool) hostLocked(accountID string) string {
+	for sl := range p.slots {
+		if sl.accountID == accountID {
+			return sl.cfg.Host
+		}
+	}
+	return ""
 }
 
 // queueChangeLocked queues a change for h's subscribers and reports
