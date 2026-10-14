@@ -19,10 +19,21 @@ var errPooledConnect = errors.New("imap pool: a leased session is already connec
 // Lease is one request's exclusive use of one pooled session. It
 // implements imap.Engine by forwarding to the session; Close gives the
 // session back to the pool instead of logging out.
+//
+// Every call reports its outcome to the account's health (health.go): a
+// success marks the server reachable, a failure of the connection itself
+// (Session.ConnectionFailed) marks it unreachable. When the account goes
+// unreachable, down is cancelled: the call in flight fails at once, as do
+// later ones, with an *imap.ErrUnavailable wrapping ErrNotAnswering.
 type Lease struct {
 	p    *Pool
 	slot *accountSlot
 	s    *imap.Session
+
+	// down ends when the account goes unreachable, or the lease closes.
+	down       context.Context
+	downCancel context.CancelCauseFunc
+	canceler   *canceler
 
 	mu     sync.Mutex
 	closed bool
@@ -30,8 +41,15 @@ type Lease struct {
 
 var _ imap.Engine = (*Lease)(nil)
 
-func newLease(p *Pool, slot *accountSlot, s *imap.Session) *Lease {
-	return &Lease{p: p, slot: slot, s: s}
+// newLease lends s from slot. A lease made while the account is already
+// unreachable starts cancelled.
+func (p *Pool) newLease(slot *accountSlot, s *imap.Session) *Lease {
+	l := &Lease{p: p, slot: slot, s: s}
+	l.down, l.downCancel = context.WithCancelCause(context.Background())
+	p.mu.Lock()
+	l.canceler = p.addCancelerLocked(slot, l.downCancel)
+	p.mu.Unlock()
+	return l
 }
 
 // session returns the leased session, or errLeaseClosed after Close.
@@ -42,6 +60,77 @@ func (l *Lease) session() (*imap.Session, error) {
 		return nil, errLeaseClosed
 	}
 	return l.s, nil
+}
+
+// call is one Lease method call in flight, between begin and end.
+type call struct {
+	l      *Lease
+	s      *imap.Session
+	parent context.Context // the caller's
+	ctx    context.Context // parent, also ended when the account goes unreachable
+	cancel context.CancelCauseFunc
+	stop   func() bool
+}
+
+// begin starts a call: the leased session and a context that also ends
+// when the account goes unreachable. It fails at once on a closed lease or
+// an account already found unreachable.
+func (l *Lease) begin(parent context.Context) (*call, error) {
+	s, err := l.session()
+	if err != nil {
+		return nil, err
+	}
+	if l.down.Err() != nil {
+		return nil, notAnswering()
+	}
+	ctx, cancel := context.WithCancelCause(parent)
+	stop := context.AfterFunc(l.down, func() { cancel(context.Cause(l.down)) })
+	return &call{l: l, s: s, parent: parent, ctx: ctx, cancel: cancel, stop: stop}, nil
+}
+
+// end finishes a call with its error and returns the error for the caller:
+// the account's health learns the outcome, and a call cut short because the
+// account went unreachable reports that, not a cancellation. The caller
+// giving up changes nothing.
+func (c *call) end(err error) error {
+	c.stop()
+	byHealth := cancelledByHealth(c.parent, c.ctx)
+	c.cancel(nil)
+	accountID := c.l.slot.accountID
+	switch {
+	case byHealth:
+		if err != nil {
+			return notAnswering()
+		}
+	case err == nil:
+		c.l.p.markReachable(accountID)
+	case c.parent.Err() != nil:
+		// The caller gave up; not the server's fault.
+	case c.s.ConnectionFailed():
+		c.l.p.markUnreachable(accountID)
+	}
+	return err
+}
+
+// endBulk is end for the bulk calls: the first failure is the outcome,
+// and every failure becomes the unreachable error when the account went
+// unreachable during the call.
+func (c *call) endBulk(results []imap.BulkResult) []imap.BulkResult {
+	var first error
+	for _, r := range results {
+		if r.Err != nil {
+			first = r.Err
+			break
+		}
+	}
+	if err := c.end(first); err != first {
+		for i := range results {
+			if results[i].Err != nil {
+				results[i].Err = err
+			}
+		}
+	}
+	return results
 }
 
 // check closes every session of the account when the server demanded
@@ -66,6 +155,8 @@ func (l *Lease) Close(ctx context.Context) error {
 	}
 	l.closed = true
 	l.mu.Unlock()
+	l.p.removeCanceler(l.slot, l.canceler)
+	l.downCancel(nil)
 	l.p.release(l.slot, l.s)
 	return nil
 }
@@ -76,253 +167,280 @@ func (l *Lease) Connect(ctx context.Context, cfg imap.SessionConfig) error {
 }
 
 func (l *Lease) ListFolders(ctx context.Context) ([]imap.Folder, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.ListFolders(ctx)
+	v, err := c.s.ListFolders(c.ctx)
+	err = c.end(err)
 	l.check(err)
 	return v, err
 }
 
 func (l *Lease) ListMessages(ctx context.Context, folder string, window imap.FetchWindow) ([]imap.MessageSummary, uint32, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	v, uidValidity, err := s.ListMessages(ctx, folder, window)
+	v, uidValidity, err := c.s.ListMessages(c.ctx, folder, window)
+	err = c.end(err)
 	l.check(err)
 	return v, uidValidity, err
 }
 
 func (l *Lease) FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, uint32, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return nil, 0, err
 	}
-	v, uidValidity, err := s.FetchMessagesByUID(ctx, folder, uids, deferPreviews)
+	v, uidValidity, err := c.s.FetchMessagesByUID(c.ctx, folder, uids, deferPreviews)
+	err = c.end(err)
 	l.check(err)
 	return v, uidValidity, err
 }
 
 func (l *Lease) FetchBodyPart(ctx context.Context, folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return nil, imap.BodyPartMeta{}, err
 	}
-	rc, meta, err := s.FetchBodyPart(ctx, folder, uid, partPath)
+	rc, meta, err := c.s.FetchBodyPart(c.ctx, folder, uid, partPath)
+	err = c.end(err)
 	l.check(err)
 	return rc, meta, err
 }
 
 func (l *Lease) Capabilities(ctx context.Context) (map[string]bool, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	return s.Capabilities(ctx)
+	// Answered from what the session already knows: no server outcome.
+	defer c.cancel(nil)
+	defer c.stop()
+	return c.s.Capabilities(c.ctx)
 }
 
 func (l *Lease) SetFlags(ctx context.Context, folder string, uid, uidValidity uint32, add, remove []string) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.SetFlags(ctx, folder, uid, uidValidity, add, remove)
+	err = c.s.SetFlags(c.ctx, folder, uid, uidValidity, add, remove)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) ResolveSpecialFolder(ctx context.Context, kind imap.SpecialFolder) (string, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return "", err
 	}
-	v, err := s.ResolveSpecialFolder(ctx, kind)
+	v, err := c.s.ResolveSpecialFolder(c.ctx, kind)
+	err = c.end(err)
 	l.check(err)
 	return v, err
 }
 
 func (l *Lease) Move(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (imap.DestUID, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return imap.DestUID{}, err
 	}
-	dest, err := s.Move(ctx, folder, uid, uidValidity, destFolder)
+	dest, err := c.s.Move(c.ctx, folder, uid, uidValidity, destFolder)
+	err = c.end(err)
 	l.check(err)
 	return dest, err
 }
 
 func (l *Lease) Search(ctx context.Context, folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.Search(ctx, folder, q)
+	v, err := c.s.Search(c.ctx, folder, q)
+	err = c.end(err)
 	l.check(err)
 	return v, err
 }
 
 func (l *Lease) CreateFolder(ctx context.Context, parent, name string) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.CreateFolder(ctx, parent, name)
+	err = c.s.CreateFolder(c.ctx, parent, name)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) RenameFolder(ctx context.Context, folder, newName string) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.RenameFolder(ctx, folder, newName)
+	err = c.s.RenameFolder(c.ctx, folder, newName)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) DeleteFolder(ctx context.Context, folder string) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.DeleteFolder(ctx, folder)
+	err = c.s.DeleteFolder(c.ctx, folder)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) SubscribeFolder(ctx context.Context, folder string) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.SubscribeFolder(ctx, folder)
+	err = c.s.SubscribeFolder(c.ctx, folder)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) UnsubscribeFolder(ctx context.Context, folder string) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.UnsubscribeFolder(ctx, folder)
+	err = c.s.UnsubscribeFolder(c.ctx, folder)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) Copy(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (imap.DestUID, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return imap.DestUID{}, err
 	}
-	dest, err := s.Copy(ctx, folder, uid, uidValidity, destFolder)
+	dest, err := c.s.Copy(c.ctx, folder, uid, uidValidity, destFolder)
+	err = c.end(err)
 	l.check(err)
 	return dest, err
 }
 
 func (l *Lease) PermanentDelete(ctx context.Context, uid, uidValidity uint32) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.PermanentDelete(ctx, uid, uidValidity)
+	err = c.s.PermanentDelete(c.ctx, uid, uidValidity)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) EmptyTrash(ctx context.Context) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.EmptyTrash(ctx)
+	err = c.s.EmptyTrash(c.ctx)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return bulkError(targets, err)
 	}
-	return s.BulkSetFlags(ctx, targets, add, remove)
+	return c.endBulk(c.s.BulkSetFlags(c.ctx, targets, add, remove))
 }
 
 func (l *Lease) BulkMove(ctx context.Context, targets []imap.BulkTarget, destFolder string) []imap.BulkResult {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return bulkError(targets, err)
 	}
-	return s.BulkMove(ctx, targets, destFolder)
+	return c.endBulk(c.s.BulkMove(c.ctx, targets, destFolder))
 }
 
 func (l *Lease) BulkDelete(ctx context.Context, targets []imap.BulkTarget) []imap.BulkResult {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return bulkError(targets, err)
 	}
-	return s.BulkDelete(ctx, targets)
+	return c.endBulk(c.s.BulkDelete(c.ctx, targets))
 }
 
 func (l *Lease) EnsureSpecialFolder(ctx context.Context, kind imap.SpecialFolder) (string, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return "", err
 	}
-	v, err := s.EnsureSpecialFolder(ctx, kind)
+	v, err := c.s.EnsureSpecialFolder(c.ctx, kind)
+	err = c.end(err)
 	l.check(err)
 	return v, err
 }
 
 func (l *Lease) SaveDraft(ctx context.Context, raw []byte, messageID string) (string, uint32, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return "", 0, err
 	}
-	folder, uid, err := s.SaveDraft(ctx, raw, messageID)
+	folder, uid, err := c.s.SaveDraft(c.ctx, raw, messageID)
+	err = c.end(err)
 	l.check(err)
 	return folder, uid, err
 }
 
 func (l *Lease) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, messageID string) (string, uint32, bool, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return "", 0, false, err
 	}
-	folder, newUID, removed, err := s.ReplaceDraft(ctx, oldUID, raw, messageID)
+	folder, newUID, removed, err := c.s.ReplaceDraft(c.ctx, oldUID, raw, messageID)
+	err = c.end(err)
 	l.check(err)
 	return folder, newUID, removed, err
 }
 
 func (l *Lease) DeleteDraft(ctx context.Context, uid uint32) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.DeleteDraft(ctx, uid)
+	err = c.s.DeleteDraft(c.ctx, uid)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) SaveSentCopy(ctx context.Context, raw []byte) error {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return err
 	}
-	err = s.SaveSentCopy(ctx, raw)
+	err = c.s.SaveSentCopy(c.ctx, raw)
+	err = c.end(err)
 	l.check(err)
 	return err
 }
 
 func (l *Lease) ServerFilesSentMail(ctx context.Context) (bool, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return false, err
 	}
-	return s.ServerFilesSentMail(ctx)
+	// Answered from what the session already knows: no server outcome.
+	defer c.cancel(nil)
+	defer c.stop()
+	return c.s.ServerFilesSentMail(c.ctx)
 }
 
 // bulkError answers every target of a bulk call with err.
@@ -335,11 +453,12 @@ func bulkError(targets []imap.BulkTarget, err error) []imap.BulkResult {
 }
 
 func (l *Lease) FetchPreviews(ctx context.Context, folder string, uids []uint32) (map[uint32]string, error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return nil, err
 	}
-	v, err := s.FetchPreviews(ctx, folder, uids)
+	v, err := c.s.FetchPreviews(c.ctx, folder, uids)
+	err = c.end(err)
 	l.check(err)
 	return v, err
 }
@@ -347,11 +466,12 @@ func (l *Lease) FetchPreviews(ctx context.Context, folder string, uids []uint32)
 // FolderStatus is Session.FolderStatus: a folder's message and unseen
 // counts (the live-update inbox poller, specs/010 research.md §10).
 func (l *Lease) FolderStatus(ctx context.Context, folder string) (messages, unseen uint32, err error) {
-	s, err := l.session()
+	c, err := l.begin(ctx)
 	if err != nil {
 		return 0, 0, err
 	}
-	messages, unseen, err = s.FolderStatus(ctx, folder)
+	messages, unseen, err = c.s.FolderStatus(c.ctx, folder)
+	err = c.end(err)
 	l.check(err)
 	return messages, unseen, err
 }

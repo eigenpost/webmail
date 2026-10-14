@@ -30,6 +30,13 @@ type Config struct {
 	// MaxBackoff caps the wait between connect attempts for an account
 	// whose server keeps failing (spec edge case "provider throttles").
 	MaxBackoff time.Duration
+	// UnreachableRecheck is how long after the last sign that an account's
+	// server is not answering a lease is let through to try it again, so
+	// an account no prober checks (nobody has its mailbox open) recovers
+	// on its own. It must stay above the prober's period plus its deadline
+	// (30 s + 10 s), so a watched account's requests always fail fast
+	// (specs/013 FR-003).
+	UnreachableRecheck time.Duration
 
 	// OnLogin, if set, is called after every fresh connect+login the pool
 	// performs, with its error (nil on success), so the caller can keep the
@@ -48,6 +55,9 @@ const (
 	DefaultLivenessAfter = 60 * time.Second
 	DefaultReapInterval  = 30 * time.Second
 	DefaultMaxBackoff    = 30 * time.Second
+	// DefaultUnreachableRecheck is above the prober's 30 s period plus
+	// its 10 s deadline (specs/013 research.md R2).
+	DefaultUnreachableRecheck = 60 * time.Second
 )
 
 // DefaultConfig returns an enabled Config with every default applied.
@@ -60,6 +70,8 @@ func DefaultConfig() Config {
 		LivenessAfter: DefaultLivenessAfter,
 		ReapInterval:  DefaultReapInterval,
 		MaxBackoff:    DefaultMaxBackoff,
+
+		UnreachableRecheck: DefaultUnreachableRecheck,
 	}
 }
 
@@ -139,6 +151,9 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxBackoff <= 0 {
 		c.MaxBackoff = d.MaxBackoff
+	}
+	if c.UnreachableRecheck <= 0 {
+		c.UnreachableRecheck = d.UnreachableRecheck
 	}
 	if c.Logger == nil {
 		c.Logger = slog.Default()

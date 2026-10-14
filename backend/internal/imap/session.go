@@ -66,6 +66,10 @@ type Session struct {
 	// failed (transport error or cancellation), as opposed to a NO/BAD
 	// answer. A broken Session must not be reused (Usable).
 	broken bool
+	// connFailed reports whether the last command failed because the
+	// connection failed or the server stopped answering: not a NO/BAD
+	// answer, not a cancellation (ConnectionFailed).
+	connFailed bool
 	// lastUsed is when the last command finished (LastUsed).
 	lastUsed time.Time
 	// notify, when set (EnableUnilateralNotifications), receives a signal
@@ -219,6 +223,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	s.greeting = greeting.Line()
 	s.cfg = cfg
 	s.broken = false
+	s.connFailed = false
 	s.specialNames = nil
 	s.lastUsed = time.Now()
 
@@ -762,12 +767,25 @@ func (g *greetingRecorder) Line() string {
 // s.mu.
 func (s *Session) noteResultLocked(conn *imapclient.Client, err error) {
 	s.lastUsed = time.Now()
+	s.connFailed = false
 	if err == nil {
 		return
 	}
 	if isCtxErr(err) || isTransportErr(err) || connClosed(conn) {
 		s.broken = true
+		s.connFailed = !isCtxErr(err)
 	}
+}
+
+// ConnectionFailed reports whether the last command failed because the
+// connection failed (dropped, refused on reconnect) or the server stopped
+// answering, as opposed to the server answering NO or BAD or the caller
+// cancelling. The pool uses it to tell a server that went away from every
+// other failure (specs/013 research.md R1).
+func (s *Session) ConnectionFailed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connFailed
 }
 
 // isTransportErr reports whether err came from the connection failing

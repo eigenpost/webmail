@@ -375,9 +375,16 @@ func TestLease_ConnectBackoff(t *testing.T) {
 
 	srv.SetRefuseConnections(false)
 	clock.Add(int64(1100 * time.Millisecond)) // past the first, 1 s backoff
+	// The refused connect also marked the account unreachable (specs/013),
+	// so leases keep failing at once past the backoff...
+	if _, err := p.Lease(ctx, "user-1", cfg); !errors.Is(err, ErrNotAnswering) {
+		t.Fatalf("Lease() past the backoff while unreachable = %v, want ErrNotAnswering", err)
+	}
+	// ...until a recheck (or a watch or probe) finds the server again.
+	clock.Add(int64(p.cfg.UnreachableRecheck))
 	l, err := p.Lease(ctx, "user-1", cfg)
 	if err != nil {
-		t.Fatalf("Lease() after the backoff = %v", err)
+		t.Fatalf("Lease() at the recheck = %v", err)
 	}
 	_ = l.Close(ctx)
 	mu.Lock()
