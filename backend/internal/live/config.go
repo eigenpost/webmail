@@ -14,12 +14,16 @@ type Config struct {
 	PollInterval time.Duration
 	// RecoveryWindow is how long events are kept for Last-Event-ID replay.
 	RecoveryWindow time.Duration
+	// ProbeInterval is how often the account of an open folder is probed
+	// for whether its mail server answers (specs/013 research.md R2).
+	ProbeInterval time.Duration
 }
 
 // Default values (data-model.md "Configuration").
 const (
 	DefaultPollInterval   = 60 * time.Second
 	DefaultRecoveryWindow = 10 * time.Minute
+	DefaultProbeInterval  = 30 * time.Second
 )
 
 // ConfigFromEnv reads IMAPIO_LIVE_POLL_INTERVAL and
@@ -30,7 +34,7 @@ func ConfigFromEnv() (Config, error) {
 }
 
 func configFrom(getenv func(string) string) (Config, error) {
-	cfg := Config{PollInterval: DefaultPollInterval, RecoveryWindow: DefaultRecoveryWindow}
+	cfg := Config{PollInterval: DefaultPollInterval, RecoveryWindow: DefaultRecoveryWindow, ProbeInterval: DefaultProbeInterval}
 	for _, v := range []struct {
 		name string
 		dst  *time.Duration

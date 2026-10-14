@@ -6,6 +6,7 @@ import (
 	"net"
 	"reflect"
 	"strconv"
+	"sync"
 	"sync/atomic"
 	"testing"
 	"time"
@@ -16,11 +17,32 @@ import (
 )
 
 type env struct {
-	srv  *imaptest.Server
-	pool *pool.Pool
-	hub  *Hub
-	cfg  imap.SessionConfig
-	ctx  context.Context
+	srv    *imaptest.Server
+	pool   *pool.Pool
+	probes *countingPool
+	hub    *Hub
+	cfg    imap.SessionConfig
+	ctx    context.Context
+}
+
+// countingPool is the pool with its probes counted per account.
+type countingPool struct {
+	*pool.Pool
+	mu     sync.Mutex
+	probes map[string]int
+}
+
+func (c *countingPool) Probe(ctx context.Context, userID string, cfg imap.SessionConfig) error {
+	c.mu.Lock()
+	c.probes[cfg.AccountID]++
+	c.mu.Unlock()
+	return c.Pool.Probe(ctx, userID, cfg)
+}
+
+func (c *countingPool) count(accountID string) int {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.probes[accountID]
 }
 
 func folder(name string, uidValidity uint32, msgs ...imaptest.Message) imaptest.Folder {
@@ -44,12 +66,11 @@ func newEnvWith(t *testing.T, pcfg pool.Config, hopts []HubOption, opts ...imapt
 	}
 	srv := imaptest.NewServer(t, opts...)
 	t.Cleanup(srv.Close)
-	host, portStr, _ := net.SplitHostPort(srv.Addr())
-	port, _ := strconv.Atoi(portStr)
 
 	pcfg.PerAccount, pcfg.LivenessAfter = 4, time.Hour
 	p := pool.New(pcfg)
-	h := NewHub(Config{PollInterval: 50 * time.Millisecond, RecoveryWindow: time.Minute}, p, nil, hopts...)
+	counting := &countingPool{Pool: p, probes: make(map[string]int)}
+	h := NewHub(Config{PollInterval: 50 * time.Millisecond, RecoveryWindow: time.Minute}, counting, nil, hopts...)
 	h.debounce = 10 * time.Millisecond
 	h.delayedIdleRefresh = 50 * time.Millisecond
 	h.stopGrace = 50 * time.Millisecond
@@ -63,12 +84,20 @@ func newEnvWith(t *testing.T, pcfg pool.Config, hopts []HubOption, opts ...imapt
 	ctx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
 	t.Cleanup(cancel)
 	return &env{
-		srv:  srv,
-		pool: p,
-		hub:  h,
-		cfg:  imap.SessionConfig{AccountID: "acct-1", Host: host, Port: port, TLSMode: imap.TLSModeNone, Username: "u", Secret: "p"},
-		ctx:  ctx,
+		srv:    srv,
+		pool:   p,
+		probes: counting,
+		hub:    h,
+		cfg:    accountOn(srv, "acct-1"),
+		ctx:    ctx,
 	}
+}
+
+// accountOn is the session config of account accountID on srv.
+func accountOn(srv *imaptest.Server, accountID string) imap.SessionConfig {
+	host, portStr, _ := net.SplitHostPort(srv.Addr())
+	port, _ := strconv.Atoi(portStr)
+	return imap.SessionConfig{AccountID: accountID, Host: host, Port: port, TLSMode: imap.TLSModeNone, Username: "u", Secret: "p"}
 }
 
 func (e *env) subscribe(t *testing.T, folder, lastEventID string) *Subscription {
@@ -268,7 +297,7 @@ func TestHub_FolderGone(t *testing.T) {
 	e.srv.RemoveFolderFromOutside("Work")
 	e.srv.DropConnections() // the watch's next SELECT finds the folder gone
 
-	ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox, EventReload)
+	ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox, EventReload, EventServer)
 	if ev.Type != EventFolderGone {
 		t.Fatalf("event = %+v, want folderGone", ev)
 	}
@@ -337,7 +366,7 @@ func TestHub_RestartsAfterDropAndSendsReload(t *testing.T) {
 	start := time.Now()
 	e.srv.DropConnections()
 
-	ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox)
+	ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox, EventServer)
 	if ev.Type != EventReload {
 		t.Fatalf("event after the connection dropped = %+v, want reload", ev)
 	}
@@ -352,7 +381,7 @@ func TestHub_RestartsAfterDropAndSendsReload(t *testing.T) {
 	e.waitIdle(t)
 	uid := e.srv.AppendFromOutside("INBOX", imaptest.Message{Body: "after"})
 	e.srv.PushUnilateral("* 3 EXISTS")
-	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox); ev.Type != EventNew || ev.Data.(UIDsData).UIDs[0] != uid {
+	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox, EventServer); ev.Type != EventNew || ev.Data.(UIDsData).UIDs[0] != uid {
 		t.Fatalf("event after the restart = %+v, want new [%d]", ev, uid)
 	}
 }
@@ -634,7 +663,7 @@ func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
 	e.srv.SetPassword("p2")
 	current.Store("p2")
 	e.srv.DropConnections()
-	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox); ev.Type != EventReload {
+	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox, EventServer); ev.Type != EventReload {
 		t.Fatalf("event after the drop = %+v, want reload from the restarted watch", ev)
 	}
 	if n := failures.Load(); n != 0 {
@@ -651,4 +680,266 @@ func waitUntil(cond func() bool) bool {
 		time.Sleep(5 * time.Millisecond)
 	}
 	return true
+}
+
+// --- specs/013: server state ---
+
+// serverEvent waits for sub's next "server" event, skipping the others,
+// and checks it carries no id.
+func serverEvent(t *testing.T, sub *Subscription) bool {
+	t.Helper()
+	timeout := time.After(3 * time.Second)
+	for {
+		select {
+		case ev, ok := <-sub.Events:
+			if !ok {
+				t.Fatal("the subscription ended")
+			}
+			if ev.Type != EventServer {
+				continue
+			}
+			if ev.ID != 0 {
+				t.Fatalf("server event has id %d, want none", ev.ID)
+			}
+			return ev.Data.(ServerData).Reachable
+		case <-timeout:
+			t.Fatal("no server event within 3s")
+		}
+	}
+}
+
+// noServerEvent fails if sub gets a "server" event within d.
+func noServerEvent(t *testing.T, sub *Subscription, d time.Duration, what string) {
+	t.Helper()
+	timeout := time.After(d)
+	for {
+		select {
+		case ev, ok := <-sub.Events:
+			if ok && ev.Type == EventServer {
+				t.Fatalf("%s: unexpected server event %+v", what, ev)
+			}
+		case <-timeout:
+			return
+		}
+	}
+}
+
+func proberCount(h *Hub) int {
+	h.mu.Lock()
+	defer h.mu.Unlock()
+	return len(h.probers)
+}
+
+// TestHub_ProberFollowsWatches: an account is probed while it has a watch,
+// once however many folders are open, and no longer after its last watch
+// ends.
+func TestHub_ProberFollowsWatches(t *testing.T) {
+	e := newEnv(t)
+	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
+
+	time.Sleep(100 * time.Millisecond)
+	if n := e.probes.count("acct-1"); n != 0 {
+		t.Fatalf("%d probes before any watch, want 0", n)
+	}
+
+	inbox := e.subscribe(t, "INBOX", "")
+	work := e.subscribe(t, "Work", "")
+	if n := proberCount(e.hub); n != 1 {
+		t.Fatalf("%d probers for one account with two watches, want 1", n)
+	}
+	if !waitUntil(func() bool { return e.probes.count("acct-1") >= 3 }) {
+		t.Fatalf("%d probes while watched, want them every interval", e.probes.count("acct-1"))
+	}
+
+	inbox.Close()
+	time.Sleep(150 * time.Millisecond) // the INBOX watch's grace ends
+	if n := proberCount(e.hub); n != 1 {
+		t.Fatalf("%d probers with one watch left, want 1", n)
+	}
+
+	work.Close()
+	if !waitUntil(func() bool { return e.hub.WatchCount() == 0 && proberCount(e.hub) == 0 }) {
+		t.Fatalf("watches %d, probers %d after the last stream closed; want 0, 0", e.hub.WatchCount(), proberCount(e.hub))
+	}
+	after := e.probes.count("acct-1")
+	time.Sleep(150 * time.Millisecond)
+	if n := e.probes.count("acct-1") - after; n != 0 {
+		t.Fatalf("%d probes after the last watch ended, want 0", n)
+	}
+}
+
+// TestHub_NoServerEventWhileHealthy: probes that answer send nothing.
+func TestHub_NoServerEventWhileHealthy(t *testing.T) {
+	e := newEnv(t)
+	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
+	sub := e.subscribe(t, "INBOX", "")
+	if !waitUntil(func() bool { return e.probes.count("acct-1") >= 3 }) {
+		t.Fatal("the account was not probed")
+	}
+	noServerEvent(t, sub, 200*time.Millisecond, "healthy server")
+}
+
+// TestHub_ServerEventsReachEveryStreamOfTheAccount: the server stops and
+// starts answering; every stream of that account hears both, without ids
+// and before the restarted watch's reload; another account's stream hears
+// nothing; and a stream resuming with Last-Event-ID gets no server event
+// replayed.
+func TestHub_ServerEventsReachEveryStreamOfTheAccount(t *testing.T) {
+	e := newEnv(t)
+	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
+	other := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{folder("INBOX", 1)}))
+	t.Cleanup(other.Close)
+
+	inbox := e.subscribe(t, "INBOX", "")
+	work := e.subscribe(t, "Work", "")
+	elsewhere, err := e.hub.Subscribe(e.ctx, "user-1", accountOn(other, "acct-2"), "INBOX", "")
+	if err != nil {
+		t.Fatalf("Subscribe(acct-2) = %v", err)
+	}
+	t.Cleanup(elsewhere.Close)
+
+	// An event before the outage, to resume from.
+	e.waitIdle(t)
+	uid := e.srv.AppendFromOutside("INBOX", imaptest.Message{Body: "before"})
+	e.srv.PushUnilateral("* 3 EXISTS")
+	before := next(t, inbox, EventFlagsMayHaveChanged)
+	if before.Type != EventNew || before.Data.(UIDsData).UIDs[0] != uid {
+		t.Fatalf("event = %+v, want new [%d]", before, uid)
+	}
+
+	e.srv.SetRefuseConnections(true)
+	e.srv.DropConnections()
+	for name, sub := range map[string]*Subscription{"INBOX": inbox, "Work": work} {
+		if serverEvent(t, sub) {
+			t.Fatalf("%s: first server event says reachable, want not", name)
+		}
+	}
+	if e.hub.Reachable("acct-1") {
+		t.Fatal("hub.Reachable(acct-1) = true while the server refuses connections")
+	}
+	// A stream opening now on a running watch opens; the handler tells it.
+	late := e.subscribe(t, "INBOX", "")
+
+	e.srv.SetRefuseConnections(false)
+	for name, sub := range map[string]*Subscription{"INBOX": inbox, "Work": work, "late INBOX": late} {
+		if !serverEvent(t, sub) {
+			t.Fatalf("%s: server event after recovery says not reachable", name)
+		}
+		if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox, EventServer); ev.Type != EventReload {
+			t.Fatalf("%s: event after recovery = %+v, want reload", name, ev)
+		}
+	}
+	noServerEvent(t, elsewhere, 100*time.Millisecond, "another account")
+
+	resumed := e.subscribe(t, "INBOX", strconv.FormatUint(before.ID, 10))
+	ev := next(t, resumed, EventFlagsMayHaveChanged, EventInbox)
+	if ev.Type != EventReload || ev.ID <= before.ID {
+		t.Fatalf("replay after the outage = %+v, want the reload (and no server event)", ev)
+	}
+	noServerEvent(t, resumed, 100*time.Millisecond, "replay")
+}
+
+// TestHub_RecoveryWakesBackedOffWatch: a watch waiting out a long restart
+// backoff reconnects as soon as a probe finds the server back, and sends
+// reload (contract vector "Server answers again after backed-off watch").
+func TestHub_RecoveryWakesBackedOffWatch(t *testing.T) {
+	e := newEnv(t)
+	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
+	e.hub.minBackoff, e.hub.maxBackoff = time.Minute, time.Minute
+	sub := e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+
+	e.srv.SetRefuseConnections(true)
+	e.srv.DropConnections()
+	if serverEvent(t, sub) {
+		t.Fatal("server event says reachable after the drop")
+	}
+	time.Sleep(100 * time.Millisecond) // the watch is in its one-minute backoff
+
+	start := time.Now()
+	e.srv.SetRefuseConnections(false)
+	if !serverEvent(t, sub) {
+		t.Fatal("server event after recovery says not reachable")
+	}
+	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox); ev.Type != EventReload {
+		t.Fatalf("event after recovery = %+v, want reload", ev)
+	}
+	if took := time.Since(start); took > 2*time.Second {
+		t.Fatalf("reload came %v after recovery, want at once", took)
+	}
+}
+
+// TestHub_RecoveryRestartsWatchOnOldSession: a probe finds the server not
+// answering while the watch still idles on its connection; when the server
+// answers again the watch restarts at once and sends reload, so changes it
+// may have missed are caught up.
+func TestHub_RecoveryRestartsWatchOnOldSession(t *testing.T) {
+	e := newEnv(t)
+	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
+	e.hub.minBackoff, e.hub.maxBackoff = time.Minute, time.Minute
+	sub := e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+
+	e.srv.SetRefuseConnections(true) // the probe's fresh connection fails; the watch's stays
+	if serverEvent(t, sub) {
+		t.Fatal("server event says reachable while probes fail")
+	}
+	logins := e.srv.Logins()
+	e.srv.SetRefuseConnections(false)
+	if !serverEvent(t, sub) {
+		t.Fatal("server event after recovery says not reachable")
+	}
+	if ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox); ev.Type != EventReload {
+		t.Fatalf("event after recovery = %+v, want reload", ev)
+	}
+	if e.srv.Logins() <= logins {
+		t.Fatal("the watch did not reconnect")
+	}
+}
+
+// TestHub_NewFolderFailsFastWhileUnreachable is the contract's fail fast for
+// the events route: opening a folder not yet watched while the account's
+// server is not answering fails at once with imap_unavailable; the watch
+// stays in its grace period so the account is still probed, and once the
+// server answers a new stream opens.
+func TestHub_NewFolderFailsFastWhileUnreachable(t *testing.T) {
+	e := newEnv(t)
+	e.hub.cfg.ProbeInterval = 20 * time.Millisecond
+	e.hub.stopGrace = time.Minute
+	inbox := e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+
+	e.srv.SetRefuseConnections(true)
+	e.srv.DropConnections()
+	if serverEvent(t, inbox) {
+		t.Fatal("server event says reachable after the drop")
+	}
+	inbox.Close()
+
+	ctx, cancel := context.WithTimeout(e.ctx, 2*time.Second)
+	defer cancel()
+	start := time.Now()
+	sub, err := e.hub.Subscribe(ctx, "user-1", e.cfg, "Work", "")
+	if err == nil {
+		sub.Close()
+		t.Fatal("Subscribe(Work) while unreachable succeeded, want imap_unavailable")
+	}
+	var unavailable *imap.ErrUnavailable
+	if !errors.As(err, &unavailable) || !errors.Is(err, pool.ErrNotAnswering) {
+		t.Fatalf("Subscribe(Work) while unreachable = %v, want an *imap.ErrUnavailable wrapping pool.ErrNotAnswering", err)
+	}
+	if took := time.Since(start); took > time.Second {
+		t.Fatalf("Subscribe(Work) failed after %v, want at once", took)
+	}
+
+	probes := e.probes.count("acct-1")
+	if !waitUntil(func() bool { return e.probes.count("acct-1") >= probes+3 }) {
+		t.Fatal("the account was not probed after the failed subscribe")
+	}
+
+	e.srv.SetRefuseConnections(false)
+	if !waitUntil(func() bool { return e.hub.Reachable("acct-1") }) {
+		t.Fatal("the account did not recover")
+	}
+	e.subscribe(t, "Work", "")
 }

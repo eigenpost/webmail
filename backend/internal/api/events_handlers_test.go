@@ -24,6 +24,8 @@ type fakeLiveEvents struct {
 	calls       int
 	lastEventID string
 	closed      chan struct{}
+	// unreachable is the account health Reachable reports.
+	unreachable bool
 }
 
 func newFakeLiveEvents() *fakeLiveEvents {
@@ -39,6 +41,12 @@ func (f *fakeLiveEvents) Subscribe(ctx context.Context, userID string, cfg imap.
 		return nil, f.err
 	}
 	return live.NewSubscription(f.events, func() { close(f.closed) }), nil
+}
+
+func (f *fakeLiveEvents) Reachable(accountID string) bool {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	return !f.unreachable
 }
 
 func staticLiveResolver(ctx context.Context, accountID string) (string, imap.SessionConfig, error) {
@@ -121,6 +129,48 @@ func TestEvents_StreamsEvents(t *testing.T) {
 	}
 }
 
+// TestEvents_StreamOpensWhileUnreachable is the contract vector "Stream
+// opens while unreachable" (specs/013 contracts/server-state.md): the
+// server event follows ": connected", without an id.
+func TestEvents_StreamOpensWhileUnreachable(t *testing.T) {
+	fake := newFakeLiveEvents()
+	fake.unreachable = true
+	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
+	if got := readBlock(t, r); got != ": connected\n" {
+		t.Fatalf("preamble = %q", got)
+	}
+	if got, want := readBlock(t, r), "event: server\ndata: {\"reachable\":false}\n"; got != want {
+		t.Fatalf("block after connected = %q, want %q", got, want)
+	}
+}
+
+// TestEvents_NoServerEventWhileReachable: a stream that opens while the
+// server answers sends nothing about it; its first block is the first event.
+func TestEvents_NoServerEventWhileReachable(t *testing.T) {
+	fake := newFakeLiveEvents()
+	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
+	readBlock(t, r)
+	fake.events <- live.Event{ID: 7, Type: live.EventReload, Data: live.ReloadData{Folder: "INBOX", Reason: "r"}}
+	if got := readBlock(t, r); !strings.HasPrefix(got, "id: 7\nevent: reload\n") {
+		t.Fatalf("first block = %q, want the reload event", got)
+	}
+}
+
+// TestEvents_ServerEventHasNoID: a server event from the hub is written
+// without an id line, so the client's Last-Event-ID is untouched.
+func TestEvents_ServerEventHasNoID(t *testing.T) {
+	fake := newFakeLiveEvents()
+	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)), nil)
+	readBlock(t, r)
+	fake.events <- live.Event{Type: live.EventServer, Data: live.ServerData{Reachable: false}}
+	fake.events <- live.Event{Type: live.EventServer, Data: live.ServerData{Reachable: true}}
+	for _, want := range []string{"event: server\ndata: {\"reachable\":false}\n", "event: server\ndata: {\"reachable\":true}\n"} {
+		if got := readBlock(t, r); got != want {
+			t.Fatalf("block = %q, want %q", got, want)
+		}
+	}
+}
+
 func TestEvents_Heartbeat(t *testing.T) {
 	fake := newFakeLiveEvents()
 	_, r, _ := openStream(t, NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(20*time.Millisecond)), nil)
@@ -171,6 +221,11 @@ func TestEvents_Errors(t *testing.T) {
 	gone.err = imap.ErrFolderGone
 	if rec := get(NewEventsHandler(gone, staticLiveResolver), "?folder=Nope"); rec.Code != http.StatusNotFound || !strings.Contains(rec.Body.String(), "not_found") {
 		t.Errorf("unknown folder: %d %s, want 404 not_found", rec.Code, rec.Body.String())
+	}
+	down := newFakeLiveEvents()
+	down.err = &imap.ErrUnavailable{Err: errors.New("mail server not answering")}
+	if rec := get(NewEventsHandler(down, staticLiveResolver), "?folder=Work"); rec.Code != http.StatusBadGateway || !strings.Contains(rec.Body.String(), "imap_unavailable") {
+		t.Errorf("server not answering: %d %s, want 502 imap_unavailable", rec.Code, rec.Body.String())
 	}
 	reauth := newFakeLiveEvents()
 	reauth.err = &imap.ErrReauthRequired{Err: errors.New("no")}

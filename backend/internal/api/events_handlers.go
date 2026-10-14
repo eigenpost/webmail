@@ -16,6 +16,9 @@ import (
 // LiveEvents opens live-update subscriptions (live.Hub).
 type LiveEvents interface {
 	Subscribe(ctx context.Context, userID string, cfg imap.SessionConfig, folder, lastEventID string) (*live.Subscription, error)
+	// Reachable reports whether the account's mail server answers, so a
+	// stream that opens while it does not is told at once (specs/013).
+	Reachable(accountID string) bool
 }
 
 // LiveConfigResolver resolves accountID to the IMAP settings and owning
@@ -104,6 +107,18 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
 		return
 	}
+	// The server event is only sent on a change; a stream that opens while
+	// the account's server is not answering is told here (specs/013).
+	if !h.events.Reachable(cfg.AccountID) {
+		block, err := encodeEvent(live.Event{Type: live.EventServer, Data: live.ServerData{Reachable: false}})
+		if err != nil {
+			writeInternalError(w, r, err)
+			return
+		}
+		if _, err := w.Write(block); err != nil {
+			return
+		}
+	}
 	flusher.Flush()
 
 	heartbeat := time.NewTicker(h.heartbeat)
@@ -128,14 +143,29 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			if !ok {
 				return // the watch ended; the client reconnects
 			}
-			data, err := json.Marshal(ev.Data)
+			block, err := encodeEvent(ev)
 			if err != nil {
+				slog.Default().Error("api: events: event not encodable; skipped", "accountID", r.PathValue("accountID"), "folder", folder, "type", ev.Type, "error", err)
 				continue
 			}
-			if _, err := fmt.Fprintf(w, "id: %d\nevent: %s\ndata: %s\n\n", ev.ID, ev.Type, data); err != nil {
+			if _, err := w.Write(block); err != nil {
 				return
 			}
 			flusher.Flush()
 		}
 	}
+}
+
+// encodeEvent renders one SSE event block. An event with ID 0
+// (live.EventServer) is not part of the replayable sequence and gets no id
+// line, so the client's Last-Event-ID stays on the last replayable event.
+func encodeEvent(ev live.Event) ([]byte, error) {
+	data, err := json.Marshal(ev.Data)
+	if err != nil {
+		return nil, fmt.Errorf("api: events: encode %s: %w", ev.Type, err)
+	}
+	if ev.ID == 0 {
+		return fmt.Appendf(nil, "event: %s\ndata: %s\n\n", ev.Type, data), nil
+	}
+	return fmt.Appendf(nil, "id: %d\nevent: %s\ndata: %s\n\n", ev.ID, ev.Type, data), nil
 }
