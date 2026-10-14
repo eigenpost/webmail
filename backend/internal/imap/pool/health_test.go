@@ -589,6 +589,124 @@ func TestHealth_UnwatchedAccountRetriesAfterRecheck(t *testing.T) {
 	}
 }
 
+// TestHealth_ProbedAccountGetsNoTrial: an account probed within
+// ProbedRecently has a prober, which is its way back, so its requests keep
+// failing fast without dialing even past UnreachableRecheck (specs/013
+// FR-003). That holds for a probe that failed and for one that succeeded
+// just before a request found the server gone.
+func TestHealth_ProbedAccountGetsNoTrial(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		probe func(t *testing.T, ctx context.Context, p *Pool, srv *imaptest.Server, cfg imap.SessionConfig, clock *atomic.Int64)
+	}{
+		{"failed probe", func(t *testing.T, ctx context.Context, p *Pool, srv *imaptest.Server, cfg imap.SessionConfig, _ *atomic.Int64) {
+			makeUnreachable(t, ctx, p, srv, cfg)
+			if err := p.Probe(ctx, "user-1", cfg); err == nil {
+				t.Fatal("Probe() against a refusing server = nil")
+			}
+		}},
+		{"answered probe, then a failed request", func(t *testing.T, ctx context.Context, p *Pool, srv *imaptest.Server, cfg imap.SessionConfig, clock *atomic.Int64) {
+			if err := p.Probe(ctx, "user-1", cfg); err != nil {
+				t.Fatalf("Probe() = %v", err)
+			}
+			clock.Add(int64(5 * time.Second))
+			// A request then finds the server gone (as makeUnreachable's
+			// would, were the probe's idle session not there to lend).
+			srv.SetRefuseConnections(true)
+			p.markUnreachable(cfg.AccountID)
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			srv := newServer(t)
+			p := newTestPool(t, Config{})
+			ctx := testCtx(t)
+			cfg := sessionConfig(t, srv, "acct-1")
+			var clock atomic.Int64
+			clock.Store(time.Now().UnixNano())
+			p.now = func() time.Time { return time.Unix(0, clock.Load()) }
+
+			tc.probe(t, ctx, p, srv, cfg, &clock)
+			dials := countDials(p)
+			clock.Add(int64(p.cfg.UnreachableRecheck + time.Second))
+			for i := 0; i < 3; i++ {
+				start := time.Now()
+				l, err := p.Lease(ctx, "user-1", cfg)
+				if err == nil {
+					_ = l.Close(ctx)
+				}
+				wantNotAnswering(t, "Lease() past the recheck of a probed account", err)
+				if d := time.Since(start); d > 2*time.Second {
+					t.Fatalf("Lease() took %v, want < 2 s", d)
+				}
+			}
+			if n := dials.Load(); n != 0 {
+				t.Fatalf("dials for a probed account = %d, want 0 (no trial)", n)
+			}
+		})
+	}
+}
+
+// TestHealth_NeverProbedAccountGetsTrialAfterDefaultRecheck: with the
+// default config an account nobody probes gets a trial lease 15 s after the
+// last failure.
+func TestHealth_NeverProbedAccountGetsTrialAfterDefaultRecheck(t *testing.T) {
+	srv := newServer(t)
+	p := newTestPool(t, Config{})
+	ctx := testCtx(t)
+	cfg := sessionConfig(t, srv, "acct-1")
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	p.now = func() time.Time { return time.Unix(0, clock.Load()) }
+
+	makeUnreachable(t, ctx, p, srv, cfg)
+	srv.SetRefuseConnections(false)
+	clock.Add(int64(14 * time.Second))
+	_, err := p.Lease(ctx, "user-1", cfg)
+	wantNotAnswering(t, "Lease() 14 s after the failure", err)
+
+	clock.Add(int64(2 * time.Second))
+	l, err := p.Lease(ctx, "user-1", cfg)
+	if err != nil {
+		t.Fatalf("Lease() 16 s after the failure = %v, want a trial", err)
+	}
+	_ = l.Close(ctx)
+	if !p.Reachable("acct-1") {
+		t.Fatal("Reachable() = false after the trial connected")
+	}
+}
+
+// TestHealth_StaleProbeAllowsTrialsAgain: once the last probe is older than
+// ProbedRecently (the prober stopped: the mailbox was closed) the account
+// gets trial leases again.
+func TestHealth_StaleProbeAllowsTrialsAgain(t *testing.T) {
+	srv := newServer(t)
+	p := newTestPool(t, Config{})
+	ctx := testCtx(t)
+	cfg := sessionConfig(t, srv, "acct-1")
+	var clock atomic.Int64
+	clock.Store(time.Now().UnixNano())
+	p.now = func() time.Time { return time.Unix(0, clock.Load()) }
+
+	makeUnreachable(t, ctx, p, srv, cfg)
+	if err := p.Probe(ctx, "user-1", cfg); err == nil {
+		t.Fatal("Probe() against a refusing server = nil")
+	}
+	srv.SetRefuseConnections(false)
+	clock.Add(int64(p.cfg.ProbedRecently - time.Second))
+	_, err := p.Lease(ctx, "user-1", cfg)
+	wantNotAnswering(t, "Lease() within ProbedRecently of the probe", err)
+
+	clock.Add(int64(2 * time.Second))
+	l, err := p.Lease(ctx, "user-1", cfg)
+	if err != nil {
+		t.Fatalf("Lease() past ProbedRecently = %v, want a trial", err)
+	}
+	_ = l.Close(ctx)
+	if !p.Reachable("acct-1") {
+		t.Fatal("Reachable() = false after the trial connected")
+	}
+}
+
 // TestHealth_AnswerFromBeforeTheOutageKeepsItUnreachable: a connect the
 // server answered before the account was found not answering, but that
 // returns only afterwards, is old news and does not mark it reachable;

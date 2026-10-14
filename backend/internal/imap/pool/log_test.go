@@ -112,14 +112,15 @@ func TestHealthLog_OneLineEachWayAndQuietWhileUnreachable(t *testing.T) {
 		}
 		wantNotAnswering(t, "Lease() while unreachable", err)
 	}
-	// Probes (the live prober's, every round) and a trial lease past
-	// UnreachableRecheck that fail against the refusing server.
+	// Probes (the live prober's, every round) and, once the prober has
+	// stopped (past ProbedRecently), a trial lease that fail against the
+	// refusing server.
 	for i := 0; i < 3; i++ {
 		if err := p.Probe(ctx, "user-1", cfg); err == nil {
 			t.Fatal("Probe() against a refusing server = nil")
 		}
 	}
-	clock.Add(int64(p.cfg.UnreachableRecheck + time.Second))
+	clock.Add(int64(max(p.cfg.UnreachableRecheck, p.cfg.ProbedRecently) + time.Second))
 	if l, err := p.Lease(ctx, "user-1", cfg); err == nil {
 		_ = l.Close(ctx)
 		t.Fatal("trial Lease() against a refusing server = nil")

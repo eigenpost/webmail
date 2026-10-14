@@ -18,7 +18,8 @@ func (p *Pool) reap() {
 	}
 }
 
-// reapOnce closes every idle session past IdleTimeout.
+// reapOnce closes every idle session past IdleTimeout and forgets probes
+// older than ProbedRecently.
 func (p *Pool) reapOnce() {
 	now := p.now()
 	var expired []idleSession
@@ -40,6 +41,11 @@ func (p *Pool) reapOnce() {
 				delete(p.current, sl.key)
 			}
 			delete(p.slots, sl)
+		}
+	}
+	for accountID, at := range p.probed {
+		if now.Sub(at) >= p.cfg.ProbedRecently {
+			delete(p.probed, accountID)
 		}
 	}
 	if len(expired) > 0 {

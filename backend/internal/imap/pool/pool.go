@@ -22,7 +22,7 @@
 //     unreachable, which cancels its in-flight leases; any answer marks it
 //     reachable. While unreachable, Lease fails fast with a 502
 //     (ErrNotAnswering) without dialing, except one trial lease per
-//     UnreachableRecheck. Each change is logged once (Warn down, Info up)
+//     UnreachableRecheck for an account not probed within ProbedRecently. Each change is logged once (Warn down, Info up)
 //     and told to SubscribeHealth callers; nothing logs above Debug in
 //     between (log.go).
 //   - Probes (probe.go): Probe sends one NOOP, on an idle session or a
@@ -87,6 +87,10 @@ type Pool struct {
 	downs uint64
 	// probing holds the accounts with a probe running (probe.go).
 	probing map[string]bool
+	// probed holds when each account's last probe ended, so admitLocked
+	// can tell a watched account (no trial leases) from an unwatched one.
+	// The reaper drops entries older than ProbedRecently (probe.go).
+	probed map[string]time.Time
 	// quiet holds the IDs of the accounts marked unreachable, read by
 	// quietHandler without p.mu (health.go, log.go). Written under p.mu
 	// with the health state.
@@ -152,6 +156,7 @@ func New(cfg Config) *Pool {
 		slots:   make(map[*accountSlot]bool),
 		health:  make(map[string]*accountHealth),
 		probing: make(map[string]bool),
+		probed:  make(map[string]time.Time),
 		stop:    make(chan struct{}),
 	}
 	p.connect = p.dial

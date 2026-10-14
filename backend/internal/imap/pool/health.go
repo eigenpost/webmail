@@ -28,7 +28,10 @@ import (
 //     wrapping ErrNotAnswering, without dialing. Watch is not gated: its
 //     restarts, like probes, find out when the server is back. Once
 //     UnreachableRecheck has passed since the last failure one lease is let
-//     through to try, so an account nobody probes recovers too.
+//     through to try, so an account nobody probes recovers too. An account
+//     with a probe running or one ended within ProbedRecently gets no
+//     trial: the prober finds out when it is back, and its requests keep
+//     failing fast (FR-003).
 //   - Going unreachable cancels the account's in-flight leases (and leases
 //     still connecting), which then fail with the same error.
 //
@@ -147,8 +150,9 @@ func (p *Pool) unreachableLocked(accountID string) bool {
 // admitLocked decides whether a lease for accountID may go to the server.
 // While the account is reachable it may. While unreachable it may not,
 // except as a trial once UnreachableRecheck has passed since the last
-// failure; admitting a trial restarts that wait, so one lease tries at a
-// time.
+// failure and no probe of the account is running or ended within
+// ProbedRecently; admitting a trial restarts that wait, so one lease tries
+// at a time.
 func (p *Pool) admitLocked(accountID string) (ok, trial bool) {
 	h := p.health[accountID]
 	if h == nil || !h.unreachable {
@@ -156,6 +160,12 @@ func (p *Pool) admitLocked(accountID string) (ok, trial bool) {
 	}
 	now := p.now()
 	if now.Sub(h.checked) < p.cfg.UnreachableRecheck {
+		return false, false
+	}
+	if p.probing[accountID] {
+		return false, false
+	}
+	if at, ok := p.probed[accountID]; ok && now.Sub(at) < p.cfg.ProbedRecently {
 		return false, false
 	}
 	h.checked = now

@@ -30,6 +30,8 @@ import (
 //     (Session.OnStall). If that probe fails, the account goes unreachable,
 //     which cancels the stalled lease (health.go). Watch sessions never
 //     start one: IDLE waits for news by design.
+//   - An account probed within ProbedRecently gets no trial leases while
+//     unreachable (health.go admitLocked): its prober is its way back.
 
 // ErrProbeSkipped is returned, wrapping the reason, by a Probe that did not
 // check the server for a reason on Imapio's side: the pool is closed
@@ -80,9 +82,12 @@ func (p *Pool) reserveProbeLocked(accountID string) error {
 	return nil
 }
 
+// endProbe gives back accountID's probe turn and records when it ended
+// (Pool.probed), whatever the outcome: the account has a prober.
 func (p *Pool) endProbe(accountID string) {
 	p.mu.Lock()
 	delete(p.probing, accountID)
+	p.probed[accountID] = p.now()
 	p.mu.Unlock()
 }
 
