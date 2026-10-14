@@ -82,6 +82,9 @@ type Pool struct {
 	// health holds the accounts whose server is not answering, or that
 	// have health subscribers (health.go).
 	health map[string]*accountHealth
+	// downs numbers the transitions to unreachable, across accounts, so
+	// each outage has its own (health.go).
+	downs uint64
 	// probing holds the accounts with a probe running (probe.go).
 	probing map[string]bool
 	// quiet holds the IDs of the accounts marked unreachable, read by
@@ -304,6 +307,7 @@ func (p *Pool) Lease(ctx context.Context, userID string, cfg imap.SessionConfig)
 // connectFor connects a new session for sl, whose inUse (or watching) and
 // p.total the caller already raised. On failure it lowers them again.
 func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
+	epoch := p.healthEpoch(sl.accountID)
 	s, err := p.connect(ctx, cfg, watching)
 	if err != nil && ctx.Err() != nil {
 		// The request gave up; not the server's fault.
@@ -350,7 +354,7 @@ func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.Session
 	}
 	sl.failures, sl.retryAt, sl.lastErr = 0, time.Time{}, nil
 	p.mu.Unlock()
-	p.markReachable(sl.accountID)
+	p.markReachable(sl.accountID, epoch)
 	p.debug("imap pool: session opened", sl.accountID, "watching", watching)
 	return s, nil
 }
@@ -380,10 +384,11 @@ func (p *Pool) checkIdle(ctx context.Context, accountID string, is idleSession, 
 		return "broken"
 	}
 	if force || p.now().Sub(is.s.LastUsed()) > p.cfg.LivenessAfter {
+		epoch := p.healthEpoch(accountID)
 		if err := is.s.Ping(ctx); err != nil {
 			return "liveness check failed"
 		}
-		p.markReachable(accountID)
+		p.markReachable(accountID, epoch)
 	}
 	return ""
 }

@@ -74,6 +74,7 @@ type call struct {
 	ctx    context.Context // parent, also ended when the account goes unreachable
 	cancel context.CancelCauseFunc
 	stop   func() bool
+	epoch  uint64 // the account's health when the call began (healthEpoch)
 }
 
 // begin starts a call: the leased session and a context that also ends
@@ -87,18 +88,24 @@ func (l *Lease) begin(parent context.Context) (*call, error) {
 	if l.down.Err() != nil {
 		return nil, notAnswering()
 	}
+	epoch := l.p.healthEpoch(l.slot.accountID)
 	ctx, cancel := context.WithCancelCause(parent)
 	stop := context.AfterFunc(l.down, func() { cancel(context.Cause(l.down)) })
-	return &call{l: l, s: s, parent: parent, ctx: ctx, cancel: cancel, stop: stop}, nil
+	return &call{l: l, s: s, parent: parent, ctx: ctx, cancel: cancel, stop: stop, epoch: epoch}, nil
 }
 
 // end finishes a call with its error and returns the error for the caller:
 // the account's health learns the outcome, and a call cut short because the
 // account went unreachable reports that, not a cancellation. The caller
 // giving up changes nothing.
+//
+// The account going unreachable is read from the lease itself, not from
+// the call's context: that context ends a moment later (context.AfterFunc
+// runs on its own goroutine), and a result reached in between must not
+// count as an answer after the outage began.
 func (c *call) end(err error) error {
 	c.stop()
-	byHealth := cancelledByHealth(c.parent, c.ctx)
+	byHealth := c.parent.Err() == nil && errors.Is(context.Cause(c.l.down), ErrNotAnswering)
 	c.cancel(nil)
 	accountID := c.l.slot.accountID
 	switch {
@@ -107,7 +114,7 @@ func (c *call) end(err error) error {
 			return notAnswering()
 		}
 	case err == nil:
-		c.l.p.markReachable(accountID)
+		c.l.p.markReachable(accountID, c.epoch)
 	case c.parent.Err() != nil:
 		// The caller gave up; not the server's fault.
 	case c.s.ConnectionFailed():

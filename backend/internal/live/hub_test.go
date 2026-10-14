@@ -943,3 +943,109 @@ func TestHub_NewFolderFailsFastWhileUnreachable(t *testing.T) {
 	}
 	e.subscribe(t, "Work", "")
 }
+
+// TestHub_PausedServerStaysUnreachableUntilItAnswers is a server that
+// freezes (`docker pause`): its port still accepts connections, but no
+// greeting or reply comes, and nothing is closed. With a watch idling and
+// an idle request session in the pool, a request stalls, the early and
+// periodic probes find no answer, and the account goes unreachable once and
+// stays so for many probe rounds; nothing that did not get an answer marks
+// it reachable. Once the server answers again, the next probe round finds
+// it back.
+func TestHub_PausedServerStaysUnreachableUntilItAnswers(t *testing.T) {
+	const (
+		interval     = 100 * time.Millisecond
+		probeTimeout = 300 * time.Millisecond
+	)
+	e := newEnvWith(t, pool.Config{StallAfter: 100 * time.Millisecond, ProbeTimeout: probeTimeout}, nil)
+	e.hub.cfg.ProbeInterval = interval
+	var mu sync.Mutex
+	var changes []bool
+	unsubscribe := e.pool.SubscribeHealth("acct-1", func(reachable bool) {
+		mu.Lock()
+		defer mu.Unlock()
+		changes = append(changes, reachable)
+	})
+	t.Cleanup(unsubscribe)
+	got := func() []bool {
+		mu.Lock()
+		defer mu.Unlock()
+		return append([]bool(nil), changes...)
+	}
+
+	sub := e.subscribe(t, "INBOX", "")
+	e.waitIdle(t)
+	// Idle request sessions in the pool, as a browser leaves them.
+	var leases []*pool.Lease
+	for range 2 {
+		l, err := e.pool.Lease(e.ctx, "user-1", e.cfg)
+		if err != nil {
+			t.Fatalf("Lease() = %v", err)
+		}
+		if _, err := l.ListFolders(e.ctx); err != nil {
+			t.Fatalf("ListFolders() = %v", err)
+		}
+		leases = append(leases, l)
+	}
+	for _, l := range leases {
+		if err := l.Close(e.ctx); err != nil {
+			t.Fatalf("Close() = %v", err)
+		}
+	}
+
+	e.srv.SetPaused(true)
+	t.Cleanup(func() { e.srv.SetPaused(false) })
+
+	// A request on the frozen server stalls, and fails once a probe finds
+	// no answer.
+	reqErr := make(chan error, 1)
+	go func() {
+		l, err := e.pool.Lease(e.ctx, "user-1", e.cfg)
+		if err != nil {
+			reqErr <- err
+			return
+		}
+		_, err = l.ListFolders(e.ctx)
+		if cerr := l.Close(e.ctx); cerr != nil && err == nil {
+			err = cerr
+		}
+		reqErr <- err
+	}()
+	select {
+	case err := <-reqErr:
+		if !errors.Is(err, pool.ErrNotAnswering) {
+			t.Fatalf("request on the paused server = %v, want ErrNotAnswering", err)
+		}
+	case <-time.After(3 * time.Second):
+		t.Fatal("request on the paused server still running after 3s")
+	}
+	if serverEvent(t, sub) {
+		t.Fatal("first server event says reachable on a paused server")
+	}
+
+	// Many probe rounds while paused: still unreachable, no change.
+	probes := e.probes.count("acct-1")
+	if !waitUntil(func() bool { return e.probes.count("acct-1") >= probes+5 }) {
+		t.Fatal("the account was not probed while paused")
+	}
+	if c := got(); !reflect.DeepEqual(c, []bool{false}) {
+		t.Fatalf("health changes while paused = %v, want [false]", c)
+	}
+	if e.hub.Reachable("acct-1") {
+		t.Fatal("Reachable() = true while the server is paused")
+	}
+	noServerEvent(t, sub, 2*probeTimeout, "paused server")
+
+	// Resumed: back within one probe round (interval + probe).
+	start := time.Now()
+	e.srv.SetPaused(false)
+	if !serverEvent(t, sub) {
+		t.Fatal("server event after resume says not reachable")
+	}
+	if took := time.Since(start); took > interval+probeTimeout+500*time.Millisecond {
+		t.Fatalf("reachable %v after resume, want within one probe round", took)
+	}
+	if c := got(); !reflect.DeepEqual(c, []bool{false, true}) {
+		t.Fatalf("health changes = %v, want [false true]", c)
+	}
+}

@@ -16,8 +16,14 @@ import (
 //     handshake or command timeout) marks the account unreachable. A
 //     rejected login, a NO or BAD answer, the caller's own cancellation and
 //     Imapio-side limits (no free slot, MaxTotal, shutdown) change nothing.
-//   - Any successful connect or command marks it reachable, and clears the
-//     connect backoff of its slots: the server answers again.
+//   - A connect or command the server answered (OK, or for a probe also NO
+//     or BAD) marks it reachable, and clears the connect backoff of its
+//     slots: the server answers again. Only an attempt started while the
+//     account was already unreachable counts (healthEpoch): an answer to
+//     one started before is older than the failure that marked it, so a
+//     reply that crossed the outage never ends it. A failure that got no
+//     answer (a cancellation, a closed connection, a deadline) never marks
+//     it reachable.
 //   - While unreachable, Lease fails at once with an *imap.ErrUnavailable
 //     wrapping ErrNotAnswering, without dialing. Watch is not gated: its
 //     restarts, like probes, find out when the server is back. Once
@@ -54,6 +60,9 @@ func notAnswering() error {
 // accountHealth is one account's health. Guarded by Pool.mu.
 type accountHealth struct {
 	unreachable bool
+	// down is the number (Pool.downs) of the account's current outage while
+	// it is unreachable.
+	down uint64
 	// since is when the state last changed.
 	since time.Time
 	// checked is the last time the server was found not answering, or a
@@ -153,12 +162,31 @@ func (p *Pool) admitLocked(accountID string) (ok, trial bool) {
 	return true, true
 }
 
-// markReachable records a successful connect or command for accountID.
-func (p *Pool) markReachable(accountID string) {
+// healthEpoch returns what an attempt to reach accountID's server, started
+// now, passes to markReachable when the server answers it: the account's
+// current outage, or 0 while it is reachable.
+func (p *Pool) healthEpoch(accountID string) uint64 {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if h := p.health[accountID]; h != nil && h.unreachable {
+		return h.down
+	}
+	return 0
+}
+
+// markReachable records that accountID's server answered an attempt
+// started at epoch (healthEpoch). An attempt started before the current
+// outage changes nothing: its answer predates the failure that began it.
+func (p *Pool) markReachable(accountID string, epoch uint64) {
 	p.mu.Lock()
 	h := p.health[accountID]
 	if h == nil || !h.unreachable {
 		p.mu.Unlock()
+		return
+	}
+	if h.down != epoch {
+		p.mu.Unlock()
+		p.debug("imap pool: answer to an attempt from before the outage; still not answering", accountID)
 		return
 	}
 	h.unreachable = false
@@ -192,6 +220,8 @@ func (p *Pool) markUnreachable(accountID string) {
 		return
 	}
 	h.unreachable = true
+	p.downs++
+	h.down = p.downs
 	h.since = h.checked
 	p.quiet.Store(accountID, struct{}{})
 	host := p.hostLocked(accountID)

@@ -6,6 +6,8 @@ import (
 	"fmt"
 	"time"
 
+	goimap "github.com/emersion/go-imap/v2"
+
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
@@ -18,10 +20,11 @@ import (
 //   - It may open one connection beyond PerAccount, so a busy account is
 //     still checked, but stays under MaxTotal; at MaxTotal it is skipped.
 //     An account runs one probe at a time.
-//   - Its outcome sets health: an answer marks the account reachable; no
-//     answer within ProbeTimeout (connect included), a refused or dropped
-//     connection marks it unreachable. A skipped probe, a rejected login
-//     and the caller giving up change nothing.
+//   - Its outcome sets health: an answer (OK, NO or BAD) marks the account
+//     reachable; no answer within ProbeTimeout (connect included), a
+//     refused or dropped connection marks it unreachable. A skipped probe,
+//     a rejected login, the caller giving up and any other failure without
+//     an answer change nothing.
 //   - Early probe: a command on a leased session that makes no progress
 //     for StallAfter starts one probe of its account on another connection
 //     (Session.OnStall). If that probe fails, the account goes unreachable,
@@ -114,6 +117,7 @@ func (p *Pool) probe(ctx context.Context, userID string, cfg imap.SessionConfig)
 	}
 	probeCtx, cancel := context.WithTimeoutCause(ctx, p.cfg.ProbeTimeout, errProbeDeadline)
 	defer cancel()
+	epoch := p.healthEpoch(cfg.AccountID)
 
 	for {
 		p.mu.Lock()
@@ -134,17 +138,17 @@ func (p *Pool) probe(ctx context.Context, userID string, cfg imap.SessionConfig)
 			err := is.s.Ping(probeCtx)
 			if err == nil {
 				p.release(sl, is.s)
-				p.markReachable(sl.accountID)
+				p.markReachable(sl.accountID, epoch)
 				return nil
 			}
 			failed := is.s.ConnectionFailed()
 			p.discard(sl, is.s, "probe failed")
-			if probeCtx.Err() != nil || !failed {
-				return p.probeFailed(ctx, probeCtx, sl.accountID, failed, err)
+			if probeCtx.Err() != nil || serverAnswered(err) {
+				return p.probeFailed(ctx, probeCtx, sl.accountID, epoch, failed, err)
 			}
-			// It failed at once: one stale connection (closed by the
-			// server or a NAT while idle) says little about the server.
-			// The next idle session or a fresh connect decides.
+			// It failed at once without an answer: one stale connection
+			// (closed by the server or a NAT while idle) says little about
+			// the server. The next idle session or a fresh connect decides.
 			continue
 		}
 
@@ -156,13 +160,13 @@ func (p *Pool) probe(ctx context.Context, userID string, cfg imap.SessionConfig)
 		sl.probing++
 		p.total++
 		p.mu.Unlock()
-		return p.probeFresh(ctx, probeCtx, sl, cfg)
+		return p.probeFresh(ctx, probeCtx, sl, cfg, epoch)
 	}
 }
 
 // probeFresh connects a new session for sl, whose probing and p.total the
 // caller already raised, and sends it a NOOP.
-func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg imap.SessionConfig) error {
+func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg imap.SessionConfig, epoch uint64) error {
 	s, err := p.connect(probeCtx, cfg, false)
 	if err == nil || probeCtx.Err() == nil {
 		if p.cfg.OnLogin != nil {
@@ -184,7 +188,7 @@ func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg im
 		}
 		p.mu.Unlock()
 		var unavailable *imap.ErrUnavailable
-		return p.probeFailed(ctx, probeCtx, sl.accountID, errors.As(err, &unavailable), err)
+		return p.probeFailed(ctx, probeCtx, sl.accountID, epoch, errors.As(err, &unavailable), err)
 	}
 
 	if err := s.Ping(probeCtx); err != nil {
@@ -193,9 +197,9 @@ func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg im
 		p.dropProbeLocked(sl)
 		p.mu.Unlock()
 		p.closeSession(s, sl.accountID, "probe failed")
-		return p.probeFailed(ctx, probeCtx, sl.accountID, failed, err)
+		return p.probeFailed(ctx, probeCtx, sl.accountID, epoch, failed, err)
 	}
-	p.markReachable(sl.accountID)
+	p.markReachable(sl.accountID, epoch)
 	p.keepProbed(sl, s)
 	return nil
 }
@@ -203,8 +207,9 @@ func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg im
 // probeFailed turns a failed probe step into Probe's result and the
 // account's health: the caller giving up changes nothing; no answer by the
 // deadline, or a failed connection (serverDown), marks it unreachable; a
-// NO or BAD is an answer.
-func (p *Pool) probeFailed(ctx, probeCtx context.Context, accountID string, serverDown bool, err error) error {
+// NO or BAD is an answer and marks it reachable; any other failure got no
+// answer and changes nothing.
+func (p *Pool) probeFailed(ctx, probeCtx context.Context, accountID string, epoch uint64, serverDown bool, err error) error {
 	switch {
 	case ctx.Err() != nil:
 		return ctx.Err()
@@ -219,11 +224,21 @@ func (p *Pool) probeFailed(ctx, probeCtx context.Context, accountID string, serv
 			return err
 		}
 		return &imap.ErrUnavailable{Err: err}
-	default:
+	case serverAnswered(err):
 		// The server answered, if not with OK: it is there.
-		p.markReachable(accountID)
+		p.markReachable(accountID, epoch)
+		return err
+	default:
+		p.debug("imap pool: probe failed without an answer; health unchanged", accountID, "error", err)
 		return err
 	}
+}
+
+// serverAnswered reports whether err is the server's tagged NO or BAD
+// reply: it answered, if not with OK.
+func serverAnswered(err error) bool {
+	var answer *goimap.Error
+	return errors.As(err, &answer)
 }
 
 // dropProbeLocked undoes the counting for a probe connection that failed.

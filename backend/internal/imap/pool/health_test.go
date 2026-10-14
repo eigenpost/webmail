@@ -588,3 +588,62 @@ func TestHealth_UnwatchedAccountRetriesAfterRecheck(t *testing.T) {
 		t.Fatal("Reachable() = false after the recheck connected")
 	}
 }
+
+// TestHealth_AnswerFromBeforeTheOutageKeepsItUnreachable: a connect the
+// server answered before the account was found not answering, but that
+// returns only afterwards, is old news and does not mark it reachable;
+// only an attempt started since can.
+func TestHealth_AnswerFromBeforeTheOutageKeepsItUnreachable(t *testing.T) {
+	srv := newServer(t)
+	p := newTestPool(t, Config{})
+	ctx := testCtx(t)
+	cfg := sessionConfig(t, srv, "acct-1")
+	log := subscribeLog(t, p, "acct-1")
+
+	// A watch connects (the server answers it), then is held back before
+	// connectFor sees the result.
+	answered, proceed := make(chan struct{}), make(chan struct{})
+	orig := p.connect
+	p.connect = func(ctx context.Context, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
+		s, err := orig(ctx, cfg, watching)
+		if watching {
+			close(answered)
+			<-proceed
+		}
+		return s, err
+	}
+	type result struct {
+		release func()
+		err     error
+	}
+	watched := make(chan result, 1)
+	go func() {
+		_, release, err := p.Watch(ctx, "user-1", cfg)
+		watched <- result{release, err}
+	}()
+	<-answered
+
+	makeUnreachable(t, ctx, p, srv, cfg)
+	close(proceed)
+	r := <-watched
+	if r.err != nil {
+		t.Fatalf("Watch() = %v", r.err)
+	}
+	defer r.release()
+
+	if p.Reachable("acct-1") {
+		t.Fatal("Reachable() = true from a connect answered before the outage")
+	}
+	if got := log.changes(); !slices.Equal(got, []bool{false}) {
+		t.Fatalf("changes = %v, want [false]", got)
+	}
+
+	// A probe started now, and answered, recovers it.
+	srv.SetRefuseConnections(false)
+	if err := p.Probe(ctx, "user-1", cfg); err != nil {
+		t.Fatalf("Probe() = %v", err)
+	}
+	if !p.Reachable("acct-1") {
+		t.Fatal("Reachable() = false after an answered probe")
+	}
+}

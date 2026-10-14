@@ -74,6 +74,9 @@ type Server struct {
 	modSeq  uint64
 	maxOpen int
 	refuse  bool
+	// resume is non-nil while the server is paused (SetPaused) and closed
+	// when it resumes.
+	resume chan struct{}
 	// dropNext holds command verbs whose next occurrence closes the
 	// connection instead of being answered (DropNextCommand).
 	dropNext map[string]bool
@@ -433,6 +436,9 @@ func (s *Server) handleConn(conn net.Conn) {
 	s.register(cs)
 	defer s.unregister(cs)
 
+	if !s.waitResumed() {
+		return
+	}
 	s.mu.Lock()
 	greeting := s.greeting
 	s.mu.Unlock()
@@ -445,6 +451,9 @@ func (s *Server) handleConn(conn net.Conn) {
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
+			return
+		}
+		if !s.waitResumed() {
 			return
 		}
 		line = strings.TrimRight(line, "\r\n")

@@ -16,8 +16,8 @@ import (
 // LiveEvents opens live-update subscriptions (live.Hub).
 type LiveEvents interface {
 	Subscribe(ctx context.Context, userID string, cfg imap.SessionConfig, folder, lastEventID string) (*live.Subscription, error)
-	// Reachable reports whether the account's mail server answers, so a
-	// stream that opens while it does not is told at once (specs/013).
+	// Reachable reports whether the account's mail server answers, which
+	// every stream is told when it opens (specs/013).
 	Reachable(accountID string) bool
 }
 
@@ -107,17 +107,16 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	if _, err := fmt.Fprint(w, ": connected\n\n"); err != nil {
 		return
 	}
-	// The server event is only sent on a change; a stream that opens while
-	// the account's server is not answering is told here (specs/013).
-	if !h.events.Reachable(cfg.AccountID) {
-		block, err := encodeEvent(live.Event{Type: live.EventServer, Data: live.ServerData{Reachable: false}})
-		if err != nil {
-			writeInternalError(w, r, err)
-			return
-		}
-		if _, err := w.Write(block); err != nil {
-			return
-		}
+	// Every stream starts with the account's server state; the hub then
+	// sends only its changes (specs/013 contracts/server-state.md). The
+	// subscription is already open, so no change falls between the two.
+	block, err := encodeEvent(live.Event{Type: live.EventServer, Data: live.ServerData{Reachable: h.events.Reachable(cfg.AccountID)}})
+	if err != nil {
+		slog.Default().Error("api: events: server state not encodable", "accountID", r.PathValue("accountID"), "folder", folder, "error", err)
+		return
+	}
+	if _, err := w.Write(block); err != nil {
+		return
 	}
 	flusher.Flush()
 

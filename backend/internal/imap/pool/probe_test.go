@@ -419,3 +419,46 @@ func TestEarlyProbe_NotForWatches(t *testing.T) {
 		t.Fatalf("logins = %d, want only the watch's", n)
 	}
 }
+
+// TestProbe_OnlyAnAnswerMarksReachable: while the account is unreachable,
+// a probe marks it reachable only when the server answered it: OK, or a NO
+// or BAD. A probe that failed without any answer (here a connect error
+// that is neither the server going away nor rejecting the login) changes
+// nothing.
+func TestProbe_OnlyAnAnswerMarksReachable(t *testing.T) {
+	t.Run("no answer", func(t *testing.T) {
+		srv := newServer(t)
+		p := newTestPool(t, probeConfig(Config{}))
+		ctx := testCtx(t)
+		cfg := sessionConfig(t, srv, "acct-1")
+		log := subscribeLog(t, p, "acct-1")
+		makeUnreachable(t, ctx, p, srv, cfg)
+		srv.SetRefuseConnections(false)
+		p.connect = func(context.Context, imap.SessionConfig, bool) (*imap.Session, error) {
+			return nil, errors.New("imap: connect: no answer, no transport error")
+		}
+		if err := p.Probe(ctx, "user-1", cfg); err == nil {
+			t.Fatal("Probe() = nil, want the connect error")
+		}
+		if p.Reachable("acct-1") {
+			t.Fatal("Reachable() = true after a probe that got no answer")
+		}
+		if got := log.changes(); !slices.Equal(got, []bool{false}) {
+			t.Fatalf("changes = %v, want [false]", got)
+		}
+	})
+	t.Run("NO", func(t *testing.T) {
+		srv := newServer(t, imaptest.WithFailCommand("NOOP"))
+		p := newTestPool(t, probeConfig(Config{}))
+		ctx := testCtx(t)
+		cfg := sessionConfig(t, srv, "acct-1")
+		makeUnreachable(t, ctx, p, srv, cfg)
+		srv.SetRefuseConnections(false)
+		if err := p.Probe(ctx, "user-1", cfg); err == nil {
+			t.Fatal("Probe() = nil, want the NO")
+		}
+		if !p.Reachable("acct-1") {
+			t.Fatal("Reachable() = false after the server answered NO")
+		}
+	})
+}
