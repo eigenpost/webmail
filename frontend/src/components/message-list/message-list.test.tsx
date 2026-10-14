@@ -1567,6 +1567,38 @@ describe('MessageList', () => {
     })
   })
 
+  describe('imperative handle (reloadIfFailed)', () => {
+    function renderWith(result: MockResult) {
+      mockedUseMessages.mockReturnValue(result)
+      const ref = createRef<MessageListHandle>()
+      render(<MessageList ref={ref} accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+      return ref
+    }
+
+    it('reloads a failed first page with no rows, once', () => {
+      const refetch = vi.fn()
+      const ref = renderWith(
+        makeResult({ error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }), refetch }),
+      )
+      const before = refetch.mock.calls.length
+
+      act(() => ref.current?.reloadIfFailed())
+      act(() => ref.current?.reloadIfFailed())
+
+      expect(refetch.mock.calls.length - before).toBe(1)
+    })
+
+    it('leaves a list with rows alone', () => {
+      const refetch = vi.fn()
+      const ref = renderWith(makeResult({ data: page1, refetch }))
+      const before = refetch.mock.calls.length
+
+      act(() => ref.current?.reloadIfFailed())
+
+      expect(refetch.mock.calls.length - before).toBe(0)
+    })
+  })
+
   describe('empty trash', () => {
     it('shows "Empty trash" only while viewing the folder specialFolders.trash resolves to', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))

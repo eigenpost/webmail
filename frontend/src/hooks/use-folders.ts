@@ -20,11 +20,25 @@
  *
  * An empty `accountId` (no account chosen yet) makes no request and reports an idle
  * state: everything `null`, `loading: false`.
+ *
+ * While there are no folders because the mail server was unreachable (a 502
+ * `imap_unavailable`, or a network error), the list is fetched again every
+ * `FOLDER_RETRY_MS` until it loads (spec 013). The error stays shown during a retry.
  */
 import { useCallback, useEffect, useRef, useState } from 'react'
 import { listFolders } from '@/lib/api'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { ApiError } from '@/lib/api'
+
+/** How long after an unreachable-server failure the folder list is fetched again. */
+export const FOLDER_RETRY_MS = 10_000
+
+/** A failure that a later attempt can fix on its own: the mail server or the network
+ * was down. */
+function isRetryable(err: Error): boolean {
+  if (err instanceof ApiError) return err.status === 502 && err.code === 'imap_unavailable'
+  return err instanceof TypeError
+}
 
 export interface UseFoldersResult {
   data: Folder[] | null
@@ -73,8 +87,8 @@ export function useFolders(accountId: string): UseFoldersResult {
     const wasAlreadyLoaded = fetchStateRef.current.hasLoaded
     if (!wasAlreadyLoaded) {
       setLoading(true)
+      setError(null)
     }
-    setError(null)
 
     listFolders(accountId)
       .then((response) => {
@@ -100,6 +114,14 @@ export function useFolders(accountId: string): UseFoldersResult {
       cancelled = true
     }
   }, [accountId, version])
+
+  // No folders because the server was unreachable: try again after a pause. A new
+  // outcome (success, or another failure's new error) clears this timer.
+  useEffect(() => {
+    if (!accountId || data !== null || error === null || !isRetryable(error)) return
+    const timer = setTimeout(() => setVersion((v) => v + 1), FOLDER_RETRY_MS)
+    return () => clearTimeout(timer)
+  }, [accountId, data, error])
 
   const setFolderCounts = useCallback((name: string, counts: { exists: number; unseen: number }) => {
     setData((folders) =>

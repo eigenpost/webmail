@@ -95,7 +95,7 @@ function Mailbox() {
 
 function MailboxView({ accountId, accounts }: { accountId: string; accounts: AccountListItem[] | null }) {
   const { setActiveAccountId } = useSession()
-  const { setMailDown } = useMailConnection()
+  const { mailDown, setMailDown } = useMailConnection()
 
   // Request outcomes for this account mark its mail server down or up (013); other
   // accounts' reports are ignored.
@@ -200,6 +200,21 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     const fallback = inbox ?? firstSelectable
     if (fallback) setSelectedFolder(fallback.name)
   }, [folders, selectedFolder])
+
+  // The mail server came back (013): folder counts are stale, and a first page that
+  // failed during the outage shows no rows. Folders still missing are already being
+  // retried by `useFolders` (its success is what cleared `mailDown`), so they aren't
+  // fetched twice. A list with rows is left to the live stream's own reload.
+  const wasMailDown = useRef(mailDown)
+  const hadFolders = useRef(folders !== null)
+  useEffect(() => {
+    const recovered = wasMailDown.current && !mailDown
+    wasMailDown.current = mailDown
+    if (mailDown) hadFolders.current = folders !== null
+    if (!recovered) return
+    if (hadFolders.current) refetchFolders()
+    messageListRef.current?.reloadIfFailed()
+  }, [mailDown, folders, refetchFolders])
 
   // Live updates for the open folder (specs/010 US4–US6): applied to the list in
   // place, so new mail appears without a refresh and the scroll position and the

@@ -84,6 +84,9 @@ vi.mock('@/components/message-list', () => ({
       uidValidityChanged: () => {
         listReloads += 1
       },
+      reloadIfFailed: () => {
+        failedListReloads += 1
+      },
       applyLive: {
         insert: () => {},
         previews: () => {},
@@ -218,6 +221,8 @@ let searchResults: SearchResult[] | null = null
 let listAccountIds: string[] = []
 // Calls of the fake list's `uidValidityChanged` (a reload).
 let listReloads = 0
+// Calls of the fake list's `reloadIfFailed`.
+let failedListReloads = 0
 
 // The reading pane's Delete resolves when the test calls `pendingMove.resolve()`.
 let pendingMove = deferred()
@@ -274,6 +279,7 @@ beforeEach(() => {
   searchResults = null
   listAccountIds = []
   listReloads = 0
+  failedListReloads = 0
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
     data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -347,7 +353,7 @@ describe('App connection banner', () => {
     expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
 
     act(() => liveHandlers()?.onServer?.(true))
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
   })
 
   describe('request outcomes', () => {
@@ -366,7 +372,7 @@ describe('App connection banner', () => {
       expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
 
       await request(`${API}/acct-1/folders/INBOX/messages?limit=50`, json(200, { messages: [] }))
-      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
     })
 
     it('a 502 imap_unavailable for another account does nothing', async () => {
@@ -396,6 +402,56 @@ describe('App connection banner', () => {
       await request(`${API}/acct-1/sieve/scripts`, unavailable())
 
       expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('mail server recovery', () => {
+    it('refetches the folders and reloads a failed list once', async () => {
+      const refetch = vi.fn()
+      vi.mocked(useFolders).mockReturnValue({ ...vi.mocked(useFolders)(''), refetch })
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      act(() => liveHandlers()?.onServer?.(false))
+      expect(refetch).not.toHaveBeenCalled()
+      expect(failedListReloads).toBe(0)
+
+      act(() => liveHandlers()?.onServer?.(true))
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(failedListReloads).toBe(1)
+
+      // Staying up (another ok) does nothing more.
+      act(() => liveHandlers()?.onServer?.(true))
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(failedListReloads).toBe(1)
+    })
+
+    it('does not refetch folders that were missing during the outage', async () => {
+      const refetch = vi.fn()
+      const failed = {
+        data: null,
+        specialFolders: null,
+        error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }),
+        loading: false,
+        refetch,
+        setFolderCounts: vi.fn(),
+      }
+      vi.mocked(useFolders).mockReturnValue(failed)
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark mail down' }))
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+      // The folders' own retry succeeds; its ok clears the banner in the same render.
+      vi.mocked(useFolders).mockReturnValue({
+        ...failed,
+        data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 }],
+        specialFolders: { trash: null, archive: null },
+        error: null,
+      })
+      act(() => liveHandlers()?.onServer?.(true))
+
+      expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
+      expect(refetch).not.toHaveBeenCalled()
     })
   })
 
