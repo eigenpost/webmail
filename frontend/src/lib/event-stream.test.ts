@@ -143,6 +143,23 @@ describe('connectLiveFolder', () => {
     expect(opened[2]!.closed).toBe(true)
   })
 
+  it('passes a server event through without touching the last event id', () => {
+    const events: { event: string; data: string }[] = []
+    connect('acct', 'INBOX', { openStream, onEvent: (e) => events.push({ event: e.event, data: e.data }) })
+
+    opened[0]!.onOpen?.()
+    opened[0]!.onEvent({ id: '5', event: 'new', data: '{}' })
+    opened[0]!.onEvent({ id: null, event: 'server', data: '{"reachable": false}' })
+    opened[0]!.onEnd(new Error('network'))
+    vi.advanceTimersByTime(1000)
+
+    expect(events).toEqual([
+      { event: 'new', data: '{}' },
+      { event: 'server', data: '{"reachable": false}' },
+    ])
+    expect(opened[1]!.lastEventId).toBe('5')
+  })
+
   it('refreshes the token and reconnects when it expired', async () => {
     const refreshToken = vi.fn().mockResolvedValue(true)
     connect('acct', 'INBOX', { openStream, onEvent: () => {}, refreshToken })

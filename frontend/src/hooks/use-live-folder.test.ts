@@ -31,7 +31,8 @@ function row(uid: number, flags: string[] = [], date = '2026-10-11T10:00:00Z'): 
 describe('useLiveFolder', () => {
   let options: LiveFolderConnectionOptions | undefined
   let stop: ReturnType<typeof vi.fn<() => void>>
-  let handlers: { [K in keyof LiveFolderHandlers]: ReturnType<typeof vi.fn<LiveFolderHandlers[K]>> }
+  // The required handlers; `onServer` is optional and passed where a test needs it.
+  let handlers: { [K in keyof Omit<LiveFolderHandlers, 'onServer'>]: ReturnType<typeof vi.fn<LiveFolderHandlers[K]>> }
 
   beforeEach(() => {
     stop = vi.fn<() => void>()
@@ -155,6 +156,26 @@ describe('useLiveFolder', () => {
     expect(handlers.onReload).toHaveBeenCalledOnce()
     expect(handlers.onInbox).toHaveBeenCalledWith({ messages: 10, unseen: 2 })
     expect(handlers.onFolderGone).toHaveBeenCalledOnce()
+  })
+
+  it('passes server reachability to onServer and ignores a malformed one', () => {
+    const onServer = vi.fn<(reachable: boolean) => void>()
+    renderHook(() => useLiveFolder('acct', 'INBOX', { ...handlers, onServer }))
+    const server = (data: string) => act(() => options!.onEvent({ id: null, event: 'server', data }))
+
+    server('{"reachable": false}')
+    server('{"reachable": true}')
+    server('{"reachable": "no"}')
+    server('{}')
+
+    expect(onServer.mock.calls).toEqual([[false], [true]])
+    expect(handlers.onReload).not.toHaveBeenCalled()
+  })
+
+  it('takes a server event without an onServer handler', () => {
+    renderHook(() => useLiveFolder('acct', 'INBOX', handlers))
+    act(() => options!.onEvent({ id: null, event: 'server', data: '{"reachable": false}' }))
+    expect(handlers.onReload).not.toHaveBeenCalled()
   })
 
   it('refetches the first page flags when flags may have changed', async () => {

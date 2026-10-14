@@ -4,6 +4,7 @@ import {
   addAccount,
   adminDisableTwoFactor,
   ApiError,
+  authorizedFetch,
   BULK_ACTION_MAX_TARGETS,
   bulkMessageAction,
   completeTwoFactorLogin,
@@ -38,12 +39,14 @@ import {
   searchMessages,
   sendMessage,
   setAccessToken,
+  setConnectionReporter,
   setMessageFlags,
   setSessionRefreshHandlers,
   subscribeFolder,
   unsubscribeFolder,
   updateAccountCredentials,
   verifyTwoFactor,
+  type ConnectionReport,
 } from '@/lib/api'
 import type {
   AccountConfigRequest,
@@ -1899,6 +1902,123 @@ describe('api.ts', () => {
         await expect(listFolders('acct-1', BASE_URL)).resolves.toEqual({ folders: [] })
         expect(getAccessToken()).toBe('fresh-token')
       })
+    })
+  })
+
+  describe('connection reporter (013)', () => {
+    let reporter: ReturnType<typeof vi.fn<(report: ConnectionReport) => void>>
+
+    beforeEach(() => {
+      reporter = vi.fn<(report: ConnectionReport) => void>()
+      setConnectionReporter(reporter)
+    })
+
+    afterEach(() => {
+      setConnectionReporter(null)
+    })
+
+    const unavailable = () => jsonResponse(502, { error: 'imap_unavailable', message: 'down' })
+
+    it('reports a 502 imap_unavailable on a mail route as unavailable for that account', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 502, code: 'imap_unavailable' })
+
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
+      expect(reporter).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports a 2xx on a mail route as ok', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], total: 0, uidValidity: 1 }))
+
+      await listMessages('acct-2', 'INBOX', {}, BASE_URL)
+
+      expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-2', kind: 'ok' })
+    })
+
+    it.each([
+      ['folders', `${BASE_URL}/api/v1/accounts/a%2Fb/folders`, 'a/b'],
+      ['messages', `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/4/flags`, 'acct-1'],
+      ['search', `${BASE_URL}/api/v1/accounts/acct-1/search?q=x`, 'acct-1'],
+      ['bulk', `${BASE_URL}/api/v1/accounts/acct-1/messages/bulk`, 'acct-1'],
+      ['drafts', `${BASE_URL}/api/v1/accounts/acct-1/drafts/3`, 'acct-1'],
+      ['trash', `${BASE_URL}/api/v1/accounts/acct-1/trash/empty`, 'acct-1'],
+      ['relative', `/api/v1/accounts/acct-1/folders`, 'acct-1'],
+    ])('classifies %s as a mail route', async (_name, url, accountId) => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await authorizedFetch(url, {}, BASE_URL)
+
+      expect(reporter).toHaveBeenCalledWith({ accountId, kind: 'ok' })
+    })
+
+    it.each([
+      ['sieve', `${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`],
+      ['send (SMTP)', `${BASE_URL}/api/v1/accounts/acct-1/messages`],
+      ['accounts list', `${BASE_URL}/api/v1/accounts`],
+      ['account', `${BASE_URL}/api/v1/accounts/acct-1`],
+      ['credentials', `${BASE_URL}/api/v1/accounts/acct-1/credentials`],
+      ['2fa', `${BASE_URL}/api/v1/auth/2fa/enroll`],
+      ['admin', `${BASE_URL}/api/v1/admin/recovery-actions`],
+    ])('ignores %s, ok or imap_unavailable', async (_name, url) => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 200 }))
+      await authorizedFetch(url, {}, BASE_URL)
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+      const response = await authorizedFetch(url, {}, BASE_URL)
+      await response.json()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('does not report a started events stream as ok', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 200 }))
+
+      await authorizedFetch(`${BASE_URL}/api/v1/accounts/acct-1/events?folder=INBOX`, {}, BASE_URL)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('reports a 502 imap_unavailable on the events route as unavailable', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+
+      await authorizedFetch(`${BASE_URL}/api/v1/accounts/acct-1/events?folder=INBOX`, {}, BASE_URL)
+
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
+    })
+
+    it('ignores reauth_required, other 502s and other errors', async () => {
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(jsonResponse(409, { error: 'reauth_required', message: 'x' }))
+        .mockResolvedValueOnce(jsonResponse(502, { error: 'internal_error', message: 'x' }))
+        .mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }))
+        .mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'x' }))
+
+      for (let i = 0; i < 4; i++) {
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(ApiError)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('leaves the 502 body readable for the caller', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+
+      const response = await authorizedFetch(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {}, BASE_URL)
+
+      await expect(response.json()).resolves.toEqual({ error: 'imap_unavailable', message: 'down' })
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
+    })
+
+    it('reports nothing once unregistered', async () => {
+      setConnectionReporter(null)
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { folders: [], specialFolders: {} }))
+
+      await listFolders('acct-1', BASE_URL)
+
+      expect(reporter).not.toHaveBeenCalled()
     })
   })
 

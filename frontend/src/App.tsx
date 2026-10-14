@@ -23,13 +23,14 @@ import {
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
+import { useMailConnection } from '@/context/connection-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
-import { isUidValidityChanged, setMessageFlags } from '@/lib/api'
+import { isUidValidityChanged, setConnectionReporter, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { cn } from '@/lib/utils'
 import type { AccountListItem } from '@/lib/api-types'
@@ -94,6 +95,16 @@ function Mailbox() {
 
 function MailboxView({ accountId, accounts }: { accountId: string; accounts: AccountListItem[] | null }) {
   const { setActiveAccountId } = useSession()
+  const { setMailDown } = useMailConnection()
+
+  // Request outcomes for this account mark its mail server down or up (013); other
+  // accounts' reports are ignored.
+  useEffect(() => {
+    setConnectionReporter((report) => {
+      if (report.accountId === accountId) setMailDown(report.kind === 'unavailable')
+    })
+    return () => setConnectionReporter(null)
+  }, [accountId, setMailDown])
 
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
   // The open message, the folder it lives in (not always the open folder: a search
@@ -205,6 +216,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     onFlags: (changes) => messageListRef.current?.applyLive.flags(changes),
     onReload: () => messageListRef.current?.applyLive.reload(),
     onInbox: ({ messages, unseen }) => setFolderCounts('INBOX', { exists: messages, unseen }),
+    onServer: (reachable) => setMailDown(!reachable),
     onFolderGone: () => {
       setFolderNotice(`Folder "${selectedFolder}" not found`)
       setSelectedFolder(null) // the default-folder effect opens the inbox again

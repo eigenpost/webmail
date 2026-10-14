@@ -19,7 +19,7 @@ import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary, SearchResult } from '@/lib/api-types'
-import { ApiError } from '@/lib/api'
+import { ApiError, authorizedFetch } from '@/lib/api'
 
 vi.mock('@/context/session-context', async () => {
   const actual = await vi.importActual<typeof import('@/context/session-context')>('@/context/session-context')
@@ -323,6 +323,80 @@ describe('App connection banner', () => {
     expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
     expect(screen.getAllByRole('status')).toHaveLength(1)
     expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+  })
+
+  const API = 'http://localhost:8080/api/v1/accounts'
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  const unavailable = () => json(502, { error: 'imap_unavailable', message: 'down' })
+  /** Runs one request through the real `authorizedFetch` with `response` as the answer. */
+  async function request(url: string, response: Response) {
+    vi.mocked(fetch).mockResolvedValueOnce(response)
+    await act(async () => {
+      await authorizedFetch(url, {}, 'http://localhost:8080')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
+  const liveHandlers = () => vi.mocked(useLiveFolder).mock.calls.filter(([id]) => id === 'acct-1').at(-1)?.[2]
+
+  it('a server event false shows "Server not responding" and true clears it', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    act(() => liveHandlers()?.onServer?.(false))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+    act(() => liveHandlers()?.onServer?.(true))
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  describe('request outcomes', () => {
+    beforeEach(() => {
+      vi.stubGlobal('fetch', vi.fn())
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('a 502 imap_unavailable for the shown account sets the banner and a later 200 clears it', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      await request(`${API}/acct-1/folders`, unavailable())
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+      await request(`${API}/acct-1/folders/INBOX/messages?limit=50`, json(200, { messages: [] }))
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    it('a 502 imap_unavailable for another account does nothing', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      await request(`${API}/acct-2/folders`, unavailable())
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    it('a 200 for another account does not clear the banner', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      await request(`${API}/acct-1/folders`, unavailable())
+
+      await request(`${API}/acct-2/folders`, json(200, { folders: [] }))
+
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+    })
+
+    it('reauth_required and a sieve 502 do nothing', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      await request(`${API}/acct-1/folders`, json(409, { error: 'reauth_required', message: 'x' }))
+      await request(`${API}/acct-1/sieve/scripts`, unavailable())
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
   })
 
   it("clears the account's mail-down banner after leaving the mailbox", async () => {
@@ -630,6 +704,7 @@ describe('App account switch', () => {
     act(() => {
       handlersA?.onRemoved?.([1, 2])
       handlersA?.onFolderGone?.()
+      handlersA?.onServer?.(false)
     })
 
     expect(screen.getByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
@@ -672,6 +747,32 @@ describe('App account switch', () => {
     expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
     expect(listAccountIds.at(-1)).toBe('acct-2')
     expect(screen.queryByText('Server not responding')).not.toBeInTheDocument()
+  })
+
+  it("after switching to B, a 502 for A does nothing and one for B shows the banner", async () => {
+    vi.stubGlobal('fetch', vi.fn())
+    try {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Switch to acct-2' }))
+      await waitFor(() => expect(listAccountIds.at(-1)).toBe('acct-2'))
+      const send = async (accountId: string) => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: 'imap_unavailable', message: 'down' }), { status: 502 }),
+        )
+        await act(async () => {
+          await authorizedFetch(`http://localhost:8080/api/v1/accounts/${accountId}/folders`, {}, 'http://localhost:8080')
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+      }
+
+      await send('acct-1')
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+      await send('acct-2')
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('switches at once when compose is clean', async () => {
