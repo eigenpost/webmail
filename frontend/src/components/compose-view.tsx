@@ -4,9 +4,11 @@
  * rendered as a full pane in the mailbox's main content area — the same slot
  * `MessageView` occupies when a message is open — rather than a modal dialog, so
  * composing feels like reading: one page, not a popup on top of one. Submitting calls
- * `useSendMessage`'s `send()`, and the four outcome states the backend distinguishes
- * (full success / partial success / send-specific error / validation error) are each
- * rendered with their own copy rather than collapsed into one generic message.
+ * `useSendMessage`'s `send()`. Outcomes (spec 014, contracts/notices.md): sent and
+ * partially sent are bottom messages, as are send failures (the draft stays open); a
+ * full send closes compose;
+ * `send_rejected` (every recipient refused) and `invalid_request` stay inline, where the
+ * user fixes the fields.
  *
  * Reply/Reply-All/Forward pre-fill (specs/008-message-actions-frontend):
  * `initialValues` seeds `to`/`cc`/`subject`/`body`/`attachments` when opened from
@@ -32,9 +34,11 @@ import {
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
+import { useNotify } from '@/context/notify-context'
 import { useSendMessage } from '@/hooks/use-send-message'
-import type { OutgoingComposeMessage } from '@/lib/api'
+import type { ApiError, OutgoingComposeMessage } from '@/lib/api'
 
 /** Reply/Reply-All/Forward pre-fill seed (specs/008-message-actions-frontend) —
  * `message-view.tsx` builds this from the open message's envelope/decoded text
@@ -102,6 +106,28 @@ function fileIcon(file: File) {
   return FileIcon
 }
 
+/** "Not delivered to {a}, {b}, {c} +{n}": the first three refused addresses, no reasons. */
+function notDeliveredText(rejected: Record<string, string>): string {
+  const addresses = Object.keys(rejected)
+  const rest = addresses.length - 3
+  return `Not delivered to ${addresses.slice(0, 3).join(', ')}${rest > 0 ? ` +${rest}` : ''}`
+}
+
+/** The bottom message for a send failure, or `null` when it stays inline in compose. */
+function sendErrorText(error: ApiError): string | null {
+  switch (error.code) {
+    case 'send_rejected':
+    case 'invalid_request':
+      return null
+    case 'imap_unavailable':
+      return 'Server unreachable'
+    case 'reauth_required':
+      return 'Sign in again'
+    default:
+      return error.message
+  }
+}
+
 function initialForm(initialValues: ComposeInitialValues | undefined) {
   return {
     ...initialFormState,
@@ -122,6 +148,9 @@ export function ComposeView({
   onDirtyChange,
 }: ComposeViewProps) {
   const { status, result, error, send, reset } = useSendMessage(accountId)
+  const notify = useNotify()
+  // When the current send began, so a later success doesn't hide an older error.
+  const sendStartedAt = useRef<number | undefined>(undefined)
   // The values this instance started from, kept to tell an edited draft from an
   // untouched one (a new key, not a prop change, starts a new draft).
   const [initial] = useState(() => ({
@@ -139,7 +168,6 @@ export function ComposeView({
 
   const sending = status === 'sending'
   const fullySent = status === 'sent' && result !== null && Object.keys(result.rejected).length === 0
-  const partiallySent = status === 'sent' && result !== null && Object.keys(result.rejected).length > 0
 
   const edited =
     form.to !== initial.form.to ||
@@ -154,6 +182,32 @@ export function ComposeView({
   useEffect(() => {
     onDirtyChange?.(dirty)
   }, [dirty, onDirtyChange])
+
+  // Each outcome is reported once: `result`/`error` are new objects per send, and
+  // `reported` keeps a new `onClose` identity from reporting the same one again.
+  const reported = useRef<object | null>(null)
+  useEffect(() => {
+    const outcome = status === 'sent' ? result : status === 'error' ? error : null
+    if (outcome === null || reported.current === outcome) return
+    reported.current = outcome
+    const startedAt = sendStartedAt.current
+    if (result !== null && outcome === result) {
+      if (Object.keys(result.rejected).length > 0) {
+        // Outranks a lost Sent copy: one slot, and the draft stays open to resend.
+        notify({ tone: 'warning', text: notDeliveredText(result.rejected), startedAt })
+        return
+      }
+      if (result.sentCopy === 'failed' || result.sentCopyError !== undefined) {
+        notify({ tone: 'warning', text: 'Sent, but not saved to Sent', startedAt })
+      } else {
+        notify({ tone: 'success', text: 'Sent', startedAt })
+      }
+      onClose()
+    } else if (error !== null) {
+      const text = sendErrorText(error)
+      if (text !== null) notify({ tone: 'danger', text, startedAt })
+    }
+  }, [status, result, error, notify, onClose])
 
   function handleDiscard() {
     reset()
@@ -179,6 +233,7 @@ export function ComposeView({
       })),
     }
 
+    sendStartedAt.current = Date.now()
     await send(message)
   }
 
@@ -196,29 +251,9 @@ export function ComposeView({
     setAttachments((prev) => prev.filter((_, i) => i !== index))
   }
 
-  let errorMessage: string | null = null
-  let errorRejected: Record<string, string> | null = null
-  if (status === 'error' && error) {
-    switch (error.code) {
-      case 'imap_unavailable':
-        errorMessage = 'Server unreachable'
-        break
-      case 'reauth_required':
-        errorMessage = 'Sign in again'
-        break
-      case 'send_rejected':
-        // contracts/rest-api.md's 422 body carries a `rejected` map (address ->
-        // reason) for the all-recipients-rejected case; ApiError surfaces it as
-        // `error.rejected`, shown in addition to the server's message.
-        errorMessage = error.message
-        errorRejected = error.rejected ?? null
-        break
-      case 'invalid_request':
-      default:
-        errorMessage = error.message
-        break
-    }
-  }
+  // Inline: every recipient refused (fixed in the address fields) and field validation.
+  const rejectedError = status === 'error' && error?.code === 'send_rejected' ? error : null
+  const invalidError = status === 'error' && error?.code === 'invalid_request' ? error : null
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -256,41 +291,10 @@ export function ComposeView({
       </div>
 
       <div className="min-h-0 flex-1 overflow-y-auto p-3">
-        {fullySent && (
-          <div role="status" className="mb-3 bg-primary/10 p-3 text-sm text-primary">
-            Sent
-          </div>
-        )}
-
-        {partiallySent && (
-          <div role="alert" className="mb-3 bg-amber-500/10 p-3 text-sm text-amber-700 dark:text-amber-400">
-            <p className="font-medium">Message sent, but not to everyone.</p>
-            {result && result.accepted.length > 0 && <p>Accepted: {result.accepted.join(', ')}</p>}
-            {result && (
-              <ul className="mt-1 list-inside list-disc">
-                {Object.entries(result.rejected).map(([address, reason]) => (
-                  <li key={address}>
-                    {address}: {reason}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
-        )}
-
-        {errorMessage && (
-          <div role="alert" className="mb-3 bg-destructive/10 p-3 text-sm text-destructive">
-            <p>{errorMessage}</p>
-            {errorRejected && (
-              <ul className="mt-1 list-inside list-disc">
-                {Object.entries(errorRejected).map(([address, reason]) => (
-                  <li key={address}>
-                    {address}: {reason}
-                  </li>
-                ))}
-              </ul>
-            )}
-          </div>
+        {invalidError && (
+          <Notice tone="danger" className="mb-3">
+            {invalidError.message}
+          </Notice>
         )}
 
         {fullySent ? (
@@ -371,6 +375,20 @@ export function ComposeView({
                   disabled={sending}
                 />
               </div>
+            )}
+            {rejectedError && (
+              <Notice tone="danger">
+                <p>{rejectedError.message}</p>
+                {rejectedError.rejected && (
+                  <ul className="mt-1 list-inside list-disc">
+                    {Object.entries(rejectedError.rejected).map(([address, reason]) => (
+                      <li key={address}>
+                        {address}: {reason}
+                      </li>
+                    ))}
+                  </ul>
+                )}
+              </Notice>
             )}
             <div className="flex items-center gap-3 border-t pt-2">
               <Label htmlFor={`${formId}-subject`} className="w-12 shrink-0 text-xs text-muted-foreground">
