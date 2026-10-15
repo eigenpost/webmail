@@ -163,7 +163,7 @@ export function CredentialUpdateDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Update credentials</DialogTitle>
-          <DialogDescription>{imapUsername}</DialogDescription>
+          <DialogDescription className="break-all">{imapUsername}</DialogDescription>
         </DialogHeader>
 
         {errorMessage && (

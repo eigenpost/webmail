@@ -110,7 +110,7 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
         />
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           disabled={saving || loadStatus !== 'loaded'}
