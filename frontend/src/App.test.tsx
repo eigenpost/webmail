@@ -35,7 +35,7 @@ vi.mock('@/hooks/use-live-folder', () => ({ useLiveFolder: vi.fn() }))
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-  return { ...actual, setMessageFlags: vi.fn() }
+  return { ...actual, setMessageFlags: vi.fn(), listMessages: vi.fn(), listMessagesByUid: vi.fn() }
 })
 
 // The sidebar, list and reading pane are stood in for by buttons that call App's
@@ -266,7 +266,8 @@ import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useSession } from '@/hooks/use-session'
-import { setMessageFlags } from '@/lib/api'
+import { listMessages, listMessagesByUid, setMessageFlags } from '@/lib/api'
+import { NEW_MAIL_BURST_MS } from '@/hooks/use-new-mail-notifications'
 
 function makeMessage(uid: number): MessageSummary {
   return {
@@ -1044,5 +1045,106 @@ describe('App sends the open message\'s uidValidity (012 US4)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Undone' }))
 
     expect(restoredRows).toEqual([['Archive', 17, 900, 7]])
+  })
+})
+
+describe('App new mail (014 US3)', () => {
+  const shown: { title: string; options?: NotificationOptions; onclick: (() => void) | null }[] = []
+  class FakeNotification {
+    static permission: NotificationPermission = 'granted'
+    static requestPermission = vi.fn(async () => FakeNotification.permission)
+    onclick: (() => void) | null = null
+    close = vi.fn()
+    constructor(title: string, options?: NotificationOptions) {
+      shown.push(Object.assign(this, { title, options }))
+    }
+  }
+  const liveHandlers = () => vi.mocked(useLiveFolder).mock.lastCall?.[2]
+
+  beforeEach(() => {
+    shown.length = 0
+    vi.stubGlobal('Notification', FakeNotification)
+    window.localStorage.setItem('imapio.notifications', 'on')
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => true })
+    vi.spyOn(window, 'focus').mockImplementation(() => {})
+    vi.mocked(listMessages).mockReset().mockResolvedValue({ messages: [makeMessage(17)], uidValidity: 42 })
+    vi.mocked(listMessagesByUid).mockReset().mockResolvedValue({ messages: [makeMessage(17)], uidValidity: 42 })
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+    window.localStorage.clear()
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    document.title = 'Imapio'
+  })
+
+  /** Two `inbox` events, one message apart, then the burst window. */
+  async function deliverOne() {
+    vi.useFakeTimers()
+    act(() => liveHandlers()?.onInbox({ messages: 2, unseen: 0 }))
+    act(() => liveHandlers()?.onInbox({ messages: 3, unseen: 1 }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NEW_MAIL_BURST_MS)
+    })
+    vi.useRealTimers()
+  }
+
+  it('shows the INBOX unread count in the tab title', async () => {
+    vi.mocked(useFolders).mockReturnValue({
+      ...vi.mocked(useFolders)(''),
+      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3 }],
+    })
+    const { unmount } = render(<App />)
+
+    await screen.findByRole('list', { name: 'List INBOX' })
+    expect(document.title).toBe('(3) Imapio')
+
+    unmount()
+    expect(document.title).toBe('Imapio')
+  })
+
+  it('a notification click opens that INBOX message with its uidValidity', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Folder Work' }))
+    await screen.findByRole('list', { name: 'List Work' })
+
+    await deliverOne()
+    expect(shown).toHaveLength(1)
+    expect(shown[0].options?.tag).toBe('imapio-new-mail-acct-1')
+    act(() => shown[0].onclick?.())
+
+    expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    const article = await screen.findByRole('article', { name: 'Message 17' })
+    expect(article).toHaveAttribute('data-folder', 'INBOX')
+    expect(article).toHaveAttribute('data-uid-validity', '42')
+    expect(listMessagesByUid).toHaveBeenCalledWith('acct-1', 'INBOX', [17])
+  })
+
+  it('asks "Discard draft?" before opening over a typed draft', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    await deliverOne()
+    act(() => shown[0].onclick?.())
+
+    await screen.findByRole('alertdialog', { name: 'Discard draft?' })
+    expect(listMessagesByUid).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+
+    expect(await screen.findByRole('article', { name: 'Message 17' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+  })
+
+  it('a visible tab gets no notification', async () => {
+    Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    await deliverOne()
+
+    expect(shown).toHaveLength(0)
   })
 })
