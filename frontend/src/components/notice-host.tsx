@@ -1,30 +1,127 @@
+import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
-import { Notice, type NoticeTone } from '@/components/ui/notice'
+import { Notice } from '@/components/ui/notice'
+import {
+  DEFAULT_NOTICE_MS,
+  isPersistent,
+  NoticeTargetContext,
+  NotifyContext,
+  replaces,
+  type NoticeSlotMessage,
+  type Notify,
+} from '@/context/notify-context'
+import { cn } from '@/lib/utils'
 
-export interface NoticeMessage {
-  tone: NoticeTone
-  text: string
-  action?: { label: string; onAction: () => void }
+/**
+ * Holds the one bottom message (spec 014 FR-001..FR-004) and draws it. Mount once above
+ * the routes.
+ *
+ * Where it draws: a layout that wants the message centred on its own main area renders
+ * `<NoticeSlot />` inside it (the mailbox does, inside `SidebarInset`), and the message is
+ * portalled there, positioned absolutely against that area. With no slot mounted (Settings,
+ * Account detail, login) it is fixed to the bottom centre of the viewport, which is those
+ * full-width screens' main area. Out of flow either way, so nothing shifts.
+ */
+export function NotifyProvider({ children }: { children: ReactNode }) {
+  const [shown, setShown] = useState<NoticeSlotMessage | null>(null)
+  const [target, setTarget] = useState<HTMLElement | null>(null)
+  const lastId = useRef(0)
+
+  const notify = useCallback<Notify>((input) => {
+    lastId.current += 1
+    const next: NoticeSlotMessage = {
+      id: lastId.current,
+      tone: input.tone,
+      text: input.text,
+      action: input.action,
+      duration: input.duration ?? DEFAULT_NOTICE_MS,
+      startedAt: input.startedAt ?? Date.now(),
+    }
+    setShown((current) => (replaces(current, next) ? next : current))
+  }, [])
+
+  const close = useCallback((id: number) => {
+    setShown((current) => (current?.id === id ? null : current))
+  }, [])
+
+  const host = shown && <NoticeHost key={shown.id} message={shown} onClose={close} fixed={target === null} />
+
+  return (
+    <NotifyContext value={notify}>
+      <NoticeTargetContext value={setTarget}>
+        {children}
+        {target === null ? host : createPortal(host, target)}
+      </NoticeTargetContext>
+    </NotifyContext>
+  )
 }
 
 /**
- * The one bottom message (spec 014 FR-001..FR-004, research R2). Render it inside
- * `SidebarInset`: it is positioned absolutely against the inset (which is `relative` and
- * never scrolls), so it sits at the bottom centre of the main area and follows the
- * sidebar's width without reading it. Out of flow, so nothing shifts.
- * Below 768 px the sidebar is a sheet and the inset is the full width: 16 px margins.
- *
+ * Marks a layout's main area as where the bottom message goes. Render it inside a
+ * `relative` container that does not scroll (e.g. `SidebarInset`). It adds no box of its
+ * own, so the message is positioned against that container.
+ */
+export function NoticeSlot() {
+  const setTarget = useContext(NoticeTargetContext)
+  if (setTarget === null) {
+    throw new Error('NoticeSlot must be used within a NotifyProvider')
+  }
+  return <div ref={setTarget} data-slot="notice-slot" className="contents" />
+}
+
+/**
+ * One message, keyed by its id, so a replaced message's timer and action go with it.
+ * Success/neutral hide after `duration`; the time left is kept while hovered or while
+ * focus is inside. Below 768 px the inset is the full width: 16 px margins.
  * The tints are translucent, so the message sits on an opaque `bg-background` card.
  */
-export function NoticeHost({ notice, onClose }: { notice: NoticeMessage | null; onClose: () => void }) {
-  if (notice === null) return null
-  const { action } = notice
+function NoticeHost({
+  message,
+  onClose,
+  fixed,
+}: {
+  message: NoticeSlotMessage
+  onClose: (id: number) => void
+  fixed: boolean
+}) {
+  const { id, tone, text, action } = message
+  const [hovered, setHovered] = useState(false)
+  const [focused, setFocused] = useState(false)
+  const remaining = useRef(message.duration)
+  const ran = useRef(false)
+  const timed = !isPersistent(tone)
+  const paused = hovered || focused
+
+  useEffect(() => {
+    if (!timed || paused) return
+    const started = Date.now()
+    const timer = setTimeout(() => onClose(id), Math.max(0, remaining.current))
+    return () => {
+      clearTimeout(timer)
+      remaining.current -= Date.now() - started
+    }
+  }, [timed, paused, onClose, id])
+
   return (
-    <div className="pointer-events-none absolute inset-x-0 bottom-4 z-40 flex justify-center px-4">
-      <div className="pointer-events-auto w-full max-w-[480px] rounded-lg bg-background shadow-lg ring-1 ring-foreground/5">
+    <div
+      className={cn(
+        'pointer-events-none inset-x-0 bottom-4 z-40 flex justify-center px-4',
+        fixed ? 'fixed' : 'absolute',
+      )}
+    >
+      <div
+        className="pointer-events-auto w-full max-w-120 rounded-lg bg-background shadow-lg ring-1 ring-foreground/5"
+        onMouseEnter={() => setHovered(true)}
+        onMouseLeave={() => setHovered(false)}
+        onFocus={() => setFocused(true)}
+        onBlur={(event) => {
+          if (!event.currentTarget.contains(event.relatedTarget)) setFocused(false)
+        }}
+      >
         <Notice
-          tone={notice.tone}
-          onClose={onClose}
+          tone={tone}
+          onClose={() => onClose(id)}
           className="border"
           action={
             action && (
@@ -33,8 +130,10 @@ export function NoticeHost({ notice, onClose }: { notice: NoticeMessage | null; 
                 variant="outline"
                 size="xs"
                 onClick={() => {
+                  if (ran.current) return
+                  ran.current = true
                   action.onAction()
-                  onClose()
+                  onClose(id)
                 }}
               >
                 {action.label}
@@ -42,7 +141,7 @@ export function NoticeHost({ notice, onClose }: { notice: NoticeMessage | null; 
             )
           }
         >
-          {notice.text}
+          {text}
         </Notice>
       </div>
     </div>

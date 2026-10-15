@@ -9,6 +9,7 @@ import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView } from '@/components/message-view'
 import { NoticeDemo } from '@/components/notice-demo'
+import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { TwoFactorChallenge } from '@/components/two-factor-challenge'
@@ -584,6 +585,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
               )}
             </main>
           </div>
+          <NoticeSlot />
           {/* T001 demo, removed in T003. */}
           <NoticeDemo />
         </SidebarInset>
@@ -650,33 +652,35 @@ function App() {
       <ConnectionProvider>
         <ConnectionBanner />
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginScreen />} />
-            <Route
-              path="/settings"
-              element={
-                <ProtectedRoute>
-                  <SettingsView />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/accounts/:accountId"
-              element={
-                <ProtectedRoute>
-                  <AccountDetailView />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <Mailbox />
-                </ProtectedRoute>
-              }
-            />
-          </Routes>
+          <NotifyProvider>
+            <Routes>
+              <Route path="/login" element={<LoginScreen />} />
+              <Route
+                path="/settings"
+                element={
+                  <ProtectedRoute>
+                    <SettingsView />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/accounts/:accountId"
+                element={
+                  <ProtectedRoute>
+                    <AccountDetailView />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <Mailbox />
+                  </ProtectedRoute>
+                }
+              />
+            </Routes>
+          </NotifyProvider>
         </BrowserRouter>
       </ConnectionProvider>
     </SessionProvider>
