@@ -151,6 +151,40 @@ describe('MessageList', () => {
     expect(screen.getByText(/select a folder/i)).toBeInTheDocument()
   })
 
+  it('keeps the menu button while there is no folder (folders loading or failed)', () => {
+    mockedUseMessages.mockReturnValue(makeResult({}))
+    const onMenu = vi.fn()
+
+    render(
+      <MessageList
+        accountId="test"
+        folder={null}
+        selectedKey={null}
+        onSelectMessage={vi.fn()}
+        menuButton={<button type="button" onClick={onMenu}>Menu</button>}
+      />,
+    )
+
+    fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+    expect(onMenu).toHaveBeenCalledOnce()
+  })
+
+  it('shows the menu button in the folder header', () => {
+    mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+
+    render(
+      <MessageList
+        accountId="test"
+        folder="INBOX"
+        selectedKey={null}
+        onSelectMessage={vi.fn()}
+        menuButton={<button type="button">Menu</button>}
+      />,
+    )
+
+    expect(screen.getAllByRole('button', { name: 'Menu' })).toHaveLength(1)
+  })
+
   it('renders an enabled search input above the messages', () => {
     mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
