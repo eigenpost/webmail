@@ -524,6 +524,9 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   imapUsername={imapUsername}
                   onReply={handleReply}
                   onMessageMoved={handleMessageMovedFromView}
+                  onMessageRestored={(folder, uid, newUid, uidValidity) =>
+                    messageListRef.current?.restoreMessage(folder, uid, newUid, uidValidity)
+                  }
                   onMoveStart={handleMoveStart}
                   onMarkedUnread={(folder, uid) => {
                     protectUnread(rowKey(folder, uid))
@@ -532,7 +535,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   onLoaded={(folder, uid) => void handleBodyLoaded(folder, uid)}
                   onNotFound={handleBodyNotFound}
                   onFoldersChanged={refetchFolders}
-                  onUidValidityChanged={() => messageListRef.current?.uidValidityChanged()}
+                  onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
                   onPrevious={handleSelectPreviousMessage}
                   onNext={handleSelectNextMessage}
                   hasPrevious={hasPreviousMessage}

@@ -177,6 +177,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // `closeNotice` closes this list's last message, if it still shows.
   const notify = useNotify()
   const lastNotice = useRef<(() => void) | null>(null)
+  // Rows the reading pane moved away (`removeMessage`), kept for its Undo
+  // (`restoreMessage`): the row, and whether (and in which search) it was a result.
+  const paneRemoved = useRef(new Map<string, { row: ListRow; inSearch: boolean; searchGeneration: number }>())
   const report = useCallback(
     (input: NotifyInput) => {
       lastNotice.current = notify(input)
@@ -450,12 +453,36 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // No deps array: the handle reads this render's lists and `folder`.
   useImperativeHandle(ref, () => ({
-    removeMessage: (rowFolder, uid) => removeEverywhere(isShowingSearchResults ? search : list, rowKey(rowFolder, uid)),
+    removeMessage: (rowFolder, uid) => {
+      const key = rowKey(rowFolder, uid)
+      const row = list.rows.find((r) => keyOf(r) === key) ?? search.rows.find((r) => keyOf(r) === key)
+      if (row) {
+        paneRemoved.current.set(key, {
+          row,
+          inSearch: search.rows.some((r) => keyOf(r) === key),
+          searchGeneration: searchGeneration.current,
+        })
+      }
+      return removeEverywhere(isShowingSearchResults ? search : list, key)
+    },
+    restoreMessage: (rowFolder, uid, newUid, rowUidValidity) => {
+      const key = rowKey(rowFolder, uid)
+      const removed = paneRemoved.current.get(key)
+      paneRemoved.current.delete(key)
+      if (!removed) return
+      // The restored message has a new UID in `rowFolder` (moving back is a move).
+      const message = newUid !== null ? { ...removed.row.message, uid: newUid } : removed.row.message
+      const rows: ListRow[] = [{ folder: rowFolder, message, uidValidity: rowUidValidity }]
+      if (rowFolder === folder) listDispatch({ type: 'liveNew', generation: listGeneration.current, rows })
+      if (removed.inSearch) searchDispatch({ type: 'liveNew', generation: removed.searchGeneration, rows })
+    },
     markRead: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), ['\\Seen'], []),
     markUnread: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), [], ['\\Seen']),
-    uidValidityChanged: () => {
+    uidValidityChanged: (changedFolder) => {
       const gens = currentGenerations()
-      listDispatch({ type: 'uidValidityChanged', generation: gens.list })
+      if (changedFolder === undefined || changedFolder === folder) {
+        listDispatch({ type: 'uidValidityChanged', generation: gens.list })
+      }
       if (isShowingSearchResults) searchDispatch({ type: 'uidValidityChanged', generation: gens.search })
     },
     reloadIfFailed: () => {

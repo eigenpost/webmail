@@ -58,8 +58,13 @@ export interface MessageListHandle {
   /** Mirrors `markRead` after `message-view.tsx`'s "Mark unread" succeeds. */
   markUnread: (folder: string, uid: number) => void
   /** An action outside the list (the reading pane) was refused with
-   * `uid_validity_changed`: reload the folder's list (once per call). */
-  uidValidityChanged: () => void
+   * `uid_validity_changed`: reload the folder's list (once per call), or with
+   * `folder`, only if the list shows that folder; and the search results if shown. */
+  uidValidityChanged: (folder?: string) => void
+  /** The reading pane's Undo moved `folder:uid` back after `removeMessage` dropped it;
+   * it is now `newUid` (the old one when `null`) in `folder`. Puts the row back where
+   * it was removed from, while the list shows that folder (or the same search). */
+  restoreMessage: (folder: string, uid: number, newUid: number | null, uidValidity?: number) => void
   /** Reloads the folder from its first page if that page failed and no rows are
    * shown (the mail server came back, spec 013); otherwise does nothing. */
   reloadIfFailed: () => void

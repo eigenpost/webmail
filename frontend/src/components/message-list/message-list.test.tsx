@@ -1668,6 +1668,34 @@ describe('MessageList', () => {
 
       expect(next).toBeNull()
     })
+
+    it('restoreMessage puts a removed row back under its new UID', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const ref = createRef<MessageListHandle>()
+
+      render(
+        <MessageList
+          ref={ref}
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      act(() => {
+        ref.current?.removeMessage('INBOX', 10)
+      })
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+
+      act(() => ref.current?.restoreMessage('INBOX', 10, 99, 7))
+      expect(screen.getByText('Newest')).toBeInTheDocument()
+
+      // Once only: a second call has no removed row to restore.
+      act(() => ref.current?.restoreMessage('INBOX', 10, 100, 7))
+      expect(screen.getAllByText('Newest')).toHaveLength(1)
+    })
   })
 
   describe('imperative handle (reloadIfFailed)', () => {

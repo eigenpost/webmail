@@ -2,7 +2,7 @@
 import { ApiError } from '@/lib/api'
 import type { BulkActionRequest, BulkTarget, Folder } from '@/lib/api-types'
 import { folderRole } from '@/lib/folder-role'
-import type { BulkActionKind, PendingBulkUndo, PendingUndo } from './types'
+import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 
 /** Distinct-per-`ApiErrorCode` copy for the mark read/unread, archive, and delete
  * actions — matches the same pattern already used for the list's own load
@@ -19,10 +19,10 @@ export function describeActionError(err: unknown): string {
       case 'uid_validity_changed':
         return 'Folder changed'
       default:
-        return err.message || 'Something went wrong performing that action.'
+        return err.message || 'Something went wrong performing that action'
     }
   }
-  return err instanceof Error ? err.message : 'Something went wrong performing that action.'
+  return err instanceof Error ? err.message : 'Something went wrong performing that action'
 }
 
 /** Distinct-per-`ApiErrorCode` copy for a failed search request. */
@@ -73,17 +73,21 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
 
 /** The bottom message after a move (contracts/notices.md "Message list"). */
 export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
-  if (undo.type === 'single') {
-    if (undo.kind === 'archived') return 'Archived'
-    if (undo.kind === 'unarchived') return 'Moved to Inbox'
-    if (undo.kind === 'moved') return `Moved to ${undo.destFolder}`
-    return 'Deleted'
-  }
+  if (undo.type === 'single') return describeMove(undo.kind, undo.destFolder)
+
   const count = undo.succeededCount
   const verb = undo.kind === 'bulk_moved' ? 'moved' : 'deleted'
   const base = `${count} message${count === 1 ? '' : 's'} ${verb}`
   const unrestorable = count - undo.items.length
   return unrestorable > 0 ? `${base}, ${unrestorable} can't be undone` : base
+}
+
+/** The bottom message after one message moved, from the list or the reading pane. */
+export function describeMove(kind: MoveKind, destFolder: string): string {
+  if (kind === 'archived') return 'Archived'
+  if (kind === 'unarchived') return 'Moved to Inbox'
+  if (kind === 'moved') return `Moved to ${destFolder}`
+  return 'Deleted'
 }
 
 /** The bottom message when some targets of a bulk action failed. */

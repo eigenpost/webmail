@@ -88,8 +88,12 @@ vi.mock('@/components/message-list', () => ({
       },
       markRead: () => {},
       markUnread: () => {},
-      uidValidityChanged: () => {
+      uidValidityChanged: (changedFolder) => {
         listReloads += 1
+        staleFolders.push(changedFolder)
+      },
+      restoreMessage: (...args) => {
+        restoredRows.push(args)
       },
       reloadIfFailed: () => {
         failedListReloads += 1
@@ -141,6 +145,7 @@ function FakeMessageView({
   onUidValidityChanged,
   onMoveStart,
   onMessageMoved,
+  onMessageRestored,
   onBackToList,
   onLoaded,
   onNotFound,
@@ -191,8 +196,14 @@ function FakeMessageView({
       <button type="button" onClick={onBackToList}>
         Back
       </button>
-      <button type="button" onClick={onUidValidityChanged}>
+      <button type="button" onClick={() => onUidValidityChanged?.()}>
         Stale
+      </button>
+      <button type="button" onClick={() => onUidValidityChanged?.('Archive')}>
+        Stale undo
+      </button>
+      <button type="button" onClick={() => onMessageRestored?.(folder, uid, 900, 7)}>
+        Undone
       </button>
     </article>
   )
@@ -232,6 +243,10 @@ let searchResults: SearchResult[] | null = null
 let listAccountIds: string[] = []
 // Calls of the fake list's `uidValidityChanged` (a reload).
 let listReloads = 0
+// The folder passed with each `uidValidityChanged` call (undefined: the open folder's).
+let staleFolders: (string | undefined)[] = []
+// Calls of the fake list's `restoreMessage` (the pane's Undo).
+let restoredRows: Parameters<MessageListHandle['restoreMessage']>[] = []
 // Calls of the fake list's `reloadIfFailed`.
 let failedListReloads = 0
 
@@ -290,6 +305,8 @@ beforeEach(() => {
   searchResults = null
   listAccountIds = []
   listReloads = 0
+  staleFolders = []
+  restoredRows = []
   failedListReloads = 0
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
@@ -1008,5 +1025,24 @@ describe('App sends the open message\'s uidValidity (012 US4)', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Stale' }))
 
     expect(listReloads).toBe(1)
+    expect(staleFolders).toEqual([undefined])
+  })
+
+  it("a refused pane Undo names the destination folder to the list", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Archive message 17' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Stale undo' }))
+
+    expect(staleFolders).toEqual(['Archive'])
+  })
+
+  it("the pane's Undo puts the row back through the list", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Archive message 17' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undone' }))
+
+    expect(restoredRows).toEqual([['Archive', 17, 900, 7]])
   })
 })
