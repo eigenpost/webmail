@@ -1,10 +1,11 @@
 import { useSidebar } from '@/components/ui/sidebar'
 
-/** True while the sidebar is the icon rail: collapsed on desktop, always on mobile.
- * Rail entries render icons and tooltips only then; otherwise labels and counts. */
+/** True while the sidebar is the collapsed icon rail (768 px and wider). Rail entries
+ * render icons and tooltips only then; otherwise (expanded, or the phone's sheet)
+ * labels and counts. */
 export function useIconRail(): boolean {
   const { state, isMobile } = useSidebar()
-  return state === 'collapsed' || isMobile
+  return state === 'collapsed' && !isMobile
 }
 
 /** Sizing for every rail button: collapsed, a 36px square with the icon centred

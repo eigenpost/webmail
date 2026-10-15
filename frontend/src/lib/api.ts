@@ -28,6 +28,7 @@ import type {
   SearchResponse,
   SendMessageRequest,
   SendMessageResponse,
+  SavedDraftResponse,
   SessionResponse,
   SieveScript,
   TwoFactorEnrollResponse,
@@ -932,6 +933,23 @@ export async function sendMessage(
   message: OutgoingComposeMessage,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<SendMessageResponse> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/messages`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(await composeRequestBody(message)),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SendMessageResponse
+}
+
+/** The JSON body `POST /messages` and `POST /drafts` share, attachments base64-encoded. */
+async function composeRequestBody(message: OutgoingComposeMessage): Promise<SendMessageRequest> {
   const attachments = message.attachments
     ? await Promise.all(
         message.attachments.map(async (attachment) => ({
@@ -942,7 +960,7 @@ export async function sendMessage(
       )
     : undefined
 
-  const body: SendMessageRequest = {
+  return {
     from: message.from,
     to: message.to,
     cc: message.cc,
@@ -952,20 +970,32 @@ export async function sendMessage(
     htmlBody: message.htmlBody,
     attachments,
   }
+}
 
+/**
+ * POST /api/v1/accounts/{accountID}/drafts (specs/009-drafts-backend)
+ *
+ * Saves a new draft to the account's Drafts folder; the body has the same shape as
+ * `sendMessage`'s.
+ */
+export async function saveDraft(
+  accountId: string,
+  message: OutgoingComposeMessage,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<SavedDraftResponse> {
   const response = await authorizedFetch(
-    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/messages`,
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/drafts`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(await composeRequestBody(message)),
     },
     baseUrl,
   )
   if (!response.ok) {
     await throwApiError(response)
   }
-  return (await response.json()) as SendMessageResponse
+  return (await response.json()) as SavedDraftResponse
 }
 
 export function fetchBodyPartUrl(

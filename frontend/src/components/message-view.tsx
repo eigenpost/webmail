@@ -24,11 +24,12 @@
  * pane stayed blank despite a successful 200 response, and it couldn't observe the
  * per-`ApiErrorCode` error states FolderList/MessageList already have either.
  */
-import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
+import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
 import DOMPurify from 'dompurify'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArrowLeftIcon,
   ChevronLeftIcon,
   ChevronRightIcon,
   CopyIcon,
@@ -217,6 +218,11 @@ export interface MessageViewProps {
   /** "1 of 149"-style readout for the header — pre-formatted by `App.tsx` (it owns
    * the position/total, this component just renders whatever string it's given). */
   positionLabel?: string
+  /** Back to the list, shown in the header when the message fills the content area
+   * (below 1024 px, spec 015). */
+  onBack?: () => void
+  /** The phone's menu button, at the start of the header. */
+  menuButton?: ReactNode
 }
 
 /** A move made from the pane, kept only in its bottom message's Undo. */
@@ -364,6 +370,8 @@ export function MessageView({
   positionLabel,
   gone = false,
   onBackToList,
+  onBack,
+  menuButton,
 }: MessageViewProps) {
   // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
   // shown only while its message is the open one, never for a later message (R5).
@@ -868,12 +876,19 @@ export function MessageView({
   return (
     <div className="flex h-full flex-col overflow-auto">
       <div className="flex flex-col gap-1 border-b p-3">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          {/* Empty spacer: with the two outer tracks pinned to equal `1fr` widths,
-              the nav cluster in the middle track sits truly centered on the bar's
-              full width, regardless of how wide the action-icon group on the right
-              ends up being. */}
-          <div />
+        {/* Below 1024 px a plain row (Back and the menu first, actions pushed right);
+            from 1024 px three tracks, the outer two pinned to equal `1fr` widths so
+            the nav cluster in the middle sits truly centered on the bar's full width,
+            regardless of how wide the action-icon group on the right ends up being. */}
+        <div className="flex items-center gap-2 lg:grid lg:grid-cols-[1fr_auto_1fr]">
+          <div className="flex items-center gap-0.5">
+            {onBack && (
+              <ToolbarIconButton label="Back" onClick={onBack}>
+                <ArrowLeftIcon />
+              </ToolbarIconButton>
+            )}
+            {menuButton}
+          </div>
           <div className="flex items-center justify-self-center gap-0.5">
             <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
               <ChevronLeftIcon />
@@ -885,7 +900,7 @@ export function MessageView({
               <ChevronRightIcon />
             </ToolbarIconButton>
           </div>
-          <div className="flex items-center justify-self-end gap-0.5">
+          <div className="ml-auto flex items-center justify-self-end gap-0.5 lg:ml-0">
             <ToolbarIconButton label="Reply" onClick={handleReply}>
               <ReplyIcon />
             </ToolbarIconButton>

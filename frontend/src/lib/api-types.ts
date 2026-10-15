@@ -249,6 +249,12 @@ export interface SendMessageRequest {
 }
 
 /** Mirrors `SendResult` — note `rejected` may be non-empty on a 200 (partial success). */
+/** `POST /api/v1/accounts/{accountID}/drafts` 201 (specs/009-drafts-backend). */
+export interface SavedDraftResponse {
+  uid: number
+  folder: string
+}
+
 export interface SendMessageResponse {
   accepted: string[]
   rejected: Record<string, string>

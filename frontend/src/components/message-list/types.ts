@@ -1,4 +1,5 @@
 /** Shared types and constants for the `message-list/` modules. */
+import type { ReactNode } from 'react'
 import type { BulkTarget, Folder, MessageSummary, SpecialFolders } from '@/lib/api-types'
 import type { ListRow } from './list-state'
 
@@ -40,6 +41,8 @@ export interface MessageListProps {
   onReadStateChanged?: (folder: string, uid: number, read: boolean) => void
   /** Live updates have been disconnected for a while: say the list may be stale. */
   liveReconnecting?: boolean
+  /** Shown first in the header (the phone's menu button, spec 015). */
+  menuButton?: ReactNode
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated

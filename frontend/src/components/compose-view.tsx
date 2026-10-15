@@ -16,9 +16,10 @@
  * by a fresh compose id per compose/reply/forward action, so this only needs to read
  * `initialValues` once via lazy `useState` initialization, not react to it changing
  * post-mount. `onDirtyChange` reports whether the draft differs from those values, so
- * App can ask before navigating away from it.
+ * App can ask before navigating away from it. The header's Close asks "Save draft?"
+ * through App (spec 015), whose Save calls this instance's `saveDraft` handle.
  */
-import { useEffect, useId, useRef, useState } from 'react'
+import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import {
   FileArchiveIcon,
   FileIcon,
@@ -28,7 +29,6 @@ import {
   Minimize2Icon,
   PaperclipIcon,
   SendIcon,
-  Trash2Icon,
   XIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -38,7 +38,7 @@ import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
 import { useSendMessage } from '@/hooks/use-send-message'
-import type { ApiError, OutgoingComposeMessage } from '@/lib/api'
+import { saveDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
 
 /** Reply/Reply-All/Forward pre-fill seed (specs/008-message-actions-frontend) —
  * `message-view.tsx` builds this from the open message's envelope/decoded text
@@ -68,6 +68,16 @@ export interface ComposeViewProps {
   onToggleFullScreen?: () => void
   /** Called with whether the unsent draft differs from its initial values. */
   onDirtyChange?: (dirty: boolean) => void
+  /** Close in the header; App asks "Save draft?" when the draft was edited. Without
+   * it, Close discards. */
+  onRequestClose?: () => void
+  ref?: Ref<ComposeHandle>
+}
+
+/** What App can ask of the open compose. */
+export interface ComposeHandle {
+  /** Saves the draft as it stands to the account's Drafts folder; throws on failure. */
+  saveDraft: () => Promise<void>
 }
 
 /** Splits a comma-or-newline-separated address field into a trimmed, non-empty list. */
@@ -146,6 +156,8 @@ export function ComposeView({
   isFullScreen,
   onToggleFullScreen,
   onDirtyChange,
+  onRequestClose,
+  ref,
 }: ComposeViewProps) {
   const { status, result, error, send, reset } = useSendMessage(accountId)
   const notify = useNotify()
@@ -218,8 +230,12 @@ export function ComposeView({
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    sendStartedAt.current = Date.now()
+    await send(currentMessage())
+  }
 
-    const message: OutgoingComposeMessage = {
+  function currentMessage(): OutgoingComposeMessage {
+    return {
       from: fromAddress,
       to: parseAddressList(form.to),
       cc: parseAddressList(form.cc),
@@ -232,10 +248,13 @@ export function ComposeView({
         content: file,
       })),
     }
-
-    sendStartedAt.current = Date.now()
-    await send(message)
   }
+
+  useImperativeHandle(ref, () => ({
+    saveDraft: async () => {
+      await saveDraft(accountId, currentMessage())
+    },
+  }))
 
   function handleAttachClick() {
     fileInputRef.current?.click()
@@ -277,11 +296,11 @@ export function ComposeView({
             type="button"
             variant="ghost"
             size="icon-sm"
-            onClick={handleDiscard}
-            aria-label="Discard"
-            className="text-muted-foreground hover:text-destructive"
+            onClick={onRequestClose ?? handleDiscard}
+            aria-label="Close"
+            className="text-muted-foreground hover:text-foreground"
           >
-            <Trash2Icon />
+            <XIcon />
           </Button>
           <Button type="submit" form={formId} size="sm" className="rounded-full px-4" disabled={sending || fullySent}>
             <SendIcon />

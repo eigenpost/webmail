@@ -286,6 +286,8 @@ export interface MessageListHeaderProps {
   selectionSize: number
   bulkPending: boolean
   liveReconnecting?: boolean
+  /** The phone's menu button, before the title. */
+  menuButton?: ReactNode
   /** The action toolbar, or `false` when there is nothing visible to act on. */
   toolbar: ReactNode
   isViewingTrash: boolean
@@ -303,6 +305,7 @@ export function MessageListHeader({
   selectionSize,
   bulkPending,
   liveReconnecting,
+  menuButton,
   toolbar,
   isViewingTrash,
   onEmptyTrash,
@@ -315,6 +318,7 @@ export function MessageListHeader({
   return (
     <div className="flex flex-col gap-2 border-b p-3">
       <div className="flex items-center justify-between gap-2">
+        {menuButton}
         {/* The folder name and the selection count share one slot rather than sitting
             side by side — at this pane's real width there isn't room for both plus a
             full icon toolbar without the two texts colliding (this replaced an
@@ -352,7 +356,8 @@ export function MessageListHeader({
               onClick={onEmptyTrash}
             >
               <Trash2Icon />
-              Empty trash
+              {/* Icon only on phones, so the row fits 390 px. */}
+              <span className="max-md:sr-only">Empty trash</span>
             </Button>
           )}
         </div>
