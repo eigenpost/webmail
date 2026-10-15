@@ -1067,6 +1067,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       handleToggleRead={handleToggleRead}
       handleToggleFlag={handleToggleFlag}
       handleMove={handleMove}
+      onEmptyTrash={isViewingTrash ? () => setEmptyTrashOpen(true) : undefined}
     />
   )
 

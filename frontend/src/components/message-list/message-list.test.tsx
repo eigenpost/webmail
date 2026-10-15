@@ -2941,4 +2941,68 @@ describe('MessageList', () => {
       expect(refetch).toHaveBeenCalledTimes(1)
     })
   })
+
+  describe('toolbar More menu (015 T005)', () => {
+    const moveFolders: Folder[] = [
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+      { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+    ]
+
+    function renderOpen(folder = 'INBOX') {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      render(
+        <MessageList
+          accountId="test"
+          folder={folder}
+          selectedKey={`${folder}:9`}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          folders={moveFolders}
+        />,
+      )
+    }
+
+    it('keeps select all, archive and delete as buttons beside More', () => {
+      renderOpen()
+      expect(screen.getByRole('checkbox', { name: 'Select all visible messages' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument()
+    })
+
+    it('Mark read in More sends the same flags as the button', async () => {
+      mockedSetMessageFlags.mockResolvedValue(undefined)
+      renderOpen()
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark read' }))
+      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], [], 7))
+    })
+
+    it('Flag in More sends the same flags as the button', async () => {
+      mockedSetMessageFlags.mockResolvedValue(undefined)
+      renderOpen()
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Flag' }))
+      await waitFor(() =>
+        expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Flagged'], [], 7),
+      )
+    })
+
+    it('Move to in More moves the open message', async () => {
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+      renderOpen()
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Move to' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Projects' }))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 9, 'Projects', 7))
+    })
+
+    it('Empty trash in More opens the confirmation, and the header shows it once', async () => {
+      renderOpen('Trash')
+      expect(screen.getAllByRole('button', { name: /empty trash/i })).toHaveLength(1)
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Empty trash' }))
+      expect(await screen.findByText('Empty trash?')).toBeInTheDocument()
+    })
+  })
 })
