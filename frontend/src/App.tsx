@@ -206,8 +206,9 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     if (fallback) setSelectedFolder(fallback.name)
   }, [folders, selectedFolder])
 
+  const inboxFolder = folders?.find((f) => f.name.toLowerCase() === 'inbox')
   // "(N) Imapio" while INBOX has unread mail (014 FR-007).
-  useUnreadTitle(folders?.find((f) => f.name.toLowerCase() === 'inbox')?.unseen ?? 0)
+  useUnreadTitle(inboxFolder?.unseen ?? 0)
 
   // The mail server came back (013): folder counts are stale, and a first page that
   // failed during the outage shows no rows. Folders still missing are already being
@@ -235,7 +236,8 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     openFolder: openFolderFromOutside,
   }
 
-  const onInboxCount = useNewMailNotifications(accountId, openFromOutside)
+  // The folder list's INBOX count is the baseline new-mail events compare with.
+  const onInboxCount = useNewMailNotifications(accountId, openFromOutside, inboxFolder?.exists ?? null)
   const live = useLiveFolder(accountId, selectedFolder, {
     onInsert: (rows, uidValidity) => messageListRef.current?.applyLive.insert(rows, uidValidity),
     onPreviews: (previews, uids) => messageListRef.current?.applyLive.previews(previews, uids),

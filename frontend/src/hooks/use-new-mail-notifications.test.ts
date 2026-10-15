@@ -165,7 +165,47 @@ describe('useNewMailNotifications', () => {
     expect(FakeNotification.shown).toHaveLength(0)
   })
 
-  it('takes the first count as the baseline and ignores decreases', async () => {
+  it('compares the first event with the folder list\'s INBOX count', async () => {
+    const { result } = renderHook(() => useNewMailNotifications('acct-1', { openMessage, openFolder }, 5))
+    act(() => result.current(6))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NEW_MAIL_BURST_MS)
+    })
+    expect(FakeNotification.shown).toHaveLength(1)
+    expect(FakeNotification.shown[0].title).toBe('Alice')
+  })
+
+  it('follows a refetched INBOX count while no burst is pending', async () => {
+    const { result, rerender } = renderHook(
+      ({ exists }) => useNewMailNotifications('acct-1', { openMessage, openFolder }, exists),
+      { initialProps: { exists: 5 as number | null } },
+    )
+    rerender({ exists: 3 })
+    act(() => result.current(4))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NEW_MAIL_BURST_MS)
+    })
+    expect(FakeNotification.shown).toHaveLength(1)
+    expect(listMessages).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps a pending burst when the INBOX count is refetched', async () => {
+    const { result, rerender } = renderHook(
+      ({ exists }) => useNewMailNotifications('acct-1', { openMessage, openFolder }, exists),
+      { initialProps: { exists: 5 as number | null } },
+    )
+    act(() => result.current(6))
+    // A refetch that already sees the next arrival must not swallow it.
+    rerender({ exists: 7 })
+    act(() => result.current(7))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NEW_MAIL_BURST_MS)
+    })
+    expect(FakeNotification.shown).toHaveLength(1)
+    expect(FakeNotification.shown[0].title).toBe('2 new messages')
+  })
+
+  it('without a folder count, takes the first event as the baseline and ignores decreases', async () => {
     const result = setup()
     act(() => result.current(5))
     act(() => result.current(4))

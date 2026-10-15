@@ -2,7 +2,10 @@
  * System notifications for new INBOX mail (spec 014 US3, FR-008, research R4).
  *
  * `MailboxView` passes each live `inbox` event's message count to the returned
- * function. The first count is the baseline. While the tab is hidden and the setting
+ * function, and the folder list's INBOX `exists` as `inboxExists`: that is the
+ * baseline the events are compared with (with INBOX open, the first event after load
+ * is already the new mail), followed on each refetch while no burst is pending.
+ * Without it, the first event's count is the baseline. While the tab is hidden and the setting
  * is on (and permitted), increases within `NEW_MAIL_BURST_MS` of the first are one
  * burst (data-model.md "Arrival burst"): one message → INBOX's newest row is fetched
  * for sender and subject; several → "N new messages". Every notification carries the
@@ -23,7 +26,11 @@ export function newMailTag(accountId: string): string {
   return `imapio-new-mail-${accountId}`
 }
 
-export function useNewMailNotifications(accountId: string, targets: OpenMessageApi): (messages: number) => void {
+export function useNewMailNotifications(
+  accountId: string,
+  targets: OpenMessageApi,
+  inboxExists: number | null = null,
+): (messages: number) => void {
   // Clicks come long after the render that set them up: always use the latest.
   const targetsRef = useRef(targets)
   useEffect(() => {
@@ -33,6 +40,11 @@ export function useNewMailNotifications(accountId: string, targets: OpenMessageA
   const pending = useRef(0)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const mounted = useRef(false)
+
+  useEffect(() => {
+    if (inboxExists === null || timer.current !== null) return
+    lastCount.current = inboxExists
+  }, [inboxExists])
 
   useEffect(() => {
     mounted.current = true

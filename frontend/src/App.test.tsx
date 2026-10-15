@@ -1138,6 +1138,25 @@ describe('App new mail (014 US3)', () => {
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
   })
 
+  it('the first inbox event after load is compared with the folder list (INBOX exists=5)', async () => {
+    vi.mocked(useFolders).mockReturnValue({
+      ...vi.mocked(useFolders)(''),
+      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 0 }],
+    })
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    vi.useFakeTimers()
+    act(() => liveHandlers()?.onInbox({ messages: 6, unseen: 1 }))
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(NEW_MAIL_BURST_MS)
+    })
+    vi.useRealTimers()
+
+    expect(shown).toHaveLength(1)
+    expect(shown[0].title).toBe('Bob')
+  })
+
   it('a visible tab gets no notification', async () => {
     Object.defineProperty(document, 'hidden', { configurable: true, get: () => false })
     render(<App />)
