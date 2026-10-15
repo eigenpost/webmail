@@ -71,19 +71,24 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
   }
 }
 
-/** Copy for the undo banner (`role="status"` container) — the one function shared by
- * both the single-message and bulk paths, so a screen reader and a sighted user
- * always hear/see the same sentence the banner renders. */
-export function describeUndoBanner(undo: PendingUndo | PendingBulkUndo): string {
+/** The bottom message after a move (contracts/notices.md "Message list"). */
+export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
   if (undo.type === 'single') {
-    if (undo.kind === 'archived') return 'Message archived.'
-    if (undo.kind === 'unarchived') return 'Message moved to Inbox.'
-    if (undo.kind === 'moved') return `Message moved to ${undo.destFolder}.`
-    return 'Message moved to trash.'
+    if (undo.kind === 'archived') return 'Archived'
+    if (undo.kind === 'unarchived') return 'Moved to Inbox'
+    if (undo.kind === 'moved') return `Moved to ${undo.destFolder}`
+    return 'Deleted'
   }
   const count = undo.succeededCount
-  const verb = undo.kind === 'bulk_moved' ? 'moved' : 'moved to trash'
-  const base = `${count} message${count === 1 ? '' : 's'} ${verb}.`
+  const verb = undo.kind === 'bulk_moved' ? 'moved' : 'deleted'
+  const base = `${count} message${count === 1 ? '' : 's'} ${verb}`
   const unrestorable = count - undo.items.length
-  return unrestorable > 0 ? `${base} ${unrestorable} can't be undone.` : base
+  return unrestorable > 0 ? `${base}, ${unrestorable} can't be undone` : base
+}
+
+/** The bottom message when some targets of a bulk action failed. */
+export function describeBulkFailures(kind: BulkActionKind, failedCount: number): string {
+  if (kind === 'move') return `${failedCount} not moved`
+  if (kind === 'delete') return `${failedCount} not deleted`
+  return `${failedCount} not updated`
 }

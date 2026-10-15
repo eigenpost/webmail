@@ -28,22 +28,26 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [target, setTarget] = useState<HTMLElement | null>(null)
   const lastId = useRef(0)
 
-  const notify = useCallback<Notify>((input) => {
-    lastId.current += 1
-    const next: NoticeSlotMessage = {
-      id: lastId.current,
-      tone: input.tone,
-      text: input.text,
-      action: input.action,
-      duration: input.duration ?? DEFAULT_NOTICE_MS,
-      startedAt: input.startedAt ?? Date.now(),
-    }
-    setShown((current) => (replaces(current, next) ? next : current))
-  }, [])
-
   const close = useCallback((id: number) => {
     setShown((current) => (current?.id === id ? null : current))
   }, [])
+
+  const notify = useCallback<Notify>(
+    (input) => {
+      lastId.current += 1
+      const next: NoticeSlotMessage = {
+        id: lastId.current,
+        tone: input.tone,
+        text: input.text,
+        action: input.action,
+        duration: input.duration ?? DEFAULT_NOTICE_MS,
+        startedAt: input.startedAt ?? Date.now(),
+      }
+      setShown((current) => (replaces(current, next) ? next : current))
+      return () => close(next.id)
+    },
+    [close],
+  )
 
   const host = shown && <NoticeHost key={shown.id} message={shown} onClose={close} fixed={target === null} />
 

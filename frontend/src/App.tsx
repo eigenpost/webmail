@@ -8,7 +8,6 @@ import { LoginForm } from '@/components/login-form'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView } from '@/components/message-view'
-import { NoticeDemo } from '@/components/notice-demo'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
@@ -586,8 +585,6 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
             </main>
           </div>
           <NoticeSlot />
-          {/* T001 demo, removed in T003. */}
-          <NoticeDemo />
         </SidebarInset>
         <AlertDialog
           open={pendingDiscard !== null}

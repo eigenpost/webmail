@@ -111,7 +111,7 @@ export type MessageSelection = Map<string, BulkTarget>
  * "opposite" to toggle to. */
 export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete'
 
-/** The kind of a single-message move, which drives the undo banner's wording. */
+/** The kind of a single-message move, which drives the bottom message's wording. */
 export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved'
 
 export interface PendingUndo {
@@ -170,7 +170,7 @@ export interface PendingBulkUndo {
   destFolder: string
   /** Total number of targets the bulk request itself reported as successful — may
    * exceed `items.length` when some succeeded targets can't be restored (no UIDPLUS,
-   * per `BulkUndoItem.uidInDestFolder`'s doc comment), so the banner can say "N moved,
+   * per `BulkUndoItem.uidInDestFolder`'s doc comment), so the message can say "N moved,
    * M can't be undone" instead of silently undercounting what actually happened. */
   succeededCount: number
   items: BulkUndoItem[]

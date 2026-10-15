@@ -79,6 +79,23 @@ describe('notify()', () => {
     expect(screen.getByRole('alert')).toHaveTextContent('Failed')
   })
 
+  it("closes a message through notify()'s return, and only that message", () => {
+    renderHost()
+    let dismiss = () => {}
+    act(() => {
+      dismiss = notify({ tone: 'neutral', text: 'Archived' })
+    })
+    act(() => dismiss())
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+
+    act(() => {
+      dismiss = notify({ tone: 'neutral', text: 'Archived' })
+    })
+    show({ tone: 'neutral', text: 'Deleted' })
+    act(() => dismiss())
+    expect(screen.getByRole('status')).toHaveTextContent('Deleted')
+  })
+
   it('hides success and neutral after 5 s by default, or after duration', () => {
     renderHost()
     show({ tone: 'success', text: 'Sent' })

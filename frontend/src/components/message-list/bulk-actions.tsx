@@ -1,6 +1,5 @@
-/** Banners and confirmation dialogs for row and bulk actions: undo, bulk errors and
- * per-target failures, Empty trash, and the large bulk move/delete confirmation. */
-import type { BulkActionResultItem } from '@/lib/api-types'
+/** Confirmation dialogs for row and bulk actions: Empty trash, and the large bulk
+ * move/delete confirmation. Results go to the bottom message (`useNotify`). */
 import {
   AlertDialog,
   AlertDialogAction,
@@ -11,65 +10,6 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
-import { Button } from '@/components/ui/button'
-import { describeUndoBanner } from './helpers'
-import type { PendingBulkUndo, PendingUndo } from './types'
-
-/** role="status" (not "alert"): this is a success confirmation, not an error — but
- * it's still the only feedback a successful archive/delete/bulk-move gives, so a
- * screen-reader user needs it announced too, the same way `actionError` and
- * `bulkFailures` already are via role="alert". */
-export function UndoBanner({ undo, onUndo }: { undo: PendingUndo | PendingBulkUndo; onUndo: () => void }) {
-  return (
-    <div role="status" className="flex items-center justify-between gap-2 border-b bg-muted/50 p-2 text-xs">
-      <span>{describeUndoBanner(undo)}</span>
-      {/* No reliable UID to move back with (server lacks UIDPLUS) — omit Undo
-          rather than offer a button that can't work correctly. */}
-      {(undo.type === 'single' ? undo.uidInDestFolder !== null : undo.items.length > 0) && (
-        <Button type="button" variant="outline" size="xs" onClick={onUndo}>
-          Undo
-        </Button>
-      )}
-    </div>
-  )
-}
-
-export interface BulkFailuresProps {
-  failures: BulkActionResultItem[]
-  selectionSize: number
-  /** Best-effort label for a failed target (its subject, or `folder #uid`). */
-  findMessageLabel: (targetFolder: string, uid: number) => string
-  onDismiss: () => void
-}
-
-/** The last bulk request's per-target failures (FR-018). */
-export function BulkFailures({ failures, selectionSize, findMessageLabel, onDismiss }: BulkFailuresProps) {
-  return (
-    <div role="alert" className="flex flex-col gap-1 border-b bg-destructive/10 p-2 text-xs text-destructive">
-      <div className="flex items-center justify-between gap-2">
-        <span className="font-medium">
-          {failures.length} of {selectionSize} selected messages couldn&apos;t be updated:
-        </span>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          onClick={onDismiss}
-          className="shrink-0 text-destructive/80 hover:text-destructive"
-        >
-          Dismiss
-        </Button>
-      </div>
-      <ul className="flex flex-col gap-0.5">
-        {failures.map((failure) => (
-          <li key={`${failure.folder}:${failure.uid}`} className="truncate">
-            {findMessageLabel(failure.folder, failure.uid)} — {failure.error}
-          </li>
-        ))}
-      </ul>
-    </div>
-  )
-}
 
 export interface EmptyTrashDialogProps {
   open: boolean

@@ -1,14 +1,16 @@
 import {
   forwardRef,
+  useCallback,
   useEffect,
   useEffectEvent,
   useImperativeHandle,
   useMemo,
+  useRef,
   useState,
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
+import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Link } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
@@ -17,6 +19,7 @@ import type { MessageListHandle, MessageListProps } from '@/components/message-l
 import type { MessageViewProps } from '@/components/message-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
+import { useNotify } from '@/context/notify-context'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary, SearchResult } from '@/lib/api-types'
 import { ApiError, authorizedFetch } from '@/lib/api'
@@ -63,8 +66,12 @@ vi.mock('@/components/message-list', () => ({
     const [rows, setRows] = useState(messages)
     // Stands in for an all-folders search: shown instead of the folder's rows.
     const [results, setResults] = useState(searchResults)
-    // Stands in for the real list's Undo banner after an archive.
-    const [undo, setUndo] = useState(false)
+    // Stands in for the real list's Undo after an archive: a bottom message the list
+    // closes when it goes away, as the real one does.
+    const notify = useNotify()
+    const closeUndo = useRef<(() => void) | null>(null)
+    const closeOnUnmount = useCallback(() => closeUndo.current?.(), [])
+    useEffect(() => closeOnUnmount, [closeOnUnmount])
     listAccountIds.push(accountId)
     const shown = useMemo(
       () => results ?? rows.map((message) => ({ folder: folder ?? '', message, uidValidity: 7 })),
@@ -106,10 +113,14 @@ vi.mock('@/components/message-list', () => ({
             </li>
           ))}
         </ul>
-        <button type="button" onClick={() => setUndo(true)}>
+        <button
+          type="button"
+          onClick={() => {
+            closeUndo.current = notify({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: () => {} } })
+          }}
+        >
           Archive
         </button>
-        {undo && <button type="button">Undo</button>}
       </>
     )
   }),
@@ -715,7 +726,7 @@ describe('App account switch', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
     expect(await screen.findByText('Body acct-1 1')).toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
-    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
   }
 
   it("shows B's INBOX with nothing open and no Undo", async () => {

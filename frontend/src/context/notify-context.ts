@@ -21,7 +21,9 @@ export interface NotifyInput {
   startedAt?: number
 }
 
-export type Notify = (input: NotifyInput) => void
+/** Shows `input`; returns a function that closes this message if it is still shown
+ * (e.g. an Undo whose list has moved on). */
+export type Notify = (input: NotifyInput) => () => void
 
 /** What the slot holds. `id` increases; timers and actions act only on their own id. */
 export interface NoticeSlotMessage {

@@ -323,7 +323,7 @@ export function MessageListHeader({
             list header for a selection bar, so replacing the title reads as "this
             header is now about your selection" rather than a lost label. */}
         {bulkModeActive ? (
-          // `role="status"`/`aria-live="polite"` (same pattern the undo banner
+          // `role="status"`/`aria-live="polite"` (same role the bottom message
           // already uses) — otherwise a screen-reader user checking boxes
           // gets no announcement that the count changed short of re-navigating to
           // the header by hand.
