@@ -1,6 +1,8 @@
-import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
+import { NotifyProvider } from '@/components/notice-host'
 import type { UseFoldersResult } from '@/hooks/use-folders'
 import type { SessionContextValue } from '@/context/session-context'
 import { ApiError } from '@/lib/api'
@@ -41,6 +43,28 @@ import { useSession } from '@/hooks/use-session'
 import { createFolder, deleteFolder, renameFolder, subscribeFolder, unsubscribeFolder } from '@/lib/api'
 
 const mockedUseFolders = vi.mocked(useFolders)
+
+/** Every render sits inside the app-level provider, as in the app. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
+
+/** The bottom message: the notice with a Dismiss button. */
+function findBottomMessage(role: 'status' | 'alert') {
+  return screen
+    .queryAllByRole(role)
+    .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
+}
+
+async function expectBottomMessage(role: 'status' | 'alert', tone: string, text: string) {
+  const notice = await waitFor(() => {
+    const found = findBottomMessage(role)
+    if (found === undefined) throw new Error(`no bottom message with role ${role}`)
+    return found
+  })
+  expect(notice).toHaveAttribute('data-tone', tone)
+  expect(notice.textContent).toBe(text)
+}
 const mockedUseSession = vi.mocked(useSession)
 
 function makeFoldersResult(overrides: Partial<UseFoldersResult>): UseFoldersResult {
@@ -149,7 +173,7 @@ describe('FolderSettingsSection', () => {
       await waitFor(() => expect(refetch).toHaveBeenCalled())
     })
 
-    it('shows the server rejection as a dismissible banner and lets it be dismissed', async () => {
+    it('reports the server rejection in the bottom message, with no inline banner', async () => {
       vi.mocked(subscribeFolder).mockRejectedValueOnce(folderApiError('conflict', 'folder is already subscribed'))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
@@ -157,11 +181,22 @@ describe('FolderSettingsSection', () => {
       const sentRow = screen.getByText('Sent').closest('li')!
       fireEvent.click(sentRow.querySelector('[role="switch"]')!)
 
-      const banner = await screen.findByText('folder is already subscribed')
-      expect(banner.closest('[role="alert"]')).toBeInTheDocument()
+      await expectBottomMessage('alert', 'danger', 'folder is already subscribed')
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
 
       fireEvent.click(screen.getByRole('button', { name: 'Dismiss' }))
       await waitFor(() => expect(screen.queryByText('folder is already subscribed')).not.toBeInTheDocument())
+    })
+
+    it('falls back to "Something went wrong" when an unsubscribe fails without a server message', async () => {
+      vi.mocked(unsubscribeFolder).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+
+      render(<FolderSettingsSection />)
+      const receiptsRow = screen.getByText('Receipts').closest('li')!
+      fireEvent.click(receiptsRow.querySelector('[role="switch"]')!)
+
+      await expectBottomMessage('alert', 'danger', 'Something went wrong')
     })
   })
 
@@ -206,6 +241,7 @@ describe('FolderSettingsSection', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('a folder named Receipts already exists')
       expect(screen.getByLabelText('Name')).toBeInTheDocument()
+      expect(document.querySelector('[data-slot="notice"]')).toBeNull()
     })
   })
 
@@ -241,6 +277,7 @@ describe('FolderSettingsSection', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Save' }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent('a folder named Sent already exists')
+      expect(document.querySelector('[data-slot="notice"]')).toBeNull()
     })
 
     it('disables Rename and Delete for INBOX', () => {
@@ -330,6 +367,7 @@ describe('FolderSettingsSection', () => {
 
       expect(await screen.findByRole('alert')).toHaveTextContent('Sent cannot be deleted')
       expect(screen.getByRole('alertdialog')).toBeInTheDocument()
+      expect(document.querySelector('[data-slot="notice"]')).toBeNull()
     })
   })
 

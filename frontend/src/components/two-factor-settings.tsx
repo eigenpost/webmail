@@ -26,12 +26,16 @@
  * the codes stay visible until superseded by a fresh `handleVerify`/`handleRegenerate`
  * call or the component unmounts (navigating away from `/settings`) — the guarantee
  * is "never refetchable," not "hidden after N seconds."
+ *
+ * Failures to start enrolment, disable or regenerate go to the bottom message (spec
+ * 014); a rejected verification code stays here, next to its field.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { useNotify } from '@/context/notify-context'
 import { useSession } from '@/hooks/use-session'
 import {
   ApiError,
@@ -42,6 +46,10 @@ import {
 } from '@/lib/api'
 
 type EnrollmentStatus = 'inactive' | 'enrolling' | 'active'
+
+function serverMessage(err: unknown, fallback: string): string {
+  return err instanceof ApiError && err.message ? err.message : fallback
+}
 
 export function TwoFactorSettings() {
   const { session, setTwoFactorEnabled } = useSession()
@@ -55,6 +63,7 @@ export function TwoFactorSettings() {
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
+  const notify = useNotify()
 
   useEffect(() => {
     if (!provisioningUri) {
@@ -83,6 +92,7 @@ export function TwoFactorSettings() {
   }
 
   async function handleStartEnroll() {
+    const startedAt = Date.now()
     setErrorMessage(null)
     setBusy(true)
     try {
@@ -90,9 +100,7 @@ export function TwoFactorSettings() {
       setProvisioningUri(uri)
       setStatus('enrolling')
     } catch (err) {
-      setErrorMessage(
-        err instanceof ApiError ? err.message : 'Could not start two-factor enrollment. Please try again.',
-      )
+      notify({ tone: 'danger', text: serverMessage(err, 'Could not start two-factor enrollment'), startedAt })
     } finally {
       setBusy(false)
     }
@@ -121,6 +129,7 @@ export function TwoFactorSettings() {
   }
 
   async function handleDisable() {
+    const startedAt = Date.now()
     setErrorMessage(null)
     setBusy(true)
     try {
@@ -129,20 +138,21 @@ export function TwoFactorSettings() {
       setStatus('inactive')
       resetTransientState()
     } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Could not disable two-factor authentication.')
+      notify({ tone: 'danger', text: serverMessage(err, 'Could not disable two-factor authentication'), startedAt })
     } finally {
       setBusy(false)
     }
   }
 
   async function handleRegenerate() {
+    const startedAt = Date.now()
     setErrorMessage(null)
     setBusy(true)
     try {
       const { recoveryCodes: codes } = await regenerateRecoveryCodes()
       setRecoveryCodes(codes)
     } catch (err) {
-      setErrorMessage(err instanceof ApiError ? err.message : 'Could not regenerate recovery codes.')
+      notify({ tone: 'danger', text: serverMessage(err, 'Could not regenerate recovery codes'), startedAt })
     } finally {
       setBusy(false)
     }

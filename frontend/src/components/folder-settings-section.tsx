@@ -3,7 +3,9 @@
  * — full folder management (create/rename/delete/subscribe/unsubscribe), following the
  * exact list-with-actions-and-dialogs pattern `account-settings-section.tsx` already
  * established for this page: a header, loading skeletons, an error banner, a `<ul>` of
- * rows, an "Add X" button, and dialogs for the create/rename flows.
+ * rows, an "Add X" button, and dialogs for the create/rename flows. A failed
+ * subscribe/unsubscribe has no dialog to sit in, so it goes to the bottom message
+ * (spec 014); create/rename/delete failures stay in their dialogs.
  *
  * User Story 3 (specs/006-search-and-folder-management-frontend) originally put these
  * controls into the icon-only sidebar rail (`folder-list.tsx`) via a hover-revealed
@@ -68,9 +70,11 @@ import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useNotify } from '@/context/notify-context'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
+import { ApiError } from '@/lib/api'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
@@ -91,6 +95,7 @@ export function FolderSettingsSection() {
   const { data: folders, specialFolders, error, loading, refetch } = useFolders(accountId)
   const actions = useFolderActions(accountId, refetch)
   const formId = useId()
+  const notify = useNotify()
 
   const [addOpen, setAddOpen] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
@@ -108,8 +113,8 @@ export function FolderSettingsSection() {
 
   async function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
-    const ok = await actions.createFolder('', newFolderName.trim())
-    if (ok) closeAddDialog(false)
+    const outcome = await actions.createFolder('', newFolderName.trim())
+    if (outcome.ok) closeAddDialog(false)
   }
 
   function openRenameDialog(folder: Folder) {
@@ -129,8 +134,8 @@ export function FolderSettingsSection() {
   async function handleRenameSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     if (renameTarget === null) return
-    const ok = await actions.renameFolder(renameTarget, renameValue.trim())
-    if (ok) closeRenameDialog(false)
+    const outcome = await actions.renameFolder(renameTarget, renameValue.trim())
+    if (outcome.ok) closeRenameDialog(false)
   }
 
   function closeDeleteDialog(open: boolean) {
@@ -142,8 +147,20 @@ export function FolderSettingsSection() {
 
   async function handleDeleteConfirm() {
     if (deleteTarget === null) return
-    const ok = await actions.deleteFolder(deleteTarget)
-    if (ok) closeDeleteDialog(false)
+    const outcome = await actions.deleteFolder(deleteTarget)
+    if (outcome.ok) closeDeleteDialog(false)
+  }
+
+  async function handleSubscribedChange(name: string, subscribed: boolean) {
+    const startedAt = Date.now()
+    const outcome = await (subscribed ? actions.subscribeFolder(name) : actions.unsubscribeFolder(name))
+    if (outcome.ok) return
+    const { error: err } = outcome
+    notify({
+      tone: 'danger',
+      text: err instanceof ApiError && err.message ? err.message : 'Something went wrong',
+      startedAt,
+    })
   }
 
   const createPending = actions.state.status === 'pending' && actions.state.kind === 'create'
@@ -162,13 +179,6 @@ export function FolderSettingsSection() {
   const deleteError =
     actions.state.status === 'error' && actions.state.kind === 'delete' && actions.state.folder === deleteTarget
       ? actions.state.message
-      : null
-
-  // Subscribe/unsubscribe have no dialog of their own (a toggle is the whole
-  // interaction) — their rejection surfaces as a dismissible banner instead (FR-012).
-  const toggleError =
-    actions.state.status === 'error' && (actions.state.kind === 'subscribe' || actions.state.kind === 'unsubscribe')
-      ? actions.state
       : null
 
   return (
@@ -198,22 +208,6 @@ export function FolderSettingsSection() {
             </div>
           )}
 
-          {toggleError && (
-            <div
-              role="alert"
-              className="flex items-start justify-between gap-2 rounded-lg bg-destructive/10 p-3 text-sm text-destructive"
-            >
-              <span>{toggleError.message}</span>
-              <button
-                type="button"
-                onClick={() => actions.reset()}
-                className="shrink-0 font-medium underline underline-offset-2"
-              >
-                Dismiss
-              </button>
-            </div>
-          )}
-
           {folders && (
             <ul className="flex max-w-lg flex-col gap-1">
               {folders.map((folder) => {
@@ -239,9 +233,7 @@ export function FolderSettingsSection() {
                         // have the folder name in the same row) but this aria-label
                         // takes over as the announced name.
                         aria-label={`${folder.name} subscribed`}
-                        onCheckedChange={(checked) =>
-                          void (checked ? actions.subscribeFolder(folder.name) : actions.unsubscribeFolder(folder.name))
-                        }
+                        onCheckedChange={(checked) => void handleSubscribedChange(folder.name, checked)}
                       />
                       <Label htmlFor={switchId} className="text-xs font-normal text-muted-foreground">
                         Subscribed

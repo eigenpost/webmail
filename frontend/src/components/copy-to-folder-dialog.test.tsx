@@ -1,7 +1,9 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { render as rtlRender, screen, waitFor, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import { useState, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
+import { NotifyProvider } from '@/components/notice-host'
 import type { Folder } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
@@ -15,6 +17,18 @@ vi.mock('@/lib/api', async () => {
 import { copyMessage } from '@/lib/api'
 
 const mockedCopyMessage = vi.mocked(copyMessage)
+
+/** Every render sits inside the app-level provider, as in the app. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
+
+/** The bottom message: the notice with a Dismiss button. */
+function findBottomMessage(role: 'status' | 'alert') {
+  return screen
+    .queryAllByRole(role)
+    .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
+}
 
 function folder(name: string): Folder {
   return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }
@@ -69,30 +83,47 @@ describe('CopyToFolderDialog', () => {
     expect(screen.getByRole('button', { name: 'Copy' })).toBeDisabled()
   })
 
-  it('calls copyMessage with the chosen destination on confirm and shows success feedback', async () => {
+  it('copies to the chosen destination, closes the dialog and reports "Copied to {folder}"', async () => {
     mockedCopyMessage.mockResolvedValueOnce({ newUid: 17 })
     const onCopied = vi.fn()
+    const onOpenChange = vi.fn()
     const user = userEvent.setup()
 
-    render(
-      <CopyToFolderDialog
-        open
-        onOpenChange={() => {}}
-        accountId="acct-1"
-        folder="INBOX"
-        uid={42}
-        uidValidity={7}
-        folders={allFolders}
-        onCopied={onCopied}
-      />,
-    )
+    /** As message-view.tsx mounts it: `onOpenChange` drives `open`. */
+    function Host() {
+      const [open, setOpen] = useState(true)
+      return (
+        <CopyToFolderDialog
+          open={open}
+          onOpenChange={(next) => {
+            onOpenChange(next)
+            setOpen(next)
+          }}
+          accountId="acct-1"
+          folder="INBOX"
+          uid={42}
+          uidValidity={7}
+          folders={allFolders}
+          onCopied={onCopied}
+        />
+      )
+    }
+    render(<Host />)
 
     await chooseDestination(user, 'Receipts')
     await user.click(screen.getByRole('button', { name: 'Copy' }))
 
     await waitFor(() => expect(mockedCopyMessage).toHaveBeenCalledWith('acct-1', 'INBOX', 42, 'Receipts', 7))
-    await waitFor(() => expect(screen.getByText(/copied to "receipts"/i)).toBeInTheDocument())
+    await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
     expect(onCopied).toHaveBeenCalledWith({ destFolder: 'Receipts', newUid: 17 })
+    await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
+    const notice = await waitFor(() => {
+      const found = findBottomMessage('status')
+      if (found === undefined) throw new Error('no bottom message')
+      return found
+    })
+    expect(notice).toHaveAttribute('data-tone', 'success')
+    expect(notice.textContent).toBe('Copied to Receipts')
   })
 
   it('shows a distinguishable error and keeps the dialog open on failure', async () => {
@@ -119,6 +150,8 @@ describe('CopyToFolderDialog', () => {
 
     await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
     expect(onOpenChange).not.toHaveBeenCalledWith(false)
+    expect(within(screen.getByRole('dialog')).getByRole('alert')).toHaveTextContent('Server unreachable')
+    expect(findBottomMessage('alert')).toBeUndefined()
   })
 
   it('disables the Copy button until a destination is chosen', () => {

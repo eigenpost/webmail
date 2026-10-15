@@ -1,5 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NotifyProvider } from '@/components/notice-host'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { ApiError } from '@/lib/api'
@@ -29,6 +31,28 @@ import { removeAccount } from '@/lib/api'
 
 const mockedUseAccounts = vi.mocked(useAccounts)
 const mockedUseSession = vi.mocked(useSession)
+
+/** Every render sits inside the app-level provider, as in the app. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
+
+/** The bottom message: the notice with a Dismiss button. */
+function findBottomMessage(role: 'status' | 'alert') {
+  return screen
+    .queryAllByRole(role)
+    .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
+}
+
+async function expectBottomMessage(role: 'status' | 'alert', tone: string, text: string) {
+  const notice = await waitFor(() => {
+    const found = findBottomMessage(role)
+    if (found === undefined) throw new Error(`no bottom message with role ${role}`)
+    return found
+  })
+  expect(notice).toHaveAttribute('data-tone', tone)
+  expect(notice.textContent).toBe(text)
+}
 
 function makeAccountsResult(overrides: Partial<UseAccountsResult>): UseAccountsResult {
   return {
@@ -119,7 +143,7 @@ describe('AccountDetailView', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'ok' },
         ],
       }),
     )
@@ -137,7 +161,7 @@ describe('AccountDetailView', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'ok' },
         ],
       }),
     )
@@ -153,7 +177,7 @@ describe('AccountDetailView', () => {
     expect(await screen.findByText('Settings screen')).toBeInTheDocument()
   })
 
-  it('shows an error and stays put when removal fails', async () => {
+  it('reports a failed removal in the bottom message and stays put', async () => {
     vi.mocked(removeAccount).mockRejectedValueOnce(
       new ApiError({ status: 500, code: 'invalid_request', message: 'boom' }),
     )
@@ -161,7 +185,7 @@ describe('AccountDetailView', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'ok' },
         ],
       }),
     )
@@ -170,7 +194,28 @@ describe('AccountDetailView', () => {
     renderAt('acct-2')
     fireEvent.click(screen.getByRole('button', { name: /remove account/i }))
 
-    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('boom'))
+    await expectBottomMessage('alert', 'danger', 'boom')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.queryByText('Settings screen')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /remove account/i })).toBeEnabled()
+  })
+
+  it('falls back to "Could not remove this account" without a server message', async () => {
+    vi.mocked(removeAccount).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({
+        data: [
+          { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'ok' },
+        ],
+      }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
+
+    renderAt('acct-2')
+    fireEvent.click(screen.getByRole('button', { name: /remove account/i }))
+
+    await expectBottomMessage('alert', 'danger', 'Could not remove this account')
   })
 
   it('opens the update-credentials dialog', () => {
