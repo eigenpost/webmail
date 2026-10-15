@@ -372,16 +372,34 @@ describe('ComposeView', () => {
     expect(screen.getByLabelText('To').compareDocumentPosition(inline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
-  it('calls reset() and onClose() when discarded', () => {
+  it('Close without onRequestClose calls reset() and onClose()', () => {
     const reset = vi.fn()
     const onClose = vi.fn()
     mockedUseSendMessage.mockReturnValue(makeResult({ reset }))
 
     render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={onClose} />)
-    fireEvent.click(screen.getByRole('button', { name: /discard/i }))
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
 
     expect(reset).toHaveBeenCalled()
     expect(onClose).toHaveBeenCalledTimes(1)
+  })
+
+  it('Close with onRequestClose only asks, leaving the draft and onClose alone', () => {
+    const reset = vi.fn()
+    const onClose = vi.fn()
+    const onRequestClose = vi.fn()
+    mockedUseSendMessage.mockReturnValue(makeResult({ reset }))
+
+    render(
+      <ComposeView accountId="test" fromAddress="alice@example.com" onClose={onClose} onRequestClose={onRequestClose} />,
+    )
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(onRequestClose).toHaveBeenCalledTimes(1)
+    expect(onClose).not.toHaveBeenCalled()
+    expect(reset).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
   })
 
   it('shows the account address as a read-only From and sends it', () => {

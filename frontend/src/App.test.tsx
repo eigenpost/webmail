@@ -23,6 +23,7 @@ import { useNotify } from '@/context/notify-context'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary, SearchResult } from '@/lib/api-types'
 import { ApiError, authorizedFetch } from '@/lib/api'
+import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
 vi.mock('@/context/session-context', async () => {
   const actual = await vi.importActual<typeof import('@/context/session-context')>('@/context/session-context')
@@ -35,7 +36,13 @@ vi.mock('@/hooks/use-live-folder', () => ({ useLiveFolder: vi.fn() }))
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
-  return { ...actual, setMessageFlags: vi.fn(), listMessages: vi.fn(), listMessagesByUid: vi.fn() }
+  return {
+    ...actual,
+    setMessageFlags: vi.fn(),
+    listMessages: vi.fn(),
+    listMessagesByUid: vi.fn(),
+    saveDraft: vi.fn(),
+  }
 })
 
 // The sidebar, list and reading pane are stood in for by buttons that call App's
@@ -151,9 +158,17 @@ function FakeMessageView({
   onNotFound,
   onPrevious,
   onNext,
+  onBack,
   positionLabel,
 }: MessageViewProps) {
   const [body, setBody] = useState<string | null>(null)
+  // Like the real pane: its Undo is a bottom message that closes when the pane unmounts.
+  const notify = useNotify()
+  const lastNotice = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    const notices = lastNotice
+    return () => notices.current?.()
+  }, [])
   const loaded = useEffectEvent((loadedFolder: string, loadedUid: number) => onLoaded?.(loadedFolder, loadedUid))
   const notFound = useEffectEvent((loadedFolder: string, loadedUid: number) => onNotFound?.(loadedFolder, loadedUid))
   useEffect(() => {
@@ -195,6 +210,27 @@ function FakeMessageView({
       </button>
       <button type="button" onClick={onBackToList}>
         Back
+      </button>
+      {onBack && (
+        <button type="button" onClick={onBack}>
+          Header back
+        </button>
+      )}
+      <button
+        type="button"
+        onClick={() => {
+          onMoveStart?.(folder, uid)
+          void pendingMove.promise.then(() => {
+            onMessageMoved?.(folder, uid)
+            lastNotice.current = notify({
+              tone: 'neutral',
+              text: 'Archived',
+              action: { label: 'Undo', onAction: () => {} },
+            })
+          })
+        }}
+      >
+        Archive message
       </button>
       <button type="button" onClick={() => onUidValidityChanged?.()}>
         Stale
@@ -266,7 +302,7 @@ import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useSession } from '@/hooks/use-session'
-import { listMessages, listMessagesByUid, setMessageFlags } from '@/lib/api'
+import { listMessages, listMessagesByUid, saveDraft, setMessageFlags } from '@/lib/api'
 import { NEW_MAIL_BURST_MS } from '@/hooks/use-new-mail-notifications'
 
 function makeMessage(uid: number): MessageSummary {
@@ -299,7 +335,12 @@ function makeSession(): SessionContextValue {
   }
 }
 
+// The viewport: desktop (1280 px) unless a test sets another width.
+let media: MatchMediaControl
+
 beforeEach(() => {
+  media = installMatchMedia(1280)
+  vi.mocked(saveDraft).mockReset().mockResolvedValue({ uid: 1, folder: 'Drafts' })
   window.history.pushState({}, '', '/')
   pendingMove = deferred()
   fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
@@ -335,6 +376,10 @@ beforeEach(() => {
     send: vi.fn(),
     reset: vi.fn(),
   })
+})
+
+afterEach(() => {
+  media.restore()
 })
 
 describe('App connection banner', () => {
@@ -505,16 +550,14 @@ async function openReplyToFirstMessage() {
 }
 
 describe('App compose draft guard', () => {
-  it('asks before opening another message over a typed draft; Keep editing keeps it', async () => {
+  it('asks "Save draft?" before opening another message over a typed draft; Cancel keeps it', async () => {
     await openReplyToFirstMessage()
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
 
-    const dialog = await screen.findByRole('alertdialog', { name: 'Discard draft?' })
-    expect(dialog).toBeInTheDocument()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
@@ -522,17 +565,18 @@ describe('App compose draft guard', () => {
     expect(screen.queryByRole('article', { name: 'Message 2' })).not.toBeInTheDocument()
   })
 
-  it('Discard closes the draft and opens the other message', async () => {
+  it('Delete drops the draft and opens the other message', async () => {
     await openReplyToFirstMessage()
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
-    await screen.findByRole('alertdialog', { name: 'Discard draft?' })
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+    expect(saveDraft).not.toHaveBeenCalled()
   })
 
   it('asks before opening another folder over a typed draft', async () => {
@@ -541,8 +585,8 @@ describe('App compose draft guard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Folder Work' }))
 
-    expect(await screen.findByRole('alertdialog', { name: 'Discard draft?' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     expect(await screen.findByRole('list', { name: 'List Work' })).toBeInTheDocument()
     expect(screen.queryByLabelText('To')).not.toBeInTheDocument()
@@ -798,14 +842,14 @@ describe('App account switch', () => {
     expect(screen.queryByText('Gone')).not.toBeInTheDocument()
   })
 
-  it('asks "Discard draft?" before switching over a typed draft', async () => {
+  it('asks "Save draft?" before switching over a typed draft', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
-    expect(await screen.findByRole('alertdialog', { name: 'Discard draft?' })).toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Keep editing' }))
+    const first = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(setActiveAccountId).not.toHaveBeenCalled()
@@ -813,8 +857,8 @@ describe('App account switch', () => {
     expect(screen.getByLabelText('From')).toHaveValue('alice@example.com')
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
-    await screen.findByRole('alertdialog', { name: 'Discard draft?' })
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    const second = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(second).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-2'))
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
@@ -858,6 +902,21 @@ describe('App account switch', () => {
     } finally {
       vi.unstubAllGlobals()
     }
+  })
+
+  it('below 1024 a switch over an open message leaves no message entry behind', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    const routerState = () => (window.history.state as { usr?: unknown } | null)?.usr ?? null
+    expect(routerState()).toEqual({ pane: 'message' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+
+    await waitFor(() => expect(listAccountIds.at(-1)).toBe('acct-2'))
+    expect(routerState()).toBeNull()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'List INBOX' }).closest('section')).not.toHaveAttribute('inert')
   })
 
   it('switches at once when compose is clean', async () => {
@@ -1122,7 +1181,7 @@ describe('App new mail (014 US3)', () => {
     expect(listMessagesByUid).toHaveBeenCalledWith('acct-1', 'INBOX', [17])
   })
 
-  it('asks "Discard draft?" before opening over a typed draft', async () => {
+  it('asks "Save draft?" before opening over a typed draft', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
@@ -1130,12 +1189,25 @@ describe('App new mail (014 US3)', () => {
     await deliverOne()
     act(() => shown[0].onclick?.())
 
-    await screen.findByRole('alertdialog', { name: 'Discard draft?' })
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
     expect(listMessagesByUid).not.toHaveBeenCalled()
-    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
 
     expect(await screen.findByRole('article', { name: 'Message 17' })).toBeInTheDocument()
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+  })
+
+  it('below 1024 a notification click opens the message view with its history entry', async () => {
+    media.setWidth(390)
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    await deliverOne()
+    act(() => shown[0].onclick?.())
+
+    expect(await screen.findByRole('article', { name: 'Message 17' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'List INBOX' }).closest('section')).toHaveAttribute('inert')
+    expect((window.history.state as { usr?: unknown } | null)?.usr).toEqual({ pane: 'message' })
   })
 
   it('the first inbox event after load is compared with the folder list (INBOX exists=5)', async () => {
@@ -1165,5 +1237,258 @@ describe('App new mail (014 US3)', () => {
     await deliverOne()
 
     expect(shown).toHaveLength(0)
+  })
+})
+
+describe('App one pane below 1024 (015 US1)', () => {
+  /** The router's state in the current history entry. */
+  const paneState = () => (window.history.state as { usr?: unknown } | null)?.usr ?? null
+  const listPane = (folder = 'INBOX') => screen.getByRole('list', { name: `List ${folder}` }).closest('section')
+  const readingPane = () => screen.getByRole('article').closest('main')
+
+  it('desktop shows the list and the pane side by side, with no history entry', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    const before = window.history.length
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(listPane()).not.toHaveAttribute('inert')
+    expect(readingPane()).not.toHaveAttribute('inert')
+    expect(window.history.length).toBe(before)
+    expect(paneState()).toBeNull()
+    expect(screen.queryByRole('button', { name: 'Header back' })).not.toBeInTheDocument()
+  })
+
+  it('opening a message shows only it and pushes one entry; opening another from it replaces the entry', async () => {
+    media.setWidth(390)
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    const before = window.history.length
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(listPane()).toHaveAttribute('inert')
+    expect(readingPane()).not.toHaveAttribute('inert')
+    expect(window.history.length).toBe(before + 1)
+    expect(paneState()).toEqual({ pane: 'message' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+
+    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+    expect(window.history.length).toBe(before + 1)
+    expect(paneState()).toEqual({ pane: 'message' })
+  })
+
+  it("Back and the browser's back return to the same list at the same scroll offset", async () => {
+    media.setWidth(820)
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'List INBOX' })
+    list.scrollTop = 120
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Header back' }))
+
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(listPane()).not.toHaveAttribute('inert')
+    expect(screen.getByRole('list', { name: 'List INBOX' })).toBe(list)
+    expect(list.scrollTop).toBe(120)
+    expect(paneState()).toBeNull()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
+    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+    act(() => window.history.back())
+
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(listPane()).not.toHaveAttribute('inert')
+    expect(screen.getByRole('list', { name: 'List INBOX' })).toBe(list)
+    expect(list.scrollTop).toBe(120)
+  })
+
+  it('popping the message entry after crossing to desktop closes the open message', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    act(() => media.setWidth(1280))
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+
+    act(() => window.history.back())
+
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(listPane()).not.toHaveAttribute('inert')
+  })
+
+  it('crossing 1024 keeps the open message: both panes above, the message alone below', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    expect(listPane()).not.toHaveAttribute('inert')
+
+    act(() => media.setWidth(820))
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(listPane()).toHaveAttribute('inert')
+    expect(paneState()).toEqual({ pane: 'message' })
+
+    act(() => media.setWidth(1280))
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(listPane()).not.toHaveAttribute('inert')
+    expect(readingPane()).not.toHaveAttribute('inert')
+
+    act(() => media.setWidth(820))
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(listPane()).toHaveAttribute('inert')
+  })
+
+  it('archive from the open message returns to the list with Undo', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive message' }))
+    await act(async () => pendingMove.resolve())
+
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(listPane()).not.toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: 'Open message 1' })).not.toBeInTheDocument()
+    expect(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    expect(paneState()).toBeNull()
+  })
+
+  it('compose fills the content area below 1024 and keeps its draft across a resize', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+
+    expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
+    expect(screen.queryByRole('separator', { name: 'Resize compose panel' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Full screen' })).not.toBeInTheDocument()
+    expect(listPane()).toHaveAttribute('inert')
+    expect(paneState()).toEqual({ pane: 'compose', below: 'message' })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    act(() => media.setWidth(1280))
+    expect(screen.getByRole('separator', { name: 'Resize compose panel' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+
+    act(() => media.setWidth(390))
+    expect(screen.queryByRole('separator', { name: 'Resize compose panel' })).not.toBeInTheDocument()
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+    expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
+  })
+
+  it("Close on an untouched draft closes without asking", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
+  })
+
+  it('Close on an edited draft asks "Save draft?": Cancel keeps it, Delete drops it', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    const first = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    const second = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(second).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
+    expect(saveDraft).not.toHaveBeenCalled()
+  })
+
+  it('Save saves the draft to Drafts, says "Saved to Drafts" and closes compose', async () => {
+    await openReplyToFirstMessage()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
+    expect(saveDraft).toHaveBeenCalledTimes(1)
+    expect(saveDraft).toHaveBeenCalledWith(
+      'acct-1',
+      expect.objectContaining({
+        from: 'alice@example.com',
+        to: ['bob@example.com'],
+        subject: 'Re: 1',
+        textBody: 'typed text',
+      }),
+    )
+    const notice = screen.getByText('Saved to Drafts').closest('[data-slot="notice"]')
+    expect(notice).toHaveAttribute('data-tone', 'success')
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+  })
+
+  it('a failed Save keeps compose open with its draft and a danger message', async () => {
+    vi.mocked(saveDraft).mockRejectedValue(new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }))
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+    try {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
+
+      const notice = (await screen.findByText('Server unreachable')).closest('[data-slot="notice"]')
+      expect(notice).toHaveAttribute('data-tone', 'danger')
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+      expect(saveDraft).toHaveBeenCalledTimes(1)
+    } finally {
+      warn.mockRestore()
+    }
+  })
+
+  it('Forward over an edited reply asks "Save draft?" too', async () => {
+    await openReplyToFirstMessage()
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+  })
+
+  it("the browser's back over an edited draft below 1024 asks, with the compose entry put back", async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+    expect(paneState()).toEqual({ pane: 'compose', below: null })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+
+    act(() => window.history.back())
+    const first = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    expect(paneState()).toEqual({ pane: 'compose', below: null })
+    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+    expect(paneState()).toEqual({ pane: 'compose', below: null })
+
+    act(() => window.history.back())
+    const second = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+    fireEvent.click(within(second).getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
+    await waitFor(() => expect(paneState()).toBeNull())
+    expect(listPane()).not.toHaveAttribute('inert')
   })
 })
