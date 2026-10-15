@@ -43,9 +43,11 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useAccountSwitch } from '@/context/account-switch-context'
+import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { formatInitials } from '@/lib/format-address'
+import { cn } from '@/lib/utils'
 import { logout } from '@/lib/api'
 import { LogOutIcon } from 'lucide-react'
 
@@ -60,6 +62,7 @@ function nameFromEmail(email: string): string {
 
 export function NavUser() {
   const { isMobile } = useSidebar()
+  const iconOnly = useIconRail()
   const { session, activeAccountId, setUnauthenticated } = useSession()
   const { requestAccountSwitch } = useAccountSwitch()
   const { data: accounts, refetch } = useAccounts()
@@ -97,14 +100,18 @@ export function NavUser() {
             render={
               <SidebarMenuButton
                 aria-label={activeName}
-                tooltip={{ children: activeName, hidden: false }}
-                className="size-9 justify-center p-0 data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
+                tooltip={activeName}
+                className={cn(
+                  RAIL_BUTTON,
+                  'px-0.5 data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground',
+                )}
               />
             }
           >
             <Avatar>
               <AvatarFallback>{formatInitials(activeName)}</AvatarFallback>
             </Avatar>
+            {!iconOnly && <span>{activeName}</span>}
           </DropdownMenuTrigger>
           <DropdownMenuContent
             className="w-72 rounded-lg p-2"

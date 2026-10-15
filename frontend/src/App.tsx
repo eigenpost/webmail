@@ -8,6 +8,7 @@ import { LoginForm } from '@/components/login-form'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView } from '@/components/message-view'
+import { NoticeDemo } from '@/components/notice-demo'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { TwoFactorChallenge } from '@/components/two-factor-challenge'
@@ -32,6 +33,7 @@ import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
 import { isUidValidityChanged, setConnectionReporter, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
+import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
 import type { AccountListItem } from '@/lib/api-types'
 
@@ -463,7 +465,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
-      <SidebarProvider className="h-app">
+      <SidebarProvider defaultOpen={sidebarOpenFromCookie()} className="h-app [--sidebar-width-icon:calc(3rem+1px)]!">
         <AppSidebar
           accountId={accountId}
           folders={folders}
@@ -582,6 +584,8 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
               )}
             </main>
           </div>
+          {/* T001 demo, removed in T003. */}
+          <NoticeDemo />
         </SidebarInset>
         <AlertDialog
           open={pendingDiscard !== null}
