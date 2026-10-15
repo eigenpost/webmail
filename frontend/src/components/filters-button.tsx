@@ -1,5 +1,5 @@
 /**
- * `FiltersButton` is the icon-rail trigger (see `app-sidebar.tsx`) that owns the
+ * `FiltersButton` is the rail entry (see `app-sidebar.tsx`) that owns the
  * `FiltersPanel`'s open/closed state — the one remaining rail icon that opens its own
  * overlay rather than living on `/settings` (`settings-view.tsx`), since it's a mail
  * feature, not an account setting.
@@ -13,6 +13,7 @@ import { useState } from 'react'
 import { FilterIcon } from 'lucide-react'
 import { FiltersPanel } from '@/components/filters-panel'
 import { SidebarMenuButton } from '@/components/ui/sidebar'
+import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useSieveScripts } from '@/hooks/use-sieve-scripts'
 
 export interface FiltersButtonProps {
@@ -22,6 +23,7 @@ export interface FiltersButtonProps {
 export function FiltersButton({ accountId }: FiltersButtonProps) {
   const [open, setOpen] = useState(false)
   const { status } = useSieveScripts(accountId)
+  const iconOnly = useIconRail()
 
   if (status === 'not-configured') {
     return null
@@ -30,12 +32,13 @@ export function FiltersButton({ accountId }: FiltersButtonProps) {
   return (
     <>
       <SidebarMenuButton
-        tooltip={{ children: 'Filters', hidden: false }}
+        tooltip={{ children: 'Filters', hidden: !iconOnly }}
         aria-label="Filters"
         onClick={() => setOpen(true)}
-        className="size-9 justify-center p-0"
+        className={RAIL_BUTTON}
       >
         <FilterIcon />
+        {!iconOnly && <span>Filters</span>}
       </SidebarMenuButton>
       <FiltersPanel accountId={accountId} open={open} onOpenChange={setOpen} />
     </>

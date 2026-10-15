@@ -8,6 +8,7 @@ import { LoginForm } from '@/components/login-form'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView } from '@/components/message-view'
+import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { TwoFactorChallenge } from '@/components/two-factor-challenge'
@@ -23,15 +24,19 @@ import {
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
+import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
 import { useMailConnection } from '@/context/connection-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
+import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
+import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
-import { isUidValidityChanged, setConnectionReporter, setMessageFlags } from '@/lib/api'
+import { isUidValidityChanged, listMessagesByUid, setConnectionReporter, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
+import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
 import type { AccountListItem } from '@/lib/api-types'
 
@@ -201,6 +206,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     if (fallback) setSelectedFolder(fallback.name)
   }, [folders, selectedFolder])
 
+  const inboxFolder = folders?.find((f) => f.name.toLowerCase() === 'inbox')
+  // "(N) Imapio" while INBOX has unread mail (014 FR-007).
+  useUnreadTitle(inboxFolder?.unseen ?? 0)
+
   // The mail server came back (013): folder counts are stale, and a first page that
   // failed during the outage shows no rows. Folders still missing are already being
   // retried by `useFolders` (its success is what cleared `mailDown`), so they aren't
@@ -221,6 +230,14 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // open message stay put. Events name messages of `selectedFolder` only, so they touch
   // the open message only when it lives there (a search result may not).
   const openIsInFolder = selectedMessage !== null && selectedMessage.folder === selectedFolder
+  // Function declarations below, hoisted.
+  const openFromOutside: OpenMessageApi = {
+    openMessage: openMessageFromOutside,
+    openFolder: openFolderFromOutside,
+  }
+
+  // The folder list's INBOX count is the baseline new-mail events compare with.
+  const onInboxCount = useNewMailNotifications(accountId, openFromOutside, inboxFolder?.exists ?? null)
   const live = useLiveFolder(accountId, selectedFolder, {
     onInsert: (rows, uidValidity) => messageListRef.current?.applyLive.insert(rows, uidValidity),
     onPreviews: (previews, uids) => messageListRef.current?.applyLive.previews(previews, uids),
@@ -230,7 +247,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     },
     onFlags: (changes) => messageListRef.current?.applyLive.flags(changes),
     onReload: () => messageListRef.current?.applyLive.reload(),
-    onInbox: ({ messages, unseen }) => setFolderCounts('INBOX', { exists: messages, unseen }),
+    onInbox: ({ messages, unseen }) => {
+      setFolderCounts('INBOX', { exists: messages, unseen })
+      onInboxCount(messages)
+    },
     onServer: (reachable) => setMailDown(!reachable),
     onFolderGone: () => {
       setFolderNotice(`Folder "${selectedFolder}" not found`)
@@ -242,6 +262,38 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
       refetchFolders()
     },
   })
+
+  /** Opens `folder` (from a notification, 014 FR-008) after "Discard draft?". */
+  function openFolderFromOutside(folder: string) {
+    guardDraft(() => selectFolder(folder))
+  }
+
+  /** Opens `folder` and its message `uid` (from a notification, 014 FR-008) after
+   * "Discard draft?". The message's row is fetched by UID; it opens only if the folder
+   * still has `uidValidity` and nothing else was opened meanwhile. */
+  function openMessageFromOutside(folder: string, uid: number, uidValidity: number) {
+    guardDraft(() => {
+      if (folder !== selectedFolder) {
+        selectFolder(folder)
+      } else {
+        setOpenMessageGone(false)
+        setSelectedMessage(null)
+        closeCompose()
+      }
+      // Cleared now rather than after the render, so the check below sees only a
+      // message opened since.
+      selectedRef.current = null
+      listMessagesByUid(accountId, folder, [uid])
+        .then(({ messages, uidValidity: current }) => {
+          if (selectedRef.current !== null) return
+          const message = messages[0]
+          if (current !== uidValidity || !message) return
+          setOpenMessageGone(false)
+          setSelectedMessage({ folder, message, uidValidity: current })
+        })
+        .catch((err: unknown) => console.warn('Opening the notified message failed', err))
+    })
+  }
 
   /** Runs `action` (which closes compose) now, or after "Discard draft?" when the
    * open draft has been edited. */
@@ -463,7 +515,8 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
-      <SidebarProvider className="h-app">
+      <OpenMessageContext value={openFromOutside}>
+      <SidebarProvider defaultOpen={sidebarOpenFromCookie()} className="h-app [--sidebar-width-icon:calc(3rem+1px)]!">
         <AppSidebar
           accountId={accountId}
           folders={folders}
@@ -522,6 +575,9 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   imapUsername={imapUsername}
                   onReply={handleReply}
                   onMessageMoved={handleMessageMovedFromView}
+                  onMessageRestored={(folder, uid, newUid, uidValidity) =>
+                    messageListRef.current?.restoreMessage(folder, uid, newUid, uidValidity)
+                  }
                   onMoveStart={handleMoveStart}
                   onMarkedUnread={(folder, uid) => {
                     protectUnread(rowKey(folder, uid))
@@ -530,7 +586,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   onLoaded={(folder, uid) => void handleBodyLoaded(folder, uid)}
                   onNotFound={handleBodyNotFound}
                   onFoldersChanged={refetchFolders}
-                  onUidValidityChanged={() => messageListRef.current?.uidValidityChanged()}
+                  onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
                   onPrevious={handleSelectPreviousMessage}
                   onNext={handleSelectNextMessage}
                   hasPrevious={hasPreviousMessage}
@@ -582,6 +638,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
               )}
             </main>
           </div>
+          <NoticeSlot />
         </SidebarInset>
         <AlertDialog
           open={pendingDiscard !== null}
@@ -602,6 +659,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
           </AlertDialogContent>
         </AlertDialog>
       </SidebarProvider>
+      </OpenMessageContext>
     </AccountSwitchContext>
   )
 }
@@ -646,33 +704,35 @@ function App() {
       <ConnectionProvider>
         <ConnectionBanner />
         <BrowserRouter>
-          <Routes>
-            <Route path="/login" element={<LoginScreen />} />
-            <Route
-              path="/settings"
-              element={
-                <ProtectedRoute>
-                  <SettingsView />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/accounts/:accountId"
-              element={
-                <ProtectedRoute>
-                  <AccountDetailView />
-                </ProtectedRoute>
-              }
-            />
-            <Route
-              path="/"
-              element={
-                <ProtectedRoute>
-                  <Mailbox />
-                </ProtectedRoute>
-              }
-            />
-          </Routes>
+          <NotifyProvider>
+            <Routes>
+              <Route path="/login" element={<LoginScreen />} />
+              <Route
+                path="/settings"
+                element={
+                  <ProtectedRoute>
+                    <SettingsView />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/accounts/:accountId"
+                element={
+                  <ProtectedRoute>
+                    <AccountDetailView />
+                  </ProtectedRoute>
+                }
+              />
+              <Route
+                path="/"
+                element={
+                  <ProtectedRoute>
+                    <Mailbox />
+                  </ProtectedRoute>
+                }
+              />
+            </Routes>
+          </NotifyProvider>
         </BrowserRouter>
       </ConnectionProvider>
     </SessionProvider>

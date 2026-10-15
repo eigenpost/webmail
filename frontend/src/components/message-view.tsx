@@ -84,6 +84,9 @@ import type { ComposeInitialValues } from '@/components/compose-view'
 import type { ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
+import { describeActionError, describeMove } from '@/components/message-list/helpers'
+import type { MoveKind } from '@/components/message-list/types'
+import { useNotify, type NotifyInput } from '@/context/notify-context'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -130,8 +133,9 @@ export interface MessageViewProps {
    * (specs/012). */
   uidValidity?: number
   /** An action was refused with `uid_validity_changed` (the folder's numbering
-   * changed): `App.tsx` reloads the list. Called once per refused action. */
-  onUidValidityChanged?: () => void
+   * changed): `App.tsx` reloads the list. Called once per refused action, with the
+   * folder refused when it is not the open message's (an Undo from the destination). */
+  onUidValidityChanged?: (folder?: string) => void
   /**
    * The envelope IMAP already parsed server-side (`MessageSummary.envelope`, threaded
    * down from `use-messages.ts` via `message-list.tsx`). Preferred over re-deriving
@@ -174,6 +178,10 @@ export interface MessageViewProps {
    * `App.tsx` can settle the selection on a sensible next message instead of leaving
    * the reading pane pointed at a message that no longer exists in this folder. */
   onMessageMoved?: (folder: string, uid: number) => void
+  /** An Undo moved `folder:uid` back from where the pane moved it; it is now
+   * `newUid` in `folder` (`null` without UIDPLUS), with `folder`'s `uidValidity`.
+   * `App.tsx` puts the row back into the list. */
+  onMessageRestored?: (folder: string, uid: number, newUid: number | null, uidValidity?: number) => void
   /** Called just before the archive/delete/permanent-delete request for `folder:uid`,
    * so `App.tsx` can note the message to open next while the list still has it (F10). */
   onMoveStart?: (folder: string, uid: number) => void
@@ -211,25 +219,21 @@ export interface MessageViewProps {
   positionLabel?: string
 }
 
-/** Distinct-per-`ApiErrorCode` copy for the archive/delete/mark-unread actions below —
- * matches the same pattern already used for this component's own body-load error
- * state (and folder-list.tsx/message-list.tsx's equivalents). */
-function describeActionError(err: unknown): string {
-  if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'imap_unavailable':
-        return 'Server unreachable'
-      case 'reauth_required':
-        return 'Sign in again'
-      case 'not_found':
-        return 'Message not found'
-      case 'uid_validity_changed':
-        return 'Folder changed'
-      default:
-        return err.message || 'Something went wrong performing that action.'
-    }
-  }
-  return err instanceof Error ? err.message : 'Something went wrong performing that action.'
+/** A move made from the pane, kept only in its bottom message's Undo. */
+interface PaneMove {
+  accountId: string
+  kind: MoveKind
+  sourceFolder: string
+  uid: number
+  destFolder: string
+  /** The message's UID in `destFolder`; `null` (no UIDPLUS) means no Undo. */
+  newUid: number | null
+  destUidValidity?: number
+}
+
+/** The Undo can never succeed: the message is no longer at its destination UID. */
+function isUndoTargetGone(err: unknown): boolean {
+  return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
 }
 
 type ViewState =
@@ -347,6 +351,7 @@ export function MessageView({
   imapUsername,
   onReply,
   onMessageMoved,
+  onMessageRestored,
   onMoveStart,
   onMarkedUnread,
   onLoaded,
@@ -371,7 +376,6 @@ export function MessageView({
   )
   const [showRaw, setShowRaw] = useState(false)
   const [actionPending, setActionPending] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
@@ -381,11 +385,22 @@ export function MessageView({
   const [movingKey, setMovingKey] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
 
+  // Results go to the bottom message (spec 014). The pane's last message, and its
+  // Undo, close when the pane unmounts (the mailbox remounts per account).
+  const notify = useNotify()
+  const lastNotice = useRef<(() => void) | null>(null)
+  function report(input: NotifyInput) {
+    lastNotice.current = notify(input)
+  }
+  useEffect(() => {
+    const notices = lastNotice
+    return () => notices.current?.()
+  }, [])
+
   useEffect(() => {
     abortRef.current?.abort()
     setShowRaw(false)
     setActionPending(false)
-    setActionError(null)
     setCopyDialogOpen(false)
     setPermanentDeleteOpen(false)
     setPermanentDeletePending(false)
@@ -503,30 +518,81 @@ export function MessageView({
   async function handleArchiveToggle() {
     const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
     if (!destFolder) return
-    await moveOpenMessage(destFolder)
+    await moveOpenMessage(destFolder, isViewingArchive ? 'unarchived' : 'archived')
   }
 
-  /** Moves the open message to `destFolder` (archive, unarchive, delete). */
-  async function moveOpenMessage(destFolder: string) {
+  /** Moves the open message to `destFolder` (archive, unarchive, delete) and reports
+   * it with an Undo, as the list does. */
+  async function moveOpenMessage(destFolder: string, kind: MoveKind) {
     beginMove()
     setActionPending(true)
-    setActionError(null)
+    const startedAt = Date.now()
     try {
-      await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
+      const moved = await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
       onMessageMoved?.(currentFolder, currentUid)
       onFoldersChanged?.()
+      reportMoved(
+        {
+          accountId,
+          kind,
+          sourceFolder: currentFolder,
+          uid: currentUid,
+          destFolder,
+          newUid: moved.newUid,
+          destUidValidity: moved.uidValidity,
+        },
+        startedAt,
+      )
     } catch (err) {
-      showActionError(err)
+      showActionError(err, startedAt)
     } finally {
       setActionPending(false)
       endMove()
     }
   }
 
+  /** No Undo without a destination UID (the server lacks UIDPLUS). */
+  function reportMoved(move: PaneMove, startedAt: number) {
+    report({
+      tone: 'neutral',
+      text: describeMove(move.kind, move.destFolder),
+      startedAt,
+      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => void undoMove(move) },
+    })
+  }
+
+  /** Moves `move`'s message back. Runs from its message's Undo (or a failed Undo's
+   * Retry), so only while that message shows. */
+  async function undoMove(move: PaneMove) {
+    if (move.newUid === null) return
+    const startedAt = Date.now()
+    try {
+      const restored = await moveMessage(
+        move.accountId,
+        move.destFolder,
+        move.newUid,
+        move.sourceFolder,
+        move.destUidValidity,
+      )
+      onMessageRestored?.(move.sourceFolder, move.uid, restored.newUid, restored.uidValidity)
+      onFoldersChanged?.()
+    } catch (err) {
+      // Retry only while the message can still be at `newUid`.
+      const retry = isUndoTargetGone(err) ? undefined : () => void undoMove(move)
+      report({
+        tone: 'danger',
+        text: describeActionError(err),
+        startedAt,
+        action: retry && { label: 'Retry', onAction: retry },
+      })
+      if (isUidValidityChanged(err)) onUidValidityChanged?.(move.destFolder)
+    }
+  }
+
   const currentKey = rowKey(currentFolder, currentUid)
 
-  function showActionError(err: unknown) {
-    setActionError(describeActionError(err))
+  function showActionError(err: unknown, startedAt: number) {
+    report({ tone: 'danger', text: describeActionError(err), startedAt })
     if (isUidValidityChanged(err)) onUidValidityChanged?.()
   }
 
@@ -541,7 +607,7 @@ export function MessageView({
 
   async function handleDelete() {
     if (!specialFolders?.trash) return
-    await moveOpenMessage(specialFolders.trash)
+    await moveOpenMessage(specialFolders.trash, 'deleted')
   }
 
   /** Permanently removes the open message from Trash (FR-014/FR-015) — distinct from
@@ -549,7 +615,7 @@ export function MessageView({
    * (the AlertDialog confirmation below) is responsible for the confirmation step
    * BEFORE this runs; this function performs no confirmation of its own, matching
    * `deleteFolder`/`renameFolder`'s existing convention. Uses its own pending/error
-   * state (rather than the header's shared `actionPending`/`actionError`) so the
+   * state (rather than the header's shared `actionPending` and the bottom message) so the
    * confirmation dialog can show "Deleting…" and surface a failure inline, without
    * closing over an unrelated action's state. */
   async function handlePermanentDeleteConfirm() {
@@ -579,13 +645,13 @@ export function MessageView({
 
   async function handleMarkUnread() {
     setActionPending(true)
-    setActionError(null)
+    const startedAt = Date.now()
     try {
       await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'], uidValidity)
       onMarkedUnread?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
-      showActionError(err)
+      showActionError(err, startedAt)
     } finally {
       setActionPending(false)
     }
@@ -643,8 +709,8 @@ export function MessageView({
   /** Forward (FR-003/FR-004): "Fwd:" subject, the original content quoted, and every
    * attachment refetched through the same `fetchBodyPartUrl` the attachment-download
    * links already use, repackaged as `File`s so `ComposeView`'s existing attachments
-   * state can carry them exactly like a manually-picked file (research.md §2). One
-   * attachment failing to fetch surfaces a notice but doesn't block the rest. */
+   * state can carry them exactly like a manually-picked file (research.md §2). An
+   * attachment that fails to fetch is left out; one warning covers the forward. */
   async function handleForward() {
     if (state.status !== 'done' || folder === null || uid === null) return
 
@@ -654,7 +720,9 @@ export function MessageView({
       dateLabel ? `Date: ${dateLabel}\n` : ''
     }Subject: ${decodeEncodedWords(subject)}\n\n${originalText}`
 
+    const startedAt = Date.now()
     const attachments: File[] = []
+    const missing: string[] = []
     for (const attachment of state.parsed.attachments) {
       const label = attachment.filename ?? `Attachment (${attachment.mimeType})`
       try {
@@ -662,12 +730,20 @@ export function MessageView({
         if (!response.ok) throw new Error(`request failed with status ${response.status}`)
         const blob = await response.blob()
         attachments.push(new File([blob], attachment.filename ?? 'attachment', { type: attachment.mimeType }))
-      } catch {
-        setActionError(`Couldn't include the attachment "${label}" in the forward.`)
+      } catch (err) {
+        console.warn(`forward: could not fetch attachment ${attachment.partPath}`, err)
+        missing.push(label)
       }
     }
 
     onReply?.({ subject: forwardSubject, body: quotedBody, attachments })
+    if (missing.length > 0) {
+      report({
+        tone: 'warning',
+        text: missing.length === 1 ? `Couldn't include "${missing[0]}"` : `Couldn't include ${missing.length} attachments`,
+        startedAt,
+      })
+    }
   }
 
   /** Download (FR-005): fetches the whole-message endpoint through
@@ -675,13 +751,26 @@ export function MessageView({
    * `Authorization` header this endpoint requires (see that function's doc comment). */
   async function handleDownload() {
     if (folder === null || uid === null) return
+    const startedAt = Date.now()
     try {
       await downloadAuthorizedFile(
         fetchBodyPartUrl(accountId, folder, uid, ''),
         `${decodeEncodedWords(subject) || 'message'}.eml`,
       )
-    } catch {
-      setActionError("Couldn't download this message.")
+    } catch (err) {
+      console.warn('download message failed', err)
+      report({ tone: 'danger', text: "Couldn't download this message", startedAt })
+    }
+  }
+
+  async function handleAttachmentDownload(partPath: string, filename: string | null, label: string) {
+    if (folder === null || uid === null) return
+    const startedAt = Date.now()
+    try {
+      await downloadAuthorizedFile(fetchBodyPartUrl(accountId, folder, uid, partPath), filename ?? `attachment-${partPath}`)
+    } catch (err) {
+      console.warn(`download attachment ${partPath} failed`, err)
+      report({ tone: 'danger', text: `Couldn't download "${label}"`, startedAt })
     }
   }
 
@@ -706,7 +795,7 @@ export function MessageView({
     const frameDocument = frame.contentDocument
     if (!frameWindow || !frameDocument) {
       frame.remove()
-      setActionError("Couldn't print this message.")
+      report({ tone: 'danger', text: "Couldn't print this message" })
       return
     }
     // Non-null rebinds: the guard's narrowing doesn't reach the nested functions below.
@@ -877,11 +966,6 @@ export function MessageView({
             </DropdownMenu>
           </div>
         </div>
-        {actionError && (
-          <div role="alert" className="text-xs text-destructive">
-            {actionError}
-          </div>
-        )}
         <h1 className="text-base font-semibold wrap-break-word">{decodeEncodedWords(subject)}</h1>
         <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
           <span className="wrap-break-word">
@@ -959,12 +1043,7 @@ export function MessageView({
                           offer for "open in new tab" either, for the same reason). */}
                       <button
                         type="button"
-                        onClick={() =>
-                          void downloadAuthorizedFile(
-                            fetchBodyPartUrl(accountId, folder, uid, attachment.partPath),
-                            attachment.filename ?? `attachment-${attachment.partPath}`,
-                          ).catch(() => setActionError(`Couldn't download "${label}".`))
-                        }
+                        onClick={() => void handleAttachmentDownload(attachment.partPath, attachment.filename, label)}
                         className="flex w-56 items-center gap-2.5 rounded-lg border bg-muted/40 p-2 text-left hover:bg-muted/70"
                       >
                         <span

@@ -1,9 +1,9 @@
 /**
  * `FolderList` renders a column of icon-only `SidebarMenu` buttons on the icon rail
  * (`app-sidebar.tsx`) from the live folder list its parent (`App.tsx`) fetches via
- * `useFolders` — an icon per folder (from its role, `lib/folder-role.ts`), an unseen-count
- * badge, and a hover tooltip carrying the actual name, since the rail never shows
- * text. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
+ * `useFolders` — an icon per folder (from its role, `lib/folder-role.ts`) with its unread
+ * count: on the collapsed rail a badge on the icon plus a hover tooltip for the name,
+ * expanded the name and the count beside it. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
  * rather than shown as one generic message, since "server unreachable" and "please
  * sign in again" call for different user reactions.
  *
@@ -28,7 +28,9 @@ import { ApiError } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 import { folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
+import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
+import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { cn } from '@/lib/utils'
 
 export interface FolderListProps {
   folders: Folder[] | null
@@ -57,6 +59,8 @@ function showsUnreadCount(role: FolderRole | null): boolean {
 }
 
 export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
+  const iconOnly = useIconRail()
+
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list
   // has loaded once, a `refetch()` (fired after every mark-read/unread, archive, or
   // delete, so the unseen badges below stay current) revalidates silently — it must
@@ -65,10 +69,10 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
   if (!data) {
     if (loading) {
       return (
-        <div className="flex flex-col items-center gap-2" role="status">
+        <div className={cn('flex flex-col gap-2', iconOnly && 'items-center')} role="status">
           <span className="sr-only">Loading folders…</span>
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="size-9 shrink-0 rounded-md" />
+            <Skeleton key={i} className={cn('h-9 shrink-0 rounded-md', iconOnly ? 'w-9' : 'w-full')} />
           ))}
         </div>
       )
@@ -121,12 +125,18 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
               aria-current={isSelected ? 'true' : undefined}
               aria-label={unread > 0 ? `${folder.name}, ${unread} unread` : folder.name}
               onClick={() => onSelectFolder(folder.name)}
-              tooltip={{ children: folder.name, hidden: false }}
-              className="size-9 justify-center p-0"
+              tooltip={{ children: folder.name, hidden: !iconOnly }}
+              className={cn(RAIL_BUTTON, !iconOnly && unread > 0 && 'pr-10')}
             >
               <Icon />
+              {!iconOnly && <span>{folder.name}</span>}
             </SidebarMenuButton>
-            {unread > 0 && (
+            {!iconOnly && unread > 0 && (
+              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5">
+                {unread > 99 ? '99+' : unread}
+              </SidebarMenuBadge>
+            )}
+            {iconOnly && unread > 0 && (
               <span
                 aria-hidden="true"
                 className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums"

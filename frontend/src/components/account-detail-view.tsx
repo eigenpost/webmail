@@ -12,7 +12,8 @@
  * `primary_account_immutable` rejection), and if the account being viewed here is the
  * active one, the active account resets to the primary account's id (FR-013) before
  * navigating back to the accounts list — staying on this page would otherwise show a
- * detail page for an account that no longer exists.
+ * detail page for an account that no longer exists. A failed removal goes to the
+ * bottom message (spec 014).
  */
 import { useState } from 'react'
 import { Link, useNavigate, useParams } from 'react-router'
@@ -21,6 +22,7 @@ import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button, buttonVariants } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useNotify } from '@/context/notify-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { ApiError, removeAccount } from '@/lib/api'
@@ -41,8 +43,8 @@ export function AccountDetailView() {
   const { data: accounts, loading, error, refetch } = useAccounts()
   const { activeAccountId, setActiveAccountId } = useSession()
 
+  const notify = useNotify()
   const [removing, setRemoving] = useState(false)
-  const [removeError, setRemoveError] = useState<string | null>(null)
   const [updateOpen, setUpdateOpen] = useState(false)
 
   const account = accounts?.find((a) => a.id === accountId) ?? null
@@ -50,7 +52,7 @@ export function AccountDetailView() {
 
   async function handleRemove() {
     if (!account) return
-    setRemoveError(null)
+    const startedAt = Date.now()
     setRemoving(true)
     try {
       await removeAccount(account.id)
@@ -61,7 +63,11 @@ export function AccountDetailView() {
       }
       navigate('/settings')
     } catch (err) {
-      setRemoveError(err instanceof ApiError ? err.message : 'Could not remove this account. Please try again.')
+      notify({
+        tone: 'danger',
+        text: err instanceof ApiError && err.message ? err.message : 'Could not remove this account',
+        startedAt,
+      })
       setRemoving(false)
     }
   }
@@ -133,12 +139,6 @@ export function AccountDetailView() {
                 )}
               </div>
             </div>
-
-            {removeError && (
-              <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-                {removeError}
-              </div>
-            )}
 
             <div className="flex flex-col gap-2">
               {!isActive && (

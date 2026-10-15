@@ -1,12 +1,18 @@
-import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import { act, render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useLayoutEffect } from 'react'
+import { createRef, useLayoutEffect, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
+import { NotifyProvider } from '@/components/notice-host'
 import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
 import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
 import type { ListRow } from './list-state'
+
+/** Renders inside the app's bottom-message slot, where the list reports results. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
 
 /** A mocked `useMessages` result; `dataFor` defaults to the request it was called with. */
 type MockResult = Omit<UseMessagesResult, 'dataFor'> & Partial<Pick<UseMessagesResult, 'dataFor'>>
@@ -561,7 +567,7 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 10, 'INBOX', 7))
-      await waitFor(() => expect(screen.getByText(/message moved to inbox/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Moved to Inbox/))
     })
 
     it('shows Restore instead of Delete when viewing Trash itself, moving the message to INBOX', async () => {
@@ -582,7 +588,7 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX', 7))
-      await waitFor(() => expect(screen.getByText(/message moved to inbox/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Moved to Inbox/))
     })
 
     it('marks a message read via PATCH flags, does not trigger row selection, and notifies onFoldersChanged', async () => {
@@ -650,8 +656,8 @@ describe('MessageList', () => {
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive', 7))
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
-      expect(screen.getByText(/message archived/i)).toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent(/^Archived/)
+      expect(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
       // Archiving removes the message from this folder's unseen count (if it was
       // unread) and adds it to the destination's — the sidebar rail needs to know.
       await waitFor(() => expect(onFoldersChanged).toHaveBeenCalled())
@@ -674,7 +680,7 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
-      await waitFor(() => expect(screen.getByText(/message moved to trash/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Deleted/))
     })
 
     it('undo moves the message back using its destination-folder UID, not the stale original UID', async () => {
@@ -704,6 +710,103 @@ describe('MessageList', () => {
       await waitFor(() => expect(screen.getByText('Newest')).toBeInTheDocument())
     })
 
+    it('a replaced Undo can no longer be used: only the newest move is undone', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage
+        .mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+        .mockResolvedValueOnce({ newUid: 502, uidValidity: 9 })
+        .mockResolvedValueOnce({ newUid: 9, uidValidity: 7 })
+      const props = { accountId: 'test', folder: 'INBOX', onSelectMessage: vi.fn(), specialFolders: bothSpecialFolders }
+      const { rerender } = render(<MessageList {...props} selectedKey="INBOX:10" />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await screen.findByRole('button', { name: 'Undo' })
+      rerender(<MessageList {...props} selectedKey="INBOX:9" />)
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+
+      expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(3))
+      expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 502, 'INBOX', 9)
+      expect(await screen.findByText('Middle')).toBeInTheDocument()
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+    })
+
+    it('Undo is gone once its message times out', async () => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+      try {
+        mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+        mockedMoveMessage.mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+        render(
+          <MessageList
+            accountId="test"
+            folder="INBOX"
+            selectedKey="INBOX:10"
+            onSelectMessage={vi.fn()}
+            specialFolders={bothSpecialFolders}
+          />,
+        )
+
+        fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+        await screen.findByRole('button', { name: 'Undo' })
+        await act(async () => {})
+        act(() => {
+          vi.advanceTimersByTime(5000)
+        })
+
+        expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+        expect(mockedMoveMessage).toHaveBeenCalledTimes(1)
+      } finally {
+        vi.useRealTimers()
+      }
+    })
+
+    it('Undo is gone once the folder changes', async () => {
+      const dataByFolder = new Map<string, MessageSummary[]>()
+      mockedUseMessages.mockImplementation((_accountId: string, renderFolder: string | null) => {
+        if (renderFolder === null) return makeResult({})
+        if (!dataByFolder.has(renderFolder)) dataByFolder.set(renderFolder, [...page1])
+        return makeResult({ data: dataByFolder.get(renderFolder) })
+      })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+      const props = { accountId: 'test', selectedKey: 'INBOX:10', onSelectMessage: vi.fn(), specialFolders: bothSpecialFolders }
+      const { rerender } = render(<MessageList {...props} folder="INBOX" />)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await screen.findByRole('button', { name: 'Undo' })
+      rerender(<MessageList {...props} folder="Work" />)
+
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    })
+
+    it('Undo that fails to reach the server offers Retry', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedMoveMessage
+        .mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+        .mockRejectedValueOnce(new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }))
+        .mockResolvedValueOnce({ newUid: 10, uidValidity: 7 })
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey="INBOX:10"
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^Server unreachable/)
+      fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(3))
+      expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9)
+      expect(await screen.findByText('Newest')).toBeInTheDocument()
+    })
+
     it('does not offer Undo when the server does not report a destination UID (no UIDPLUS)', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedMoveMessage.mockResolvedValueOnce({ newUid: null })
@@ -720,7 +823,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
-      await waitFor(() => expect(screen.getByText(/message archived/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Archived/))
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     })
 
@@ -1374,7 +1477,7 @@ describe('MessageList', () => {
 
       expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 77, 'Trash', 4)
       expect(screen.queryByText('Found it')).not.toBeInTheDocument()
-      expect(screen.getByText(/message moved to trash/i)).toBeInTheDocument()
+      expect(screen.getByRole('status')).toHaveTextContent(/^Deleted/)
     })
 
     it('moving the open search result calls onMessageRemoved with the next result (F16)', async () => {
@@ -1564,6 +1667,34 @@ describe('MessageList', () => {
       })
 
       expect(next).toBeNull()
+    })
+
+    it('restoreMessage puts a removed row back under its new UID', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const ref = createRef<MessageListHandle>()
+
+      render(
+        <MessageList
+          ref={ref}
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+        />,
+      )
+
+      act(() => {
+        ref.current?.removeMessage('INBOX', 10)
+      })
+      expect(screen.queryByText('Newest')).not.toBeInTheDocument()
+
+      act(() => ref.current?.restoreMessage('INBOX', 10, 99, 7))
+      expect(screen.getByText('Newest')).toBeInTheDocument()
+
+      // Once only: a second call has no removed row to restore.
+      act(() => ref.current?.restoreMessage('INBOX', 10, 100, 7))
+      expect(screen.getAllByText('Newest')).toHaveLength(1)
     })
   })
 
@@ -2067,7 +2198,7 @@ describe('MessageList', () => {
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
     })
 
-    it('shows a bulk undo banner (announced via role="status") after a bulk move, and Undo restores every message via its own destination UID', async () => {
+    it('shows a bulk undo message (announced via role="status") after a bulk move, and Undo restores every message via its own destination UID', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedBulkMessageAction.mockResolvedValueOnce({
         results: [
@@ -2087,7 +2218,7 @@ describe('MessageList', () => {
 
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
       const banner = screen.getByRole('status')
-      expect(within(banner).getByText('2 messages moved.')).toBeInTheDocument()
+      expect(within(banner).getByText('2 messages moved')).toBeInTheDocument()
       const undoButton = within(banner).getByRole('button', { name: 'Undo' })
 
       fireEvent.click(undoButton)
@@ -2098,7 +2229,7 @@ describe('MessageList', () => {
       await waitFor(() => expect(screen.getByText('Middle')).toBeInTheDocument())
     })
 
-    it('shows a bulk undo banner after a bulk delete, since the server now reports a destination UID for delete results too', async () => {
+    it('shows a bulk undo message after a bulk delete, since the server now reports a destination UID for delete results too', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedBulkMessageAction.mockResolvedValueOnce({
         results: [
@@ -2123,7 +2254,7 @@ describe('MessageList', () => {
 
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
       const banner = screen.getByRole('status')
-      expect(within(banner).getByText('2 messages moved to trash.')).toBeInTheDocument()
+      expect(within(banner).getByText('2 messages deleted')).toBeInTheDocument()
 
       fireEvent.click(within(banner).getByRole('button', { name: 'Undo' }))
 
@@ -2153,7 +2284,7 @@ describe('MessageList', () => {
 
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
       const banner = screen.getByRole('status')
-      expect(within(banner).getByText("2 messages moved. 2 can't be undone.")).toBeInTheDocument()
+      expect(within(banner).getByText("2 messages moved, 2 can't be undone")).toBeInTheDocument()
       expect(within(banner).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
     })
 
@@ -2181,10 +2312,7 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
       fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
 
-      await waitFor(() => expect(screen.getByText(/1 of 2 selected messages/i)).toBeInTheDocument())
-      const failureBanner = screen.getByRole('alert')
-      expect(within(failureBanner).getByText(/middle/i)).toBeInTheDocument()
-      expect(within(failureBanner).getByText(/imap_unavailable: connection reset/i)).toBeInTheDocument()
+      await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^1 not updated/))
       // Partial failure leaves the selection in place — the person can see exactly
       // what failed rather than having it silently cleared out from under them.
       expect(screen.getByText('2 selected')).toBeInTheDocument()
@@ -2642,6 +2770,7 @@ describe('MessageList', () => {
       expect(screen.queryByText('Newest')).not.toBeInTheDocument()
       // The destination message is gone: Undo can never succeed.
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     })
 
     it('bulk Undo drops items whose destination message is gone and keeps the others', async () => {
@@ -2669,16 +2798,18 @@ describe('MessageList', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
 
-      expect(await screen.findByText('1 message moved.')).toBeInTheDocument()
+      expect(await screen.findByText('2 not restored')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
       mockedMoveMessage.mockResolvedValueOnce({ newUid: 9, uidValidity: 7 })
-      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+      fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(3))
       expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 901, 'INBOX', 9)
-      await waitFor(() => expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument())
+      expect(await screen.findByText('Middle')).toBeInTheDocument()
     })
 
-    it('bulk Undo with one destination message gone removes the banner once nothing is left', async () => {
+    it('bulk Undo with one destination message gone leaves no Undo or Retry once nothing is left', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1, uidValidity: 7 }))
       mockedBulkMessageAction.mockResolvedValueOnce({
         results: [
@@ -2705,6 +2836,7 @@ describe('MessageList', () => {
 
       expect(await screen.findByText('1 not restored')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
     })
 
     describe('on search results', () => {

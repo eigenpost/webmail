@@ -1,6 +1,7 @@
-import { render, screen, fireEvent } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { act, render, screen, fireEvent } from '@testing-library/react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
+import { NOTIFICATION_REASON_MS } from '@/components/notification-settings-section'
 import { SettingsView } from '@/components/settings-view'
 import type { SessionContextValue } from '@/context/session-context'
 
@@ -110,5 +111,109 @@ describe('SettingsView', () => {
     fireEvent.click(screen.getByRole('link', { name: /back to mail/i }))
 
     expect(screen.getByText('Mailbox root')).toBeInTheDocument()
+  })
+})
+
+describe('SettingsView notifications', () => {
+  let permission: NotificationPermission
+  let answer: NotificationPermission
+  const requestPermission = vi.fn(async () => {
+    permission = answer
+    return answer
+  })
+
+  beforeEach(() => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+    permission = 'default'
+    answer = 'granted'
+    requestPermission.mockClear()
+    vi.stubGlobal('Notification', {
+      get permission() {
+        return permission
+      },
+      requestPermission,
+    })
+    window.localStorage.clear()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    window.localStorage.clear()
+  })
+
+  function openNotifications() {
+    renderSettingsView()
+    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    return screen.getByRole('switch', { name: 'New mail notifications' })
+  }
+
+  it('is off by default and asks nothing', () => {
+    const toggle = openNotifications()
+
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(requestPermission).not.toHaveBeenCalled()
+  })
+
+  it('asks for permission when turned on and stores it', async () => {
+    const toggle = openNotifications()
+
+    await act(async () => {
+      fireEvent.click(toggle)
+    })
+
+    expect(requestPermission).toHaveBeenCalledTimes(1)
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(window.localStorage.getItem('imapio.notifications')).toBe('on')
+  })
+
+  it('stays off with the reason when the browser refuses, briefly', async () => {
+    answer = 'denied'
+    const toggle = openNotifications()
+    vi.useFakeTimers()
+
+    await act(async () => {
+      fireEvent.click(toggle)
+    })
+
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(window.localStorage.getItem('imapio.notifications')).toBeNull()
+    expect(screen.getByRole('status')).toHaveTextContent('Blocked by the browser')
+    act(() => {
+      vi.advanceTimersByTime(NOTIFICATION_REASON_MS)
+    })
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+  })
+
+  it('turns off', async () => {
+    permission = 'granted'
+    window.localStorage.setItem('imapio.notifications', 'on')
+    const toggle = openNotifications()
+    expect(toggle).toHaveAttribute('aria-checked', 'true')
+
+    await act(async () => {
+      fireEvent.click(toggle)
+    })
+
+    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(window.localStorage.getItem('imapio.notifications')).toBeNull()
+  })
+
+  it('shows off when stored on but the browser no longer allows it', () => {
+    permission = 'denied'
+    window.localStorage.setItem('imapio.notifications', 'on')
+
+    expect(openNotifications()).toHaveAttribute('aria-checked', 'false')
+  })
+
+  it('is disabled without the Notification API', () => {
+    vi.unstubAllGlobals()
+    const saved = Object.getOwnPropertyDescriptor(window, 'Notification')
+    Reflect.deleteProperty(window, 'Notification')
+    try {
+      expect(openNotifications()).toHaveAttribute('aria-disabled', 'true')
+    } finally {
+      if (saved) Object.defineProperty(window, 'Notification', saved)
+    }
   })
 })

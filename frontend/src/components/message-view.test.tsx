@@ -1,7 +1,9 @@
-import { render, screen, waitFor, fireEvent } from '@testing-library/react'
+import { render as rtlRender, screen, waitFor, fireEvent, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
+import type { ComponentProps, ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageView } from '@/components/message-view'
+import { NotifyProvider } from '@/components/notice-host'
 import type { SpecialFolders } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
@@ -18,6 +20,23 @@ vi.mock('@/lib/api', async () => {
 
 import { copyMessage, downloadAuthorizedFile, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
+
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
+
+/** The bottom message (spec 014): the one notice with a Dismiss button. */
+function bottomMessage(role: 'alert' | 'status'): HTMLElement {
+  const found = screen
+    .getAllByRole(role)
+    .filter((element) => within(element).queryByRole('button', { name: 'Dismiss' }) !== null)
+  expect(found).toHaveLength(1)
+  return found[0]
+}
+
+function findBottomMessage(role: 'alert' | 'status'): Promise<HTMLElement> {
+  return waitFor(() => bottomMessage(role))
+}
 
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
@@ -596,6 +615,172 @@ describe('MessageView', () => {
     })
   })
 
+  describe('bottom message (014)', () => {
+    async function openArchived(props: Partial<ComponentProps<typeof MessageView>> = {}) {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={42}
+          uidValidity={7}
+          specialFolders={bothSpecialFolders}
+          {...props}
+        />,
+      )
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+    }
+
+    it('archive says "Archived" with an Undo that moves the message back by its new UID', async () => {
+      mockedMoveMessage
+        .mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+        .mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+      const onMessageRestored = vi.fn()
+      const onFoldersChanged = vi.fn()
+      await openArchived({ onMessageRestored, onFoldersChanged })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      const message = await findBottomMessage('status')
+      expect(message).toHaveTextContent(/^Archived/)
+      expect(screen.queryByRole('alert')).not.toBeInTheDocument()
+
+      fireEvent.click(within(message).getByRole('button', { name: 'Undo' }))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9))
+      await waitFor(() => expect(onMessageRestored).toHaveBeenCalledWith('INBOX', 42, 77, 7))
+      expect(onFoldersChanged).toHaveBeenCalledTimes(2)
+      await waitFor(() => expect(screen.queryByText('Archived')).not.toBeInTheDocument())
+    })
+
+    it('unarchive says "Moved to Inbox" and delete says "Deleted"', async () => {
+      mockedMoveMessage.mockResolvedValue({ newUid: 501, uidValidity: 9 })
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      const { unmount } = render(
+        <MessageView accountId="test" folder="Archive" uid={42} specialFolders={bothSpecialFolders} />,
+      )
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
+      expect(await findBottomMessage('status')).toHaveTextContent(/^Moved to Inbox/)
+      unmount()
+
+      await openArchived()
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      const deleted = await findBottomMessage('status')
+      expect(deleted).toHaveTextContent(/^Deleted/)
+      expect(within(deleted).getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    })
+
+    it('offers no Undo when the server reports no new UID', async () => {
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: null })
+      await openArchived()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      const message = await findBottomMessage('status')
+      expect(message).toHaveTextContent(/^Archived/)
+      expect(within(message).queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    })
+
+    it('a failed Undo is a danger message with Retry, but none once the message is gone', async () => {
+      const { ApiError } = await import('@/lib/api')
+      mockedMoveMessage
+        .mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+        .mockRejectedValueOnce(new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }))
+        .mockRejectedValueOnce(new ApiError({ status: 404, code: 'not_found', message: 'x' }))
+      const onMessageRestored = vi.fn()
+      await openArchived({ onMessageRestored })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(within(await findBottomMessage('status')).getByRole('button', { name: 'Undo' }))
+      const failed = await findBottomMessage('alert')
+      expect(failed).toHaveTextContent(/^Server unreachable/)
+
+      fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(3))
+      expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9)
+      const gone = await waitFor(() => {
+        const message = bottomMessage('alert')
+        expect(message).toHaveTextContent(/^Message not found/)
+        return message
+      })
+      expect(within(gone).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
+      expect(onMessageRestored).not.toHaveBeenCalled()
+    })
+
+    it('a failed archive, delete or mark unread is a danger bottom message, not inline', async () => {
+      const { ApiError } = await import('@/lib/api')
+      mockedMoveMessage
+        .mockRejectedValueOnce(new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }))
+        .mockRejectedValueOnce(new ApiError({ status: 404, code: 'not_found', message: 'x' }))
+      mockedSetMessageFlags.mockRejectedValueOnce(new ApiError({ status: 409, code: 'conflict', message: '' }))
+      await openArchived()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      expect(await findBottomMessage('alert')).toHaveTextContent(/^Server unreachable/)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      await waitFor(() => expect(bottomMessage('alert')).toHaveTextContent(/^Message not found/))
+
+      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      await waitFor(() =>
+        expect(bottomMessage('alert')).toHaveTextContent(/^Something went wrong performing that action$/),
+      )
+      expect(screen.getAllByRole('alert')).toHaveLength(1)
+    })
+
+    it('a failed attachment download is a danger bottom message naming it', async () => {
+      const boundary = 'B'
+      const raw = [
+        `Content-Type: multipart/mixed; boundary="${boundary}"`,
+        '',
+        `--${boundary}`,
+        'Content-Type: text/plain',
+        '',
+        'Body.',
+        `--${boundary}`,
+        'Content-Type: application/pdf; name="report.pdf"',
+        'Content-Disposition: attachment; filename="report.pdf"',
+        '',
+        'x',
+        `--${boundary}--`,
+        '',
+      ].join('\n')
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, raw))
+      mockedDownloadAuthorizedFile.mockRejectedValueOnce(new Error('network error'))
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      fireEvent.click(await screen.findByRole('button', { name: /report\.pdf/ }))
+      expect(await findBottomMessage('alert')).toHaveTextContent(/^Couldn't download "report\.pdf"/)
+    })
+
+    it('a failed print is a danger bottom message', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+
+      const appendChild = document.body.appendChild.bind(document.body)
+      const spy = vi.spyOn(document.body, 'appendChild').mockImplementation(<T extends Node>(node: T): T => {
+        const appended = appendChild(node)
+        if (node instanceof HTMLIFrameElement) Object.defineProperty(node, 'contentWindow', { value: null })
+        return appended
+      })
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /print/i }))
+      spy.mockRestore()
+
+      expect(await findBottomMessage('alert')).toHaveTextContent(/^Couldn't print this message/)
+    })
+
+    it('a body load error stays inline in the pane', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonErrorResponse(502, { error: 'imap_unavailable', message: 'down' }),
+      )
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      const alert = await screen.findByRole('alert')
+      await waitFor(() => expect(alert).toHaveTextContent('Server unreachable'))
+      expect(within(alert).queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
+    })
+  })
+
   describe('reply pre-fill', () => {
     it('calls onReply with To (sender), a Re:-prefixed subject, and a quoted plain-text body', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
@@ -775,7 +960,7 @@ describe('MessageView', () => {
       expect(initialValues.attachments[0].name).toBe('report.pdf')
     })
 
-    it("surfaces a notice but still forwards the rest when an attachment fails to fetch", async () => {
+    it('warns in the bottom message but still forwards when an attachment fails to fetch', async () => {
       vi.mocked(fetch)
         .mockResolvedValueOnce(textResponse(200, rawWithAttachment))
         .mockRejectedValueOnce(new Error('network error'))
@@ -789,7 +974,39 @@ describe('MessageView', () => {
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].attachments).toHaveLength(0)
-      expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't include the attachment/i)
+      const message = await findBottomMessage('alert')
+      expect(message).toHaveAttribute('data-tone', 'warning')
+      expect(message).toHaveTextContent(/^Couldn't include "report\.pdf"/)
+    })
+
+    it('several failed attachments give one warning for the forward', async () => {
+      const raw = rawWithAttachment.replace(
+        `--${boundary}--`,
+        [
+          `--${boundary}`,
+          'Content-Type: image/png; name="photo.png"',
+          'Content-Disposition: attachment; filename="photo.png"',
+          '',
+          'x',
+          `--${boundary}--`,
+        ].join('\n'),
+      )
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(textResponse(200, raw))
+        .mockRejectedValueOnce(new Error('network error'))
+        .mockResolvedValueOnce(new Response('', { status: 500 }))
+      const onReply = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
+
+      await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+      const message = await findBottomMessage('alert')
+      expect(message).toHaveAttribute('data-tone', 'warning')
+      expect(message).toHaveTextContent(/^Couldn't include 2 attachments/)
     })
 
     it('Forward is disabled until the message finishes loading', async () => {
@@ -828,7 +1045,7 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'More actions' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: /download/i }))
 
-      expect(await screen.findByRole('alert')).toHaveTextContent(/couldn't download this message/i)
+      expect(await findBottomMessage('alert')).toHaveTextContent(/^Couldn't download this message/)
     })
   })
 
@@ -985,8 +1202,10 @@ describe('MessageView', () => {
       fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
       fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
 
-      await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
+      const dialog = await screen.findByRole('alertdialog')
+      await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(/^Server unreachable$/))
       expect(screen.getByText('Permanently delete this message?')).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
     })
   })
 })

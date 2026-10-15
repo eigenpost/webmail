@@ -1,7 +1,8 @@
-import { act, fireEvent, render, screen, within } from '@testing-library/react'
+import { act, fireEvent, render as rtlRender, screen, within, type RenderOptions } from '@testing-library/react'
 import { StrictMode, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
+import { NotifyProvider } from '@/components/notice-host'
 import type { MessageListResponse, MessageSummary } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
@@ -13,6 +14,11 @@ import { fetchPreviews, listMessages } from '@/lib/api'
 
 const mockedListMessages = vi.mocked(listMessages)
 const mockedFetchPreviews = vi.mocked(fetchPreviews)
+
+/** The list reports results through the bottom message. */
+function render(ui: ReactNode, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
 
 const BASE = Date.UTC(2026, 6, 1)
 /** Rendering 50 rows is slow on a loaded machine. */

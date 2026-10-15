@@ -1,5 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NotifyProvider } from '@/components/notice-host'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { ApiError } from '@/lib/api'
 import type { UseRecoveryActionsResult } from '@/hooks/use-recovery-actions'
@@ -20,6 +22,28 @@ import { useRecoveryActions } from '@/hooks/use-recovery-actions'
 import { adminDisableTwoFactor } from '@/lib/api'
 
 const mockedUseRecoveryActions = vi.mocked(useRecoveryActions)
+
+/** Every render sits inside the app-level provider, as in the app. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
+
+/** The bottom message: the notice with a Dismiss button. */
+function findBottomMessage(role: 'status' | 'alert') {
+  return screen
+    .queryAllByRole(role)
+    .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
+}
+
+async function expectBottomMessage(role: 'status' | 'alert', tone: string, text: string) {
+  const notice = await waitFor(() => {
+    const found = findBottomMessage(role)
+    if (found === undefined) throw new Error(`no bottom message with role ${role}`)
+    return found
+  })
+  expect(notice).toHaveAttribute('data-tone', tone)
+  expect(notice.textContent).toBe(text)
+}
 
 function makeActionsResult(overrides: Partial<UseRecoveryActionsResult>): UseRecoveryActionsResult {
   return {
@@ -60,7 +84,7 @@ describe('AccountRecoverySection', () => {
     fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
 
     await waitFor(() => expect(adminDisableTwoFactor).toHaveBeenCalledWith('user-42'))
-    await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/disabled for user-42/i))
+    await expectBottomMessage('status', 'success', 'Two-factor authentication disabled for user-42')
     expect(refetch).toHaveBeenCalled()
   })
 
@@ -75,6 +99,45 @@ describe('AccountRecoverySection', () => {
     fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/no such person/i))
+    expect(findBottomMessage('alert')).toBeUndefined()
+  })
+
+  it('reports administrator_required as "Administrator only" in the bottom message', async () => {
+    vi.mocked(adminDisableTwoFactor).mockRejectedValueOnce(
+      new ApiError({ status: 403, code: 'administrator_required', message: 'nope' }),
+    )
+    mockedUseRecoveryActions.mockReturnValue(makeActionsResult({}))
+
+    render(<AccountRecoverySection />)
+    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: 'user-42' } })
+    fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
+
+    await expectBottomMessage('alert', 'danger', 'Administrator only')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('reports other failures with the server message in the bottom message', async () => {
+    vi.mocked(adminDisableTwoFactor).mockRejectedValueOnce(
+      new ApiError({ status: 500, code: 'invalid_request', message: 'boom' }),
+    )
+    mockedUseRecoveryActions.mockReturnValue(makeActionsResult({}))
+
+    render(<AccountRecoverySection />)
+    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: 'user-42' } })
+    fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
+
+    await expectBottomMessage('alert', 'danger', 'boom')
+  })
+
+  it('falls back to "Could not disable two-factor authentication" without a server message', async () => {
+    vi.mocked(adminDisableTwoFactor).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockedUseRecoveryActions.mockReturnValue(makeActionsResult({}))
+
+    render(<AccountRecoverySection />)
+    fireEvent.change(screen.getByLabelText('User ID'), { target: { value: 'user-42' } })
+    fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
+
+    await expectBottomMessage('alert', 'danger', 'Could not disable two-factor authentication')
   })
 
   it('renders the recovery action history table when actions exist', () => {

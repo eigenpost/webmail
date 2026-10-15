@@ -6,7 +6,8 @@
  * management (`account-settings-section.tsx`), folder create/rename/delete/subscribe
  * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
  * hover-menu placement, see that file's doc comment), two-factor authentication
- * (`two-factor-settings.tsx`), and — for administrators only — account recovery
+ * (`two-factor-settings.tsx`), new-mail notifications
+ * (`notification-settings-section.tsx`, spec 014), and — for administrators only — account recovery
  * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
  * enforcement stays server-side; this is UX, matching the former `/admin` route's
  * FR-019 comment). Quick account switching stays in `nav-user.tsx`'s account menu for
@@ -19,12 +20,13 @@ import { ArrowLeftIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
+import { NotificationSettingsSection } from '@/components/notification-settings-section'
 import { TwoFactorSettings } from '@/components/two-factor-settings'
 import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
 
-type SettingsTab = 'accounts' | 'folders' | 'security' | 'recovery'
+type SettingsTab = 'accounts' | 'folders' | 'notifications' | 'security' | 'recovery'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -34,6 +36,7 @@ export function SettingsView() {
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'accounts', label: 'Accounts' },
     { id: 'folders', label: 'Folders' },
+    { id: 'notifications', label: 'Notifications' },
     { id: 'security', label: 'Security' },
     ...(isAdministrator ? [{ id: 'recovery' as const, label: 'Recovery' }] : []),
   ]
@@ -72,6 +75,7 @@ export function SettingsView() {
         <main className="min-h-0 flex-1 overflow-y-auto p-6">
           {tab === 'accounts' && <AccountSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
+          {tab === 'notifications' && <NotificationSettingsSection />}
           {tab === 'security' && <TwoFactorSettings />}
           {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
         </main>

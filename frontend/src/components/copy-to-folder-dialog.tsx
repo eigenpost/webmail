@@ -3,9 +3,9 @@
  * without removing it from where it already is (User Story 4, FR-013,
  * `specs/006-search-and-folder-management-frontend`). Follows the same
  * `Dialog`-wrapping-a-small-form-with-pending/error-state pattern as
- * `add-account-dialog.tsx`, with an added inline success state (research.md §8: "the
- * UI confirms the copy succeeded") rather than closing silently on success — there is
- * no toast/notification system in this app to rely on instead.
+ * `add-account-dialog.tsx`. A successful copy closes the dialog and reports "Copied to
+ * {folder}" in the bottom message (spec 014, contracts/notices.md); a failure stays in
+ * the open dialog.
  *
  * The destination list is populated from `folders` — the same `Folder[]` `App.tsx`
  * already fetches via its one shared `useFolders` call, passed down as a prop rather
@@ -25,6 +25,7 @@ import {
 } from '@/components/ui/dialog'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useNotify } from '@/context/notify-context'
 import { ApiError, copyMessage, isUidValidityChanged } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 
@@ -53,7 +54,6 @@ type CopyState =
   | { status: 'idle' }
   | { status: 'pending' }
   | { status: 'error'; message: string }
-  | { status: 'success'; destFolder: string }
 
 function describeCopyError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -87,6 +87,7 @@ export function CopyToFolderDialog({
   const [destFolder, setDestFolder] = useState('')
   const [state, setState] = useState<CopyState>({ status: 'idle' })
   const formId = useId()
+  const notify = useNotify()
 
   // Copying a message into the folder it's already in isn't a meaningful action
   // (spec.md's Edge Cases) — excluded here rather than left for the server to reject.
@@ -103,11 +104,13 @@ export function CopyToFolderDialog({
   async function handleCopy(event?: FormEvent) {
     event?.preventDefault()
     if (!destFolder) return
+    const startedAt = Date.now()
     setState({ status: 'pending' })
     try {
       const result = await copyMessage(accountId, folder, uid, destFolder, uidValidity)
-      setState({ status: 'success', destFolder })
       onCopied?.({ destFolder, newUid: result.newUid })
+      handleOpenChange(false)
+      notify({ tone: 'success', text: `Copied to ${destFolder}`, startedAt })
     } catch (err) {
       setState({ status: 'error', message: describeCopyError(err) })
       if (isUidValidityChanged(err)) onUidValidityChanged?.()
@@ -130,42 +133,30 @@ export function CopyToFolderDialog({
           </div>
         )}
 
-        {state.status === 'success' ? (
-          <div role="status" className="rounded-lg bg-primary/10 p-3 text-sm">
-            Copied to &quot;{state.destFolder}&quot;.
-          </div>
-        ) : (
-          <form id={formId} onSubmit={(event) => void handleCopy(event)} className="flex flex-col gap-1.5">
-            <Label htmlFor={`${formId}-dest-folder`}>Destination folder</Label>
-            {noDestinationsAvailable ? (
-              <p className="text-sm text-muted-foreground">No other folders are available to copy into.</p>
-            ) : (
-              <Select value={destFolder} onValueChange={(value) => setDestFolder(value ?? '')} disabled={pending}>
-                <SelectTrigger id={`${formId}-dest-folder`} className="w-full">
-                  <SelectValue placeholder="Choose a folder…" />
-                </SelectTrigger>
-                <SelectContent>
-                  {destinations.map((candidate) => (
-                    <SelectItem key={candidate.name} value={candidate.name}>
-                      {candidate.name}
-                    </SelectItem>
-                  ))}
-                </SelectContent>
-              </Select>
-            )}
-          </form>
-        )}
+        <form id={formId} onSubmit={(event) => void handleCopy(event)} className="flex flex-col gap-1.5">
+          <Label htmlFor={`${formId}-dest-folder`}>Destination folder</Label>
+          {noDestinationsAvailable ? (
+            <p className="text-sm text-muted-foreground">No other folders are available to copy into.</p>
+          ) : (
+            <Select value={destFolder} onValueChange={(value) => setDestFolder(value ?? '')} disabled={pending}>
+              <SelectTrigger id={`${formId}-dest-folder`} className="w-full">
+                <SelectValue placeholder="Choose a folder…" />
+              </SelectTrigger>
+              <SelectContent>
+                {destinations.map((candidate) => (
+                  <SelectItem key={candidate.name} value={candidate.name}>
+                    {candidate.name}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          )}
+        </form>
 
         <DialogFooter>
-          {state.status === 'success' ? (
-            <Button type="button" onClick={() => handleOpenChange(false)}>
-              Done
-            </Button>
-          ) : (
-            <Button type="submit" form={formId} disabled={pending || !destFolder || noDestinationsAvailable}>
-              {pending ? 'Copying…' : 'Copy'}
-            </Button>
-          )}
+          <Button type="submit" form={formId} disabled={pending || !destFolder || noDestinationsAvailable}>
+            {pending ? 'Copying…' : 'Copy'}
+          </Button>
         </DialogFooter>
       </DialogContent>
     </Dialog>

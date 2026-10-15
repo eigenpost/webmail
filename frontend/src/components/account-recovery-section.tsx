@@ -20,12 +20,16 @@
  *
  * Below the disable-2FA action, a reviewable audit history (FR-021) lists every
  * recovery action recorded so far, via `use-recovery-actions.ts`.
+ *
+ * The disable result goes to the bottom message (spec 014), except "no such person",
+ * which is about the User ID field and stays next to it.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useNotify } from '@/context/notify-context'
 import { useRecoveryActions } from '@/hooks/use-recovery-actions'
 import { adminDisableTwoFactor, ApiError } from '@/lib/api'
 
@@ -33,33 +37,35 @@ export function AccountRecoverySection() {
   const [userId, setUserId] = useState('')
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const formId = useId()
+  const notify = useNotify()
 
   const { data: actions, error: actionsError, loading: actionsLoading, refetch } = useRecoveryActions()
 
   async function handleDisable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setErrorMessage(null)
-    setSuccessMessage(null)
     const trimmedUserId = userId.trim()
     if (!trimmedUserId) return
 
+    const startedAt = Date.now()
     setBusy(true)
     try {
       await adminDisableTwoFactor(trimmedUserId)
-      setSuccessMessage(`Two-factor authentication disabled for ${trimmedUserId}.`)
+      notify({ tone: 'success', text: `Two-factor authentication disabled for ${trimmedUserId}`, startedAt })
       setUserId('')
       refetch()
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'administrator_required') {
-        setErrorMessage('You do not have administrator privileges to perform this action.')
-      } else if (err instanceof ApiError && err.code === 'not_found') {
+      if (err instanceof ApiError && err.code === 'not_found') {
         setErrorMessage('No such person was found. Please check the user ID and try again.')
+      } else if (err instanceof ApiError && err.code === 'administrator_required') {
+        notify({ tone: 'danger', text: 'Administrator only', startedAt })
       } else {
-        setErrorMessage(
-          err instanceof ApiError ? err.message : 'Could not disable two-factor authentication. Please try again.',
-        )
+        notify({
+          tone: 'danger',
+          text: err instanceof ApiError && err.message ? err.message : 'Could not disable two-factor authentication',
+          startedAt,
+        })
       }
     } finally {
       setBusy(false)
@@ -78,12 +84,6 @@ export function AccountRecoverySection() {
         {errorMessage && (
           <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
             {errorMessage}
-          </div>
-        )}
-
-        {successMessage && (
-          <div role="status" className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400">
-            {successMessage}
           </div>
         )}
 

@@ -1,6 +1,8 @@
-import { render, screen, fireEvent } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, type RenderOptions } from '@testing-library/react'
+import { useState, type ReactElement } from 'react'
 import { describe, expect, it, vi } from 'vitest'
-import { ComposeView } from '@/components/compose-view'
+import { ComposeView, type ComposeViewProps } from '@/components/compose-view'
+import { NotifyProvider } from '@/components/notice-host'
 import { ApiError } from '@/lib/api'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
 
@@ -21,6 +23,36 @@ function makeResult(overrides: Partial<UseSendMessageResult>): UseSendMessageRes
     reset: vi.fn(),
     ...overrides,
   }
+}
+
+/** Every render sits inside the app-level provider, as in the app. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
+
+function renderCompose(props: Partial<ComposeViewProps> = {}) {
+  return render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} {...props} />)
+}
+
+/** The bottom message: the one notice with a Dismiss button. */
+function expectBottomMessage(role: 'status' | 'alert', tone: string, text: string) {
+  const notice = screen
+    .getAllByRole(role)
+    .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
+  if (notice === undefined) throw new Error(`no bottom message with role ${role}`)
+  expect(notice).toHaveAttribute('data-tone', tone)
+  expect(notice.textContent).toBe(text)
+  return notice
+}
+
+/** An inline compose error: no Dismiss button, and the only alert on screen. */
+function expectInline(text: string) {
+  const alerts = screen.getAllByRole('alert')
+  expect(alerts).toHaveLength(1)
+  const [inline] = alerts
+  expect(inline).toHaveTextContent(text)
+  expect(inline.querySelector('[aria-label="Dismiss"]')).toBeNull()
+  return inline
 }
 
 function fillRequiredFields() {
@@ -106,7 +138,54 @@ describe('ComposeView', () => {
     expect(screen.getByRole('button', { name: /sending/i })).toBeDisabled()
   })
 
-  it('renders a full-success state distinctly, listing accepted recipients', () => {
+  /** Compose as App mounts it: `onClose` unmounts it. */
+  function renderClosable(onClosed = vi.fn()) {
+    function Host() {
+      const [open, setOpen] = useState(true)
+      return open ? (
+        <ComposeView
+          accountId="test"
+          fromAddress="alice@example.com"
+          onClose={() => {
+            onClosed()
+            setOpen(false)
+          }}
+        />
+      ) : null
+    }
+    render(<Host />)
+    return onClosed
+  }
+
+  it('closes compose after a full send and shows "Sent" as a success bottom message', () => {
+    mockedUseSendMessage.mockReturnValue(
+      makeResult({
+        status: 'sent',
+        result: { accepted: ['a@example.com'], rejected: {}, messageId: '<1@x>', sentCopy: 'saved', draftRemoved: null },
+      }),
+    )
+
+    const onClosed = renderClosable()
+
+    expect(onClosed).toHaveBeenCalledTimes(1)
+    expect(screen.queryByRole('heading', { name: 'New message' })).not.toBeInTheDocument()
+    expectBottomMessage('status', 'success', 'Sent')
+  })
+
+  it('treats a Sent copy kept by the server as a plain "Sent"', () => {
+    mockedUseSendMessage.mockReturnValue(
+      makeResult({
+        status: 'sent',
+        result: { accepted: ['a@example.com'], rejected: {}, messageId: '<1@x>', sentCopy: 'server', draftRemoved: null },
+      }),
+    )
+
+    renderClosable()
+
+    expectBottomMessage('status', 'success', 'Sent')
+  })
+
+  it('warns when the Sent copy failed, and still closes', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'sent',
@@ -114,19 +193,20 @@ describe('ComposeView', () => {
           accepted: ['a@example.com'],
           rejected: {},
           messageId: '<1@x>',
-          sentCopy: 'saved',
+          sentCopy: 'failed',
+          sentCopyError: 'APPEND failed',
           draftRemoved: null,
         },
       }),
     )
 
-    render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
+    const onClosed = renderClosable()
 
-    expect(screen.getByRole('status')).toHaveTextContent(/^Sent$/)
-    expect(screen.queryByLabelText('To')).not.toBeInTheDocument()
+    expect(onClosed).toHaveBeenCalledTimes(1)
+    expectBottomMessage('alert', 'warning', 'Sent, but not saved to Sent')
   })
 
-  it('renders a partial-success state distinctly, listing accepted and rejected recipients with reasons', () => {
+  it('keeps compose open after a partial send', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'sent',
@@ -140,16 +220,79 @@ describe('ComposeView', () => {
       }),
     )
 
-    render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
+    const onClosed = renderClosable()
 
-    const alert = screen.getByRole('alert')
-    expect(alert).toHaveTextContent(/not to everyone/i)
-    expect(alert).toHaveTextContent('ok@example.com')
-    expect(alert).toHaveTextContent('bad@example.com')
-    expect(alert).toHaveTextContent('mailbox unavailable')
+    expect(onClosed).not.toHaveBeenCalled()
+    expect(screen.getByLabelText('To')).toBeInTheDocument()
   })
 
-  it('renders a distinct message for imap_unavailable send errors', () => {
+  it('reports the partial-send warning when a partial send also lost its Sent copy', () => {
+    mockedUseSendMessage.mockReturnValue(
+      makeResult({
+        status: 'sent',
+        result: {
+          accepted: ['ok@example.com'],
+          rejected: { 'bad@example.com': 'mailbox unavailable' },
+          messageId: '<1@x>',
+          sentCopy: 'failed',
+          sentCopyError: 'APPEND failed',
+          draftRemoved: null,
+        },
+      }),
+    )
+
+    renderCompose()
+
+    expectBottomMessage('alert', 'warning', 'Not delivered to bad@example.com')
+  })
+
+  it('reports a partial send as one warning naming the rejected addresses, without reasons', () => {
+    mockedUseSendMessage.mockReturnValue(
+      makeResult({
+        status: 'sent',
+        result: {
+          accepted: ['ok@example.com'],
+          rejected: { 'bad@example.com': 'mailbox unavailable' },
+          messageId: '<1@x>',
+          sentCopy: 'saved',
+          draftRemoved: null,
+        },
+      }),
+    )
+
+    renderCompose()
+
+    const notice = expectBottomMessage('alert', 'warning', 'Not delivered to bad@example.com')
+    expect(notice).not.toHaveTextContent('mailbox unavailable')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+  })
+
+  it('names the first three rejected addresses and counts the rest in a partial send', () => {
+    mockedUseSendMessage.mockReturnValue(
+      makeResult({
+        status: 'sent',
+        result: {
+          accepted: ['ok@example.com'],
+          rejected: {
+            'a@example.com': '550 no such user',
+            'b@example.com': '550 no such user',
+            'c@example.com': '550 no such user',
+            'd@example.com': '550 no such user',
+            'e@example.com': '550 no such user',
+          },
+          messageId: '<1@x>',
+          sentCopy: 'saved',
+          draftRemoved: null,
+        },
+      }),
+    )
+
+    renderCompose()
+
+    expectBottomMessage('alert', 'warning', 'Not delivered to a@example.com, b@example.com, c@example.com +2')
+  })
+
+  it('reports imap_unavailable as a danger bottom message and keeps the draft open', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'error',
@@ -157,12 +300,15 @@ describe('ComposeView', () => {
       }),
     )
 
-    render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
+    renderCompose({ initialValues: { to: 'bob@example.com', subject: 'Hello', body: 'Body text' } })
 
-    expect(screen.getByText('Server unreachable')).toBeInTheDocument()
+    expectBottomMessage('alert', 'danger', 'Server unreachable')
+    expect(screen.getByLabelText('To')).toHaveValue('bob@example.com')
+    expect(screen.getByLabelText('Subject')).toHaveValue('Hello')
+    expect(screen.getByLabelText('Message')).toHaveValue('Body text')
   })
 
-  it('renders a distinct message for reauth_required send errors', () => {
+  it('reports reauth_required as a danger bottom message', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'error',
@@ -170,12 +316,26 @@ describe('ComposeView', () => {
       }),
     )
 
-    render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
+    renderCompose()
 
-    expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
+    expectBottomMessage('alert', 'danger', 'Sign in again')
   })
 
-  it('surfaces the server message inline for invalid_request errors', () => {
+  it('reports other send failures with the server message as a danger bottom message', () => {
+    mockedUseSendMessage.mockReturnValue(
+      makeResult({
+        status: 'error',
+        error: new ApiError({ status: 500, code: 'internal_error', message: 'SMTP server closed the connection' }),
+      }),
+    )
+
+    renderCompose()
+
+    expectBottomMessage('alert', 'danger', 'SMTP server closed the connection')
+    expect(screen.getByLabelText('To')).toBeInTheDocument()
+  })
+
+  it('keeps invalid_request inline in compose (field validation)', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'error',
@@ -183,25 +343,12 @@ describe('ComposeView', () => {
       }),
     )
 
-    render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
+    renderCompose()
 
-    expect(screen.getByText('subject is required')).toBeInTheDocument()
+    expectInline('subject is required')
   })
 
-  it('surfaces the server message for send_rejected errors', () => {
-    mockedUseSendMessage.mockReturnValue(
-      makeResult({
-        status: 'error',
-        error: new ApiError({ status: 422, code: 'send_rejected', message: 'all recipients rejected' }),
-      }),
-    )
-
-    render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
-
-    expect(screen.getByText('all recipients rejected')).toBeInTheDocument()
-  })
-
-  it('lists per-recipient rejection reasons for send_rejected errors when provided', () => {
+  it('keeps send_rejected inline under the recipients with per-address reasons', () => {
     mockedUseSendMessage.mockReturnValue(
       makeResult({
         status: 'error',
@@ -209,14 +356,20 @@ describe('ComposeView', () => {
           status: 422,
           code: 'send_rejected',
           message: 'all recipients rejected',
-          rejected: { 'bad@example.com': '550 no such user' },
+          rejected: { 'bad@example.com': '550 no such user', 'bob@example.com': '552 mailbox full' },
         }),
       }),
     )
 
-    render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
+    renderCompose()
 
-    expect(screen.getByText('bad@example.com: 550 no such user')).toBeInTheDocument()
+    const inline = expectInline('all recipients rejected')
+    expect(inline).toHaveTextContent('bad@example.com: 550 no such user')
+    expect(inline).toHaveTextContent('bob@example.com: 552 mailbox full')
+    // Under the recipients, above Subject.
+    const subject = screen.getByLabelText('Subject')
+    expect(inline.compareDocumentPosition(subject) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    expect(screen.getByLabelText('To').compareDocumentPosition(inline) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
   })
 
   it('calls reset() and onClose() when discarded', () => {
