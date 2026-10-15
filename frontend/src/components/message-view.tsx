@@ -24,7 +24,7 @@
  * pane stayed blank despite a successful 200 response, and it couldn't observe the
  * per-`ApiErrorCode` error states FolderList/MessageList already have either.
  */
-import { useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
 import DOMPurify from 'dompurify'
 import {
   ArchiveIcon,
@@ -37,6 +37,7 @@ import {
   FileArchiveIcon,
   FileIcon,
   FileTextIcon,
+  FolderInputIcon,
   ForwardIcon,
   ImageIcon,
   MailIcon,
@@ -77,6 +78,9 @@ import {
   DropdownMenuContent,
   DropdownMenuItem,
   DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -85,9 +89,10 @@ import type { ComposeInitialValues } from '@/components/compose-view'
 import type { ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
-import { describeActionError, describeMove } from '@/components/message-list/helpers'
+import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, type NotifyInput } from '@/context/notify-context'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -96,11 +101,15 @@ function ToolbarIconButton({
   label,
   onClick,
   disabled,
+  className,
+  buttonRef,
   children,
 }: {
   label: string
   onClick?: () => void
   disabled?: boolean
+  className?: string
+  buttonRef?: Ref<HTMLButtonElement>
   children: React.ReactNode
 }) {
   return (
@@ -108,12 +117,14 @@ function ToolbarIconButton({
       <TooltipTrigger
         render={
           <Button
+            ref={buttonRef}
             type="button"
             variant="ghost"
             size="icon-sm"
             onClick={onClick}
             disabled={disabled}
             aria-label={label}
+            className={className}
           />
         }
       >
@@ -223,6 +234,23 @@ export interface MessageViewProps {
   onBack?: () => void
   /** The phone's menu button, at the start of the header. */
   menuButton?: ReactNode
+}
+
+/** A header action, defined once and rendered as an icon button or a More item. */
+interface PaneAction {
+  label: string
+  icon?: ReactNode
+  onSelect: () => void
+  disabled?: boolean
+  destructive?: boolean
+}
+
+/** Folding buttons show while the header is at least 32rem wide (the three-track
+ * layout's room) and move into More below that (spec 015, contracts/layout.md). */
+const FOLDING_BUTTON = 'hidden @min-[32rem]:inline-flex'
+
+function isHidden(element: HTMLElement | null): boolean {
+  return element !== null && window.getComputedStyle(element).display === 'none'
 }
 
 /** A move made from the pane, kept only in its bottom message's Undo. */
@@ -392,6 +420,13 @@ export function MessageView({
   // "removed" for it, so `gone` is not shown meanwhile (F10).
   const [movingKey, setMovingKey] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
+  // Back is for the one-pane layout only (below 1024 px, spec 015).
+  const layoutMode = useLayoutMode()
+  const showBack = onBack !== undefined && layoutMode !== 'desktop'
+  // Whether the header was narrow when More last opened: its folding buttons are
+  // hidden by the container query, so More lists them instead.
+  const foldProbeRef = useRef<HTMLButtonElement>(null)
+  const [folded, setFolded] = useState(false)
 
   // Results go to the bottom message (spec 014). The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
@@ -873,23 +908,93 @@ export function MessageView({
     }
   }
 
+  const loaded = state.status === 'done'
+  const replyAction: PaneAction = { label: 'Reply', icon: <ReplyIcon />, onSelect: handleReply }
+  const replyAllAction: PaneAction = { label: 'Reply All', icon: <ReplyAllIcon />, onSelect: handleReplyAll }
+  const archiveAction: PaneAction | null = specialFolders?.archive
+    ? {
+        label: isViewingArchive ? 'Unarchive' : 'Archive',
+        icon: isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+        onSelect: () => void handleArchiveToggle(),
+        disabled: actionPending,
+      }
+    : null
+  const deleteAction: PaneAction | null = specialFolders?.trash
+    ? { label: 'Delete', icon: <Trash2Icon />, onSelect: () => void handleDelete(), disabled: actionPending }
+    : null
+  const markUnreadAction: PaneAction | null = showsReadState
+    ? { label: 'Mark unread', icon: <MailIcon />, onSelect: () => void handleMarkUnread(), disabled: actionPending }
+    : null
+  // Buttons while the header is wide, the top of More while it is narrow.
+  const foldingActions = [replyAllAction, markUnreadAction].filter((action) => action !== null)
+  // Always in More.
+  const menuGroups: PaneAction[][] = [
+    [
+      { label: 'Forward', icon: <ForwardIcon />, onSelect: () => void handleForward(), disabled: !loaded },
+      { label: 'Download', icon: <DownloadIcon />, onSelect: () => void handleDownload(), disabled: !loaded },
+      { label: 'Print', icon: <PrinterIcon />, onSelect: handlePrint, disabled: !loaded },
+    ],
+    [{ label: 'View raw source', onSelect: () => setShowRaw(true) }],
+    [{ label: 'Copy to folder', icon: <CopyIcon />, onSelect: () => setCopyDialogOpen(true) }],
+  ]
+  const moveDestinations = (folders ?? []).filter(
+    (candidate) => candidate.name !== currentFolder && !isComposeOnlyFolder(candidate),
+  )
+  const permanentDeleteAction: PaneAction | null = isViewingTrash
+    ? {
+        label: 'Permanently delete',
+        icon: <Trash2Icon />,
+        onSelect: () => setPermanentDeleteOpen(true),
+        destructive: true,
+      }
+    : null
+
+  function actionButton(action: PaneAction, options: { folds?: boolean; ref?: Ref<HTMLButtonElement> } = {}) {
+    return (
+      <ToolbarIconButton
+        label={action.label}
+        onClick={action.onSelect}
+        disabled={action.disabled}
+        className={options.folds ? FOLDING_BUTTON : undefined}
+        buttonRef={options.ref}
+      >
+        {action.icon}
+      </ToolbarIconButton>
+    )
+  }
+
+  function actionItem(action: PaneAction) {
+    return (
+      <DropdownMenuItem
+        key={action.label}
+        variant={action.destructive ? 'destructive' : 'default'}
+        onClick={action.onSelect}
+        disabled={action.disabled}
+      >
+        {action.icon}
+        {action.label}
+      </DropdownMenuItem>
+    )
+  }
+
   return (
-    <div className="flex h-full flex-col overflow-auto">
-      <div className="flex flex-col gap-1 border-b p-3">
-        {/* Below 1024 px a plain row (Back and the menu first, actions pushed right);
-            from 1024 px three tracks, the outer two pinned to equal `1fr` widths so
-            the nav cluster in the middle sits truly centered on the bar's full width,
-            regardless of how wide the action-icon group on the right ends up being. */}
-        <div className="flex items-center gap-2 lg:grid lg:grid-cols-[1fr_auto_1fr]">
+    <div className="flex h-full min-w-0 flex-col overflow-auto">
+      {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
+      <div className="@container flex flex-col gap-1 border-b p-3">
+        {/* Narrow: a plain row (Back and the menu first, actions pushed right). Wide:
+            three tracks, the outer two pinned to equal `1fr` widths so the nav cluster
+            in the middle sits truly centered on the bar's full width, regardless of how
+            wide the action-icon group on the right ends up being. */}
+        <div className="flex items-center gap-2 @min-[32rem]:grid @min-[32rem]:grid-cols-[1fr_auto_1fr]">
           <div className="flex items-center gap-0.5">
-            {onBack && (
+            {showBack && (
               <ToolbarIconButton label="Back" onClick={onBack}>
                 <ArrowLeftIcon />
               </ToolbarIconButton>
             )}
             {menuButton}
           </div>
-          <div className="flex items-center justify-self-center gap-0.5">
+          <div className="flex shrink-0 items-center justify-self-center gap-0.5">
             <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
               <ChevronLeftIcon />
             </ToolbarIconButton>
@@ -900,81 +1005,64 @@ export function MessageView({
               <ChevronRightIcon />
             </ToolbarIconButton>
           </div>
-          <div className="ml-auto flex items-center justify-self-end gap-0.5 lg:ml-0">
-            <ToolbarIconButton label="Reply" onClick={handleReply}>
-              <ReplyIcon />
-            </ToolbarIconButton>
-            <ToolbarIconButton label="Reply All" onClick={handleReplyAll}>
-              <ReplyAllIcon />
-            </ToolbarIconButton>
-            {specialFolders?.archive &&
-              (isViewingArchive ? (
-                <ToolbarIconButton
-                  label="Unarchive"
-                  onClick={() => void handleArchiveToggle()}
-                  disabled={actionPending}
-                >
-                  <ArchiveRestoreIcon />
-                </ToolbarIconButton>
-              ) : (
-                <ToolbarIconButton
-                  label="Archive"
-                  onClick={() => void handleArchiveToggle()}
-                  disabled={actionPending}
-                >
-                  <ArchiveIcon />
-                </ToolbarIconButton>
-              ))}
-            {specialFolders?.trash && (
-              <ToolbarIconButton label="Delete" onClick={() => void handleDelete()} disabled={actionPending}>
-                <Trash2Icon />
-              </ToolbarIconButton>
-            )}
-            {showsReadState && (
-              <ToolbarIconButton label="Mark unread" onClick={() => void handleMarkUnread()} disabled={actionPending}>
-                <MailIcon />
-              </ToolbarIconButton>
-            )}
-            <DropdownMenu>
+          <div className="ml-auto flex shrink-0 items-center justify-self-end gap-0.5 @min-[32rem]:ml-0">
+            {actionButton(replyAction)}
+            {actionButton(replyAllAction, { folds: true, ref: foldProbeRef })}
+            {archiveAction && actionButton(archiveAction)}
+            {deleteAction && actionButton(deleteAction)}
+            {markUnreadAction && actionButton(markUnreadAction, { folds: true })}
+            <DropdownMenu
+              onOpenChange={(open) => {
+                if (open) setFolded(isHidden(foldProbeRef.current))
+              }}
+            >
               <Tooltip>
                 <TooltipTrigger
                   render={
                     <DropdownMenuTrigger
-                      render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />}
+                      render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />}
                     />
                   }
                 >
                   <MoreVerticalIcon />
                 </TooltipTrigger>
-                <TooltipContent>More actions</TooltipContent>
+                <TooltipContent>More</TooltipContent>
               </Tooltip>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void handleForward()} disabled={state.status !== 'done'}>
-                  <ForwardIcon />
-                  Forward
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void handleDownload()} disabled={state.status !== 'done'}>
-                  <DownloadIcon />
-                  Download
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={handlePrint} disabled={state.status !== 'done'}>
-                  <PrinterIcon />
-                  Print
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setShowRaw(true)}>View raw source</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setCopyDialogOpen(true)}>
-                  <CopyIcon />
-                  Copy to folder
-                </DropdownMenuItem>
-                {isViewingTrash && (
+              <DropdownMenuContent align="end" className="w-auto">
+                {folded && (
+                  <>
+                    {foldingActions.map(actionItem)}
+                    <DropdownMenuSeparator />
+                  </>
+                )}
+                {menuGroups.map((group, index) => (
+                  <Fragment key={group[0].label}>
+                    {index > 0 && <DropdownMenuSeparator />}
+                    {group.map(actionItem)}
+                  </Fragment>
+                ))}
+                {moveDestinations.length > 0 && (
+                  <DropdownMenuSub>
+                    <DropdownMenuSubTrigger disabled={actionPending}>
+                      <FolderInputIcon />
+                      Move to
+                    </DropdownMenuSubTrigger>
+                    <DropdownMenuSubContent>
+                      {moveDestinations.map((candidate) => (
+                        <DropdownMenuItem
+                          key={candidate.name}
+                          onClick={() => void moveOpenMessage(candidate.name, 'moved')}
+                        >
+                          {candidate.name}
+                        </DropdownMenuItem>
+                      ))}
+                    </DropdownMenuSubContent>
+                  </DropdownMenuSub>
+                )}
+                {permanentDeleteAction && (
                   <>
                     <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onClick={() => setPermanentDeleteOpen(true)}>
-                      <Trash2Icon />
-                      Permanently delete
-                    </DropdownMenuItem>
+                    {actionItem(permanentDeleteAction)}
                   </>
                 )}
               </DropdownMenuContent>
@@ -982,12 +1070,12 @@ export function MessageView({
           </div>
         </div>
         <h1 className="text-base font-semibold wrap-break-word">{decodeEncodedWords(subject)}</h1>
-        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-          <span className="wrap-break-word">
+        <div className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
+          <span className="truncate" title={decodeEncodedWords(from)}>
             <span className="font-medium text-foreground">From:</span> {decodeEncodedWords(from)}
           </span>
           {to && (
-            <span className="wrap-break-word">
+            <span className="truncate" title={decodeEncodedWords(to)}>
               <span className="font-medium text-foreground">To:</span> {decodeEncodedWords(to)}
             </span>
           )}
