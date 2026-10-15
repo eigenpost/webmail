@@ -13,8 +13,24 @@
 //     every change committed before the request began -- by other requests,
 //     other connections or other mail clients. A selected folder's view is
 //     never carried from one request to the next.
-//   - A session idle longer than LivenessAfter is NOOP-checked before it is
-//     lent, and replaced if the check fails.
+//   - Liveness: a session idle longer than LivenessAfter is NOOP-checked
+//     before it is lent, and replaced if the check fails. One stale idle
+//     session says nothing about the server; its replacement's connect
+//     decides.
+//   - Health (health.go, specs/013): each account is reachable or
+//     unreachable. A connect or command the server did not answer marks it
+//     unreachable, which cancels its in-flight leases; any answer marks it
+//     reachable. While unreachable, Lease fails fast with a 502
+//     (ErrNotAnswering) without dialing, except one trial lease per
+//     UnreachableRecheck for an account not probed within ProbedRecently. Each change is logged once (Warn down, Info up)
+//     and told to SubscribeHealth callers; nothing logs above Debug in
+//     between (log.go).
+//   - Probes (probe.go): Probe sends one NOOP, on an idle session or a
+//     fresh connection, within ProbeTimeout, ungated by health; it is how
+//     the live prober finds out the server is back. A command on a leased
+//     session that makes no progress for StallAfter starts an early probe
+//     on another connection, which fails the stalled lease fast if the
+//     server is down.
 //   - Sessions are keyed by account ID plus a fingerprint of the
 //     credentials, so a session made with old credentials is never lent
 //     after they change.
@@ -63,6 +79,22 @@ type Pool struct {
 	closed        bool
 	// watchSeq orders watch sessions by registration.
 	watchSeq uint64
+	// health holds the accounts whose server is not answering, or that
+	// have health subscribers (health.go).
+	health map[string]*accountHealth
+	// downs numbers the transitions to unreachable, across accounts, so
+	// each outage has its own (health.go).
+	downs uint64
+	// probing holds the accounts with a probe running (probe.go).
+	probing map[string]bool
+	// probed holds when each account's last probe ended, so admitLocked
+	// can tell a watched account (no trial leases) from an unwatched one.
+	// The reaper drops entries older than ProbedRecently (probe.go).
+	probed map[string]time.Time
+	// quiet holds the IDs of the accounts marked unreachable, read by
+	// quietHandler without p.mu (health.go, log.go). Written under p.mu
+	// with the health state.
+	quiet sync.Map
 
 	stop     chan struct{}
 	reaperWG sync.WaitGroup
@@ -87,11 +119,17 @@ type accountSlot struct {
 	idle     []idleSession // LIFO: the warmest session is lent first
 	inUse    int           // leased plus being connected
 	watching int           // watch sessions, including ones being connected
+	// probing counts probe connections being opened or checked; they may
+	// take the slot one past PerAccount (probe.go).
+	probing int
 	// watchers are the open watch sessions, closed with the slot, each
 	// with the order it registered in (the lowest is the oldest).
 	watchers map[*imap.Session]uint64
 	waiters  []chan struct{} // FIFO
 	closing  bool
+	// cancelers end this slot's in-flight leases and lease connects when
+	// the account goes unreachable (health.go).
+	cancelers map[*canceler]struct{}
 
 	// Connect backoff after failures that aren't credential rejections.
 	failures int
@@ -105,7 +143,7 @@ type idleSession struct {
 }
 
 func (sl *accountSlot) count() int {
-	return len(sl.idle) + sl.inUse + sl.watching
+	return len(sl.idle) + sl.inUse + sl.watching + sl.probing
 }
 
 // New starts a pool. Zero fields of cfg get their defaults.
@@ -116,6 +154,9 @@ func New(cfg Config) *Pool {
 		now:     time.Now,
 		current: make(map[string]*accountSlot),
 		slots:   make(map[*accountSlot]bool),
+		health:  make(map[string]*accountHealth),
+		probing: make(map[string]bool),
+		probed:  make(map[string]time.Time),
 		stop:    make(chan struct{}),
 	}
 	p.connect = p.dial
@@ -129,7 +170,7 @@ func New(cfg Config) *Pool {
 func (p *Pool) Config() Config { return p.cfg }
 
 func (p *Pool) dial(ctx context.Context, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
-	s := &imap.Session{Logger: p.cfg.Logger}
+	s := &imap.Session{Logger: p.sessionLogger(cfg.AccountID)}
 	if watching {
 		s.EnableUnilateralNotifications()
 	}
@@ -166,8 +207,13 @@ func (p *Pool) slotLocked(userID string, cfg imap.SessionConfig) *accountSlot {
 // Lease lends a logged-in session for cfg's account to one request. It
 // reuses an idle session when one exists, connects a new one when the
 // account is under its limit, and otherwise waits, in arrival order, until
-// one is returned or ctx ends. The caller must Close the lease.
+// one is returned or ctx ends. While the account's server is known not to
+// answer it fails at once with an *imap.ErrUnavailable wrapping
+// ErrNotAnswering (health.go). The caller must Close the lease.
 func (p *Pool) Lease(ctx context.Context, userID string, cfg imap.SessionConfig) (*Lease, error) {
+	// trial is set once the gate let this lease through to try an
+	// unreachable server again (admitLocked).
+	trial := false
 	for {
 		if err := ctx.Err(); err != nil {
 			return nil, err
@@ -178,22 +224,31 @@ func (p *Pool) Lease(ctx context.Context, userID string, cfg imap.SessionConfig)
 			p.mu.Unlock()
 			return nil, ErrClosed
 		}
+		if !trial {
+			ok, isTrial := p.admitLocked(cfg.AccountID)
+			if !ok {
+				p.mu.Unlock()
+				return nil, notAnswering()
+			}
+			trial = isTrial
+		}
 		sl := p.slotLocked(userID, cfg)
 
-		// An idle session: check it outside the lock, then lend it.
+		// An idle session: check it outside the lock, then lend it. A trial
+		// checks it whatever its age: the server was not answering.
 		if n := len(sl.idle); n > 0 {
 			is := sl.idle[n-1]
 			sl.idle = sl.idle[:n-1]
 			sl.inUse++
 			p.mu.Unlock()
 
-			if reason := p.checkIdle(ctx, is); reason != "" {
+			if reason := p.checkIdle(ctx, sl.accountID, is, trial); reason != "" {
 				p.discard(sl, is.s, reason)
 				continue
 			}
 			is.s.ResetSelection()
 			p.debug("imap pool: session reused", sl.accountID)
-			return newLease(p, sl, is.s), nil
+			return p.newLease(sl, is.s), nil
 		}
 
 		// Room for a new session under the account's limit.
@@ -219,13 +274,29 @@ func (p *Pool) Lease(ctx context.Context, userID string, cfg imap.SessionConfig)
 			}
 			sl.inUse++
 			p.total++
+			// The connect ends early if the account goes unreachable
+			// meanwhile. A trial runs while it already is, and is the one
+			// connect meant to find out.
+			connCtx, cancel := context.WithCancelCause(ctx)
+			var c *canceler
+			if !trial {
+				c = p.addCancelerLocked(sl, cancel)
+			}
 			p.mu.Unlock()
 
-			s, err := p.connectFor(ctx, sl, cfg, false)
+			s, err := p.connectFor(connCtx, sl, cfg, false)
+			if c != nil {
+				p.removeCanceler(sl, c)
+			}
+			byHealth := cancelledByHealth(ctx, connCtx)
+			cancel(nil)
 			if err != nil {
+				if byHealth {
+					return nil, notAnswering()
+				}
 				return nil, err
 			}
-			return newLease(p, sl, s), nil
+			return p.newLease(sl, s), nil
 		}
 
 		// At the limit: wait for a session to come back.
@@ -241,6 +312,7 @@ func (p *Pool) Lease(ctx context.Context, userID string, cfg imap.SessionConfig)
 // connectFor connects a new session for sl, whose inUse (or watching) and
 // p.total the caller already raised. On failure it lowers them again.
 func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
+	epoch := p.healthEpoch(sl.accountID)
 	s, err := p.connect(ctx, cfg, watching)
 	if err != nil && ctx.Err() != nil {
 		// The request gave up; not the server's fault.
@@ -265,6 +337,8 @@ func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.Session
 			p.closeAll(idle, "reauth")
 			return nil, err
 		}
+		var unavailable *imap.ErrUnavailable
+		serverDown := errors.As(err, &unavailable)
 		sl.failures++
 		backoff := time.Second << min(sl.failures-1, 10)
 		if backoff > p.cfg.MaxBackoff {
@@ -276,10 +350,16 @@ func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.Session
 		wakeAllLocked(sl)
 		p.mu.Unlock()
 		p.debug("imap pool: connect failed; backing off", sl.accountID, "backoff", backoff.String())
+		if serverDown {
+			// Refused, dropped or timed out: the server did not answer.
+			// Other failures (a bad TLS mode) say nothing about it.
+			p.markUnreachable(sl.accountID)
+		}
 		return nil, err
 	}
 	sl.failures, sl.retryAt, sl.lastErr = 0, time.Time{}, nil
 	p.mu.Unlock()
+	p.markReachable(sl.accountID, epoch)
 	p.debug("imap pool: session opened", sl.accountID, "watching", watching)
 	return s, nil
 }
@@ -298,16 +378,22 @@ func (p *Pool) giveBackLocked(sl *accountSlot, watching bool) {
 }
 
 // checkIdle decides whether an idle session can be lent: it must still be
-// usable, and one idle longer than LivenessAfter must answer a NOOP. It
-// returns the reason to replace it, or "".
-func (p *Pool) checkIdle(ctx context.Context, is idleSession) string {
+// usable, and one idle longer than LivenessAfter (or any, with force) must
+// answer a NOOP. It returns the reason to replace it, or "".
+//
+// A NOOP that answers marks the account reachable. One that fails changes
+// nothing: one stale connection (a dead NAT entry) says little about the
+// server, and the replacement's connect decides.
+func (p *Pool) checkIdle(ctx context.Context, accountID string, is idleSession, force bool) string {
 	if !is.s.Usable() {
 		return "broken"
 	}
-	if p.now().Sub(is.s.LastUsed()) > p.cfg.LivenessAfter {
+	if force || p.now().Sub(is.s.LastUsed()) > p.cfg.LivenessAfter {
+		epoch := p.healthEpoch(accountID)
 		if err := is.s.Ping(ctx); err != nil {
 			return "liveness check failed"
 		}
+		p.markReachable(accountID, epoch)
 	}
 	return ""
 }
@@ -603,7 +689,7 @@ func (p *Pool) Warm(accountID string, n int) {
 		}()
 		for {
 			p.mu.Lock()
-			if p.closed || sl.closing || sl.count() >= n || p.total >= p.cfg.MaxTotal || p.now().Before(sl.retryAt) {
+			if p.closed || sl.closing || sl.count() >= n || p.total >= p.cfg.MaxTotal || p.now().Before(sl.retryAt) || p.unreachableLocked(sl.accountID) {
 				p.mu.Unlock()
 				return
 			}

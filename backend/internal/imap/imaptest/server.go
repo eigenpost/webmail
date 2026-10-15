@@ -74,9 +74,15 @@ type Server struct {
 	modSeq  uint64
 	maxOpen int
 	refuse  bool
+	// resume is non-nil while the server is paused (SetPaused) and closed
+	// when it resumes.
+	resume chan struct{}
 	// dropNext holds command verbs whose next occurrence closes the
 	// connection instead of being answered (DropNextCommand).
 	dropNext map[string]bool
+	// delays holds command verbs (as logged) answered only after a pause
+	// (SetCommandDelay), as a slow but working server would.
+	delays map[string]time.Duration
 	// snapshotViews freezes each connection's view of its selected folder at
 	// SELECT time (WithSnapshotViews).
 	snapshotViews bool
@@ -430,6 +436,9 @@ func (s *Server) handleConn(conn net.Conn) {
 	s.register(cs)
 	defer s.unregister(cs)
 
+	if !s.waitResumed() {
+		return
+	}
 	s.mu.Lock()
 	greeting := s.greeting
 	s.mu.Unlock()
@@ -442,6 +451,9 @@ func (s *Server) handleConn(conn net.Conn) {
 	for {
 		line, err := r.ReadString('\n')
 		if err != nil {
+			return
+		}
+		if !s.waitResumed() {
 			return
 		}
 		line = strings.TrimRight(line, "\r\n")
@@ -468,7 +480,15 @@ func (s *Server) handleConn(conn net.Conn) {
 
 		s.mu.Lock()
 		shouldHang := s.hangCmds[cmdUpper]
+		delay := s.delays[logged]
 		s.mu.Unlock()
+		if delay > 0 {
+			select {
+			case <-time.After(delay):
+			case <-s.closed:
+				return
+			}
+		}
 		if shouldHang {
 			// Never respond; block until the server (or the peer) closes
 			// the connection.

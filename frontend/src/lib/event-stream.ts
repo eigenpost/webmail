@@ -6,10 +6,19 @@
  * `fetch` and parsed here (`SSEParser`). `openEventStream` is one connection;
  * `connectLiveFolder` keeps one open: it reconnects with backoff and `Last-Event-ID`
  * (so missed events are replayed), refreshes the token when the server says it
- * expired, reconnects at once when the browser comes back online, and pauses while the
- * tab has been hidden for a while.
+ * expired, reconnects at once when the browser comes back online or `reconnectLiveNow`
+ * is called, and pauses while the tab has been hidden for a while. It also reports
+ * whether Imapio answers (spec 013): a failed connect or 40 s without a byte is down,
+ * any byte is up.
  */
-import { ApiError, authorizedFetch, DEFAULT_BASE_URL, refreshAccessToken, throwApiError } from '@/lib/api'
+import {
+  ApiError,
+  authorizedFetch,
+  DEFAULT_BASE_URL,
+  refreshAccessToken,
+  reportImapio,
+  throwApiError,
+} from '@/lib/api'
 
 /** One parsed SSE event. `id` is null when the event carried none. */
 export interface StreamEvent {
@@ -70,6 +79,8 @@ export class SSEParser {
 export interface OpenEventStreamOptions {
   lastEventId?: string | null
   onOpen?: () => void
+  /** Called for every chunk received, comments (heartbeats) included. */
+  onData?: () => void
   onEvent: (event: StreamEvent) => void
   /** Called once when the stream ends: `null` for a clean end by the server, an
    * `ApiError` for an error response, any other error for a network failure. Never
@@ -97,6 +108,7 @@ export function openEventStream(accountId: string, folder: string, options: Open
     for (;;) {
       const { done, value } = await reader.read()
       if (done) break
+      options.onData?.()
       for (const event of parser.push(decoder.decode(value, { stream: true }))) {
         options.onEvent(event)
       }
@@ -132,6 +144,28 @@ export interface LiveFolderConnectionOptions {
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 10000]
 /** A tab hidden this long stops streaming until it is shown again. */
 export const HIDDEN_PAUSE_MS = 5 * 60 * 1000
+/** No byte for this long (the server sends a heartbeat every 25 s) means Imapio is
+ * not answering: the stream is dropped and reopened. */
+export const STREAM_SILENCE_MS = 40_000
+
+/** Each open live connection's "skip the backoff" hook. */
+const liveConnections = new Set<() => void>()
+
+/**
+ * Catch-up after an outage (spec 013): every live connection waiting out its backoff
+ * reconnects now, with `Last-Event-ID`. An open stream or a connect in flight is left
+ * alone.
+ */
+export function reconnectLiveNow(): void {
+  for (const reconnect of liveConnections) reconnect()
+}
+
+/** A connect that failed because Imapio didn't answer: a network failure while online,
+ * or a 5xx that isn't Imapio's JSON error (a proxy's error page). */
+function isImapioDown(error: unknown): boolean {
+  if (error instanceof TypeError) return navigator.onLine
+  return error instanceof ApiError && error.status >= 500 && error.code === undefined
+}
 
 /**
  * Keeps a live stream open on `folder` until the returned function is called.
@@ -147,6 +181,7 @@ export function connectLiveFolder(
   let closeStream: (() => void) | null = null
   let retryTimer: ReturnType<typeof setTimeout> | null = null
   let hiddenTimer: ReturnType<typeof setTimeout> | null = null
+  let silenceTimer: ReturnType<typeof setTimeout> | null = null
   let attempt = 0
   let stopped = false
   let paused = false
@@ -159,6 +194,26 @@ export function connectLiveFolder(
     }
   }
 
+  const clearSilence = () => {
+    if (silenceTimer) clearTimeout(silenceTimer)
+    silenceTimer = null
+  }
+
+  /** (Re)starts the 40 s watch: silence closes the stream and connects again. */
+  const watchSilence = () => {
+    clearSilence()
+    silenceTimer = setTimeout(() => {
+      silenceTimer = null
+      if (navigator.onLine) reportImapio(true)
+      connect()
+    }, STREAM_SILENCE_MS)
+  }
+
+  const received = () => {
+    reportImapio(false)
+    watchSilence()
+  }
+
   const connect = () => {
     if (stopped || paused) return
     if (retryTimer) {
@@ -167,13 +222,18 @@ export function connectLiveFolder(
     }
     closeStream?.()
     let tokenExpired = false
+    let streamOpen = false
+    watchSilence()
     closeStream = open(accountId, folder, {
       lastEventId,
       baseUrl: options.baseUrl,
       onOpen: () => {
+        streamOpen = true
         attempt = 0
+        received()
         setStatus('open')
       },
+      onData: received,
       onEvent: (event) => {
         if (event.id) lastEventId = event.id
         if (event.event === 'token-expired') {
@@ -184,7 +244,9 @@ export function connectLiveFolder(
       },
       onEnd: (error) => {
         closeStream = null
+        clearSilence()
         if (stopped) return
+        if (!streamOpen && isImapioDown(error)) reportImapio(true)
         if (
           error instanceof ApiError &&
           (error.code === 'unsupported_extension' || error.code === 'reauth_required' || error.status === 401)
@@ -224,11 +286,17 @@ export function connectLiveFolder(
   const onOnline = () => {
     if (status !== 'open' && status !== 'unavailable') connect()
   }
+  // Catch-up: only a connection waiting out its backoff reconnects.
+  const skipBackoff = () => {
+    if (retryTimer) connect()
+  }
   const onVisibility = () => {
     if (document.hidden) {
       hiddenTimer = setTimeout(() => {
         paused = true
         if (retryTimer) clearTimeout(retryTimer)
+        retryTimer = null
+        clearSilence()
         closeStream?.()
         closeStream = null
       }, HIDDEN_PAUSE_MS)
@@ -243,6 +311,7 @@ export function connectLiveFolder(
   }
   window.addEventListener('online', onOnline)
   document.addEventListener('visibilitychange', onVisibility)
+  liveConnections.add(skipBackoff)
 
   connect()
 
@@ -250,6 +319,8 @@ export function connectLiveFolder(
     stopped = true
     if (retryTimer) clearTimeout(retryTimer)
     if (hiddenTimer) clearTimeout(hiddenTimer)
+    clearSilence()
+    liveConnections.delete(skipBackoff)
     window.removeEventListener('online', onOnline)
     document.removeEventListener('visibilitychange', onVisibility)
     closeStream?.()

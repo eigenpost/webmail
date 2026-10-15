@@ -117,8 +117,76 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 			if s.Usable() {
 				t.Fatal("Usable() = true after a command timed out; the pool would reuse a dead connection")
 			}
+			if !s.ConnectionFailed() {
+				t.Fatal("ConnectionFailed() = false after the server stopped answering (specs/013)")
+			}
 		})
 	}
+}
+
+// TestSession_ConnectionFailed tells a server that went away from every
+// other failure (specs/013 research.md R1): only the former counts.
+func TestSession_ConnectionFailed(t *testing.T) {
+	connect := func(t *testing.T, opts ...fakeServerOption) (*fakeIMAPServer, *Session, context.Context) {
+		t.Helper()
+		srv := newFakeIMAPServer(t, opts...)
+		s := &Session{}
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		t.Cleanup(func() {
+			srv.Close()
+			cancel()
+			if err := s.Close(context.Background()); err != nil {
+				t.Logf("Close() error = %v", err)
+			}
+		})
+		if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+			t.Fatalf("Connect() error = %v", err)
+		}
+		return srv, s, ctx
+	}
+
+	t.Run("NO answer", func(t *testing.T) {
+		_, s, ctx := connect(t, imaptest.WithFailCommand("CREATE"))
+		if err := s.CreateFolder(ctx, "", "x"); err == nil {
+			t.Fatal("CreateFolder() answered NO = nil")
+		}
+		if s.ConnectionFailed() {
+			t.Fatal("ConnectionFailed() = true after a NO answer")
+		}
+	})
+	t.Run("caller cancels", func(t *testing.T) {
+		_, s, ctx := connect(t, withHangCommand("LIST"))
+		reqCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
+		defer cancel()
+		if _, err := s.ListFolders(reqCtx); err == nil {
+			t.Fatal("ListFolders() on a hung server = nil")
+		}
+		if s.ConnectionFailed() {
+			t.Fatal("ConnectionFailed() = true after the caller's own deadline")
+		}
+	})
+	t.Run("dropped connection", func(t *testing.T) {
+		srv, s, ctx := connect(t)
+		srv.SetRefuseConnections(true)
+		srv.DropConnections()
+		if _, err := s.ListFolders(ctx); err == nil {
+			t.Fatal("ListFolders() on a dropped connection = nil")
+		}
+		if !s.ConnectionFailed() {
+			t.Fatal("ConnectionFailed() = false after the connection dropped")
+		}
+	})
+	t.Run("success clears it", func(t *testing.T) {
+		srv, s, ctx := connect(t)
+		srv.DropConnections()
+		// The read reconnects once and succeeds.
+		if _, err := s.ListFolders(ctx); err != nil {
+			t.Fatalf("ListFolders() after a drop with the server up = %v", err)
+		}
+		if s.ConnectionFailed() {
+			t.Fatal("ConnectionFailed() = true after the retried command succeeded")
+		}
+	})
 }
 
 // TestSession_CommandTimeout_IdleSessionKept: the deadline covers commands
@@ -277,7 +345,7 @@ func TestSetupConn_UploadCountsAsProgress(t *testing.T) {
 			t.Errorf("close client end: %v", err)
 		}
 	}()
-	if err := conn.arm(); err != nil {
+	if err := conn.arm(stallHook{}); err != nil {
 		t.Fatalf("arm() error = %v", err)
 	}
 

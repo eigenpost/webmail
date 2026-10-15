@@ -127,7 +127,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 	// however long the whole download takes. On success the reader lifts
 	// it in Close.
 	wire := s.wireFor(conn)
-	if err := wire.arm(); err != nil {
+	if err := wire.arm(s.stall); err != nil {
 		s.noteResultLocked(conn, err)
 		return nil, BodyPartMeta{}, fmt.Errorf("imap: fetch body part: %w", &ErrUnavailable{Err: err})
 	}
@@ -275,6 +275,8 @@ func (r *bodyPartReader) Close() error {
 
 	if !r.eof && r.read < r.literal.Size() {
 		r.abort()
+		// The connection is gone; only the stall timer is left to stop.
+		r.s.disarm(r.wire)
 		return nil
 	}
 

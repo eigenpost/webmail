@@ -24,6 +24,10 @@ import (
 // holds folder state, so it never goes back to the pool); it is safe to
 // call more than once. CloseAccount, CloseUser and Close abort watch
 // sessions, so the watcher's next command fails.
+//
+// Watch is not gated by the account's health (health.go): its connect
+// tries the server even while it is marked unreachable, and a success
+// marks it reachable again.
 func (p *Pool) Watch(ctx context.Context, userID string, cfg imap.SessionConfig) (s *imap.Session, release func(), err error) {
 	p.mu.Lock()
 	// Room for this watch, which is not counted yet.
@@ -114,9 +118,19 @@ func (p *Pool) Watch(ctx context.Context, userID string, cfg imap.SessionConfig)
 
 // releaseWatch logs a watch session out and, unless it was already
 // replaced (and stopped counting then), frees its place.
+//
+// The watcher drives its session directly, so the pool learns how the
+// watch went here: if its last command failed because the connection
+// failed or the server stopped answering, the account is marked
+// unreachable -- unless the pool itself cut the session off (replaced, its
+// account closing, shutdown), which only looks like a dropped connection.
+// A watcher stopping on its own context is a cancellation and changes
+// nothing; its successes show at its next connect.
 func (p *Pool) releaseWatch(sl *accountSlot, s *imap.Session) {
+	failed := s.ConnectionFailed()
 	p.mu.Lock()
-	if _, ok := sl.watchers[s]; ok {
+	_, own := sl.watchers[s]
+	if own {
 		delete(sl.watchers, s)
 		sl.watching--
 		p.total--
@@ -124,7 +138,11 @@ func (p *Pool) releaseWatch(sl *accountSlot, s *imap.Session) {
 		wakeOneLocked(sl)
 		p.wakeGlobalLocked()
 	}
+	serverDown := failed && own && !sl.closing && !p.closed
 	p.mu.Unlock()
+	if serverDown {
+		p.markUnreachable(sl.accountID)
+	}
 	p.closeSession(s, sl.accountID, "watch ended")
 }
 

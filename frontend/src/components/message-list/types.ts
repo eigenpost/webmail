@@ -60,6 +60,9 @@ export interface MessageListHandle {
   /** An action outside the list (the reading pane) was refused with
    * `uid_validity_changed`: reload the folder's list (once per call). */
   uidValidityChanged: () => void
+  /** Reloads the folder from its first page if that page failed and no rows are
+   * shown (the mail server came back, spec 013); otherwise does nothing. */
+  reloadIfFailed: () => void
   /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */

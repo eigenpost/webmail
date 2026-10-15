@@ -4,6 +4,7 @@ import (
 	"bufio"
 	"net"
 	"strings"
+	"time"
 )
 
 // connState is one client connection's own state: its selected folder and
@@ -77,6 +78,39 @@ func (s *Server) SetRefuseConnections(refuse bool) {
 	s.refuse = refuse
 }
 
+// SetPaused freezes the server, as `docker pause` would, until set back:
+// new connections are accepted but get no greeting, and established ones
+// get no answer (nor IDLE notifications); nothing is closed. Commands
+// received meanwhile are answered once the server resumes.
+func (s *Server) SetPaused(paused bool) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	switch {
+	case paused && s.resume == nil:
+		s.resume = make(chan struct{})
+	case !paused && s.resume != nil:
+		close(s.resume)
+		s.resume = nil
+	}
+}
+
+// waitResumed blocks while the server is paused. It returns false if the
+// server was closed meanwhile.
+func (s *Server) waitResumed() bool {
+	s.mu.Lock()
+	resume := s.resume
+	s.mu.Unlock()
+	if resume == nil {
+		return true
+	}
+	select {
+	case <-resume:
+		return true
+	case <-s.closed:
+		return false
+	}
+}
+
 // SetPassword makes LOGIN accept only password from now on, as a server
 // whose account password was changed would; "" accepts any password.
 // Sessions already logged in stay open.
@@ -124,7 +158,7 @@ func (s *Server) handleIdle(cs *connState, r *bufio.Reader, w *bufio.Writer, tag
 	s.mu.Lock()
 	cs.idling = false
 	s.mu.Unlock()
-	if err != nil {
+	if err != nil || !s.waitResumed() {
 		return false
 	}
 	if !strings.EqualFold(strings.TrimSpace(line), "DONE") {
@@ -143,6 +177,9 @@ func (s *Server) PushUnilateral(line string) int {
 	s.mu.Lock()
 	defer s.mu.Unlock()
 	n := 0
+	if s.resume != nil {
+		return 0 // a paused server sends nothing
+	}
 	for cs := range s.conns {
 		if !cs.idling {
 			continue
@@ -285,6 +322,18 @@ func (s *Server) bumpModSeqLocked(idx, i int) {
 	// must be above it.
 	s.modSeq = max(s.modSeq, 1) + 1
 	s.folders[idx].Messages[i].ModSeq = s.modSeq
+}
+
+// SetCommandDelay makes the server wait d before answering every verb
+// (as logged by Commands, e.g. "LIST" or "NOOP") from now on, as a slow
+// but working server would; 0 removes the delay.
+func (s *Server) SetCommandDelay(verb string, d time.Duration) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.delays == nil {
+		s.delays = make(map[string]time.Duration)
+	}
+	s.delays[strings.ToUpper(strings.TrimSpace(verb))] = d
 }
 
 // DropNextCommand makes the server close the connection, without

@@ -33,7 +33,7 @@ export interface AuthShellProps {
 
 export function AuthShell({ title, subtitle, children }: AuthShellProps) {
   return (
-    <div className="auth-scene relative flex min-h-svh items-center justify-center bg-background p-6">
+    <div className="auth-scene relative flex min-h-app items-center justify-center bg-background p-6">
       <div className="absolute top-4 right-4 sm:top-6 sm:right-6">
         <ThemeToggle />
       </div>

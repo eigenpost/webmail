@@ -10,7 +10,8 @@
  *   refetched and applied;
  * - `reload`: the list reloads from its first page;
  * - `inbox`: the inbox count is updated;
- * - `folderGone`: the folder was deleted or renamed elsewhere.
+ * - `folderGone`: the folder was deleted or renamed elsewhere;
+ * - `server`: the account's mail server stopped or started answering (spec 013).
  *
  * `reconnecting` turns true once the stream has been down for 10 s, so the list can
  * say it may be out of date.
@@ -35,6 +36,8 @@ export interface LiveFolderHandlers {
   onReload: () => void
   onInbox: (counts: { messages: number; unseen: number }) => void
   onFolderGone: () => void
+  /** `server` event: whether the account's mail server answers. */
+  onServer?: (reachable: boolean) => void
 }
 
 export interface UseLiveFolderResult {
@@ -130,6 +133,10 @@ export function useLiveFolder(
           break
         case 'folderGone':
           h().onFolderGone()
+          break
+        case 'server':
+          if (typeof data.reachable === 'boolean') h().onServer?.(data.reachable)
+          else console.warn('Live event "server" dropped: malformed data')
           break
       }
     }

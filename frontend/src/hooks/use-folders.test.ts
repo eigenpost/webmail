@@ -11,7 +11,7 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
-import { listFolders } from '@/lib/api'
+import { ApiError, listFolders } from '@/lib/api'
 
 const folders: Folder[] = [
   { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 1 },
@@ -186,5 +186,99 @@ describe('useFolders without an account', () => {
     expect(listFolders).toHaveBeenCalledTimes(1)
     expect(listFolders).toHaveBeenCalledWith('test')
     expect(result.current.data).toEqual(folders)
+  })
+})
+
+describe('useFolders retry while the server is unreachable', () => {
+  beforeEach(() => {
+    vi.mocked(listFolders).mockReset()
+    vi.useFakeTimers()
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  const unavailable = () => new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' })
+
+  /** Lets the pending listFolders promise settle. */
+  async function settle() {
+    await act(async () => {})
+  }
+
+  it('retries a 502 first load every 10 s and stops once it succeeds', async () => {
+    vi.mocked(listFolders)
+      .mockRejectedValueOnce(unavailable())
+      .mockRejectedValueOnce(unavailable())
+      .mockResolvedValue(response)
+    const { result } = renderHook(() => useFolders('test'))
+    await settle()
+    expect(result.current.error).toBeInstanceOf(ApiError)
+    expect(listFolders).toHaveBeenCalledTimes(1)
+
+    await act(async () => vi.advanceTimersByTime(9_999))
+    expect(listFolders).toHaveBeenCalledTimes(1)
+    await act(async () => vi.advanceTimersByTime(1))
+    expect(listFolders).toHaveBeenCalledTimes(2)
+    // The error stays shown while retrying.
+    expect(result.current.error).toBeInstanceOf(ApiError)
+    expect(result.current.loading).toBe(false)
+
+    await act(async () => vi.advanceTimersByTime(10_000))
+    expect(listFolders).toHaveBeenCalledTimes(3)
+    expect(result.current.data).toEqual(folders)
+    expect(result.current.error).toBeNull()
+
+    await act(async () => vi.advanceTimersByTime(60_000))
+    expect(listFolders).toHaveBeenCalledTimes(3)
+  })
+
+  it('retries a network error', async () => {
+    vi.mocked(listFolders).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValue(response)
+    const { result } = renderHook(() => useFolders('test'))
+    await settle()
+
+    await act(async () => vi.advanceTimersByTime(10_000))
+
+    expect(listFolders).toHaveBeenCalledTimes(2)
+    expect(result.current.data).toEqual(folders)
+  })
+
+  it.each([
+    ['404', new ApiError({ status: 404, code: 'not_found', message: 'x' })],
+    ['reauth_required', new ApiError({ status: 409, code: 'reauth_required', message: 'x' })],
+  ])('does not retry a %s', async (_name, err) => {
+    vi.mocked(listFolders).mockRejectedValueOnce(err)
+    renderHook(() => useFolders('test'))
+    await settle()
+
+    await act(async () => vi.advanceTimersByTime(60_000))
+
+    expect(listFolders).toHaveBeenCalledTimes(1)
+  })
+
+  it('does not retry a failed refetch while folders are shown', async () => {
+    vi.mocked(listFolders).mockResolvedValueOnce(response).mockRejectedValueOnce(unavailable())
+    const { result } = renderHook(() => useFolders('test'))
+    await settle()
+    act(() => result.current.refetch())
+    await settle()
+    expect(result.current.error).toBeInstanceOf(ApiError)
+
+    await act(async () => vi.advanceTimersByTime(60_000))
+
+    expect(listFolders).toHaveBeenCalledTimes(2)
+    expect(result.current.data).toEqual(folders)
+  })
+
+  it('stops retrying on unmount', async () => {
+    vi.mocked(listFolders).mockRejectedValue(unavailable())
+    const { unmount } = renderHook(() => useFolders('test'))
+    await settle()
+    unmount()
+
+    await act(async () => vi.advanceTimersByTime(60_000))
+
+    expect(listFolders).toHaveBeenCalledTimes(1)
   })
 })

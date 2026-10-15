@@ -20,7 +20,7 @@ import { useSession } from '@/hooks/use-session'
  * mimic. */
 function SessionLoading() {
   return (
-    <div className="flex h-svh items-center justify-center" role="status">
+    <div className="flex h-app items-center justify-center" role="status">
       <span className="sr-only">Loading…</span>
       <Skeleton className="size-10 rounded-lg" />
     </div>
@@ -31,7 +31,7 @@ function SessionLoading() {
  * still be valid, so this offers a retry instead of sign-in (F23). */
 function SessionUnreachable({ onRetry }: { onRetry: () => void }) {
   return (
-    <div className="flex h-svh flex-col items-center justify-center gap-4" role="alert">
+    <div className="flex h-app flex-col items-center justify-center gap-4" role="alert">
       <p className="text-sm text-muted-foreground">Can't reach server</p>
       <Button variant="outline" onClick={onRetry}>
         Retry

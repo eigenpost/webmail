@@ -67,7 +67,7 @@ export function AccountDetailView() {
   }
 
   return (
-    <div className="flex h-svh flex-col">
+    <div className="flex h-app flex-col">
       <header className="flex items-center gap-3 border-b p-4">
         <Link to="/settings" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
           <ArrowLeftIcon />

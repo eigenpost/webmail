@@ -66,6 +66,10 @@ type Session struct {
 	// failed (transport error or cancellation), as opposed to a NO/BAD
 	// answer. A broken Session must not be reused (Usable).
 	broken bool
+	// connFailed reports whether the last command failed because the
+	// connection failed or the server stopped answering: not a NO/BAD
+	// answer, not a cancellation (ConnectionFailed).
+	connFailed bool
 	// lastUsed is when the last command finished (LastUsed).
 	lastUsed time.Time
 	// notify, when set (EnableUnilateralNotifications), receives a signal
@@ -80,6 +84,31 @@ type Session struct {
 	// cleared by ResetSelection, only by (re)connecting, and selectDrafts
 	// re-resolves when a SELECT of a cached name fails (specs/010 T038).
 	specialNames map[SpecialFolder]string
+	// stall is called when a command makes no progress for a while
+	// (OnStall).
+	stall stallHook
+}
+
+// stallHook is a callback for a command that has made no progress for
+// after (OnStall). The zero value does nothing.
+type stallHook struct {
+	after time.Duration
+	fn    func()
+}
+
+// OnStall makes the session call fn, on a goroutine of its own, when a
+// command has gone after without any progress: no byte received from the
+// server and none sent to it. It fires once per silence and again only
+// after progress followed by a new silence, and never between commands or
+// while IDLE waits for news (an IDLE wait is not a command in flight). The
+// pool sets it on the sessions it lends, to probe the server on another
+// connection long before the command timeout (specs/013 research.md R2).
+// fn must not block and must not call this session. after <= 0 or fn nil
+// turns it off. It takes effect from the next command.
+func (s *Session) OnStall(after time.Duration, fn func()) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.stall = stallHook{after: after, fn: fn}
 }
 
 // logger returns s.Logger, falling back to slog.Default() when unset, so
@@ -219,6 +248,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	s.greeting = greeting.Line()
 	s.cfg = cfg
 	s.broken = false
+	s.connFailed = false
 	s.specialNames = nil
 	s.lastUsed = time.Now()
 
@@ -325,7 +355,7 @@ func (s *Session) runCommand(ctx context.Context, fn func(*imapclient.Client) er
 // handshake deadline instead.
 func (s *Session) awaitLocked(ctx context.Context, client *imapclient.Client, fn func(*imapclient.Client) error) error {
 	wire := s.wireFor(client)
-	if err := wire.arm(); err != nil {
+	if err := wire.arm(s.stall); err != nil {
 		return &ErrUnavailable{Err: err}
 	}
 	defer s.disarm(wire)
@@ -503,6 +533,10 @@ func closeClient(log *slog.Logger, client io.Closer, msg string, attrs ...any) {
 //     response to start has no deadline, so a silent server would hang the
 //     command forever. Disarmed (between commands, and while IDLE waits),
 //     go-imap's own deadlines apply.
+//
+// While armed it also runs the session's stall timer (Session.OnStall): one
+// time.AfterFunc per command, pushed back by every read or write that moves
+// data, stopped on disarm. No goroutine runs unless it fires.
 type setupConn struct {
 	net.Conn
 	rec  *greetingRecorder
@@ -515,6 +549,9 @@ type setupConn struct {
 	armed   bool      // a command is running
 	expired bool      // a read or write hit the command deadline since arm
 	dead    error     // the error that hit it; the connection is finished
+
+	stall      stallHook   // the hook of the command armed now
+	stallTimer *time.Timer // runs stall.fn after stall.after without progress; nil when off
 }
 
 func (c *setupConn) Read(p []byte) (int, error) {
@@ -524,6 +561,7 @@ func (c *setupConn) Read(p []byte) (int, error) {
 	n, err := c.Conn.Read(p)
 	if n > 0 {
 		c.rec.Write(p[:n])
+		c.progress()
 	}
 	c.noteTimeout(err)
 	return n, err
@@ -553,11 +591,21 @@ func (c *setupConn) Write(p []byte) (int, error) {
 	n, err := c.Conn.Write(p)
 	c.noteTimeout(err)
 	if n > 0 {
+		c.progress()
 		if rerr := c.renew(); rerr != nil && err == nil {
 			err = rerr
 		}
 	}
 	return n, err
+}
+
+// progress pushes the stall timer back: data moved.
+func (c *setupConn) progress() {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.armed && c.stallTimer != nil {
+		c.stallTimer.Reset(c.stall.after)
+	}
 }
 
 // renewWrite restarts the write side of the command deadline when armed.
@@ -604,17 +652,32 @@ func (c *setupConn) writeDeadlineLocked() time.Time {
 	return c.clampLocked(c.write)
 }
 
-// arm starts the command deadline. It also applies to a read already in
-// progress (go-imap's read loop waiting for the next response). A nil
-// receiver (no wrapper known for the connection) does nothing.
-func (c *setupConn) arm() error {
+// arm starts the command deadline, and the stall timer when stall is set.
+// It also applies to a read already in progress (go-imap's read loop
+// waiting for the next response). A nil receiver (no wrapper known for the
+// connection) does nothing.
+func (c *setupConn) arm(stall stallHook) error {
 	if c == nil {
 		return nil
 	}
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.armed, c.expired = true, false
+	c.stopStallLocked()
+	if stall.fn != nil && stall.after > 0 {
+		c.stall = stall
+		c.stallTimer = time.AfterFunc(stall.after, stall.fn)
+	}
 	return c.Conn.SetDeadline(c.readDeadlineLocked())
+}
+
+// stopStallLocked stops the stall timer, if one runs.
+func (c *setupConn) stopStallLocked() {
+	if c.stallTimer != nil {
+		c.stallTimer.Stop()
+		c.stallTimer = nil
+	}
+	c.stall = stallHook{}
 }
 
 // disarm ends the command deadline and restores go-imap's own, so an idle
@@ -626,6 +689,7 @@ func (c *setupConn) disarm() error {
 	c.mu.Lock()
 	defer c.mu.Unlock()
 	c.armed = false
+	c.stopStallLocked()
 	if err := c.Conn.SetReadDeadline(c.readDeadlineLocked()); err != nil {
 		return err
 	}
@@ -762,12 +826,25 @@ func (g *greetingRecorder) Line() string {
 // s.mu.
 func (s *Session) noteResultLocked(conn *imapclient.Client, err error) {
 	s.lastUsed = time.Now()
+	s.connFailed = false
 	if err == nil {
 		return
 	}
 	if isCtxErr(err) || isTransportErr(err) || connClosed(conn) {
 		s.broken = true
+		s.connFailed = !isCtxErr(err)
 	}
+}
+
+// ConnectionFailed reports whether the last command failed because the
+// connection failed (dropped, refused on reconnect) or the server stopped
+// answering, as opposed to the server answering NO or BAD or the caller
+// cancelling. The pool uses it to tell a server that went away from every
+// other failure (specs/013 research.md R1).
+func (s *Session) ConnectionFailed() bool {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.connFailed
 }
 
 // isTransportErr reports whether err came from the connection failing

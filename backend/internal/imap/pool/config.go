@@ -30,13 +30,37 @@ type Config struct {
 	// MaxBackoff caps the wait between connect attempts for an account
 	// whose server keeps failing (spec edge case "provider throttles").
 	MaxBackoff time.Duration
+	// UnreachableRecheck is how long after the last sign that an account's
+	// server is not answering a lease is let through to try it again, so
+	// an account no prober checks (nobody has its mailbox open) recovers
+	// on its own. It is short because the frontend retries the folder
+	// list every 10 s while the server is down, and for an unwatched
+	// account that trial is the only way back. An account probed within
+	// ProbedRecently gets no trial: its prober is how it recovers, and its
+	// requests keep failing fast (specs/013 FR-003, research.md R1).
+	UnreachableRecheck time.Duration
+	// ProbedRecently is how long after a probe of an account ends the
+	// account counts as watched by a prober, which rules out trial leases
+	// (UnreachableRecheck). It covers the live prober's period plus
+	// ProbeTimeout with a margin (30 s + 10 s + 5 s), so a watched account
+	// never gets one; once its prober stops, trials resume.
+	ProbedRecently time.Duration
+	// ProbeTimeout bounds one Probe, its connect included: a server that
+	// has not answered the probe's NOOP by then is not answering (specs/013
+	// research.md R2).
+	ProbeTimeout time.Duration
+	// StallAfter is how long a command on a leased session may go without
+	// any progress before the pool probes its account on another
+	// connection (the early probe, specs/013 research.md R2).
+	StallAfter time.Duration
 
 	// OnLogin, if set, is called after every fresh connect+login the pool
 	// performs, with its error (nil on success), so the caller can keep the
 	// account's credential status current. It must not block for long.
 	OnLogin func(userID, accountID string, err error)
-	// Logger receives the pool's DEBUG lifecycle events; nil means
-	// slog.Default().
+	// Logger receives the pool's Debug lifecycle events, its health
+	// transitions (one Warn down, one Info up) and its sessions' lines;
+	// nil means slog.Default().
 	Logger *slog.Logger
 }
 
@@ -48,6 +72,17 @@ const (
 	DefaultLivenessAfter = 60 * time.Second
 	DefaultReapInterval  = 30 * time.Second
 	DefaultMaxBackoff    = 30 * time.Second
+	// DefaultUnreachableRecheck lets one trial lease per unwatched account
+	// through every 15 s, so with the frontend's 10 s retries it recovers
+	// within about 25 s (specs/013 research.md R1).
+	DefaultUnreachableRecheck = 15 * time.Second
+	// DefaultProbedRecently is the live prober's 30 s period plus the
+	// 10 s DefaultProbeTimeout plus a 5 s margin.
+	DefaultProbedRecently = 45 * time.Second
+	// DefaultProbeTimeout and DefaultStallAfter make the first request to
+	// a dead server fail within about 15 s (specs/013 SC-003).
+	DefaultProbeTimeout = 10 * time.Second
+	DefaultStallAfter   = 5 * time.Second
 )
 
 // DefaultConfig returns an enabled Config with every default applied.
@@ -60,6 +95,11 @@ func DefaultConfig() Config {
 		LivenessAfter: DefaultLivenessAfter,
 		ReapInterval:  DefaultReapInterval,
 		MaxBackoff:    DefaultMaxBackoff,
+
+		UnreachableRecheck: DefaultUnreachableRecheck,
+		ProbedRecently:     DefaultProbedRecently,
+		ProbeTimeout:       DefaultProbeTimeout,
+		StallAfter:         DefaultStallAfter,
 	}
 }
 
@@ -139,6 +179,18 @@ func (c Config) withDefaults() Config {
 	}
 	if c.MaxBackoff <= 0 {
 		c.MaxBackoff = d.MaxBackoff
+	}
+	if c.UnreachableRecheck <= 0 {
+		c.UnreachableRecheck = d.UnreachableRecheck
+	}
+	if c.ProbedRecently <= 0 {
+		c.ProbedRecently = d.ProbedRecently
+	}
+	if c.ProbeTimeout <= 0 {
+		c.ProbeTimeout = d.ProbeTimeout
+	}
+	if c.StallAfter <= 0 {
+		c.StallAfter = d.StallAfter
 	}
 	if c.Logger == nil {
 		c.Logger = slog.Default()

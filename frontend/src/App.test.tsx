@@ -9,15 +9,17 @@ import {
   type ReactNode,
 } from 'react'
 import { act, fireEvent, render, screen, waitFor } from '@testing-library/react'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { Link } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import App from '@/App'
 import type { AppSidebarProps } from '@/components/app-sidebar'
 import type { MessageListHandle, MessageListProps } from '@/components/message-list'
 import type { MessageViewProps } from '@/components/message-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
+import { useConnection, useMailConnection } from '@/context/connection-context'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary, SearchResult } from '@/lib/api-types'
-import { ApiError } from '@/lib/api'
+import { ApiError, authorizedFetch } from '@/lib/api'
 
 vi.mock('@/context/session-context', async () => {
   const actual = await vi.importActual<typeof import('@/context/session-context')>('@/context/session-context')
@@ -42,6 +44,9 @@ vi.mock('@/components/app-sidebar', () => ({
         New message
       </button>
       <SwitchToBob />
+      <MarkMailDown />
+      <MarkImapioDown />
+      <Link to="/login">Go to login</Link>
       {folders?.map((folder) => (
         <button key={folder.name} type="button" onClick={() => onSelectFolder(folder.name)}>
           {`Folder ${folder.name}`}
@@ -78,6 +83,9 @@ vi.mock('@/components/message-list', () => ({
       markUnread: () => {},
       uidValidityChanged: () => {
         listReloads += 1
+      },
+      reloadIfFailed: () => {
+        failedListReloads += 1
       },
       applyLive: {
         insert: () => {},
@@ -188,6 +196,24 @@ function SwitchToBob() {
   )
 }
 
+function MarkMailDown() {
+  const { setMailDown } = useMailConnection()
+  return (
+    <button type="button" onClick={() => setMailDown(true)}>
+      Mark mail down
+    </button>
+  )
+}
+
+function MarkImapioDown() {
+  const { setImapioDown } = useConnection()
+  return (
+    <button type="button" onClick={() => setImapioDown(true)}>
+      Mark Imapio down
+    </button>
+  )
+}
+
 let fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
 // Rows the fake list shows as search results instead of the folder's; null for none.
 let searchResults: SearchResult[] | null = null
@@ -195,6 +221,8 @@ let searchResults: SearchResult[] | null = null
 let listAccountIds: string[] = []
 // Calls of the fake list's `uidValidityChanged` (a reload).
 let listReloads = 0
+// Calls of the fake list's `reloadIfFailed`.
+let failedListReloads = 0
 
 // The reading pane's Delete resolves when the test calls `pendingMove.resolve()`.
 let pendingMove = deferred()
@@ -245,11 +273,13 @@ function makeSession(): SessionContextValue {
 }
 
 beforeEach(() => {
+  window.history.pushState({}, '', '/')
   pendingMove = deferred()
   fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))
   searchResults = null
   listAccountIds = []
   listReloads = 0
+  failedListReloads = 0
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
     data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -275,6 +305,166 @@ beforeEach(() => {
     error: null,
     send: vi.fn(),
     reset: vi.fn(),
+  })
+})
+
+describe('App connection banner', () => {
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it('shows "You\'re offline" on a non-mailbox route', () => {
+    window.history.pushState({}, '', '/login')
+    vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(false)
+    render(<App />)
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^You're offline$/)
+  })
+
+  it('keeps "Server not responding" for Imapio after leaving the mailbox', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark Imapio down' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
+
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+  })
+
+  const API = 'http://localhost:8080/api/v1/accounts'
+  const json = (status: number, body: unknown) =>
+    new Response(JSON.stringify(body), { status, headers: { 'Content-Type': 'application/json' } })
+  const unavailable = () => json(502, { error: 'imap_unavailable', message: 'down' })
+  /** Runs one request through the real `authorizedFetch` with `response` as the answer. */
+  async function request(url: string, response: Response) {
+    vi.mocked(fetch).mockResolvedValueOnce(response)
+    await act(async () => {
+      await authorizedFetch(url, {}, 'http://localhost:8080')
+      await new Promise((resolve) => setTimeout(resolve, 0))
+    })
+  }
+  const liveHandlers = () => vi.mocked(useLiveFolder).mock.calls.filter(([id]) => id === 'acct-1').at(-1)?.[2]
+
+  it('a server event false shows "Server not responding" and true clears it', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    act(() => liveHandlers()?.onServer?.(false))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+    act(() => liveHandlers()?.onServer?.(true))
+    expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
+  })
+
+  describe('request outcomes', () => {
+    beforeEach(() => {
+      vi.stubGlobal('fetch', vi.fn())
+    })
+    afterEach(() => {
+      vi.unstubAllGlobals()
+    })
+
+    it('a 502 imap_unavailable for the shown account sets the banner and a later 200 clears it', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      await request(`${API}/acct-1/folders`, unavailable())
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+      await request(`${API}/acct-1/folders/INBOX/messages?limit=50`, json(200, { messages: [] }))
+      expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
+    })
+
+    it('a 502 imap_unavailable for another account does nothing', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      await request(`${API}/acct-2/folders`, unavailable())
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+
+    it('a 200 for another account does not clear the banner', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      await request(`${API}/acct-1/folders`, unavailable())
+
+      await request(`${API}/acct-2/folders`, json(200, { folders: [] }))
+
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+    })
+
+    it('reauth_required and a sieve 502 do nothing', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      await request(`${API}/acct-1/folders`, json(409, { error: 'reauth_required', message: 'x' }))
+      await request(`${API}/acct-1/sieve/scripts`, unavailable())
+
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    })
+  })
+
+  describe('mail server recovery', () => {
+    it('refetches the folders and reloads a failed list once', async () => {
+      const refetch = vi.fn()
+      vi.mocked(useFolders).mockReturnValue({ ...vi.mocked(useFolders)(''), refetch })
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+
+      act(() => liveHandlers()?.onServer?.(false))
+      expect(refetch).not.toHaveBeenCalled()
+      expect(failedListReloads).toBe(0)
+
+      act(() => liveHandlers()?.onServer?.(true))
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(failedListReloads).toBe(1)
+
+      // Staying up (another ok) does nothing more.
+      act(() => liveHandlers()?.onServer?.(true))
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(failedListReloads).toBe(1)
+    })
+
+    it('does not refetch folders that were missing during the outage', async () => {
+      const refetch = vi.fn()
+      const failed = {
+        data: null,
+        specialFolders: null,
+        error: new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }),
+        loading: false,
+        refetch,
+        setFolderCounts: vi.fn(),
+      }
+      vi.mocked(useFolders).mockReturnValue(failed)
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Mark mail down' }))
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+      // The folders' own retry succeeds; its ok clears the banner in the same render.
+      vi.mocked(useFolders).mockReturnValue({
+        ...failed,
+        data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 }],
+        specialFolders: { trash: null, archive: null },
+        error: null,
+      })
+      act(() => liveHandlers()?.onServer?.(true))
+
+      expect(screen.getByRole('status')).toHaveTextContent(/^Back online$/)
+      expect(refetch).not.toHaveBeenCalled()
+    })
+  })
+
+  it("clears the account's mail-down banner after leaving the mailbox", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark mail down' }))
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+    fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
+
+    expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
+    expect(screen.queryByText('Server not responding')).not.toBeInTheDocument()
   })
 })
 
@@ -570,6 +760,7 @@ describe('App account switch', () => {
     act(() => {
       handlersA?.onRemoved?.([1, 2])
       handlersA?.onFolderGone?.()
+      handlersA?.onServer?.(false)
     })
 
     expect(screen.getByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
@@ -599,6 +790,45 @@ describe('App account switch', () => {
     await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-2'))
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
     expect(listAccountIds.at(-1)).toBe('acct-2')
+  })
+
+  it("clears A's mail-down banner on switching to B", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Mark mail down' }))
+    expect(screen.getAllByRole('status')).toHaveLength(1)
+    expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+
+    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
+
+    expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    expect(listAccountIds.at(-1)).toBe('acct-2')
+    expect(screen.queryByText('Server not responding')).not.toBeInTheDocument()
+  })
+
+  it("after switching to B, a 502 for A does nothing and one for B shows the banner", async () => {
+    vi.stubGlobal('fetch', vi.fn())
+    try {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Switch to acct-2' }))
+      await waitFor(() => expect(listAccountIds.at(-1)).toBe('acct-2'))
+      const send = async (accountId: string) => {
+        vi.mocked(fetch).mockResolvedValueOnce(
+          new Response(JSON.stringify({ error: 'imap_unavailable', message: 'down' }), { status: 502 }),
+        )
+        await act(async () => {
+          await authorizedFetch(`http://localhost:8080/api/v1/accounts/${accountId}/folders`, {}, 'http://localhost:8080')
+          await new Promise((resolve) => setTimeout(resolve, 0))
+        })
+      }
+
+      await send('acct-1')
+      expect(screen.queryByRole('status')).not.toBeInTheDocument()
+
+      await send('acct-2')
+      expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 
   it('switches at once when compose is clean', async () => {

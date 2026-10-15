@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react'
 import { BrowserRouter, Route, Routes } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
+import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeInitialValues } from '@/components/compose-view'
 import { LoginForm } from '@/components/login-form'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
@@ -22,12 +23,14 @@ import {
 import { Button } from '@/components/ui/button'
 import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
+import { useMailConnection } from '@/context/connection-context'
+import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
-import { isUidValidityChanged, setMessageFlags } from '@/lib/api'
+import { isUidValidityChanged, setConnectionReporter, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { cn } from '@/lib/utils'
 import type { AccountListItem } from '@/lib/api-types'
@@ -43,6 +46,7 @@ import type { AccountListItem } from '@/lib/api-types'
  * `MailboxView` is keyed by the account: switching account remounts it, so folder,
  * open message, selection, search, Undo, list state and the live stream all start
  * clean and the old account's requests are dropped (spec 012 US2, research R2).
+ * The account's `mailDown` (013) is keyed the same way and clears when it unmounts.
  */
 function Mailbox() {
   const { activeAccountId, setActiveAccountId } = useSession()
@@ -59,7 +63,7 @@ function Mailbox() {
   if (activeAccountId === null) {
     if (error) {
       return (
-        <div className="flex h-svh items-center justify-center p-4">
+        <div className="flex h-app items-center justify-center p-4">
           <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
             Couldn't load your accounts: {error.message}
           </div>
@@ -70,23 +74,37 @@ function Mailbox() {
       // Shouldn't normally happen (login always establishes a primary account), but
       // fail closed with a clear message rather than a blank screen if it does.
       return (
-        <div className="flex h-svh items-center justify-center p-4">
+        <div className="flex h-app items-center justify-center p-4">
           <p className="text-sm text-muted-foreground">No accounts</p>
         </div>
       )
     }
     return (
-      <div className="flex h-svh items-center justify-center">
+      <div className="flex h-app items-center justify-center">
         <p className="text-sm text-muted-foreground">Loading…</p>
       </div>
     )
   }
 
-  return <MailboxView key={activeAccountId} accountId={activeAccountId} accounts={accounts} />
+  return (
+    <MailConnectionProvider key={activeAccountId}>
+      <MailboxView accountId={activeAccountId} accounts={accounts} />
+    </MailConnectionProvider>
+  )
 }
 
 function MailboxView({ accountId, accounts }: { accountId: string; accounts: AccountListItem[] | null }) {
   const { setActiveAccountId } = useSession()
+  const { mailDown, setMailDown } = useMailConnection()
+
+  // Request outcomes for this account mark its mail server down or up (013); other
+  // accounts' reports are ignored.
+  useEffect(() => {
+    setConnectionReporter((report) => {
+      if (report.accountId === accountId) setMailDown(report.kind === 'unavailable')
+    })
+    return () => setConnectionReporter(null)
+  }, [accountId, setMailDown])
 
   const [selectedFolder, setSelectedFolder] = useState<string | null>(null)
   // The open message, the folder it lives in (not always the open folder: a search
@@ -183,6 +201,21 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     if (fallback) setSelectedFolder(fallback.name)
   }, [folders, selectedFolder])
 
+  // The mail server came back (013): folder counts are stale, and a first page that
+  // failed during the outage shows no rows. Folders still missing are already being
+  // retried by `useFolders` (its success is what cleared `mailDown`), so they aren't
+  // fetched twice. A list with rows is left to the live stream's own reload.
+  const wasMailDown = useRef(mailDown)
+  const hadFolders = useRef(folders !== null)
+  useEffect(() => {
+    const recovered = wasMailDown.current && !mailDown
+    wasMailDown.current = mailDown
+    if (mailDown) hadFolders.current = folders !== null
+    if (!recovered) return
+    if (hadFolders.current) refetchFolders()
+    messageListRef.current?.reloadIfFailed()
+  }, [mailDown, folders, refetchFolders])
+
   // Live updates for the open folder (specs/010 US4–US6): applied to the list in
   // place, so new mail appears without a refresh and the scroll position and the
   // open message stay put. Events name messages of `selectedFolder` only, so they touch
@@ -198,6 +231,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     onFlags: (changes) => messageListRef.current?.applyLive.flags(changes),
     onReload: () => messageListRef.current?.applyLive.reload(),
     onInbox: ({ messages, unseen }) => setFolderCounts('INBOX', { exists: messages, unseen }),
+    onServer: (reachable) => setMailDown(!reachable),
     onFolderGone: () => {
       setFolderNotice(`Folder "${selectedFolder}" not found`)
       setSelectedFolder(null) // the default-folder effect opens the inbox again
@@ -429,7 +463,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
-      <SidebarProvider className="h-svh">
+      <SidebarProvider className="h-app">
         <AppSidebar
           accountId={accountId}
           folders={folders}
@@ -609,35 +643,38 @@ function LoginScreen() {
 function App() {
   return (
     <SessionProvider>
-      <BrowserRouter>
-        <Routes>
-          <Route path="/login" element={<LoginScreen />} />
-          <Route
-            path="/settings"
-            element={
-              <ProtectedRoute>
-                <SettingsView />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/accounts/:accountId"
-            element={
-              <ProtectedRoute>
-                <AccountDetailView />
-              </ProtectedRoute>
-            }
-          />
-          <Route
-            path="/"
-            element={
-              <ProtectedRoute>
-                <Mailbox />
-              </ProtectedRoute>
-            }
-          />
-        </Routes>
-      </BrowserRouter>
+      <ConnectionProvider>
+        <ConnectionBanner />
+        <BrowserRouter>
+          <Routes>
+            <Route path="/login" element={<LoginScreen />} />
+            <Route
+              path="/settings"
+              element={
+                <ProtectedRoute>
+                  <SettingsView />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/accounts/:accountId"
+              element={
+                <ProtectedRoute>
+                  <AccountDetailView />
+                </ProtectedRoute>
+              }
+            />
+            <Route
+              path="/"
+              element={
+                <ProtectedRoute>
+                  <Mailbox />
+                </ProtectedRoute>
+              }
+            />
+          </Routes>
+        </BrowserRouter>
+      </ConnectionProvider>
     </SessionProvider>
   )
 }

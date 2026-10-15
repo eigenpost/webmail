@@ -1272,7 +1272,7 @@ func (h *harness) testRecovery(t *testing.T) {
 	}
 
 	unknown := h.openEvents(t, drafts, "0")
-	if e := unknown.waitEvent(t, 10*time.Second, "first", func(sseEvent) bool { return true }); e.event != "reload" {
+	if e := unknown.waitEvent(t, 10*time.Second, "first", func(e sseEvent) bool { return e.event != "server" }); e.event != "reload" {
 		t.Fatalf("first event after an unknown Last-Event-ID = %q, want reload", e.event)
 	}
 }

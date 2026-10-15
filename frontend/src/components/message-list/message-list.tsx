@@ -424,6 +424,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       listDispatch({ type: 'uidValidityChanged', generation: gens.list })
       if (isShowingSearchResults) searchDispatch({ type: 'uidValidityChanged', generation: gens.search })
     },
+    reloadIfFailed: () => {
+      if (folder === null || pageBusy.current || list.pages.error === null || list.rows.length > 0) return
+      reloadList()
+    },
     applyLive: {
       insert: (rows, rowsUidValidity) => {
         if (folder === null) return

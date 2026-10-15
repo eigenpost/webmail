@@ -17,7 +17,8 @@ func TestConfigFrom(t *testing.T) {
 			env:  nil,
 			want: func(c Config) bool {
 				return c.Enabled && c.PerAccount == 4 && c.MaxTotal == 200 &&
-					c.IdleTimeout == 5*time.Minute && c.LivenessAfter == 60*time.Second
+					c.IdleTimeout == 5*time.Minute && c.LivenessAfter == 60*time.Second &&
+					c.UnreachableRecheck == 15*time.Second && c.ProbedRecently == 45*time.Second
 			},
 		},
 		{name: "off", env: map[string]string{"IMAPIO_IMAP_POOL": "off"}, want: func(c Config) bool { return !c.Enabled }},

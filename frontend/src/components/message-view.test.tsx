@@ -285,7 +285,7 @@ describe('MessageView', () => {
           rejectJson = reject
         }),
     )
-    const abortedError = { ok: false, status: 500, json } as unknown as Response
+    const abortedError = { ok: false, status: 500, headers: new Headers({ 'Content-Type': 'application/json' }), json } as unknown as Response
     vi.mocked(fetch)
       .mockResolvedValueOnce(abortedError)
       .mockReturnValueOnce(new Promise<Response>(() => {}))

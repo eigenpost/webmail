@@ -12,6 +12,10 @@
 // triggers. Events carry hub-wide increasing ids and are kept for the
 // recovery window, so a stream that reconnects with Last-Event-ID gets what
 // it missed, or "reload" when that can't be known.
+//
+// While an account has a watch, a prober (prober.go, specs/013) checks
+// that its mail server answers and sends "server" to its streams when that
+// changes; such events carry no id and are not replayed.
 package live
 
 import (
@@ -37,10 +41,16 @@ const (
 	EventInbox               = "inbox"
 	EventReload              = "reload"
 	EventFolderGone          = "folderGone"
+	// EventServer tells whether the account's mail server answers
+	// (specs/013 contracts/server-state.md). It is state, not history: it
+	// carries no id and is never replayed.
+	EventServer = "server"
 )
 
 // Event is one change pushed to a stream. Data marshals to the event's
-// JSON payload.
+// JSON payload. ID is 0 for an event outside the replayable sequence
+// (EventServer): it is written without an id, is not kept for replay and
+// leaves the stream's Last-Event-ID alone.
 type Event struct {
 	ID   uint64
 	Type string
@@ -82,12 +92,26 @@ type ReloadData struct {
 	Reason string `json:"reason"`
 }
 
+// ServerData is the payload of "server".
+type ServerData struct {
+	Reachable bool `json:"reachable"`
+}
+
 // Pool is what the hub needs from the IMAP pool.
 type Pool interface {
 	Watch(ctx context.Context, userID string, cfg imap.SessionConfig) (*imap.Session, func(), error)
 	Lease(ctx context.Context, userID string, cfg imap.SessionConfig) (*pool.Lease, error)
 	// MaxWatches is how many watch sessions one account may hold.
 	MaxWatches() int
+	// Probe checks whether the account's server answers (a NOOP), updating
+	// its health; an error wrapping pool.ErrProbeSkipped means it did not
+	// check this time.
+	Probe(ctx context.Context, userID string, cfg imap.SessionConfig) error
+	// Reachable reports the account's health as the pool knows it.
+	Reachable(accountID string) bool
+	// SubscribeHealth calls fn on every change of the account's health, in
+	// order, outside the pool's lock; fn must not block.
+	SubscribeHealth(accountID string, fn func(reachable bool)) (unsubscribe func())
 }
 
 // Resolver returns an account's current IMAP settings, read from the
@@ -127,6 +151,7 @@ type Hub struct {
 	debounce           time.Duration // wait this long after a wake-up, to batch changes
 	stopGrace          time.Duration // keep a watch this long after its last stream closes
 	inboxEvery         time.Duration // inbox count poll while another folder is open
+	minBackoff         time.Duration // first wait between watch restarts
 	maxBackoff         time.Duration // cap between watch restarts (SC-010's 30 s)
 	now                func() time.Time
 
@@ -140,6 +165,7 @@ type Hub struct {
 	watchSeq uint64 // orders watches by creation
 	watches  map[string]*watch
 	inboxes  map[string]*inboxPoller
+	probers  map[string]*prober
 }
 
 // NewHub returns a hub using p for its sessions.
@@ -153,6 +179,9 @@ func NewHub(cfg Config, p Pool, logger *slog.Logger, opts ...HubOption) *Hub {
 	if cfg.RecoveryWindow <= 0 {
 		cfg.RecoveryWindow = DefaultRecoveryWindow
 	}
+	if cfg.ProbeInterval <= 0 {
+		cfg.ProbeInterval = DefaultProbeInterval
+	}
 	ctx, cancel := context.WithCancel(context.Background())
 	h := &Hub{
 		cfg:                cfg,
@@ -163,12 +192,14 @@ func NewHub(cfg Config, p Pool, logger *slog.Logger, opts ...HubOption) *Hub {
 		debounce:           300 * time.Millisecond,
 		stopGrace:          60 * time.Second,
 		inboxEvery:         30 * time.Second,
+		minBackoff:         time.Second,
 		maxBackoff:         10 * time.Second,
 		now:                time.Now,
 		ctx:                ctx,
 		cancel:             cancel,
 		watches:            make(map[string]*watch),
 		inboxes:            make(map[string]*inboxPoller),
+		probers:            make(map[string]*prober),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -201,7 +232,7 @@ func (h *Hub) CloseUser(ctx context.Context, userID string) error {
 }
 
 // endWatches stops every watch matching match and waits for them and their
-// accounts' inbox pollers to finish.
+// accounts' inbox pollers and probers to finish.
 func (h *Hub) endWatches(ctx context.Context, match func(*watch) bool) error {
 	h.mu.Lock()
 	var done []<-chan struct{}
@@ -215,6 +246,11 @@ func (h *Hub) endWatches(ctx context.Context, match func(*watch) bool) error {
 		if p := h.inboxes[w.accountID]; p != nil {
 			delete(h.inboxes, w.accountID)
 			p.cancel()
+			done = append(done, p.done)
+		}
+		if p := h.probers[w.accountID]; p != nil {
+			delete(h.probers, w.accountID)
+			p.stopLocked()
 			done = append(done, p.done)
 		}
 	}
@@ -319,6 +355,20 @@ func (h *Hub) Subscribe(ctx context.Context, userID string, cfg imap.SessionConf
 	}
 	h.mu.Unlock()
 
+	// A folder whose watch has no first view yet can't get one while the
+	// account's server is not answering: fail at once (502 imap_unavailable,
+	// specs/013 contracts/server-state.md) instead of waiting it out. The
+	// watch keeps trying in its grace period, so the account is still
+	// probed and a later stream opens once the server answers.
+	select {
+	case <-w.ready:
+	default:
+		if !h.pool.Reachable(cfg.AccountID) {
+			h.unref(w)
+			return nil, &imap.ErrUnavailable{Err: pool.ErrNotAnswering}
+		}
+	}
+
 	select {
 	case <-w.ready:
 	case <-w.done:
@@ -395,6 +445,13 @@ func (h *Hub) unref(w *watch) {
 	})
 }
 
+// Reachable reports whether accountID's mail server answers, as far as the
+// pool knows (specs/013): a stream that opens while it does not is told so
+// at once.
+func (h *Hub) Reachable(accountID string) bool {
+	return h.pool.Reachable(accountID)
+}
+
 // WatchCount reports how many watches are running (for tests).
 func (h *Hub) WatchCount() int {
 	h.mu.Lock()
@@ -421,6 +478,8 @@ type watch struct {
 
 	ready chan struct{} // closed once the first snapshot is taken
 	done  chan struct{} // closed when the watch has ended
+	// wake ends a restart backoff early: the server answers again.
+	wake chan struct{}
 
 	// refs, unrefAt and stopTimer are guarded by h.mu.
 	refs      int
@@ -435,7 +494,23 @@ type watch struct {
 	ring  *ring
 	ended bool
 	err   error
+
+	// What the run loop is doing, for restartNow.
+	phase       watchPhase
+	connectedAt time.Time          // when the current session connected
+	stopAttempt context.CancelFunc // ends the current attempt
+	restart     bool               // the current attempt was ended by restartNow
 }
+
+// watchPhase is where a watch's run loop is.
+type watchPhase int
+
+const (
+	phaseBetween    watchPhase = iota // between attempts
+	phaseConnecting                   // waiting for its session
+	phaseRunning                      // watching on a session
+	phaseBackoff                      // waiting to restart after a failure
+)
 
 func (h *Hub) newWatch(key, userID string, cfg imap.SessionConfig, folder string, after <-chan struct{}) *watch {
 	ctx, cancel := context.WithCancel(h.ctx)
@@ -452,6 +527,7 @@ func (h *Hub) newWatch(key, userID string, cfg imap.SessionConfig, folder string
 		after:     after,
 		ready:     make(chan struct{}),
 		done:      make(chan struct{}),
+		wake:      make(chan struct{}, 1),
 		subs:      make(map[*subscriber]bool),
 		ring:      newRing(h.cfg.RecoveryWindow, h.nextID.Load()),
 	}
@@ -505,6 +581,78 @@ func (w *watch) emit(typ string, data any) {
 	}
 }
 
+// broadcast sends e, an event outside the replayable sequence (no id), to
+// every stream, without keeping it. A stream whose buffer is full is ended,
+// as in emit.
+func (w *watch) broadcast(e Event) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	for sub := range w.subs {
+		select {
+		case sub.ch <- e:
+		default:
+			delete(w.subs, sub)
+			close(sub.ch)
+		}
+	}
+}
+
+// restartNow restarts the watch at once because its account's server
+// answers again after not answering since downSince (specs/013 FR-007): a
+// watch waiting out its restart backoff reconnects now, and one still on a
+// session from before downSince reconnects, since that session may have
+// missed changes. Either way it sends "reload". A watch connecting, or on a
+// session made since, is left alone: it already sends "reload" if it had
+// started.
+func (w *watch) restartNow(downSince time.Time) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	switch w.phase {
+	case phaseBackoff:
+		select {
+		case w.wake <- struct{}{}:
+		default:
+		}
+	case phaseRunning:
+		if w.connectedAt.After(downSince) {
+			return
+		}
+		w.restart = true
+		w.stopAttempt()
+	case phaseBetween, phaseConnecting:
+	}
+}
+
+// setPhase records where the run loop is; a new attempt passes its cancel.
+func (w *watch) setPhase(phase watchPhase, stopAttempt context.CancelFunc) {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	w.phase = phase
+	switch phase {
+	case phaseConnecting:
+		w.stopAttempt, w.restart = stopAttempt, false
+	case phaseRunning:
+		w.connectedAt = w.h.now()
+	case phaseBackoff:
+		// A wake from before this backoff is stale.
+		select {
+		case <-w.wake:
+		default:
+		}
+	case phaseBetween:
+	}
+}
+
+// endAttempt records that the current attempt is over and reports whether
+// restartNow ended it.
+func (w *watch) endAttempt() bool {
+	w.mu.Lock()
+	defer w.mu.Unlock()
+	restart := w.restart
+	w.phase, w.stopAttempt, w.restart = phaseBetween, nil, false
+	return restart
+}
+
 // end stops delivering: every stream's channel is closed.
 func (w *watch) end(err error) {
 	w.mu.Lock()
@@ -543,26 +691,37 @@ func (w *watch) run(ctx context.Context) {
 
 	inbox := h.joinInbox(w)
 	defer h.leaveInbox(w, inbox)
+	probe := h.joinProber(w)
+	defer h.leaveProber(w, probe)
 
 	started := false
-	backoff := time.Second
+	backoff := h.minBackoff
 	for attempt := 0; ctx.Err() == nil; attempt++ {
 		if attempt > 0 && !w.refresh(ctx) {
 			break
 		}
 		userID, cfg := w.config()
-		sess, release, err := h.pool.Watch(ctx, userID, cfg)
+		attemptCtx, stopAttempt := context.WithCancel(ctx)
+		w.setPhase(phaseConnecting, stopAttempt)
+		sess, release, err := h.pool.Watch(attemptCtx, userID, cfg)
 		if err == nil {
+			w.setPhase(phaseRunning, nil)
 			var healthy bool
-			healthy, err = w.watchOn(ctx, sess, inbox, started)
+			healthy, err = w.watchOn(attemptCtx, sess, inbox, started)
 			release()
 			if healthy {
 				started = true
-				backoff = time.Second
+				backoff = h.minBackoff
 			}
 		}
+		restart := w.endAttempt()
+		stopAttempt()
 		if ctx.Err() != nil {
 			break
+		}
+		if restart {
+			// The server answers again: reconnect now, and send reload.
+			continue
 		}
 		var reauth *imap.ErrReauthRequired
 		switch {
@@ -579,11 +738,22 @@ func (w *watch) run(ctx context.Context) {
 			w.markReady()
 			return
 		}
-		h.logger.Info("live: watch interrupted; restarting", "accountID", w.accountID, "backoff", backoff.String(), "error", err)
+		// While the account is unreachable the pool has logged why, once;
+		// a retry per backoff would only repeat it (specs/013 T008).
+		level := slog.LevelInfo
+		if !h.pool.Reachable(w.accountID) {
+			level = slog.LevelDebug
+		}
+		h.logger.Log(ctx, level, "live: watch interrupted; restarting", "accountID", w.accountID, "backoff", backoff.String(), "error", err)
+		w.setPhase(phaseBackoff, nil)
+		timer := time.NewTimer(backoff)
 		select {
 		case <-ctx.Done():
-		case <-time.After(backoff):
+		case <-timer.C:
+		case <-w.wake: // the server answers again
 		}
+		timer.Stop()
+		w.setPhase(phaseBetween, nil)
 		backoff = min(backoff*2, h.maxBackoff)
 	}
 	w.end(ctx.Err())
