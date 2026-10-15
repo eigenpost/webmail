@@ -72,6 +72,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
 import {
   DropdownMenu,
@@ -245,9 +246,24 @@ interface PaneAction {
   destructive?: boolean
 }
 
-/** Folding buttons show while the header is at least 32rem wide (the three-track
- * layout's room) and move into More below that (spec 015, contracts/layout.md). */
-const FOLDING_BUTTON = 'hidden @min-[32rem]:inline-flex'
+/** Folding buttons show while the header is wide enough for the three-track layout
+ * and move into More below that (spec 015, contracts/layout.md): 32rem with a fine
+ * pointer, 45rem with a coarse one, whose 44px buttons need that room. */
+const FOLDING_BUTTON =
+  'hidden not-pointer-coarse:@min-[32rem]:inline-flex pointer-coarse:@min-[45rem]:inline-flex'
+
+/** The header row: a plain row when narrow, three tracks when wide (same widths as
+ * `FOLDING_BUTTON`). */
+const HEADER_ROW =
+  'flex items-center gap-2 not-pointer-coarse:@min-[32rem]:grid not-pointer-coarse:@min-[32rem]:grid-cols-[1fr_auto_1fr] pointer-coarse:@min-[45rem]:grid pointer-coarse:@min-[45rem]:grid-cols-[1fr_auto_1fr]'
+
+/** The action group: pushed right in the plain row, its own track when wide. */
+const HEADER_ACTIONS =
+  'ml-auto flex shrink-0 items-center justify-self-end gap-0.5 not-pointer-coarse:@min-[32rem]:ml-0 pointer-coarse:@min-[45rem]:ml-0'
+
+/** Previous/Next and the position fold into More below 28rem with a coarse pointer:
+ * Back, the menu and four 44px actions fill a phone's header. */
+const NAV_FOLDS = 'pointer-coarse:@max-[28rem]:hidden'
 
 function isHidden(element: HTMLElement | null): boolean {
   return element !== null && window.getComputedStyle(element).display === 'none'
@@ -427,6 +443,9 @@ export function MessageView({
   // hidden by the container query, so More lists them instead.
   const foldProbeRef = useRef<HTMLButtonElement>(null)
   const [folded, setFolded] = useState(false)
+  // The same for Previous/Next.
+  const navProbeRef = useRef<HTMLDivElement>(null)
+  const [navFolded, setNavFolded] = useState(false)
 
   // Results go to the bottom message (spec 014). The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
@@ -985,7 +1004,7 @@ export function MessageView({
             three tracks, the outer two pinned to equal `1fr` widths so the nav cluster
             in the middle sits truly centered on the bar's full width, regardless of how
             wide the action-icon group on the right ends up being. */}
-        <div className="flex items-center gap-2 @min-[32rem]:grid @min-[32rem]:grid-cols-[1fr_auto_1fr]">
+        <div className={HEADER_ROW}>
           <div className="flex items-center gap-0.5">
             {showBack && (
               <ToolbarIconButton label="Back" onClick={onBack}>
@@ -994,7 +1013,7 @@ export function MessageView({
             )}
             {menuButton}
           </div>
-          <div className="flex shrink-0 items-center justify-self-center gap-0.5">
+          <div ref={navProbeRef} className={cn('flex shrink-0 items-center justify-self-center gap-0.5', NAV_FOLDS)}>
             <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
               <ChevronLeftIcon />
             </ToolbarIconButton>
@@ -1005,7 +1024,7 @@ export function MessageView({
               <ChevronRightIcon />
             </ToolbarIconButton>
           </div>
-          <div className="ml-auto flex shrink-0 items-center justify-self-end gap-0.5 @min-[32rem]:ml-0">
+          <div className={HEADER_ACTIONS}>
             {actionButton(replyAction)}
             {actionButton(replyAllAction, { folds: true, ref: foldProbeRef })}
             {archiveAction && actionButton(archiveAction)}
@@ -1013,7 +1032,9 @@ export function MessageView({
             {markUnreadAction && actionButton(markUnreadAction, { folds: true })}
             <DropdownMenu
               onOpenChange={(open) => {
-                if (open) setFolded(isHidden(foldProbeRef.current))
+                if (!open) return
+                setFolded(isHidden(foldProbeRef.current))
+                setNavFolded(isHidden(navProbeRef.current))
               }}
             >
               <Tooltip>
@@ -1029,6 +1050,19 @@ export function MessageView({
                 <TooltipContent>More</TooltipContent>
               </Tooltip>
               <DropdownMenuContent align="end" className="w-auto">
+                {navFolded && (
+                  <>
+                    <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
+                      <ChevronLeftIcon />
+                      Previous message
+                    </DropdownMenuItem>
+                    <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
+                      <ChevronRightIcon />
+                      Next message
+                    </DropdownMenuItem>
+                    <DropdownMenuSeparator />
+                  </>
+                )}
                 {folded && (
                   <>
                     {foldingActions.map(actionItem)}

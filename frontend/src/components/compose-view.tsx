@@ -302,7 +302,13 @@ export function ComposeView({
           >
             <XIcon />
           </Button>
-          <Button type="submit" form={formId} size="sm" className="rounded-full px-4" disabled={sending || fullySent}>
+          <Button
+            type="submit"
+            form={formId}
+            size="sm"
+            className="rounded-full px-4 pointer-coarse:h-11"
+            disabled={sending || fullySent}
+          >
             <SendIcon />
             {sending ? 'Sending…' : 'Send'}
           </Button>

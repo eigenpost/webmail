@@ -1344,6 +1344,26 @@ describe('MessageView toolbar by pane width (015)', () => {
     await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith('INBOX', 42))
   })
 
+  it('touch, narrow: Previous and Next fold into More and act as the buttons do', async () => {
+    const onPrevious = vi.fn()
+    const onNext = vi.fn()
+    const wide = await renderView({ onPrevious, onNext, hasPrevious: true, hasNext: true })
+    const wideMenu = await openMore()
+    expect(within(wideMenu).queryByRole('menuitem', { name: 'Previous message' })).not.toBeInTheDocument()
+    expect(within(wideMenu).queryByRole('menuitem', { name: 'Next message' })).not.toBeInTheDocument()
+    wide.unmount()
+
+    // What the coarse-pointer container query does to the Previous/Next group.
+    narrowStyle = document.createElement('style')
+    narrowStyle.textContent = '.pointer-coarse\\:\\@max-\\[28rem\\]\\:hidden { display: none; }'
+    document.head.appendChild(narrowStyle)
+    await renderView({ onPrevious, onNext, hasPrevious: true, hasNext: false })
+    fireEvent.click(within(await openMore()).getByRole('menuitem', { name: 'Previous message' }))
+    expect(onPrevious).toHaveBeenCalledOnce()
+
+    expect(within(await openMore()).getByRole('menuitem', { name: 'Next message' })).toHaveAttribute('data-disabled')
+  })
+
   it('shows Back below 1024 px and not at 1280 px', async () => {
     const media = installMatchMedia(390)
     try {

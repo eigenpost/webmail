@@ -227,7 +227,8 @@ export function MessageListToolbar({
         indeterminate={someVisibleSelected}
         onCheckedChange={onToggleSelectAllVisible}
         aria-label={allVisibleSelected ? 'Deselect all visible messages' : 'Select all visible messages'}
-        className="shrink-0"
+        // Room for its 44px tap target on a coarse pointer, clear of its neighbours.
+        className="shrink-0 pointer-coarse:mx-3"
       />
       <div className="flex shrink-0 items-center gap-1">
         {foldedBeforeArchive.map((action) => (
@@ -276,7 +277,7 @@ export function MessageListToolbar({
               size="sm"
               aria-label="Move to folder"
               title="Move to folder"
-              className="hidden h-7 gap-0.5 px-1.5 @min-[22rem]:flex"
+              className="hidden h-7 gap-0.5 px-1.5 @min-[22rem]:flex pointer-coarse:h-11! pointer-coarse:min-w-11"
             >
               <FolderInputIcon className="size-4" />
               <SelectValue placeholder="Move to…" className="sr-only" />

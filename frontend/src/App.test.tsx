@@ -20,6 +20,7 @@ import type { MessageViewProps } from '@/components/message-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
+import { useSidebar } from '@/components/ui/sidebar'
 import type { SessionContextValue } from '@/context/session-context'
 import type { MessageSummary, SearchResult } from '@/lib/api-types'
 import { ApiError, authorizedFetch } from '@/lib/api'
@@ -46,10 +47,16 @@ vi.mock('@/lib/api', async () => {
 })
 
 // The sidebar, list and reading pane are stood in for by buttons that call App's
-// handlers; ComposeView is the real one.
+// handlers; ComposeView is the real one. The sidebar's name says what App's real
+// sidebar provider makes of the width: the icon rail, or the phone's sheet.
 vi.mock('@/components/app-sidebar', () => ({
-  AppSidebar: ({ folders, onSelectFolder, onCompose }: AppSidebarProps) => (
-    <nav>
+  AppSidebar: (props: AppSidebarProps) => <FakeSidebar {...props} />,
+}))
+
+function FakeSidebar({ folders, onSelectFolder, onCompose }: AppSidebarProps) {
+  const { isMobile } = useSidebar()
+  return (
+    <nav aria-label={isMobile ? 'Sheet' : 'Rail'}>
       <button type="button" onClick={onCompose}>
         New message
       </button>
@@ -63,11 +70,11 @@ vi.mock('@/components/app-sidebar', () => ({
         </button>
       ))}
     </nav>
-  ),
-}))
+  )
+}
 vi.mock('@/components/message-list', () => ({
   MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList(
-    { accountId, folder, onSelectMessage, onMessagesChanged },
+    { accountId, folder, onSelectMessage, onMessagesChanged, menuButton },
     ref,
   ) {
     const [rows, setRows] = useState(messages)
@@ -115,6 +122,7 @@ vi.mock('@/components/message-list', () => ({
     }))
     return (
       <>
+        {menuButton}
         <ul aria-label={`List ${folder}`}>
           {shown.map((row) => (
             <li key={`${row.folder}:${row.message.uid}`}>
@@ -160,6 +168,7 @@ function FakeMessageView({
   onNext,
   onBack,
   positionLabel,
+  menuButton,
 }: MessageViewProps) {
   const [body, setBody] = useState<string | null>(null)
   // Like the real pane: its Undo is a bottom message that closes when the pane unmounts.
@@ -185,6 +194,7 @@ function FakeMessageView({
   if (gone) return <p>Gone</p>
   return (
     <article aria-label={`Message ${uid}`} data-folder={folder} data-uid-validity={uidValidity}>
+      {menuButton}
       {body && <p>{body}</p>}
       {positionLabel && <p>{positionLabel}</p>}
       <button type="button" onClick={() => onReply?.({ to: 'bob@example.com', subject: `Re: ${uid}`, body: '> hi' })}>
@@ -1490,5 +1500,63 @@ describe('App one pane below 1024 (015 US1)', () => {
     await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
     await waitFor(() => expect(paneState()).toBeNull())
     expect(listPane()).not.toHaveAttribute('inert')
+  })
+})
+
+describe('App tablet, 768 to 1023 (015 US3)', () => {
+  const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
+  const mainPane = () => document.querySelector('main main')
+
+  beforeEach(() => media.setWidth(820))
+
+  it('keeps the rail, with no menu button, and the list fills the content area', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    expect(screen.getByRole('navigation', { name: 'Rail' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
+    expect(listPane()).not.toHaveAttribute('inert')
+    expect(mainPane()).toHaveAttribute('inert')
+  })
+
+  it('opening a message shows only the message, with Back, beside the rail', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(mainPane()).not.toHaveAttribute('inert')
+    expect(listPane()).toHaveAttribute('inert')
+    expect(screen.getByRole('button', { name: 'Header back' })).toBeInTheDocument()
+    expect(screen.getByRole('navigation', { name: 'Rail' })).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
+  })
+
+  it('compose fills the content area, from the list and over an open message', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
+
+    expect(screen.getByLabelText('Message')).toBeInTheDocument()
+    expect(listPane()).toHaveAttribute('inert')
+    expect(mainPane()).not.toHaveAttribute('inert')
+    expect(screen.queryByRole('separator', { name: 'Resize compose panel' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
+    await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
+
+    expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
+    expect(screen.queryByRole('separator', { name: 'Resize compose panel' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Full screen' })).not.toBeInTheDocument()
+    expect(listPane()).toHaveAttribute('inert')
+  })
+
+  it('a phone gets the sheet and the menu button instead', async () => {
+    media.setWidth(390)
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    expect(screen.getByRole('navigation', { name: 'Sheet' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument()
   })
 })

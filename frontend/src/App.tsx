@@ -31,6 +31,7 @@ import { ConnectionProvider, MailConnectionProvider } from '@/context/connection
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
+import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
@@ -732,7 +733,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
       <OpenMessageContext value={openFromOutside}>
-      <SidebarProvider defaultOpen={sidebarOpenFromCookie()} className="h-app [--sidebar-width-icon:calc(3rem+1px)]!">
+      <SidebarProvider defaultOpen={sidebarOpenFromCookie()} className={`h-app ${RAIL_WIDTH}`}>
         <AppSidebar
           accountId={accountId}
           folders={folders}
