@@ -2,13 +2,17 @@ import { render, screen, fireEvent, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppSidebar } from '@/components/app-sidebar'
-import { SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import type { Folder } from '@/lib/api-types'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 
-// The account menu and the filters entry fetch their own data; neither is under test.
-vi.mock('@/components/nav-user', () => ({ NavUser: () => null }))
-vi.mock('@/components/filters-button', () => ({ FiltersButton: () => null }))
+// The account menu and the filters panel fetch their own data; neither is under test.
+// The Filters entry is real (its script status is stubbed) so the sheet can close on it.
+vi.mock('@/components/nav-user', () => ({ NavUser: () => <button type="button">Account</button> }))
+vi.mock('@/hooks/use-sieve-scripts', () => ({ useSieveScripts: () => ({ status: 'ready' }) }))
+vi.mock('@/components/filters-panel', () => ({
+  FiltersPanel: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Filters panel" /> : null),
+}))
 
 const f = (name: string, unseen: number, attributes: string[] = []): Folder => ({
   name,
@@ -30,8 +34,9 @@ const folders: Folder[] = [
   f('Projects', 3),
 ]
 
-// Mirrors App.tsx: the provider's initial state comes from the cookie.
-function renderSidebar() {
+// Mirrors App.tsx: the provider's initial state comes from the cookie, and on phones
+// the list header carries the menu button.
+function renderSidebar({ menu = false, onSelectFolder = vi.fn(), onCompose = vi.fn() } = {}) {
   return render(
     <SidebarProvider defaultOpen={sidebarOpenFromCookie()}>
       <AppSidebar
@@ -40,9 +45,10 @@ function renderSidebar() {
         foldersLoading={false}
         foldersError={null}
         selectedFolder="INBOX"
-        onSelectFolder={vi.fn()}
-        onCompose={vi.fn()}
+        onSelectFolder={onSelectFolder}
+        onCompose={onCompose}
       />
+      {menu && <SidebarTrigger aria-label="Menu" />}
     </SidebarProvider>,
   )
 }
@@ -51,13 +57,36 @@ function folderList() {
   return within(screen.getByRole('list', { name: 'Folders' }))
 }
 
+const realMatchMedia = window.matchMedia
+
+/** Sets the viewport width for both `innerWidth` and `matchMedia` width queries. */
 function setWidth(width: number) {
   Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: width })
+  window.matchMedia = (query: string) => {
+    const max = /max-width:\s*(\d+)px/.exec(query)
+    const min = /min-width:\s*(\d+)px/.exec(query)
+    const matches = (!max || width <= Number(max[1])) && (!min || width >= Number(min[1]))
+    return {
+      matches,
+      media: query,
+      onchange: null,
+      addListener: () => {},
+      removeListener: () => {},
+      addEventListener: () => {},
+      removeEventListener: () => {},
+      dispatchEvent: () => false,
+    } as unknown as MediaQueryList
+  }
+}
+
+function sheet() {
+  return screen.queryByRole('dialog', { name: 'Sidebar' })
 }
 
 afterEach(() => {
   document.cookie = 'sidebar_state=; path=/; max-age=0'
-  setWidth(1024)
+  Object.defineProperty(window, 'innerWidth', { configurable: true, writable: true, value: 1024 })
+  window.matchMedia = realMatchMedia
 })
 
 describe('AppSidebar', () => {
@@ -167,15 +196,72 @@ describe('AppSidebar', () => {
     expect(folderList().queryByText('INBOX')).not.toBeInTheDocument()
   })
 
-  it('stays the permanent icon rail on mobile, with no toggle', () => {
-    setWidth(500)
-    document.cookie = 'sidebar_state=true; path=/'
-    renderSidebar()
+  describe('below 768 px', () => {
+    it('Menu opens the sheet with folder names, Compose, Filters and the account menu', () => {
+      setWidth(500)
+      renderSidebar({ menu: true })
 
-    expect(screen.queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument()
-    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
-    expect(folderList().queryByText('INBOX')).not.toBeInTheDocument()
-    expect(folderList().getByText('5')).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+      expect(sheet()).not.toBeInTheDocument()
+      expect(screen.queryByRole('list', { name: 'Folders' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+
+      const panel = within(screen.getByRole('dialog', { name: 'Sidebar' }))
+      const list = within(panel.getByRole('list', { name: 'Folders' }))
+      for (const folder of folders) {
+        expect(list.getByText(folder.name)).toBeInTheDocument()
+      }
+      expect(panel.getByRole('button', { name: 'Compose' })).toBeInTheDocument()
+      expect(panel.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
+      expect(panel.getByRole('button', { name: 'Account' })).toBeInTheDocument()
+      expect(panel.queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument()
+    })
+
+    it('choosing a folder closes the sheet', () => {
+      setWidth(500)
+      const onSelectFolder = vi.fn()
+      renderSidebar({ menu: true, onSelectFolder })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Projects, 3 unread' }))
+
+      expect(onSelectFolder).toHaveBeenCalledWith('Projects')
+      expect(sheet()).not.toBeInTheDocument()
+    })
+
+    it('Compose closes the sheet', () => {
+      setWidth(500)
+      const onCompose = vi.fn()
+      renderSidebar({ menu: true, onCompose })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Compose' }))
+
+      expect(onCompose).toHaveBeenCalledOnce()
+      expect(sheet()).not.toBeInTheDocument()
+    })
+
+    it('Filters closes the sheet and the filters panel stays open', () => {
+      setWidth(500)
+      renderSidebar({ menu: true })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
+
+      expect(sheet()).not.toBeInTheDocument()
+      expect(screen.getByRole('dialog', { name: 'Filters panel' })).toBeInTheDocument()
+    })
   })
+
+  for (const [mode, width] of [['tablet', 800], ['desktop', 1280]] as const) {
+    it(`keeps the icon rail on ${mode} (${width} px), with no sheet`, () => {
+      setWidth(width)
+      renderSidebar()
+
+      expect(sheet()).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
+      expect(folderList().queryByText('INBOX')).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+    })
+  }
 })

@@ -217,8 +217,8 @@ export function FolderSettingsSection() {
                 const switchId = `${formId}-subscribed-${folder.name}`
 
                 return (
-                  <li key={folder.name} className="flex items-center gap-3 rounded-lg border p-3 text-sm">
-                    <span className="flex-1 truncate">{folder.name}</span>
+                  <li key={folder.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 text-sm sm:flex-nowrap">
+                    <span className="w-full min-w-0 truncate sm:w-auto sm:flex-1">{folder.name}</span>
 
                     <div className="flex shrink-0 items-center gap-1.5">
                       <Switch

@@ -125,6 +125,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onMessagesChanged,
     onReadStateChanged,
     liveReconnecting,
+    menuButton,
   },
   ref,
 ) {
@@ -1066,11 +1067,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       handleToggleRead={handleToggleRead}
       handleToggleFlag={handleToggleFlag}
       handleMove={handleMove}
+      onEmptyTrash={isViewingTrash ? () => setEmptyTrashOpen(true) : undefined}
     />
   )
 
   return (
     <div className="flex h-full flex-col">
+      {/* No folder yet (folders loading or failed): the phone still needs the menu. */}
+      {folder === null && menuButton && <div className="flex items-center border-b p-3">{menuButton}</div>}
       {folder !== null && (
         <MessageListHeader
           folder={folder}
@@ -1078,6 +1082,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           selectionSize={selection.size}
           bulkPending={bulkPending}
           liveReconnecting={liveReconnecting}
+          menuButton={menuButton}
           toolbar={toolbar}
           isViewingTrash={isViewingTrash}
           onEmptyTrash={() => setEmptyTrashOpen(true)}

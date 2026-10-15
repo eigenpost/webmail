@@ -1,15 +1,18 @@
 /**
- * `AppSidebar` is Imapio's one sidebar, shadcn's `collapsible="icon"`. Collapsed (the
- * default) it is a slim icon rail whose buttons carry hover tooltips for their names;
- * expanded (the trigger at the bottom of the rail, or Ctrl/Cmd+B) it shows each folder's
- * name and unread count and the labels of the other entries, with no tooltips. Either
- * way it pushes the main area over rather than covering it, and the primitive remembers
- * the state in its cookie (`lib/sidebar-state.ts` reads it back). On mobile it stays the
- * permanent icon rail it was before 014, with no toggle: phone layout is its own spec.
+ * `AppSidebar` is Imapio's one sidebar, shadcn's `collapsible="icon"`. From 768 px,
+ * collapsed (the default) it is a slim icon rail whose buttons carry hover tooltips for
+ * their names; expanded (the trigger at the bottom of the rail, or Ctrl/Cmd+B) it shows
+ * each folder's name and unread count and the labels of the other entries, with no
+ * tooltips. Either way it pushes the main area over rather than covering it, and the
+ * primitive remembers the state in its cookie (`lib/sidebar-state.ts` reads it back).
+ * Below 768 px it is the primitive's sheet with labels, opened by the menu button in the
+ * list and message headers and closed again by choosing a folder, compose or filters
+ * (spec 015; Settings and the account menu leave or remount the mailbox).
  */
 import * as React from 'react'
 import { MailIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
 import { FiltersButton } from '@/components/filters-button'
+import { FiltersPanel } from '@/components/filters-panel'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
 import {
@@ -47,17 +50,14 @@ export function AppSidebar({
   onCompose,
   ...props
 }: AppSidebarProps) {
-  const { isMobile } = useSidebar()
+  const { setOpenMobile } = useSidebar()
   const iconOnly = useIconRail()
-
-  // On mobile the primitive would turn a collapsible sidebar into a sheet; keep the
-  // fixed rail instead, marked as the collapsed icon rail so the shared styles apply.
-  const mobileRail = isMobile
-    ? { collapsible: 'none' as const, 'data-collapsible': 'icon', className: 'group w-(--sidebar-width-icon)! border-r' }
-    : { collapsible: 'icon' as const }
+  // Owned here, outside the sheet, so closing the sheet doesn't unmount the panel.
+  const [filtersOpen, setFiltersOpen] = React.useState(false)
 
   return (
-    <Sidebar {...mobileRail} {...props}>
+    <>
+    <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
         <SidebarMenu>
           <SidebarMenuItem>
@@ -75,7 +75,10 @@ export function AppSidebar({
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  onClick={onCompose}
+                  onClick={() => {
+                    setOpenMobile(false)
+                    onCompose()
+                  }}
                   aria-label="Compose"
                   tooltip={{ children: 'Compose', hidden: !iconOnly }}
                   className={cn(
@@ -98,7 +101,10 @@ export function AppSidebar({
               loading={foldersLoading}
               error={foldersError}
               selectedFolder={selectedFolder}
-              onSelectFolder={onSelectFolder}
+              onSelectFolder={(folderName) => {
+                setOpenMobile(false)
+                onSelectFolder(folderName)
+              }}
             />
           </SidebarGroupContent>
         </SidebarGroup>
@@ -107,7 +113,13 @@ export function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <FiltersButton accountId={accountId} />
+                <FiltersButton
+                  accountId={accountId}
+                  onOpen={() => {
+                    setOpenMobile(false)
+                    setFiltersOpen(true)
+                  }}
+                />
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>
@@ -119,6 +131,8 @@ export function AppSidebar({
         <NavUser />
       </SidebarFooter>
     </Sidebar>
+    <FiltersPanel accountId={accountId} open={filtersOpen} onOpenChange={setFiltersOpen} />
+    </>
   )
 }
 

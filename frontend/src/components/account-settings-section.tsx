@@ -53,9 +53,9 @@ export function AccountSettingsSection() {
                   type="button"
                   onClick={() => setActiveAccountId(account.id)}
                   aria-current={isActive}
-                  className="flex flex-1 flex-wrap items-center gap-1.5 text-left"
+                  className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5 text-left"
                 >
-                  <span>{account.imapUsername}</span>
+                  <span className="min-w-0 break-all">{account.imapUsername}</span>
                   {account.isPrimary && (
                     <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">primary</span>
                   )}

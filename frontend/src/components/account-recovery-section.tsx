@@ -87,7 +87,7 @@ export function AccountRecoverySection() {
           </div>
         )}
 
-        <form id={formId} className="flex items-end gap-2" onSubmit={handleDisable}>
+        <form id={formId} className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={handleDisable}>
           <div className="flex flex-1 flex-col gap-1.5">
             <Label htmlFor={`${formId}-user-id`}>User ID</Label>
             <Input
@@ -130,26 +130,28 @@ export function AccountRecoverySection() {
         )}
 
         {actions && actions.length > 0 && (
-          <table className="w-full max-w-2xl border-collapse text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-1.5 pr-2 font-medium">Administrator</th>
-                <th className="py-1.5 pr-2 font-medium">Affected person</th>
-                <th className="py-1.5 pr-2 font-medium">Action</th>
-                <th className="py-1.5 pr-2 font-medium">When</th>
-              </tr>
-            </thead>
-            <tbody>
-              {actions.map((action) => (
-                <tr key={action.id} className="border-b last:border-0">
-                  <td className="py-1.5 pr-2">{action.administratorUserId}</td>
-                  <td className="py-1.5 pr-2">{action.affectedUserId}</td>
-                  <td className="py-1.5 pr-2">{action.action}</td>
-                  <td className="py-1.5 pr-2">{action.createdAt}</td>
+          <div className="max-w-2xl overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th className="py-1.5 pr-2 font-medium">Administrator</th>
+                  <th className="py-1.5 pr-2 font-medium">Affected person</th>
+                  <th className="py-1.5 pr-2 font-medium">Action</th>
+                  <th className="py-1.5 pr-2 font-medium">When</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {actions.map((action) => (
+                  <tr key={action.id} className="border-b last:border-0">
+                    <td className="py-1.5 pr-2">{action.administratorUserId}</td>
+                    <td className="py-1.5 pr-2">{action.affectedUserId}</td>
+                    <td className="py-1.5 pr-2">{action.action}</td>
+                    <td className="py-1.5 pr-2">{action.createdAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

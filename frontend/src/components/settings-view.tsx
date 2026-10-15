@@ -51,9 +51,9 @@ export function SettingsView() {
         <h1 className="text-sm font-semibold">Settings</h1>
       </header>
 
-      <div className="flex min-h-0 flex-1">
-        <nav className="w-48 shrink-0 border-r p-3" aria-label="Settings sections">
-          <ul className="flex flex-col gap-0.5">
+      <div className="flex min-h-0 flex-1 flex-col md:flex-row">
+        <nav className="shrink-0 border-b p-2 md:w-48 md:border-r md:border-b-0 md:p-3" aria-label="Settings sections">
+          <ul className="flex flex-wrap gap-0.5 md:flex-col">
             {tabs.map((t) => (
               <li key={t.id}>
                 <button
@@ -72,7 +72,7 @@ export function SettingsView() {
           </ul>
         </nav>
 
-        <main className="min-h-0 flex-1 overflow-y-auto p-6">
+        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
           {tab === 'accounts' && <AccountSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}

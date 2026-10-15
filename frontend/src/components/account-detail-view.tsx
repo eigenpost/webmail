@@ -82,7 +82,7 @@ export function AccountDetailView() {
         <h1 className="text-sm font-semibold">Account</h1>
       </header>
 
-      <main className="min-h-0 flex-1 overflow-y-auto p-6">
+      <main className="min-h-0 flex-1 overflow-y-auto p-4 sm:p-6">
         {loading && (
           <div className="flex max-w-lg flex-col gap-6" role="status">
             <span className="sr-only">Loading account…</span>

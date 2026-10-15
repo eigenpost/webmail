@@ -18,9 +18,12 @@ import { useSieveScripts } from '@/hooks/use-sieve-scripts'
 
 export interface FiltersButtonProps {
   accountId: string
+  /** Opens a panel the caller renders itself (outside the phone's sheet, which
+   * unmounts its content on close); without it the button owns its panel. */
+  onOpen?: () => void
 }
 
-export function FiltersButton({ accountId }: FiltersButtonProps) {
+export function FiltersButton({ accountId, onOpen }: FiltersButtonProps) {
   const [open, setOpen] = useState(false)
   const { status } = useSieveScripts(accountId)
   const iconOnly = useIconRail()
@@ -34,13 +37,13 @@ export function FiltersButton({ accountId }: FiltersButtonProps) {
       <SidebarMenuButton
         tooltip={{ children: 'Filters', hidden: !iconOnly }}
         aria-label="Filters"
-        onClick={() => setOpen(true)}
+        onClick={() => (onOpen ? onOpen() : setOpen(true))}
         className={RAIL_BUTTON}
       >
         <FilterIcon />
         {!iconOnly && <span>Filters</span>}
       </SidebarMenuButton>
-      <FiltersPanel accountId={accountId} open={open} onOpenChange={setOpen} />
+      {!onOpen && <FiltersPanel accountId={accountId} open={open} onOpenChange={setOpen} />}
     </>
   )
 }

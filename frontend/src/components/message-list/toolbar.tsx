@@ -10,6 +10,7 @@ import {
   FolderInputIcon,
   MailIcon,
   MailOpenIcon,
+  MoreVerticalIcon,
   SearchIcon,
   Trash2Icon,
   Undo2Icon,
@@ -18,11 +19,22 @@ import {
 import type { Folder, MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { cn } from '@/lib/utils'
 import type { BulkActionKind, MoveKind, OpenMessage } from './types'
 
 /** Icon-only toolbar button with a hover tooltip carrying its accessible name —
@@ -105,12 +117,45 @@ export interface MessageListToolbarProps {
     isSearchRow: boolean,
     event?: React.SyntheticEvent,
   ) => Promise<void>
+  /** Set in Trash: Empty trash joins the folding actions. */
+  onEmptyTrash?: () => void
+}
+
+/** An action that folds into More when the header is narrow: defined once, rendered
+ * as an icon button when wide and as a menu item when narrow. */
+interface FoldableAction {
+  key: string
+  label: string
+  icon: ReactNode
+  disabled: boolean
+  run: (event: React.SyntheticEvent) => void
+}
+
+/** The list header's Empty trash button, also used when there is no toolbar. */
+function EmptyTrashButton({ onClick, className }: { onClick: () => void; className?: string }) {
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      className={cn('text-muted-foreground hover:text-destructive', className)}
+      onClick={onClick}
+    >
+      <Trash2Icon />
+      Empty trash
+    </Button>
+  )
 }
 
 /** A compact, icon-only toolbar (Outlook-style) that lives in the header's own
  * title row rather than a separate stacked band — select-all on the left, action
  * icons on the right. Every button grays out (rather than the row disappearing) when
- * nothing is checked and nothing is open, via `toolbarActiveCount`. */
+ * nothing is checked and nothing is open, via `toolbarActiveCount`.
+ *
+ * Select all, archive and delete always show. The rest (read, flag, move, Empty
+ * trash) show as buttons while the header's container is at least 22rem wide — the
+ * desktop list pane is 24rem with 0.75rem padding — and fold into More below that
+ * (spec 015, contracts/layout.md). */
 export function MessageListToolbar({
   specialFolders,
   allVisibleSelected,
@@ -133,7 +178,48 @@ export function MessageListToolbar({
   handleToggleRead,
   handleToggleFlag,
   handleMove,
+  onEmptyTrash,
 }: MessageListToolbarProps) {
+  const actionDisabled = toolbarActiveCount === 0 || bulkPending
+
+  // Merged read/unread and flag/unflag into one toggle each — the direction (and its
+  // icon/label) follows `toolbarIsUnread`/`toolbarIsFlagged`.
+  const readAction: FoldableAction | null = showReadToggle
+    ? {
+        key: 'read',
+        label: toolbarIsUnread ? 'Mark read' : 'Mark unread',
+        icon: toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />,
+        disabled: actionDisabled,
+        run: (event) =>
+          bulkModeActive
+            ? void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread')
+            : openMessage &&
+              void handleToggleRead(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event),
+      }
+    : null
+  const flagAction: FoldableAction = {
+    key: 'flag',
+    label: toolbarIsFlagged ? 'Unflag' : 'Flag',
+    icon: toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />,
+    disabled: actionDisabled,
+    run: (event) =>
+      bulkModeActive
+        ? void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag')
+        : openMessage &&
+          void handleToggleFlag(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event),
+  }
+  const foldedBeforeArchive = readAction ? [readAction, flagAction] : [flagAction]
+
+  function moveTo(value: string) {
+    setBulkMoveDest(value)
+    if (bulkModeActive) {
+      requestBulkAction('move', value)
+    } else if (openMessage) {
+      void handleMove(openMessage.message, openMessage.rowFolder, value, 'moved', openMessage.isSearchRow)
+      setBulkMoveDest('')
+    }
+  }
+
   return (
     <>
       <Checkbox
@@ -141,43 +227,25 @@ export function MessageListToolbar({
         indeterminate={someVisibleSelected}
         onCheckedChange={onToggleSelectAllVisible}
         aria-label={allVisibleSelected ? 'Deselect all visible messages' : 'Select all visible messages'}
-        className="shrink-0"
+        // Room for its 44px tap target on a coarse pointer, clear of its neighbours.
+        className="shrink-0 pointer-coarse:mx-3"
       />
       <div className="flex shrink-0 items-center gap-1">
-        {/* Merged read/unread and flag/unflag into one toggle button each — the
-            direction (and its icon/label) follows `toolbarIsUnread`/`toolbarIsFlagged`
-            rather than four separate always-rendered buttons, only two of
-            which were ever actually actionable at once. */}
-        {showReadToggle && (
+        {foldedBeforeArchive.map((action) => (
           <ToolbarIconButton
-            label={toolbarIsUnread ? 'Mark read' : 'Mark unread'}
-            disabled={toolbarActiveCount === 0 || bulkPending}
-            onClick={(event) =>
-              bulkModeActive
-                ? void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread')
-                : openMessage &&
-                  void handleToggleRead(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event)
-            }
+            key={action.key}
+            label={action.label}
+            disabled={action.disabled}
+            onClick={action.run}
+            className="hidden @min-[22rem]:inline-flex"
           >
-            {toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />}
+            {action.icon}
           </ToolbarIconButton>
-        )}
-        <ToolbarIconButton
-          label={toolbarIsFlagged ? 'Unflag' : 'Flag'}
-          disabled={toolbarActiveCount === 0 || bulkPending}
-          onClick={(event) =>
-            bulkModeActive
-              ? void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag')
-              : openMessage &&
-                void handleToggleFlag(openMessage.message, openMessage.rowFolder, openMessage.isSearchRow, event)
-          }
-        >
-          {toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />}
-        </ToolbarIconButton>
+        ))}
         {specialFolders?.archive && (
           <ToolbarIconButton
             label={isViewingArchive ? 'Unarchive' : 'Archive'}
-            disabled={toolbarActiveCount === 0 || bulkPending}
+            disabled={actionDisabled}
             onClick={(event) => {
               const destFolder = isViewingArchive ? 'INBOX' : (specialFolders.archive as string)
               if (bulkModeActive) {
@@ -201,25 +269,23 @@ export function MessageListToolbar({
           <Select
             value={bulkMoveDest}
             onValueChange={(value) => {
-              if (!value) return
-              setBulkMoveDest(value)
-              if (bulkModeActive) {
-                requestBulkAction('move', value)
-              } else if (openMessage) {
-                void handleMove(openMessage.message, openMessage.rowFolder, value, 'moved', openMessage.isSearchRow)
-                setBulkMoveDest('')
-              }
+              if (value) moveTo(value)
             }}
-            disabled={toolbarActiveCount === 0 || bulkPending}
+            disabled={actionDisabled}
           >
-            <SelectTrigger size="sm" aria-label="Move to folder" title="Move to folder" className="h-7 gap-0.5 px-1.5">
+            <SelectTrigger
+              size="sm"
+              aria-label="Move to folder"
+              title="Move to folder"
+              className="hidden h-7 gap-0.5 px-1.5 @min-[22rem]:flex pointer-coarse:h-11! pointer-coarse:min-w-11"
+            >
               <FolderInputIcon className="size-4" />
               <SelectValue placeholder="Move to…" className="sr-only" />
             </SelectTrigger>
             <SelectContent>
               {moveDestinations.map((candidate) => (
                 <SelectItem key={candidate.name} value={candidate.name}>
-                  {candidate.name}
+                  <span className="truncate">{candidate.name}</span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -232,7 +298,7 @@ export function MessageListToolbar({
         {isViewingTrash ? (
           <ToolbarIconButton
             label="Restore"
-            disabled={toolbarActiveCount === 0 || bulkPending}
+            disabled={actionDisabled}
             onClick={(event) => {
               if (bulkModeActive) {
                 requestBulkAction('move', 'INBOX')
@@ -255,7 +321,7 @@ export function MessageListToolbar({
             <ToolbarIconButton
               label="Delete"
               className="text-muted-foreground hover:text-destructive"
-              disabled={toolbarActiveCount === 0 || bulkPending}
+              disabled={actionDisabled}
               onClick={(event) => {
                 if (bulkModeActive) {
                   requestBulkAction('delete')
@@ -276,6 +342,61 @@ export function MessageListToolbar({
           )
         )}
       </div>
+      {onEmptyTrash && <EmptyTrashButton onClick={onEmptyTrash} className="hidden @min-[22rem]:inline-flex" />}
+      <DropdownMenu>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label="More"
+                    className="@min-[22rem]:hidden"
+                  />
+                }
+              />
+            }
+          >
+            <MoreVerticalIcon />
+          </TooltipTrigger>
+          <TooltipContent>More</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-auto">
+          {foldedBeforeArchive.map((action) => (
+            <DropdownMenuItem key={action.key} disabled={action.disabled} onClick={action.run}>
+              {action.icon}
+              {action.label}
+            </DropdownMenuItem>
+          ))}
+          {moveDestinations.length > 0 && (
+            <DropdownMenuSub>
+              <DropdownMenuSubTrigger disabled={actionDisabled}>
+                <FolderInputIcon />
+                Move to
+              </DropdownMenuSubTrigger>
+              <DropdownMenuSubContent>
+                {moveDestinations.map((candidate) => (
+                  <DropdownMenuItem key={candidate.name} onClick={() => moveTo(candidate.name)}>
+                    <span className="truncate">{candidate.name}</span>
+                  </DropdownMenuItem>
+                ))}
+              </DropdownMenuSubContent>
+            </DropdownMenuSub>
+          )}
+          {onEmptyTrash && (
+            <>
+              <DropdownMenuSeparator />
+              <DropdownMenuItem variant="destructive" onClick={onEmptyTrash}>
+                <Trash2Icon />
+                Empty trash
+              </DropdownMenuItem>
+            </>
+          )}
+        </DropdownMenuContent>
+      </DropdownMenu>
     </>
   )
 }
@@ -286,6 +407,8 @@ export interface MessageListHeaderProps {
   selectionSize: number
   bulkPending: boolean
   liveReconnecting?: boolean
+  /** The phone's menu button, before the title. */
+  menuButton?: ReactNode
   /** The action toolbar, or `false` when there is nothing visible to act on. */
   toolbar: ReactNode
   isViewingTrash: boolean
@@ -303,6 +426,7 @@ export function MessageListHeader({
   selectionSize,
   bulkPending,
   liveReconnecting,
+  menuButton,
   toolbar,
   isViewingTrash,
   onEmptyTrash,
@@ -314,47 +438,41 @@ export function MessageListHeader({
 }: MessageListHeaderProps) {
   return (
     <div className="flex flex-col gap-2 border-b p-3">
-      <div className="flex items-center justify-between gap-2">
-        {/* The folder name and the selection count share one slot rather than sitting
+      <div className="flex items-center gap-2">
+        {menuButton}
+        {/* The container the toolbar folds by: the row beside the menu button. */}
+        <div className="@container flex min-w-0 flex-1 items-center justify-between gap-2">
+          {/* The folder name and the selection count share one slot rather than sitting
             side by side — at this pane's real width there isn't room for both plus a
             full icon toolbar without the two texts colliding (this replaced an
             earlier version that showed them together and overlapped). Selecting
             messages is itself a contextual mode, same as Outlook/Gmail swapping the
             list header for a selection bar, so replacing the title reads as "this
             header is now about your selection" rather than a lost label. */}
-        {bulkModeActive ? (
-          // `role="status"`/`aria-live="polite"` (same role the bottom message
-          // already uses) — otherwise a screen-reader user checking boxes
-          // gets no announcement that the count changed short of re-navigating to
-          // the header by hand.
-          <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm font-semibold">
-            {selectionSize} selected{bulkPending && ' — applying…'}
-          </span>
-        ) : (
-          <h2 className="flex min-w-0 flex-1 items-baseline gap-2 truncate text-sm font-semibold">
-            <span className="truncate">{folder}</span>
-            {liveReconnecting && (
-              // Live updates are down: the list may be out of date (FR-018).
-              <span role="status" className="shrink-0 text-xs font-normal text-muted-foreground">
-                Reconnecting…
-              </span>
-            )}
-          </h2>
-        )}
-        <div className="flex shrink-0 items-center gap-1">
-          {toolbar}
-          {isViewingTrash && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="xs"
-              className="text-muted-foreground hover:text-destructive"
-              onClick={onEmptyTrash}
-            >
-              <Trash2Icon />
-              Empty trash
-            </Button>
+          {bulkModeActive ? (
+            // `role="status"`/`aria-live="polite"` (same role the bottom message
+            // already uses) — otherwise a screen-reader user checking boxes
+            // gets no announcement that the count changed short of re-navigating to
+            // the header by hand.
+            <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm font-semibold">
+              {selectionSize} selected{bulkPending && ' — applying…'}
+            </span>
+          ) : (
+            <h2 className="flex min-w-0 flex-1 items-baseline gap-2 truncate text-sm font-semibold">
+              <span className="truncate">{folder}</span>
+              {liveReconnecting && (
+                // Live updates are down: the list may be out of date (FR-018).
+                <span role="status" className="shrink-0 text-xs font-normal text-muted-foreground">
+                  Reconnecting…
+                </span>
+              )}
+            </h2>
           )}
+          <div className="flex shrink-0 items-center gap-1">
+            {toolbar}
+            {/* With a toolbar, Empty trash is one of its folding actions. */}
+            {isViewingTrash && !toolbar && <EmptyTrashButton onClick={onEmptyTrash} />}
+          </div>
         </div>
       </div>
       <div className="relative">

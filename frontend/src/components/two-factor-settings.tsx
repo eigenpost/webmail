@@ -223,7 +223,7 @@ export function TwoFactorSettings() {
       {status === 'active' && (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">Two-factor authentication is on.</p>
-          <div className="flex gap-2">
+          <div className="flex flex-wrap gap-2">
             <Button type="button" variant="outline" onClick={handleRegenerate} disabled={busy}>
               {busy ? 'Regenerating…' : 'Regenerate recovery codes'}
             </Button>

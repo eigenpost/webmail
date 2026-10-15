@@ -1,9 +1,9 @@
 import { useEffect, useRef, useState } from 'react'
-import { BrowserRouter, Route, Routes } from 'react-router'
+import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ConnectionBanner } from '@/components/connection-banner'
-import { ComposeView, type ComposeInitialValues } from '@/components/compose-view'
+import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
 import { LoginForm } from '@/components/login-form'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
@@ -22,19 +22,22 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { SidebarInset, SidebarProvider } from '@/components/ui/sidebar'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
 import { useMailConnection } from '@/context/connection-context'
+import { useNotify } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { SessionProvider } from '@/context/session-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
+import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
-import { isUidValidityChanged, listMessagesByUid, setConnectionReporter, setMessageFlags } from '@/lib/api'
+import { ApiError, isUidValidityChanged, listMessagesByUid, setConnectionReporter, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
@@ -118,14 +121,18 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   const [selectedMessage, setSelectedMessage] = useState<ListRow | null>(null)
   const selectedKey = selectedMessage ? keyOf(selectedMessage) : null
   const [composing, setComposing] = useState(false)
+  // Saves the open draft for "Save draft?" (spec 015).
+  const composeRef = useRef<ComposeHandle>(null)
   const [composeInitialValues, setComposeInitialValues] = useState<ComposeInitialValues | undefined>(undefined)
   // A new id per New message / Reply / Forward remounts ComposeView with that
   // action's initial values (F6).
   const [composeKey, setComposeKey] = useState(0)
   // Reported by ComposeView: the draft differs from its initial values.
   const [composeDirty, setComposeDirty] = useState(false)
-  // A navigation held back by "Discard draft?" until the person answers.
+  // What waits on "Save draft?" (Save or Delete), until the person answers.
   const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null)
+  const [savingDraft, setSavingDraft] = useState(false)
+  const notify = useNotify()
   // The docked composer's height is a resizable split of `MessageView`'s pane (drag
   // handle below), not a fixed size — `composeFullScreen` overrides that split by
   // having the composer grow to fill all of `<main>` instead of its fixed slice,
@@ -159,6 +166,148 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   }, [selectedMessage, messageOrder])
   // The list order when each in-flight reading-pane move started, by row key.
   const moveStartOrders = useRef(new Map<string, ListRow[]>())
+
+  // Below 1024 px one pane fills the content area: the list, the open message or
+  // compose (spec 015). Opening a message there pushes a history entry on the same
+  // path (`{ pane: 'message' }`), and opening compose pushes `{ pane: 'compose' }` on
+  // top, so Back and the browser's back step back through them. Popping a message
+  // entry closes the open message at any width; popping a compose entry closes
+  // compose, after "Save draft?" when the draft was edited.
+  const layoutMode = useLayoutMode()
+  const singlePane = layoutMode !== 'desktop'
+  const location = useLocation()
+  const navigate = useNavigate()
+  // For handlers that run after later renders (a notification's fetch), and for the
+  // entry pushed or popped before the location catches up.
+  const historyRef = useRef({
+    singlePane,
+    entry: paneEntryOf(location.state),
+    path: location.pathname + location.search,
+    composing,
+    composeDirty,
+  })
+  useEffect(() => {
+    historyRef.current = {
+      singlePane,
+      entry: paneEntryOf(location.state),
+      path: location.pathname + location.search,
+      composing,
+      composeDirty,
+    }
+  }, [singlePane, location.state, location.pathname, location.search, composing, composeDirty])
+
+  /** Below 1024 px, gives the open message its history entry (once; opening another
+   * from the open view reuses it). */
+  function pushMessageEntry() {
+    const current = historyRef.current
+    if (!current.singlePane || current.entry?.pane === 'message') return
+    if (current.entry?.pane === 'compose') {
+      // Compose was just discarded over the list: its entry becomes the message's.
+      if (current.entry.below === null) {
+        current.entry = MESSAGE_ENTRY
+        navigate(current.path, { replace: true, state: MESSAGE_ENTRY })
+      }
+      return
+    }
+    current.entry = MESSAGE_ENTRY
+    navigate(current.path, { state: MESSAGE_ENTRY })
+  }
+
+  /** Below 1024 px, gives compose its history entry, above the message's if any. */
+  function pushComposeEntry() {
+    const current = historyRef.current
+    if (!current.singlePane || current.entry?.pane === 'compose') return
+    const entry: PaneEntry = { pane: 'compose', below: current.entry === null ? null : 'message' }
+    current.entry = entry
+    navigate(current.path, { state: entry })
+  }
+
+  /** Pops the compose entry, if any. */
+  function popComposeEntry() {
+    const current = historyRef.current
+    if (current.entry?.pane !== 'compose') return
+    current.entry = current.entry.below === null ? null : MESSAGE_ENTRY
+    navigate(-1)
+  }
+
+  /** Pops the message entry, if it is the current one; the pop closes the message. */
+  function popMessageEntry() {
+    const current = historyRef.current
+    if (current.entry?.pane !== 'message') return
+    current.entry = null
+    navigate(-1)
+  }
+
+  /** Pops every entry above the list in one step. */
+  function popToList() {
+    const current = historyRef.current
+    const depth = current.entry === null ? 0 : current.entry.pane === 'message' || current.entry.below === null ? 1 : 2
+    if (depth === 0) return
+    current.entry = null
+    navigate(-depth)
+  }
+
+  /** Back from the open message: through history when it has an entry. */
+  function closeMessagePane() {
+    if (historyRef.current.entry?.pane === 'message') {
+      popMessageEntry()
+      return
+    }
+    setOpenMessageGone(false)
+    setSelectedMessage(null)
+  }
+
+  // The current entry changed (Back, the browser's back or Forward, our own pushes).
+  // Leaving a compose entry closes compose, or asks "Save draft?" with the entry put
+  // back so Cancel keeps compose open; leaving a message entry for the list closes the
+  // message. An entry found without what it stands for (a reload, a remount after an
+  // account switch, Forward) is replaced.
+  const closeComposeAndPopRef = useRef<(() => void) | null>(null)
+  useEffect(() => {
+    closeComposeAndPopRef.current = closeComposeAndPop
+  })
+  const previousPane = useRef<PaneEntry['pane'] | null | undefined>(undefined)
+  useEffect(() => {
+    const entry = paneEntryOf(location.state)
+    const now = entry?.pane ?? null
+    const was = previousPane.current
+    previousPane.current = now
+    if (was === now) return
+    if (was === 'compose' && historyRef.current.composing) {
+      if (historyRef.current.composeDirty) {
+        const restored: PaneEntry = { pane: 'compose', below: entry === null ? null : 'message' }
+        historyRef.current.entry = restored
+        navigate(historyRef.current.path, { state: restored })
+        setPendingDiscard(() => () => closeComposeAndPopRef.current?.())
+        return
+      }
+      closeCompose()
+    }
+    if (was === 'message' && now === null) {
+      setOpenMessageGone(false)
+      setSelectedMessage(null)
+    }
+    if (now === 'message' && selectedRef.current === null) {
+      historyRef.current.entry = null
+      navigate(historyRef.current.path, { replace: true, state: null })
+    }
+    if (entry?.pane === 'compose' && !historyRef.current.composing) {
+      const below = entry.below === null || selectedRef.current === null ? null : MESSAGE_ENTRY
+      historyRef.current.entry = below
+      navigate(historyRef.current.path, { replace: true, state: below })
+    }
+  }, [location.state, navigate])
+
+  // Crossing below 1024 px with a message or compose open shows it on its own, with
+  // its entries.
+  const wasSinglePane = useRef(singlePane)
+  useEffect(() => {
+    const crossedDown = singlePane && !wasSinglePane.current
+    wasSinglePane.current = singlePane
+    if (!crossedDown) return
+    if (selectedRef.current !== null) pushMessageEntry()
+    if (historyRef.current.composing) pushComposeEntry()
+  })
 
   function protectUnread(key: string) {
     setProtectedUnreadKeys((prev) => new Set(prev).add(key))
@@ -259,17 +408,21 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
         setSelectedMessage(null)
         setOpenMessageGone(false)
       }
+      popToList()
       refetchFolders()
     },
   })
 
-  /** Opens `folder` (from a notification, 014 FR-008) after "Discard draft?". */
+  /** Opens `folder` (from a notification, 014 FR-008) after "Save draft?". */
   function openFolderFromOutside(folder: string) {
-    guardDraft(() => selectFolder(folder))
+    guardDraft(() => {
+      selectFolder(folder)
+      popToList()
+    })
   }
 
   /** Opens `folder` and its message `uid` (from a notification, 014 FR-008) after
-   * "Discard draft?". The message's row is fetched by UID; it opens only if the folder
+   * "Save draft?". The message's row is fetched by UID; it opens only if the folder
    * still has `uidValidity` and nothing else was opened meanwhile. */
   function openMessageFromOutside(folder: string, uid: number, uidValidity: number) {
     guardDraft(() => {
@@ -280,6 +433,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
         setSelectedMessage(null)
         closeCompose()
       }
+      popComposeEntry()
       // Cleared now rather than after the render, so the check below sees only a
       // message opened since.
       selectedRef.current = null
@@ -287,16 +441,23 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
         .then(({ messages, uidValidity: current }) => {
           if (selectedRef.current !== null) return
           const message = messages[0]
-          if (current !== uidValidity || !message) return
+          if (current !== uidValidity || !message) {
+            popMessageEntry()
+            return
+          }
           setOpenMessageGone(false)
           setSelectedMessage({ folder, message, uidValidity: current })
+          pushMessageEntry()
         })
-        .catch((err: unknown) => console.warn('Opening the notified message failed', err))
+        .catch((err: unknown) => {
+          console.warn('Opening the notified message failed', err)
+          if (selectedRef.current === null) popMessageEntry()
+        })
     })
   }
 
-  /** Runs `action` (which closes compose) now, or after "Discard draft?" when the
-   * open draft has been edited. */
+  /** Runs `action` (which closes compose) now, or after "Save draft?" (Save or
+   * Delete) when the open draft has been edited. */
   function guardDraft(action: () => void) {
     if (composing && composeDirty) {
       setPendingDiscard(() => action)
@@ -305,15 +466,25 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     }
   }
 
-  /** The account switcher's request: asks "Discard draft?" first like any other
+  /** The account switcher's request: asks "Save draft?" first like any other
    * navigation, then changes account (which remounts this view). */
   function requestAccountSwitch(id: string) {
     if (id === accountId) return
-    guardDraft(() => setActiveAccountId(id))
+    guardDraft(() => {
+      // The remounted mailbox opens with nothing: leave no pane entry behind.
+      if (historyRef.current.entry !== null) {
+        historyRef.current.entry = null
+        navigate(historyRef.current.path, { replace: true, state: null })
+      }
+      setActiveAccountId(id)
+    })
   }
 
   function handleSelectFolder(folderName: string) {
-    guardDraft(() => selectFolder(folderName))
+    guardDraft(() => {
+      selectFolder(folderName)
+      popToList()
+    })
   }
 
   function selectFolder(folderName: string) {
@@ -340,6 +511,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     const isAlreadyOpen = selectedKey === keyOf(row)
     setOpenMessageGone(false)
     setSelectedMessage(row)
+    pushMessageEntry()
     if (isAlreadyOpen) return
     closeCompose()
   }
@@ -389,12 +561,24 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     setComposeFullScreen(false)
   }
 
+  /** Closes compose and its history entry (Send, Close, or "Save draft?"). */
+  function closeComposeAndPop() {
+    closeCompose()
+    popComposeEntry()
+  }
+
+  /** Compose's Close: closes, after "Save draft?" when the draft was edited. */
+  function requestCloseCompose() {
+    guardDraft(closeComposeAndPop)
+  }
+
   function openCompose(initialValues: ComposeInitialValues | undefined) {
     setComposeInitialValues(initialValues)
     setComposeKey((key) => key + 1)
     setComposeDirty(false)
     setComposeFullScreen(false)
     setComposing(true)
+    pushComposeEntry()
   }
 
   function handleCompose() {
@@ -405,10 +589,31 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     guardDraft(() => openCompose(initialValues))
   }
 
-  function handleDiscardDraft() {
+  /** "Save draft?" → Delete: drops the draft and carries on. */
+  function handleDeleteDraft() {
     const action = pendingDiscard
     setPendingDiscard(null)
     action?.()
+  }
+
+  /** "Save draft?" → Save: saves to Drafts, then carries on; on failure compose stays
+   * open with its draft. */
+  async function handleSaveDraft() {
+    const action = pendingDiscard
+    if (savingDraft || !composeRef.current) return
+    setSavingDraft(true)
+    try {
+      await composeRef.current.saveDraft()
+      setPendingDiscard(null)
+      notify({ tone: 'success', text: 'Saved to Drafts' })
+      action?.()
+    } catch (err) {
+      setPendingDiscard(null)
+      console.warn('Saving the draft failed', err)
+      notify({ tone: 'danger', text: draftErrorText(err) })
+    } finally {
+      setSavingDraft(false)
+    }
   }
 
   const MIN_DOCK_HEIGHT = 220
@@ -488,6 +693,11 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     const listNext = messageListRef.current?.removeMessage(folder, uid) ?? null
     // Another message was opened while this one moved: keep it (F9).
     if (selectedRef.current === null || keyOf(selectedRef.current) !== key) return
+    // One pane at a time: back to the list, where the bottom message offers Undo.
+    if (historyRef.current.singlePane) {
+      closeMessagePane()
+      return
+    }
     // "Next" comes from the order before the request; a live removal may already
     // have dropped it from the list (F10).
     const next = startOrder?.some((row) => keyOf(row) === key)
@@ -512,11 +722,18 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // to, so compose falls back to filling the whole pane as before.
   const hasOpenMessage = selectedMessage !== null
   const dockedCompose = composing && hasOpenMessage
+  // Below 1024 px compose always fills the content area, without a docked split.
+  const composeDocked = dockedCompose && !composeFullScreen && !singlePane
+  // The one pane shown below 1024 px; from 1024 px list and pane both show.
+  const pane: 'list' | 'message' | 'compose' = composing ? 'compose' : hasOpenMessage ? 'message' : 'list'
+  const listShown = !singlePane || pane === 'list'
+  const mainShown = !singlePane || pane !== 'list'
+  const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label="Menu" /> : undefined
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
       <OpenMessageContext value={openFromOutside}>
-      <SidebarProvider defaultOpen={sidebarOpenFromCookie()} className="h-app [--sidebar-width-icon:calc(3rem+1px)]!">
+      <SidebarProvider defaultOpen={sidebarOpenFromCookie()} className={`h-app ${RAIL_WIDTH}`}>
         <AppSidebar
           accountId={accountId}
           folders={folders}
@@ -526,12 +743,29 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
           onSelectFolder={handleSelectFolder}
           onCompose={handleCompose}
         />
-        <SidebarInset>
-          <div className="grid min-h-0 flex-1 grid-cols-[24rem_1fr]">
-            <section className="flex min-h-0 flex-col border-r">
+        {/* Below 1024 px compose fills the content area: the bottom message sits above
+            its footer instead of over Attach files. */}
+        <SidebarInset className={cn('min-w-0', singlePane && composing && '[--notice-bottom:4.5rem]')}>
+          {/* Below 1024 px the list and the pane share one cell and the one not shown
+              is made invisible and inert, not unmounted or `display: none`: the list
+              keeps its live state and its scroll offset for Back. */}
+          <div
+            className={cn(
+              'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
+              singlePane ? 'grid-cols-1' : 'grid-cols-[24rem_1fr]',
+            )}
+          >
+            <section
+              inert={!listShown}
+              className={cn(
+                'flex min-h-0 min-w-0 flex-col',
+                singlePane ? 'col-start-1 row-start-1' : 'border-r',
+                !listShown && 'invisible',
+              )}
+            >
               {folderNotice && (
                 <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
-                  <span>{folderNotice}</span>
+                  <span className="min-w-0 wrap-break-word">{folderNotice}</span>
                   <Button
                     type="button"
                     variant="ghost"
@@ -559,11 +793,19 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   read ? unprotectUnread(rowKey(folder, uid)) : protectUnread(rowKey(folder, uid))
                 }
                 liveReconnecting={live.reconnecting}
+                menuButton={menuButton}
               />
               </div>
             </section>
-            <main className="flex min-h-0 flex-col">
-              <div className={cn('min-h-0 flex-1', composing && (!hasOpenMessage || composeFullScreen) && 'hidden')}>
+            <main
+              inert={!mainShown}
+              className={cn(
+                'flex min-h-0 min-w-0 flex-col',
+                singlePane && 'col-start-1 row-start-1',
+                !mainShown && 'invisible',
+              )}
+            >
+              <div className={cn('min-h-0 flex-1', composing && !composeDocked && 'hidden')}>
                 <MessageView
                   accountId={accountId}
                   folder={selectedMessage?.folder ?? null}
@@ -593,13 +835,12 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   hasNext={hasNextMessage}
                   positionLabel={messagePositionLabel}
                   gone={openMessageGone}
-                  onBackToList={() => {
-                    setOpenMessageGone(false)
-                    setSelectedMessage(null)
-                  }}
+                  onBackToList={closeMessagePane}
+                  onBack={singlePane ? closeMessagePane : undefined}
+                  menuButton={menuButton}
                 />
               </div>
-              {dockedCompose && !composeFullScreen && (
+              {composeDocked && (
                 <div
                   role="separator"
                   aria-orientation="horizontal"
@@ -617,21 +858,25 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   pane, so the draft survives the switch when the open message goes away. */}
               {composing && (
                 <div
-                  style={dockedCompose && !composeFullScreen ? { height: composeDockHeight } : undefined}
+                  style={composeDocked ? { height: composeDockHeight } : undefined}
                   className={cn(
                     'flex flex-col',
-                    dockedCompose && !composeFullScreen ? 'shrink-0 border-t' : 'min-h-0 flex-1',
-                    dockedCompose && composeFullScreen && 'border-t',
+                    composeDocked ? 'shrink-0 border-t' : 'min-h-0 flex-1',
+                    dockedCompose && composeFullScreen && !singlePane && 'border-t',
                   )}
                 >
                   <ComposeView
                     key={composeKey}
+                    ref={composeRef}
                     accountId={accountId}
                     fromAddress={imapUsername ?? ''}
-                    onClose={closeCompose}
+                    onClose={closeComposeAndPop}
+                    onRequestClose={requestCloseCompose}
                     initialValues={composeInitialValues}
-                    isFullScreen={dockedCompose ? composeFullScreen : undefined}
-                    onToggleFullScreen={dockedCompose ? () => setComposeFullScreen((full) => !full) : undefined}
+                    isFullScreen={dockedCompose && !singlePane ? composeFullScreen : undefined}
+                    onToggleFullScreen={
+                      dockedCompose && !singlePane ? () => setComposeFullScreen((full) => !full) : undefined
+                    }
                     onDirtyChange={setComposeDirty}
                   />
                 </div>
@@ -643,17 +888,20 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
         <AlertDialog
           open={pendingDiscard !== null}
           onOpenChange={(open) => {
-            if (!open) setPendingDiscard(null)
+            if (!open && !savingDraft) setPendingDiscard(null)
           }}
         >
           <AlertDialogContent size="sm">
             <AlertDialogHeader>
-              <AlertDialogTitle>Discard draft?</AlertDialogTitle>
+              <AlertDialogTitle>Save draft?</AlertDialogTitle>
             </AlertDialogHeader>
-            <AlertDialogFooter>
-              <AlertDialogCancel>Keep editing</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={handleDiscardDraft}>
-                Discard
+            <AlertDialogFooter className="group-data-[size=sm]/alert-dialog-content:grid-cols-3">
+              <AlertDialogCancel disabled={savingDraft}>Cancel</AlertDialogCancel>
+              <AlertDialogAction variant="destructive" onClick={handleDeleteDraft} disabled={savingDraft}>
+                Delete
+              </AlertDialogAction>
+              <AlertDialogAction onClick={() => void handleSaveDraft()} disabled={savingDraft}>
+                Save
               </AlertDialogAction>
             </AlertDialogFooter>
           </AlertDialogContent>
@@ -662,6 +910,28 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
       </OpenMessageContext>
     </AccountSwitchContext>
   )
+}
+
+/** The bottom message for a failed "Save draft?" → Save. */
+function draftErrorText(err: unknown): string {
+  if (err instanceof ApiError && err.code === 'imap_unavailable') return 'Server unreachable'
+  if (err instanceof ApiError && err.code === 'reauth_required') return 'Sign in again'
+  return 'Draft not saved'
+}
+
+/** The history entries below 1024 px (spec 015): an open message, and shown compose
+ * with what is under it. */
+type PaneEntry = { pane: 'message' } | { pane: 'compose'; below: 'message' | null }
+
+const MESSAGE_ENTRY: PaneEntry = { pane: 'message' }
+
+function paneEntryOf(state: unknown): PaneEntry | null {
+  if (typeof state !== 'object' || state === null || !('pane' in state)) return null
+  if (state.pane === 'message') return MESSAGE_ENTRY
+  if (state.pane === 'compose') {
+    return { pane: 'compose', below: 'below' in state && state.below === 'message' ? 'message' : null }
+  }
+  return null
 }
 
 /** The row to open after `key` leaves the list: the first row after it in
