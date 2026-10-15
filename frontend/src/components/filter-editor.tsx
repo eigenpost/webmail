@@ -96,7 +96,7 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
       )}
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={textareaId} className="text-sm font-medium">
+        <label htmlFor={textareaId} className="text-sm font-medium break-all">
           {name}
           {active && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>}
         </label>

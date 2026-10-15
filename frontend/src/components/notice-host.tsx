@@ -77,7 +77,9 @@ export function NoticeSlot() {
 /**
  * One message, keyed by its id, so a replaced message's timer and action go with it.
  * Success/neutral hide after `duration`; the time left is kept while hovered or while
- * focus is inside. Below 768 px the inset is the full width: 16 px margins.
+ * focus is inside. Below 768 px the inset is the full width: 16 px margins. A layout lifts it
+ * by setting `--notice-bottom` on the slot's container (the mailbox does while compose fills
+ * the content area, so Attach files stays uncovered).
  * The tints are translucent, so the message sits on an opaque `bg-background` card.
  */
 function NoticeHost({
@@ -110,7 +112,7 @@ function NoticeHost({
   return (
     <div
       className={cn(
-        'pointer-events-none inset-x-0 bottom-4 z-40 flex justify-center px-4',
+        'pointer-events-none inset-x-0 bottom-[calc(var(--notice-bottom,0px)+1rem)] z-40 flex justify-center px-4',
         fixed ? 'fixed' : 'absolute',
       )}
     >

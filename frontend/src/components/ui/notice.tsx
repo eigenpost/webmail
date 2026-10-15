@@ -48,7 +48,7 @@ function Notice({
       )}
       {...props}
     >
-      <div className="min-w-0 flex-1">{children}</div>
+      <div className="min-w-0 flex-1 wrap-break-word">{children}</div>
       {action}
       {onClose && (
         <Button

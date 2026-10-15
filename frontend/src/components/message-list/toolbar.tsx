@@ -285,7 +285,7 @@ export function MessageListToolbar({
             <SelectContent>
               {moveDestinations.map((candidate) => (
                 <SelectItem key={candidate.name} value={candidate.name}>
-                  {candidate.name}
+                  <span className="truncate">{candidate.name}</span>
                 </SelectItem>
               ))}
             </SelectContent>
@@ -380,7 +380,7 @@ export function MessageListToolbar({
               <DropdownMenuSubContent>
                 {moveDestinations.map((candidate) => (
                   <DropdownMenuItem key={candidate.name} onClick={() => moveTo(candidate.name)}>
-                    {candidate.name}
+                    <span className="truncate">{candidate.name}</span>
                   </DropdownMenuItem>
                 ))}
               </DropdownMenuSubContent>

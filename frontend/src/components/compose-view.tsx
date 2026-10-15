@@ -405,7 +405,7 @@ export function ComposeView({
               <Notice tone="danger">
                 <p>{rejectedError.message}</p>
                 {rejectedError.rejected && (
-                  <ul className="mt-1 list-inside list-disc">
+                  <ul className="mt-1 list-inside list-disc break-all">
                     {Object.entries(rejectedError.rejected).map(([address, reason]) => (
                       <li key={address}>
                         {address}: {reason}

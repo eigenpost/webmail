@@ -1087,7 +1087,7 @@ export function MessageView({
                           key={candidate.name}
                           onClick={() => void moveOpenMessage(candidate.name, 'moved')}
                         >
-                          {candidate.name}
+                          <span className="truncate">{candidate.name}</span>
                         </DropdownMenuItem>
                       ))}
                     </DropdownMenuSubContent>
@@ -1152,7 +1152,9 @@ export function MessageView({
 
       {state.status === 'done' && (
         <>
-          <div className="min-h-0 flex-1 p-3">
+          {/* HTML fills the pane and scrolls in its frame; text keeps its height so the
+              pane scrolls instead of the text running under the attachments. */}
+          <div className={cn('flex-1 p-3', state.parsed.htmlPart && 'min-h-0')}>
             {state.parsed.htmlPart ? (
               <SandboxedHtml html={state.parsed.htmlPart.text ?? ''} />
             ) : state.parsed.textPart ? (

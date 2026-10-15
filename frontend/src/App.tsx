@@ -743,7 +743,9 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
           onSelectFolder={handleSelectFolder}
           onCompose={handleCompose}
         />
-        <SidebarInset className="min-w-0">
+        {/* Below 1024 px compose fills the content area: the bottom message sits above
+            its footer instead of over Attach files. */}
+        <SidebarInset className={cn('min-w-0', singlePane && composing && '[--notice-bottom:4.5rem]')}>
           {/* Below 1024 px the list and the pane share one cell and the one not shown
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
@@ -763,7 +765,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
             >
               {folderNotice && (
                 <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
-                  <span>{folderNotice}</span>
+                  <span className="min-w-0 wrap-break-word">{folderNotice}</span>
                   <Button
                     type="button"
                     variant="ghost"

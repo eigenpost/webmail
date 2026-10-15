@@ -145,7 +145,7 @@ export function CopyToFolderDialog({
               <SelectContent>
                 {destinations.map((candidate) => (
                   <SelectItem key={candidate.name} value={candidate.name}>
-                    {candidate.name}
+                    <span className="truncate">{candidate.name}</span>
                   </SelectItem>
                 ))}
               </SelectContent>

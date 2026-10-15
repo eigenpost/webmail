@@ -111,11 +111,11 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
                       type="button"
                       onClick={() => handleSelect(script.name)}
                       aria-current={selectedName === script.name && !isCreatingNew}
-                      className="flex w-full items-center justify-between rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted aria-current:bg-muted"
+                      className="flex w-full items-center justify-between gap-2 rounded-lg px-2 py-1.5 text-left text-sm hover:bg-muted aria-current:bg-muted"
                     >
-                      <span>{script.name}</span>
+                      <span className="min-w-0 truncate">{script.name}</span>
                       {script.active && (
-                        <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>
+                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>
                       )}
                     </button>
                   </li>
