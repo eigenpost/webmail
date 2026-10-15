@@ -32,7 +32,7 @@ export function FiltersButton({ accountId }: FiltersButtonProps) {
   return (
     <>
       <SidebarMenuButton
-        tooltip="Filters"
+        tooltip={{ children: 'Filters', hidden: !iconOnly }}
         aria-label="Filters"
         onClick={() => setOpen(true)}
         className={RAIL_BUTTON}

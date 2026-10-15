@@ -125,7 +125,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
               aria-current={isSelected ? 'true' : undefined}
               aria-label={unread > 0 ? `${folder.name}, ${unread} unread` : folder.name}
               onClick={() => onSelectFolder(folder.name)}
-              tooltip={folder.name}
+              tooltip={{ children: folder.name, hidden: !iconOnly }}
               className={cn(RAIL_BUTTON, !iconOnly && unread > 0 && 'pr-10')}
             >
               <Icon />

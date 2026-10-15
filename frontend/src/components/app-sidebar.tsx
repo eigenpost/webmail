@@ -4,8 +4,8 @@
  * expanded (the trigger at the bottom of the rail, or Ctrl/Cmd+B) it shows each folder's
  * name and unread count and the labels of the other entries, with no tooltips. Either
  * way it pushes the main area over rather than covering it, and the primitive remembers
- * the state in its cookie (`lib/sidebar-state.ts` reads it back). On mobile it is a sheet
- * opened by a floating trigger.
+ * the state in its cookie (`lib/sidebar-state.ts` reads it back). On mobile it stays the
+ * permanent icon rail it was before 014, with no toggle: phone layout is its own spec.
  */
 import * as React from 'react'
 import { MailIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
@@ -22,7 +22,6 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarTrigger,
   useSidebar,
 } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
@@ -51,77 +50,75 @@ export function AppSidebar({
   const { isMobile } = useSidebar()
   const iconOnly = useIconRail()
 
+  // On mobile the primitive would turn a collapsible sidebar into a sheet; keep the
+  // fixed rail instead, marked as the collapsed icon rail so the shared styles apply.
+  const mobileRail = isMobile
+    ? { collapsible: 'none' as const, 'data-collapsible': 'icon', className: 'group w-(--sidebar-width-icon)! border-r' }
+    : { collapsible: 'icon' as const }
+
   return (
-    <>
-      {isMobile && (
-        <SidebarTrigger
-          aria-label="Open sidebar"
-          className="fixed bottom-3 left-3 z-20 border bg-background shadow-sm"
-        />
-      )}
-      <Sidebar collapsible="icon" {...props}>
-        <SidebarHeader>
-          <SidebarMenu>
-            <SidebarMenuItem>
-              <SidebarMenuButton aria-label="Imapio" className={cn(RAIL_BUTTON, 'cursor-default font-semibold')}>
-                <MailIcon className="size-4" />
-                {!iconOnly && <span>Imapio</span>}
-              </SidebarMenuButton>
-            </SidebarMenuItem>
-          </SidebarMenu>
-        </SidebarHeader>
+    <Sidebar {...mobileRail} {...props}>
+      <SidebarHeader>
+        <SidebarMenu>
+          <SidebarMenuItem>
+            <SidebarMenuButton aria-label="Imapio" className={cn(RAIL_BUTTON, 'cursor-default font-semibold')}>
+              <MailIcon className="size-4" />
+              {!iconOnly && <span>Imapio</span>}
+            </SidebarMenuButton>
+          </SidebarMenuItem>
+        </SidebarMenu>
+      </SidebarHeader>
 
-        <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <SidebarMenuButton
-                    onClick={onCompose}
-                    aria-label="Compose"
-                    tooltip="Compose"
-                    className={cn(
-                      RAIL_BUTTON,
-                      'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
-                    )}
-                  >
-                    <PenSquareIcon />
-                    {!iconOnly && <span>Compose</span>}
-                  </SidebarMenuButton>
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+      <SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <SidebarMenuButton
+                  onClick={onCompose}
+                  aria-label="Compose"
+                  tooltip={{ children: 'Compose', hidden: !iconOnly }}
+                  className={cn(
+                    RAIL_BUTTON,
+                    'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
+                  )}
+                >
+                  <PenSquareIcon />
+                  {!iconOnly && <span>Compose</span>}
+                </SidebarMenuButton>
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <FolderList
-                folders={folders}
-                loading={foldersLoading}
-                error={foldersError}
-                selectedFolder={selectedFolder}
-                onSelectFolder={onSelectFolder}
-              />
-            </SidebarGroupContent>
-          </SidebarGroup>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <FolderList
+              folders={folders}
+              loading={foldersLoading}
+              error={foldersError}
+              selectedFolder={selectedFolder}
+              onSelectFolder={onSelectFolder}
+            />
+          </SidebarGroupContent>
+        </SidebarGroup>
 
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                <SidebarMenuItem>
-                  <FiltersButton accountId={accountId} />
-                </SidebarMenuItem>
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
-        </SidebarContent>
+        <SidebarGroup>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              <SidebarMenuItem>
+                <FiltersButton accountId={accountId} />
+              </SidebarMenuItem>
+            </SidebarMenu>
+          </SidebarGroupContent>
+        </SidebarGroup>
+      </SidebarContent>
 
-        <SidebarFooter>
-          <SidebarToggle />
-          <NavUser />
-        </SidebarFooter>
-      </Sidebar>
-    </>
+      <SidebarFooter>
+        <SidebarToggle />
+        <NavUser />
+      </SidebarFooter>
+    </Sidebar>
   )
 }
 
@@ -129,9 +126,10 @@ export function AppSidebar({
 function SidebarToggle() {
   const { open, isMobile, toggleSidebar } = useSidebar()
   const iconOnly = useIconRail()
-  const expanded = open || isMobile
-  const text = isMobile ? 'Close' : 'Collapse'
-  const label = expanded ? `${text} sidebar` : 'Expand sidebar'
+  if (isMobile) {
+    return null
+  }
+  const label = open ? 'Collapse sidebar' : 'Expand sidebar'
 
   return (
     <SidebarMenu>
@@ -139,12 +137,12 @@ function SidebarToggle() {
         <SidebarMenuButton
           onClick={toggleSidebar}
           aria-label={label}
-          aria-expanded={expanded}
+          aria-expanded={open}
           tooltip={label}
           className={cn(RAIL_BUTTON, 'text-sidebar-foreground/70')}
         >
-          {expanded ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
-          {!iconOnly && <span>{text}</span>}
+          {open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
+          {!iconOnly && <span>Collapse</span>}
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>

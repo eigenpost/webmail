@@ -100,7 +100,7 @@ export function NavUser() {
             render={
               <SidebarMenuButton
                 aria-label={activeName}
-                tooltip={activeName}
+                tooltip={{ children: activeName, hidden: !iconOnly }}
                 className={cn(
                   RAIL_BUTTON,
                   'px-0.5 data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground',
