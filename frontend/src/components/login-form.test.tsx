@@ -47,14 +47,21 @@ function renderAt(path: string) {
   )
 }
 
-function fillConnectionDetails() {
-  fireEvent.change(screen.getByLabelText('Email address'), { target: { value: 'alice@example.com' } })
+function fillCredentials() {
+  fireEvent.change(screen.getByLabelText('Email'), { target: { value: 'alice@example.com' } })
   fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'hunter2' } })
-  // Host/port/security are real, required fields, just tucked behind the closed-by-
-  // default "Advanced" disclosure — see login-form.tsx's module doc comment.
-  fireEvent.click(screen.getByRole('button', { name: /advanced/i }))
-  fireEvent.change(screen.getByLabelText('Mail server host'), { target: { value: 'imap.example.com' } })
-  fireEvent.change(screen.getByLabelText('Port'), { target: { value: '993' } })
+}
+
+function submitWith(error: ApiError) {
+  stubSession()
+  mockedLogin.mockRejectedValueOnce(error)
+  renderAt('/login')
+  fillCredentials()
+  fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+}
+
+function tooManyAttempts(retryAfterSeconds: number | undefined) {
+  return new ApiError({ status: 429, code: 'too_many_attempts', message: 'slow down', retryAfterSeconds })
 }
 
 describe('LoginForm', () => {
@@ -63,7 +70,18 @@ describe('LoginForm', () => {
     mockedGetSession.mockReset()
   })
 
-  it('submits the connection-details form and calls login with the expected shape', async () => {
+  it('has exactly two fields, Email and Password, and no server fields', () => {
+    stubSession()
+    const { container } = renderAt('/login')
+
+    expect(container.querySelectorAll('input, select, textarea')).toHaveLength(2)
+    expect(screen.getByLabelText('Email')).toHaveAttribute('type', 'email')
+    expect(screen.getByLabelText('Password')).toHaveAttribute('type', 'password')
+    expect(screen.queryByLabelText(/host|port|security|server|username/i)).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /advanced/i })).not.toBeInTheDocument()
+  })
+
+  it('submits the form and calls login with only email and password', async () => {
     stubSession()
     mockedLogin.mockResolvedValueOnce({ status: 'ok', userId: 'user-1', accessToken: 'token-abc', accessTokenExpiresAt: '2026-07-28T10:20:00Z' })
     mockedGetSession.mockResolvedValueOnce({
@@ -75,33 +93,37 @@ describe('LoginForm', () => {
     })
 
     renderAt('/login')
-    fillConnectionDetails()
+    fillCredentials()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
     await waitFor(() =>
-      expect(mockedLogin).toHaveBeenCalledWith({
-        imapHost: 'imap.example.com',
-        imapPort: 993,
-        imapTlsMode: 'tls',
-        imapUsername: 'alice@example.com',
-        imapPassword: 'hunter2',
-      }),
+      expect(mockedLogin).toHaveBeenCalledWith({ email: 'alice@example.com', password: 'hunter2' }),
     )
   })
 
-  it('shows the generic rejection message on invalid_credentials', async () => {
-    stubSession()
-    mockedLogin.mockRejectedValueOnce(
-      new ApiError({ status: 401, code: 'invalid_credentials', message: 'nope' }),
-    )
+  it('shows one generic message on invalid_credentials', async () => {
+    submitWith(new ApiError({ status: 401, code: 'invalid_credentials', message: 'nope' }))
 
-    renderAt('/login')
-    fillConnectionDetails()
-    fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
+    // The same text whether the password, the address or its servers were the problem.
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Wrong email or password\.$/)
+  })
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Sign-in failed')
-    // Never reveals which field was wrong.
-    expect(screen.queryByText(/password/i, { selector: '[role="alert"] *' })).not.toBeInTheDocument()
+  it('says when to retry on 429 too_many_attempts, from Retry-After', async () => {
+    submitWith(tooManyAttempts(120))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Too many attempts\. Try again in 2 minutes\.$/)
+  })
+
+  it('says "1 minute" when Retry-After is 60 seconds', async () => {
+    submitWith(tooManyAttempts(60))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Too many attempts\. Try again in 1 minute\.$/)
+  })
+
+  it('says "1 minute" when the 429 has no Retry-After', async () => {
+    submitWith(tooManyAttempts(undefined))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Too many attempts\. Try again in 1 minute\.$/)
   })
 
   it('shows a distinct message on imap_unavailable', async () => {
@@ -111,10 +133,10 @@ describe('LoginForm', () => {
     )
 
     renderAt('/login')
-    fillConnectionDetails()
+    fillCredentials()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server unreachable')
+    expect(await screen.findByRole('alert')).toHaveTextContent(/^Server unreachable$/)
   })
 
   it('transitions to the two-factor step on two_factor_required', async () => {
@@ -123,7 +145,7 @@ describe('LoginForm', () => {
     mockedLogin.mockResolvedValueOnce({ status: 'two_factor_required', pendingLoginToken: 'token-1' })
 
     renderAt('/login')
-    fillConnectionDetails()
+    fillCredentials()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
     await waitFor(() => expect(setTwoFactorPending).toHaveBeenCalledWith('token-1'))
@@ -150,7 +172,7 @@ describe('LoginForm', () => {
         </Routes>
       </MemoryRouter>,
     )
-    fillConnectionDetails()
+    fillCredentials()
     fireEvent.click(screen.getByRole('button', { name: /sign in/i }))
 
     await waitFor(() => expect(setAuthenticated).toHaveBeenCalledWith('user-1', false, false))

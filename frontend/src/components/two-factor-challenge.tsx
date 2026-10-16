@@ -12,7 +12,9 @@
  * unauthenticated` transition is left to `ProtectedRoute`'s "treat two-factor-pending
  * like unauthenticated" behavior and `App.tsx`'s "start over" affordance rather than
  * an automatic transition on every failed attempt, since a mistyped code should not
- * discard the person's already-validated first factor.
+ * discard the person's already-validated first factor. The exception is a 429
+ * `too_many_attempts` (spec 016): the server has cancelled the pending sign-in, so the
+ * person goes back to the password step with the retry message.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
@@ -22,13 +24,17 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
-import { completeTwoFactorLogin, getSession, setAccessToken } from '@/lib/api'
+import { ApiError, completeTwoFactorLogin, getSession, setAccessToken } from '@/lib/api'
+import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
 export interface TwoFactorChallengeProps {
   pendingLoginToken: string
+  /** Called with the message to show at the password step when the server cancels the
+   * pending sign-in (429 `too_many_attempts`), just before returning there. */
+  onSignInCancelled?: (message: string) => void
 }
 
-export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProps) {
+export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: TwoFactorChallengeProps) {
   const { setAuthenticated, setUnauthenticated } = useSession()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -52,7 +58,13 @@ export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProp
 
       const returnTo = searchParams.get('returnTo')
       navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/', { replace: true })
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'too_many_attempts') {
+        // The server cancelled the pending sign-in: back to the password step.
+        onSignInCancelled?.(tooManyAttemptsText(err.retryAfterSeconds))
+        setUnauthenticated()
+        return
+      }
       // FR-015 (generic rejection): never distinguish a wrong code from an
       // expired/invalid pending token.
       setErrorMessage("That code wasn't accepted. Please try again.")

@@ -2,6 +2,7 @@
  * `LoginForm` signs in with email and password only (specs/016-client-sign-in US1); the
  * backend finds the mail servers. Errors stay inline: `invalid_credentials` is one
  * generic message, `too_many_attempts` says when to retry (from `Retry-After`).
+ * `initialError` carries a message from a cancelled 2FA step (`LoginScreen`).
  *
  * On `two_factor_required`, transitions `session-context.tsx` to `two-factor-pending`
  * (`TwoFactorChallenge` then takes over). On `ok`, fetches the full session (the login
@@ -18,14 +19,9 @@ import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
 import { ApiError, getSession, login, setAccessToken } from '@/lib/api'
 import type { LoginRequest } from '@/lib/api-types'
+import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
 const initialFormState = { email: '', password: '' }
-
-/** "Too many attempts. Try again in N minutes.", N from `Retry-After`, rounded up. */
-function tooManyAttemptsText(retryAfterSeconds: number | undefined): string {
-  const minutes = Math.max(1, Math.ceil((retryAfterSeconds ?? 60) / 60))
-  return `Too many attempts. Try again in ${minutes} ${minutes === 1 ? 'minute' : 'minutes'}.`
-}
 
 function loginErrorText(err: unknown): string {
   if (err instanceof ApiError) {
@@ -41,7 +37,12 @@ function loginErrorText(err: unknown): string {
   return 'Sign-in failed'
 }
 
-export function LoginForm() {
+export interface LoginFormProps {
+  /** Shown until the next submit: why the user is back at this step (a cancelled 2FA step). */
+  initialError?: string | null
+}
+
+export function LoginForm({ initialError = null }: LoginFormProps = {}) {
   const { setAuthenticated, setTwoFactorPending } = useSession()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -49,7 +50,7 @@ export function LoginForm() {
 
   const [form, setForm] = useState(initialFormState)
   const [submitting, setSubmitting] = useState(false)
-  const [errorMessage, setErrorMessage] = useState<string | null>(null)
+  const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()

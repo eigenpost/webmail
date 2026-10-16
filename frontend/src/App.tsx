@@ -4,14 +4,13 @@ import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
-import { LoginForm } from '@/components/login-form'
+import { LoginScreen } from '@/components/login-screen'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView } from '@/components/message-view'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
-import { TwoFactorChallenge } from '@/components/two-factor-challenge'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -949,23 +948,6 @@ function nextStillListed(startOrder: ListRow[], key: string, currentOrder: ListR
     if (row) return row
   }
   return null
-}
-
-/**
- * `/login` route: renders `TwoFactorChallenge` while `session-context.tsx`'s state is
- * `two-factor-pending` (FR-006's second step), `LoginForm` otherwise — including
- * while `authenticated` (a person navigating back to `/login` mid-session sees the
- * form rather than a blank screen; `ProtectedRoute` is what actually keeps them out
- * of protected content, not this screen) (FR-002, FR-003).
- */
-function LoginScreen() {
-  const { session } = useSession()
-
-  if (session.status === 'two-factor-pending') {
-    return <TwoFactorChallenge pendingLoginToken={session.pendingLoginToken} />
-  }
-
-  return <LoginForm />
 }
 
 function App() {
