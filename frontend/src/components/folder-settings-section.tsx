@@ -12,11 +12,8 @@
  * per-folder context menu — that placement was rejected as too confusing for a rail
  * meant only for folder *selection*, and `folder-list.tsx` has been reverted back to
  * read-only. Management lives here instead: folder names as readable text, actions as
- * always-visible buttons, not hidden behind hover. This also matches DESIGN.md's note
- * that the mailbox shell/settings/security surfaces stay on default shadcn tokens
- * (Operate mode: earned familiarity over expression, same visual density as the
- * Accounts section beside it) — the "Buzzer Panel" world governs the auth surfaces
- * only and is deliberately not extended here.
+ * always-visible buttons, not hidden behind hover, on the app's default shadcn tokens
+ * (DESIGN.md) with the same visual density as the Accounts section beside it.
  *
  * Fetches its own live `useFolders(activeAccountId)` rather than reaching into
  * `App.tsx`'s shared call: this settings route is a separate render tree from the

@@ -211,6 +211,7 @@ export type ApiErrorCode =
   | 'send_rejected'
   | 'script_rejected'
   | 'sieve_not_configured'
+  | 'smtp_not_configured'
   | 'imap_unavailable'
   | 'internal_error'
   // Auth and account routes
@@ -220,6 +221,9 @@ export type ApiErrorCode =
   | 'administrator_required'
   | 'unauthenticated'
   | 'primary_account_immutable'
+  | 'too_many_attempts'
+  | 'account_not_allowed'
+  | 'discovery_failed'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -305,12 +309,10 @@ export interface SessionResponse {
  * write-only: it is never echoed back in any response type, and it is held only in
  * transient component-local form state, never persisted client-side.
  */
+/** Mirrors `POST /api/v1/auth/login`'s body (specs/016-client-sign-in/contracts/client-sign-in.md). */
 export interface LoginRequest {
-  imapHost: string
-  imapPort: number
-  imapTlsMode: 'none' | 'starttls' | 'tls'
-  imapUsername: string
-  imapPassword: string
+  email: string
+  password: string
 }
 
 /**
@@ -346,6 +348,15 @@ export interface AccountConfigRequest {
   imap: { host: string; port: number; tlsMode: string; username: string; secret: string }
   smtp?: { host: string; port: number; tlsMode: string; username: string; secret: string } | null
   sieve?: { host: string; port: number; tlsMode: string; username: string; secret: string } | null
+}
+
+/**
+ * `POST /api/v1/accounts` by address (specs/016-client-sign-in/contracts/client-sign-in.md):
+ * the backend finds the servers. 403 `account_not_allowed`, 422 `discovery_failed`.
+ */
+export interface AddAccountByEmailRequest {
+  email: string
+  password: string
 }
 
 /**
