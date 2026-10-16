@@ -1,0 +1,484 @@
+package config
+
+import (
+	"bytes"
+	"errors"
+	"fmt"
+	"io"
+	"net/netip"
+	"os"
+	"regexp"
+	"strings"
+	"time"
+	"unicode"
+
+	"go.yaml.in/yaml/v3"
+)
+
+// TLSMode is how a mail connection is secured: "tls", "starttls" or "none".
+type TLSMode string
+
+// The accepted tls values.
+const (
+	TLS      TLSMode = "tls"
+	StartTLS TLSMode = "starttls"
+	NoTLS    TLSMode = "none"
+)
+
+// UsernameForm is what Imapio logs in to the mail server with: the full
+// address ("email") or its local part ("localpart").
+type UsernameForm string
+
+// The accepted username values.
+const (
+	UsernameEmail     UsernameForm = "email"
+	UsernameLocalPart UsernameForm = "localpart"
+)
+
+// Endpoint is one mail server: host, port and security.
+type Endpoint struct {
+	Host string
+	Port int
+	TLS  TLSMode
+}
+
+// Server is the incoming and outgoing server for a domain.
+type Server struct {
+	IMAP     Endpoint
+	SMTP     Endpoint
+	Username UsernameForm
+	// IsDefault is true when the server came from `default`, not from a
+	// `servers` entry. Only a `servers` entry overrides an account's stored
+	// settings at sign-in (specs/016 R4).
+	IsDefault bool
+}
+
+// Limit is one failure limit: at most Attempts failures per Window.
+// Attempts 0 turns the limit off.
+type Limit struct {
+	Attempts int
+	Window   time.Duration
+}
+
+// Enabled reports whether the limit is on.
+func (l Limit) Enabled() bool { return l.Attempts > 0 }
+
+// Limits are the sign-in and two-factor failure limits (specs/016 R6).
+type Limits struct {
+	SignIn    Limit
+	TwoFactor Limit
+}
+
+// Default limit values, used when a limit or one of its keys is absent.
+const (
+	DefaultLimitAttempts = 5
+	DefaultLimitWindow   = 15 * time.Minute
+)
+
+type serverEntry struct {
+	domains []Pattern
+	server  Server
+}
+
+// Config is the loaded operator configuration. It is immutable: every
+// accessor returns a copy.
+type Config struct {
+	signIn     AccessList
+	addAccount AccessList
+	servers    []serverEntry
+	def        *Server
+	limits     Limits
+	trustProxy []netip.Prefix
+	warnings   []string
+}
+
+// Load reads and validates the file at path. An empty path gives the open
+// configuration: empty lists, no servers, default limits, no trusted proxies.
+func Load(path string) (*Config, error) {
+	if path == "" {
+		return Parse(nil)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	cfg, err := parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	return cfg, nil
+}
+
+// Parse validates YAML configuration. Unknown keys are an error. Empty input
+// (or only comments) gives the open configuration.
+func Parse(data []byte) (*Config, error) {
+	cfg, err := parse(data)
+	if err != nil {
+		return nil, fmt.Errorf("config: %w", err)
+	}
+	return cfg, nil
+}
+
+func parse(data []byte) (*Config, error) {
+	var raw rawConfig
+	dec := yaml.NewDecoder(bytes.NewReader(data))
+	dec.KnownFields(true)
+	if err := dec.Decode(&raw); err != nil && !errors.Is(err, io.EOF) {
+		return nil, yamlErr(err)
+	}
+	var extra yaml.Node
+	if err := dec.Decode(&extra); !errors.Is(err, io.EOF) {
+		if err != nil {
+			return nil, yamlErr(err)
+		}
+		return nil, fmt.Errorf("line %d: only one YAML document is allowed", extra.Line)
+	}
+	return raw.build()
+}
+
+// The decoder names this package's internal types, which mean nothing to an
+// operator. Every raw type is a struct, so "into" one means a mapping.
+var (
+	rawInType = regexp.MustCompile(` in type config\.raw\w+`)
+	rawInto   = regexp.MustCompile(` into config\.raw\w+`)
+)
+
+// yamlErr rewrites the decoder's errors without internal type names, one
+// line each ("line 3: field deny not found").
+func yamlErr(err error) error {
+	var te *yaml.TypeError
+	if !errors.As(err, &te) {
+		return err
+	}
+	msgs := make([]string, len(te.Errors))
+	for i, m := range te.Errors {
+		m = rawInType.ReplaceAllString(m, "")
+		msgs[i] = rawInto.ReplaceAllString(m, " where a mapping (key: value) is expected")
+	}
+	return errors.New(strings.Join(msgs, "; "))
+}
+
+// SignIn returns the sign-in access list.
+func (c *Config) SignIn() AccessList { return c.signIn }
+
+// AddAccount returns the add-account access list.
+func (c *Config) AddAccount() AccessList { return c.addAccount }
+
+// SignInAllowed reports whether the sign-in lists let the address in.
+func (c *Config) SignInAllowed(address string) bool { return c.signIn.Allowed(address) }
+
+// AddAccountAllowed reports whether the add-account lists let the mailbox be
+// added.
+func (c *Config) AddAccountAllowed(address string) bool { return c.addAccount.Allowed(address) }
+
+// SignInRestricted reports whether sign-in has an allow list.
+func (c *Config) SignInRestricted() bool { return len(c.signIn.allow) > 0 }
+
+// ServerFor returns the first `servers` entry matching the domain, else the
+// `default` server, else false. The domain is trimmed and lower-cased.
+func (c *Config) ServerFor(domain string) (Server, bool) {
+	d := strings.ToLower(strings.TrimSpace(domain))
+	if d == "" {
+		return Server{}, false
+	}
+	for _, e := range c.servers {
+		for _, p := range e.domains {
+			if p.matchDomain(d) {
+				return e.server, true
+			}
+		}
+	}
+	if c.def != nil {
+		return *c.def, true
+	}
+	return Server{}, false
+}
+
+// Limits returns the failure limits.
+func (c *Config) Limits() Limits { return c.limits }
+
+// TrustedProxies returns the trustProxy ranges.
+func (c *Config) TrustedProxies() []netip.Prefix {
+	return append([]netip.Prefix(nil), c.trustProxy...)
+}
+
+// Warnings returns the start-up warnings: open sign-in and each limit that is
+// off.
+func (c *Config) Warnings() []string { return append([]string(nil), c.warnings...) }
+
+// --- decoding ---
+
+// yString is a scalar that remembers its line. Only leaves get a custom
+// unmarshaler: one on a struct would bypass KnownFields.
+type yString struct {
+	val  string
+	line int
+	set  bool
+}
+
+func (s *yString) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode {
+		return fmt.Errorf("line %d: expected a single value", n.Line)
+	}
+	s.val, s.line, s.set = n.Value, n.Line, true
+	return nil
+}
+
+type yInt struct {
+	val  int
+	line int
+	set  bool
+}
+
+func (i *yInt) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!int" {
+		return fmt.Errorf("line %d: expected a whole number", n.Line)
+	}
+	if err := n.Decode(&i.val); err != nil {
+		return fmt.Errorf("line %d: expected a whole number: %w", n.Line, err)
+	}
+	i.line, i.set = n.Line, true
+	return nil
+}
+
+type rawConfig struct {
+	SignIn     *rawList    `yaml:"signin"`
+	AddAccount *rawList    `yaml:"addAccount"`
+	Servers    []rawServer `yaml:"servers"`
+	Default    *rawDefault `yaml:"default"`
+	Limits     *rawLimits  `yaml:"limits"`
+	TrustProxy []yString   `yaml:"trustProxy"`
+}
+
+type rawList struct {
+	Allow []yString `yaml:"allow"`
+	Block []yString `yaml:"block"`
+}
+
+type rawEndpoint struct {
+	Host yString `yaml:"host"`
+	Port yInt    `yaml:"port"`
+	TLS  yString `yaml:"tls"`
+}
+
+type rawServer struct {
+	Domains  []yString    `yaml:"domains"`
+	IMAP     *rawEndpoint `yaml:"imap"`
+	SMTP     *rawEndpoint `yaml:"smtp"`
+	Username yString      `yaml:"username"`
+}
+
+type rawDefault struct {
+	IMAP *rawEndpoint `yaml:"imap"`
+	SMTP *rawEndpoint `yaml:"smtp"`
+}
+
+type rawLimits struct {
+	SignIn    *rawLimit `yaml:"signin"`
+	TwoFactor *rawLimit `yaml:"twoFactor"`
+}
+
+type rawLimit struct {
+	Attempts yInt    `yaml:"attempts"`
+	Window   yString `yaml:"window"`
+}
+
+// fieldErr names the key, and the line when known.
+func fieldErr(key string, line int, format string, args ...any) error {
+	msg := fmt.Sprintf(format, args...)
+	if line > 0 {
+		return fmt.Errorf("%s (line %d): %s", key, line, msg)
+	}
+	return fmt.Errorf("%s: %s", key, msg)
+}
+
+func (r rawConfig) build() (*Config, error) {
+	c := &Config{}
+	var err error
+	if c.signIn, err = buildList("signin", r.SignIn); err != nil {
+		return nil, err
+	}
+	if c.addAccount, err = buildList("addAccount", r.AddAccount); err != nil {
+		return nil, err
+	}
+	for i, rs := range r.Servers {
+		e, err := buildServer(fmt.Sprintf("servers[%d]", i), rs)
+		if err != nil {
+			return nil, err
+		}
+		c.servers = append(c.servers, e)
+	}
+	if r.Default != nil {
+		imap, err := buildEndpoint("default.imap", r.Default.IMAP)
+		if err != nil {
+			return nil, err
+		}
+		smtp, err := buildEndpoint("default.smtp", r.Default.SMTP)
+		if err != nil {
+			return nil, err
+		}
+		c.def = &Server{IMAP: imap, SMTP: smtp, Username: UsernameEmail, IsDefault: true}
+	}
+	var rl rawLimits
+	if r.Limits != nil {
+		rl = *r.Limits
+	}
+	if c.limits.SignIn, err = buildLimit("limits.signin", rl.SignIn); err != nil {
+		return nil, err
+	}
+	if c.limits.TwoFactor, err = buildLimit("limits.twoFactor", rl.TwoFactor); err != nil {
+		return nil, err
+	}
+	for i, s := range r.TrustProxy {
+		p, err := parseProxy(s.val)
+		if err != nil {
+			return nil, fieldErr(fmt.Sprintf("trustProxy[%d]", i), s.line, "%v", err)
+		}
+		c.trustProxy = append(c.trustProxy, p)
+	}
+
+	if !c.SignInRestricted() {
+		c.warnings = append(c.warnings, "sign-in is open to any address: signin.allow is empty")
+	}
+	if !c.limits.SignIn.Enabled() {
+		c.warnings = append(c.warnings, "limits.signin is off (attempts: 0): failed sign-ins are not slowed down")
+	}
+	if !c.limits.TwoFactor.Enabled() {
+		c.warnings = append(c.warnings, "limits.twoFactor is off (attempts: 0): wrong two-factor codes are not slowed down")
+	}
+	return c, nil
+}
+
+func buildList(key string, r *rawList) (AccessList, error) {
+	if r == nil {
+		return AccessList{}, nil
+	}
+	allow, err := buildPatterns(key+".allow", r.Allow)
+	if err != nil {
+		return AccessList{}, err
+	}
+	block, err := buildPatterns(key+".block", r.Block)
+	if err != nil {
+		return AccessList{}, err
+	}
+	return AccessList{allow: allow, block: block}, nil
+}
+
+func buildPatterns(key string, entries []yString) ([]Pattern, error) {
+	var out []Pattern
+	for i, s := range entries {
+		p, err := ParsePattern(s.val)
+		if err != nil {
+			return nil, fieldErr(fmt.Sprintf("%s[%d]", key, i), s.line, "%v", err)
+		}
+		out = append(out, p)
+	}
+	return out, nil
+}
+
+func buildServer(key string, r rawServer) (serverEntry, error) {
+	if len(r.Domains) == 0 {
+		return serverEntry{}, fieldErr(key+".domains", 0, "at least one domain is required")
+	}
+	var e serverEntry
+	for i, s := range r.Domains {
+		k := fmt.Sprintf("%s.domains[%d]", key, i)
+		p, err := ParsePattern(s.val)
+		if err != nil {
+			return serverEntry{}, fieldErr(k, s.line, "%v", err)
+		}
+		if strings.Contains(p.text, "@") {
+			return serverEntry{}, fieldErr(k, s.line, "%q is an address; domains takes domains only", s.val)
+		}
+		e.domains = append(e.domains, p)
+	}
+	var err error
+	if e.server.IMAP, err = buildEndpoint(key+".imap", r.IMAP); err != nil {
+		return serverEntry{}, err
+	}
+	if e.server.SMTP, err = buildEndpoint(key+".smtp", r.SMTP); err != nil {
+		return serverEntry{}, err
+	}
+	switch UsernameForm(r.Username.val) {
+	case "":
+		if r.Username.set {
+			return serverEntry{}, fieldErr(key+".username", r.Username.line, "must be email or localpart")
+		}
+		e.server.Username = UsernameEmail
+	case UsernameEmail, UsernameLocalPart:
+		e.server.Username = UsernameForm(r.Username.val)
+	default:
+		return serverEntry{}, fieldErr(key+".username", r.Username.line, "%q must be email or localpart", r.Username.val)
+	}
+	return e, nil
+}
+
+func buildEndpoint(key string, r *rawEndpoint) (Endpoint, error) {
+	if r == nil {
+		return Endpoint{}, fieldErr(key, 0, "required (host, port, tls)")
+	}
+	if !r.Host.set || r.Host.val == "" {
+		return Endpoint{}, fieldErr(key+".host", r.Host.line, "required")
+	}
+	if strings.IndexFunc(r.Host.val, unicode.IsSpace) >= 0 || strings.Contains(r.Host.val, "/") {
+		return Endpoint{}, fieldErr(key+".host", r.Host.line, "%q is not a host name", r.Host.val)
+	}
+	if !r.Port.set {
+		return Endpoint{}, fieldErr(key+".port", 0, "required")
+	}
+	if r.Port.val < 1 || r.Port.val > 65535 {
+		return Endpoint{}, fieldErr(key+".port", r.Port.line, "%d is not between 1 and 65535", r.Port.val)
+	}
+	mode := TLSMode(r.TLS.val)
+	switch mode {
+	case TLS, StartTLS, NoTLS:
+	default:
+		if !r.TLS.set {
+			return Endpoint{}, fieldErr(key+".tls", 0, "required (tls, starttls or none)")
+		}
+		return Endpoint{}, fieldErr(key+".tls", r.TLS.line, "%q must be tls, starttls or none", r.TLS.val)
+	}
+	return Endpoint{Host: strings.ToLower(r.Host.val), Port: r.Port.val, TLS: mode}, nil
+}
+
+func buildLimit(key string, r *rawLimit) (Limit, error) {
+	l := Limit{Attempts: DefaultLimitAttempts, Window: DefaultLimitWindow}
+	if r == nil {
+		return l, nil
+	}
+	if r.Attempts.set {
+		if r.Attempts.val < 0 {
+			return Limit{}, fieldErr(key+".attempts", r.Attempts.line, "%d is negative (0 turns the limit off)", r.Attempts.val)
+		}
+		l.Attempts = r.Attempts.val
+	}
+	if r.Window.set {
+		d, err := time.ParseDuration(r.Window.val)
+		if err != nil {
+			return Limit{}, fieldErr(key+".window", r.Window.line, "%q is not a duration such as 15m", r.Window.val)
+		}
+		if d <= 0 {
+			return Limit{}, fieldErr(key+".window", r.Window.line, "%q must be longer than zero", r.Window.val)
+		}
+		l.Window = d
+	}
+	return l, nil
+}
+
+// parseProxy accepts a CIDR range, or a single IP as its one-address range.
+func parseProxy(s string) (netip.Prefix, error) {
+	s = strings.TrimSpace(s)
+	if strings.Contains(s, "/") {
+		p, err := netip.ParsePrefix(s)
+		if err != nil {
+			return netip.Prefix{}, fmt.Errorf("%q is not a CIDR range", s)
+		}
+		return p.Masked(), nil
+	}
+	a, err := netip.ParseAddr(s)
+	if err != nil {
+		return netip.Prefix{}, fmt.Errorf("%q is not a CIDR range or IP address", s)
+	}
+	a = a.Unmap()
+	return netip.PrefixFrom(a, a.BitLen()), nil
+}

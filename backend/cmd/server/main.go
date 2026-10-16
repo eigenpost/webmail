@@ -25,6 +25,18 @@ import (
 func main() {
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
+	// --- Operator configuration (specs/016 R1) ---
+	//
+	// Read once, before anything else: an invalid file stops start-up.
+	// operatorConfig is immutable; the login and access checks take it
+	// (specs/016 T005, T008).
+	operatorConfig, err := loadOperatorConfig(logger, os.Getenv("IMAPIO_CONFIG"))
+	if err != nil {
+		logger.Error("invalid operator configuration (IMAPIO_CONFIG)", "error", err)
+		os.Exit(1)
+	}
+	logger.Info("operator configuration loaded", "path", os.Getenv("IMAPIO_CONFIG"), "signInRestricted", operatorConfig.SignInRestricted())
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
 		w.WriteHeader(http.StatusOK)
