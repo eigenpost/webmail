@@ -85,7 +85,7 @@ func main() {
 	var credentialStore auth.Store
 	var imapPool *pool.Pool
 	var hub *live.Hub
-	authOpts := []auth.ServiceOption{auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor)}
+	authOpts := []auth.ServiceOption{auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig)}
 	// closer ends live watches, then the pool's sessions, on logout,
 	// account removal and credential updates; its hub is set below once
 	// the hub exists, before the server starts.
@@ -113,6 +113,11 @@ func main() {
 
 		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies()))
 
+		// Every access-token request is checked against the sign-in lists
+		// loaded at this start; a refused User's sessions end (specs/016
+		// R5). Session lookups get the same check inside the auth service.
+		accessCheck := api.AccessCheck{Lists: operatorConfig, Service: authService, SecureCookies: secureCookies()}
+
 		// --- Two-factor authentication wiring (tasks.md T040) ---
 		//
 		// Every 2FA endpoint the caller manages for their own account
@@ -128,7 +133,7 @@ func main() {
 		// request body (contracts/auth-api.md), not a session cookie, and
 		// is registered inside NewAuthHandlers alongside login/logout/
 		// session instead.
-		twoFactorHandler := api.RequireAccessToken(encryptor)(api.NewTwoFactorHandlers(authService))
+		twoFactorHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTwoFactorHandlers(authService))
 		mux.Handle("POST /api/v1/auth/2fa/enroll", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/verify", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
@@ -154,7 +159,7 @@ func main() {
 		// UpdateCredentials is itself scoped to (userID, accountID)
 		// (contracts/auth-engine.go.md), exactly like AddAccount/
 		// RemoveAccount above.
-		accountsHandler := api.RequireAccessToken(encryptor)(api.NewAccountsHandlers(authService))
+		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountsHandlers(authService))
 		mux.Handle("GET /api/v1/accounts", accountsHandler)
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
@@ -170,7 +175,7 @@ func main() {
 		// so no separate "require administrator" middleware exists --
 		// admin_handlers.go's own error mapping is the only enforcement
 		// point needed at this layer.
-		adminHandler := api.RequireAccessToken(encryptor)(api.NewAdminHandlers(authService))
+		adminHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAdminHandlers(authService))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
 
@@ -204,7 +209,7 @@ func main() {
 		checkOwnership := api.AccountLookup(store.GetMailAccount)
 
 		requireAuth := func(h http.Handler) http.Handler {
-			return api.RequireAccessToken(encryptor)(api.RequireAccountOwnership(checkOwnership)(h))
+			return api.RequireAccessToken(encryptor, accessCheck)(api.RequireAccountOwnership(checkOwnership)(h))
 		}
 
 		// resolveIMAPConfig returns the caller's account and its IMAP

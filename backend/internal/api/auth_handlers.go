@@ -24,7 +24,7 @@ func NewAuthHandlers(service auth.Service, secureCookies bool) http.Handler {
 	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service, secureCookies))
 	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service, secureCookies))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
-	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service))
+	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies))
 
 	return mux
 }
@@ -149,7 +149,7 @@ func handleLogout(service auth.Service, secureCookies bool) http.HandlerFunc {
 // "give me a fresh access token" (this endpoint is the two-tier auth
 // design's only refresh mechanism -- there is no separate /auth/refresh
 // endpoint, by design).
-func handleGetSession(service auth.Service) http.HandlerFunc {
+func handleGetSession(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(auth.SessionCookieName)
 		if err != nil {
@@ -159,7 +159,7 @@ func handleGetSession(service auth.Service) http.HandlerFunc {
 
 		user, err := service.CurrentUser(r.Context(), cookie.Value)
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			writeUnauthenticated(w, err, secureCookies)
 			return
 		}
 

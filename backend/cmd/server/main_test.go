@@ -76,7 +76,7 @@ func TestSieveResolver_ConcurrentRequests(t *testing.T) {
 	}
 
 	manager := &listOnlyManager{}
-	h := api.RequireAccessToken(enc)(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(enc, directDial))))
+	h := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(enc, directDial))))
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
@@ -138,7 +138,7 @@ func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	api.RequireAccessToken(enc)(h).ServeHTTP(httptest.NewRecorder(), req)
+	api.RequireAccessToken(enc, api.AccessCheck{})(h).ServeHTTP(httptest.NewRecorder(), req)
 	if ctx == nil {
 		t.Fatal("handler did not run")
 	}

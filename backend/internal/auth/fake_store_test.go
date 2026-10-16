@@ -75,7 +75,17 @@ func (f *fakeStore) CreateUserWithPrimaryAccount(ctx context.Context, account Ma
 	f.users[userID] = user
 	f.mailAccounts[accountID] = account
 
-	return user, account, nil
+	return f.withPrimary(user), account, nil
+}
+
+// withPrimary fills the fields a Store loads with the User from its primary
+// account (User.PrimaryIMAPUsername), as PostgresStore's join does. f.mu
+// must be held.
+func (f *fakeStore) withPrimary(u User) User {
+	if a, ok := f.mailAccounts[u.PrimaryAccountID]; ok {
+		u.PrimaryIMAPUsername = a.IMAPUsername
+	}
+	return u
 }
 
 func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -89,7 +99,7 @@ func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
 	if !ok {
 		return User{}, fmt.Errorf("auth: fakeStore: user %q not found: %w", id, ErrUserNotFound)
 	}
-	return u, nil
+	return f.withPrimary(u), nil
 }
 
 func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error) {
@@ -105,7 +115,7 @@ func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUse
 			continue
 		}
 		if account.IMAPHost == imapHost && account.IMAPUsername == imapUsername {
-			return u, nil
+			return f.withPrimary(u), nil
 		}
 	}
 	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, ErrUserNotFound)
@@ -120,7 +130,7 @@ func (f *fakeStore) FindUserBySignInAddress(ctx context.Context, address string)
 
 	for _, u := range f.users {
 		if u.SignInAddress != nil && *u.SignInAddress == address {
-			return u, nil
+			return f.withPrimary(u), nil
 		}
 	}
 	return User{}, fmt.Errorf("auth: fakeStore: no user with sign-in address %s: %w", address, ErrUserNotFound)

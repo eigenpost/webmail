@@ -126,8 +126,15 @@ type Service interface {
 	Logout(ctx context.Context, token string) error
 
 	// CurrentUser resolves token to the authenticated User, or
-	// ErrUnauthenticated if token doesn't map to a live Session.
+	// ErrUnauthenticated if token doesn't map to a live Session. A User the
+	// sign-in lists no longer allow (spec 016 R5) has every Session ended
+	// and gets ErrSignInRefused, which wraps ErrUnauthenticated.
 	CurrentUser(ctx context.Context, token string) (User, error)
+
+	// EndSessions deletes every Session of userID and closes the User's
+	// kept-open mail connections: the access checks' answer to a User the
+	// sign-in lists no longer allow (spec 016 R5).
+	EndSessions(ctx context.Context, userID string) error
 
 	// ListAccounts returns every Mail Account owned by userID (research.md
 	// §7 -- scoped by owner at the query level, not filtered after fetch).
@@ -291,6 +298,28 @@ type service struct {
 	// dialFor picks the dialer for each mail-server connection (specs/016
 	// R3). nil dials every host directly.
 	dialFor DialPolicy
+
+	// lists are the operator's sign-in lists (specs/016 R2, R5). nil lets
+	// every address sign in.
+	lists SignInLists
+}
+
+// SignInLists decides who may sign in (specs/016 R2). *config.Config
+// implements it; the answer comes from memory, never the network.
+type SignInLists interface {
+	SignInAllowed(address string) bool
+}
+
+// WithSignInLists sets the sign-in lists Login, CompleteTwoFactorLogin and
+// CurrentUser check.
+func WithSignInLists(l SignInLists) ServiceOption {
+	return func(s *service) { s.lists = l }
+}
+
+// signInAllowed reports whether the sign-in lists let subject (an address,
+// or a legacy User's IMAP username) in.
+func (s *service) signInAllowed(subject string) bool {
+	return s.lists == nil || s.lists.SignInAllowed(subject)
 }
 
 // ServerResolver finds the mail servers for an address. internal/discovery's
@@ -375,8 +404,12 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		slog.Default().InfoContext(ctx, "auth: login refused: not an email address")
 		return LoginResult{}, ErrInvalidCredentials
 	}
-	// The sign-in access lists are checked here (specs/016 T008), before
-	// any lookup or connection.
+	// The sign-in lists come before any lookup, resolve or connection
+	// (specs/016 T008, FR-007): a refused domain never reaches discovery.
+	if !s.signInAllowed(addr) {
+		slog.Default().InfoContext(ctx, "auth: login refused: the sign-in lists do not allow the address", "domain", domainOf(addr))
+		return LoginResult{}, ErrInvalidCredentials
+	}
 
 	target, err := s.signInTarget(ctx, addr)
 	if err != nil {
@@ -518,6 +551,13 @@ func (s *service) signInTarget(ctx context.Context, addr string) (signIn, error)
 // unless a `servers` entry for the domain overrides them (research R4), and
 // fills a missing SMTP server from the configuration (R7).
 func (s *service) existingSignIn(ctx context.Context, addr string, user User) (signIn, error) {
+	// The User keeps the address they first signed in with (recordSignIn),
+	// so that is what every later request is checked against: an alias of
+	// an address the lists refuse doesn't get in either.
+	if user.SignInAddress != nil && !s.signInAllowed(*user.SignInAddress) {
+		slog.Default().InfoContext(ctx, "auth: login refused: the sign-in lists do not allow the user's address", "domain", domainOf(*user.SignInAddress))
+		return signIn{}, ErrInvalidCredentials
+	}
 	primary, err := s.store.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
 	if err != nil {
 		return signIn{}, fmt.Errorf("auth: login: %w", err)
@@ -632,6 +672,7 @@ func (s *service) mintAccessToken(user User) (token string, expiresAt time.Time,
 		UserID:          user.ID,
 		IsAdministrator: user.IsAdministrator,
 		ExpiresAt:       expiresAt,
+		SignIn:          user.SignInSubject(),
 	}
 	token, err = s.encryptor.MintAccessToken(claims)
 	if err != nil {
@@ -712,6 +753,18 @@ func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken 
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
+	// The lists are checked again: the User may have been blocked between
+	// the password and the code (specs/016 T008).
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("auth: complete two-factor login: %w", err)
+	}
+	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
+		s.consumePendingLogin(pendingLoginToken)
+		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the sign-in lists do not allow the user", "domain", domainOf(subject))
+		return LoginResult{}, ErrInvalidCredentials
+	}
+
 	if s.verifyTOTPOrRecoveryCode(ctx, userID, cred, code) {
 		s.consumePendingLogin(pendingLoginToken)
 		session, err := s.issueSession(ctx, userID)
@@ -719,10 +772,6 @@ func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken 
 			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: issue session: %w", err)
 		}
 
-		user, err := s.store.GetUserByID(ctx, userID)
-		if err != nil {
-			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: %w", err)
-		}
 		accessToken, accessTokenExpiresAt, err := s.mintAccessToken(user)
 		if err != nil {
 			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: mint access token: %w", err)
@@ -853,11 +902,35 @@ func (s *service) CurrentUser(ctx context.Context, token string) (User, error) {
 		return User{}, ErrUnauthenticated
 	}
 
+	// A session outlives a restart; the lists loaded at this start decide
+	// (specs/016 R5).
+	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
+		slog.Default().InfoContext(ctx, "auth: session ended: the sign-in lists do not allow the user", "userID", user.ID, "domain", domainOf(subject))
+		if err := s.EndSessions(ctx, user.ID); err != nil {
+			return User{}, fmt.Errorf("auth: current user: %w", err)
+		}
+		return User{}, ErrSignInRefused
+	}
+
 	if cred, ok, err := s.store.GetTwoFactorCredential(ctx, user.ID); err == nil && ok && len(cred.TOTPSecretEncrypted) > 0 {
 		user.TwoFactorEnabled = true
 	}
 
 	return user, nil
+}
+
+// EndSessions implements Service.EndSessions.
+func (s *service) EndSessions(ctx context.Context, userID string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := s.store.DeleteSessionsForUser(ctx, userID); err != nil {
+		return fmt.Errorf("auth: end sessions: %w", err)
+	}
+	if s.closer != nil {
+		s.closeConnections(ctx, "end sessions", func() error { return s.closer.CloseUser(ctx, userID) })
+	}
+	return nil
 }
 
 // toAccountSummary maps a Store-level MailAccount to the caller-facing

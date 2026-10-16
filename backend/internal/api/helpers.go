@@ -174,3 +174,36 @@ func parseListLimit(w http.ResponseWriter, r *http.Request) (int, bool) {
 	}
 	return limit, true
 }
+
+// mailServerUnavailableMessage is the whole message of every 5xx other than
+// 500: the mail server's host, the DNS server and the dial error stay in the
+// server log (specs/016 US1.4: never reveal server details).
+const mailServerUnavailableMessage = "Mail server not responding."
+
+// publicServerError returns a 5xx body with its message replaced by the
+// generic one for its status, logging the replaced detail. Only the
+// message changes; the error code and any other field stay.
+func publicServerError(status int, v any) any {
+	body, ok := v.(map[string]any)
+	if !ok {
+		return v
+	}
+	detail, has := body["message"]
+	if !has {
+		return v
+	}
+	generic := mailServerUnavailableMessage
+	if status == http.StatusInternalServerError {
+		generic = internalErrorMessage
+	}
+	if detail == generic {
+		return v
+	}
+	slog.Default().Warn("api: server error", "status", status, "error", body["error"], "detail", detail)
+	out := make(map[string]any, len(body))
+	for k, val := range body {
+		out[k] = val
+	}
+	out["message"] = generic
+	return out
+}

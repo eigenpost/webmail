@@ -49,12 +49,17 @@ type AccessTokenClaims struct {
 	UserID          string
 	IsAdministrator bool
 	ExpiresAt       time.Time
+	// SignIn is the User's SignInSubject when the token was minted, so
+	// every request can be checked against the sign-in lists without a
+	// database query (spec 016, research R5). It is the last field of the
+	// payload, so it may contain the separator.
+	SignIn string
 }
 
 // encodeAccessTokenPayload renders claims into the compact, deterministic
 // form MintAccessToken signs and VerifyAccessToken parses back.
 func encodeAccessTokenPayload(claims AccessTokenClaims) []byte {
-	payload := claims.UserID + "|" + strconv.FormatBool(claims.IsAdministrator) + "|" + strconv.FormatInt(claims.ExpiresAt.Unix(), 10)
+	payload := claims.UserID + "|" + strconv.FormatBool(claims.IsAdministrator) + "|" + strconv.FormatInt(claims.ExpiresAt.Unix(), 10) + "|" + claims.SignIn
 	return []byte(payload)
 }
 
@@ -112,8 +117,10 @@ func (e *Encryptor) VerifyAccessToken(token string, now time.Time) (AccessTokenC
 
 // parseAccessTokenPayload reverses encodeAccessTokenPayload.
 func parseAccessTokenPayload(payload string) (AccessTokenClaims, bool) {
-	parts := strings.SplitN(payload, "|", 3)
-	if len(parts) != 3 {
+	// A token minted before the SignIn field (three parts) is invalid: the
+	// client refreshes it through GET /auth/session, which checks the lists.
+	parts := strings.SplitN(payload, "|", 4)
+	if len(parts) != 4 {
 		return AccessTokenClaims{}, false
 	}
 
@@ -136,5 +143,6 @@ func parseAccessTokenPayload(payload string) (AccessTokenClaims, bool) {
 		UserID:          userID,
 		IsAdministrator: isAdministrator,
 		ExpiresAt:       time.Unix(expiresAtUnix, 0),
+		SignIn:          parts[3],
 	}, true
 }

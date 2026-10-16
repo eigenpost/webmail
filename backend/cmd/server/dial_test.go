@@ -154,7 +154,7 @@ func requestContextFor(t *testing.T, enc *auth.Encryptor, account auth.MailAccou
 		t.Fatal(err)
 	}
 	req.Header.Set("Authorization", "Bearer "+token)
-	api.RequireAccessToken(enc)(h).ServeHTTP(httptest.NewRecorder(), req)
+	api.RequireAccessToken(enc, api.AccessCheck{})(h).ServeHTTP(httptest.NewRecorder(), req)
 	if ctx == nil {
 		t.Fatal("handler did not run")
 	}

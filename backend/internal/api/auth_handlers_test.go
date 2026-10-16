@@ -36,6 +36,7 @@ type fakeAuthService struct {
 	AdminDisableTwoFactorFunc   func(adminUserID, targetUserID string) error
 	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
 	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
+	EndSessionsFunc             func(userID string) error
 }
 
 func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {
@@ -141,6 +142,13 @@ func (f *fakeAuthService) MintAccessToken(ctx context.Context, user auth.User) (
 		return f.MintAccessTokenFunc(user)
 	}
 	panic("fakeAuthService: MintAccessTokenFunc not set")
+}
+
+func (f *fakeAuthService) EndSessions(ctx context.Context, userID string) error {
+	if f.EndSessionsFunc != nil {
+		return f.EndSessionsFunc(userID)
+	}
+	panic("fakeAuthService: EndSessionsFunc not set")
 }
 
 var _ auth.Service = (*fakeAuthService)(nil)

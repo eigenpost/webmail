@@ -77,19 +77,24 @@ func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, accoun
 	return user, mailAccount, nil
 }
 
-// userColumns and scanUser keep every users query reading the same fields,
-// so a column added to User is loaded everywhere a User is.
-const userColumns = `u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at, u.sign_in_address`
+// userColumns, usersWithPrimary and scanUser keep every users query reading
+// the same fields, so a column added to User is loaded everywhere a User is.
+// The primary account is aliased p; its IMAP username comes with the User
+// (User.PrimaryIMAPUsername, spec 016 R5).
+const (
+	userColumns      = `u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at, u.sign_in_address, COALESCE(p.imap_username, '')`
+	usersWithPrimary = `users u LEFT JOIN mail_accounts p ON p.id = u.primary_account_id`
+)
 
 func scanUser(row pgx.Row) (User, error) {
 	var u User
-	err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt, &u.SignInAddress)
+	err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt, &u.SignInAddress, &u.PrimaryIMAPUsername)
 	return u, err
 }
 
 func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error) {
 	u, err := scanUser(s.pool.QueryRow(ctx,
-		`SELECT `+userColumns+` FROM users u WHERE u.id = $1`, id))
+		`SELECT `+userColumns+` FROM `+usersWithPrimary+` WHERE u.id = $1`, id))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return User{}, fmt.Errorf("auth: postgres: user %q not found: %w", id, ErrUserNotFound)
@@ -103,8 +108,8 @@ func (s *PostgresStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, ima
 	u, err := scanUser(s.pool.QueryRow(ctx,
 		`SELECT `+userColumns+`
 		 FROM users u
-		 JOIN mail_accounts m ON m.id = u.primary_account_id
-		 WHERE m.imap_host = $1 AND m.imap_username = $2`,
+		 JOIN mail_accounts p ON p.id = u.primary_account_id
+		 WHERE p.imap_host = $1 AND p.imap_username = $2`,
 		imapHost, imapUsername,
 	))
 	if err != nil {
@@ -118,7 +123,7 @@ func (s *PostgresStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, ima
 
 func (s *PostgresStore) FindUserBySignInAddress(ctx context.Context, address string) (User, error) {
 	u, err := scanUser(s.pool.QueryRow(ctx,
-		`SELECT `+userColumns+` FROM users u WHERE u.sign_in_address = $1`, address))
+		`SELECT `+userColumns+` FROM `+usersWithPrimary+` WHERE u.sign_in_address = $1`, address))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return User{}, fmt.Errorf("auth: postgres: no user with sign-in address %s: %w", address, errors.Join(ErrUserNotFound, pgx.ErrNoRows))

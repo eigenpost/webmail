@@ -253,7 +253,7 @@ func TestEvents_TokenExpiry(t *testing.T) {
 		t.Fatal(err)
 	}
 	fake := newFakeLiveEvents()
-	h := RequireAccessToken(enc)(NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)))
+	h := RequireAccessToken(enc, AccessCheck{})(NewEventsHandler(fake, staticLiveResolver, WithHeartbeat(time.Hour)))
 	_, r, _ := openStream(t, h, http.Header{"Authorization": {"Bearer " + token}})
 	readPreamble(t, r, true)
 	if got := readBlock(t, r); got != "event: token-expired\ndata: {}\n" {
@@ -275,7 +275,7 @@ func TestEvents_OtherUsersAccount(t *testing.T) {
 		return auth.MailAccount{}, errors.New("not found")
 	}
 	fake := newFakeLiveEvents()
-	h := RequireAccessToken(enc)(RequireAccountOwnership(owns)(NewEventsHandler(fake, staticLiveResolver)))
+	h := RequireAccessToken(enc, AccessCheck{})(RequireAccountOwnership(owns)(NewEventsHandler(fake, staticLiveResolver)))
 
 	tokenB, _ := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-b", ExpiresAt: time.Now().Add(time.Hour)})
 	mux := http.NewServeMux()

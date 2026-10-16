@@ -39,6 +39,12 @@ var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 // expired sessions are treated identically -- both simply "not logged in".
 var ErrUnauthenticated = fmt.Errorf("auth: unauthenticated")
 
+// ErrSignInRefused is CurrentUser's answer for a live Session whose User the
+// sign-in lists no longer allow (specs/016 R5); the User's Sessions are
+// already deleted. It wraps ErrUnauthenticated, so callers that only know
+// "not logged in" treat it the same.
+var ErrSignInRefused = fmt.Errorf("%w: refused by the sign-in lists", ErrUnauthenticated)
+
 // ErrInvalidAccount is returned by AddAccount/UpdateCredentials (tasks.md
 // T025/T030) when cfg's live pre-flight connectivity check fails for any of
 // its configured protocols (IMAP required, SMTP/Sieve optional) -- FR-016,

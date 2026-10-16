@@ -21,6 +21,12 @@ type User struct {
 	// who hasn't signed in since. Unique among Users when set.
 	SignInAddress *string
 
+	// PrimaryIMAPUsername is the IMAP username of the primary Mail Account,
+	// loaded with the User so the sign-in lists can be checked for a User
+	// without a SignInAddress (spec 016, research R5) without a second
+	// query. Empty if the User has no primary account.
+	PrimaryIMAPUsername string
+
 	// TwoFactorEnabled is a computed, not-persisted convenience field: true
 	// when this User has an active (not merely pending) Two-Factor
 	// Credential. It is populated by Service.CurrentUser (and left false by
@@ -30,6 +36,16 @@ type User struct {
 	// beyond contracts/auth-engine.go.md's minimal User shape, not a
 	// deviation from any documented field list.
 	TwoFactorEnabled bool
+}
+
+// SignInSubject is what the sign-in lists are checked against for this
+// User (spec 016 data-model.md): the sign-in address, or for a User without
+// one the primary IMAP username, which may not be an address.
+func (u User) SignInSubject() string {
+	if u.SignInAddress != nil {
+		return *u.SignInAddress
+	}
+	return u.PrimaryIMAPUsername
 }
 
 // MailAccount is one configured IMAP/SMTP/Sieve connection profile

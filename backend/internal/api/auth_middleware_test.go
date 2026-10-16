@@ -26,7 +26,7 @@ func middlewareTestKey(t *testing.T) []byte {
 
 func TestRequireSession_MissingCookie(t *testing.T) {
 	svc := &fakeAuthService{}
-	handler := RequireSession(svc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireSession(svc, false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called without a valid session")
 	}))
 
@@ -45,7 +45,7 @@ func TestRequireSession_InvalidCookie(t *testing.T) {
 			return auth.User{}, auth.ErrUnauthenticated
 		},
 	}
-	handler := RequireSession(svc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireSession(svc, false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called with an invalid session")
 	}))
 
@@ -68,7 +68,7 @@ func TestRequireSession_ValidCookieAttachesUser(t *testing.T) {
 
 	var gotUser auth.User
 	var gotOK bool
-	handler := RequireSession(svc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireSession(svc, false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUser, gotOK = UserFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -157,7 +157,7 @@ func TestRequireAccessToken_MissingHeader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEncryptor: %v", err)
 	}
-	handler := RequireAccessToken(enc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called without a valid access token")
 	}))
 
@@ -175,7 +175,7 @@ func TestRequireAccessToken_MalformedHeader(t *testing.T) {
 	if err != nil {
 		t.Fatalf("NewEncryptor: %v", err)
 	}
-	handler := RequireAccessToken(enc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called with a malformed Authorization header")
 	}))
 
@@ -202,7 +202,7 @@ func TestRequireAccessToken_ExpiredToken(t *testing.T) {
 		t.Fatalf("MintAccessToken: %v", err)
 	}
 
-	handler := RequireAccessToken(enc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called with an expired access token")
 	}))
 
@@ -232,7 +232,7 @@ func TestRequireAccessToken_ValidTokenAttachesUser(t *testing.T) {
 
 	var gotUser auth.User
 	var gotOK bool
-	handler := RequireAccessToken(enc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		gotUser, gotOK = UserFromContext(r.Context())
 		w.WriteHeader(http.StatusOK)
 	}))
@@ -261,7 +261,7 @@ func TestRequireAccessToken_SessionCookieAloneIsNotEnough(t *testing.T) {
 		t.Fatalf("NewEncryptor: %v", err)
 	}
 
-	handler := RequireAccessToken(enc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		t.Fatalf("inner handler must not be called for a cookie-only request -- the session cookie no longer authorizes resource endpoints")
 	}))
 
@@ -296,7 +296,7 @@ func TestRequireAccessToken_BearerTokenAloneIsSufficient(t *testing.T) {
 	}
 
 	called := false
-	handler := RequireAccessToken(enc)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+	handler := RequireAccessToken(enc, AccessCheck{})(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		called = true
 		w.WriteHeader(http.StatusOK)
 	}))
