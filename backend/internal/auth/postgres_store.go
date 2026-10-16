@@ -7,14 +7,15 @@ import (
 
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // PostgresStore is the pgx-backed Store implementation against the schema
-// created by backend/migrations/0001_account_management.up.sql. Every
-// query touching a User-owned table is parameterized by that owning User's
-// ID as part of the SQL itself (research.md §7) -- never fetched unscoped
-// and filtered in Go.
+// created by backend/migrations/ (0001_account_management,
+// 0002_sign_in_address). Every query touching a User-owned table is
+// parameterized by that owning User's ID as part of the SQL itself
+// (research.md §7) -- never fetched unscoped and filtered in Go.
 type PostgresStore struct {
 	pool *pgxpool.Pool
 }
@@ -76,14 +77,22 @@ func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, accoun
 	return user, mailAccount, nil
 }
 
-func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error) {
-	row := s.pool.QueryRow(ctx,
-		`SELECT id, COALESCE(primary_account_id::text, ''), is_administrator, created_at
-		 FROM users WHERE id = $1`, id)
+// userColumns and scanUser keep every users query reading the same fields,
+// so a column added to User is loaded everywhere a User is.
+const userColumns = `u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at, u.sign_in_address`
+
+func scanUser(row pgx.Row) (User, error) {
 	var u User
-	if err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt); err != nil {
+	err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt, &u.SignInAddress)
+	return u, err
+}
+
+func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM users u WHERE u.id = $1`, id))
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return User{}, fmt.Errorf("auth: postgres: user %q not found", id)
+			return User{}, fmt.Errorf("auth: postgres: user %q not found: %w", id, ErrUserNotFound)
 		}
 		return User{}, fmt.Errorf("auth: postgres: get user: %w", err)
 	}
@@ -91,21 +100,56 @@ func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error
 }
 
 func (s *PostgresStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error) {
-	row := s.pool.QueryRow(ctx,
-		`SELECT u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at
+	u, err := scanUser(s.pool.QueryRow(ctx,
+		`SELECT `+userColumns+`
 		 FROM users u
 		 JOIN mail_accounts m ON m.id = u.primary_account_id
 		 WHERE m.imap_host = $1 AND m.imap_username = $2`,
 		imapHost, imapUsername,
-	)
-	var u User
-	if err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt); err != nil {
+	))
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return User{}, fmt.Errorf("auth: postgres: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, pgx.ErrNoRows)
 		}
 		return User{}, fmt.Errorf("auth: postgres: find user by primary imap: %w", err)
 	}
 	return u, nil
+}
+
+func (s *PostgresStore) FindUserBySignInAddress(ctx context.Context, address string) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM users u WHERE u.sign_in_address = $1`, address))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, fmt.Errorf("auth: postgres: no user with sign-in address %s: %w", address, errors.Join(ErrUserNotFound, pgx.ErrNoRows))
+		}
+		return User{}, fmt.Errorf("auth: postgres: find user by sign-in address: %w", err)
+	}
+	return u, nil
+}
+
+// signInAddressIndex is the unique index 0002_sign_in_address.up.sql
+// creates; a unique violation (SQLSTATE 23505) naming it means another User
+// has the address.
+const (
+	signInAddressIndex      = "users_sign_in_address_key"
+	sqlstateUniqueViolation = "23505"
+)
+
+func (s *PostgresStore) SetSignInAddress(ctx context.Context, userID string, address string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE users SET sign_in_address = $2 WHERE id = $1`, userID, address)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateUniqueViolation && pgErr.ConstraintName == signInAddressIndex {
+			return fmt.Errorf("auth: postgres: set sign-in address for user %q: %w", userID, ErrSignInAddressTaken)
+		}
+		return fmt.Errorf("auth: postgres: set sign-in address: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set sign-in address: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	return nil
 }
 
 const mailAccountColumns = `

@@ -15,6 +15,11 @@ type User struct {
 	IsAdministrator  bool
 	CreatedAt        time.Time
 
+	// SignInAddress is the lower-cased address this User signs in with
+	// (spec 016, research R4), or nil for a User created before that spec
+	// who hasn't signed in since. Unique among Users when set.
+	SignInAddress *string
+
 	// TwoFactorEnabled is a computed, not-persisted convenience field: true
 	// when this User has an active (not merely pending) Two-Factor
 	// Credential. It is populated by Service.CurrentUser (and left false by
@@ -147,6 +152,21 @@ type Store interface {
 	// login time the caller does not yet know which User (if any) they
 	// are.
 	FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error)
+
+	// FindUserBySignInAddress returns the User whose SignInAddress equals
+	// address (spec 016, research R4). The caller passes the address
+	// already normalised (lower-cased); the match is exact. Like
+	// FindUserByPrimaryIMAP it spans Users, because at login the caller
+	// doesn't yet know who they are. No match returns an error wrapping
+	// ErrUserNotFound.
+	FindUserBySignInAddress(ctx context.Context, address string) (User, error)
+
+	// SetSignInAddress records address (already lower-cased by the caller)
+	// as userID's SignInAddress. Setting the address the User already has
+	// is a no-op. If another User already has it, the error wraps
+	// ErrSignInAddressTaken and nothing changes; an unknown userID returns
+	// an error wrapping ErrUserNotFound.
+	SetSignInAddress(ctx context.Context, userID string, address string) error
 
 	// ListMailAccounts returns every Mail Account owned by ownerUserID
 	// (research.md §7).

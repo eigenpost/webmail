@@ -66,7 +66,7 @@ func integrationStore(t *testing.T) *PostgresStore {
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		t.Fatalf("pool.Ping: %v (is the postgres container from backend/compose.test.yaml running and migrated -- backend/migrations/0001_account_management.up.sql?)", err)
+		t.Fatalf("pool.Ping: %v (is the postgres container from backend/compose.test.yaml running with backend/migrations/ applied?)", err)
 	}
 	t.Cleanup(pool.Close)
 
@@ -457,4 +457,12 @@ func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) 
 	if stored.SMTPHost == nil || *stored.SMTPHost != "integration-test-2.example.com" {
 		t.Errorf("stored SMTP host changed by a credentials update: %v", stored.SMTPHost)
 	}
+}
+
+// TestPostgresStore_Integration_SignInAddress runs the sign-in address
+// Store contract (sign_in_address_test.go) against the real schema: set,
+// find, a clash on the unique index, and unset users never clashing.
+func TestPostgresStore_Integration_SignInAddress(t *testing.T) {
+	store := integrationStore(t)
+	checkSignInAddressStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
 }

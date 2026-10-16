@@ -87,7 +87,7 @@ func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
 
 	u, ok := f.users[id]
 	if !ok {
-		return User{}, fmt.Errorf("auth: fakeStore: user %q not found", id)
+		return User{}, fmt.Errorf("auth: fakeStore: user %q not found: %w", id, ErrUserNotFound)
 	}
 	return u, nil
 }
@@ -109,6 +109,45 @@ func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUse
 		}
 	}
 	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s", imapUsername, imapHost)
+}
+
+func (f *fakeStore) FindUserBySignInAddress(ctx context.Context, address string) (User, error) {
+	if err := ctx.Err(); err != nil {
+		return User{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, u := range f.users {
+		if u.SignInAddress != nil && *u.SignInAddress == address {
+			return u, nil
+		}
+	}
+	return User{}, fmt.Errorf("auth: fakeStore: no user with sign-in address %s: %w", address, ErrUserNotFound)
+}
+
+// SetSignInAddress mirrors the unique index on users.sign_in_address: an
+// address another User holds is refused, the User's own is a no-op.
+func (f *fakeStore) SetSignInAddress(ctx context.Context, userID string, address string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	u, ok := f.users[userID]
+	if !ok {
+		return fmt.Errorf("auth: fakeStore: set sign-in address: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	for id, other := range f.users {
+		if id != userID && other.SignInAddress != nil && *other.SignInAddress == address {
+			return fmt.Errorf("auth: fakeStore: set sign-in address for user %q: %w", userID, ErrSignInAddressTaken)
+		}
+	}
+	stored := address
+	u.SignInAddress = &stored
+	f.users[userID] = u
+	return nil
 }
 
 func (f *fakeStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {

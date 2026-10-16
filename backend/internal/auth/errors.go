@@ -93,3 +93,12 @@ var ErrInvalidAccessToken = fmt.Errorf("auth: invalid access token")
 // token's signature verifies correctly but its embedded ExpiresAt is in the
 // past.
 var ErrAccessTokenExpired = fmt.Errorf("auth: access token expired")
+
+// ErrUserNotFound is wrapped by Store lookups that find no User
+// (FindUserBySignInAddress, SetSignInAddress), so Service can tell "no such
+// User" apart from a storage failure without knowing the Store's driver.
+var ErrUserNotFound = fmt.Errorf("auth: user not found")
+
+// ErrSignInAddressTaken is wrapped by Store.SetSignInAddress when another
+// User already has the address (spec 016's unique users.sign_in_address).
+var ErrSignInAddressTaken = fmt.Errorf("auth: sign-in address already belongs to another user")

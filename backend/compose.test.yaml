@@ -35,6 +35,7 @@ services:
       POSTGRES_PASSWORD: imapio
     volumes:
       - ./migrations/0001_account_management.up.sql:/docker-entrypoint-initdb.d/0001.sql:ro
+      - ./migrations/0002_sign_in_address.up.sql:/docker-entrypoint-initdb.d/0002.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s
