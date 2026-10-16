@@ -109,7 +109,7 @@ func (s *PostgresStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, ima
 	))
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return User{}, fmt.Errorf("auth: postgres: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, pgx.ErrNoRows)
+			return User{}, fmt.Errorf("auth: postgres: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, errors.Join(ErrUserNotFound, pgx.ErrNoRows))
 		}
 		return User{}, fmt.Errorf("auth: postgres: find user by primary imap: %w", err)
 	}
@@ -297,6 +297,34 @@ func (s *PostgresStore) UpdateMailAccountCredentials(ctx context.Context, ownerU
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("auth: postgres: update mail account credentials: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error {
+	if err := checkSMTPSettings(account); err != nil {
+		return fmt.Errorf("auth: postgres: update mail account servers: %w", err)
+	}
+	// A NULL SMTP parameter keeps the stored column (no SMTP given).
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			imap_host = $1, imap_port = $2, imap_tls_mode = $3, imap_username = $4,
+			smtp_host = COALESCE($5::text, smtp_host),
+			smtp_port = COALESCE($6::integer, smtp_port),
+			smtp_tls_mode = COALESCE($7::text, smtp_tls_mode),
+			smtp_username = COALESCE($8::text, smtp_username),
+			smtp_secret_encrypted = COALESCE($9::bytea, smtp_secret_encrypted),
+			updated_at = now()
+		 WHERE owner_user_id = $10 AND id = $11`,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername,
+		account.SMTPHost, account.SMTPPort, nullableTLSMode(account.SMTPTLSMode), account.SMTPUsername, account.SMTPSecretEncrypted,
+		ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: update mail account servers: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: update mail account servers: no matching account %q for user %q", accountID, ownerUserID)
 	}
 	return nil
 }

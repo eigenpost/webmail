@@ -29,39 +29,24 @@ func NewAuthHandlers(service auth.Service, secureCookies bool) http.Handler {
 	return mux
 }
 
-// loginRequestBody mirrors contracts/auth-api.md's POST /api/v1/auth/login
-// request shape.
+// loginRequestBody is POST /api/v1/auth/login's request
+// (specs/016 contracts/client-sign-in.md): an address and a password,
+// nothing else.
 type loginRequestBody struct {
-	IMAPHost     string `json:"imapHost"`
-	IMAPPort     int    `json:"imapPort"`
-	IMAPTLSMode  string `json:"imapTlsMode"`
-	IMAPUsername string `json:"imapUsername"`
-	IMAPPassword string `json:"imapPassword"` // never logged
+	Email    string `json:"email"`
+	Password string `json:"password"` // never logged
 }
 
 func handleLogin(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req loginRequestBody
-		if !decodeJSON(w, r, &req, invalidRequestBody) {
+		// Unknown fields (the removed server fields among them) are a
+		// malformed request, not silently ignored.
+		if !decodeStrictJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
 
-		tlsMode, err := parseTLSMode(req.IMAPTLSMode)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": err.Error(),
-			})
-			return
-		}
-
-		result, err := service.Login(r.Context(), auth.LoginRequest{
-			IMAPHost:     req.IMAPHost,
-			IMAPPort:     req.IMAPPort,
-			IMAPTLSMode:  tlsMode,
-			IMAPUsername: req.IMAPUsername,
-			IMAPSecret:   req.IMAPPassword,
-		})
+		result, err := service.Login(r.Context(), auth.LoginRequest{Email: req.Email, Password: req.Password})
 		if err != nil {
 			var twoFactor *auth.ErrTwoFactorRequired
 			var unavailable *imap.ErrUnavailable

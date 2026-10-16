@@ -3,6 +3,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
@@ -147,7 +148,8 @@ type Store interface {
 
 	// FindUserByPrimaryIMAP looks up the User (if any) whose primary Mail
 	// Account matches (imapHost, imapUsername) -- the login-time lookup
-	// key (research.md §6). This is the one place a query spans across
+	// key (research.md §6). No match returns an error wrapping
+	// ErrUserNotFound. This is the one place a query spans across
 	// Users rather than being scoped to a single owner, by necessity: at
 	// login time the caller does not yet know which User (if any) they
 	// are.
@@ -192,6 +194,15 @@ type Store interface {
 	// B10). Only the secrets and CredentialStatus are written; host, port,
 	// TLS mode and username never change here.
 	UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
+
+	// UpdateMailAccountServers replaces accountID's (scoped to ownerUserID)
+	// connection settings at sign-in (spec 016, research R4 and R7): the
+	// IMAP host, port, TLS mode and username are always written; the SMTP
+	// host, port, TLS mode, username and secret are written when
+	// account.SMTPHost is set (all five must then be set) and kept
+	// otherwise. The IMAP secret, Sieve settings and CredentialStatus never
+	// change here.
+	UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
 	// SetMailAccountCredentialStatus updates only CredentialStatus for
 	// accountID, scoped to ownerUserID (used when a live connect attempt
@@ -263,4 +274,16 @@ type Store interface {
 	// has this IMAPUsername -- e.g. the operator's chosen person hasn't
 	// logged in yet.
 	PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (promoted bool, err error)
+}
+
+// checkSMTPSettings enforces UpdateMailAccountServers' all-or-nothing SMTP
+// rule, shared by every Store implementation.
+func checkSMTPSettings(a MailAccount) error {
+	set := []bool{a.SMTPHost != nil, a.SMTPPort != nil, a.SMTPTLSMode != nil, a.SMTPUsername != nil, a.SMTPSecretEncrypted != nil}
+	for _, s := range set[1:] {
+		if s != set[0] {
+			return errors.New("SMTP host, port, TLS mode, username and secret must be given together")
+		}
+	}
+	return nil
 }

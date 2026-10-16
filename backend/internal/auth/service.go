@@ -5,24 +5,23 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"strings"
 	"sync"
 	"time"
 
+	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/discovery"
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
-// LoginRequest carries the mailbox connection details submitted at login
-// time (research.md §6 -- always includes host/port/TLS mode alongside
-// username/password, since a brand-new mailbox has no stored record to
-// look connection settings up from).
+// LoginRequest is what a person signs in with (specs/016): an address and a
+// password. The mail servers come from the operator configuration or
+// discovery, never from the request.
 type LoginRequest struct {
-	IMAPHost     string
-	IMAPPort     int
-	IMAPTLSMode  imap.TLSMode
-	IMAPUsername string
-	IMAPSecret   string // never logged
+	Email    string
+	Password string // never logged
 }
 
 // LoginResult is returned by a successful (non-2FA-pending) Login, and by
@@ -97,17 +96,23 @@ type TwoFactorEnrollment struct {
 // constructible, compiling skeleton so Phase 3+ implementation work has a
 // stable contract to code against.
 type Service interface {
-	// Login validates req's IMAP credentials live against the mail server
-	// (research.md §6, reusing internal/imap.Session.Connect -- no
-	// parallel credential-checking path). If no existing User's primary
-	// Mail Account matches (IMAPHost, IMAPUsername), a new User + primary
-	// Mail Account is created atomically (FR-002). If the matched/created
-	// User has an active Two-Factor Credential, Login returns
-	// ErrTwoFactorRequired with a PendingLoginToken instead of a Session --
-	// the caller must then call CompleteTwoFactorLogin. Returns
-	// ErrInvalidCredentials (FR-015, generic across "bad username" and
-	// "bad password") on any live-connect failure that isn't itself an
-	// infrastructure problem (ErrUnavailable propagates as-is).
+	// Login signs a person in by address and password (specs/016,
+	// data-model.md "Sign-in order"): the address is normalised (an invalid
+	// one is ErrInvalidCredentials, with no lookup and no connection); the
+	// User is found by sign-in address, else the servers are resolved and
+	// the User found by (IMAP host, IMAP username) and the address
+	// recorded, else a new User + primary Mail Account (IMAP and SMTP from
+	// the resolver, one password for both) is created. A `servers` entry
+	// for the domain overrides an existing primary account's stored
+	// settings (research R4), and a primary account without SMTP gets the
+	// configured one (R7); both are stored once the password checks out.
+	// The password is checked live against the IMAP server. If the User has
+	// an active Two-Factor Credential, Login returns ErrTwoFactorRequired
+	// with a PendingLoginToken instead of a Session. Returns
+	// ErrInvalidCredentials (FR-015, generic) for a rejected password, an
+	// address no servers were found for, or a server whose address the
+	// guarded dialer refused; the log says which. ErrUnavailable propagates
+	// as-is.
 	Login(ctx context.Context, req LoginRequest) (LoginResult, error)
 
 	// CompleteTwoFactorLogin finishes a login that returned
@@ -278,6 +283,48 @@ type service struct {
 	// credentials change, an account is removed or a user logs out
 	// (specs/010 FR-008). nil means there is nothing to close.
 	closer ConnectionCloser
+
+	// resolver finds the servers for a sign-in address (specs/016). nil
+	// finds none, so only Users with a recorded address can sign in.
+	resolver ServerResolver
+
+	// dialFor picks the dialer for each mail-server connection (specs/016
+	// R3). nil dials every host directly.
+	dialFor DialPolicy
+}
+
+// ServerResolver finds the mail servers for an address. internal/discovery's
+// *Resolver implements it.
+type ServerResolver interface {
+	// Resolve tries the operator configuration, then discovery.
+	Resolve(ctx context.Context, address string) (discovery.Result, error)
+	// ConfiguredOnly consults the operator configuration only, without
+	// network access.
+	ConfiguredOnly(address string) (discovery.Result, error)
+}
+
+// DialPolicy returns the dialer for a connection to host: nil to dial
+// directly (a host the operator configured), or a guarded dialer that
+// refuses private addresses (every other host, specs/016 R3).
+type DialPolicy func(host string) imap.DialFunc
+
+// WithServerResolver sets how Login finds the servers for an address.
+func WithServerResolver(r ServerResolver) ServiceOption {
+	return func(s *service) { s.resolver = r }
+}
+
+// WithDialPolicy sets the dialer choice for every connection the Service
+// makes (sign-in, add-account, credential updates).
+func WithDialPolicy(p DialPolicy) ServiceOption {
+	return func(s *service) { s.dialFor = p }
+}
+
+// dial returns the dialer for host under the Service's DialPolicy.
+func (s *service) dial(host string) imap.DialFunc {
+	if s.dialFor == nil {
+		return nil
+	}
+	return s.dialFor(host)
 }
 
 // ConnectionCloser closes kept-open mail-server connections (the IMAP pool,
@@ -317,51 +364,32 @@ func NewService(store Store, encryptor *Encryptor, opts ...ServiceOption) Servic
 	return s
 }
 
-// Login implements Service.Login (tasks.md T017). See research.md §6 for
-// the (IMAPHost, IMAPUsername) lookup-key rationale and the "ignore
-// resubmitted host/port/TLS values" re-validation rule.
+// Login implements Service.Login (specs/016 T005).
 func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, error) {
 	if err := ctx.Err(); err != nil {
 		return LoginResult{}, err
 	}
 
-	existingUser, lookupErr := s.store.FindUserByPrimaryIMAP(ctx, req.IMAPHost, req.IMAPUsername)
-	found := lookupErr == nil
+	addr, err := config.NormalizeAddress(req.Email)
+	if err != nil {
+		slog.Default().InfoContext(ctx, "auth: login refused: not an email address")
+		return LoginResult{}, ErrInvalidCredentials
+	}
+	// The sign-in access lists are checked here (specs/016 T008), before
+	// any lookup or connection.
 
-	var connectCfg imap.SessionConfig
-	var primary MailAccount
-
-	if found {
-		var err error
-		primary, err = s.store.GetMailAccount(ctx, existingUser.ID, existingUser.PrimaryAccountID)
-		if err != nil {
-			return LoginResult{}, fmt.Errorf("auth: login: %w", err)
-		}
-		// Re-validate against the STORED connection settings -- only the
-		// submitted password is used, per research.md §6 -- so a login
-		// request can't silently redirect an existing account's live check
-		// to a different host/port/TLS mode than the one already on file.
-		connectCfg = imap.SessionConfig{
-			AccountID: primary.ID,
-			Host:      primary.IMAPHost,
-			Port:      primary.IMAPPort,
-			TLSMode:   primary.IMAPTLSMode,
-			Username:  primary.IMAPUsername,
-			Secret:    req.IMAPSecret,
-		}
-	} else {
-		connectCfg = imap.SessionConfig{
-			Host:     req.IMAPHost,
-			Port:     req.IMAPPort,
-			TLSMode:  req.IMAPTLSMode,
-			Username: req.IMAPUsername,
-			Secret:   req.IMAPSecret,
-		}
+	target, err := s.signInTarget(ctx, addr)
+	if err != nil {
+		return LoginResult{}, err
 	}
 
-	if err := s.connectIMAP(ctx, connectCfg); err != nil {
+	if err := s.connectIMAP(ctx, target.sessionConfig(req.Password, s.dial(target.imap.host))); err != nil {
 		var unavailable *imap.ErrUnavailable
-		if errors.As(err, &unavailable) {
+		switch {
+		case errors.Is(err, discovery.ErrBlockedAddress):
+			slog.Default().WarnContext(ctx, "auth: login refused: the mail server's address is not allowed", "domain", domainOf(addr), "imapHost", target.imap.host)
+			return LoginResult{}, ErrInvalidCredentials
+		case errors.As(err, &unavailable):
 			// Infrastructure problem, not a credentials problem --
 			// propagate as-is (contracts/auth-engine.go.md).
 			return LoginResult{}, err
@@ -369,27 +397,13 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		// Everything else (ErrReauthRequired, a dial-succeeded-but-login-
 		// rejected failure, or any other connect failure) is FR-015's
 		// deliberately generic "invalid credentials".
+		slog.Default().InfoContext(ctx, "auth: login refused: the mail server did not accept the sign-in", "domain", domainOf(addr), "error", err)
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	user := existingUser
-	if !found {
-		secretEncrypted, err := s.encryptor.Encrypt([]byte(req.IMAPSecret))
-		if err != nil {
-			return LoginResult{}, fmt.Errorf("auth: login: encrypt secret: %w", err)
-		}
-		newUser, _, err := s.store.CreateUserWithPrimaryAccount(ctx, MailAccount{
-			IMAPHost:            req.IMAPHost,
-			IMAPPort:            req.IMAPPort,
-			IMAPTLSMode:         req.IMAPTLSMode,
-			IMAPUsername:        req.IMAPUsername,
-			IMAPSecretEncrypted: secretEncrypted,
-			CredentialStatus:    CredentialStatusOK,
-		})
-		if err != nil {
-			return LoginResult{}, fmt.Errorf("auth: login: create user: %w", err)
-		}
-		user = newUser
+	user, err := s.recordSignIn(ctx, addr, target, req.Password)
+	if err != nil {
+		return LoginResult{}, fmt.Errorf("auth: login: %w", err)
 	}
 
 	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, user.ID)
@@ -419,6 +433,194 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		AccessToken:          accessToken,
 		AccessTokenExpiresAt: accessTokenExpiresAt,
 	}, nil
+}
+
+// mailServer is one server's connection settings and login name.
+type mailServer struct {
+	host     string
+	port     int
+	tls      imap.TLSMode
+	username string
+}
+
+func serverFrom(e config.Endpoint, username string) mailServer {
+	return mailServer{host: e.Host, port: e.Port, tls: imap.TLSMode(e.TLS), username: username}
+}
+
+// storedSMTP returns account's SMTP settings, or false when any is missing.
+func storedSMTP(a MailAccount) (mailServer, bool) {
+	if a.SMTPHost == nil || a.SMTPPort == nil || a.SMTPTLSMode == nil || a.SMTPUsername == nil || a.SMTPSecretEncrypted == nil {
+		return mailServer{}, false
+	}
+	return mailServer{host: *a.SMTPHost, port: *a.SMTPPort, tls: *a.SMTPTLSMode, username: *a.SMTPUsername}, true
+}
+
+// signIn is who is signing in and with which servers, decided before the
+// password is checked.
+type signIn struct {
+	user    User        // zero for a new User
+	primary MailAccount // the existing User's primary account
+	exists  bool
+
+	imap mailServer // the server the password is checked against
+	// updateIMAP: imap replaces the primary account's stored IMAP settings.
+	updateIMAP bool
+	// smtp, when set, is stored as the account's SMTP settings (with the
+	// sign-in password): always for a new User; for an existing one when a
+	// `servers` entry differs from what is stored, or nothing is stored.
+	smtp *mailServer
+}
+
+func (t signIn) sessionConfig(password string, dial imap.DialFunc) imap.SessionConfig {
+	return imap.SessionConfig{
+		AccountID: t.primary.ID,
+		Host:      t.imap.host,
+		Port:      t.imap.port,
+		TLSMode:   t.imap.tls,
+		Username:  t.imap.username,
+		Secret:    password,
+		Dial:      dial,
+	}
+}
+
+// signInTarget finds the User for addr and the servers to check the password
+// against (data-model.md "Sign-in order"). Nothing is written.
+func (s *service) signInTarget(ctx context.Context, addr string) (signIn, error) {
+	user, err := s.store.FindUserBySignInAddress(ctx, addr)
+	if err == nil {
+		return s.existingSignIn(ctx, addr, user)
+	}
+	if !errors.Is(err, ErrUserNotFound) {
+		return signIn{}, fmt.Errorf("auth: login: %w", err)
+	}
+
+	res, err := s.resolve(ctx, addr)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return signIn{}, ctxErr
+		}
+		slog.Default().InfoContext(ctx, "auth: login refused: no mail servers found for the domain", "domain", domainOf(addr), "error", err)
+		return signIn{}, ErrInvalidCredentials
+	}
+
+	user, err = s.store.FindUserByPrimaryIMAP(ctx, res.IMAP.Host, res.Username)
+	if err == nil {
+		return s.existingSignIn(ctx, addr, user)
+	}
+	if !errors.Is(err, ErrUserNotFound) {
+		return signIn{}, fmt.Errorf("auth: login: %w", err)
+	}
+	smtpServer := serverFrom(res.SMTP, res.Username)
+	return signIn{imap: serverFrom(res.IMAP, res.Username), smtp: &smtpServer}, nil
+}
+
+// existingSignIn checks the password against the stored IMAP settings,
+// unless a `servers` entry for the domain overrides them (research R4), and
+// fills a missing SMTP server from the configuration (R7).
+func (s *service) existingSignIn(ctx context.Context, addr string, user User) (signIn, error) {
+	primary, err := s.store.GetMailAccount(ctx, user.ID, user.PrimaryAccountID)
+	if err != nil {
+		return signIn{}, fmt.Errorf("auth: login: %w", err)
+	}
+	t := signIn{
+		user:    user,
+		primary: primary,
+		exists:  true,
+		imap:    mailServer{host: primary.IMAPHost, port: primary.IMAPPort, tls: primary.IMAPTLSMode, username: primary.IMAPUsername},
+	}
+
+	res, err := s.configuredOnly(addr)
+	if errors.Is(err, discovery.ErrNotFound) {
+		return t, nil
+	}
+	if err != nil {
+		return signIn{}, fmt.Errorf("auth: login: %w", err)
+	}
+	configuredSMTP := serverFrom(res.SMTP, res.Username)
+	stored, hasSMTP := storedSMTP(primary)
+	if res.Overrides() {
+		if configuredIMAP := serverFrom(res.IMAP, res.Username); configuredIMAP != t.imap {
+			t.imap = configuredIMAP
+			t.updateIMAP = true
+		}
+		if !hasSMTP || stored != configuredSMTP {
+			t.smtp = &configuredSMTP
+		}
+	} else if !hasSMTP {
+		t.smtp = &configuredSMTP
+	}
+	return t, nil
+}
+
+func (s *service) resolve(ctx context.Context, addr string) (discovery.Result, error) {
+	if s.resolver == nil {
+		return discovery.Result{}, discovery.ErrNotFound
+	}
+	return s.resolver.Resolve(ctx, addr)
+}
+
+func (s *service) configuredOnly(addr string) (discovery.Result, error) {
+	if s.resolver == nil {
+		return discovery.Result{}, discovery.ErrNotFound
+	}
+	return s.resolver.ConfiguredOnly(addr)
+}
+
+// recordSignIn stores what a successful sign-in decided: a new User, or an
+// existing one's changed servers and its sign-in address.
+func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, password string) (User, error) {
+	account := MailAccount{
+		IMAPHost:     t.imap.host,
+		IMAPPort:     t.imap.port,
+		IMAPTLSMode:  t.imap.tls,
+		IMAPUsername: t.imap.username,
+	}
+	if t.smtp != nil {
+		secret, err := s.encryptor.Encrypt([]byte(password))
+		if err != nil {
+			return User{}, fmt.Errorf("encrypt smtp secret: %w", err)
+		}
+		host, port, mode, username := t.smtp.host, t.smtp.port, t.smtp.tls, t.smtp.username
+		account.SMTPHost, account.SMTPPort, account.SMTPTLSMode, account.SMTPUsername = &host, &port, &mode, &username
+		account.SMTPSecretEncrypted = secret
+	}
+
+	user := t.user
+	if !t.exists {
+		secret, err := s.encryptor.Encrypt([]byte(password))
+		if err != nil {
+			return User{}, fmt.Errorf("encrypt secret: %w", err)
+		}
+		account.IMAPSecretEncrypted = secret
+		account.CredentialStatus = CredentialStatusOK
+		user, _, err = s.store.CreateUserWithPrimaryAccount(ctx, account)
+		if err != nil {
+			return User{}, fmt.Errorf("create user: %w", err)
+		}
+	} else if t.updateIMAP || t.smtp != nil {
+		if err := s.store.UpdateMailAccountServers(ctx, user.ID, t.primary.ID, account); err != nil {
+			return User{}, fmt.Errorf("update servers: %w", err)
+		}
+		slog.Default().InfoContext(ctx, "auth: login updated the account's servers from the operator configuration",
+			"accountID", t.primary.ID, "imapHost", t.imap.host, "imapChanged", t.updateIMAP, "smtpSet", t.smtp != nil)
+	}
+
+	// Only a User without an address gets this one: a User found by host
+	// and username through another address (an alias of the same mailbox)
+	// keeps the address they first signed in with.
+	if user.SignInAddress == nil {
+		if err := s.store.SetSignInAddress(ctx, user.ID, addr); err != nil {
+			return User{}, fmt.Errorf("record sign-in address: %w", err)
+		}
+		recorded := addr
+		user.SignInAddress = &recorded
+	}
+	return user, nil
+}
+
+func domainOf(addr string) string {
+	_, d, _ := strings.Cut(addr, "@")
+	return d
 }
 
 // mintAccessToken is the shared, unexported implementation both
@@ -706,6 +908,7 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 		TLSMode:  cfg.IMAP.TLSMode,
 		Username: cfg.IMAP.Username,
 		Secret:   cfg.IMAP.Secret,
+		Dial:     s.dial(cfg.IMAP.Host),
 	}
 	if err := s.connectIMAP(ctx, imapCfg); err != nil {
 		return AccountSummary{}, &ErrInvalidAccount{Err: err}
@@ -733,6 +936,7 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 			TLSMode:  cfg.SMTP.TLSMode,
 			Username: cfg.SMTP.Username,
 			Secret:   cfg.SMTP.Secret,
+			Dial:     s.dial(cfg.SMTP.Host),
 		}
 		if err := s.connectSMTP(ctx, smtpCfg); err != nil {
 			return AccountSummary{}, &ErrInvalidAccount{Err: err}
@@ -758,6 +962,7 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 			TLSMode:  cfg.Sieve.TLSMode,
 			Username: cfg.Sieve.Username,
 			Secret:   cfg.Sieve.Secret,
+			Dial:     s.dial(cfg.Sieve.Host),
 		}
 		if err := s.connectSieve(ctx, sieveCfg); err != nil {
 			return AccountSummary{}, &ErrInvalidAccount{Err: err}
@@ -842,6 +1047,7 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 		TLSMode:   stored.IMAPTLSMode,
 		Username:  stored.IMAPUsername,
 		Secret:    cfg.IMAP.Secret,
+		Dial:      s.dial(stored.IMAPHost),
 	}
 	if err := s.connectIMAP(ctx, imapCfg); err != nil {
 		return &ErrInvalidAccount{Err: err}
@@ -869,6 +1075,7 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 			TLSMode:  *stored.SMTPTLSMode,
 			Username: *stored.SMTPUsername,
 			Secret:   cfg.SMTP.Secret,
+			Dial:     s.dial(*stored.SMTPHost),
 		}
 		if err := s.connectSMTP(ctx, smtpCfg); err != nil {
 			return &ErrInvalidAccount{Err: err}
@@ -891,6 +1098,7 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 			TLSMode:  *stored.SieveTLSMode,
 			Username: *stored.SieveUsername,
 			Secret:   cfg.Sieve.Secret,
+			Dial:     s.dial(*stored.SieveHost),
 		}
 		if err := s.connectSieve(ctx, sieveCfg); err != nil {
 			return &ErrInvalidAccount{Err: err}

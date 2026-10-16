@@ -51,6 +51,11 @@ type SMTPConfig struct {
 	TLSMode   imap.TLSMode // reused enum, see research.md §11
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
+	// server wiring passes a dialer that refuses private addresses for every
+	// host the operator's configuration doesn't name (specs/016 R3). TLS
+	// still verifies the certificate for Host, never the address dialled.
+	Dial imap.DialFunc
 }
 
 // OutgoingMessage is the caller-supplied message to send, before MIME

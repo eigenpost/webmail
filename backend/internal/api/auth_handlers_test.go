@@ -146,20 +146,14 @@ func (f *fakeAuthService) MintAccessToken(ctx context.Context, user auth.User) (
 var _ auth.Service = (*fakeAuthService)(nil)
 
 func loginRequestJSON() string {
-	return `{
-		"imapHost": "imap.example.com",
-		"imapPort": 993,
-		"imapTlsMode": "tls",
-		"imapUsername": "alice@example.com",
-		"imapPassword": "hunter2"
-	}`
+	return `{"email": "alice@example.com", "password": "hunter2"}`
 }
 
 func TestHandleLogin_OK_SetsSessionCookie(t *testing.T) {
 	expires := time.Now().Add(time.Hour)
 	svc := &fakeAuthService{
 		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
-			if req.IMAPHost != "imap.example.com" || req.IMAPUsername != "alice@example.com" || req.IMAPSecret != "hunter2" {
+			if req.Email != "alice@example.com" || req.Password != "hunter2" {
 				t.Errorf("Login got req = %+v, unexpected", req)
 			}
 			return auth.LoginResult{Session: auth.Session{
@@ -287,6 +281,41 @@ func TestHandleLogin_IMAPUnavailable(t *testing.T) {
 	}
 	if body.Error != "imap_unavailable" {
 		t.Errorf("error code = %q, want %q", body.Error, "imap_unavailable")
+	}
+}
+
+// TestHandleLogin_RejectsOtherFields: the body is {email, password} only
+// (specs/016 contracts/client-sign-in.md); the removed server fields, or any
+// other field, are a malformed request and never reach the service.
+func TestHandleLogin_RejectsOtherFields(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"old body", `{"imapHost":"imap.example.com","imapPort":993,"imapTlsMode":"tls","imapUsername":"alice@example.com","imapPassword":"hunter2"}`},
+		{"new body plus a server field", `{"email":"alice@example.com","password":"hunter2","imapHost":"imap.example.org"}`},
+		{"unknown field", `{"email":"alice@example.com","password":"hunter2","remember":true}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeAuthService{} // LoginFunc unset: must not be called.
+			handler := NewAuthHandlers(svc, true)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+			var body apiErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+			}
+			if body.Error != "invalid_request" {
+				t.Errorf("error code = %q, want invalid_request", body.Error)
+			}
+		})
 	}
 }
 

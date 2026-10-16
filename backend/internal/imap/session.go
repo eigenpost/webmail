@@ -184,7 +184,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	// its pool slot) for as long as it liked (specs/011 research.md R5).
 	deadline := time.Now().Add(handshakeTimeout)
 	greeting := &greetingRecorder{}
-	client, conn, err := dialRecordingGreeting(ctx, deadline, cfg.TLSMode, cfg.Host, addr, greeting, s.unilateralHandler())
+	client, conn, err := dialRecordingGreeting(ctx, deadline, cfg.Dial, cfg.TLSMode, cfg.Host, addr, greeting, s.unilateralHandler())
 	if err != nil {
 		if ctxErr := ctx.Err(); ctxErr != nil {
 			s.logger().Info("imap: connect: dial canceled", "accountID", cfg.AccountID, "error", err)
@@ -452,30 +452,38 @@ func setupErr(err error) error {
 // the client's credentials first). With STARTTLS the greeting arrives in
 // plaintext before the upgrade.
 //
-// Everything it does honours ctx and finishes by deadline: the dial and an
-// implicit-TLS handshake through DialContext, the greeting and STARTTLS
+// Everything it does honours ctx and finishes by deadline: the dial (through
+// dial; a plain net.Dialer when nil) and an implicit-TLS handshake under
+// dialCtx, the greeting and STARTTLS
 // through the returned setupConn, which caps every I/O deadline at
 // deadline until endSetup. The caller runs LOGIN and CAPABILITY on the
 // returned client with the cap still in force, then calls endSetup.
-func dialRecordingGreeting(ctx context.Context, deadline time.Time, mode TLSMode, host, addr string, greeting *greetingRecorder, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, *setupConn, error) {
+func dialRecordingGreeting(ctx context.Context, deadline time.Time, dial DialFunc, mode TLSMode, host, addr string, greeting *greetingRecorder, unilateral *imapclient.UnilateralDataHandler) (*imapclient.Client, *setupConn, error) {
 	dialCtx, cancel := context.WithDeadline(ctx, deadline)
 	defer cancel()
 
-	netDialer := &net.Dialer{}
-	opts := &imapclient.Options{UnilateralDataHandler: unilateral}
-	var raw net.Conn
-	var err error
 	switch mode {
-	case TLSModeTLS:
-		tlsDialer := &tls.Dialer{NetDialer: netDialer, Config: &tls.Config{ServerName: host, NextProtos: []string{"imap"}}}
-		raw, err = tlsDialer.DialContext(dialCtx, "tcp", addr)
-	case TLSModeStartTLS, TLSModeNone:
-		raw, err = netDialer.DialContext(dialCtx, "tcp", addr)
+	case TLSModeTLS, TLSModeStartTLS, TLSModeNone:
 	default:
 		return nil, nil, fmt.Errorf("unknown TLS mode %q", mode)
 	}
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	opts := &imapclient.Options{UnilateralDataHandler: unilateral}
+	raw, err := dial(dialCtx, "tcp", addr)
 	if err != nil {
 		return nil, nil, err
+	}
+	if mode == TLSModeTLS {
+		// The certificate is checked for host, whatever address dial
+		// connected to.
+		tc := tls.Client(raw, &tls.Config{ServerName: host, NextProtos: []string{"imap"}})
+		if err := tc.HandshakeContext(dialCtx); err != nil {
+			closeConnQuietly(raw)
+			return nil, nil, err
+		}
+		raw = tc
 	}
 
 	conn := &setupConn{Conn: raw, rec: greeting, idle: commandTimeout}

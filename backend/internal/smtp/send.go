@@ -180,18 +180,28 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
 	tlsConfig := &tls.Config{ServerName: cfg.Host}
 
-	var conn net.Conn
-	var err error
 	switch cfg.TLSMode {
-	case imap.TLSModeTLS:
-		conn, err = (&tls.Dialer{Config: tlsConfig}).DialContext(hctx, "tcp", addr)
-	case imap.TLSModeStartTLS, imap.TLSModeNone:
-		conn, err = (&net.Dialer{}).DialContext(hctx, "tcp", addr)
+	case imap.TLSModeTLS, imap.TLSModeStartTLS, imap.TLSModeNone:
 	default:
 		return nil, fmt.Errorf("smtp: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
+	dial := cfg.Dial
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	conn, err := dial(hctx, "tcp", addr)
 	if err != nil {
 		return nil, handshakeError(ctx, "dial", err)
+	}
+	if cfg.TLSMode == imap.TLSModeTLS {
+		// The certificate is checked for cfg.Host, whatever address dial
+		// connected to.
+		tc := tls.Client(conn, tlsConfig)
+		if err := tc.HandshakeContext(hctx); err != nil {
+			closeConnQuietly(conn)
+			return nil, handshakeError(ctx, "dial", err)
+		}
+		conn = tc
 	}
 
 	// Closing conn when hctx ends unblocks greet/EHLO/STARTTLS/AUTH; go-smtp

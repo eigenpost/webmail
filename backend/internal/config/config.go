@@ -194,6 +194,31 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 	return Server{}, false
 }
 
+// TrustedHost reports whether host is named in the configuration: the IMAP or
+// SMTP host of any `servers` entry or of `default`. Connections to a trusted
+// host may reach private addresses (e.g. a mail server on the same network);
+// every other host is dialled through the guarded dialer (specs/016 R3).
+// The comparison ignores case, surrounding space and a trailing dot. A nil
+// Config trusts nothing.
+func (c *Config) TrustedHost(host string) bool {
+	if c == nil {
+		return false
+	}
+	h := strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+	if h == "" {
+		return false
+	}
+	named := func(s Server) bool {
+		return strings.TrimSuffix(s.IMAP.Host, ".") == h || strings.TrimSuffix(s.SMTP.Host, ".") == h
+	}
+	for _, e := range c.servers {
+		if named(e.server) {
+			return true
+		}
+	}
+	return c.def != nil && named(*c.def)
+}
+
 // Limits returns the failure limits.
 func (c *Config) Limits() Limits { return c.limits }
 

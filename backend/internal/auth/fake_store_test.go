@@ -108,7 +108,7 @@ func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUse
 			return u, nil
 		}
 	}
-	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s", imapUsername, imapHost)
+	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, ErrUserNotFound)
 }
 
 func (f *fakeStore) FindUserBySignInAddress(ctx context.Context, address string) (User, error) {
@@ -238,6 +238,35 @@ func (f *fakeStore) UpdateMailAccountCredentials(ctx context.Context, ownerUserI
 		existing.CredentialStatus = account.CredentialStatus
 	} else {
 		existing.CredentialStatus = CredentialStatusOK
+	}
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := checkSMTPSettings(account); err != nil {
+		return fmt.Errorf("auth: fakeStore: update mail account servers: %w", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+	}
+	existing.IMAPHost = account.IMAPHost
+	existing.IMAPPort = account.IMAPPort
+	existing.IMAPTLSMode = account.IMAPTLSMode
+	existing.IMAPUsername = account.IMAPUsername
+	if account.SMTPHost != nil {
+		existing.SMTPHost = account.SMTPHost
+		existing.SMTPPort = account.SMTPPort
+		existing.SMTPTLSMode = account.SMTPTLSMode
+		existing.SMTPUsername = account.SMTPUsername
+		existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
 	}
 	f.mailAccounts[accountID] = existing
 	return nil

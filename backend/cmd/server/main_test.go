@@ -76,7 +76,7 @@ func TestSieveResolver_ConcurrentRequests(t *testing.T) {
 	}
 
 	manager := &listOnlyManager{}
-	h := api.RequireAccessToken(enc)(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(enc))))
+	h := api.RequireAccessToken(enc)(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(enc, directDial))))
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
@@ -115,10 +115,10 @@ func TestSieveResolver_ConcurrentRequests(t *testing.T) {
 // different account ID) they fail.
 func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 	enc := testEncryptor(t)
-	if _, err := sieveConfigResolver(enc)(context.Background(), "acct1"); err == nil {
+	if _, err := sieveConfigResolver(enc, directDial)(context.Background(), "acct1"); err == nil {
 		t.Error("Sieve resolver without a request account: want an error")
 	}
-	if _, err := smtpConfigResolver(enc)(context.Background(), "acct1"); err == nil {
+	if _, err := smtpConfigResolver(enc, directDial)(context.Background(), "acct1"); err == nil {
 		t.Error("SMTP resolver without a request account: want an error")
 	}
 
@@ -142,10 +142,10 @@ func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 	if ctx == nil {
 		t.Fatal("handler did not run")
 	}
-	if _, err := sieveConfigResolver(enc)(ctx, "acct1"); err == nil {
+	if _, err := sieveConfigResolver(enc, directDial)(ctx, "acct1"); err == nil {
 		t.Error("Sieve resolver for an account other than the request's: want an error")
 	}
-	if _, err := sieveConfigResolver(enc)(ctx, "acct2"); err != nil {
+	if _, err := sieveConfigResolver(enc, directDial)(ctx, "acct2"); err != nil {
 		t.Errorf("Sieve resolver for the request's account: %v", err)
 	}
 }
@@ -223,7 +223,7 @@ func TestLiveWatchResolver_ReadsCurrentCredentials(t *testing.T) {
 			IMAPSecretEncrypted: stored,
 		}, nil
 	}
-	resolve := liveWatchResolver(lookup, enc)
+	resolve := liveWatchResolver(lookup, enc, directDial)
 
 	cfg, err := resolve(context.Background(), "user-a", "acct1")
 	if err != nil {

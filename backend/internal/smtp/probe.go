@@ -33,7 +33,7 @@ func Probe(ctx context.Context, dial imap.DialFunc, host string, port int, mode 
 	}
 	// go-smtp sets its own deadlines on every command, so closing the socket
 	// is how ctx ends a read in progress.
-	stop := context.AfterFunc(ctx, func() { closeProbeConn(raw) })
+	stop := context.AfterFunc(ctx, func() { closeConnQuietly(raw) })
 	defer stop()
 
 	err = probeHello(ctx, raw, host, mode)
@@ -54,7 +54,7 @@ func probeHello(ctx context.Context, raw net.Conn, host string, mode imap.TLSMod
 	case imap.TLSModeTLS:
 		tc := tls.Client(raw, tlsConfig)
 		if err := tc.HandshakeContext(ctx); err != nil {
-			closeProbeConn(raw)
+			closeConnQuietly(raw)
 			return fmt.Errorf("tls: %w", err)
 		}
 		client = gosmtp.NewClient(tc)
@@ -87,10 +87,10 @@ func probeHello(ctx context.Context, raw net.Conn, host string, mode imap.TLSMod
 	return err
 }
 
-func closeProbeConn(c net.Conn) {
+func closeConnQuietly(c net.Conn) {
 	// A second close (the probe finished, or ctx closed it first) is
 	// expected.
 	if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
-		slog.Default().Debug("smtp: probe: close connection", "error", err)
+		slog.Default().Debug("smtp: close connection", "error", err)
 	}
 }

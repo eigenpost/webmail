@@ -40,8 +40,22 @@ var (
 // On failure it writes the response itself and returns false: 413
 // payload_too_large for an oversized body, otherwise a 400 in style.
 func decodeJSON(w http.ResponseWriter, r *http.Request, dst any, style bodyErrorStyle) bool {
+	return decodeJSONBody(w, r, dst, style, false)
+}
+
+// decodeStrictJSON is decodeJSON for a request whose shape is closed: a
+// field dst doesn't have is a 400 in style, like any other malformed body.
+func decodeStrictJSON(w http.ResponseWriter, r *http.Request, dst any, style bodyErrorStyle) bool {
+	return decodeJSONBody(w, r, dst, style, true)
+}
+
+func decodeJSONBody(w http.ResponseWriter, r *http.Request, dst any, style bodyErrorStyle, strict bool) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxJSONBodyBytes)
-	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
+	dec := json.NewDecoder(r.Body)
+	if strict {
+		dec.DisallowUnknownFields()
+	}
+	if err := dec.Decode(dst); err != nil {
 		if isBodyTooLarge(err) {
 			writePayloadTooLarge(w, maxJSONBodyBytes)
 			return false
