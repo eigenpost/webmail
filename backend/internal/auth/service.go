@@ -152,8 +152,18 @@ type Service interface {
 
 	// AddAccount validates cfg live (FR-016, same pre-flight-check pattern
 	// as internal/smtp.OutgoingMessage.validate) before creating a new,
-	// non-primary Mail Account owned by userID.
+	// non-primary Mail Account owned by userID. When the IMAP username is
+	// refused by the add-account lists it returns ErrAccountNotAllowed
+	// before any connection (specs/016).
 	AddAccount(ctx context.Context, userID string, cfg AccountConfig) (AccountSummary, error)
+
+	// AddAccountByAddress adds a mailbox from its address and password
+	// (specs/016 T012): the add-account lists (ErrAccountNotAllowed, before
+	// any lookup or connection), then the servers found as at sign-in
+	// (ErrDiscoveryFailed when none), then the IMAP login (ErrInvalidAccount
+	// on failure). IMAP and SMTP are stored with the same password. An
+	// email that is not an address wraps config.ErrInvalidAddress.
+	AddAccountByAddress(ctx context.Context, userID string, email, password string) (AccountSummary, error)
 
 	// RemoveAccount deletes a non-primary Mail Account owned by userID.
 	// Returns ErrPrimaryAccountImmutable if accountID is that User's
@@ -316,6 +326,10 @@ type service struct {
 	// every address sign in.
 	lists SignInLists
 
+	// addAccountLists are the operator's add-account lists (specs/016 R2),
+	// checked only when a mailbox is added. nil lets every mailbox be added.
+	addAccountLists AddAccountLists
+
 	// signInLimit/twoFactorLimit slow repeated failures (specs/016 R6).
 	// nil limits nothing.
 	signInLimit    *Limiter
@@ -359,6 +373,27 @@ func WithSignInLists(l SignInLists) ServiceOption {
 // or a legacy User's IMAP username) in.
 func (s *service) signInAllowed(subject string) bool {
 	return s.lists == nil || s.lists.SignInAllowed(subject)
+}
+
+// AddAccountLists decides which mailboxes may be added (specs/016 R2).
+// *config.Config implements it; the answer comes from memory.
+type AddAccountLists interface {
+	AddAccountAllowed(address string) bool
+}
+
+// WithAddAccountLists sets the add-account lists AddAccount and
+// AddAccountByAddress check. They are not checked again for mailboxes
+// already added.
+func WithAddAccountLists(l AddAccountLists) ServiceOption {
+	return func(s *service) { s.addAccountLists = l }
+}
+
+// addAccountAllowed reports whether the add-account lists let mailbox (an
+// address, or an IMAP username that is not one) be added. A non-address
+// passes only when the allow list is empty or matches everything, and no
+// block entry matches everything (the matcher's rule, config.AccessList).
+func (s *service) addAccountAllowed(mailbox string) bool {
+	return s.addAccountLists == nil || s.addAccountLists.AddAccountAllowed(mailbox)
 }
 
 // ServerResolver finds the mail servers for an address. internal/discovery's
@@ -1069,6 +1104,63 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 		return AccountSummary{}, err
 	}
 
+	// The IMAP username stands for the mailbox. Normalised when it is an
+	// address; otherwise the matcher's rule for non-addresses applies.
+	mailbox := cfg.IMAP.Username
+	if addr, err := config.NormalizeAddress(mailbox); err == nil {
+		mailbox = addr
+	}
+	if !s.addAccountAllowed(mailbox) {
+		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the mailbox", "domain", domainOf(mailbox))
+		return AccountSummary{}, ErrAccountNotAllowed
+	}
+	return s.addAccount(ctx, userID, cfg, true)
+}
+
+// AddAccountByAddress implements Service.AddAccountByAddress (specs/016
+// T012). Attempts are not counted by the sign-in limiter: the caller is
+// already signed in.
+func (s *service) AddAccountByAddress(ctx context.Context, userID string, email, password string) (AccountSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return AccountSummary{}, err
+	}
+	addr, err := config.NormalizeAddress(email)
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
+	}
+	// The lists come before any lookup, resolve or connection.
+	if !s.addAccountAllowed(addr) {
+		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the address", "domain", domainOf(addr))
+		return AccountSummary{}, ErrAccountNotAllowed
+	}
+
+	res, err := s.resolve(ctx, addr)
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			return AccountSummary{}, ctxErr
+		}
+		slog.Default().InfoContext(ctx, "auth: add account: no mail servers found for the domain", "domain", domainOf(addr), "error", err)
+		return AccountSummary{}, fmt.Errorf("%w: %w", ErrDiscoveryFailed, err)
+	}
+
+	// Like sign-in, only the IMAP login checks the password; the SMTP server
+	// is stored with the same login (research R7). Discovery has already
+	// seen it answer, and a `servers` or `default` entry is the operator's.
+	return s.addAccount(ctx, userID, AccountConfig{
+		IMAP: IMAPConnectionConfig{
+			Host: res.IMAP.Host, Port: res.IMAP.Port, TLSMode: imap.TLSMode(res.IMAP.TLS),
+			Username: res.Username, Secret: password,
+		},
+		SMTP: &SMTPConnectionConfig{
+			Host: res.SMTP.Host, Port: res.SMTP.Port, TLSMode: imap.TLSMode(res.SMTP.TLS),
+			Username: res.Username, Secret: password,
+		},
+	}, false)
+}
+
+// addAccount checks cfg live and stores it. checkSMTP false stores cfg.SMTP
+// without connecting to it.
+func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConfig, checkSMTP bool) (AccountSummary, error) {
 	imapCfg := imap.SessionConfig{
 		Host:     cfg.IMAP.Host,
 		Port:     cfg.IMAP.Port,
@@ -1105,8 +1197,10 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 			Secret:   cfg.SMTP.Secret,
 			Dial:     s.dial(cfg.SMTP.Host),
 		}
-		if err := s.connectSMTP(ctx, smtpCfg); err != nil {
-			return AccountSummary{}, &ErrInvalidAccount{Err: err}
+		if checkSMTP {
+			if err := s.connectSMTP(ctx, smtpCfg); err != nil {
+				return AccountSummary{}, &ErrInvalidAccount{Err: err}
+			}
 		}
 
 		smtpSecretEncrypted, err := s.encryptor.Encrypt([]byte(cfg.SMTP.Secret))

@@ -28,6 +28,7 @@ type fakeAuthService struct {
 	CurrentUserFunc             func(token string) (auth.User, error)
 	ListAccountsFunc            func(userID string) ([]auth.AccountSummary, error)
 	AddAccountFunc              func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error)
+	AddAccountByAddressFunc     func(userID, email, password string) (auth.AccountSummary, error)
 	RemoveAccountFunc           func(userID string, accountID string) error
 	UpdateCredentialsFunc       func(userID string, accountID string, cfg auth.AccountConfig) error
 	EnrollTwoFactorFunc         func(userID string) (auth.TwoFactorEnrollment, error)
@@ -80,6 +81,13 @@ func (f *fakeAuthService) AddAccount(ctx context.Context, userID string, cfg aut
 		return f.AddAccountFunc(userID, cfg)
 	}
 	panic("fakeAuthService: AddAccountFunc not set")
+}
+
+func (f *fakeAuthService) AddAccountByAddress(ctx context.Context, userID, email, password string) (auth.AccountSummary, error) {
+	if f.AddAccountByAddressFunc != nil {
+		return f.AddAccountByAddressFunc(userID, email, password)
+	}
+	panic("fakeAuthService: AddAccountByAddressFunc not set")
 }
 
 func (f *fakeAuthService) RemoveAccount(ctx context.Context, userID string, accountID string) error {

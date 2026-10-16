@@ -87,6 +87,9 @@ func main() {
 	var hub *live.Hub
 	authOpts := []auth.ServiceOption{
 		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig),
+		// Adding a mailbox checks the add-account lists; mailboxes already
+		// added are not checked again (specs/016).
+		auth.WithAddAccountLists(operatorConfig),
 		// Failed sign-ins and wrong two-factor codes are slowed per address
 		// and per client IP (specs/016 R6); a limit with attempts 0 is off
 		// and was warned about when the configuration loaded.

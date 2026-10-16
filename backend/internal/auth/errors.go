@@ -125,3 +125,12 @@ type ErrTooManyAttempts struct {
 func (e *ErrTooManyAttempts) Error() string {
 	return fmt.Sprintf("auth: too many attempts, retry after %s", e.RetryAfter)
 }
+
+// ErrAccountNotAllowed is returned by AddAccount and AddAccountByAddress
+// when the add-account lists refuse the mailbox (specs/016). Nothing was
+// looked up or dialled.
+var ErrAccountNotAllowed = fmt.Errorf("auth: the add-account lists do not allow the mailbox")
+
+// ErrDiscoveryFailed is returned by AddAccountByAddress when no servers were
+// found for the address (specs/016 R3): the client asks for them instead.
+var ErrDiscoveryFailed = fmt.Errorf("auth: no mail servers found for the address")

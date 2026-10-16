@@ -5,6 +5,7 @@ import (
 	"net/http"
 
 	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/config"
 )
 
 // NewAccountsHandlers builds an http.Handler serving the account-management
@@ -102,7 +103,12 @@ func decodeAccountConfigRequestBody(w http.ResponseWriter, r *http.Request) (aut
 	if !decodeJSON(w, r, &req, invalidRequestBody) {
 		return auth.AccountConfig{}, false
 	}
+	return toAccountConfig(w, req)
+}
 
+// toAccountConfig converts and validates the full shape. On failure it
+// writes the 400 invalid_request response and returns ok=false.
+func toAccountConfig(w http.ResponseWriter, req accountConfigRequestBody) (auth.AccountConfig, bool) {
 	imapTLSMode, err := parseTLSMode(req.IMAP.TLSMode)
 	if err != nil {
 		writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": err.Error()})
@@ -160,29 +166,90 @@ func handleAddAccount(service auth.Service) http.HandlerFunc {
 			return
 		}
 
-		cfg, ok := decodeAccountConfigRequestBody(w, r)
-		if !ok {
+		var req addAccountRequestBody
+		if !decodeJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
 
-		summary, err := service.AddAccount(r.Context(), user.ID, cfg)
-		if err != nil {
-			var invalid *auth.ErrInvalidAccount
-			if errors.As(err, &invalid) {
-				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-					"error":   "invalid_account",
-					"message": err.Error(),
-				})
+		var summary auth.AccountSummary
+		var err error
+		switch {
+		case req.Email != nil && req.IMAP == nil && req.SMTP == nil && req.Sieve == nil:
+			if req.Password == nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "password is required"})
 				return
 			}
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error":   "internal_error",
-				"message": err.Error(),
+			summary, err = service.AddAccountByAddress(r.Context(), user.ID, *req.Email, *req.Password)
+		case req.IMAP != nil && req.Email == nil && req.Password == nil:
+			cfg, ok := toAccountConfig(w, req.accountConfigRequestBody())
+			if !ok {
+				return
+			}
+			summary, err = service.AddAccount(r.Context(), user.ID, cfg)
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "invalid_request",
+				"message": "send either email and password, or imap with optional smtp and sieve",
 			})
+			return
+		}
+		if err != nil {
+			writeAddAccountError(w, err)
 			return
 		}
 
 		writeJSON(w, http.StatusCreated, toAccountSummaryResponse(summary))
+	}
+}
+
+// addAccountRequestBody is POST /api/v1/accounts's request: either the
+// short shape {email, password} or the full {imap, smtp?, sieve?} shape
+// (specs/016 contracts/client-sign-in.md). The handler takes email present
+// as the short shape and imap present as the full one; both, neither, or a
+// field of the other shape alongside is a 400 invalid_request.
+type addAccountRequestBody struct {
+	Email    *string `json:"email"`
+	Password *string `json:"password"` // never logged
+
+	IMAP  *connectionConfigRequestBody `json:"imap"`
+	SMTP  *connectionConfigRequestBody `json:"smtp"`
+	Sieve *connectionConfigRequestBody `json:"sieve"`
+}
+
+func (b addAccountRequestBody) accountConfigRequestBody() accountConfigRequestBody {
+	return accountConfigRequestBody{IMAP: *b.IMAP, SMTP: b.SMTP, Sieve: b.Sieve}
+}
+
+// writeAddAccountError maps an AddAccount/AddAccountByAddress error to its
+// response.
+func writeAddAccountError(w http.ResponseWriter, err error) {
+	var invalid *auth.ErrInvalidAccount
+	switch {
+	case errors.Is(err, auth.ErrAccountNotAllowed):
+		writeJSON(w, http.StatusForbidden, map[string]any{
+			"error":   "account_not_allowed",
+			"message": "this mailbox can't be added",
+		})
+	case errors.Is(err, auth.ErrDiscoveryFailed):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"error":   "discovery_failed",
+			"message": "no mail servers found for this address",
+		})
+	case errors.Is(err, config.ErrInvalidAddress):
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": "email is not an email address",
+		})
+	case errors.As(err, &invalid):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"error":   "invalid_account",
+			"message": err.Error(),
+		})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]any{
+			"error":   "internal_error",
+			"message": err.Error(),
+		})
 	}
 }
 
