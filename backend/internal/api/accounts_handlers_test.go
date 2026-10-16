@@ -21,7 +21,7 @@ func TestHandleListAccounts_OK(t *testing.T) {
 			}
 			return []auth.AccountSummary{
 				{ID: "acct1", IMAPUsername: "alice@example.com", IsPrimary: true, CredentialStatus: "ok"},
-				{ID: "acct2", IMAPUsername: "alice@hobby.example", IsPrimary: false, CredentialStatus: "needs_update"},
+				{ID: "acct2", IMAPUsername: "alice@example.org", IsPrimary: false, CredentialStatus: "needs_update"},
 			}, nil
 		},
 	}
@@ -67,8 +67,8 @@ func TestHandleListAccounts_Unauthenticated(t *testing.T) {
 
 func addAccountRequestJSON() string {
 	return `{
-		"imap": {"host": "mail.hobby.example", "port": 993, "tlsMode": "tls", "username": "alice@hobby.example", "secret": "hunter3"},
-		"smtp": {"host": "mail.hobby.example", "port": 587, "tlsMode": "starttls", "username": "alice@hobby.example", "secret": "smtp-secret"},
+		"imap": {"host": "mail.example.org", "port": 993, "tlsMode": "tls", "username": "alice@example.org", "secret": "hunter3"},
+		"smtp": {"host": "mail.example.org", "port": 587, "tlsMode": "starttls", "username": "alice@example.org", "secret": "smtp-secret"},
 		"sieve": null
 	}`
 }
@@ -79,16 +79,16 @@ func TestHandleAddAccount_Created(t *testing.T) {
 			if userID != "user-1" {
 				t.Errorf("AddAccount got userID = %q, want %q", userID, "user-1")
 			}
-			if cfg.IMAP.Host != "mail.hobby.example" || cfg.IMAP.Username != "alice@hobby.example" || cfg.IMAP.Secret != "hunter3" {
+			if cfg.IMAP.Host != "mail.example.org" || cfg.IMAP.Username != "alice@example.org" || cfg.IMAP.Secret != "hunter3" {
 				t.Errorf("AddAccount got IMAP cfg = %+v, unexpected", cfg.IMAP)
 			}
-			if cfg.SMTP == nil || cfg.SMTP.Host != "mail.hobby.example" || cfg.SMTP.Secret != "smtp-secret" {
+			if cfg.SMTP == nil || cfg.SMTP.Host != "mail.example.org" || cfg.SMTP.Secret != "smtp-secret" {
 				t.Errorf("AddAccount got SMTP cfg = %+v, unexpected", cfg.SMTP)
 			}
 			if cfg.Sieve != nil {
 				t.Errorf("AddAccount got Sieve cfg = %+v, want nil", cfg.Sieve)
 			}
-			return auth.AccountSummary{ID: "acct2", IMAPUsername: "alice@hobby.example", IsPrimary: false, CredentialStatus: "ok"}, nil
+			return auth.AccountSummary{ID: "acct2", IMAPUsername: "alice@example.org", IsPrimary: false, CredentialStatus: "ok"}, nil
 		},
 	}
 	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
@@ -254,7 +254,7 @@ func TestHandleUpdateCredentials_NoContent(t *testing.T) {
 	if gotUserID != "user-1" || gotAccountID != "acct2" {
 		t.Errorf("UpdateCredentials got (%q, %q), want (%q, %q)", gotUserID, gotAccountID, "user-1", "acct2")
 	}
-	if gotCfg.IMAP.Host != "mail.hobby.example" || gotCfg.IMAP.Secret != "hunter3" {
+	if gotCfg.IMAP.Host != "mail.example.org" || gotCfg.IMAP.Secret != "hunter3" {
 		t.Errorf("UpdateCredentials got IMAP cfg = %+v, unexpected", gotCfg.IMAP)
 	}
 }

@@ -333,10 +333,10 @@ func TestServiceCurrentUser_MissingOrExpiredSession(t *testing.T) {
 func sampleAccountConfig() AccountConfig {
 	return AccountConfig{
 		IMAP: IMAPConnectionConfig{
-			Host:     "mail.hobby.example",
+			Host:     "mail.example.org",
 			Port:     993,
 			TLSMode:  imap.TLSModeTLS,
-			Username: "alice@hobby.example",
+			Username: "alice@example.org",
 			Secret:   "hunter3",
 		},
 	}
@@ -376,7 +376,7 @@ func TestServiceListAccounts_ScopedToCaller(t *testing.T) {
 		t.Fatalf("len(bob's accounts) = %d, want 1 (primary only) -- must not see alice's accounts", len(bobAccounts))
 	}
 	for _, a := range bobAccounts {
-		if a.IMAPUsername == "alice@hobby.example" {
+		if a.IMAPUsername == "alice@example.org" {
 			t.Fatalf("bob's account list leaked alice's added account: %+v", a)
 		}
 	}
@@ -422,8 +422,8 @@ func TestServiceAddAccount_ValidatesLiveBeforeSaving(t *testing.T) {
 
 		cfg := sampleAccountConfig()
 		cfg.SMTP = &SMTPConnectionConfig{
-			Host: "mail.hobby.example", Port: 587, TLSMode: imap.TLSModeStartTLS,
-			Username: "alice@hobby.example", Secret: "hunter3",
+			Host: "mail.example.org", Port: 587, TLSMode: imap.TLSModeStartTLS,
+			Username: "alice@example.org", Secret: "hunter3",
 		}
 
 		_, err := svc.AddAccount(context.Background(), userID, cfg)
@@ -447,8 +447,8 @@ func TestServiceAddAccount_ValidatesLiveBeforeSaving(t *testing.T) {
 
 		cfg := sampleAccountConfig()
 		cfg.SMTP = &SMTPConnectionConfig{
-			Host: "mail.hobby.example", Port: 587, TLSMode: imap.TLSModeStartTLS,
-			Username: "alice@hobby.example", Secret: "smtp-secret",
+			Host: "mail.example.org", Port: 587, TLSMode: imap.TLSModeStartTLS,
+			Username: "alice@example.org", Secret: "smtp-secret",
 		}
 
 		summary, err := svc.AddAccount(context.Background(), userID, cfg)
@@ -637,17 +637,17 @@ func TestServiceUpdateCredentials_StillIncorrectRejectedNoPartialWrite(t *testin
 func fullAccountConfig() AccountConfig {
 	cfg := sampleAccountConfig()
 	cfg.SMTP = &SMTPConnectionConfig{
-		Host:     "smtp.hobby.example",
+		Host:     "smtp.example.org",
 		Port:     587,
 		TLSMode:  imap.TLSModeStartTLS,
-		Username: "alice@hobby.example",
+		Username: "alice@example.org",
 		Secret:   "smtp-hunter3",
 	}
 	cfg.Sieve = &SieveConnectionConfig{
-		Host:     "sieve.hobby.example",
+		Host:     "sieve.example.org",
 		Port:     4190,
 		TLSMode:  imap.TLSModeStartTLS,
-		Username: "alice@hobby.example",
+		Username: "alice@example.org",
 		Secret:   "sieve-hunter3",
 	}
 	return cfg

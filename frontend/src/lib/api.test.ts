@@ -1387,7 +1387,7 @@ describe('api.ts', () => {
     it('GETs with a bearer Authorization header and parses accounts from a 200 response', async () => {
       const accounts: AccountListItem[] = [
         { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-        { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
+        { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'needs_update' },
       ]
       setAccessToken('token-abc')
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { accounts }))
@@ -1403,8 +1403,8 @@ describe('api.ts', () => {
 
   describe('addAccount', () => {
     const cfg: AccountConfigRequest = {
-      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'hunter2' },
-      smtp: { host: 'mail.hobby.example', port: 587, tlsMode: 'starttls', username: 'alice@hobby.example', secret: 'hunter2' },
+      imap: { host: 'mail.example.org', port: 993, tlsMode: 'tls', username: 'alice@example.org', secret: 'hunter2' },
+      smtp: { host: 'mail.example.org', port: 587, tlsMode: 'starttls', username: 'alice@example.org', secret: 'hunter2' },
       sieve: null,
     }
 
@@ -1412,7 +1412,7 @@ describe('api.ts', () => {
       setAccessToken('token-abc')
       const created: AccountListItem = {
         id: 'acct-2',
-        imapUsername: 'alice@hobby.example',
+        imapUsername: 'alice@example.org',
         isPrimary: false,
         credentialStatus: 'ok',
       }
@@ -1523,7 +1523,7 @@ describe('api.ts', () => {
 
   describe('updateAccountCredentials', () => {
     const cfg: AccountConfigRequest = {
-      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'newpass' },
+      imap: { host: 'mail.example.org', port: 993, tlsMode: 'tls', username: 'alice@example.org', secret: 'newpass' },
       smtp: null,
       sieve: null,
     }

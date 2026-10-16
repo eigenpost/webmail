@@ -59,7 +59,7 @@ describe('AccountSettingsSection', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'ok' },
         ],
       }),
     )
@@ -68,7 +68,7 @@ describe('AccountSettingsSection', () => {
     renderSection()
 
     expect(screen.getByText('alice@example.com')).toBeInTheDocument()
-    expect(screen.getByText('alice@hobby.example')).toBeInTheDocument()
+    expect(screen.getByText('alice@example.org')).toBeInTheDocument()
     expect(screen.getByText('primary')).toBeInTheDocument()
     expect(screen.getByText('active')).toBeInTheDocument()
   })
@@ -79,14 +79,14 @@ describe('AccountSettingsSection', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'ok' },
         ],
       }),
     )
     mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1', setActiveAccountId }))
 
     renderSection()
-    fireEvent.click(screen.getByText('alice@hobby.example'))
+    fireEvent.click(screen.getByText('alice@example.org'))
 
     expect(setActiveAccountId).toHaveBeenCalledWith('acct-2')
   })
@@ -96,7 +96,7 @@ describe('AccountSettingsSection', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'needs_update' },
         ],
       }),
     )
