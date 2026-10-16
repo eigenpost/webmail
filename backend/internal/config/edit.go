@@ -231,6 +231,7 @@ func runEdit(path string, op *editOp, w, warn io.Writer) error {
 	data, err := os.ReadFile(target)
 	created := false
 	mode := fs.FileMode(0o644) // the file holds no secrets; the server must read it
+	var owner *fileOwner       // nil for a new file: it is the caller's
 	switch {
 	case errors.Is(err, fs.ErrNotExist):
 		created, data = true, nil
@@ -242,6 +243,9 @@ func runEdit(path string, op *editOp, w, warn io.Writer) error {
 			return err
 		}
 		mode = info.Mode().Perm()
+		if o, ok := ownerOf(info); ok {
+			owner = &o
+		}
 	}
 
 	before, err := Parse(data)
@@ -265,7 +269,7 @@ func runEdit(path string, op *editOp, w, warn io.Writer) error {
 	if err != nil {
 		return fmt.Errorf("refused, the result would be invalid: %w", err)
 	}
-	if err := writeAtomic(target, out, mode, warn); err != nil {
+	if err := writeAtomic(target, out, mode, owner, warn); err != nil {
 		return err
 	}
 	if created {
@@ -500,11 +504,23 @@ func restoreBlankLines(orig []byte, root *yaml.Node, out []byte) []byte {
 	return []byte(strings.Join(res, "\n"))
 }
 
+// fileOwner is a file's owner and group.
+type fileOwner struct{ uid, gid int }
+
+// The seams for running as root, replaced in tests.
+var (
+	geteuid = os.Geteuid
+	chown   = os.Chown
+)
+
 // writeAtomic writes data next to path in a temp file, syncs it, sets mode
-// and renames it over path. On error the temp file is removed and path is
-// untouched. A failure to sync the directory after the rename is only a
-// warning on warn: the new file is already in place.
-func writeAtomic(path string, data []byte, mode fs.FileMode, warn io.Writer) (err error) {
+// and renames it over path. Running as root (make in the dev container, on a
+// bind mount), it first gives the temp file owner, so the file stays the host
+// user's; otherwise the new file is already the caller's. On error the temp
+// file is removed and path is untouched. A failure to sync the directory
+// after the rename is only a warning on warn: the new file is already in
+// place.
+func writeAtomic(path string, data []byte, mode fs.FileMode, owner *fileOwner, warn io.Writer) (err error) {
 	dir, base := filepath.Split(path)
 	if dir == "" {
 		dir = "."
@@ -529,6 +545,12 @@ func writeAtomic(path string, data []byte, mode fs.FileMode, warn io.Writer) (er
 	}
 	if err = tmp.Close(); err != nil {
 		return err
+	}
+	// chown before chmod: chown may clear mode bits.
+	if owner != nil && geteuid() == 0 {
+		if err = chown(tmpName, owner.uid, owner.gid); err != nil {
+			return err
+		}
 	}
 	if err = os.Chmod(tmpName, mode); err != nil {
 		return err

@@ -356,3 +356,101 @@ func TestCommandNeedsAFile(t *testing.T) {
 		t.Errorf("code %d, stdout %q", code, out.String())
 	}
 }
+
+// chownCall is one call to the chown seam.
+type chownCall struct {
+	name     string
+	uid, gid int
+}
+
+// fakeOwnerSeams replaces geteuid and chown for one test. chown records its
+// calls and returns err.
+func fakeOwnerSeams(t *testing.T, euid int, err error) *[]chownCall {
+	t.Helper()
+	var calls []chownCall
+	oldEuid, oldChown := geteuid, chown
+	geteuid = func() int { return euid }
+	chown = func(name string, uid, gid int) error {
+		calls = append(calls, chownCall{name, uid, gid})
+		return err
+	}
+	t.Cleanup(func() { geteuid, chown = oldEuid, oldChown })
+	return &calls
+}
+
+func ownerOfPath(t *testing.T, path string) fileOwner {
+	t.Helper()
+	info, err := os.Stat(path)
+	if err != nil {
+		t.Fatal(err)
+	}
+	o, ok := ownerOf(info)
+	if !ok {
+		t.Skip("no file owners on this platform")
+	}
+	return o
+}
+
+func TestEditNotRootKeepsOwnerWithoutChown(t *testing.T) {
+	calls := fakeOwnerSeams(t, 1000, nil)
+	p := writeConfig(t, commented)
+	before := ownerOfPath(t, p)
+	if code, _, errOut := runCmd(t, p, "domain-add", "example.org"); code != 0 {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if len(*calls) != 0 {
+		t.Errorf("chown called as non-root: %+v", *calls)
+	}
+	if after := ownerOfPath(t, p); after != before {
+		t.Errorf("owner %+v, want %+v", after, before)
+	}
+}
+
+func TestEditAsRootChownsToOriginalOwner(t *testing.T) {
+	calls := fakeOwnerSeams(t, 0, nil)
+	p := writeConfig(t, commented)
+	want := ownerOfPath(t, p)
+	if code, _, errOut := runCmd(t, p, "domain-add", "example.org"); code != 0 {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if len(*calls) != 1 {
+		t.Fatalf("chown calls %+v, want one", *calls)
+	}
+	c := (*calls)[0]
+	if c.uid != want.uid || c.gid != want.gid {
+		t.Errorf("chown to %d:%d, want %d:%d", c.uid, c.gid, want.uid, want.gid)
+	}
+	if filepath.Dir(c.name) != filepath.Dir(p) || c.name == p {
+		t.Errorf("chown on %q, want the temp file next to %q", c.name, p)
+	}
+}
+
+func TestEditAsRootChownFailureLeavesFile(t *testing.T) {
+	fakeOwnerSeams(t, 0, os.ErrPermission)
+	p := writeConfig(t, commented)
+	code, _, errOut := runCmd(t, p, "domain-add", "example.org")
+	if code == 0 || !strings.Contains(errOut, "permission denied") {
+		t.Errorf("code %d, stderr %q; want the chown error", code, errOut)
+	}
+	if got := readFile(t, p); got != commented {
+		t.Errorf("file changed:\n%s", got)
+	}
+	entries, err := os.ReadDir(filepath.Dir(p))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(entries) != 1 {
+		t.Errorf("directory holds %d entries, want only the config file", len(entries))
+	}
+}
+
+func TestEditAsRootNewFileNotChowned(t *testing.T) {
+	calls := fakeOwnerSeams(t, 0, nil)
+	p := filepath.Join(t.TempDir(), "imapio.yaml")
+	if code, _, errOut := runCmd(t, p, "domain-add", "example.com"); code != 0 {
+		t.Fatalf("stderr %q", errOut)
+	}
+	if len(*calls) != 0 {
+		t.Errorf("chown called for a new file: %+v", *calls)
+	}
+}
