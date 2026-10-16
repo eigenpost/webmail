@@ -1,0 +1,33 @@
+# Production site (spec 016, T014). IMAPIO_SITE is the public address, e.g. mail.example.com;
+# Caddy gets and renews its certificate. "localhost" uses Caddy's own CA for local trials.
+{
+	# Optional: behind Cloudflare. Uncomment and paste Cloudflare's current ranges
+	# (https://www.cloudflare.com/ips/) so Caddy passes the real client IP on.
+	# servers {
+	# 	trusted_proxies static 173.245.48.0/20 2400:cb00::/32
+	# 	client_ip_headers CF-Connecting-IP X-Forwarded-For
+	# }
+}
+
+{$IMAPIO_SITE} {
+	encode zstd gzip
+
+	header {
+		Strict-Transport-Security "max-age=31536000"
+		X-Content-Type-Options nosniff
+		Referrer-Policy no-referrer
+		X-Frame-Options DENY
+		-Server
+	}
+
+	handle /api/* {
+		# Caddy replaces any X-Forwarded-For from untrusted clients with the real one.
+		reverse_proxy backend:8080
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}

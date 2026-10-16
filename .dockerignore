@@ -1,0 +1,10 @@
+.git
+**/node_modules
+frontend/dist
+backend/tmp
+bin
+.env
+.env.*
+config
+specs
+docs
