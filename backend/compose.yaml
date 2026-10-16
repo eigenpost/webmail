@@ -21,6 +21,8 @@ services:
       # Throwaway dev key; it encrypts only this stack's disposable data.
       IMAPIO_MASTER_KEY: n5GnWrxpKgbQa+8Yr4ji9sCI3LucCFTRj2IibUNGvOU=
       IMAPIO_COOKIE_SECURE: "false"
+      # Access lists and mail servers (spec 016); read at start.
+      IMAPIO_CONFIG: /src/imapio.dev.yaml
     volumes:
       - .:/src
       - go-mod:/go/pkg/mod

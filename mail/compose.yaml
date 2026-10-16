@@ -1,12 +1,13 @@
-# Greenmail, a disposable IMAP server for development: test / testpass.
-# Published on :3143 for a local mail client; the backend uses greenmail:3143.
+# Greenmail, a disposable mail server for development: test@example.com (login test / testpass).
+# IMAP published on :3143 for a local mail client; the backend uses greenmail:3143 and SMTP on
+# greenmail:3025 (not published; only the backend sends).
 name: imapio-mail
 
 services:
   greenmail:
     image: greenmail/standalone:2.1.0
     environment:
-      GREENMAIL_OPTS: -Dgreenmail.setup.test.imap -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=test:testpass@example.com
+      GREENMAIL_OPTS: -Dgreenmail.setup.test.imap -Dgreenmail.setup.test.smtp -Dgreenmail.hostname=0.0.0.0 -Dgreenmail.users=test:testpass@example.com
     ports:
       - "3143:3143"
     networks: [imapio]
