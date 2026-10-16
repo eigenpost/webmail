@@ -23,6 +23,12 @@ import (
 )
 
 func main() {
+	// `imapio config ...` edits the operator configuration and exits
+	// (specs/016 R9); anything else starts the server.
+	if len(os.Args) > 1 && os.Args[1] == "config" {
+		os.Exit(config.RunCommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv("IMAPIO_CONFIG")))
+	}
+
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
 	// --- Operator configuration (specs/016 R1) ---
