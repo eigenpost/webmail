@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -22,7 +23,7 @@ import (
 // this package's other handler test files.
 type fakeAuthService struct {
 	LoginFunc                   func(req auth.LoginRequest) (auth.LoginResult, error)
-	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string) (auth.LoginResult, error)
+	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string, clientIP netip.Addr) (auth.LoginResult, error)
 	LogoutFunc                  func(token string) error
 	CurrentUserFunc             func(token string) (auth.User, error)
 	ListAccountsFunc            func(userID string) ([]auth.AccountSummary, error)
@@ -46,9 +47,9 @@ func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (aut
 	panic("fakeAuthService: LoginFunc not set")
 }
 
-func (f *fakeAuthService) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (auth.LoginResult, error) {
+func (f *fakeAuthService) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string, clientIP netip.Addr) (auth.LoginResult, error) {
 	if f.CompleteTwoFactorLoginFunc != nil {
-		return f.CompleteTwoFactorLoginFunc(pendingLoginToken, code)
+		return f.CompleteTwoFactorLoginFunc(pendingLoginToken, code, clientIP)
 	}
 	panic("fakeAuthService: CompleteTwoFactorLoginFunc not set")
 }

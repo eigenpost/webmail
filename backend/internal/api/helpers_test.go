@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func bodyLimitRoutes() map[string]http.Handler {
 		VerifyTwoFactorFunc: func(userID, code string) ([]string, error) {
 			return []string{"recovery-1"}, nil
 		},
-		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.LoginResult, error) {
+		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string, _ netip.Addr) (auth.LoginResult, error) {
 			return auth.LoginResult{
 				Session:              auth.Session{Token: "token", UserID: "user-1", ExpiresAt: time.Now().Add(time.Hour)},
 				AccessToken:          "access",

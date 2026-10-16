@@ -85,7 +85,13 @@ func main() {
 	var credentialStore auth.Store
 	var imapPool *pool.Pool
 	var hub *live.Hub
-	authOpts := []auth.ServiceOption{auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig)}
+	authOpts := []auth.ServiceOption{
+		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig),
+		// Failed sign-ins and wrong two-factor codes are slowed per address
+		// and per client IP (specs/016 R6); a limit with attempts 0 is off
+		// and was warned about when the configuration loaded.
+		auth.WithLimits(operatorConfig.Limits()),
+	}
 	// closer ends live watches, then the pool's sessions, on logout,
 	// account removal and credential updates; its hub is set below once
 	// the hub exists, before the server starts.
@@ -111,7 +117,9 @@ func main() {
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		credentialStore = store
 
-		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies()))
+		// The client IP the limits count comes from X-Forwarded-For only on
+		// connections from a trustProxy range.
+		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies())))
 
 		// Every access-token request is checked against the sign-in lists
 		// loaded at this start; a refused User's sessions end (specs/016

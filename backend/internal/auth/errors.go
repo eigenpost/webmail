@@ -1,6 +1,9 @@
 package auth
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // ErrInvalidCredentials is returned by Login/AddAccount/UpdateCredentials
 // when a live connect attempt fails for a credentials reason (bad username
@@ -108,3 +111,17 @@ var ErrUserNotFound = fmt.Errorf("auth: user not found")
 // ErrSignInAddressTaken is wrapped by Store.SetSignInAddress when another
 // User already has the address (spec 016's unique users.sign_in_address).
 var ErrSignInAddressTaken = fmt.Errorf("auth: sign-in address already belongs to another user")
+
+// ErrTooManyAttempts is returned by Login and CompleteTwoFactorLogin when
+// the address or the client IP has reached its failure limit (specs/016
+// R6). Nothing was looked up or dialled. From CompleteTwoFactorLogin it also
+// means the pending sign-in was cancelled.
+type ErrTooManyAttempts struct {
+	// RetryAfter is how long until the oldest counted failure leaves the
+	// window and an attempt is accepted again.
+	RetryAfter time.Duration
+}
+
+func (e *ErrTooManyAttempts) Error() string {
+	return fmt.Sprintf("auth: too many attempts, retry after %s", e.RetryAfter)
+}

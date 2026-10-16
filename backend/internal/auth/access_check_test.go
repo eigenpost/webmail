@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/base64"
 	"errors"
+	"net/netip"
 	"strconv"
 	"testing"
 	"time"
@@ -149,7 +150,7 @@ func TestCompleteTwoFactorLogin_BlockedInBetween(t *testing.T) {
 	sessionsBefore := sessionCount(fs)
 
 	svc.lists = signInLists(t, blockAlice)
-	if _, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret)); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin error = %v, want ErrInvalidCredentials", err)
 	}
 	if n := sessionCount(fs); n != sessionsBefore {
@@ -158,7 +159,7 @@ func TestCompleteTwoFactorLogin_BlockedInBetween(t *testing.T) {
 
 	// Unblocking doesn't revive the pending sign-in.
 	svc.lists = signInLists(t, openLists)
-	if _, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret)); !errors.Is(err, ErrInvalidCredentials) {
+	if _, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{}); !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin after unblocking error = %v, want ErrInvalidCredentials", err)
 	}
 }

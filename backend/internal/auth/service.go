@@ -5,6 +5,7 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"net/netip"
 	"strings"
 	"sync"
 	"time"
@@ -22,6 +23,9 @@ import (
 type LoginRequest struct {
 	Email    string
 	Password string // never logged
+	// ClientIP is who is signing in, for the failure limits (specs/016
+	// R6). The zero value counts against the address only.
+	ClientIP netip.Addr
 }
 
 // LoginResult is returned by a successful (non-2FA-pending) Login, and by
@@ -112,15 +116,21 @@ type Service interface {
 	// ErrInvalidCredentials (FR-015, generic) for a rejected password, an
 	// address no servers were found for, or a server whose address the
 	// guarded dialer refused; the log says which. ErrUnavailable propagates
-	// as-is.
+	// as-is. Each ErrInvalidCredentials counts against limits.signin for the
+	// address and req.ClientIP (an invalid address for the IP only); once
+	// either has reached it, Login returns *ErrTooManyAttempts before any
+	// lookup or connection. A correct password resets the address's count.
 	Login(ctx context.Context, req LoginRequest) (LoginResult, error)
 
 	// CompleteTwoFactorLogin finishes a login that returned
 	// ErrTwoFactorRequired, given the PendingLoginToken and a TOTP code (or
 	// an unused recovery code). Returns a LoginResult (Session + a freshly
 	// minted access token) on success, exactly like Login's own successful
-	// return shape.
-	CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (LoginResult, error)
+	// return shape. A wrong code (TOTP or recovery) counts against
+	// limits.twoFactor for the pending login's address and clientIP; once
+	// either has reached it, the pending login is cancelled and
+	// *ErrTooManyAttempts returned.
+	CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string, clientIP netip.Addr) (LoginResult, error)
 
 	// Logout deletes the Session identified by token, if any (idempotent).
 	Logout(ctx context.Context, token string) error
@@ -253,7 +263,10 @@ func defaultSieveConnect(ctx context.Context, cfg sieve.SieveConfig) error {
 // this project's existing single-process deployment model (mirroring how
 // internal/imap's Session state is also single-process, not distributed).
 type pendingLogin struct {
-	userID    string
+	userID string
+	// subject is the User's sign-in address (or legacy IMAP username): the
+	// key its wrong codes are counted under.
+	subject   string
 	expiresAt time.Time
 }
 
@@ -302,6 +315,32 @@ type service struct {
 	// lists are the operator's sign-in lists (specs/016 R2, R5). nil lets
 	// every address sign in.
 	lists SignInLists
+
+	// signInLimit/twoFactorLimit slow repeated failures (specs/016 R6).
+	// nil limits nothing.
+	signInLimit    *Limiter
+	twoFactorLimit *Limiter
+}
+
+// WithLimits sets the sign-in and two-factor failure limits. A disabled
+// limit (Attempts 0) never refuses.
+func WithLimits(l config.Limits) ServiceOption {
+	return func(s *service) {
+		clock := WithLimiterClock(func() time.Time { return s.now() })
+		s.signInLimit = NewLimiter(l.SignIn, clock)
+		s.twoFactorLimit = NewLimiter(l.TwoFactor, clock)
+	}
+}
+
+// addressKey and ipKey are the limiters' keys for an address and a client
+// IP; an unknown IP has no key.
+func addressKey(addr string) string { return "address:" + addr }
+
+func ipKey(ip netip.Addr) string {
+	if !ip.IsValid() {
+		return ""
+	}
+	return "ip:" + ip.Unmap().String()
 }
 
 // SignInLists decides who may sign in (specs/016 R2). *config.Config
@@ -399,11 +438,47 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		return LoginResult{}, err
 	}
 
+	ip := ipKey(req.ClientIP)
 	addr, err := config.NormalizeAddress(req.Email)
 	if err != nil {
+		// Counted against the client only: there is no address to count.
+		if _, wait, ok := s.signInLimit.Acquire(ip); !ok {
+			return LoginResult{}, s.tooManyAttempts(ctx, "sign-in", "", wait)
+		}
 		slog.Default().InfoContext(ctx, "auth: login refused: not an email address")
 		return LoginResult{}, ErrInvalidCredentials
 	}
+	// The limit comes before the lists, any lookup and any connection
+	// (data-model.md "Sign-in order"). The attempt counts as a failure
+	// unless it is handed back below.
+	attempt, wait, ok := s.signInLimit.Acquire(addressKey(addr), ip)
+	if !ok {
+		return LoginResult{}, s.tooManyAttempts(ctx, "sign-in", addr, wait)
+	}
+	result, err := s.login(ctx, addr, req.Password)
+	switch {
+	case errors.Is(err, ErrInvalidCredentials):
+		// A failure: the attempt stays counted.
+	case err == nil, errors.As(err, new(*ErrTwoFactorRequired)):
+		// The password was right: the address starts over; the client's
+		// count only loses this attempt.
+		attempt.Release()
+		s.signInLimit.Reset(addressKey(addr))
+	default:
+		// The server or the database failed, not the person.
+		attempt.Release()
+	}
+	return result, err
+}
+
+// tooManyAttempts logs a refusal by a failure limit and returns its error.
+func (s *service) tooManyAttempts(ctx context.Context, limit, addr string, wait time.Duration) error {
+	slog.Default().InfoContext(ctx, "auth: login refused: too many failed attempts", "limit", limit, "domain", domainOf(addr), "retryAfter", wait.String())
+	return &ErrTooManyAttempts{RetryAfter: wait}
+}
+
+// login is Login after normalisation and the failure limit.
+func (s *service) login(ctx context.Context, addr, password string) (LoginResult, error) {
 	// The sign-in lists come before any lookup, resolve or connection
 	// (specs/016 T008, FR-007): a refused domain never reaches discovery.
 	if !s.signInAllowed(addr) {
@@ -416,7 +491,7 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		return LoginResult{}, err
 	}
 
-	if err := s.connectIMAP(ctx, target.sessionConfig(req.Password, s.dial(target.imap.host))); err != nil {
+	if err := s.connectIMAP(ctx, target.sessionConfig(password, s.dial(target.imap.host))); err != nil {
 		var unavailable *imap.ErrUnavailable
 		switch {
 		case errors.Is(err, discovery.ErrBlockedAddress):
@@ -434,7 +509,7 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		return LoginResult{}, ErrInvalidCredentials
 	}
 
-	user, err := s.recordSignIn(ctx, addr, target, req.Password)
+	user, err := s.recordSignIn(ctx, addr, target, password)
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: %w", err)
 	}
@@ -444,7 +519,7 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		return LoginResult{}, fmt.Errorf("auth: login: %w", err)
 	}
 	if hasCred && len(cred.TOTPSecretEncrypted) > 0 {
-		token, err := s.beginPendingLogin(user.ID)
+		token, err := s.beginPendingLogin(user.ID, user.SignInSubject())
 		if err != nil {
 			return LoginResult{}, fmt.Errorf("auth: login: %w", err)
 		}
@@ -692,7 +767,7 @@ func (s *service) MintAccessToken(ctx context.Context, user User) (string, time.
 // beginPendingLogin records a new pending two-factor login for userID and
 // returns its opaque token (contracts/auth-engine.go.md's
 // ErrTwoFactorRequired.PendingLoginToken).
-func (s *service) beginPendingLogin(userID string) (string, error) {
+func (s *service) beginPendingLogin(userID, subject string) (string, error) {
 	token, err := GenerateSessionToken()
 	if err != nil {
 		return "", err
@@ -703,7 +778,7 @@ func (s *service) beginPendingLogin(userID string) (string, error) {
 	if s.pending == nil {
 		s.pending = make(map[string]pendingLogin)
 	}
-	s.pending[token] = pendingLogin{userID: userID, expiresAt: s.now().Add(pendingLoginTTL)}
+	s.pending[token] = pendingLogin{userID: userID, subject: subject, expiresAt: s.now().Add(pendingLoginTTL)}
 	return token, nil
 }
 
@@ -735,78 +810,97 @@ func (s *service) issueSession(ctx context.Context, userID string) (Session, err
 // validates code as either a current TOTP code or an unused recovery code,
 // and, on success, issues a Session exactly like Login's own
 // session-issuance path (issueSession).
-func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (LoginResult, error) {
+func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string, clientIP netip.Addr) (LoginResult, error) {
 	if err := ctx.Err(); err != nil {
 		return LoginResult{}, err
 	}
 
-	userID, ok := s.lookupPendingLogin(pendingLoginToken)
+	pending, ok := s.lookupPendingLogin(pendingLoginToken)
 	if !ok {
 		return LoginResult{}, ErrInvalidCredentials
 	}
+	// Over the limit, the pending sign-in ends: after the wait the person
+	// signs in with the password again (specs/016 R6).
+	attempt, wait, ok := s.twoFactorLimit.Acquire(addressKey(pending.subject), ipKey(clientIP))
+	if !ok {
+		s.consumePendingLogin(pendingLoginToken)
+		return LoginResult{}, s.tooManyAttempts(ctx, "two-factor", pending.subject, wait)
+	}
+	result, wrongCode, err := s.completeTwoFactorLogin(ctx, pendingLoginToken, pending.userID, code)
+	if !wrongCode {
+		attempt.Release()
+	}
+	if err == nil {
+		s.twoFactorLimit.Reset(addressKey(pending.subject))
+	}
+	return result, err
+}
 
+// completeTwoFactorLogin is CompleteTwoFactorLogin after the failure limit;
+// wrongCode reports a failure that counts against it.
+func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken, userID, code string) (_ LoginResult, wrongCode bool, _ error) {
 	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, userID)
 	if err != nil || !hasCred || len(cred.TOTPSecretEncrypted) == 0 {
 		// The pending login was for a User whose Two-Factor Credential has
 		// since been removed (e.g. an administrator's recovery action) --
 		// no code can complete it.
-		return LoginResult{}, ErrInvalidCredentials
+		return LoginResult{}, false, ErrInvalidCredentials
 	}
 
 	// The lists are checked again: the User may have been blocked between
 	// the password and the code (specs/016 T008).
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
-		return LoginResult{}, fmt.Errorf("auth: complete two-factor login: %w", err)
+		return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: %w", err)
 	}
 	if subject := user.SignInSubject(); !s.signInAllowed(subject) {
 		s.consumePendingLogin(pendingLoginToken)
 		slog.Default().InfoContext(ctx, "auth: two-factor login refused: the sign-in lists do not allow the user", "domain", domainOf(subject))
-		return LoginResult{}, ErrInvalidCredentials
+		return LoginResult{}, false, ErrInvalidCredentials
 	}
 
 	if s.verifyTOTPOrRecoveryCode(ctx, userID, cred, code) {
 		s.consumePendingLogin(pendingLoginToken)
 		session, err := s.issueSession(ctx, userID)
 		if err != nil {
-			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: issue session: %w", err)
+			return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: issue session: %w", err)
 		}
 
 		accessToken, accessTokenExpiresAt, err := s.mintAccessToken(user)
 		if err != nil {
-			return LoginResult{}, fmt.Errorf("auth: complete two-factor login: mint access token: %w", err)
+			return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: mint access token: %w", err)
 		}
 
 		return LoginResult{
 			Session:              session,
 			AccessToken:          accessToken,
 			AccessTokenExpiresAt: accessTokenExpiresAt,
-		}, nil
+		}, false, nil
 	}
 
-	return LoginResult{}, ErrInvalidCredentials
+	return LoginResult{}, true, ErrInvalidCredentials
 }
 
-// lookupPendingLogin returns the userID a still-valid (unexpired)
+// lookupPendingLogin returns the still-valid (unexpired) pending login
 // pendingLoginToken was issued for, without consuming it -- an incorrect
 // code should not invalidate the token, letting the caller retry within
-// pendingLoginTTL.
-func (s *service) lookupPendingLogin(token string) (string, bool) {
+// pendingLoginTTL (and the two-factor limit).
+func (s *service) lookupPendingLogin(token string) (pendingLogin, bool) {
 	if token == "" {
-		return "", false
+		return pendingLogin{}, false
 	}
 	s.pendingMu.Lock()
 	defer s.pendingMu.Unlock()
 
 	entry, ok := s.pending[token]
 	if !ok {
-		return "", false
+		return pendingLogin{}, false
 	}
 	if !entry.expiresAt.After(s.now()) {
 		delete(s.pending, token)
-		return "", false
+		return pendingLogin{}, false
 	}
-	return entry.userID, true
+	return entry, true
 }
 
 // consumePendingLogin deletes token from the in-memory pending-login map --

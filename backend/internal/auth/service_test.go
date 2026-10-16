@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"reflect"
 	"sync"
@@ -227,7 +228,7 @@ func TestServiceLogin_ConcurrentPendingLoginMap(t *testing.T) {
 			}
 
 			code := currentTOTPCode(t, users[i].secret)
-			session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, code)
+			session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, code, netip.Addr{})
 			if err != nil {
 				t.Errorf("CompleteTwoFactorLogin (goroutine %d) error = %v, want nil", i, err)
 				return
@@ -1244,7 +1245,7 @@ func TestServiceCompleteTwoFactorLogin_ValidTOTPCode(t *testing.T) {
 		t.Fatalf("Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret))
+	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{})
 	if err != nil {
 		t.Fatalf("CompleteTwoFactorLogin: %v", err)
 	}
@@ -1267,7 +1268,7 @@ func TestServiceCompleteTwoFactorLogin_WrongCodeRejected(t *testing.T) {
 		t.Fatalf("Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, "000000")
+	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, "000000", netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(wrong code) error = %v, want ErrInvalidCredentials", err)
 	}
@@ -1276,7 +1277,7 @@ func TestServiceCompleteTwoFactorLogin_WrongCodeRejected(t *testing.T) {
 func TestServiceCompleteTwoFactorLogin_UnknownOrExpiredToken(t *testing.T) {
 	svc, _ := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
 
-	_, err := svc.CompleteTwoFactorLogin(context.Background(), "never-issued-token", "123456")
+	_, err := svc.CompleteTwoFactorLogin(context.Background(), "never-issued-token", "123456", netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(unknown token) error = %v, want ErrInvalidCredentials", err)
 	}
@@ -1298,7 +1299,7 @@ func TestServiceCompleteTwoFactorLogin_RecoveryCodeSingleUseConsumption(t *testi
 		t.Fatalf("Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode)
+	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode, netip.Addr{})
 	if err != nil {
 		t.Fatalf("CompleteTwoFactorLogin(recovery code): %v", err)
 	}
@@ -1313,7 +1314,7 @@ func TestServiceCompleteTwoFactorLogin_RecoveryCodeSingleUseConsumption(t *testi
 		t.Fatalf("second Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode)
+	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode, netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(reused recovery code) error = %v, want ErrInvalidCredentials", err)
 	}
@@ -1338,7 +1339,7 @@ func TestServiceCompleteTwoFactorLogin_PendingTokenExpires(t *testing.T) {
 
 	svc.now = func() time.Time { return base.Add(pendingLoginTTL + time.Second) }
 
-	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret))
+	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(expired token) error = %v, want ErrInvalidCredentials", err)
 	}

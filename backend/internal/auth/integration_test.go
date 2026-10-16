@@ -32,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"testing"
@@ -253,7 +254,7 @@ func TestService_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("totp.GenerateCode: %v", err)
 		}
-		if _, err := svc.CompleteTwoFactorLogin(ctx, twoFactorRequired.PendingLoginToken, completeCode); err != nil {
+		if _, err := svc.CompleteTwoFactorLogin(ctx, twoFactorRequired.PendingLoginToken, completeCode, netip.Addr{}); err != nil {
 			t.Fatalf("CompleteTwoFactorLogin error = %v, want nil", err)
 		}
 	}
