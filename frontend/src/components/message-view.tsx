@@ -59,7 +59,14 @@ import {
   setMessageFlags,
   throwApiError,
 } from '@/lib/api'
-import { decodeEncodedWords, formatBytes, headerText, parseMimeMessage, type ParsedMessage } from '@/lib/mime'
+import {
+  bytesToBinaryString,
+  decodeEncodedWords,
+  formatBytes,
+  headerText,
+  parseMimeMessage,
+  type ParsedMessage,
+} from '@/lib/mime'
 import { formatAddressListWithEmail } from '@/lib/format-address'
 import {
   AlertDialog,
@@ -502,7 +509,7 @@ export function MessageView({
 
         const bytes = concatChunks(chunks)
         // Byte-safe binary string: see lib/mime.ts's module doc comment.
-        const raw = new TextDecoder('iso-8859-1').decode(bytes)
+        const raw = bytesToBinaryString(bytes)
         if (controller.signal.aborted) return
         setBody({ key, view: { status: 'done', parsed: parseMimeMessage(raw), raw } })
       } catch (err) {
