@@ -378,6 +378,11 @@ type SessionConfig struct {
 	TLSMode   TLSMode
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
+	// server wiring passes a dialer that refuses private addresses for every
+	// host the operator's configuration doesn't name (specs/016 R3). TLS
+	// still verifies the certificate for Host, never the address dialled.
+	Dial DialFunc
 }
 
 // FetchWindow bounds a ListMessages call.

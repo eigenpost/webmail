@@ -3,6 +3,7 @@ package auth
 
 import (
 	"context"
+	"errors"
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
@@ -15,6 +16,17 @@ type User struct {
 	IsAdministrator  bool
 	CreatedAt        time.Time
 
+	// SignInAddress is the lower-cased address this User signs in with
+	// (spec 016, research R4), or nil for a User created before that spec
+	// who hasn't signed in since. Unique among Users when set.
+	SignInAddress *string
+
+	// PrimaryIMAPUsername is the IMAP username of the primary Mail Account,
+	// loaded with the User so the sign-in lists can be checked for a User
+	// without a SignInAddress (spec 016, research R5) without a second
+	// query. Empty if the User has no primary account.
+	PrimaryIMAPUsername string
+
 	// TwoFactorEnabled is a computed, not-persisted convenience field: true
 	// when this User has an active (not merely pending) Two-Factor
 	// Credential. It is populated by Service.CurrentUser (and left false by
@@ -24,6 +36,16 @@ type User struct {
 	// beyond contracts/auth-engine.go.md's minimal User shape, not a
 	// deviation from any documented field list.
 	TwoFactorEnabled bool
+}
+
+// SignInSubject is what the sign-in lists are checked against for this
+// User (spec 016 data-model.md): the sign-in address, or for a User without
+// one the primary IMAP username, which may not be an address.
+func (u User) SignInSubject() string {
+	if u.SignInAddress != nil {
+		return *u.SignInAddress
+	}
+	return u.PrimaryIMAPUsername
 }
 
 // MailAccount is one configured IMAP/SMTP/Sieve connection profile
@@ -142,11 +164,27 @@ type Store interface {
 
 	// FindUserByPrimaryIMAP looks up the User (if any) whose primary Mail
 	// Account matches (imapHost, imapUsername) -- the login-time lookup
-	// key (research.md §6). This is the one place a query spans across
+	// key (research.md §6). No match returns an error wrapping
+	// ErrUserNotFound. This is the one place a query spans across
 	// Users rather than being scoped to a single owner, by necessity: at
 	// login time the caller does not yet know which User (if any) they
 	// are.
 	FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error)
+
+	// FindUserBySignInAddress returns the User whose SignInAddress equals
+	// address (spec 016, research R4). The caller passes the address
+	// already normalised (lower-cased); the match is exact. Like
+	// FindUserByPrimaryIMAP it spans Users, because at login the caller
+	// doesn't yet know who they are. No match returns an error wrapping
+	// ErrUserNotFound.
+	FindUserBySignInAddress(ctx context.Context, address string) (User, error)
+
+	// SetSignInAddress records address (already lower-cased by the caller)
+	// as userID's SignInAddress. Setting the address the User already has
+	// is a no-op. If another User already has it, the error wraps
+	// ErrSignInAddressTaken and nothing changes; an unknown userID returns
+	// an error wrapping ErrUserNotFound.
+	SetSignInAddress(ctx context.Context, userID string, address string) error
 
 	// ListMailAccounts returns every Mail Account owned by ownerUserID
 	// (research.md §7).
@@ -172,6 +210,15 @@ type Store interface {
 	// B10). Only the secrets and CredentialStatus are written; host, port,
 	// TLS mode and username never change here.
 	UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
+
+	// UpdateMailAccountServers replaces accountID's (scoped to ownerUserID)
+	// connection settings at sign-in (spec 016, research R4 and R7): the
+	// IMAP host, port, TLS mode and username are always written; the SMTP
+	// host, port, TLS mode, username and secret are written when
+	// account.SMTPHost is set (all five must then be set) and kept
+	// otherwise. The IMAP secret, Sieve settings and CredentialStatus never
+	// change here.
+	UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
 	// SetMailAccountCredentialStatus updates only CredentialStatus for
 	// accountID, scoped to ownerUserID (used when a live connect attempt
@@ -243,4 +290,16 @@ type Store interface {
 	// has this IMAPUsername -- e.g. the operator's chosen person hasn't
 	// logged in yet.
 	PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (promoted bool, err error)
+}
+
+// checkSMTPSettings enforces UpdateMailAccountServers' all-or-nothing SMTP
+// rule, shared by every Store implementation.
+func checkSMTPSettings(a MailAccount) error {
+	set := []bool{a.SMTPHost != nil, a.SMTPPort != nil, a.SMTPTLSMode != nil, a.SMTPUsername != nil, a.SMTPSecretEncrypted != nil}
+	for _, s := range set[1:] {
+		if s != set[0] {
+			return errors.New("SMTP host, port, TLS mode, username and secret must be given together")
+		}
+	}
+	return nil
 }

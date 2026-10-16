@@ -9,6 +9,7 @@
 import type {
   AccountConfigRequest,
   AccountListItem,
+  AddAccountByEmailRequest,
   ApiErrorBody,
   ApiErrorCode,
   BulkActionRequest,
@@ -42,23 +43,28 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode | undefined
   /** Only set when the server returned a 422 `send_rejected` body's `rejected` map. */
   readonly rejected: Record<string, string> | undefined
+  /** A 429's `Retry-After` in seconds, when the server sent one. */
+  readonly retryAfterSeconds: number | undefined
 
   constructor({
     status,
     code,
     message,
     rejected,
+    retryAfterSeconds,
   }: {
     status: number
     code: ApiErrorCode | undefined
     message: string
     rejected?: Record<string, string>
+    retryAfterSeconds?: number
   }) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.rejected = rejected
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -331,7 +337,15 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   )
 }
 
+/** `Retry-After` as delta-seconds (the only form the backend sends); `undefined` otherwise. */
+function retryAfterSeconds(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After')
+  if (value === null || !/^\d+$/.test(value.trim())) return undefined
+  return Number(value.trim())
+}
+
 export async function throwApiError(response: Response): Promise<never> {
+  const retryAfter = response.status === 429 ? retryAfterSeconds(response) : undefined
   let parsed: unknown
   try {
     parsed = await response.json()
@@ -340,6 +354,7 @@ export async function throwApiError(response: Response): Promise<never> {
       status: response.status,
       code: undefined,
       message: `Request failed with status ${response.status}`,
+      retryAfterSeconds: retryAfter,
     })
   }
 
@@ -349,6 +364,7 @@ export async function throwApiError(response: Response): Promise<never> {
       code: parsed.error,
       message: parsed.message ?? `Request failed with status ${response.status}`,
       rejected: parsed.rejected,
+      retryAfterSeconds: retryAfter,
     })
   }
 
@@ -356,6 +372,7 @@ export async function throwApiError(response: Response): Promise<never> {
     status: response.status,
     code: undefined,
     message: `Request failed with status ${response.status}`,
+    retryAfterSeconds: retryAfter,
   })
 }
 
@@ -1193,9 +1210,10 @@ export async function getSession(baseUrl: string = DEFAULT_BASE_URL): Promise<Se
  * (`credentials: 'include'` per contracts/frontend-api.md's Auth section). Resolves
  * with either `{status: 'ok', userId}` or `{status: 'two_factor_required',
  * pendingLoginToken}` — both are documented success outcomes, not thrown errors.
- * Throws `ApiError{status: 401, code: 'invalid_credentials'}` or
+ * Throws `ApiError{status: 401, code: 'invalid_credentials'}`,
+ * `ApiError{status: 429, code: 'too_many_attempts', retryAfterSeconds}` or
  * `ApiError{status: 502, code: 'imap_unavailable'}` per
- * specs/003-account-management/contracts/auth-api.md.
+ * specs/016-client-sign-in/contracts/client-sign-in.md.
  */
 export async function login(req: LoginRequest, baseUrl: string = DEFAULT_BASE_URL): Promise<LoginResult> {
   const response = await send(`${baseUrl}/api/v1/auth/login`, {
@@ -1283,6 +1301,30 @@ export async function addAccount(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cfg),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AccountListItem
+}
+
+/**
+ * POST /api/v1/accounts with `{email, password}`: the backend finds the servers using
+ * the add-account lists (spec 016). Throws `ApiError` 403 `account_not_allowed`,
+ * 422 `discovery_failed` (resend with `addAccount`'s full shape) or 422 `invalid_account`.
+ */
+export async function addAccountByEmail(
+  request: AddAccountByEmailRequest,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AccountListItem> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
     },
     baseUrl,
   )

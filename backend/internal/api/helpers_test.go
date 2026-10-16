@@ -5,6 +5,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -42,7 +43,7 @@ func bodyLimitRoutes() map[string]http.Handler {
 		VerifyTwoFactorFunc: func(userID, code string) ([]string, error) {
 			return []string{"recovery-1"}, nil
 		},
-		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.LoginResult, error) {
+		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string, _ netip.Addr) (auth.LoginResult, error) {
 			return auth.LoginResult{
 				Session:              auth.Session{Token: "token", UserID: "user-1", ExpiresAt: time.Now().Add(time.Hour)},
 				AccessToken:          "access",
@@ -81,7 +82,7 @@ func TestRequestBodyLimits(t *testing.T) {
 		{name: "accounts add oversized", group: "accounts", method: http.MethodPost, path: "/api/v1/accounts", body: oversizedJSON(maxJSONBodyBytes), wantStatus: http.StatusRequestEntityTooLarge, wantError: "payload_too_large"},
 		{name: "accounts add normal", group: "accounts", method: http.MethodPost, path: "/api/v1/accounts", body: testAccountJSON, wantStatus: http.StatusCreated},
 		{name: "auth login oversized", group: "auth", method: http.MethodPost, path: "/api/v1/auth/login", body: oversizedJSON(maxJSONBodyBytes), wantStatus: http.StatusRequestEntityTooLarge, wantError: "payload_too_large"},
-		{name: "auth login normal", group: "auth", method: http.MethodPost, path: "/api/v1/auth/login", body: `{"imapHost":"imap.example.com","imapPort":993,"imapTlsMode":"tls","imapUsername":"alice@example.com","imapPassword":"wrong"}`, wantStatus: http.StatusUnauthorized, wantError: "invalid_credentials"},
+		{name: "auth login normal", group: "auth", method: http.MethodPost, path: "/api/v1/auth/login", body: `{"email":"alice@example.com","password":"wrong"}`, wantStatus: http.StatusUnauthorized, wantError: "invalid_credentials"},
 		{name: "auth 2fa oversized", group: "auth", method: http.MethodPost, path: "/api/v1/auth/login/2fa", body: oversizedJSON(maxJSONBodyBytes), wantStatus: http.StatusRequestEntityTooLarge, wantError: "payload_too_large"},
 		{name: "auth 2fa normal", group: "auth", method: http.MethodPost, path: "/api/v1/auth/login/2fa", body: `{"pendingLoginToken":"pending","code":"123456"}`, wantStatus: http.StatusOK},
 		{name: "2fa verify oversized", group: "2fa", method: http.MethodPost, path: "/api/v1/auth/2fa/verify", body: oversizedJSON(maxJSONBodyBytes), wantStatus: http.StatusRequestEntityTooLarge, wantError: "payload_too_large"},

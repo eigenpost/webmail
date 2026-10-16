@@ -405,6 +405,34 @@ func isTimeout(err error) bool {
 	return errors.As(err, &ne) && ne.Timeout()
 }
 
+// dialTLS opens the connection through cfg.Dial (a plain net.Dialer when
+// nil), both bounded by connectTimeout, and completes implicit TLS for
+// TLSModeTLS. The certificate is checked for cfg.Host, whatever address the
+// dialer connected to.
+func dialTLS(ctx context.Context, cfg SieveConfig, addr string) (net.Conn, error) {
+	dctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	dial := cfg.Dial
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	nc, err := dial(dctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.TLSMode != imap.TLSModeTLS {
+		return nc, nil
+	}
+	tc := tls.Client(nc, &tls.Config{ServerName: cfg.Host})
+	if err := tc.HandshakeContext(dctx); err != nil {
+		if cerr := nc.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+			err = errors.Join(err, cerr)
+		}
+		return nil, err
+	}
+	return tc, nil
+}
+
 // connect dials cfg's host, negotiates TLS per cfg.TLSMode (research.md
 // §16's shared TLSMode enum), reads the unsolicited capability greeting
 // (RFC 5804 §1.7), and authenticates via AUTHENTICATE when credentials are
@@ -426,17 +454,12 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 	}
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(port))
 
-	dialer := &net.Dialer{Timeout: connectTimeout}
-	var nc net.Conn
-	var err error
 	switch cfg.TLSMode {
-	case imap.TLSModeTLS:
-		nc, err = (&tls.Dialer{NetDialer: dialer}).DialContext(ctx, "tcp", addr)
-	case imap.TLSModeStartTLS, imap.TLSModeNone:
-		nc, err = dialer.DialContext(ctx, "tcp", addr)
+	case imap.TLSModeTLS, imap.TLSModeStartTLS, imap.TLSModeNone:
 	default:
 		return nil, nil, fmt.Errorf("sieve: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
+	nc, err := dialTLS(ctx, cfg, addr)
 	if err != nil {
 		if isCtxErr(err) && ctx.Err() != nil {
 			return nil, nil, fmt.Errorf("sieve: connect: %w", err)

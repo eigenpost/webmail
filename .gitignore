@@ -24,6 +24,9 @@ frontend/.vite/
 .env
 .env.*
 !.env.example
+!.env.*.example
+# The production access lists name client domains: operator data, never committed.
+/config/
 
 # --- Editor / OS ---
 .vscode/*

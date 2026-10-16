@@ -5,10 +5,12 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
@@ -446,4 +448,34 @@ func serverFilingEngine() *fakeEngine {
 // SMTP config and serverFilingEngine.
 func newTestSmtpHandler(sender smtp.Sender) http.Handler {
 	return NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig), fixedImapResolver(serverFilingEngine()), NewAccountLocks())
+}
+
+// TestSendMessage_SMTPNotConfigured: an account without an outgoing server
+// answers 409 smtp_not_configured (specs/016 contracts/client-sign-in.md)
+// without calling the Sender.
+func TestSendMessage_SMTPNotConfigured(t *testing.T) {
+	sender := &fakeSender{} // SendFunc intentionally unset: must not be called.
+	resolve := func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
+		return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", accountID, config.ErrSMTPNotConfigured)
+	}
+	handler := NewSmtpHandlers(sender, resolve, fixedImapResolver(serverFilingEngine()), NewAccountLocks())
+
+	reqBody, err := json.Marshal(sendMessageRequest{
+		From: "alice@example.com", To: []string{"bob@example.org"}, Subject: "Hi", TextBody: "Hello",
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	rec := postMessage(t, handler, "acct1", reqBody)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	var body sendMessageErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "smtp_not_configured" || body.Message == "" {
+		t.Errorf("body = %+v, want error smtp_not_configured with a message", body)
+	}
 }

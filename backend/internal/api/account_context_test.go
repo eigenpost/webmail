@@ -74,7 +74,7 @@ func TestSieve_ConcurrentRequestsOnOneAccount(t *testing.T) {
 			return []sieve.ScriptSummary{{Name: "main", Active: true}}, nil
 		},
 	}
-	h := RequireAccessToken(enc)(RequireAccountOwnership(lookup)(NewSieveHandlers(manager, resolve)))
+	h := RequireAccessToken(enc, AccessCheck{})(RequireAccountOwnership(lookup)(NewSieveHandlers(manager, resolve)))
 
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
@@ -127,7 +127,7 @@ func TestSieve_OtherUsersAccount_404(t *testing.T) {
 		t.Error("resolver must not run for another user's account")
 		return sieve.SieveConfig{}, nil
 	}
-	h := RequireAccessToken(enc)(RequireAccountOwnership(lookup)(NewSieveHandlers(&fakeManager{}, resolve)))
+	h := RequireAccessToken(enc, AccessCheck{})(RequireAccountOwnership(lookup)(NewSieveHandlers(&fakeManager{}, resolve)))
 
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-b", ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {

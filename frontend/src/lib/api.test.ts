@@ -2,6 +2,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   activateScript,
   addAccount,
+  addAccountByEmail,
   adminDisableTwoFactor,
   ApiError,
   authorizedFetch,
@@ -1229,13 +1230,7 @@ describe('api.ts', () => {
   })
 
   describe('login', () => {
-    const request: LoginRequest = {
-      imapHost: 'imap.example.com',
-      imapPort: 993,
-      imapTlsMode: 'tls',
-      imapUsername: 'alice@example.com',
-      imapPassword: 'hunter2',
-    }
+    const request: LoginRequest = { email: 'alice@example.com', password: 'hunter2' }
 
     it('POSTs the request with credentials: include and parses an "ok" result', async () => {
       const result: LoginResult = {
@@ -1253,6 +1248,10 @@ describe('api.ts', () => {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
+      })
+      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({
+        email: 'alice@example.com',
+        password: 'hunter2',
       })
       expect(returned).toEqual(result)
     })
@@ -1286,6 +1285,48 @@ describe('api.ts', () => {
         status: 502,
         code: 'imap_unavailable',
       })
+    })
+
+    it('reads Retry-After into retryAfterSeconds on 429 too_many_attempts', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'too_many_attempts', message: 'too many attempts' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '120' },
+        }),
+      )
+
+      await expect(login(request, BASE_URL)).rejects.toMatchObject({
+        status: 429,
+        code: 'too_many_attempts',
+        retryAfterSeconds: 120,
+      })
+    })
+
+    it('leaves retryAfterSeconds undefined on a 429 without Retry-After', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(429, { error: 'too_many_attempts', message: 'too many attempts' }),
+      )
+
+      const err = await login(request, BASE_URL).catch((caught: unknown) => caught)
+
+      expect(err).toBeInstanceOf(ApiError)
+      expect(err).toMatchObject({ status: 429, code: 'too_many_attempts' })
+      expect((err as ApiError).retryAfterSeconds).toBeUndefined()
+    })
+
+    it('leaves retryAfterSeconds undefined when a non-429 carries Retry-After', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'imap_unavailable', message: 'server unreachable' }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '120' },
+        }),
+      )
+
+      const err = await login(request, BASE_URL).catch((caught: unknown) => caught)
+
+      expect(err).toBeInstanceOf(ApiError)
+      expect(err).toMatchObject({ status: 502, code: 'imap_unavailable' })
+      expect((err as ApiError).retryAfterSeconds).toBeUndefined()
     })
   })
 
@@ -1346,7 +1387,7 @@ describe('api.ts', () => {
     it('GETs with a bearer Authorization header and parses accounts from a 200 response', async () => {
       const accounts: AccountListItem[] = [
         { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-        { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
+        { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'needs_update' },
       ]
       setAccessToken('token-abc')
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { accounts }))
@@ -1362,8 +1403,8 @@ describe('api.ts', () => {
 
   describe('addAccount', () => {
     const cfg: AccountConfigRequest = {
-      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'hunter2' },
-      smtp: { host: 'mail.hobby.example', port: 587, tlsMode: 'starttls', username: 'alice@hobby.example', secret: 'hunter2' },
+      imap: { host: 'mail.example.org', port: 993, tlsMode: 'tls', username: 'alice@example.org', secret: 'hunter2' },
+      smtp: { host: 'mail.example.org', port: 587, tlsMode: 'starttls', username: 'alice@example.org', secret: 'hunter2' },
       sieve: null,
     }
 
@@ -1371,7 +1412,7 @@ describe('api.ts', () => {
       setAccessToken('token-abc')
       const created: AccountListItem = {
         id: 'acct-2',
-        imapUsername: 'alice@hobby.example',
+        imapUsername: 'alice@example.org',
         isPrimary: false,
         credentialStatus: 'ok',
       }
@@ -1396,6 +1437,43 @@ describe('api.ts', () => {
         status: 422,
         code: 'invalid_account',
       })
+    })
+  })
+
+  describe('addAccountByEmail', () => {
+    it('POSTs {email, password} with a bearer Authorization header and parses the created account', async () => {
+      setAccessToken('token-abc')
+      const created: AccountListItem = {
+        id: 'acct-3',
+        imapUsername: 'bob@example.org',
+        isPrimary: false,
+        credentialStatus: 'ok',
+      }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, created))
+
+      const result = await addAccountByEmail({ email: 'bob@example.org', password: 'hunter2' }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-abc' },
+        body: JSON.stringify({ email: 'bob@example.org', password: 'hunter2' }),
+      })
+      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({
+        email: 'bob@example.org',
+        password: 'hunter2',
+      })
+      expect(result).toEqual(created)
+    })
+
+    it.each([
+      ['account_not_allowed', 403],
+      ['discovery_failed', 422],
+    ] as const)('throws ApiError %s (%d)', async (code, status) => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(status, { error: code, message: code }))
+
+      await expect(
+        addAccountByEmail({ email: 'bob@example.org', password: 'hunter2' }, BASE_URL),
+      ).rejects.toMatchObject({ status, code })
     })
   })
 
@@ -1445,7 +1523,7 @@ describe('api.ts', () => {
 
   describe('updateAccountCredentials', () => {
     const cfg: AccountConfigRequest = {
-      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'newpass' },
+      imap: { host: 'mail.example.org', port: 993, tlsMode: 'tls', username: 'alice@example.org', secret: 'newpass' },
       smtp: null,
       sieve: null,
     }

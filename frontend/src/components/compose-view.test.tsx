@@ -1,5 +1,6 @@
-import { render as rtlRender, screen, fireEvent, type RenderOptions } from '@testing-library/react'
-import { useState, type ReactElement } from 'react'
+import { render as rtlRender, screen, fireEvent, within, type RenderOptions } from '@testing-library/react'
+import { useState, type ReactElement, type ReactNode } from 'react'
+import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
 import { ComposeView, type ComposeViewProps } from '@/components/compose-view'
 import { NotifyProvider } from '@/components/notice-host'
@@ -25,9 +26,17 @@ function makeResult(overrides: Partial<UseSendMessageResult>): UseSendMessageRes
   }
 }
 
-/** Every render sits inside the app-level provider, as in the app. */
+/** Every render sits inside the app-level router and provider, as in the app. */
+function AppProviders({ children }: { children: ReactNode }) {
+  return (
+    <MemoryRouter initialEntries={['/']}>
+      <NotifyProvider>{children}</NotifyProvider>
+    </MemoryRouter>
+  )
+}
+
 function render(ui: ReactElement, options?: RenderOptions) {
-  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+  return rtlRender(ui, { wrapper: AppProviders, ...options })
 }
 
 function renderCompose(props: Partial<ComposeViewProps> = {}) {
@@ -333,6 +342,33 @@ describe('ComposeView', () => {
 
     expectBottomMessage('alert', 'danger', 'SMTP server closed the connection')
     expect(screen.getByLabelText('To')).toBeInTheDocument()
+  })
+
+  it('reports smtp_not_configured as "No outgoing server" with a Settings action to the account', () => {
+    mockedUseSendMessage.mockReturnValue(
+      makeResult({
+        status: 'error',
+        error: new ApiError({ status: 409, code: 'smtp_not_configured', message: 'no outgoing server' }),
+      }),
+    )
+
+    render(
+      <Routes>
+        <Route path="/" element={<ComposeView accountId="acct-1" fromAddress="alice@example.com" onClose={vi.fn()} />} />
+        <Route path="/accounts/acct-1" element={<p>Account acct-1 settings</p>} />
+      </Routes>,
+    )
+
+    const notice = screen
+      .getAllByRole('alert')
+      .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
+    if (notice === undefined) throw new Error('no bottom message')
+    expect(notice).toHaveAttribute('data-tone', 'danger')
+    expect(notice.firstElementChild?.textContent).toBe('No outgoing server')
+
+    fireEvent.click(within(notice).getByRole('button', { name: 'Settings' }))
+
+    expect(screen.getByText('Account acct-1 settings')).toBeInTheDocument()
   })
 
   it('keeps invalid_request inline in compose (field validation)', () => {

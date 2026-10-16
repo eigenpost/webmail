@@ -8,7 +8,7 @@
  * partially sent are bottom messages, as are send failures (the draft stays open); a
  * full send closes compose;
  * `send_rejected` (every recipient refused) and `invalid_request` stay inline, where the
- * user fixes the fields.
+ * user fixes the fields. `smtp_not_configured` (spec 016) offers the account's settings.
  *
  * Reply/Reply-All/Forward pre-fill (specs/008-message-actions-frontend):
  * `initialValues` seeds `to`/`cc`/`subject`/`body`/`attachments` when opened from
@@ -20,6 +20,7 @@
  * through App (spec 015), whose Save calls this instance's `saveDraft` handle.
  */
 import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useNavigate } from 'react-router'
 import {
   FileArchiveIcon,
   FileIcon,
@@ -133,6 +134,8 @@ function sendErrorText(error: ApiError): string | null {
       return 'Server unreachable'
     case 'reauth_required':
       return 'Sign in again'
+    case 'smtp_not_configured':
+      return 'No outgoing server'
     default:
       return error.message
   }
@@ -161,6 +164,7 @@ export function ComposeView({
 }: ComposeViewProps) {
   const { status, result, error, send, reset } = useSendMessage(accountId)
   const notify = useNotify()
+  const navigate = useNavigate()
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
   // The values this instance started from, kept to tell an edited draft from an
@@ -217,9 +221,14 @@ export function ComposeView({
       onClose()
     } else if (error !== null) {
       const text = sendErrorText(error)
-      if (text !== null) notify({ tone: 'danger', text, startedAt })
+      if (text === null) return
+      const action =
+        error.code === 'smtp_not_configured'
+          ? { label: 'Settings', onAction: () => navigate(`/accounts/${accountId}`) }
+          : undefined
+      notify({ tone: 'danger', text, action, startedAt })
     }
-  }, [status, result, error, notify, onClose])
+  }, [status, result, error, notify, onClose, navigate, accountId])
 
   function handleDiscard() {
     reset()

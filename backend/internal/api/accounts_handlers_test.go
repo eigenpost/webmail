@@ -2,12 +2,15 @@ package api
 
 import (
 	"encoding/json"
+	"errors"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"strings"
 	"testing"
 
 	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/config"
 )
 
 func TestHandleListAccounts_OK(t *testing.T) {
@@ -18,7 +21,7 @@ func TestHandleListAccounts_OK(t *testing.T) {
 			}
 			return []auth.AccountSummary{
 				{ID: "acct1", IMAPUsername: "alice@example.com", IsPrimary: true, CredentialStatus: "ok"},
-				{ID: "acct2", IMAPUsername: "alice@hobby.example", IsPrimary: false, CredentialStatus: "needs_update"},
+				{ID: "acct2", IMAPUsername: "alice@example.org", IsPrimary: false, CredentialStatus: "needs_update"},
 			}, nil
 		},
 	}
@@ -64,8 +67,8 @@ func TestHandleListAccounts_Unauthenticated(t *testing.T) {
 
 func addAccountRequestJSON() string {
 	return `{
-		"imap": {"host": "mail.hobby.example", "port": 993, "tlsMode": "tls", "username": "alice@hobby.example", "secret": "hunter3"},
-		"smtp": {"host": "mail.hobby.example", "port": 587, "tlsMode": "starttls", "username": "alice@hobby.example", "secret": "smtp-secret"},
+		"imap": {"host": "mail.example.org", "port": 993, "tlsMode": "tls", "username": "alice@example.org", "secret": "hunter3"},
+		"smtp": {"host": "mail.example.org", "port": 587, "tlsMode": "starttls", "username": "alice@example.org", "secret": "smtp-secret"},
 		"sieve": null
 	}`
 }
@@ -76,16 +79,16 @@ func TestHandleAddAccount_Created(t *testing.T) {
 			if userID != "user-1" {
 				t.Errorf("AddAccount got userID = %q, want %q", userID, "user-1")
 			}
-			if cfg.IMAP.Host != "mail.hobby.example" || cfg.IMAP.Username != "alice@hobby.example" || cfg.IMAP.Secret != "hunter3" {
+			if cfg.IMAP.Host != "mail.example.org" || cfg.IMAP.Username != "alice@example.org" || cfg.IMAP.Secret != "hunter3" {
 				t.Errorf("AddAccount got IMAP cfg = %+v, unexpected", cfg.IMAP)
 			}
-			if cfg.SMTP == nil || cfg.SMTP.Host != "mail.hobby.example" || cfg.SMTP.Secret != "smtp-secret" {
+			if cfg.SMTP == nil || cfg.SMTP.Host != "mail.example.org" || cfg.SMTP.Secret != "smtp-secret" {
 				t.Errorf("AddAccount got SMTP cfg = %+v, unexpected", cfg.SMTP)
 			}
 			if cfg.Sieve != nil {
 				t.Errorf("AddAccount got Sieve cfg = %+v, want nil", cfg.Sieve)
 			}
-			return auth.AccountSummary{ID: "acct2", IMAPUsername: "alice@hobby.example", IsPrimary: false, CredentialStatus: "ok"}, nil
+			return auth.AccountSummary{ID: "acct2", IMAPUsername: "alice@example.org", IsPrimary: false, CredentialStatus: "ok"}, nil
 		},
 	}
 	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
@@ -251,7 +254,7 @@ func TestHandleUpdateCredentials_NoContent(t *testing.T) {
 	if gotUserID != "user-1" || gotAccountID != "acct2" {
 		t.Errorf("UpdateCredentials got (%q, %q), want (%q, %q)", gotUserID, gotAccountID, "user-1", "acct2")
 	}
-	if gotCfg.IMAP.Host != "mail.hobby.example" || gotCfg.IMAP.Secret != "hunter3" {
+	if gotCfg.IMAP.Host != "mail.example.org" || gotCfg.IMAP.Secret != "hunter3" {
 		t.Errorf("UpdateCredentials got IMAP cfg = %+v, unexpected", gotCfg.IMAP)
 	}
 }
@@ -329,5 +332,119 @@ func TestHandleUpdateCredentials_Unauthenticated(t *testing.T) {
 
 	if rec.Code != http.StatusUnauthorized {
 		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
+	}
+}
+
+// A null field counts as absent, so a short body with "imap": null is still
+// the short shape.
+func TestHandleAddAccount_NullFieldsAreAbsent(t *testing.T) {
+	called := false
+	svc := &fakeAuthService{
+		AddAccountByAddressFunc: func(string, string, string) (auth.AccountSummary, error) {
+			called = true
+			return auth.AccountSummary{ID: "acct2"}, nil
+		},
+	}
+	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts", strings.NewReader(`{"email": "alice@example.com", "password": "hunter3", "imap": null, "sieve": null}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+	if rec.Code != http.StatusCreated || !called {
+		t.Fatalf("status = %d, called = %v; want 201 via AddAccountByAddress", rec.Code, called)
+	}
+}
+
+func TestHandleAddAccount_ShortShapeRoutedToAddAccountByAddress(t *testing.T) {
+	svc := &fakeAuthService{
+		AddAccountByAddressFunc: func(userID, email, password string) (auth.AccountSummary, error) {
+			if userID != "user-1" || email != "alice@example.com" || password != "hunter3" {
+				t.Errorf("AddAccountByAddress(%q, %q, %q), unexpected", userID, email, password)
+			}
+			return auth.AccountSummary{ID: "acct2", IMAPUsername: "alice@example.com", CredentialStatus: "ok"}, nil
+		},
+	}
+	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
+
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts", strings.NewReader(`{"email": "alice@example.com", "password": "hunter3"}`))
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusCreated {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusCreated, rec.Body.String())
+	}
+}
+
+func TestHandleAddAccount_ErrorMapping(t *testing.T) {
+	cases := []struct {
+		name   string
+		err    error
+		status int
+		code   string
+	}{
+		{"not allowed", auth.ErrAccountNotAllowed, http.StatusForbidden, "account_not_allowed"},
+		{"discovery failed", fmt.Errorf("%w: %w", auth.ErrDiscoveryFailed, errors.New("nothing")), http.StatusUnprocessableEntity, "discovery_failed"},
+		{"invalid account", &auth.ErrInvalidAccount{Err: errors.New("rejected")}, http.StatusUnprocessableEntity, "invalid_account"},
+		{"not an address", fmt.Errorf("auth: add account: %w", config.ErrInvalidAddress), http.StatusBadRequest, "invalid_request"},
+	}
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			svc := &fakeAuthService{
+				AddAccountByAddressFunc: func(string, string, string) (auth.AccountSummary, error) { return auth.AccountSummary{}, tc.err },
+				AddAccountFunc:          func(string, auth.AccountConfig) (auth.AccountSummary, error) { return auth.AccountSummary{}, tc.err },
+			}
+			handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
+			for _, body := range []string{`{"email": "alice@example.com", "password": "hunter3"}`, addAccountRequestJSON()} {
+				req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts", strings.NewReader(body))
+				rec := httptest.NewRecorder()
+				handler.ServeHTTP(rec, req)
+				if rec.Code != tc.status {
+					t.Fatalf("status = %d, want %d; body = %s", rec.Code, tc.status, rec.Body.String())
+				}
+				var got apiErrorBody
+				if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+					t.Fatalf("json.Unmarshal: %v", err)
+				}
+				if got.Error != tc.code {
+					t.Errorf("error = %q, want %q", got.Error, tc.code)
+				}
+			}
+		})
+	}
+}
+
+// The body is the short shape when email is present and the full shape when
+// imap is; both, neither, or a field of the other shape is a 400 without
+// calling the service.
+func TestHandleAddAccount_AmbiguousBodies_400(t *testing.T) {
+	imapPart := `"imap": {"host": "mail.example.com", "port": 993, "tlsMode": "tls", "username": "alice@example.com", "secret": "hunter3"}`
+	bodies := map[string]string{
+		"both":                `{"email": "alice@example.com", "password": "hunter3", ` + imapPart + `}`,
+		"neither":             `{}`,
+		"password only":       `{"password": "hunter3"}`,
+		"smtp only":           `{"smtp": {"host": "mail.example.com", "port": 465, "tlsMode": "tls", "username": "alice@example.com", "secret": "hunter3"}}`,
+		"email with smtp":     `{"email": "alice@example.com", "password": "hunter3", "smtp": {"host": "mail.example.com", "port": 465, "tlsMode": "tls", "username": "alice@example.com", "secret": "x"}}`,
+		"imap with password":  `{"password": "hunter3", ` + imapPart + `}`,
+		"email, no password":  `{"email": "alice@example.com"}`,
+		"imap, bad tls mode":  `{"imap": {"host": "mail.example.com", "port": 993, "tlsMode": "ssl", "username": "alice@example.com", "secret": "hunter3"}}`,
+		"null email, no imap": `{"email": null, "password": "hunter3"}`,
+	}
+	for name, body := range bodies {
+		t.Run(name, func(t *testing.T) {
+			svc := &fakeAuthService{} // any call panics
+			handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts", strings.NewReader(body))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want 400; body = %s", rec.Code, rec.Body.String())
+			}
+			var got apiErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("json.Unmarshal: %v", err)
+			}
+			if got.Error != "invalid_request" {
+				t.Errorf("error = %q, want invalid_request", got.Error)
+			}
+		})
 	}
 }

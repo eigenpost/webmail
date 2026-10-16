@@ -127,7 +127,7 @@ describe('NavUser', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'bob.jones@hobby.example', isPrimary: false, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'bob.jones@example.org', isPrimary: false, credentialStatus: 'ok' },
         ],
       }),
     )
@@ -138,7 +138,7 @@ describe('NavUser', () => {
     await openSwitchAccountSubmenu()
 
     expect(screen.getByText('Bob Jones')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('bob.jones@hobby.example'))
+    fireEvent.click(screen.getByText('bob.jones@example.org'))
 
     expect(setActiveAccountId).toHaveBeenCalledWith('acct-2')
   })
@@ -178,7 +178,7 @@ describe('NavUser', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'needs_update' },
         ],
       }),
     )

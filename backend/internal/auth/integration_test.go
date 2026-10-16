@@ -32,6 +32,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
 	"os"
 	"testing"
@@ -66,7 +67,7 @@ func integrationStore(t *testing.T) *PostgresStore {
 	}
 	if err := pool.Ping(ctx); err != nil {
 		pool.Close()
-		t.Fatalf("pool.Ping: %v (is the postgres container from backend/compose.test.yaml running and migrated -- backend/migrations/0001_account_management.up.sql?)", err)
+		t.Fatalf("pool.Ping: %v (is the postgres container from backend/compose.test.yaml running with backend/migrations/ applied?)", err)
 	}
 	t.Cleanup(pool.Close)
 
@@ -95,6 +96,7 @@ func integrationService(t *testing.T, store *PostgresStore, connectIMAP imapConn
 		connectSMTP:     func(ctx context.Context, cfg smtp.SMTPConfig) error { return nil },
 		connectSieve:    func(ctx context.Context, cfg sieve.SieveConfig) error { return nil },
 		pending:         make(map[string]pendingLogin),
+		resolver:        &fakeResolver{},
 	}
 }
 
@@ -139,13 +141,7 @@ func TestService_Integration(t *testing.T) {
 	// --- Login (first-time) creates a new User + primary Mail Account. ---
 	svc := integrationService(t, store, alwaysOKConnect)
 
-	loginReq := LoginRequest{
-		IMAPHost:     "integration-test.example.com",
-		IMAPPort:     993,
-		IMAPTLSMode:  imap.TLSModeTLS,
-		IMAPUsername: fmt.Sprintf("alice-integration-%d", runID),
-		IMAPSecret:   "alicepass",
-	}
+	loginReq := LoginRequest{Email: fmt.Sprintf("alice-integration-%d@example.com", runID), Password: "alicepass"}
 	loginResult, err := svc.Login(ctx, loginReq)
 	if err != nil {
 		t.Fatalf("Login (first-time) error = %v, want nil", err)
@@ -258,20 +254,15 @@ func TestService_Integration(t *testing.T) {
 		if err != nil {
 			t.Fatalf("totp.GenerateCode: %v", err)
 		}
-		if _, err := svc.CompleteTwoFactorLogin(ctx, twoFactorRequired.PendingLoginToken, completeCode); err != nil {
+		if _, err := svc.CompleteTwoFactorLogin(ctx, twoFactorRequired.PendingLoginToken, completeCode, netip.Addr{}); err != nil {
 			t.Fatalf("CompleteTwoFactorLogin error = %v, want nil", err)
 		}
 	}
 
 	// --- Admin disables 2FA for lockout recovery. ---
-	adminUsername := fmt.Sprintf("admin-integration-%d", runID)
-	adminLoginReq := LoginRequest{
-		IMAPHost:     "integration-test-admin.example.com",
-		IMAPPort:     993,
-		IMAPTLSMode:  imap.TLSModeTLS,
-		IMAPUsername: adminUsername,
-		IMAPSecret:   "adminpass",
-	}
+	// The fake resolver logs in with the full address.
+	adminUsername := fmt.Sprintf("admin-integration-%d@example.org", runID)
+	adminLoginReq := LoginRequest{Email: adminUsername, Password: "adminpass"}
 	adminLoginResult, err := svc.Login(ctx, adminLoginReq)
 	if err != nil {
 		t.Fatalf("Login (admin) error = %v, want nil", err)
@@ -376,13 +367,7 @@ func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) 
 	runID := time.Now().UnixNano()
 	svc := integrationService(t, store, alwaysOKConnect)
 
-	loginResult, err := svc.Login(ctx, LoginRequest{
-		IMAPHost:     "integration-test.example.com",
-		IMAPPort:     993,
-		IMAPTLSMode:  imap.TLSModeTLS,
-		IMAPUsername: fmt.Sprintf("alice-b10-integration-%d", runID),
-		IMAPSecret:   "alicepass",
-	})
+	loginResult, err := svc.Login(ctx, LoginRequest{Email: fmt.Sprintf("alice-b10-integration-%d@example.com", runID), Password: "alicepass"})
 	if err != nil {
 		t.Fatalf("Login error = %v, want nil", err)
 	}
@@ -457,4 +442,19 @@ func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) 
 	if stored.SMTPHost == nil || *stored.SMTPHost != "integration-test-2.example.com" {
 		t.Errorf("stored SMTP host changed by a credentials update: %v", stored.SMTPHost)
 	}
+}
+
+// TestPostgresStore_Integration_SignInAddress runs the sign-in address
+// Store contract (sign_in_address_test.go) against the real schema: set,
+// find, a clash on the unique index, and unset users never clashing.
+func TestPostgresStore_Integration_SignInAddress(t *testing.T) {
+	store := integrationStore(t)
+	checkSignInAddressStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
+}
+
+// TestPostgresStore_Integration_UpdateMailAccountServers runs the
+// UpdateMailAccountServers contract (login_test.go) against PostgreSQL.
+func TestPostgresStore_Integration_UpdateMailAccountServers(t *testing.T) {
+	store := integrationStore(t)
+	checkUpdateMailAccountServersStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
 }

@@ -1091,7 +1091,12 @@ func writeInternalError(w http.ResponseWriter, r *http.Request, err error) {
 	})
 }
 
+// writeJSON writes v as the JSON response body. A 5xx body's message is
+// replaced by a generic one (publicServerError), for every endpoint.
 func writeJSON(w http.ResponseWriter, status int, v any) {
+	if status >= http.StatusInternalServerError {
+		v = publicServerError(status, v)
+	}
 	w.Header().Set("Content-Type", "application/json")
 	w.WriteHeader(status)
 	if err := json.NewEncoder(w).Encode(v); err != nil {

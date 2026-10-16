@@ -8,6 +8,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
@@ -74,6 +75,14 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 		msg.Date = time.Now()
 
 		cfg, err := resolveConfig(r.Context(), accountID)
+		if errors.Is(err, config.ErrSMTPNotConfigured) {
+			// No outgoing server stored: nothing is sent (specs/016 R7).
+			writeJSON(w, http.StatusConflict, map[string]any{
+				"error":   "smtp_not_configured",
+				"message": "this account has no outgoing server",
+			})
+			return
+		}
 		if err != nil {
 			// Store or decryption failure: nothing to do with the server.
 			writeInternalError(w, r, err)

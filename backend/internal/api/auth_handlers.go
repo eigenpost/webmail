@@ -4,7 +4,10 @@ import (
 	"errors"
 	"fmt"
 	"log/slog"
+	"math"
 	"net/http"
+	"net/netip"
+	"strconv"
 	"strings"
 	"time"
 
@@ -18,54 +21,74 @@ import (
 // in any real deployment; false is only for local development over plain
 // HTTP, where a Secure cookie would otherwise be silently discarded by the
 // browser (see auth.NewSessionCookie's doc comment).
-func NewAuthHandlers(service auth.Service, secureCookies bool) http.Handler {
+func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandlerOption) http.Handler {
+	var o authHandlerOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service, secureCookies))
-	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service, secureCookies))
+	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service, secureCookies, o.trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
-	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service))
+	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies))
 
 	return mux
 }
 
-// loginRequestBody mirrors contracts/auth-api.md's POST /api/v1/auth/login
-// request shape.
-type loginRequestBody struct {
-	IMAPHost     string `json:"imapHost"`
-	IMAPPort     int    `json:"imapPort"`
-	IMAPTLSMode  string `json:"imapTlsMode"`
-	IMAPUsername string `json:"imapUsername"`
-	IMAPPassword string `json:"imapPassword"` // never logged
+// AuthHandlerOption configures NewAuthHandlers.
+type AuthHandlerOption func(*authHandlerOptions)
+
+type authHandlerOptions struct {
+	trustProxy []netip.Prefix
 }
 
-func handleLogin(service auth.Service, secureCookies bool) http.HandlerFunc {
+// WithTrustedProxies sets the proxy ranges whose X-Forwarded-For header
+// names the client the failure limits count against (ClientIP). Without it
+// the connection's address is the client.
+func WithTrustedProxies(p []netip.Prefix) AuthHandlerOption {
+	return func(o *authHandlerOptions) { o.trustProxy = append([]netip.Prefix(nil), p...) }
+}
+
+// writeTooManyAttempts writes 429 too_many_attempts with Retry-After in
+// whole seconds, rounded up (specs/016 contracts/client-sign-in.md).
+func writeTooManyAttempts(w http.ResponseWriter, e *auth.ErrTooManyAttempts) {
+	seconds := int64(math.Ceil(e.RetryAfter.Seconds()))
+	if seconds < 1 {
+		seconds = 1
+	}
+	w.Header().Set("Retry-After", strconv.FormatInt(seconds, 10))
+	writeJSON(w, http.StatusTooManyRequests, map[string]any{
+		"error":   "too_many_attempts",
+		"message": "too many attempts",
+	})
+}
+
+// loginRequestBody is POST /api/v1/auth/login's request
+// (specs/016 contracts/client-sign-in.md): an address and a password,
+// nothing else.
+type loginRequestBody struct {
+	Email    string `json:"email"`
+	Password string `json:"password"` // never logged
+}
+
+func handleLogin(service auth.Service, secureCookies bool, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req loginRequestBody
-		if !decodeJSON(w, r, &req, invalidRequestBody) {
+		// Unknown fields (the removed server fields among them) are a
+		// malformed request, not silently ignored.
+		if !decodeStrictJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
 
-		tlsMode, err := parseTLSMode(req.IMAPTLSMode)
-		if err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": err.Error(),
-			})
-			return
-		}
-
-		result, err := service.Login(r.Context(), auth.LoginRequest{
-			IMAPHost:     req.IMAPHost,
-			IMAPPort:     req.IMAPPort,
-			IMAPTLSMode:  tlsMode,
-			IMAPUsername: req.IMAPUsername,
-			IMAPSecret:   req.IMAPPassword,
-		})
+		result, err := service.Login(r.Context(), auth.LoginRequest{Email: req.Email, Password: req.Password, ClientIP: ClientIP(r, trustProxy)})
 		if err != nil {
 			var twoFactor *auth.ErrTwoFactorRequired
 			var unavailable *imap.ErrUnavailable
+			var tooMany *auth.ErrTooManyAttempts
 			switch {
+			case errors.As(err, &tooMany):
+				writeTooManyAttempts(w, tooMany)
 			case errors.As(err, &twoFactor):
 				// Still 200 OK per contracts/auth-api.md -- this is a
 				// normal, expected step of the login flow, not an error.
@@ -113,14 +136,19 @@ type completeTwoFactorLoginRequestBody struct {
 // it authenticates via the pendingLoginToken carried in the request body
 // instead of a session cookie (tasks.md T040), exactly like
 // POST /api/v1/auth/login itself.
-func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool) http.HandlerFunc {
+func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		var req completeTwoFactorLoginRequestBody
 		if !decodeJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
 
-		result, err := service.CompleteTwoFactorLogin(r.Context(), req.PendingLoginToken, req.Code)
+		result, err := service.CompleteTwoFactorLogin(r.Context(), req.PendingLoginToken, req.Code, ClientIP(r, trustProxy))
+		var tooMany *auth.ErrTooManyAttempts
+		if errors.As(err, &tooMany) {
+			writeTooManyAttempts(w, tooMany)
+			return
+		}
 		if err != nil {
 			// Deliberately generic (FR-015 applies to the second factor too,
 			// contracts/auth-api.md): invalid/expired pendingLoginToken and
@@ -164,7 +192,7 @@ func handleLogout(service auth.Service, secureCookies bool) http.HandlerFunc {
 // "give me a fresh access token" (this endpoint is the two-tier auth
 // design's only refresh mechanism -- there is no separate /auth/refresh
 // endpoint, by design).
-func handleGetSession(service auth.Service) http.HandlerFunc {
+func handleGetSession(service auth.Service, secureCookies bool) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(auth.SessionCookieName)
 		if err != nil {
@@ -174,7 +202,7 @@ func handleGetSession(service auth.Service) http.HandlerFunc {
 
 		user, err := service.CurrentUser(r.Context(), cookie.Value)
 		if err != nil {
-			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			writeUnauthenticated(w, err, secureCookies)
 			return
 		}
 

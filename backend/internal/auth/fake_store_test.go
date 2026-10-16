@@ -75,7 +75,17 @@ func (f *fakeStore) CreateUserWithPrimaryAccount(ctx context.Context, account Ma
 	f.users[userID] = user
 	f.mailAccounts[accountID] = account
 
-	return user, account, nil
+	return f.withPrimary(user), account, nil
+}
+
+// withPrimary fills the fields a Store loads with the User from its primary
+// account (User.PrimaryIMAPUsername), as PostgresStore's join does. f.mu
+// must be held.
+func (f *fakeStore) withPrimary(u User) User {
+	if a, ok := f.mailAccounts[u.PrimaryAccountID]; ok {
+		u.PrimaryIMAPUsername = a.IMAPUsername
+	}
+	return u
 }
 
 func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -87,9 +97,9 @@ func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
 
 	u, ok := f.users[id]
 	if !ok {
-		return User{}, fmt.Errorf("auth: fakeStore: user %q not found", id)
+		return User{}, fmt.Errorf("auth: fakeStore: user %q not found: %w", id, ErrUserNotFound)
 	}
-	return u, nil
+	return f.withPrimary(u), nil
 }
 
 func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error) {
@@ -105,10 +115,49 @@ func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUse
 			continue
 		}
 		if account.IMAPHost == imapHost && account.IMAPUsername == imapUsername {
-			return u, nil
+			return f.withPrimary(u), nil
 		}
 	}
-	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s", imapUsername, imapHost)
+	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, ErrUserNotFound)
+}
+
+func (f *fakeStore) FindUserBySignInAddress(ctx context.Context, address string) (User, error) {
+	if err := ctx.Err(); err != nil {
+		return User{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, u := range f.users {
+		if u.SignInAddress != nil && *u.SignInAddress == address {
+			return f.withPrimary(u), nil
+		}
+	}
+	return User{}, fmt.Errorf("auth: fakeStore: no user with sign-in address %s: %w", address, ErrUserNotFound)
+}
+
+// SetSignInAddress mirrors the unique index on users.sign_in_address: an
+// address another User holds is refused, the User's own is a no-op.
+func (f *fakeStore) SetSignInAddress(ctx context.Context, userID string, address string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	u, ok := f.users[userID]
+	if !ok {
+		return fmt.Errorf("auth: fakeStore: set sign-in address: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	for id, other := range f.users {
+		if id != userID && other.SignInAddress != nil && *other.SignInAddress == address {
+			return fmt.Errorf("auth: fakeStore: set sign-in address for user %q: %w", userID, ErrSignInAddressTaken)
+		}
+	}
+	stored := address
+	u.SignInAddress = &stored
+	f.users[userID] = u
+	return nil
 }
 
 func (f *fakeStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
@@ -199,6 +248,35 @@ func (f *fakeStore) UpdateMailAccountCredentials(ctx context.Context, ownerUserI
 		existing.CredentialStatus = account.CredentialStatus
 	} else {
 		existing.CredentialStatus = CredentialStatusOK
+	}
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := checkSMTPSettings(account); err != nil {
+		return fmt.Errorf("auth: fakeStore: update mail account servers: %w", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+	}
+	existing.IMAPHost = account.IMAPHost
+	existing.IMAPPort = account.IMAPPort
+	existing.IMAPTLSMode = account.IMAPTLSMode
+	existing.IMAPUsername = account.IMAPUsername
+	if account.SMTPHost != nil {
+		existing.SMTPHost = account.SMTPHost
+		existing.SMTPPort = account.SMTPPort
+		existing.SMTPTLSMode = account.SMTPTLSMode
+		existing.SMTPUsername = account.SMTPUsername
+		existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
 	}
 	f.mailAccounts[accountID] = existing
 	return nil
