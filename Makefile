@@ -1,7 +1,8 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
 .PHONY: up down db-down logs seed dev-backend dev-frontend build build-backend build-frontend \
-        test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend
+        test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend \
+        access domain-add domain-remove allow block unlist
 
 DB       = docker compose -f database/compose.yaml
 MAIL     = docker compose -f mail/compose.yaml
@@ -38,6 +39,36 @@ logs:
 seed:
 	$(GO_CACHES)
 	$(MAIL) run --rm seed go run ./cmd/seed $(if $(FORCE),-force)
+
+# --- Access lists (spec 016): edit the operator config, then restart the backend ---
+# make domain-add DOMAIN=example.com     make allow LIST=signin ENTRY='*.example.net'
+# make domain-remove DOMAIN=example.com  make block LIST=signin ENTRY=bob@example.com
+# make access                            make unlist LIST=signin ENTRY=bob@example.com
+# LIST is signin or addAccount. PROD=1 edits the production file (compose.prod.yaml).
+
+ifeq ($(PROD),1)
+CONFIG_CMD = docker compose -f compose.prod.yaml run --rm config
+RESTART    = docker compose -f compose.prod.yaml restart backend
+else
+CONFIG_CMD = $(BACKEND) exec -T backend go run ./cmd/server config
+RESTART    = $(BACKEND) restart backend
+endif
+
+need = $(if $($(1)),,$(error $(1) is required, e.g. $(1)=$(2)))
+
+access:
+	$(CONFIG_CMD) show
+
+domain-add domain-remove:
+	$(call need,DOMAIN,example.com)
+	$(CONFIG_CMD) $@ $(DOMAIN)
+	$(RESTART)
+
+allow block unlist:
+	$(call need,LIST,signin)
+	$(call need,ENTRY,example.com)
+	$(CONFIG_CMD) $@ $(LIST) '$(ENTRY)'
+	$(RESTART)
 
 # --- Without Docker (needs Go, Node, Postgres; backend reads backend/.env) ---
 
