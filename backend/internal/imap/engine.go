@@ -40,6 +40,13 @@ type Engine interface {
 	// directly from the IMAP literal per Research §4; callers MUST Close it.
 	FetchBodyPart(ctx context.Context, folder string, uid uint32, partPath string) (io.ReadCloser, BodyPartMeta, error)
 
+	// FetchStructure returns one message's decoded headers and MIME parts
+	// with each part's role and the text/HTML bodies to show (specs/017
+	// contracts/message-parts.md, structure.go). Never sets \Seen. A
+	// non-zero uidValidity is checked like SetFlags'; a missing UID is
+	// ErrNotFound.
+	FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (MessageStructure, error)
+
 	// Capabilities returns the cached capability set from the last connect,
 	// for API-layer diagnostics / feature-gating decisions (Research §6).
 	Capabilities(ctx context.Context) (map[string]bool, error)
@@ -506,13 +513,11 @@ type MessageSummary struct {
 	Snippet string
 	// BodyStructure is the MIME part tree, fetched on demand.
 	BodyStructure *BodyStructure
-	// HasAttachments reports whether any MIME part in the message qualifies
-	// as an attachment (see attachments.go's hasAttachment), computed from
-	// the same BODYSTRUCTURE fetched alongside Envelope/Flags/Snippet —
-	// never a second round trip. Mirrors the frontend's own
-	// isAttachment rule (lib/mime.ts) so a message never disagrees with
-	// itself about whether it "has an attachment" depending on which view
-	// is looking.
+	// HasAttachments reports whether any MIME part in the message has the
+	// attachment role (attachments.go's hasAttachment, structure.go's
+	// partRole), computed from the same BODYSTRUCTURE fetched alongside
+	// Envelope/Flags/Snippet — never a second round trip. The structure
+	// route uses the same roles, so the list and the reading pane agree.
 	HasAttachments bool
 	// PreviewPending is set when the list was fetched with
 	// FetchWindow.DeferPreviews: Snippet is empty because it was not

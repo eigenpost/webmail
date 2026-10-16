@@ -44,6 +44,7 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/previews", handleFetchPreviews(resolve, cfg.previewParallelism))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/structure", handleFetchStructure(resolve))
 	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/flags", handleSetFlags(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/search", handleSearch(resolve))
@@ -813,6 +814,96 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 			if _, err := io.Copy(w, body); err != nil {
 				slog.Default().Warn("api: streaming body part failed", "accountID", r.PathValue("accountID"), "folder", folder, "uid", uid, "error", err)
 			}
+		})
+	}
+}
+
+// structureResponse is GET .../messages/{uid}/structure's body (specs/017
+// contracts/message-parts.md): absent headers and bodies are omitted.
+type structureResponse struct {
+	Headers structureHeaders        `json:"headers"`
+	Size    int64                   `json:"size"`
+	Text    string                  `json:"text,omitempty"`
+	HTML    string                  `json:"html,omitempty"`
+	Parts   []structurePartResponse `json:"parts"`
+}
+
+type structureHeaders struct {
+	From       string `json:"from,omitempty"`
+	To         string `json:"to,omitempty"`
+	Cc         string `json:"cc,omitempty"`
+	Subject    string `json:"subject,omitempty"`
+	Date       string `json:"date,omitempty"`
+	MessageID  string `json:"messageId,omitempty"`
+	InReplyTo  string `json:"inReplyTo,omitempty"`
+	References string `json:"references,omitempty"`
+	ReplyTo    string `json:"replyTo,omitempty"`
+}
+
+type structurePartResponse struct {
+	Path        string `json:"path"`
+	Type        string `json:"type"`
+	Charset     string `json:"charset,omitempty"`
+	Size        uint32 `json:"size"`
+	Disposition string `json:"disposition,omitempty"`
+	Filename    string `json:"filename,omitempty"`
+	ContentID   string `json:"contentId,omitempty"`
+	Role        string `json:"role"`
+}
+
+func newStructureResponse(st imap.MessageStructure) structureResponse {
+	h := st.Headers
+	out := structureResponse{
+		Headers: structureHeaders{
+			From: h.From, To: h.To, Cc: h.Cc, Subject: h.Subject, Date: h.Date,
+			MessageID: h.MessageID, InReplyTo: h.InReplyTo, References: h.References, ReplyTo: h.ReplyTo,
+		},
+		Size:  st.Size,
+		Text:  st.Text,
+		HTML:  st.HTML,
+		Parts: make([]structurePartResponse, 0, len(st.Parts)),
+	}
+	for _, p := range st.Parts {
+		out.Parts = append(out.Parts, structurePartResponse{
+			Path: p.Path, Type: p.Type, Charset: p.Charset, Size: p.Size,
+			Disposition: p.Disposition, Filename: p.Filename, ContentID: p.ContentID,
+			Role: string(p.Role),
+		})
+	}
+	return out
+}
+
+// handleFetchStructure implements GET .../messages/{uid}/structure
+// (specs/017 contracts/message-parts.md). The optional uidValidity query
+// parameter is checked like the action routes' body field (specs/012):
+// a mismatch is 409 uid_validity_changed.
+func handleFetchStructure(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		folder := r.PathValue("folder")
+		uid, ok := parseUID(w, r)
+		if !ok {
+			return
+		}
+		var uidValidity uint32
+		if v := r.URL.Query().Get("uidValidity"); v != "" {
+			n, err := strconv.ParseUint(v, 10, 32)
+			if err != nil {
+				writeJSON(w, http.StatusBadRequest, map[string]any{
+					"error":   "bad_request",
+					"message": "invalid uidValidity query parameter: " + strconv.Quote(v),
+				})
+				return
+			}
+			uidValidity = uint32(n)
+		}
+
+		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
+			st, err := engine.FetchStructure(r.Context(), folder, uid, uidValidity)
+			if err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, newStructureResponse(st))
 		})
 	}
 }

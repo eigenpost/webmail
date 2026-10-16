@@ -871,6 +871,12 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 		changedSince, _ = strconv.ParseInt(m[1], 10, 64)
 	}
 	wantModSeq := strings.Contains(itemsUpper, "MODSEQ") || changedSince >= 0
+	extras := fetchExtras{
+		bodyStructure: strings.Contains(itemsUpper, "BODYSTRUCTURE"),
+		header:        strings.Contains(itemsUpper, "[HEADER]"),
+	}
+	// A BODY[...] section without .PEEK sets \Seen (RFC 3501 §6.4.5).
+	markSeen := strings.Contains(itemsUpper, "BODY[")
 
 	selected := cs.selected
 	folder := s.visible(cs, s.resolveFolder(selected))
@@ -884,7 +890,7 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 		s.writeFetchResponse(w, 1, Message{
 			UID:  1,
 			Body: "Subject: fake\r\n\r\nHello, streaming world! This is a fake IMAP body.\r\n",
-		}, false, false, false, true, false, 0, 0, false, false)
+		}, false, false, false, true, false, 0, 0, false, false, extras)
 		writeLine(w, tag+" OK FETCH completed")
 		w.Flush()
 		return
@@ -902,7 +908,10 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 		if changedSince >= 0 && m.ModSeq <= uint64(changedSince) {
 			continue
 		}
-		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody, wantSnippet, snippetOffset, snippetSize, wantContentTypeHeaders, wantModSeq)
+		if markSeen {
+			m = s.markSeen(selected, m)
+		}
+		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody, wantSnippet, snippetOffset, snippetSize, wantContentTypeHeaders, wantModSeq, extras)
 	}
 
 	writeLine(w, tag+" OK FETCH completed")
@@ -1758,6 +1767,7 @@ func (s *Server) writeFetchResponse(
 	wantSnippet bool, snippetOffset, snippetSize int,
 	wantContentTypeHeaders bool,
 	wantModSeq bool,
+	extras fetchExtras,
 ) {
 	s.mu.Lock()
 	s.fetchedUIDs = append(s.fetchedUIDs, m.UID)
@@ -1777,6 +1787,11 @@ func (s *Server) writeFetchResponse(
 	}
 	if wantModSeq {
 		fmt.Fprintf(&b, " MODSEQ (%d)", max(m.ModSeq, 1))
+	}
+
+	if extras.bodyStructure {
+		b.WriteString(" BODYSTRUCTURE ")
+		b.WriteString(bodyStructure(m.Body, true))
 	}
 
 	fmt.Fprintf(w, "* %d FETCH (%s", seq, b.String())
@@ -1841,8 +1856,47 @@ func (s *Server) writeFetchResponse(
 		w.Flush()
 	}
 
+	if extras.header {
+		header := headerBlock(m.Body) + "\r\n\r\n"
+		fmt.Fprintf(w, " BODY[HEADER] {%d}\r\n", len(header))
+		w.Flush()
+		w.WriteString(header)
+		w.Flush()
+	}
+
 	writeLine(w, ")")
 	w.Flush()
+}
+
+// fetchExtras are FETCH items writeFetchResponse answers beyond its
+// original ones: BODYSTRUCTURE (always the extended form) and the
+// BODY[HEADER] section.
+type fetchExtras struct {
+	bodyStructure bool
+	header        bool
+}
+
+// markSeen adds \Seen to the stored message m in folder, as a FETCH of a
+// BODY[...] section without .PEEK does, and returns the updated message.
+func (s *Server) markSeen(folder string, m Message) Message {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	idx := s.findFolderIndexLocked(folder)
+	if idx < 0 {
+		return m
+	}
+	for i := range s.folders[idx].Messages {
+		stored := &s.folders[idx].Messages[i]
+		if stored.UID != m.UID {
+			continue
+		}
+		if !containsFold(stored.Flags, `\Seen`) {
+			stored.Flags = append(stored.Flags, `\Seen`)
+			s.bumpModSeqLocked(idx, i)
+		}
+		return *stored
+	}
+	return m
 }
 
 // textPortion returns everything in body after the first header/body

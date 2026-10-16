@@ -221,6 +221,17 @@ func (l *Lease) FetchBodyPart(ctx context.Context, folder string, uid uint32, pa
 	return rc, meta, err
 }
 
+func (l *Lease) FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (imap.MessageStructure, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return imap.MessageStructure{}, err
+	}
+	v, err := c.s.FetchStructure(c.ctx, folder, uid, uidValidity)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
 func (l *Lease) Capabilities(ctx context.Context) (map[string]bool, error) {
 	c, err := l.begin(ctx)
 	if err != nil {

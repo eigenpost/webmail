@@ -105,6 +105,9 @@ type fakeEngine struct {
 	FetchMessagesByUIDFunc func(folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, error)
 	UIDValidity            uint32
 
+	// specs/017-safe-html-mail.
+	FetchStructureFunc func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error)
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -180,6 +183,16 @@ func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid uint3
 		return f.FetchBodyPartFunc(folder, uid, partPath)
 	}
 	panic("fakeEngine: FetchBodyPartFunc not set")
+}
+
+func (f *fakeEngine) FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (imap.MessageStructure, error) {
+	f.gotFolder = folder
+	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
+	if f.FetchStructureFunc != nil {
+		return f.FetchStructureFunc(folder, uid, uidValidity)
+	}
+	panic("fakeEngine: FetchStructureFunc not set")
 }
 
 func (f *fakeEngine) Capabilities(ctx context.Context) (map[string]bool, error) {
