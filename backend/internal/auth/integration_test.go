@@ -458,3 +458,10 @@ func TestPostgresStore_Integration_UpdateMailAccountServers(t *testing.T) {
 	store := integrationStore(t)
 	checkUpdateMailAccountServersStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
 }
+
+// TestPostgresStore_Integration_TrustedSenders runs the trusted senders
+// Store contract (trusted_senders_test.go) against 0003_trusted_senders.
+func TestPostgresStore_Integration_TrustedSenders(t *testing.T) {
+	store := integrationStore(t)
+	checkTrustedSendersStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
+}
