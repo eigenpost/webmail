@@ -4,8 +4,6 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"github.com/emersion/go-imap/v2"
-	"github.com/emersion/go-imap/v2/imapclient"
 	"github.com/imapio/imapio/backend/internal/imap/imaptest"
 	"strings"
 	"testing"
@@ -616,12 +614,26 @@ func TestListMessages_WithoutUsableSORTIsBounded(t *testing.T) {
 			if got, want := summaryUIDs(page), []uint32{20, 19, 18}; fmt.Sprint(got) != fmt.Sprint(want) {
 				t.Errorf("page UIDs = %v, want %v", got, want)
 			}
-			if fetched := srv.FetchedUIDs(); len(fetched) != 3 {
+			// Each message is fetched twice: summary, then its preview part.
+			if fetched := distinctUIDs(srv.FetchedUIDs()); len(fetched) != 3 {
 				t.Errorf("FETCHed %d message(s), want 3: %v", len(fetched), fetched)
 			}
 			assertNoWholeFolderFetch(t, srv)
 		})
 	}
+}
+
+// distinctUIDs is uids without repeats, in first-seen order.
+func distinctUIDs(uids []uint32) []uint32 {
+	seen := map[uint32]bool{}
+	var out []uint32
+	for _, uid := range uids {
+		if !seen[uid] {
+			seen[uid] = true
+			out = append(out, uid)
+		}
+	}
+	return out
 }
 
 // summaryUIDs returns the UIDs of summaries, in order.
@@ -890,8 +902,9 @@ func TestListMessages_ArrivalOrderWithoutSORT(t *testing.T) {
 	if want := []uint32{8, 7, 6, 5, 4, 3, 2, 1}; fmt.Sprint(got) != fmt.Sprint(want) {
 		t.Fatalf("paged UIDs = %v, want %v", got, want)
 	}
-	// 8 messages in pages of 3: every message fetched exactly once.
-	if fetched := srv.FetchedUIDs(); len(fetched) != 8 {
+	// 8 messages in pages of 3: every message fetched on exactly one page
+	// (twice there: summary, then its preview part).
+	if fetched := srv.FetchedUIDs(); len(fetched) != 16 || len(distinctUIDs(fetched)) != 8 {
 		t.Fatalf("FETCHed %d message(s) across all pages, want 8: %v", len(fetched), fetched)
 	}
 }
@@ -916,64 +929,6 @@ func TestListMessages_ArrivalOrderCursorSurvivesDeletion(t *testing.T) {
 	}
 }
 
-// TestMapFetchMessageBuffer_SinglePartPreviewFromBodyStructure: when the
-// server returns an empty HEADER.FIELDS section (Greenmail, for the quoted
-// field names go-imap sends), a single-part quoted-printable message's
-// preview is still decoded, using BODYSTRUCTURE's type and encoding.
-func TestMapFetchMessageBuffer_SinglePartPreviewFromBodyStructure(t *testing.T) {
-	qp := "Bonjour !\r\n\r\nQuick recap from today's caf=C3=A9 meeting.\r\n"
-	tests := []struct {
-		name    string
-		headers string
-		bs      imap.BodyStructure
-		want    string
-	}{
-		{
-			name: "empty header section, single-part QP structure",
-			bs:   &imap.BodyStructureSinglePart{Type: "text", Subtype: "plain", Params: map[string]string{"charset": "utf-8"}, Encoding: "QUOTED-PRINTABLE"},
-			want: "café",
-		},
-		{
-			name:    "header section present wins",
-			headers: "Content-Type: text/plain; charset=utf-8\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n",
-			bs:      &imap.BodyStructureSinglePart{Type: "text", Subtype: "plain", Encoding: "7BIT"},
-			want:    "café",
-		},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			b := &imapclient.FetchMessageBuffer{
-				UID:           1,
-				BodyStructure: tt.bs,
-				BodySection: []imapclient.FetchBodySectionBuffer{
-					{Section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierText}, Bytes: []byte(qp)},
-					{Section: &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader}, Bytes: []byte(tt.headers)},
-				},
-			}
-			got := mapFetchMessageBuffer(b).Snippet
-			if !strings.Contains(got, tt.want) || strings.Contains(got, "=C3=A9") {
-				t.Fatalf("Snippet = %q, want it to contain %q, decoded", got, tt.want)
-			}
-		})
-	}
-}
-
-func TestContentHeadersFromBodyStructure(t *testing.T) {
-	if got := contentHeadersFromBodyStructure(&imap.BodyStructureMultiPart{Subtype: "alternative"}); got != nil {
-		t.Fatalf("multipart = %q, want nil", got)
-	}
-	if got := contentHeadersFromBodyStructure(nil); got != nil {
-		t.Fatalf("nil = %q, want nil", got)
-	}
-	got := string(contentHeadersFromBodyStructure(&imap.BodyStructureSinglePart{
-		Type: "TEXT", Subtype: "HTML", Params: map[string]string{"charset": "ISO-8859-1"}, Encoding: "BASE64",
-	}))
-	want := "Content-Type: text/html; charset=ISO-8859-1\r\nContent-Transfer-Encoding: base64\r\n"
-	if got != want {
-		t.Fatalf("got %q, want %q", got, want)
-	}
-}
-
 // TestUnknownFolderIsNotFound is B16: a folder the server answers NO
 // [NONEXISTENT] for, and a UID with no message, are ErrNotFound (404 at the
 // API), never ErrUnavailable (502), on every path that selects or targets
@@ -994,7 +949,7 @@ func TestUnknownFolderIsNotFound(t *testing.T) {
 	defer s.Close(context.Background())
 
 	fetchBody := func(folder string, uid uint32) error {
-		rc, _, err := s.FetchBodyPart(ctx, folder, uid, "")
+		rc, _, err := s.FetchBodyPart(ctx, folder, uid, 0, "")
 		if err == nil {
 			return rc.Close()
 		}

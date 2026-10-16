@@ -113,6 +113,9 @@ type ErrNotFound struct {
 	// UID is the missing message's UID; 0 when the folder itself is
 	// missing.
 	UID uint32
+	// Part is the missing part's path when the message exists but has no
+	// such (non-container) part; "" otherwise.
+	Part string
 	// Err is the server's response, when one caused this; nil when the
 	// absence was observed (e.g. no FETCH data for the UID).
 	Err error
@@ -120,9 +123,12 @@ type ErrNotFound struct {
 
 func (e *ErrNotFound) Error() string {
 	var what string
-	if e.UID != 0 {
+	switch {
+	case e.Part != "":
+		what = fmt.Sprintf("imap: part %q of message %d in %q not found", e.Part, e.UID, e.Folder)
+	case e.UID != 0:
 		what = fmt.Sprintf("imap: message %d not found in %q", e.UID, e.Folder)
-	} else {
+	default:
 		what = fmt.Sprintf("imap: folder %q not found", e.Folder)
 	}
 	if e.Err != nil {

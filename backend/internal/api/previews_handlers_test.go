@@ -149,14 +149,38 @@ func TestFetchPreviewsHandler_ParallelOverPool(t *testing.T) {
 	if previews := body["previews"].(map[string]any); len(previews) != 50 || !strings.Contains(previews["42"].(string), "body 42") {
 		t.Fatalf("got %d previews; uid 42 = %v", len(previews), previews["42"])
 	}
-	if n := srv.CountCommand("UID FETCH"); n != 3 {
-		t.Fatalf("UID FETCH count = %d, want 3 (50 UIDs over 3 leases)", n)
+	// Two per lease: BODYSTRUCTURE, then the text parts (all path "1").
+	if n := srv.CountCommand("UID FETCH"); n != 6 {
+		t.Fatalf("UID FETCH count = %d, want 6 (50 UIDs over 3 leases, 2 each)", n)
 	}
 	if n := srv.Logins(); n < 2 || n > 3 {
 		t.Fatalf("logins = %d, want 2 or 3 parallel sessions", n)
 	}
 	if _, inUse, _ := p.Stats("acct1"); inUse != 0 {
 		t.Fatalf("inUse = %d after the request, want 0", inUse)
+	}
+}
+
+// TestFetchPreviewsHandler_Charset is specs/017 T013 end to end: a
+// windows-1252 quoted-printable body comes back as UTF-8 text, without
+// U+FFFD.
+func TestFetchPreviewsHandler_Charset(t *testing.T) {
+	// "“Quoted” – priced at €42 — it’s café time…" in windows-1252, QP.
+	body := "Subject: Charset: windows-1252\r\nMIME-Version: 1.0\r\n" +
+		"Content-Type: text/plain; charset=windows-1252\r\nContent-Transfer-Encoding: quoted-printable\r\n\r\n" +
+		"=93Quoted=94 =96 priced at =8042 =97 it=92s caf=E9 time=85\r\n"
+	srv := imaptest.NewServer(t, imaptest.WithFolders([]imaptest.Folder{{Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true,
+		Messages: []imaptest.Message{{UID: 9, Subject: "Charset: windows-1252", Body: body}}}}))
+	defer srv.Close()
+	resolve, _ := poolResolver(t, srv, pool.Config{PerAccount: 2})
+
+	rec, out := postPreviews(t, NewImapHandlers(resolve), `{"uids":[9]}`)
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d: %s", rec.Code, rec.Body.String())
+	}
+	want := "\u201cQuoted\u201d \u2013 priced at \u20ac42 \u2014 it\u2019s caf\u00e9 time\u2026"
+	if got := out["previews"].(map[string]any)["9"]; got != want {
+		t.Fatalf("preview = %q, want %q", got, want)
 	}
 }
 

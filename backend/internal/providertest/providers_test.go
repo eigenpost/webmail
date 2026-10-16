@@ -768,7 +768,7 @@ func (h *harness) rawIn(t *testing.T, cfg imap.SessionConfig, folder string, uid
 		t.Fatalf("connect %s: %v", cfg.AccountID, err)
 	}
 	defer s.Close(context.Background())
-	rc, _, err := s.FetchBodyPart(h.ctx, folder, uid, "")
+	rc, _, err := s.FetchBodyPart(h.ctx, folder, uid, 0, "")
 	if err != nil {
 		t.Fatalf("load %s/%d: %v", folder, uid, err)
 	}

@@ -175,9 +175,10 @@ func (f *fakeEngine) FetchMessagesByUID(ctx context.Context, folder string, uids
 	panic("fakeEngine: FetchMessagesByUIDFunc not set")
 }
 
-func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
+func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid, uidValidity uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
 	f.gotFolder = folder
 	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
 	f.gotPartPath = partPath
 	if f.FetchBodyPartFunc != nil {
 		return f.FetchBodyPartFunc(folder, uid, partPath)

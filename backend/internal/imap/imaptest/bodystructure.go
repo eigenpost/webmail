@@ -267,3 +267,83 @@ func imapNString(s string) string {
 	}
 	return imapString(s)
 }
+
+// entity is one MIME entity: its header and its body bytes.
+type entity struct {
+	header textproto.Header
+	body   []byte
+}
+
+// parseEntity splits raw into header and body; raw that has no header is
+// all body, as bodyStructure treats it.
+func parseEntity(raw []byte) entity {
+	br := bufio.NewReader(bytes.NewReader(raw))
+	header, err := textproto.ReadHeader(br)
+	if err != nil {
+		return entity{body: raw}
+	}
+	rest, err := io.ReadAll(br)
+	if err != nil {
+		return entity{body: raw}
+	}
+	return entity{header: header, body: rest}
+}
+
+// mediaType is e's lower-cased Content-Type value, text/plain when absent.
+func (e entity) mediaType() string {
+	mediaType, _ := splitHeaderParams(headerValue(e.header, "Content-Type"))
+	if mediaType == "" {
+		return "text/plain"
+	}
+	return mediaType
+}
+
+// children are a multipart entity's parts, nil for anything else.
+func (e entity) children() []entity {
+	mediaType, params := splitHeaderParams(headerValue(e.header, "Content-Type"))
+	boundary := paramLookup(params, "boundary")
+	if !strings.HasPrefix(mediaType, "multipart/") || boundary == "" {
+		return nil
+	}
+	mr := textproto.NewMultipartReader(bytes.NewReader(e.body), boundary)
+	var out []entity
+	for {
+		part, err := mr.NextPart()
+		if err != nil {
+			return out // io.EOF, or a malformed body read up to where it broke
+		}
+		body, err := io.ReadAll(part)
+		if err != nil {
+			return out
+		}
+		out = append(out, entity{header: part.Header, body: body})
+	}
+}
+
+// sectionBytes is the content of body's section at path (IMAP part
+// numbers, RFC 3501 §6.4.5): a multipart's n-th child, part 1 of a
+// non-multipart message being its body, and an embedded message/rfc822
+// part numbered like a message of its own. The content is the part's body
+// as stored, transfer encoding included; for a message/rfc822 part that is
+// the whole embedded message. nil when body has no such part.
+func sectionBytes(body string, path []int) []byte {
+	cur := parseEntity([]byte(body))
+	for depth, n := range path {
+		if depth > 0 && cur.mediaType() == "message/rfc822" {
+			cur = parseEntity(cur.body)
+		}
+		children := cur.children()
+		switch {
+		case children != nil:
+			if n < 1 || n > len(children) {
+				return nil
+			}
+			cur = children[n-1]
+		case n == 1:
+			// A non-multipart entity's only part is itself.
+		default:
+			return nil
+		}
+	}
+	return cur.body
+}

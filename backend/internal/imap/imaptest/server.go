@@ -91,6 +91,9 @@ type Server struct {
 	// bodyChunkDelay is the pause between the small chunks a BODY[]
 	// literal is written in (WithBodyChunkDelay); zero means 1ms.
 	bodyChunkDelay time.Duration
+	// sectionPause holds every BODY[<part>] literal at its halfway point
+	// until it is closed (WithSectionPause); nil means no pause.
+	sectionPause <-chan struct{}
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -278,6 +281,16 @@ func WithStallMidBody() Option {
 func WithBodyChunkDelay(d time.Duration) Option {
 	return func(s *Server) {
 		s.bodyChunkDelay = d
+	}
+}
+
+// WithSectionPause makes the server send the first half of every
+// BODY[<part>] literal, then wait until release is closed (or the server
+// is Close()'d) before sending the rest, so a test can prove the client
+// hands out a part's bytes before the server has finished sending it.
+func WithSectionPause(release <-chan struct{}) Option {
+	return func(s *Server) {
+		s.sectionPause = release
 	}
 }
 
@@ -874,6 +887,7 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 	extras := fetchExtras{
 		bodyStructure: strings.Contains(itemsUpper, "BODYSTRUCTURE"),
 		header:        strings.Contains(itemsUpper, "[HEADER]"),
+		sections:      requestedSections(itemsUpper),
 	}
 	// A BODY[...] section without .PEEK sets \Seen (RFC 3501 §6.4.5).
 	markSeen := strings.Contains(itemsUpper, "BODY[")
@@ -1856,6 +1870,10 @@ func (s *Server) writeFetchResponse(
 		w.Flush()
 	}
 
+	for _, path := range extras.sections {
+		s.writeSection(w, m.Body, path)
+	}
+
 	if extras.header {
 		header := headerBlock(m.Body) + "\r\n\r\n"
 		fmt.Fprintf(w, " BODY[HEADER] {%d}\r\n", len(header))
@@ -1869,11 +1887,83 @@ func (s *Server) writeFetchResponse(
 }
 
 // fetchExtras are FETCH items writeFetchResponse answers beyond its
-// original ones: BODYSTRUCTURE (always the extended form) and the
-// BODY[HEADER] section.
+// original ones: BODYSTRUCTURE (always the extended form), the
+// BODY[HEADER] section and BODY[<part>] sections.
 type fetchExtras struct {
 	bodyStructure bool
 	header        bool
+	// sections are the part paths of requested BODY[<part>] /
+	// BODY.PEEK[<part>] items, e.g. "1.2".
+	sections []string
+}
+
+// sectionItemRe matches a BODY[<part>] or BODY.PEEK[<part>] fetch item.
+var sectionItemRe = regexp.MustCompile(`BODY(?:\.PEEK)?\[(\d+(?:\.\d+)*)\]`)
+
+// requestedSections lists the part paths of the BODY[<part>] items in
+// itemsUpper.
+func requestedSections(itemsUpper string) []string {
+	var paths []string
+	for _, m := range sectionItemRe.FindAllStringSubmatch(itemsUpper, -1) {
+		paths = append(paths, m[1])
+	}
+	return paths
+}
+
+// writeSection writes the " BODY[<path>] {N}" item for body's part at
+// path (an empty literal for a path the message doesn't have). Small
+// literals go out in 8-byte chunks with the body chunk delay, as BODY[]
+// does, so a reader sees many short reads; large ones in 64 KiB chunks
+// without a pause, so a multi-megabyte part stays quick. WithSectionPause
+// holds the literal at its halfway point.
+func (s *Server) writeSection(w *bufio.Writer, body, path string) {
+	var nums []int
+	for _, field := range strings.Split(path, ".") {
+		n, err := strconv.Atoi(field)
+		if err != nil {
+			return
+		}
+		nums = append(nums, n)
+	}
+	content := sectionBytes(body, nums)
+	fmt.Fprintf(w, " BODY[%s] {%d}\r\n", path, len(content))
+	w.Flush()
+
+	s.mu.Lock()
+	delay := s.bodyChunkDelay
+	pause := s.sectionPause
+	s.mu.Unlock()
+	if delay == 0 {
+		delay = time.Millisecond
+	}
+	chunkSize, chunkDelay := 64<<10, time.Duration(0)
+	if len(content) <= 4096 {
+		chunkSize, chunkDelay = 8, delay
+	}
+	half := len(content) / 2
+	paused := pause == nil
+	for i := 0; i < len(content); {
+		end := min(i+chunkSize, len(content))
+		if !paused && i < half && end > half {
+			end = half
+		}
+		w.Write(content[i:end])
+		if err := w.Flush(); err != nil {
+			return // the client is gone
+		}
+		i = end
+		if !paused && i >= half {
+			paused = true
+			select {
+			case <-pause:
+			case <-s.closed:
+				return
+			}
+		}
+		if chunkDelay > 0 {
+			time.Sleep(chunkDelay)
+		}
+	}
 }
 
 // markSeen adds \Seen to the stored message m in folder, as a FETCH of a

@@ -170,13 +170,9 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 	}
 
 	// Identical to ListMessages' own fetch shape (messages.go's
-	// listMessagesFetchOptions) — search results render through the exact
-	// same row markup on the frontend, so they need the same envelope/
-	// flags/size/BODYSTRUCTURE/snippet/top-level-Content-Type data, sharing
-	// one definition rather than risking the two silently drifting apart
-	// (research.md §21: this was one of two places the single-part-message
-	// snippet fix had to land before the fix, now just one).
-	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions(s.partialFetchSafe()))
+	// listMessagesFetchOptions), previews included (fetchSnippets below):
+	// search results render through the same row markup on the frontend.
+	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
 
 	var buffers []*imapclient.FetchMessageBuffer
 	err = s.runReadCommand(ctx, func(c *imapclient.Client) error {
@@ -202,9 +198,15 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 	// set is generally non-contiguous (unlike ListMessages' full-range
 	// fetch) and this package makes no assumption about how a server orders
 	// FETCH responses for a discrete UID set.
+	snippets, err := s.fetchSnippets(ctx, folder, buffers)
+	if err != nil {
+		return nil, fmt.Errorf("imap: search: %w", err)
+	}
+
 	byUID := make(map[uint32]MessageSummary, len(buffers))
 	for _, b := range buffers {
 		summary := mapFetchMessageBuffer(b)
+		summary.Snippet = snippets[summary.UID]
 		byUID[summary.UID] = summary
 	}
 

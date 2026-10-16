@@ -35,10 +35,13 @@ type Engine interface {
 	// and the folder's UIDVALIDITY (specs/012 research.md R3).
 	FetchMessagesByUID(ctx context.Context, folder string, uids []uint32, deferPreviews bool) ([]MessageSummary, uint32, error)
 
-	// FetchBodyPart streams a single MIME part (or the whole body when
-	// partPath is empty) of one message. The returned io.ReadCloser streams
-	// directly from the IMAP literal per Research §4; callers MUST Close it.
-	FetchBodyPart(ctx context.Context, folder string, uid uint32, partPath string) (io.ReadCloser, BodyPartMeta, error)
+	// FetchBodyPart streams a single MIME part, its transfer encoding
+	// removed (or the whole message as stored when partPath is "" or "-"),
+	// of one message, never setting \Seen (specs/017 research.md R2). The
+	// returned io.ReadCloser streams directly from the IMAP literal per
+	// Research §4; callers MUST Close it. An unknown or container part path
+	// is ErrNotFound; a non-zero uidValidity is checked like SetFlags'.
+	FetchBodyPart(ctx context.Context, folder string, uid, uidValidity uint32, partPath string) (io.ReadCloser, BodyPartMeta, error)
 
 	// FetchStructure returns one message's decoded headers and MIME parts
 	// with each part's role and the text/HTML bodies to show (specs/017
@@ -528,14 +531,19 @@ type MessageSummary struct {
 // BodyPartMeta describes a fetched MIME part's metadata, returned alongside
 // its streamed content by FetchBodyPart.
 type BodyPartMeta struct {
-	// MIMEType, e.g. text/plain, image/png.
+	// MIMEType is the Content-Type to serve the stream with, e.g.
+	// "image/png" or "text/plain; charset=iso-8859-1" (charset only for
+	// text parts that declare one); message/rfc822 for the whole message.
 	MIMEType string
-	// Encoding is the Content-Transfer-Encoding as reported (base64,
-	// quoted-printable, 7bit, ...); decoding is a caller/API-layer concern,
-	// this package returns raw IMAP literal bytes unless a decoding is
-	// explicitly requested.
+	// Encoding is the part's Content-Transfer-Encoding as the server
+	// reported it, lower-cased (base64, quoted-printable, 7bit, ...). The
+	// stream has already had it removed; the whole message is "7bit".
 	Encoding string
-	// Size is the byte length if known from BODYSTRUCTURE, else -1 (unknown,
-	// stream to EOF).
+	// Size is the stream's byte length when known up front (the whole
+	// message, a part with an identity encoding), else -1 (unknown until
+	// decoded: stream to EOF).
 	Size int64
+	// Filename is the part's decoded file name (MessagePart.Filename), ""
+	// when it has none or for the whole message.
+	Filename string
 }

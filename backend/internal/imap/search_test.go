@@ -222,7 +222,8 @@ func TestSearch_WindowAppliedBeforeFetch(t *testing.T) {
 	}
 	assertUint32SlicesEqual(t, gotUIDs, wantUIDs)
 
-	fetched := srv.FetchedUIDs()
+	// Each result is fetched twice: summary, then its preview part.
+	fetched := distinctUIDs(srv.FetchedUIDs())
 	if len(fetched) != 2 {
 		t.Fatalf("server FETCHed %d messages (%v), want exactly 2 -- FETCH must only be issued for the windowed subset, not all 10 matches", len(fetched), fetched)
 	}

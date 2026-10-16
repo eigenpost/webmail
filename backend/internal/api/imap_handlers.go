@@ -771,12 +771,24 @@ func handleUnsubscribeFolder(resolve ImapResolver) http.HandlerFunc {
 	}
 }
 
+// handleFetchBodyPart implements GET .../messages/{uid}/parts/{partPath}:
+// "-" (or nothing) streams the whole message as stored; any other path
+// streams that part with its transfer encoding removed (specs/017
+// contracts/message-parts.md). A part's bytes are the sender's, so they
+// are served so a browser never runs them as Imapio (research.md R6b):
+// nosniff, a sandboxing CSP, and an inline disposition carrying the file
+// name. The optional uidValidity query parameter is checked like
+// structure's (409 uid_validity_changed).
 func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		partPath := r.PathValue("partPath")
 
 		uid, ok := parseUID(w, r)
+		if !ok {
+			return
+		}
+		uidValidity, ok := parseUIDValidityQuery(w, r)
 		if !ok {
 			return
 		}
@@ -788,7 +800,7 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			body, meta, err := engine.FetchBodyPart(r.Context(), folder, uid, partPath)
+			body, meta, err := engine.FetchBodyPart(r.Context(), folder, uid, uidValidity, partPath)
 			if err != nil {
 				writeImapError(w, r, err)
 				return
@@ -803,19 +815,72 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 				}
 			}()
 
-			w.Header().Set("Content-Type", meta.MIMEType)
+			h := w.Header()
+			h.Set("Content-Type", meta.MIMEType)
+			h.Set("X-Content-Type-Options", "nosniff")
+			if partPath != "" {
+				h.Set("Content-Security-Policy", "sandbox")
+				if meta.Filename != "" {
+					h.Set("Content-Disposition", inlineDisposition(meta.Filename))
+				}
+			}
 			if meta.Size >= 0 {
-				w.Header().Set("Content-Length", strconv.FormatInt(meta.Size, 10))
+				h.Set("Content-Length", strconv.FormatInt(meta.Size, 10))
 			}
 			w.WriteHeader(http.StatusOK)
 
 			// The status is already sent, so a failed copy (client gone,
-			// server dropped mid-literal) can only be logged.
+			// server dropped mid-literal, a corrupt encoding) can only be
+			// logged.
 			if _, err := io.Copy(w, body); err != nil {
-				slog.Default().Warn("api: streaming body part failed", "accountID", r.PathValue("accountID"), "folder", folder, "uid", uid, "error", err)
+				slog.Default().Warn("api: streaming body part failed", "accountID", r.PathValue("accountID"), "folder", folder, "uid", uid, "part", partPath, "error", err)
 			}
 		})
 	}
+}
+
+// inlineDisposition is a Content-Disposition naming filename, RFC 5987
+// encoded (UTF-8, every byte outside attr-char percent-encoded), so any
+// name, including control characters, fits in the header safely.
+func inlineDisposition(filename string) string {
+	var b strings.Builder
+	b.WriteString("inline; filename*=UTF-8''")
+	for _, c := range []byte(strings.ToValidUTF8(filename, "\uFFFD")) {
+		if isAttrChar(c) {
+			b.WriteByte(c)
+		} else {
+			fmt.Fprintf(&b, "%%%02X", c)
+		}
+	}
+	return b.String()
+}
+
+// isAttrChar reports whether c is an RFC 5987 attr-char.
+func isAttrChar(c byte) bool {
+	switch {
+	case c >= 'A' && c <= 'Z', c >= 'a' && c <= 'z', c >= '0' && c <= '9':
+		return true
+	}
+	return strings.IndexByte("!#$&+-.^_`|~", c) >= 0
+}
+
+// parseUIDValidityQuery reads the optional uidValidity query parameter (0
+// when absent). An invalid value is answered 400 bad_request here and ok
+// is false.
+func parseUIDValidityQuery(w http.ResponseWriter, r *http.Request) (uint32, bool) {
+	v := r.URL.Query().Get("uidValidity")
+	if v == "" {
+		return 0, true
+	}
+	n, err := strconv.ParseUint(v, 10, 32)
+	if err != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "bad_request",
+			"message": "invalid uidValidity query parameter: " + strconv.Quote(v),
+		})
+		return 0, false
+	}
+	return uint32(n), true
 }
 
 // structureResponse is GET .../messages/{uid}/structure's body (specs/017
@@ -884,17 +949,9 @@ func handleFetchStructure(resolve ImapResolver) http.HandlerFunc {
 		if !ok {
 			return
 		}
-		var uidValidity uint32
-		if v := r.URL.Query().Get("uidValidity"); v != "" {
-			n, err := strconv.ParseUint(v, 10, 32)
-			if err != nil {
-				writeJSON(w, http.StatusBadRequest, map[string]any{
-					"error":   "bad_request",
-					"message": "invalid uidValidity query parameter: " + strconv.Quote(v),
-				})
-				return
-			}
-			uidValidity = uint32(n)
+		uidValidity, ok := parseUIDValidityQuery(w, r)
+		if !ok {
+			return
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
