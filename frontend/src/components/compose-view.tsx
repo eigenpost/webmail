@@ -26,6 +26,7 @@ import {
   FileIcon,
   FileTextIcon,
   ImageIcon,
+  MailIcon,
   Maximize2Icon,
   Minimize2Icon,
   PaperclipIcon,
@@ -40,6 +41,7 @@ import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { saveDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
+import type { MessageOrigin, MessageRef } from '@/lib/api-types'
 
 /** Reply/Reply-All/Forward pre-fill seed (specs/008-message-actions-frontend) —
  * `message-view.tsx` builds this from the open message's envelope/decoded text
@@ -53,6 +55,20 @@ export interface ComposeInitialValues {
   subject?: string
   body?: string
   attachments?: File[]
+  /** Thread headers of a reply or forward (specs/018): sent and saved with the draft. */
+  inReplyTo?: string
+  references?: string[]
+  /** The message this compose answers or forwards: sent with Send only, never with
+   * Save draft. */
+  origin?: MessageOrigin
+  /** Forward as attachment: the original, attached server-side (never downloaded).
+   * Shown as a chip named `filename`; removing the chip drops it. */
+  attachOriginal?: OriginalAttachment
+}
+
+/** The original attached whole, as compose shows it. */
+export interface OriginalAttachment extends MessageRef {
+  filename: string
 }
 
 export interface ComposeViewProps {
@@ -175,6 +191,7 @@ export function ComposeView({
   }))
   const [form, setForm] = useState(initial.form)
   const [attachments, setAttachments] = useState<File[]>(initial.attachments)
+  const [original, setOriginal] = useState<OriginalAttachment | null>(initialValues?.attachOriginal ?? null)
   // Reply-All pre-fills `cc`, so the field should already be visible rather than
   // hidden behind the manual "Cc" toggle the user would otherwise have to click.
   const [showCc, setShowCc] = useState(() => Boolean(initialValues?.cc))
@@ -192,7 +209,8 @@ export function ComposeView({
     form.subject !== initial.form.subject ||
     form.body !== initial.form.body ||
     attachments.length !== initial.attachments.length ||
-    attachments.some((file, index) => file !== initial.attachments[index])
+    attachments.some((file, index) => file !== initial.attachments[index]) ||
+    original !== (initialValues?.attachOriginal ?? null)
   const dirty = status !== 'sent' && edited
 
   useEffect(() => {
@@ -234,15 +252,17 @@ export function ComposeView({
     reset()
     setForm(initialFormState)
     setAttachments([])
+    setOriginal(null)
     onClose()
   }
 
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     sendStartedAt.current = Date.now()
-    await send(currentMessage())
+    await send({ ...currentMessage(), origin: initialValues?.origin })
   }
 
+  /** The draft as it stands; Send adds `origin`, Save draft never does. */
   function currentMessage(): OutgoingComposeMessage {
     return {
       from: fromAddress,
@@ -256,6 +276,10 @@ export function ComposeView({
         mimeType: file.type || 'application/octet-stream',
         content: file,
       })),
+      inReplyTo: initialValues?.inReplyTo,
+      references: initialValues?.references,
+      attachOriginal:
+        original === null ? undefined : { folder: original.folder, uid: original.uid, uidValidity: original.uidValidity },
     }
   }
 
@@ -447,8 +471,29 @@ export function ComposeView({
               />
             </div>
 
-            {attachments.length > 0 && (
+            {(attachments.length > 0 || original !== null) && (
               <ul className="flex flex-wrap gap-2 pt-1" aria-label="Attachments">
+                {original !== null && (
+                  <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                      <MailIcon className="size-4" aria-hidden="true" />
+                    </span>
+                    <span className="max-w-36 truncate text-xs font-medium" title={original.filename}>
+                      {original.filename}
+                    </span>
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-xs"
+                      onClick={() => setOriginal(null)}
+                      disabled={sending}
+                      aria-label={`Remove ${original.filename}`}
+                      className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                    >
+                      <XIcon />
+                    </Button>
+                  </li>
+                )}
                 {attachments.map((file, index) => {
                   const Icon = fileIcon(file)
                   return (

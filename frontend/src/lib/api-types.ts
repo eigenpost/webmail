@@ -250,6 +250,28 @@ export interface SendMessageRequest {
   attachments?: SendMessageAttachment[]
   /** UID of the draft this send replaces; removed from Drafts after a successful send. */
   draftUid?: number
+  /** The original's Message-Id, for a reply or forward (specs/018 contracts/reply-forward.md). */
+  inReplyTo?: string
+  /** The conversation chain: the original's References, then its Message-Id. */
+  references?: string[]
+  /** Send only: the message replied to or forwarded, marked after the send. */
+  origin?: MessageOrigin
+  /** Send and drafts: the original attached whole as `message/rfc822` (forward as attachment). */
+  attachOriginal?: MessageRef
+}
+
+/** One message by its 012 identity: its folder, UID and the folder's UIDVALIDITY. */
+export interface MessageRef {
+  folder: string
+  uid: number
+  uidValidity: number
+}
+
+/** `reply` marks the original `\Answered`, `forward` marks it `$Forwarded`. */
+export type OriginAction = 'reply' | 'forward'
+
+export interface MessageOrigin extends MessageRef {
+  action: OriginAction
 }
 
 /** Mirrors `SendResult` — note `rejected` may be non-empty on a 200 (partial success). */
@@ -268,6 +290,8 @@ export interface SendMessageResponse {
   sentCopyError?: string
   /** `null` when the request had no `draftUid`. */
   draftRemoved: boolean | null
+  /** Present when the request had an `origin`: whether the server kept the mark. */
+  originMarked?: boolean
 }
 
 /** `specs/009-drafts-backend/contracts/drafts-api.md`'s `sentCopy` values. */

@@ -7,6 +7,8 @@ import { installMatchMedia } from '@/test-utils/match-media'
 import { NotifyProvider } from '@/components/notice-host'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@/lib/api-types'
+import type { ComposeInitialValues } from '@/components/compose-view'
+import { attributionLine } from '@/lib/reply'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -1352,7 +1354,7 @@ describe('MessageView', () => {
           accountId="test"
           folder="INBOX"
           uid={1}
-          imapUsername="me@example.com"
+          ownAddresses={['me@example.com']}
           envelope={{
             from: [{ name: '', mailbox: 'sender', host: 'example.com', email: 'sender@example.com' }],
             to: [
@@ -1386,7 +1388,7 @@ describe('MessageView', () => {
           accountId="test"
           folder="INBOX"
           uid={1}
-          imapUsername="someone-else"
+          ownAddresses={['someone-else@example.com']}
           envelope={{
             from: [{ name: '', mailbox: 'sender', host: 'example.com', email: 'sender@example.com' }],
             to: [{ name: '', mailbox: 'me', host: 'example.com', email: 'me@example.com' }],
@@ -1414,7 +1416,7 @@ describe('MessageView', () => {
           accountId="test"
           folder="INBOX"
           uid={1}
-          imapUsername="me@example.com"
+          ownAddresses={['me@example.com']}
           envelope={{
             from: [{ name: '', mailbox: 'sender', host: 'example.com', email: 'sender@example.com' }],
             to: [{ name: '', mailbox: 'me', host: 'example.com', email: 'me@example.com' }],
@@ -1444,7 +1446,7 @@ describe('MessageView', () => {
     async function forward() {
       await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Forward' }))
     }
 
     it('prefixes "Fwd:", quotes the original message, and fetches each attachment by its part path as a File', async () => {
@@ -1494,7 +1496,7 @@ describe('MessageView', () => {
       render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
       await screen.findByRole('button', { name: 'Open pasted.png' })
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Forward' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
@@ -1554,7 +1556,7 @@ describe('MessageView', () => {
       render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      expect(await screen.findByRole('menuitem', { name: /forward/i })).toHaveAttribute('data-disabled')
+      expect(await screen.findByRole('menuitem', { name: 'Forward' })).toHaveAttribute('data-disabled')
     })
   })
 
@@ -1793,7 +1795,7 @@ describe('MessageView toolbar by pane width (015)', () => {
         uid={42}
         uidValidity={7}
         envelope={envelope}
-        imapUsername="me@example.com"
+        ownAddresses={['me@example.com']}
         specialFolders={bothSpecialFolders}
         folders={allFolders}
         onReply={onReply}
@@ -1930,5 +1932,168 @@ describe('MessageView gone state', () => {
     expect(screen.getByText('Message removed')).toBeInTheDocument()
     await userEvent.click(screen.getByRole('button', { name: 'Back to the list' }))
     expect(onBackToList).toHaveBeenCalledOnce()
+  })
+})
+
+describe('reply and forward (spec 018)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  const date = 'Tue, 20 Oct 2026 09:30:00 +0000'
+
+  /** Renders the message, waits for its body, and runs `action` from the header or More. */
+  async function run(
+    headers: MessageStructureHeaders,
+    action: 'Reply' | 'Reply All' | 'Forward' | 'Forward as attachment',
+    props: Partial<ComponentProps<typeof MessageView>> = {},
+  ) {
+    serve({ ...textMessage('Hi there.', headers), uidValidity: 7 })
+    const onReply = vi.fn()
+    render(
+      <MessageView
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        uidValidity={7}
+        ownAddresses={['alice@example.com', 'alice@example.org']}
+        onReply={onReply}
+        {...props}
+      />,
+    )
+    await screen.findByText('Hi there.')
+    if (action === 'Reply' || action === 'Reply All') {
+      fireEvent.click(screen.getByRole('button', { name: action }))
+    } else {
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: action }))
+    }
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    return onReply.mock.calls[0][0] as ComposeInitialValues
+  }
+
+  it('replies to every Reply-To address, threads, quotes with the attribution line and names the origin', async () => {
+    const values = await run(
+      {
+        from: 'Bob <bob@example.net>',
+        to: 'alice@example.com',
+        replyTo: 'events@example.net, Desk <desk@example.net>',
+        subject: 'AW: Lunch',
+        date,
+        messageId: '<orig-1@example.net>',
+        references: '<root-1@example.net>',
+      },
+      'Reply',
+    )
+    expect(values.to).toBe('events@example.net, Desk <desk@example.net>')
+    expect(values.cc).toBeUndefined()
+    expect(values.subject).toBe('AW: Lunch')
+    expect(values.body).toBe(`\n\n${attributionLine(date, 'Bob <bob@example.net>', undefined, undefined)}\n> Hi there.`)
+    expect(values.body).toMatch(/^\n\nOn .+, Bob wrote:\n> Hi there\.$/)
+    expect(values.inReplyTo).toBe('<orig-1@example.net>')
+    expect(values.references).toEqual(['<root-1@example.net>', '<orig-1@example.net>'])
+    expect(values.origin).toEqual({ folder: 'INBOX', uid: 42, uidValidity: 7, action: 'reply' })
+    expect(values.attachOriginal).toBeUndefined()
+  })
+
+  it('a reply to mail the user sent goes to the original To', async () => {
+    const values = await run(
+      { from: 'alice@example.com', to: 'Carol <carol@example.org>', subject: 'Project plan', messageId: '<s-1@example.com>' },
+      'Reply',
+      { folder: 'Sent' },
+    )
+    expect(values.to).toBe('Carol <carol@example.org>')
+    expect(values.subject).toBe('Re: Project plan')
+    expect(values.origin).toEqual({ folder: 'Sent', uid: 42, uidValidity: 7, action: 'reply' })
+  })
+
+  it('Reply All leaves out the addresses of every connected mailbox and duplicates', async () => {
+    const values = await run(
+      {
+        from: 'bob@example.net',
+        to: 'ALICE@example.com, carol@example.org',
+        cc: 'Alice <alice@example.org>, Carol@Example.org, dave@example.net, bob@example.net',
+        subject: 'Re: Lunch',
+        messageId: '<orig-2@example.net>',
+      },
+      'Reply All',
+    )
+    expect(values.to).toBe('bob@example.net')
+    expect(values.cc).toBe('carol@example.org, dave@example.net')
+    expect(values.subject).toBe('Re: Lunch')
+  })
+
+  it('Reply All on mail the user sent keeps the original To and Cc, without the user', async () => {
+    const values = await run(
+      {
+        from: 'alice@example.com',
+        to: 'carol@example.org',
+        cc: 'dave@example.net, alice@example.com',
+        subject: 'Project plan',
+      },
+      'Reply All',
+      { folder: 'Sent' },
+    )
+    expect(values.to).toBe('carol@example.org')
+    expect(values.cc).toBe('dave@example.net')
+  })
+
+  it('an original without a Message-ID gives no thread headers', async () => {
+    const values = await run({ from: 'bob@example.net', subject: 'Lunch', references: '<r1@example.net>' }, 'Reply')
+    expect(values.inReplyTo).toBeUndefined()
+    expect(values.references).toBeUndefined()
+  })
+
+  it('Forward starts with the header block, threads and names the origin', async () => {
+    const values = await run(
+      {
+        from: 'Bob <bob@example.net>',
+        to: 'alice@example.com',
+        cc: 'carol@example.org',
+        subject: 'Re: Lunch',
+        date,
+        messageId: '<orig-3@example.net>',
+      },
+      'Forward',
+    )
+    expect(values.subject).toBe('Fwd: Re: Lunch')
+    expect(values.body).toBe(
+      '\n\n---------- Forwarded message ----------\n' +
+        'From: Bob <bob@example.net>\n' +
+        `Date: ${date}\n` +
+        'Subject: Re: Lunch\n' +
+        'To: alice@example.com\n' +
+        'Cc: carol@example.org\n\nHi there.',
+    )
+    expect(values.inReplyTo).toBe('<orig-3@example.net>')
+    expect(values.references).toEqual(['<orig-3@example.net>'])
+    expect(values.origin).toEqual({ folder: 'INBOX', uid: 42, uidValidity: 7, action: 'forward' })
+    expect(values.attachOriginal).toBeUndefined()
+  })
+
+  it('Forward as attachment starts empty but the subject and names the original without fetching it', async () => {
+    const values = await run(
+      { from: 'bob@example.net', subject: 'WG: Lunch', messageId: '<orig-4@example.net>' },
+      'Forward as attachment',
+    )
+    expect(values.subject).toBe('WG: Lunch')
+    expect(values.body).toBe('')
+    expect(values.attachments).toBeUndefined()
+    expect(values.attachOriginal).toEqual({ folder: 'INBOX', uid: 42, uidValidity: 7, filename: 'WG: Lunch.eml' })
+    expect(values.origin).toEqual({ folder: 'INBOX', uid: 42, uidValidity: 7, action: 'forward' })
+    expect(values.inReplyTo).toBe('<orig-4@example.net>')
+    expect(requested()).toEqual(['structure', 'parts/1'])
+  })
+
+  it('Forward as attachment is disabled without the folder’s UIDVALIDITY', async () => {
+    serve(textMessage('Hi there.', { subject: 'Lunch' }))
+    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+    await screen.findByText('Hi there.')
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    expect(await screen.findByRole('menuitem', { name: 'Forward as attachment' })).toHaveAttribute('data-disabled')
   })
 })

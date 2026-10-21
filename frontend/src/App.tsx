@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
@@ -711,10 +711,13 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     moveStartOrders.current.set(rowKey(folder, uid), orderRef.current)
   }
 
-  // Reply-All's self-exclusion match (specs/008-message-actions-frontend, research.md
-  // §1) — the only "which address is me" signal available client-side, threaded from
-  // this component's existing `useAccounts()` call rather than a new fetch.
+  // The active account's address is compose's From; every connected mailbox's
+  // address is "me" for replies (specs/018 R3).
   const imapUsername = accounts?.find((account) => account.id === accountId)?.imapUsername
+  const ownAddresses = useMemo(
+    () => (accounts ?? []).map((account) => account.imapUsername.trim().toLowerCase()),
+    [accounts],
+  )
 
   // When a message is already open, Compose/Reply dock as a floating panel over it
   // instead of taking over the reading pane — the open message stays visible and
@@ -814,7 +817,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   envelope={selectedMessage?.message.envelope}
                   specialFolders={specialFolders}
                   folders={folders}
-                  imapUsername={imapUsername}
+                  ownAddresses={ownAddresses}
                   onReply={handleReply}
                   onMessageMoved={handleMessageMovedFromView}
                   onMessageRestored={(folder, uid, newUid, uidValidity) =>
