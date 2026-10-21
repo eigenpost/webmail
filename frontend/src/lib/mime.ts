@@ -6,18 +6,34 @@
  * "attachment" gets made).
  *
  * Byte-safety: every raw byte is carried through as a JS "binary string" (one char
- * code 0-255 per byte, produced by decoding the fetched bytes with the `iso-8859-1`
- * label, which is a lossless 1:1 byte<->code-unit mapping). All structural parsing
- * (header names, CRLF, boundary markers, encoded-word/Q-P escapes) is pure ASCII, so
- * it's safe to do with ordinary string ops on that representation regardless of what
- * charset the message body itself declares. Only the final leaf-part text gets
- * re-decoded through `TextDecoder(charset)` once its bytes are known, so ISO-8859-1/
- * Windows-1252/Shift-JIS/etc. bodies come out correct instead of mojibake — decoding
- * everything as UTF-8 up front (the previous approach) silently corrupted anything
- * that wasn't ASCII or already UTF-8.
+ * code 0-255 per byte, built by `bytesToBinaryString`). Never build it with a
+ * `TextDecoder` label: the Encoding Standard maps `iso-8859-1` to windows-1252, which
+ * turns bytes 0x80-0x9F into other code points and corrupts UTF-8 (spec 017, R1).
+ * All structural parsing (header names, CRLF, boundary markers, encoded-word/Q-P
+ * escapes) is pure ASCII, so it's safe on that representation whatever charset the
+ * body declares. Only the final leaf-part text is decoded through
+ * `TextDecoder(charset)` once its bytes are known.
  */
 
 const CRLF_OR_LF = /\r\n|\n/
+
+const BINARY_CHUNK = 0x8000
+
+/** Bytes → binary string, one char code (0-255) per byte. */
+export function bytesToBinaryString(bytes: Uint8Array): string {
+  let out = ''
+  for (let i = 0; i < bytes.length; i += BINARY_CHUNK) {
+    out += String.fromCharCode(...bytes.subarray(i, i + BINARY_CHUNK))
+  }
+  return out
+}
+
+/** Inverse of `bytesToBinaryString`. */
+export function binaryStringToBytes(binary: string): Uint8Array {
+  const out = new Uint8Array(binary.length)
+  for (let i = 0; i < binary.length; i++) out[i] = binary.charCodeAt(i)
+  return out
+}
 
 export interface MimePart {
   /** IMAP-style section path ("1", "2.1", ...) usable with `fetchBodyPartUrl`. */
@@ -63,9 +79,7 @@ export function decodeEncodedWords(input: string): string {
   return input.replace(pattern, (_match, charset: string, enc: string, text: string) => {
     try {
       if (enc.toLowerCase() === 'b') {
-        const binary = atob(text)
-        const bytes = Uint8Array.from(binary, (c) => c.charCodeAt(0))
-        return decodeBytes(bytes, charset)
+        return decodeBytes(binaryStringToBytes(atob(text)), charset)
       }
       // Q-encoding: like quoted-printable, but '_' means a literal space.
       const qp = text.replace(/_/g, ' ')
@@ -77,18 +91,72 @@ export function decodeEncodedWords(input: string): string {
   })
 }
 
-function decodeBytes(bytes: Uint8Array, charset: string): string {
-  const label = normalizeCharset(charset)
-  try {
-    return new TextDecoder(label, { fatal: false }).decode(bytes)
-  } catch {
-    return new TextDecoder('utf-8', { fatal: false }).decode(bytes)
+// Windows-1252 code points for bytes 0x80-0x9F (WHATWG index); every other byte maps to
+// itself. Decoded here rather than by `TextDecoder` because some runtimes (Node 22)
+// report `windows-1252` yet decode those bytes as ISO-8859-1 C1 controls.
+const WINDOWS_1252_C1 = [
+  0x20ac, 0x81, 0x201a, 0x192, 0x201e, 0x2026, 0x2020, 0x2021, 0x2c6, 0x2030, 0x160, 0x2039, 0x152, 0x8d, 0x17d, 0x8f,
+  0x90, 0x2018, 0x2019, 0x201c, 0x201d, 0x2022, 0x2013, 0x2014, 0x2dc, 0x2122, 0x161, 0x203a, 0x153, 0x9d, 0x17e, 0x178,
+]
+
+function decodeWindows1252(bytes: Uint8Array): string {
+  const codes = new Uint16Array(bytes.length)
+  for (let i = 0; i < bytes.length; i++) {
+    const b = bytes[i]
+    codes[i] = b >= 0x80 && b <= 0x9f ? WINDOWS_1252_C1[b - 0x80] : b
   }
+  let out = ''
+  for (let i = 0; i < codes.length; i += BINARY_CHUNK) {
+    out += String.fromCharCode(...codes.subarray(i, i + BINARY_CHUNK))
+  }
+  return out
 }
 
-function normalizeCharset(charset: string): string {
-  const trimmed = charset.trim().toLowerCase().replace(/^"|"$/g, '')
-  return trimmed === '' ? 'utf-8' : trimmed
+/**
+ * Decodes a leaf part's bytes. A declared charset goes to `TextDecoder`, falling back
+ * to UTF-8 for a label it doesn't know; no charset means strict UTF-8, then
+ * windows-1252.
+ */
+function decodeBytes(bytes: Uint8Array, charset: string | null): string {
+  if (charset === null) {
+    try {
+      return new TextDecoder('utf-8', { fatal: true }).decode(bytes)
+    } catch (err) {
+      if (!(err instanceof TypeError)) throw err
+      return decodeWindows1252(bytes)
+    }
+  }
+  let decoder: TextDecoder
+  try {
+    decoder = new TextDecoder(charset)
+  } catch (err) {
+    if (!(err instanceof RangeError)) throw err
+    decoder = new TextDecoder('utf-8')
+  }
+  // Labels such as iso-8859-1, latin1 and us-ascii resolve to windows-1252 too.
+  if (decoder.encoding === 'windows-1252') return decodeWindows1252(bytes)
+  return decoder.decode(bytes)
+}
+
+/** Lower-cased, unquoted charset label, or null when none is declared. */
+function normalizeCharset(charset: string | undefined): string | null {
+  const trimmed = (charset ?? '').trim().toLowerCase().replace(/^"|"$/g, '')
+  return trimmed === '' ? null : trimmed
+}
+
+/**
+ * Decodes one fetched text part's bytes with its declared charset (spec 017, R1).
+ * `us-ascii` counts as undeclared: it is the IMAP default when a part names none, so
+ * the bytes get strict UTF-8, then windows-1252.
+ */
+export function decodePartText(bytes: Uint8Array, charset: string | undefined): string {
+  const label = normalizeCharset(charset)
+  return decodeBytes(bytes, label === 'us-ascii' ? null : label)
+}
+
+/** The `charset` parameter of a `Content-Type` header value, if any. */
+export function charsetOf(contentType: string): string | undefined {
+  return parseHeaderParams(contentType).params.charset || undefined
 }
 
 function parseHeaderParams(value: string): { primary: string; params: Record<string, string> } {
@@ -126,7 +194,7 @@ function quotedPrintableToBytes(input: string): Uint8Array {
         continue
       }
     }
-    out.push(ch.charCodeAt(0) & 0xff)
+    out.push(ch.charCodeAt(0))
   }
   return Uint8Array.from(out)
 }
@@ -135,8 +203,7 @@ function quotedPrintableToBytes(input: string): Uint8Array {
 function base64ToBytes(input: string): Uint8Array {
   const cleaned = input.replace(/[^A-Za-z0-9+/=]/g, '')
   if (cleaned === '') return new Uint8Array(0)
-  const binary = atob(cleaned)
-  return Uint8Array.from(binary, (c) => c.charCodeAt(0))
+  return binaryStringToBytes(atob(cleaned))
 }
 
 /** Binary-string body (still 1 char = 1 byte) → decoded bytes per Content-Transfer-Encoding. */
@@ -146,7 +213,7 @@ function decodeTransferEncoding(body: string, cte: string): Uint8Array {
       try {
         return base64ToBytes(body)
       } catch {
-        return Uint8Array.from(body, (c) => c.charCodeAt(0) & 0xff)
+        return binaryStringToBytes(body)
       }
     case 'quoted-printable':
       return quotedPrintableToBytes(body)
@@ -154,7 +221,7 @@ function decodeTransferEncoding(body: string, cte: string): Uint8Array {
     case '8bit':
     case 'binary':
     default:
-      return Uint8Array.from(body, (c) => c.charCodeAt(0) & 0xff)
+      return binaryStringToBytes(body)
   }
 }
 
@@ -235,8 +302,9 @@ function walk(
 
   if (!isAttachment && typeMain === 'text' && (typeSub === 'plain' || typeSub === 'html')) {
     const bytes = decodeTransferEncoding(body, cte)
-    const charset = normalizeCharset(params.charset ?? 'utf-8')
-    const text = decodeBytes(bytes, charset)
+    const declared = normalizeCharset(params.charset)
+    const text = decodeBytes(bytes, declared)
+    const charset = declared ?? 'utf-8'
     const part: MimePart = {
       partPath: resolvedPath,
       mimeType: primary || 'text/plain',
@@ -262,7 +330,7 @@ function walk(
   attachments.push({
     partPath: resolvedPath,
     mimeType: primary || 'application/octet-stream',
-    charset: normalizeCharset(params.charset ?? 'utf-8'),
+    charset: normalizeCharset(params.charset) ?? 'utf-8',
     filename,
     disposition,
     approxSize,
@@ -276,7 +344,8 @@ function walk(
 export function parseMimeMessage(raw: string): ParsedMessage {
   const { headers, body } = splitHeadersAndBody(raw)
   if (!headers.has('content-type')) {
-    headers.set('content-type', 'text/plain; charset=us-ascii')
+    // No charset: decodeBytes sniffs UTF-8, then windows-1252 (a superset of US-ASCII).
+    headers.set('content-type', 'text/plain')
   }
 
   const textPart: { part: MimePart | null } = { part: null }

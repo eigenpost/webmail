@@ -28,6 +28,7 @@ import {
   listMessages,
   listMessagesByUid,
   listRecoveryActions,
+  listTrustedSenders,
   listScripts,
   login,
   logout,
@@ -44,6 +45,8 @@ import {
   setImapioReporter,
   setMessageFlags,
   setSessionRefreshHandlers,
+  trustSender,
+  untrustSender,
   subscribeFolder,
   unsubscribeFolder,
   updateAccountCredentials,
@@ -1712,6 +1715,45 @@ describe('api.ts', () => {
       await expect(listRecoveryActions(BASE_URL)).rejects.toMatchObject({
         status: 403,
         code: 'administrator_required',
+      })
+    })
+  })
+
+  describe('trusted senders (017)', () => {
+    it('listTrustedSenders GETs and unwraps the senders', async () => {
+      const senders = [{ address: 'alice@example.com', createdAt: '2026-01-01T00:00:00Z' }]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { senders }))
+
+      await expect(listTrustedSenders(BASE_URL)).resolves.toEqual(senders)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/trusted-senders`, {})
+    })
+
+    it('trustSender POSTs the lower-cased address and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(trustSender('Alice@Example.COM', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/trusted-senders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: 'alice@example.com' }),
+      })
+    })
+
+    it('trustSender throws ApiError 400 invalid_request for an invalid address', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: 'invalid_request', message: 'bad address' }))
+
+      await expect(trustSender('nobody', BASE_URL)).rejects.toMatchObject({ status: 400, code: 'invalid_request' })
+    })
+
+    it('untrustSender DELETEs the percent-encoded address and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(untrustSender('bob+news@example.org', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/trusted-senders/bob%2Bnews%40example.org`, {
+        method: 'DELETE',
       })
     })
   })

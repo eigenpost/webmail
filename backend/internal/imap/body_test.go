@@ -61,7 +61,7 @@ func TestFetchBodyPart_Streaming(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	rc, meta, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+	rc, meta, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v, want nil", err)
 	}
@@ -184,7 +184,7 @@ func TestFetchBodyPart_NotFound(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 999, "")
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 999, 0, "")
 	if err == nil {
 		if rc != nil {
 			rc.Close()
@@ -244,7 +244,7 @@ func TestFetchBodyPart_EarlyCloseOnStalledServer(t *testing.T) {
 		t.Fatalf("Connect() error = %v", err)
 	}
 
-	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v", err)
 	}
@@ -287,7 +287,7 @@ func TestFetchBodyPart_FullReadKeepsSession(t *testing.T) {
 	defer s.Close(context.Background())
 
 	for i := range 2 {
-		rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+		rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 		if err != nil {
 			t.Fatalf("FetchBodyPart() #%d error = %v", i+1, err)
 		}

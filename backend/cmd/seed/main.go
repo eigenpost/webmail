@@ -294,6 +294,7 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgInvoiceWithAttachment(now)},
 		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgRoadmapQuestion(now)},
 	)
+	messages = append(messages, messages017(now)...)
 	messages = append(messages, generateBulkSent(40, now, 5*24*time.Hour, 80*24*time.Hour)...)
 	messages = append(messages, seededMessage{folder: "Sent", flags: []imap.Flag{imap.FlagSeen}, raw: msgSentKickoff(now)})
 	messages = append(messages, seededMessage{folder: "Drafts", flags: []imap.Flag{imap.FlagDraft, imap.FlagSeen}, raw: msgDraftBudget(now)})

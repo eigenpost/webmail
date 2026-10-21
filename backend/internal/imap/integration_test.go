@@ -250,7 +250,7 @@ func TestEngine_Integration_StreamedFetch(t *testing.T) {
 	}
 
 	fetchStart := time.Now()
-	rc, meta, err := s.FetchBodyPart(ctx, "INBOX", uid, "")
+	rc, meta, err := s.FetchBodyPart(ctx, "INBOX", uid, 0, "")
 	fetchLatency := time.Since(fetchStart)
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v, want nil", err)

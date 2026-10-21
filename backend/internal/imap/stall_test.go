@@ -58,7 +58,7 @@ func TestOnStall_QuietWhileCommandsProgress(t *testing.T) {
 	stalls := stallCounter(s, 150*time.Millisecond)
 
 	start := time.Now()
-	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v", err)
 	}

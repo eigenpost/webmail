@@ -137,6 +137,14 @@ type RecoveryActionRecord struct {
 	CreatedAt           time.Time
 }
 
+// TrustedSender is one sender whose mail a User shows with remote content
+// loaded (spec 017 data-model.md). Address is lower-cased; a User has each
+// address at most once.
+type TrustedSender struct {
+	Address   string
+	CreatedAt time.Time
+}
+
 // RecoveryAction values for RecoveryActionRecord.Action.
 const (
 	RecoveryActionDisableTwoFactor = "disable_two_factor"
@@ -290,6 +298,19 @@ type Store interface {
 	// has this IMAPUsername -- e.g. the operator's chosen person hasn't
 	// logged in yet.
 	PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (promoted bool, err error)
+
+	// ListTrustedSenders returns userID's trusted senders (spec 017),
+	// sorted by address. A User with none gets an empty list, not an error.
+	ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error)
+
+	// AddTrustedSender records address (already lower-cased by the caller)
+	// as trusted by userID. Adding an address userID already trusts is a
+	// no-op that keeps the original CreatedAt.
+	AddTrustedSender(ctx context.Context, userID string, address string) error
+
+	// RemoveTrustedSender removes address from userID's trusted senders.
+	// Removing an address that isn't there is not an error.
+	RemoveTrustedSender(ctx context.Context, userID string, address string) error
 }
 
 // checkSMTPSettings enforces UpdateMailAccountServers' all-or-nothing SMTP

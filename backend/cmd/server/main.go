@@ -190,6 +190,15 @@ func main() {
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
 
+		// --- Trusted senders (spec 017) ---
+		//
+		// Per signed-in User, not per mail account, so RequireAccessToken
+		// alone: the Store methods are scoped to the token's User.
+		trustedSendersHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTrustedSendersHandlers(store))
+		mux.Handle("GET /api/v1/trusted-senders", trustedSendersHandler)
+		mux.Handle("POST /api/v1/trusted-senders", trustedSendersHandler)
+		mux.Handle("DELETE /api/v1/trusted-senders/{address}", trustedSendersHandler)
+
 		// --- First-administrator bootstrap (tasks.md T046) ---
 		//
 		// FR-017 deliberately leaves IsAdministrator non-self-service --

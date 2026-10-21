@@ -5,7 +5,9 @@ import (
 	"crypto/rand"
 	"encoding/hex"
 	"fmt"
+	"sort"
 	"sync"
+	"time"
 )
 
 // fakeStore is an in-memory Store implementation used by this package's
@@ -26,6 +28,7 @@ type fakeStore struct {
 	recoveryCodes map[string][]RecoveryCode      // by user ID
 	sessions      map[string]Session             // by token
 	recoveryLog   []RecoveryActionRecord
+	trusted       map[string]map[string]time.Time // user ID -> address -> created
 }
 
 func newFakeStore() *fakeStore {
@@ -35,6 +38,7 @@ func newFakeStore() *fakeStore {
 		twoFactor:     make(map[string]TwoFactorCredential),
 		recoveryCodes: make(map[string][]RecoveryCode),
 		sessions:      make(map[string]Session),
+		trusted:       make(map[string]map[string]time.Time),
 	}
 }
 
@@ -473,4 +477,53 @@ func (f *fakeStore) PromoteAdministratorByIMAPUsername(ctx context.Context, imap
 		}
 	}
 	return false, nil
+}
+
+func (f *fakeStore) ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	senders := []TrustedSender{}
+	for address, created := range f.trusted[userID] {
+		senders = append(senders, TrustedSender{Address: address, CreatedAt: created})
+	}
+	sort.Slice(senders, func(i, j int) bool { return senders[i].Address < senders[j].Address })
+	return senders, nil
+}
+
+// AddTrustedSender mirrors the (user_id, address) primary key with ON
+// CONFLICT DO NOTHING: a repeat keeps the first CreatedAt.
+func (f *fakeStore) AddTrustedSender(ctx context.Context, userID string, address string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if _, ok := f.users[userID]; !ok {
+		return fmt.Errorf("fakeStore: add trusted sender: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	byAddress, ok := f.trusted[userID]
+	if !ok {
+		byAddress = make(map[string]time.Time)
+		f.trusted[userID] = byAddress
+	}
+	if _, ok := byAddress[address]; !ok {
+		byAddress[address] = time.Now()
+	}
+	return nil
+}
+
+func (f *fakeStore) RemoveTrustedSender(ctx context.Context, userID string, address string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.trusted[userID], address)
+	return nil
 }

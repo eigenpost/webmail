@@ -4,9 +4,7 @@ import (
 	"context"
 	"errors"
 	"fmt"
-	"mime"
 	"sort"
-	"strings"
 	"time"
 
 	"github.com/emersion/go-imap/v2"
@@ -456,7 +454,7 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 	// reentrant -- computing it inside the closure that already holds s.mu
 	// (via this very runCommand call) deadlocks every call, silently, with
 	// nothing ever reaching the wire (confirmed live while building this).
-	options := s.fetchOptionsFor(ctx, s.summaryFetchOptions(deferPreviews))
+	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
 
 	var buffers []*imapclient.FetchMessageBuffer
 	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
@@ -476,9 +474,18 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, &ErrUnavailable{Err: err})
 	}
 
+	var snippets map[uint32]string
+	if !deferPreviews {
+		snippets, err = s.fetchSnippets(ctx, folder, buffers)
+		if err != nil {
+			return nil, err
+		}
+	}
+
 	byUID := make(map[uint32]MessageSummary, len(buffers))
 	for _, b := range buffers {
 		summary := mapFetchMessageBuffer(b)
+		summary.Snippet = snippets[summary.UID]
 		byUID[summary.UID] = summary
 	}
 
@@ -491,78 +498,25 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 	return summaries, nil
 }
 
-// summaryFetchOptions is listMessagesFetchOptions for this session. With
-// deferPreviews the two preview sections are left out: rows come back
-// without snippets, and FetchPreviews fills them in later (specs/010
-// research.md §9).
-func (s *Session) summaryFetchOptions(deferPreviews bool) *imap.FetchOptions {
-	opts := listMessagesFetchOptions(s.partialFetchSafe())
-	if deferPreviews {
-		opts.BodySection = nil
-	}
-	return opts
-}
-
 // listMessagesFetchOptions is the baseline *imap.FetchOptions every
-// ListMessages path (sorted or arrival order) requests, factored out so both
-// paths stay identical rather than risking drift between two copies.
+// ListMessages path (sorted or arrival order) and Search requests,
+// factored out so they stay identical.
 //
-// partial limits the TEXT section to snippetByteBudget bytes on the wire
-// (BODY.PEEK[TEXT]<0.N>). Without it, a page containing a few large
-// newsletters downloads megabytes just to build 2 KB previews: an INBOX
-// page on Gmail took 11 s (specs/009 provider tests, 2026-10-11). Callers
-// pass s.partialFetchSafe(), which is false only for servers known to
-// answer partial fetches with a malformed response (Greenmail, below).
-func listMessagesFetchOptions(partial bool) *imap.FetchOptions {
-	opts := &imap.FetchOptions{
+// The preview text is not part of it: which body section to read depends
+// on each message's BODYSTRUCTURE, so fetchSnippets fetches it in a second
+// round, only the text (or HTML) body part, byte-limited (specs/017 T013).
+func listMessagesFetchOptions() *imap.FetchOptions {
+	return &imap.FetchOptions{
 		Envelope:   true,
 		Flags:      true,
 		RFC822Size: true,
 		UID:        true,
 		// Extended BODYSTRUCTURE (disposition/filename data, not just MIME
-		// types) folded into this same round trip so each row's attachment
-		// indicator (mapFetchMessageBuffer's HasAttachments, attachments.go's
-		// hasAttachment) never costs a second FETCH.
+		// types): each row's attachment indicator (hasAttachment) and the
+		// choice of the part a preview is read from (snippetSourceFor)
+		// come from it without another round trip.
 		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
-		// The message's own text, folded into this same round trip so each
-		// row's preview snippet (snippet.go) never costs a second FETCH —
-		// Peek so listing a folder never has the side effect of marking
-		// anything \Seen. Byte-limited to snippetByteBudget when partial is
-		// set (see this function's doc comment); for servers where a
-		// partial fetch isn't safe (Greenmail: malformed "<0>{50}" response,
-		// which fails the whole FETCH), the full TEXT section is fetched and
-		// mapFetchMessageBuffer truncates it to snippetByteBudget instead.
-		BodySection: []*imap.FetchItemBodySection{
-			{
-				Specifier: imap.PartSpecifierText,
-				Peek:      true,
-			},
-			// The message's own top-level Content-Type/Content-Transfer-
-			// Encoding headers -- a second, separate section item, but
-			// still the same single round trip. snippet.go's buildSnippet
-			// needs these for a single-part message (e.g. a plain
-			// text/html or quoted-printable email with no MIME multipart
-			// structure at all): BODY[TEXT] is defined to exclude headers
-			// entirely, so for a single-part message there is no
-			// Content-Type visible anywhere in the TEXT section for
-			// buildSnippet's existing embedded-multipart-header scan to
-			// find -- confirmed live (2026-08-08, research.md §21): a
-			// single-part quoted-printable HTML message showed up as raw,
-			// undecoded markup in the preview because of exactly this.
-			// This targeted HEADER.FIELDS request is cheap (a few dozen
-			// bytes) and kept separate from snippetByteBudget's own
-			// truncation of the TEXT section above.
-			{
-				Specifier:    imap.PartSpecifierHeader,
-				HeaderFields: []string{"Content-Type", "Content-Transfer-Encoding"},
-				Peek:         true,
-			},
-		},
 	}
-	if partial {
-		opts.BodySection[0].Partial = &imap.SectionPartial{Offset: 0, Size: snippetByteBudget}
-	}
-	return opts
 }
 
 // selectFolder ensures folder is the currently SELECTed mailbox on this
@@ -691,7 +645,8 @@ func IsConnectionFailure(err error) bool {
 // mapFetchMessageBuffer maps one go-imap FetchMessageBuffer into a
 // MessageSummary, translating go-imap types (imap.UID, imap.Flag,
 // imap.Envelope/imap.Address) into this package's plain-Go equivalents so no
-// go-imap types leak through the Engine boundary.
+// go-imap types leak through the Engine boundary. Snippet is left empty:
+// the caller fills it from fetchSnippets.
 func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 	var env Envelope
 	if b.Envelope != nil {
@@ -710,15 +665,12 @@ func mapFetchMessageBuffer(b *imapclient.FetchMessageBuffer) MessageSummary {
 		flags = append(flags, string(f))
 	}
 
-	snippet := snippetFromBuffer(b)
-
 	return MessageSummary{
 		UID:            uint32(b.UID),
 		Seq:            b.SeqNum,
 		Envelope:       env,
 		Flags:          flags,
 		Size:           uint32(b.RFC822Size),
-		Snippet:        snippet,
 		HasAttachments: hasAttachment(b.BodyStructure),
 	}
 }
@@ -736,25 +688,4 @@ func mapAddresses(addrs []imap.Address) []Address {
 		})
 	}
 	return out
-}
-
-// contentHeadersFromBodyStructure renders a single-part message's
-// Content-Type and Content-Transfer-Encoding as header lines, in the form
-// buildSnippet expects from the HEADER.FIELDS section. It returns nil for a
-// multipart message (its parts' headers sit inside BODY[TEXT] already) or
-// when bs is unknown.
-func contentHeadersFromBodyStructure(bs imap.BodyStructure) []byte {
-	sp, ok := bs.(*imap.BodyStructureSinglePart)
-	if !ok || sp.Type == "" {
-		return nil
-	}
-	contentType := mime.FormatMediaType(sp.MediaType(), sp.Params)
-	if contentType == "" {
-		contentType = sp.MediaType()
-	}
-	headers := "Content-Type: " + contentType + "\r\n"
-	if sp.Encoding != "" {
-		headers += "Content-Transfer-Encoding: " + strings.ToLower(sp.Encoding) + "\r\n"
-	}
-	return []byte(headers)
 }

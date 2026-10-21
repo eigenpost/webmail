@@ -256,7 +256,7 @@ func TestFetchBodyPart_SlowBodyOutlivesCommandTimeout(t *testing.T) {
 	defer s.Close(context.Background())
 
 	start := time.Now()
-	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v", err)
 	}
@@ -294,7 +294,7 @@ func TestFetchBodyPart_StalledBodyTimesOut(t *testing.T) {
 	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
 		t.Fatalf("Connect() error = %v", err)
 	}
-	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v", err)
 	}

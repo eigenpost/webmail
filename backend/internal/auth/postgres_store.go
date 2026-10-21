@@ -13,7 +13,7 @@ import (
 
 // PostgresStore is the pgx-backed Store implementation against the schema
 // created by backend/migrations/ (0001_account_management,
-// 0002_sign_in_address). Every query touching a User-owned table is
+// 0002_sign_in_address, 0003_trusted_senders). Every query touching a User-owned table is
 // parameterized by that owning User's ID as part of the SQL itself
 // (research.md §7) -- never fetched unscoped and filtered in Go.
 type PostgresStore struct {
@@ -544,4 +544,49 @@ func (s *PostgresStore) PromoteAdministratorByIMAPUsername(ctx context.Context, 
 		return false, fmt.Errorf("auth: postgres: promote administrator: %w", err)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+func (s *PostgresStore) ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT address, created_at FROM trusted_senders WHERE user_id = $1 ORDER BY address`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list trusted senders: %w", err)
+	}
+	defer rows.Close()
+
+	senders := []TrustedSender{}
+	for rows.Next() {
+		var t TrustedSender
+		if err := rows.Scan(&t.Address, &t.CreatedAt); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list trusted senders: scan: %w", err)
+		}
+		senders = append(senders, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list trusted senders: %w", err)
+	}
+	return senders, nil
+}
+
+func (s *PostgresStore) AddTrustedSender(ctx context.Context, userID string, address string) error {
+	if _, err := s.pool.Exec(ctx,
+		`INSERT INTO trusted_senders (user_id, address) VALUES ($1, $2)
+		 ON CONFLICT (user_id, address) DO NOTHING`,
+		userID, address,
+	); err != nil {
+		return fmt.Errorf("auth: postgres: add trusted sender: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) RemoveTrustedSender(ctx context.Context, userID string, address string) error {
+	if _, err := s.pool.Exec(ctx,
+		`DELETE FROM trusted_senders WHERE user_id = $1 AND address = $2`,
+		userID, address,
+	); err != nil {
+		return fmt.Errorf("auth: postgres: remove trusted sender: %w", err)
+	}
+	return nil
 }

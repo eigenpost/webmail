@@ -78,7 +78,7 @@ func TestFetchBodyPart_RetriesAfterDroppedConnection(t *testing.T) {
 	s, ctx := connectFake(t, srv)
 
 	srv.DropNextCommand("SELECT")
-	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v, want the read retried", err)
 	}

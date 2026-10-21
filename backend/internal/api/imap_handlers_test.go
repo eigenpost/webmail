@@ -105,6 +105,9 @@ type fakeEngine struct {
 	FetchMessagesByUIDFunc func(folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, error)
 	UIDValidity            uint32
 
+	// specs/017-safe-html-mail.
+	FetchStructureFunc func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error)
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -172,14 +175,25 @@ func (f *fakeEngine) FetchMessagesByUID(ctx context.Context, folder string, uids
 	panic("fakeEngine: FetchMessagesByUIDFunc not set")
 }
 
-func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
+func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid, uidValidity uint32, partPath string) (io.ReadCloser, imap.BodyPartMeta, error) {
 	f.gotFolder = folder
 	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
 	f.gotPartPath = partPath
 	if f.FetchBodyPartFunc != nil {
 		return f.FetchBodyPartFunc(folder, uid, partPath)
 	}
 	panic("fakeEngine: FetchBodyPartFunc not set")
+}
+
+func (f *fakeEngine) FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (imap.MessageStructure, error) {
+	f.gotFolder = folder
+	f.gotUID = uid
+	f.gotUIDValidity = uidValidity
+	if f.FetchStructureFunc != nil {
+		return f.FetchStructureFunc(folder, uid, uidValidity)
+	}
+	panic("fakeEngine: FetchStructureFunc not set")
 }
 
 func (f *fakeEngine) Capabilities(ctx context.Context) (map[string]bool, error) {

@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
@@ -28,6 +28,7 @@ import { useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { SessionProvider } from '@/context/session-context'
+import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
@@ -950,6 +951,13 @@ function nextStillListed(startOrder: ListRow[], key: string, currentOrder: ListR
   return null
 }
 
+/** The trusted senders of whoever is signed in (spec 017), started afresh per user. */
+function UserTrustedSenders({ children }: { children: ReactNode }) {
+  const { session } = useSession()
+  const userId = session.status === 'authenticated' ? session.userId : null
+  return <TrustedSendersProvider key={userId ?? ''}>{children}</TrustedSendersProvider>
+}
+
 function App() {
   return (
     <SessionProvider>
@@ -957,33 +965,35 @@ function App() {
         <ConnectionBanner />
         <BrowserRouter>
           <NotifyProvider>
-            <Routes>
-              <Route path="/login" element={<LoginScreen />} />
-              <Route
-                path="/settings"
-                element={
-                  <ProtectedRoute>
-                    <SettingsView />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/accounts/:accountId"
-                element={
-                  <ProtectedRoute>
-                    <AccountDetailView />
-                  </ProtectedRoute>
-                }
-              />
-              <Route
-                path="/"
-                element={
-                  <ProtectedRoute>
-                    <Mailbox />
-                  </ProtectedRoute>
-                }
-              />
-            </Routes>
+            <UserTrustedSenders>
+              <Routes>
+                <Route path="/login" element={<LoginScreen />} />
+                <Route
+                  path="/settings"
+                  element={
+                    <ProtectedRoute>
+                      <SettingsView />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/accounts/:accountId"
+                  element={
+                    <ProtectedRoute>
+                      <AccountDetailView />
+                    </ProtectedRoute>
+                  }
+                />
+                <Route
+                  path="/"
+                  element={
+                    <ProtectedRoute>
+                      <Mailbox />
+                    </ProtectedRoute>
+                  }
+                />
+              </Routes>
+            </UserTrustedSenders>
           </NotifyProvider>
         </BrowserRouter>
       </ConnectionProvider>

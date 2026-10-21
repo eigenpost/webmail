@@ -83,7 +83,7 @@ func TestSession_BodyFetchSelectRecordsUIDValidity(t *testing.T) {
 	if _, err := s.selectFolder(ctx, "INBOX"); err != nil {
 		t.Fatalf("selectFolder(INBOX) error = %v", err)
 	}
-	rc, _, err := s.FetchBodyPart(ctx, "Archive", 1, "1")
+	rc, _, err := s.FetchBodyPart(ctx, "Archive", 1, 0, "1")
 	if err != nil {
 		t.Fatalf("FetchBodyPart(Archive, 1) error = %v", err)
 	}
