@@ -5,7 +5,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageView } from '@/components/message-view'
 import { installMatchMedia } from '@/test-utils/match-media'
 import { NotifyProvider } from '@/components/notice-host'
-import type { SpecialFolders } from '@/lib/api-types'
+import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -53,15 +53,164 @@ function folder(name: string): Folder {
 
 const allFolders: Folder[] = [folder('INBOX'), folder('Trash'), folder('Receipts')]
 
-function textResponse(status: number, body: string, contentType = 'message/rfc822'): Response {
-  return new Response(body, { status, headers: { 'Content-Type': contentType } })
-}
+const BASE = `${import.meta.env.VITE_API_BASE_URL}/api/v1/accounts/test/folders`
 
 function jsonErrorResponse(status: number, body: unknown): Response {
   return new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
   })
+}
+
+// --- A fake server for `structure` and `parts/{path}` (specs/017 contracts/message-parts.md).
+
+type Content = string | Uint8Array<ArrayBuffer>
+
+/** A part as the structure lists it, plus what `parts/{path}` serves for it. */
+interface FakePart extends MessagePart {
+  content?: Content
+  /** `parts/{path}` answers with this error status instead. */
+  status?: number
+}
+
+interface FakeMessage {
+  headers?: MessageStructureHeaders
+  text?: string
+  html?: string
+  parts: FakePart[]
+  /** What `parts/-` serves. */
+  raw?: string
+  /** The folder's UIDVALIDITY: a request naming another one gets 409. */
+  uidValidity?: number
+}
+
+function bytesOf(content: Content): Uint8Array<ArrayBuffer> {
+  return typeof content === 'string' ? new TextEncoder().encode(content) : content
+}
+
+function textPart(path: string, content: Content, extra: Partial<FakePart> = {}): FakePart {
+  return {
+    path,
+    type: 'text/plain',
+    charset: 'utf-8',
+    size: bytesOf(content).length,
+    role: 'text',
+    content,
+    ...extra,
+  }
+}
+
+function htmlPart(path: string, content: Content, extra: Partial<FakePart> = {}): FakePart {
+  return textPart(path, content, { type: 'text/html', role: 'html', ...extra })
+}
+
+function attachment(path: string, type: string, filename: string | undefined, content: Content = 'x'): FakePart {
+  return { path, type, size: bytesOf(content).length, role: 'attachment', filename, content }
+}
+
+function inlineImage(path: string, contentId: string, extra: Partial<FakePart> = {}): FakePart {
+  return { path, type: 'image/png', size: 4, contentId, role: 'inline', content: new Uint8Array([137, 80, 78, 71]), ...extra }
+}
+
+/** A text-only message with `body` as part 1. */
+function textMessage(body: string, headers: MessageStructureHeaders = {}, more: FakePart[] = []): FakeMessage {
+  return { headers, text: '1', parts: [textPart('1', body), ...more] }
+}
+
+/** An HTML-only message with `html` as part 1. */
+function htmlMessage(html: Content, more: FakePart[] = [], headers: MessageStructureHeaders = {}): FakeMessage {
+  return { headers, html: '1', parts: [htmlPart('1', html), ...more] }
+}
+
+/** `messages/{uid}/structure` or `messages/{uid}/parts/{path}`, without the query. */
+function routeOf(url: string): { uid: number; path: string; uidValidity: number | undefined } {
+  const match = /\/messages\/(\d+)\/([^?]+)(?:\?uidValidity=(\d+))?$/.exec(url)
+  if (match === null) throw new Error(`unexpected request ${url}`)
+  return { uid: Number(match[1]), path: match[2], uidValidity: match[3] === undefined ? undefined : Number(match[3]) }
+}
+
+function answer(message: FakeMessage | undefined, path: string, uidValidity: number | undefined): Response {
+  if (message === undefined) return jsonErrorResponse(404, { error: 'not_found', message: 'no such message' })
+  if (message.uidValidity !== undefined && uidValidity !== message.uidValidity) {
+    return jsonErrorResponse(409, { error: 'uid_validity_changed', message: 'folder changed; reload' })
+  }
+  if (path === 'structure') {
+    const parts = message.parts.map((part) => {
+      const listed: MessagePart & { content?: Content; status?: number } = { ...part }
+      delete listed.content
+      delete listed.status
+      return listed
+    })
+    const body = { headers: message.headers ?? {}, size: 1000, text: message.text, html: message.html, parts }
+    return new Response(JSON.stringify(body), { status: 200, headers: { 'Content-Type': 'application/json' } })
+  }
+  if (path === 'parts/-') {
+    return new Response(message.raw ?? 'Subject: raw\r\n\r\nraw body', {
+      status: 200,
+      headers: { 'Content-Type': 'message/rfc822' },
+    })
+  }
+  const part = message.parts.find((candidate) => `parts/${candidate.path}` === path)
+  if (part === undefined) return jsonErrorResponse(404, { error: 'not_found', message: 'no such part' })
+  if (part.status !== undefined) return jsonErrorResponse(part.status, { error: 'internal', message: 'failed' })
+  const contentType = part.charset ? `${part.type}; charset=${part.charset}` : part.type
+  return new Response(bytesOf(part.content ?? ''), { status: 200, headers: { 'Content-Type': contentType } })
+}
+
+/** Serves `messages` (one message for every UID, or one per UID) through `fetch`.
+ * `before` runs before each answer, e.g. to hold it. */
+function serve(messages: FakeMessage | Record<number, FakeMessage>, before?: (path: string) => Promise<void>) {
+  vi.mocked(fetch).mockImplementation(async (input) => {
+    const { uid, path, uidValidity } = routeOf(String(input))
+    await before?.(path)
+    const message = 'parts' in messages ? (messages as FakeMessage) : (messages as Record<number, FakeMessage>)[uid]
+    return answer(message, path, uidValidity)
+  })
+}
+
+/** The paths requested so far (`structure`, `parts/1`, …), in order. */
+function requested(): string[] {
+  return vi.mocked(fetch).mock.calls.map(([input]) => routeOf(String(input)).path)
+}
+
+async function frameDocument(): Promise<Document> {
+  const iframe = await screen.findByTitle('Message content')
+  return new DOMParser().parseFromString(iframe.getAttribute('srcdoc') ?? '', 'text/html')
+}
+
+async function srcDoc(): Promise<string> {
+  const iframe = await screen.findByTitle('Message content')
+  return iframe.getAttribute('srcdoc') ?? ''
+}
+
+function windows1252(text: string): Uint8Array<ArrayBuffer> {
+  const map: Record<string, number> = { '—': 0x97, '€': 0x80, '“': 0x93, '”': 0x94 }
+  return new Uint8Array([...text].map((char) => map[char] ?? char.charCodeAt(0)))
+}
+
+/** `URL.createObjectURL`/`revokeObjectURL` stubs (jsdom has neither), recording blobs. */
+function stubObjectUrls() {
+  const original = { create: URL.createObjectURL, revoke: URL.revokeObjectURL }
+  const blobs: Blob[] = []
+  URL.createObjectURL = vi.fn((blob: Blob) => {
+    blobs.push(blob)
+    return `blob:http://localhost/${blobs.length}`
+  })
+  URL.revokeObjectURL = vi.fn()
+  return {
+    blobs,
+    restore() {
+      URL.createObjectURL = original.create
+      URL.revokeObjectURL = original.revoke
+    },
+  }
+}
+
+/** A tab `window.open` returns: records where it was pointed. */
+function stubWindowOpen() {
+  const tab = { opener: {} as unknown, location: { href: '' }, close: vi.fn() }
+  const open = vi.spyOn(window, 'open').mockReturnValue(tab as unknown as Window)
+  return { tab, open }
 }
 
 describe('MessageView', () => {
@@ -76,6 +225,7 @@ describe('MessageView', () => {
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('renders a placeholder when uid is null', () => {
@@ -91,27 +241,427 @@ describe('MessageView', () => {
     expect(screen.getByText(/select a message to view/i)).toBeInTheDocument()
   })
 
-  it('streams, parses, and renders the decoded plain-text body (not the raw headers)', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      textResponse(200, 'From: a@example.com\nSubject: Hi\n\nHello world.'),
-    )
+  describe('opening (017)', () => {
+    it('fetches the structure, then only the body part, with uidValidity', async () => {
+      serve({
+        ...textMessage('Hello world.', { subject: 'Hi' }, [attachment('2', 'application/pdf', 'report.pdf')]),
+        uidValidity: 7,
+      })
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} uidValidity={7} />)
+
+      await waitFor(() => expect(screen.getByText('Hello world.')).toBeInTheDocument())
+      expect(vi.mocked(fetch).mock.calls.map(([input]) => String(input))).toEqual([
+        `${BASE}/INBOX/messages/42/structure?uidValidity=7`,
+        `${BASE}/INBOX/messages/42/parts/1?uidValidity=7`,
+      ])
+      // Listed from the structure, not fetched.
+      expect(screen.getByRole('button', { name: 'Open report.pdf' })).toBeInTheDocument()
+      expect(requested()).not.toContain('parts/-')
+      expect(requested()).not.toContain('parts/2')
+    })
+
+    it('reports a 409 uid_validity_changed on opening with onUidValidityChanged', async () => {
+      serve({ ...textMessage('Body.'), uidValidity: 8 })
+      const onUidValidityChanged = vi.fn()
+      const onLoaded = vi.fn()
+
+      render(
+        <MessageView
+          accountId="test"
+          folder="INBOX"
+          uid={42}
+          uidValidity={7}
+          onUidValidityChanged={onUidValidityChanged}
+          onLoaded={onLoaded}
+        />,
+      )
+
+      await waitFor(() => expect(onUidValidityChanged).toHaveBeenCalledTimes(1))
+      expect(onLoaded).not.toHaveBeenCalled()
+      expect(screen.queryByText('Body.')).not.toBeInTheDocument()
+    })
+
+    it('marks the message read through onLoaded once the structure is found, setting no flag itself', async () => {
+      serve(textMessage('Body.'))
+      const onLoaded = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} onLoaded={onLoaded} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      expect(onLoaded).toHaveBeenCalledTimes(1)
+      expect(onLoaded).toHaveBeenCalledWith('INBOX', 42)
+      expect(mockedSetMessageFlags).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('body (017)', () => {
+    it('decodes a UTF-8 HTML body with its charset, em dash included', async () => {
+      serve(htmlMessage('<p>Café — résumé</p>'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await srcDoc()).toContain('Café — résumé')
+      expect(await srcDoc()).not.toContain('�')
+    })
+
+    it('decodes a windows-1252 HTML body with its charset', async () => {
+      serve({ html: '1', parts: [htmlPart('1', windows1252('<p>A — “quoted” €5</p>'), { charset: 'windows-1252' })] })
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await srcDoc()).toContain('A — “quoted” €5')
+    })
+
+    it('decodes a windows-1252 text body with its charset', async () => {
+      serve({ text: '1', parts: [textPart('1', windows1252('Price — €5'), { charset: 'windows-1252' })] })
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByText('Price — €5')).toBeInTheDocument()
+    })
+
+    it('shows a text body with its URLs and addresses as links opening a new tab', async () => {
+      serve(textMessage('Docs: https://example.com/docs?a=1&b=2. Mail bob@example.org (or see http://example.net/x).'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      const url = await screen.findByRole('link', { name: 'https://example.com/docs?a=1&b=2' })
+      expect(url).toHaveAttribute('href', 'https://example.com/docs?a=1&b=2')
+      expect(url).toHaveAttribute('target', '_blank')
+      expect(url).toHaveAttribute('rel', 'noopener noreferrer')
+      const mail = screen.getByRole('link', { name: 'bob@example.org' })
+      expect(mail).toHaveAttribute('href', 'mailto:bob@example.org')
+      expect(mail).toHaveAttribute('target', '_blank')
+      expect(mail).toHaveAttribute('rel', 'noopener noreferrer')
+      expect(screen.getByRole('link', { name: 'http://example.net/x' })).toHaveAttribute('href', 'http://example.net/x')
+      expect(screen.getAllByRole('link')).toHaveLength(3)
+    })
+
+    it('shows markup in a text body as text, never as elements', async () => {
+      serve(textMessage('<b>bold</b> <a href="javascript:alert(1)">x</a> <img src=x onerror=alert(1)>'))
+
+      const { container } = render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByText(/<b>bold<\/b>/)).toBeInTheDocument()
+      expect(container.querySelector('b, img, a[href^="javascript"]')).toBeNull()
+      expect(screen.queryByRole('link')).not.toBeInTheDocument()
+    })
+
+    it('prefers the HTML body when the message has both, fetching only it', async () => {
+      serve({
+        text: '1',
+        html: '2',
+        parts: [textPart('1', 'Plain version.'), htmlPart('2', '<p>HTML version.</p>')],
+      })
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await srcDoc()).toContain('HTML version.')
+      expect(screen.queryByText('Plain version.')).not.toBeInTheDocument()
+      expect(requested()).toEqual(['structure', 'parts/2'])
+    })
+
+    it('renders an HTML body inside a sandboxed iframe, not injected into the page DOM', async () => {
+      serve(htmlMessage('<p>Hello <b>HTML</b> world.</p>'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      const iframe = await screen.findByTitle('Message content')
+      expect(iframe.tagName).toBe('IFRAME')
+      expect(iframe.getAttribute('sandbox')).toBe('allow-popups allow-popups-to-escape-sandbox')
+      expect(iframe).toHaveAttribute('srcdoc', expect.stringContaining('Hello'))
+      // The HTML lives only as the iframe's own srcdoc string, isolated in its own
+      // document — never as live elements in the outer page's DOM.
+      expect(document.querySelector('b')).not.toBeInTheDocument()
+    })
+
+    it('preserves inline styles and <style> blocks in an HTML body (the sandboxed iframe isolates them)', async () => {
+      serve(htmlMessage('<style>.big { font-size: 2em; }</style><p style="color: red;">Styled paragraph.</p>'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      const doc = await srcDoc()
+      expect(doc).toContain('style="color: red;"')
+      expect(doc).toContain('<style>.big { font-size: 2em; }</style>')
+    })
+
+    it('strips script tags from an HTML body before handing it to the iframe', async () => {
+      serve(htmlMessage('<p>Hi</p><script>alert(1)</script>'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await srcDoc()).not.toContain('<script>')
+    })
+
+    it('shows an empty-body message when the structure has no body and no parts', async () => {
+      serve({ parts: [] })
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      await waitFor(() => expect(screen.getByText('No content')).toBeInTheDocument())
+      expect(requested()).toEqual(['structure'])
+    })
+  })
+
+  describe('embedded images (017)', () => {
+    it('substitutes cid: images as data: URLs and leaves them out of the attachment list', async () => {
+      serve(
+        htmlMessage('<p><img src="cid:logo@example.com" width="48" height="16"></p>', [
+          inlineImage('2', 'logo@example.com', { filename: 'logo.png' }),
+        ]),
+      )
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      await waitFor(async () => expect((await frameDocument()).querySelector('img')?.getAttribute('src')).toMatch(/^data:image\/png;base64,/))
+      expect(requested()).toEqual(['structure', 'parts/1', 'parts/2'])
+      expect(screen.queryByText('logo.png')).not.toBeInTheDocument()
+      expect(screen.queryByText(/attachment/)).not.toBeInTheDocument()
+      // An embedded image isn't remote: no bar.
+      expect(screen.queryByText('Remote images hidden.')).not.toBeInTheDocument()
+    })
+
+    it('keeps an embedded image the HTML does not reference in the attachment list, unfetched', async () => {
+      serve(
+        htmlMessage('<p><img src="cid:logo@example.com"></p>', [
+          inlineImage('2', 'logo@example.com', { filename: 'logo.png' }),
+          inlineImage('3', 'pasted@example.com'),
+        ]),
+      )
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByRole('button', { name: 'Open attachment.png' })).toBeInTheDocument()
+      expect(screen.getByText('1 attachment')).toBeInTheDocument()
+      expect(screen.queryByText('logo.png')).not.toBeInTheDocument()
+      await waitFor(() => expect(requested()).toContain('parts/2'))
+      expect(requested()).not.toContain('parts/3')
+    })
+
+    it('fetches at most 100 embedded images and leaves the rest blank', async () => {
+      const images = Array.from({ length: 101 }, (_, index) => inlineImage(String(index + 2), `img${index}@example.com`))
+      serve(htmlMessage(images.map((image) => `<img src="cid:${image.contentId}">`).join(''), images))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      const doc = await waitFor(async () => {
+        const parsed = await frameDocument()
+        expect(parsed.querySelectorAll('img')).toHaveLength(101)
+        return parsed
+      })
+      const imgs = [...doc.querySelectorAll('img')]
+      expect(imgs.slice(0, 100).every((img) => img.getAttribute('src')?.startsWith('data:image/png'))).toBe(true)
+      expect(imgs[100].hasAttribute('src')).toBe(false)
+      expect(imgs[100].hasAttribute('data-imapio-missing')).toBe(true)
+      expect(requested().filter((path) => path !== 'structure' && path !== 'parts/1')).toHaveLength(100)
+      expect(requested()).not.toContain('parts/102')
+    })
+
+    it('stops fetching embedded images at 10 MB in total, leaving the rest blank', async () => {
+      const big = 4 * 1024 * 1024
+      const images = [0, 1, 2].map((index) => inlineImage(String(index + 2), `big${index}@example.com`, { size: big }))
+      serve(htmlMessage(images.map((image) => `<img src="cid:${image.contentId}">`).join(''), images))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      const doc = await waitFor(async () => {
+        const parsed = await frameDocument()
+        expect(parsed.querySelectorAll('img')).toHaveLength(3)
+        return parsed
+      })
+      const imgs = [...doc.querySelectorAll('img')]
+      expect(imgs[0].getAttribute('src')).toMatch(/^data:image\/png/)
+      expect(imgs[1].getAttribute('src')).toMatch(/^data:image\/png/)
+      expect(imgs[2].hasAttribute('data-imapio-missing')).toBe(true)
+      expect(requested()).toEqual(['structure', 'parts/1', 'parts/2', 'parts/3'])
+    })
+
+    it('has at most 4 embedded-image fetches in flight', async () => {
+      const images = Array.from({ length: 10 }, (_, index) => inlineImage(String(index + 2), `img${index}@example.com`))
+      let inFlight = 0
+      let most = 0
+      serve(htmlMessage(images.map((image) => `<img src="cid:${image.contentId}">`).join(''), images), async (path) => {
+        if (path === 'structure' || path === 'parts/1') return
+        inFlight += 1
+        most = Math.max(most, inFlight)
+        await new Promise((resolve) => setTimeout(resolve, 5))
+        inFlight -= 1
+      })
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      await screen.findByTitle('Message content')
+      expect(requested()).toHaveLength(12)
+      expect(most).toBe(4)
+    })
+
+    it('renders a failing embedded image as nothing and still shows the message', async () => {
+      serve(htmlMessage('<p>Text</p><img src="cid:logo@example.com">', [inlineImage('2', 'logo@example.com', { status: 500 })]))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      const doc = await frameDocument()
+      expect(doc.body.textContent).toContain('Text')
+      expect(doc.querySelector('img')?.hasAttribute('data-imapio-missing')).toBe(true)
+    })
+  })
+
+  describe('remote content (017)', () => {
+    const newsletter =
+      '<p>News</p><img src="https://example.com/img/logo.png" width="120" height="32" alt="Example Weekly" style="width:120px;height:32px">'
+
+    it('shows no bar when nothing was blocked', async () => {
+      serve(htmlMessage('<p>Nothing remote <img src="data:image/png;base64,iVBORw0KGgo="></p>'))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      await screen.findByTitle('Message content')
+      expect(screen.queryByText('Remote images hidden.')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Load images' })).not.toBeInTheDocument()
+    })
+
+    it('shows the bar and renders blocked images as empty boxes of their size', async () => {
+      serve(htmlMessage(newsletter))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByText('Remote images hidden.')).toBeInTheDocument()
+      const img = (await frameDocument()).querySelector('img')
+      expect(img?.getAttribute('src')).toMatch(/^data:image\/gif;base64,/)
+      expect(img?.getAttribute('width')).toBe('120')
+      expect(img?.getAttribute('height')).toBe('32')
+      expect(img?.getAttribute('style')).toContain('width:120px')
+      expect(img?.hasAttribute('alt')).toBe(false)
+      expect(await srcDoc()).not.toMatch(/\ssrc="https:/)
+    })
+
+    it('"Load images" re-renders with remote content, restoring the image, without refetching', async () => {
+      serve(htmlMessage(newsletter))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Load images' }))
+      const calls = vi.mocked(fetch).mock.calls.length
+
+      await waitFor(() => expect(screen.queryByText('Remote images hidden.')).not.toBeInTheDocument())
+      const img = (await frameDocument()).querySelector('img')
+      expect(img?.getAttribute('src')).toBe('https://example.com/img/logo.png')
+      expect(img?.getAttribute('alt')).toBe('Example Weekly')
+      expect(await srcDoc()).toContain('img-src data: https: http:')
+      expect(vi.mocked(fetch).mock.calls.length).toBe(calls)
+      expect(requested()).toEqual(['structure', 'parts/1'])
+    })
+  })
+
+  describe('attachments (017)', () => {
+    it('saving an attachment fetches exactly its part through downloadAuthorizedFile', async () => {
+      serve(textMessage('See attached.', {}, [attachment('2', 'application/pdf', 'report.pdf')]))
+      mockedDownloadAuthorizedFile.mockResolvedValueOnce(undefined)
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} uidValidity={7} />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Download report.pdf' }))
+
+      expect(mockedDownloadAuthorizedFile).toHaveBeenCalledTimes(1)
+      expect(mockedDownloadAuthorizedFile).toHaveBeenCalledWith(
+        `${BASE}/INBOX/messages/42/parts/2?uidValidity=7`,
+        'report.pdf',
+      )
+      expect(requested()).toEqual(['structure', 'parts/1'])
+    })
+
+    it.each([
+      ['report.pdf', 'application/pdf', 'application/pdf'],
+      ['photo.png', 'image/png', 'image/png'],
+      ['scan.jpg', 'image/jpg', 'image/jpeg'],
+      ['notes.txt', 'text/plain', 'text/plain;charset=utf-8'],
+    ])('opens %s in a new tab from a %s blob', async (name, type, blobType) => {
+      const part = attachment('2', type, name, 'content')
+      if (type === 'text/plain') part.charset = 'utf-8'
+      serve(textMessage('See attached.', {}, [part]))
+      const urls = stubObjectUrls()
+      const { tab, open } = stubWindowOpen()
+      try {
+        render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+        fireEvent.click(await screen.findByRole('button', { name: `Open ${name}` }))
+
+        await waitFor(() => expect(tab.location.href).toBe('blob:http://localhost/1'))
+        expect(open).toHaveBeenCalledWith('', '_blank')
+        expect(tab.opener).toBeNull()
+        expect(urls.blobs).toHaveLength(1)
+        expect(urls.blobs[0].type).toBe(blobType)
+        expect(requested()).toEqual(['structure', 'parts/1', 'parts/2'])
+        expect(mockedDownloadAuthorizedFile).not.toHaveBeenCalled()
+      } finally {
+        urls.restore()
+      }
+    })
+
+    it.each([
+      ['page.html', 'text/html'],
+      ['drawing.svg', 'image/svg+xml'],
+    ])('downloads %s and never opens it in a tab', async (name, type) => {
+      serve(textMessage('See attached.', {}, [attachment('2', type, name, '<script>alert(1)</script>')]))
+      mockedDownloadAuthorizedFile.mockResolvedValueOnce(undefined)
+      const urls = stubObjectUrls()
+      const { open } = stubWindowOpen()
+      try {
+        render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+        expect(await screen.findByText(name)).toBeInTheDocument()
+        expect(screen.queryByRole('button', { name: `Open ${name}` })).not.toBeInTheDocument()
+        fireEvent.click(screen.getByRole('button', { name: `Download ${name}` }))
+
+        expect(mockedDownloadAuthorizedFile).toHaveBeenCalledWith(`${BASE}/INBOX/messages/42/parts/2`, name)
+        expect(open).not.toHaveBeenCalled()
+        expect(urls.blobs).toHaveLength(0)
+        expect(requested()).toEqual(['structure', 'parts/1'])
+      } finally {
+        urls.restore()
+      }
+    })
+
+    it('names an attachment from its type when it has no file name', async () => {
+      serve(
+        textMessage('See attached.', {}, [
+          attachment('2', 'application/pdf', undefined),
+          attachment('3', 'application/octet-stream', undefined),
+        ]),
+      )
+      mockedDownloadAuthorizedFile.mockResolvedValue(undefined)
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByText('attachment.pdf')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Download attachment.bin' }))
+      expect(mockedDownloadAuthorizedFile).toHaveBeenCalledWith(`${BASE}/INBOX/messages/42/parts/3`, 'attachment.bin')
+      expect(screen.queryByText('No content')).not.toBeInTheDocument()
+    })
+
+    it('lists an attachment-only message without a "No content" line', async () => {
+      serve({ parts: [attachment('1', 'application/octet-stream', undefined)] })
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByText('attachment.bin')).toBeInTheDocument()
+      expect(screen.queryByText('No content')).not.toBeInTheDocument()
+    })
+  })
+
+  it('decodes RFC 2047 encoded-word subjects when falling back to the structure headers', async () => {
+    const encodedSubject = `=?UTF-8?B?${Buffer.from('Café Meeting').toString('base64')}?=`
+    serve(textMessage('Body.', { subject: encodedSubject }))
 
     render(<MessageView accountId="test" folder="INBOX" uid={42} />)
 
-    expect(fetch).toHaveBeenCalledWith(
-      `${import.meta.env.VITE_API_BASE_URL}/api/v1/accounts/test/folders/INBOX/messages/42/parts/-`,
-      expect.objectContaining({ signal: expect.anything() }),
-    )
-
-    await waitFor(() => expect(screen.getByText('Hello world.')).toBeInTheDocument())
-    // The raw header block is not shown as if it were message content.
-    expect(screen.queryByText(/from: a@example\.com/i)).not.toBeInTheDocument()
+    await waitFor(() => expect(screen.getByText('Café Meeting')).toBeInTheDocument())
   })
 
-  it('prefers the envelope prop for the header block over the raw header block', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      textResponse(200, 'From: raw@example.com\nSubject: Raw Subject\n\nBody text.'),
-    )
+  it('prefers the envelope prop for the header block over the structure headers', async () => {
+    serve(textMessage('Body text.', { from: 'raw@example.com', subject: 'Raw Subject' }))
 
     render(
       <MessageView
@@ -132,154 +682,36 @@ describe('MessageView', () => {
     expect(screen.queryByText('Raw Subject')).not.toBeInTheDocument()
   })
 
-  it('decodes RFC 2047 encoded-word subjects when falling back to the raw header', async () => {
-    const encodedSubject = `=?UTF-8?B?${Buffer.from('Café Meeting').toString('base64')}?=`
-    vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, `Subject: ${encodedSubject}\n\nBody.`))
-
-    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
-
-    await waitFor(() => expect(screen.getByText('Café Meeting')).toBeInTheDocument())
-  })
-
-  it('renders an HTML body inside a sandboxed iframe, not injected into the page DOM', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      textResponse(
-        200,
-        'Content-Type: text/html; charset=utf-8\n\n<p>Hello <b>HTML</b> world.</p>',
-      ),
-    )
-
-    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
-
-    const iframe = await screen.findByTitle('Message content')
-    expect(iframe.tagName).toBe('IFRAME')
-    expect(iframe.getAttribute('sandbox')).toBe('allow-popups allow-popups-to-escape-sandbox')
-    expect(iframe).toHaveAttribute('srcdoc', expect.stringContaining('Hello'))
-    // The HTML lives only as the iframe's own srcdoc string, isolated in its own
-    // document — never as live elements in the outer page's DOM.
-    expect(document.querySelector('b')).not.toBeInTheDocument()
-  })
-
-  it('preserves inline styles and <style> blocks in an HTML body (the sandboxed iframe isolates them)', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      textResponse(
-        200,
-        'Content-Type: text/html; charset=utf-8\n\n' +
-          '<style>.big { font-size: 2em; }</style>' +
-          '<p style="color: red;">Styled paragraph.</p>',
-      ),
-    )
-
-    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
-
-    const iframe = await screen.findByTitle('Message content')
-    const srcDoc = iframe.getAttribute('srcdoc') ?? ''
-    expect(srcDoc).toContain('style="color: red;"')
-    expect(srcDoc).toContain('<style>.big { font-size: 2em; }</style>')
-  })
-
-  it('strips script tags from an HTML body before handing it to the iframe', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      textResponse(
-        200,
-        'Content-Type: text/html; charset=utf-8\n\n<p>Hi</p><script>alert(1)</script>',
-      ),
-    )
-
-    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
-
-    const iframe = await screen.findByTitle('Message content')
-    expect(iframe.getAttribute('srcdoc')).not.toContain('<script>')
-  })
-
-  it('lists attachments, downloading via downloadAuthorizedFile (not a bare href) built from the part path', async () => {
-    const boundary = 'BOUNDARY'
-    const pdfBase64 = btoa('not a real pdf')
-    const raw = [
-      `Content-Type: multipart/mixed; boundary="${boundary}"`,
-      '',
-      `--${boundary}`,
-      'Content-Type: text/plain; charset=utf-8',
-      '',
-      'See attached.',
-      `--${boundary}`,
-      'Content-Type: application/pdf; name="report.pdf"',
-      'Content-Disposition: attachment; filename="report.pdf"',
-      'Content-Transfer-Encoding: base64',
-      '',
-      pdfBase64,
-      `--${boundary}--`,
-      '',
-    ].join('\n')
-    vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, raw))
-    mockedDownloadAuthorizedFile.mockResolvedValueOnce(undefined)
-
-    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
-
-    await waitFor(() => expect(screen.getByText('See attached.')).toBeInTheDocument())
-    fireEvent.click(screen.getByRole('button', { name: /report\.pdf/ }))
-
-    expect(mockedDownloadAuthorizedFile).toHaveBeenCalledWith(
-      `${import.meta.env.VITE_API_BASE_URL}/api/v1/accounts/test/folders/INBOX/messages/42/parts/2`,
-      'report.pdf',
-    )
-  })
-
-  it('lists an unnamed non-text part as a downloadable attachment rather than dropping it', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      textResponse(200, 'Content-Type: application/octet-stream\n\nirrelevant'),
-    )
-
-    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
-
-    await waitFor(() =>
-      expect(screen.getByText(/Attachment \(application\/octet-stream\)/)).toBeInTheDocument(),
-    )
-    expect(screen.queryByText('No content')).not.toBeInTheDocument()
-  })
-
-  it('shows an empty-body message when a multipart message resolves to zero usable parts', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      textResponse(200, 'Content-Type: multipart/mixed; boundary="B1"\r\n\r\n--B1--\r\n'),
-    )
-
-    render(<MessageView accountId="test" folder="INBOX" uid={42} />)
-
-    await waitFor(() => expect(screen.getByText('No content')).toBeInTheDocument())
-  })
-
-  it('toggles a raw-source view of the untouched wire bytes from the overflow menu', async () => {
-    const raw = 'Subject: Hi\n\nHello world.'
-    vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, raw))
+  it('toggles a raw-source view of the whole message (parts/-) from the overflow menu', async () => {
+    serve({ ...textMessage('Hello world.', { subject: 'Hi' }), raw: 'Subject: Hi\r\n\r\nHello world.' })
 
     render(<MessageView accountId="test" folder="INBOX" uid={42} />)
 
     await waitFor(() => expect(screen.getByText('Hello world.')).toBeInTheDocument())
     expect(screen.queryByText(/Subject: Hi/)).not.toBeInTheDocument()
+    expect(requested()).not.toContain('parts/-')
 
     fireEvent.click(screen.getByRole('button', { name: 'More' }))
     fireEvent.click(await screen.findByRole('menuitem', { name: /view raw source/i }))
 
     await waitFor(() => expect(screen.getByText(/Subject: Hi/)).toBeInTheDocument())
+    expect(requested()).toContain('parts/-')
   })
 
   it('percent-encodes the folder name in the request URL', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'body'))
+    serve(textMessage('body'))
 
     render(<MessageView accountId="test" folder="Sub Folder" uid={7} />)
 
-    await waitFor(() =>
-      expect(fetch).toHaveBeenCalledWith(
-        expect.stringContaining('Sub%20Folder'),
-        expect.anything(),
-      ),
-    )
+    await waitFor(() => expect(screen.getByText('body')).toBeInTheDocument())
+    expect(vi.mocked(fetch).mock.calls.map(([input]) => String(input))).toEqual([
+      `${BASE}/Sub%20Folder/messages/7/structure`,
+      `${BASE}/Sub%20Folder/messages/7/parts/1`,
+    ])
   })
 
   it('renders a distinct message for imap_unavailable', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      jsonErrorResponse(502, { error: 'imap_unavailable', message: 'down' }),
-    )
+    vi.mocked(fetch).mockResolvedValueOnce(jsonErrorResponse(502, { error: 'imap_unavailable', message: 'down' }))
 
     render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
@@ -288,13 +720,19 @@ describe('MessageView', () => {
   })
 
   it('renders a distinct message for not_found', async () => {
-    vi.mocked(fetch).mockResolvedValueOnce(
-      jsonErrorResponse(404, { error: 'not_found', message: 'nope' }),
-    )
+    serve({})
 
     render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
     await waitFor(() => expect(screen.getByText(/message not found/i)).toBeInTheDocument())
+  })
+
+  it('shows an error when the body part fails after the structure loaded', async () => {
+    serve({ text: '1', parts: [{ ...textPart('1', 'x'), status: 500 }] })
+
+    render(<MessageView accountId="test" folder="INBOX" uid={1} />)
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Something went wrong loading this message.')
   })
 
   it('does not show an aborted error response on the next message', async () => {
@@ -335,17 +773,17 @@ describe('MessageView', () => {
     const { rerender } = render(<MessageView accountId="test" folder="INBOX" uid={1} onLoaded={onLoaded} />)
     rerender(<MessageView accountId="test" folder="Archive" uid={1} onLoaded={onLoaded} />)
     await waitFor(() => expect(fetch).toHaveBeenCalledTimes(2))
-    resolveOld(textResponse(200, 'Subject: Old\n\nOld body.'))
+    resolveOld(answer(textMessage('Old body.', { subject: 'Old' }), 'structure', undefined))
     await new Promise((resolve) => setTimeout(resolve, 0))
 
     expect(screen.queryByText('Old body.')).not.toBeInTheDocument()
     expect(onLoaded).not.toHaveBeenCalled()
+    // The old message's body part is never requested.
+    expect(fetch).toHaveBeenCalledTimes(2)
   })
 
   it('reports a found body with onLoaded and a 404 with onNotFound', async () => {
-    vi.mocked(fetch)
-      .mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nHello.'))
-      .mockResolvedValueOnce(jsonErrorResponse(404, { error: 'not_found', message: 'nope' }))
+    serve({ 1: textMessage('Hello.', { subject: 'Hi' }) })
     const onLoaded = vi.fn()
     const onNotFound = vi.fn()
 
@@ -362,7 +800,7 @@ describe('MessageView', () => {
 
   describe('header actions', () => {
     it('renders Reply, Archive, Delete, and Mark unread in that order when both special folders resolve', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
 
@@ -376,7 +814,7 @@ describe('MessageView', () => {
     })
 
     it('hides Mark unread in Drafts', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(
         <MessageView
@@ -396,7 +834,7 @@ describe('MessageView', () => {
     })
 
     it('hides Archive when specialFolders.archive is null', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(
         <MessageView
@@ -413,7 +851,7 @@ describe('MessageView', () => {
     })
 
     it('hides Delete when specialFolders.trash is null', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(
         <MessageView
@@ -429,7 +867,7 @@ describe('MessageView', () => {
     })
 
     it('hides both Archive and Delete when specialFolders is not provided', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
@@ -439,7 +877,7 @@ describe('MessageView', () => {
     })
 
     it('shows Unarchive instead of Archive when viewing the Archive folder itself, moving the message to INBOX', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
 
       render(
@@ -454,7 +892,7 @@ describe('MessageView', () => {
     })
 
     it('archives the open message via move, calls onMessageMoved, and notifies onFoldersChanged', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
       const onMessageMoved = vi.fn()
       const onFoldersChanged = vi.fn()
@@ -480,7 +918,7 @@ describe('MessageView', () => {
     })
 
     it('reports the move start first and does not show "gone" while its own move is in flight', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       let finishMove: () => void = () => {}
       mockedMoveMessage.mockReturnValueOnce(
         new Promise((resolve) => {
@@ -509,7 +947,7 @@ describe('MessageView', () => {
     })
 
     it('deletes (moves to trash) the open message via move', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
       const onMessageMoved = vi.fn()
 
@@ -532,7 +970,7 @@ describe('MessageView', () => {
     })
 
     it('marks the open message unread via PATCH flags and notifies onFoldersChanged', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       mockedSetMessageFlags.mockResolvedValueOnce(undefined)
       const onFoldersChanged = vi.fn()
 
@@ -557,7 +995,7 @@ describe('MessageView', () => {
     })
 
     it('a 409 uid_validity_changed shows the error and reports it once', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       const { ApiError } = await import('@/lib/api')
       mockedMoveMessage.mockRejectedValueOnce(
         new ApiError({ status: 409, code: 'uid_validity_changed', message: 'folder changed; reload' }),
@@ -586,7 +1024,7 @@ describe('MessageView', () => {
     })
 
     it('renders a distinct message for imap_unavailable action failures', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       const { ApiError } = await import('@/lib/api')
       mockedMoveMessage.mockRejectedValueOnce(
         new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }),
@@ -601,7 +1039,7 @@ describe('MessageView', () => {
     })
 
     it('renders a distinct message for reauth_required action failures', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       const { ApiError } = await import('@/lib/api')
       mockedSetMessageFlags.mockRejectedValueOnce(
         new ApiError({ status: 409, code: 'reauth_required', message: 'x' }),
@@ -618,7 +1056,7 @@ describe('MessageView', () => {
 
   describe('bottom message (014)', () => {
     async function openArchived(props: Partial<ComponentProps<typeof MessageView>> = {}) {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       render(
         <MessageView
           accountId="test"
@@ -654,7 +1092,7 @@ describe('MessageView', () => {
 
     it('unarchive says "Moved to Inbox" and delete says "Deleted"', async () => {
       mockedMoveMessage.mockResolvedValue({ newUid: 501, uidValidity: 9 })
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       const { unmount } = render(
         <MessageView accountId="test" folder="Archive" uid={42} specialFolders={bothSpecialFolders} />,
       )
@@ -728,32 +1166,28 @@ describe('MessageView', () => {
     })
 
     it('a failed attachment download is a danger bottom message naming it', async () => {
-      const boundary = 'B'
-      const raw = [
-        `Content-Type: multipart/mixed; boundary="${boundary}"`,
-        '',
-        `--${boundary}`,
-        'Content-Type: text/plain',
-        '',
-        'Body.',
-        `--${boundary}`,
-        'Content-Type: application/pdf; name="report.pdf"',
-        'Content-Disposition: attachment; filename="report.pdf"',
-        '',
-        'x',
-        `--${boundary}--`,
-        '',
-      ].join('\n')
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, raw))
+      serve(textMessage('Body.', {}, [attachment('2', 'application/zip', 'report.zip')]))
       mockedDownloadAuthorizedFile.mockRejectedValueOnce(new Error('network error'))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
       render(<MessageView accountId="test" folder="INBOX" uid={42} />)
 
-      fireEvent.click(await screen.findByRole('button', { name: /report\.pdf/ }))
-      expect(await findBottomMessage('alert')).toHaveTextContent(/^Couldn't download "report\.pdf"/)
+      fireEvent.click(await screen.findByRole('button', { name: 'Download report.zip' }))
+      expect(await findBottomMessage('alert')).toHaveTextContent(/^Couldn't download "report\.zip"/)
+    })
+
+    it('a failed attachment open closes its tab and is a danger bottom message naming it', async () => {
+      serve(textMessage('Body.', {}, [{ ...attachment('2', 'application/pdf', 'report.pdf'), status: 500 }]))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const { tab } = stubWindowOpen()
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Open report.pdf' }))
+      expect(await findBottomMessage('alert')).toHaveTextContent(/^Couldn't open "report\.pdf"/)
+      expect(tab.close).toHaveBeenCalled()
     })
 
     it('a failed print is a danger bottom message', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hello' }))
       render(<MessageView accountId="test" folder="INBOX" uid={42} />)
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
 
@@ -784,9 +1218,7 @@ describe('MessageView', () => {
 
   describe('reply pre-fill', () => {
     it('calls onReply with To (sender), a Re:-prefixed subject, and a quoted plain-text body', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(
-        textResponse(200, 'From: sender@example.com\nSubject: Hello\n\nOriginal line one.\nOriginal line two.'),
-      )
+      serve(textMessage('Original line one.\nOriginal line two.', { from: 'sender@example.com', subject: 'Hello' }))
       const onReply = vi.fn()
 
       render(
@@ -807,7 +1239,7 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText(/Original line one\./)).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
 
-      expect(onReply).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
       expect(initialValues.to).toBe('sender@example.com')
       expect(initialValues.subject).toBe('Re: Hello')
@@ -817,7 +1249,7 @@ describe('MessageView', () => {
     })
 
     it('does not double-prefix an already-"Re:" subject', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Re: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Re: Hello' }))
       const onReply = vi.fn()
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
@@ -825,13 +1257,14 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'Reply' }))
 
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].subject).toBe('Re: Hello')
     })
   })
 
   describe('reply-all pre-fill', () => {
     it('composes Cc from To+Cc, excluding the account’s own address when imapUsername matches', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hello' }))
       const onReply = vi.fn()
 
       render(
@@ -857,7 +1290,7 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
 
-      expect(onReply).toHaveBeenCalledTimes(1)
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
       expect(initialValues.to).toBe('sender@example.com')
       expect(initialValues.cc).toBe('Bob <bob@example.com>, carol@example.com')
@@ -865,7 +1298,7 @@ describe('MessageView', () => {
     })
 
     it('includes every original recipient when imapUsername matches none of them', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hello' }))
       const onReply = vi.fn()
 
       render(
@@ -888,11 +1321,12 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
 
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].cc).toBe('me@example.com')
     })
 
     it('behaves like Reply (no Cc) when the message has no other recipients', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hello' }))
       const onReply = vi.fn()
 
       render(
@@ -915,63 +1349,99 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
 
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].cc).toBeUndefined()
     })
   })
 
   describe('forward pre-fill', () => {
-    const boundary = 'BOUNDARY'
-    const pdfBase64 = btoa('not a real pdf')
-    const rawWithAttachment = [
-      'Subject: Hello',
-      `Content-Type: multipart/mixed; boundary="${boundary}"`,
-      '',
-      `--${boundary}`,
-      'Content-Type: text/plain; charset=utf-8',
-      '',
-      'Original body.',
-      `--${boundary}`,
-      'Content-Type: application/pdf; name="report.pdf"',
-      'Content-Disposition: attachment; filename="report.pdf"',
-      'Content-Transfer-Encoding: base64',
-      '',
-      pdfBase64,
-      `--${boundary}--`,
-      '',
-    ].join('\n')
+    const pdfBytes = new Uint8Array([0x25, 0x50, 0x44, 0x46, 0x00, 0xff, 0x80])
 
-    it('prefixes "Fwd:", quotes the original message, and carries the attachment as a File', async () => {
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(textResponse(200, rawWithAttachment))
-        .mockResolvedValueOnce(new Response('not a real pdf', { status: 200 }))
-      const onReply = vi.fn()
+    function withAttachments(...more: FakePart[]): FakeMessage {
+      return textMessage('Original body.', { subject: 'Hello' }, more)
+    }
 
-      render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
-
+    async function forward() {
       await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+    }
+
+    it('prefixes "Fwd:", quotes the original message, and fetches each attachment by its part path as a File', async () => {
+      serve({
+        ...withAttachments(attachment('2', 'application/pdf', 'report.pdf', pdfBytes), attachment('3', 'image/png', undefined, 'png')),
+        uidValidity: 7,
+      })
+      const onReply = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} uidValidity={7} onReply={onReply} />)
+      await forward()
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
       expect(initialValues.subject).toBe('Fwd: Hello')
       expect(initialValues.body).toContain('Forwarded message')
       expect(initialValues.body).toContain('Original body.')
-      expect(initialValues.attachments).toHaveLength(1)
-      expect(initialValues.attachments[0].name).toBe('report.pdf')
+      expect(initialValues.attachments).toHaveLength(2)
+      const [pdf, png] = initialValues.attachments as File[]
+      expect(pdf.name).toBe('report.pdf')
+      expect(pdf.type).toBe('application/pdf')
+      expect(new Uint8Array(await pdf.arrayBuffer())).toEqual(pdfBytes)
+      expect(png.name).toBe('attachment.png')
+      expect(png.type).toBe('image/png')
+      expect(vi.mocked(fetch).mock.calls.map(([input]) => String(input))).toEqual([
+        `${BASE}/INBOX/messages/1/structure?uidValidity=7`,
+        `${BASE}/INBOX/messages/1/parts/1?uidValidity=7`,
+        `${BASE}/INBOX/messages/1/parts/2?uidValidity=7`,
+        `${BASE}/INBOX/messages/1/parts/3?uidValidity=7`,
+      ])
     })
 
-    it('warns in the bottom message but still forwards when an attachment fails to fetch', async () => {
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(textResponse(200, rawWithAttachment))
-        .mockRejectedValueOnce(new Error('network error'))
+    it('carries an embedded image the HTML does not reference, and not the referenced one', async () => {
+      serve({
+        headers: { subject: 'Hello' },
+        text: '1',
+        html: '2',
+        parts: [
+          textPart('1', 'Original body.'),
+          htmlPart('2', '<p>Original body.</p><img src="cid:logo@example.com">'),
+          inlineImage('3', 'logo@example.com', { filename: 'logo.png' }),
+          inlineImage('4', 'pasted@example.com', { filename: 'pasted.png' }),
+        ],
+      })
       const onReply = vi.fn()
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
-
-      await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
+      await screen.findByRole('button', { name: 'Open pasted.png' })
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+      const initialValues = onReply.mock.calls[0][0]
+      expect((initialValues.attachments as File[]).map((file) => file.name)).toEqual(['pasted.png'])
+      // Quotes the text part, fetched for the forward.
+      expect(initialValues.body).toContain('Original body.')
+      expect(requested()).toEqual(['structure', 'parts/2', 'parts/3', 'parts/1', 'parts/4'])
+    })
+
+    it('never fetches the whole message', async () => {
+      serve(withAttachments(attachment('2', 'application/pdf', 'report.pdf')))
+      const onReply = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
+      await forward()
+
+      await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+      expect(requested()).not.toContain('parts/-')
+    })
+
+    it('warns in the bottom message but still forwards when an attachment part is missing', async () => {
+      serve(withAttachments({ ...attachment('2', 'application/pdf', 'report.pdf'), status: 404 }))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      const onReply = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
+      await forward()
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].attachments).toHaveLength(0)
@@ -981,28 +1451,17 @@ describe('MessageView', () => {
     })
 
     it('several failed attachments give one warning for the forward', async () => {
-      const raw = rawWithAttachment.replace(
-        `--${boundary}--`,
-        [
-          `--${boundary}`,
-          'Content-Type: image/png; name="photo.png"',
-          'Content-Disposition: attachment; filename="photo.png"',
-          '',
-          'x',
-          `--${boundary}--`,
-        ].join('\n'),
+      serve(
+        withAttachments(
+          { ...attachment('2', 'application/pdf', 'report.pdf'), status: 500 },
+          { ...attachment('3', 'image/png', 'photo.png'), status: 404 },
+        ),
       )
-      vi.mocked(fetch)
-        .mockResolvedValueOnce(textResponse(200, raw))
-        .mockRejectedValueOnce(new Error('network error'))
-        .mockResolvedValueOnce(new Response('', { status: 500 }))
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
       const onReply = vi.fn()
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
-
-      await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /forward/i }))
+      await forward()
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const message = await findBottomMessage('alert')
@@ -1021,7 +1480,7 @@ describe('MessageView', () => {
 
   describe('download', () => {
     it('downloads the whole-message endpoint via downloadAuthorizedFile (not a bare href)', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hello' }))
       mockedDownloadAuthorizedFile.mockResolvedValueOnce(undefined)
 
       render(<MessageView accountId="test" folder="INBOX" uid={42} />)
@@ -1037,7 +1496,7 @@ describe('MessageView', () => {
     })
 
     it('shows a notice when the download fails', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hello' }))
       mockedDownloadAuthorizedFile.mockRejectedValueOnce(new Error('network error'))
 
       render(<MessageView accountId="test" folder="INBOX" uid={42} />)
@@ -1056,7 +1515,7 @@ describe('MessageView', () => {
     })
 
     it('prints from a hidden iframe in the page, opening no window, and removes it afterwards', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hello\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hello' }))
       const open = vi.spyOn(window, 'open')
       const printed: string[] = []
       const appendChild = document.body.appendChild.bind(document.body)
@@ -1092,7 +1551,7 @@ describe('MessageView', () => {
 
   describe('copy to folder and permanent delete', () => {
     it('always shows "Copy to folder" in the overflow menu, regardless of the open folder', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
 
@@ -1102,7 +1561,7 @@ describe('MessageView', () => {
     })
 
     it('opens the copy-to-folder dialog and copies the message on confirm', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       mockedCopyMessage.mockResolvedValueOnce({ newUid: 99 })
 
       render(
@@ -1133,7 +1592,7 @@ describe('MessageView', () => {
     })
 
     it('hides "Permanently delete" when the open folder is not Trash', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
 
@@ -1144,7 +1603,7 @@ describe('MessageView', () => {
     })
 
     it('shows "Permanently delete" behind a confirmation when viewing Trash, and does nothing on cancel', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="Trash" uid={1} specialFolders={bothSpecialFolders} />)
 
@@ -1162,7 +1621,7 @@ describe('MessageView', () => {
     })
 
     it('permanently deletes the open message on confirm and notifies onMessageMoved/onFoldersChanged', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       mockedPermanentlyDeleteMessage.mockResolvedValueOnce(undefined)
       const onMessageMoved = vi.fn()
       const onFoldersChanged = vi.fn()
@@ -1190,7 +1649,7 @@ describe('MessageView', () => {
     })
 
     it('surfaces a permanent-delete failure inline and keeps the confirmation open', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(textResponse(200, 'Subject: Hi\n\nBody.'))
+      serve(textMessage('Body.', { subject: 'Hi' }))
       const { ApiError } = await import('@/lib/api')
       mockedPermanentlyDeleteMessage.mockRejectedValueOnce(
         new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }),
@@ -1234,7 +1693,7 @@ describe('MessageView toolbar by pane width (015)', () => {
 
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())
-    vi.mocked(fetch).mockImplementation(async () => textResponse(200, 'Subject: Hello\n\nBody.'))
+    serve(textMessage('Body.', { subject: 'Hello' }))
     mockedSetMessageFlags.mockReset()
     mockedMoveMessage.mockReset()
   })
@@ -1294,6 +1753,7 @@ describe('MessageView toolbar by pane width (015)', () => {
   it('narrow: Reply All in More replies exactly as the button does', async () => {
     const wide = await renderView()
     fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+    await waitFor(() => expect(wide.onReply).toHaveBeenCalledTimes(1))
     const fromButton = wide.onReply.mock.calls[0][0]
     wide.unmount()
 
@@ -1303,7 +1763,7 @@ describe('MessageView toolbar by pane width (015)', () => {
     const menu = await openMore()
     fireEvent.click(within(menu).getByRole('menuitem', { name: 'Reply All' }))
 
-    expect(narrow.onReply).toHaveBeenCalledWith(fromButton)
+    await waitFor(() => expect(narrow.onReply).toHaveBeenCalledWith(fromButton))
     expect(fromButton.cc).toBe('Bob <bob@example.com>')
   })
 

@@ -31,6 +31,9 @@ const HELD = 'data-imapio-'
 /** Marks an embedded image that wasn't fetched: hidden, never a broken-image icon. */
 const MISSING = 'data-imapio-missing'
 
+/** A transparent 1×1 GIF: a blocked remote image keeps its box but shows nothing. */
+const BLANK_IMAGE = 'data:image/gif;base64,R0lGODlhAQABAIAAAAAAAP///yH5BAEAAAAALAAAAAABAAEAAAIBRAA7'
+
 /** Forms and controls, frames and plugins, and document-level redirects. */
 const FORBIDDEN_TAGS = [
   'script',
@@ -105,53 +108,93 @@ export function findCidReferences(html: string): string[] {
   return [...found]
 }
 
+/** `@import url(...)` / `@import "..."` (groups 2, 4), or a lone `url(...)` (group 6). */
+const CSS_REFERENCE =
+  /@import\s+(?:url\(\s*(['"]?)([^'")]*)\1\s*\)|(['"])([^'"]*)\3)[^;]*;?|url\(\s*(['"]?)([^'")]*)\5\s*\)/gi
+
 /** Rewrites `url(...)` and `@import` in CSS; returns the CSS and the remote count. */
 function rewriteCss(css: string): { css: string; remote: number } {
   let remote = 0
-  const imports = css.replace(
-    /@import\s+(?:url\(\s*(['"]?)([^'")]*)\1\s*\)|(['"])([^'"]*)\3)[^;]*;?/gi,
-    (rule: string, _q1: string, urlArg: string | undefined, _q2: string, stringArg: string | undefined) => {
-      const target = classify(urlArg ?? stringArg ?? '')
-      if (target.kind !== 'remote') return ''
-      remote += 1
-      return active.allowRemote ? rule : ''
+  // One pass, so a kept `@import url(...)` isn't seen again as a lone `url(...)`.
+  const out = css.replace(
+    CSS_REFERENCE,
+    (
+      whole: string,
+      _q1: string | undefined,
+      importUrl: string | undefined,
+      _q2: string | undefined,
+      importString: string | undefined,
+      _q3: string | undefined,
+      url: string | undefined,
+    ) => {
+      if (url === undefined) {
+        const target = classify(importUrl ?? importString ?? '')
+        if (target.kind !== 'remote') return ''
+        remote += 1
+        return active.allowRemote ? whole : ''
+      }
+      const target = classify(url)
+      switch (target.kind) {
+        case 'data':
+          return whole
+        case 'cid':
+          return target.dataUrl === null ? 'none' : `url("${target.dataUrl}")`
+        case 'remote':
+          remote += 1
+          return active.allowRemote ? whole : 'none'
+        case 'drop':
+          return 'none'
+      }
     },
   )
-  const out = imports.replace(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi, (whole: string, _quote: string, url: string) => {
-    const target = classify(url)
-    switch (target.kind) {
-      case 'data':
-        return whole
-      case 'cid':
-        return target.dataUrl === null ? 'none' : `url("${target.dataUrl}")`
-      case 'remote':
-        remote += 1
-        return active.allowRemote ? whole : 'none'
-      case 'drop':
-        return 'none'
-    }
-  })
   return { css: out, remote }
+}
+
+/**
+ * Splits a `srcset` into its candidates the way the HTML parser does: a URL runs to the
+ * next whitespace (so a `data:` URL keeps its commas), then descriptors up to a comma.
+ */
+function parseSrcset(value: string): { url: string; descriptor: string }[] {
+  const candidates: { url: string; descriptor: string }[] = []
+  let pos = 0
+  while (pos < value.length) {
+    while (pos < value.length && /[\s,]/.test(value[pos])) pos += 1
+    if (pos >= value.length) break
+    const start = pos
+    while (pos < value.length && !/\s/.test(value[pos])) pos += 1
+    let url = value.slice(start, pos)
+    let descriptor = ''
+    if (url.endsWith(',')) {
+      url = url.replace(/,+$/, '')
+    } else {
+      const descStart = pos
+      let depth = 0
+      while (pos < value.length && (value[pos] !== ',' || depth > 0)) {
+        if (value[pos] === '(') depth += 1
+        else if (value[pos] === ')' && depth > 0) depth -= 1
+        pos += 1
+      }
+      descriptor = value.slice(descStart, pos).trim()
+    }
+    candidates.push({ url, descriptor })
+  }
+  return candidates
 }
 
 /** `srcset` candidates rewritten; null drops the attribute. */
 function rewriteSrcset(value: string): { value: string | null; remote: boolean } {
-  const candidates = value
-    .split(',')
-    .map((candidate) => candidate.trim())
-    .filter(Boolean)
   let remote = false
   const kept: string[] = []
-  for (const candidate of candidates) {
-    const [url, ...descriptor] = candidate.split(/\s+/)
+  const candidate = (url: string, descriptor: string) => (descriptor === '' ? url : `${url} ${descriptor}`)
+  for (const { url, descriptor } of parseSrcset(value)) {
     const target = classify(url)
     if (target.kind === 'remote') {
       remote = true
-      kept.push(candidate)
+      kept.push(candidate(url, descriptor))
     } else if (target.kind === 'data') {
-      kept.push(candidate)
+      kept.push(candidate(url, descriptor))
     } else if (target.kind === 'cid' && target.dataUrl !== null) {
-      kept.push([target.dataUrl, ...descriptor].join(' '))
+      kept.push(candidate(target.dataUrl, descriptor))
     }
   }
   return { value: kept.length > 0 ? kept.join(', ') : null, remote }
@@ -246,6 +289,21 @@ function hardenElement(node: Element) {
     if (rewritten.remote > 0 && !active.allowRemote) node.setAttribute(`${HELD}style`, style)
     node.setAttribute('style', rewritten.css)
   }
+
+  if (tag === 'img') blankBlockedImage(node)
+}
+
+/** A blocked remote image becomes an empty box of its own size: no broken-image icon
+ * and no alt text. Its `src`, `srcset` and `alt` stay in `data-imapio-*`. */
+function blankBlockedImage(node: Element) {
+  if (active.allowRemote) return
+  if (!node.hasAttribute(`${HELD}src`) && !node.hasAttribute(`${HELD}srcset`)) return
+  if (!node.hasAttribute('src') && !node.hasAttribute('srcset')) node.setAttribute('src', BLANK_IMAGE)
+  const alt = node.getAttribute('alt')
+  if (alt !== null) {
+    node.setAttribute(`${HELD}alt`, alt)
+    node.removeAttribute('alt')
+  }
 }
 
 const purify = DOMPurify(window)
@@ -290,7 +348,7 @@ const BASE_STYLE = `<style>:root{color-scheme:light;background:#fff;color:#000}i
 /** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style. */
 export function buildMailDocument(sanitizedHtml: string, { remote }: { remote: boolean }): string {
   const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}`
-  const match = /<head[^>]*>/i.exec(sanitizedHtml)
+  const match = /<head(?:\s[^>]*)?>/i.exec(sanitizedHtml)
   if (match === null) return `<head>${head}</head>${sanitizedHtml}`
   const at = match.index + match[0].length
   return sanitizedHtml.slice(0, at) + head + sanitizedHtml.slice(at)

@@ -55,6 +55,7 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
+import { linkify } from '@/lib/linkify'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -338,6 +339,30 @@ async function loadBody(
 function htmlToText(html: string): string {
   const doc = new DOMParser().parseFromString(sanitizeMail(html).html, 'text/html')
   return (doc.body.textContent ?? '').replace(/\n\s*\n\s*\n+/g, '\n\n').trim()
+}
+
+/** A plain-text body with its URLs and addresses as links opening a new tab. */
+function PlainTextBody({ text }: { text: string }) {
+  const pieces = useMemo(() => linkify(text), [text])
+  return (
+    <div className="text-sm whitespace-pre-wrap wrap-break-word">
+      {pieces.map((piece, index) =>
+        piece.kind === 'text' ? (
+          <Fragment key={index}>{piece.text}</Fragment>
+        ) : (
+          <a
+            key={index}
+            href={piece.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary underline underline-offset-2"
+          >
+            {piece.text}
+          </a>
+        ),
+      )}
+    </div>
+  )
 }
 
 /** A `text/plain` blob type with the part's charset, when it is a plain label. */
@@ -1233,7 +1258,7 @@ export function MessageView({
             {state.body.kind === 'html' && sanitized !== null ? (
               <MailFrame srcDoc={sanitized.document} />
             ) : state.body.kind === 'text' ? (
-              <div className="text-sm whitespace-pre-wrap wrap-break-word">{state.body.text}</div>
+              <PlainTextBody text={state.body.text} />
             ) : attachments.length > 0 ? null : (
               <p className="text-sm text-muted-foreground">No content</p>
             )}
