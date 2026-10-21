@@ -356,6 +356,8 @@ export type LoginResult =
 export interface AccountListItem {
   id: string
   imapUsername: string
+  /** The account's email address, omitted when unknown (specs/018 contracts/reply-forward.md). */
+  address?: string
   isPrimary: boolean
   credentialStatus: 'ok' | 'needs_update'
 }

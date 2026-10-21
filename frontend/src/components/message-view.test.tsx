@@ -2027,6 +2027,21 @@ describe('reply and forward (spec 018)', () => {
     expect(values.subject).toBe('Re: Lunch')
   })
 
+  it("Reply All leaves out an account's address when its login is only a local part", async () => {
+    const values = await run(
+      {
+        from: 'bob@example.net',
+        to: 'Test@example.com, carol@example.org',
+        subject: 'Lunch',
+        messageId: '<orig-5@example.net>',
+      },
+      'Reply All',
+      { ownAddresses: ['test@example.com'] },
+    )
+    expect(values.to).toBe('bob@example.net')
+    expect(values.cc).toBe('carol@example.org')
+  })
+
   it('Reply All on mail the user sent keeps the original To and Cc, without the user', async () => {
     const values = await run(
       {

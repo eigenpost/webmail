@@ -169,6 +169,7 @@ function FakeMessageView({
   onBack,
   positionLabel,
   menuButton,
+  ownAddresses,
 }: MessageViewProps) {
   const [body, setBody] = useState<string | null>(null)
   // Like the real pane: its Undo is a bottom message that closes when the pane unmounts.
@@ -193,7 +194,12 @@ function FakeMessageView({
   if (uid === null || folder === null) return null
   if (gone) return <p>Gone</p>
   return (
-    <article aria-label={`Message ${uid}`} data-folder={folder} data-uid-validity={uidValidity}>
+    <article
+      aria-label={`Message ${uid}`}
+      data-folder={folder}
+      data-uid-validity={uidValidity}
+      data-own-addresses={ownAddresses?.join(' ')}
+    >
       {menuButton}
       {body && <p>{body}</p>}
       {positionLabel && <p>{positionLabel}</p>}
@@ -626,6 +632,42 @@ describe('App compose draft guard', () => {
 
     expect(screen.getByLabelText('From')).toHaveValue('alice@example.com')
     expect(screen.getByLabelText('From')).toHaveAttribute('readonly')
+  })
+})
+
+describe('App account addresses (018 T010)', () => {
+  beforeEach(() => {
+    vi.mocked(useAccounts).mockReturnValue({
+      data: [
+        { id: 'acct-1', imapUsername: 'test', address: 'Test@Example.com', isPrimary: true, credentialStatus: 'ok' },
+        { id: 'acct-2', imapUsername: 'Bob@example.org', isPrimary: false, credentialStatus: 'ok' },
+      ],
+      error: null,
+      loading: false,
+      refetch: vi.fn(),
+    })
+  })
+
+  it("own addresses are every account's address, else its login, lower-cased", async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toHaveAttribute(
+      'data-own-addresses',
+      'test@example.com bob@example.org',
+    )
+  })
+
+  it('compose shows and sends the account address as From', async () => {
+    const send = vi.fn()
+    vi.mocked(useSendMessage).mockReturnValue({ status: 'idle', result: null, error: null, send, reset: vi.fn() })
+    await openReplyToFirstMessage()
+
+    expect(screen.getByLabelText('From')).toHaveValue('Test@Example.com')
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Body text' } })
+    fireEvent.click(screen.getByRole('button', { name: /send/i }))
+
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ from: 'Test@Example.com' }))
   })
 })
 

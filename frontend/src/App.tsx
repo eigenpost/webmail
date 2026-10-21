@@ -41,6 +41,7 @@ import { ApiError, isUidValidityChanged, listMessagesByUid, setConnectionReporte
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
+import { accountAddress } from '@/lib/account-address'
 import type { AccountListItem } from '@/lib/api-types'
 
 /**
@@ -713,9 +714,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 
   // The active account's address is compose's From; every connected mailbox's
   // address is "me" for replies (specs/018 R3).
-  const imapUsername = accounts?.find((account) => account.id === accountId)?.imapUsername
+  const activeAccount = accounts?.find((account) => account.id === accountId)
+  const fromAddress = activeAccount ? accountAddress(activeAccount) : ''
   const ownAddresses = useMemo(
-    () => (accounts ?? []).map((account) => account.imapUsername.trim().toLowerCase()),
+    () => (accounts ?? []).map((account) => accountAddress(account).trim().toLowerCase()),
     [accounts],
   )
 
@@ -872,7 +874,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                     key={composeKey}
                     ref={composeRef}
                     accountId={accountId}
-                    fromAddress={imapUsername ?? ''}
+                    fromAddress={fromAddress}
                     onClose={closeComposeAndPop}
                     onRequestClose={requestCloseCompose}
                     initialValues={composeInitialValues}
