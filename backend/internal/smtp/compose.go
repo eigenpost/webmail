@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -147,6 +148,15 @@ func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
 		id = GenerateMessageID()
 	}
 	h.SetMessageID(id)
+
+	if msg.InReplyTo != "" {
+		h.Set("In-Reply-To", msg.InReplyTo)
+	}
+	if len(msg.References) > 0 {
+		// Space-separated; the header writer folds the line at those spaces
+		// once it passes 76 characters (RFC 5322 §2.2.3).
+		h.Set("References", strings.Join(msg.References, " "))
+	}
 
 	return h
 }

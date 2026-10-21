@@ -76,6 +76,14 @@ type OutgoingMessage struct {
 	MessageID string
 	// Date optionally fixes the Date header; the zero value means "now".
 	Date time.Time
+
+	// InReplyTo and References are the threading headers of a reply or
+	// forward (specs/018 contracts/reply-forward.md), each a message-id
+	// with its angle brackets, written as given and omitted when empty.
+	// The API layer validates and trims them; the header writer refuses
+	// CR/LF in any value, so they cannot inject another header.
+	InReplyTo  string
+	References []string
 }
 
 // Attachment is one file attached to an OutgoingMessage. Content is read in

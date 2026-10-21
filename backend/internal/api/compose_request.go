@@ -31,6 +31,11 @@ type composeRequestBody struct {
 	HTMLBody    *string                    `json:"htmlBody,omitempty"`
 	Attachments []composeAttachmentRequest `json:"attachments,omitempty"`
 	DraftUID    *uint32                    `json:"draftUid,omitempty"`
+
+	// Threading headers (specs/018 contracts/reply-forward.md), checked
+	// and trimmed by validateThreading.
+	InReplyTo  *string  `json:"inReplyTo,omitempty"`
+	References []string `json:"references,omitempty"`
 }
 
 type composeAttachmentRequest struct {
@@ -40,8 +45,9 @@ type composeAttachmentRequest struct {
 }
 
 // decodeComposeBody decodes r's JSON body into dst, enforcing
-// maxComposeRequestBytes. On failure it writes the error response itself --
-// 413 payload_too_large or 400 invalid_request -- and returns false.
+// maxComposeRequestBytes, and checks the threading fields (validateThreading,
+// which also trims references). On failure it writes the error response
+// itself -- 413 payload_too_large or 400 invalid_request -- and returns false.
 func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeRequestBody) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeRequestBytes)
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
@@ -56,6 +62,13 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": "malformed JSON request body: " + err.Error(),
+		})
+		return false
+	}
+	if reason := validateThreading(dst); reason != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": reason,
 		})
 		return false
 	}
@@ -77,6 +90,10 @@ func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
 	if req.HTMLBody != nil {
 		msg.HTMLBody = *req.HTMLBody
 	}
+	if req.InReplyTo != nil {
+		msg.InReplyTo = *req.InReplyTo
+	}
+	msg.References = req.References
 	for _, a := range req.Attachments {
 		msg.Attachments = append(msg.Attachments, smtp.Attachment{
 			Filename: a.Filename,
