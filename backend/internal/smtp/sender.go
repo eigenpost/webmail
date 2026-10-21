@@ -94,6 +94,18 @@ type Attachment struct {
 	Filename string
 	MIMEType string
 	Content  io.Reader
+
+	// Raw writes Content unencoded, labelled 7bit, or 8bit when it holds
+	// an octet over 127, instead of base64. It is for a message/rfc822
+	// attachment (a forwarded original, specs/018 research.md R5), which
+	// RFC 2046 §5.2.1 allows no other encoding, so the attachment decodes
+	// to the original's bytes. The one change made is go-message's: a line
+	// over SMTP's 998 octets is broken, as delivery requires.
+	Raw bool
+	// Size is Content's length in bytes when known, else 0. It sizes the
+	// compose buffer up front, so a large attachment is copied into it
+	// once rather than through repeated regrowth.
+	Size int64
 }
 
 // ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight

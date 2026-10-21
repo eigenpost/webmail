@@ -37,12 +37,16 @@ type savedDraftResponse struct {
 
 func handleSaveDraft(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
-		messageID, raw, ok := composeDraft(w, r)
+		req, ok := decodeDraftBody(w, r)
 		if !ok {
 			return
 		}
 
 		withEngine(w, r, resolve, writeDraftError, func(engine imap.Engine) {
+			messageID, raw, ok := composeDraft(w, r, engine, req)
+			if !ok {
+				return
+			}
 			folder, uid, err := engine.SaveDraft(r.Context(), raw, messageID)
 			if err != nil {
 				writeDraftError(w, r, err)
@@ -62,12 +66,16 @@ func handleReplaceDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerF
 			return
 		}
 
-		messageID, raw, ok := composeDraft(w, r)
+		req, ok := decodeDraftBody(w, r)
 		if !ok {
 			return
 		}
 
 		withEngine(w, r, resolve, writeDraftError, func(engine imap.Engine) {
+			messageID, raw, ok := composeDraft(w, r, engine, req)
+			if !ok {
+				return
+			}
 			// Held from ReplaceDraft's "is oldUID still a draft?" check until
 			// oldUID is removed, so two tabs replacing the same draft run one
 			// after the other and the second gets draft_gone (FR-007, SC-004).
@@ -106,18 +114,41 @@ func handleDeleteDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerFu
 	}
 }
 
-// composeDraft decodes the request body and composes it as a stored
-// message (with Bcc) under a fresh Message-ID. On failure it has already
-// written the response.
-func composeDraft(w http.ResponseWriter, r *http.Request) (messageID string, raw []byte, ok bool) {
+// decodeDraftBody decodes and checks a draft request body, refusing the
+// send-only fields. On failure it has already written the response.
+func decodeDraftBody(w http.ResponseWriter, r *http.Request) (composeRequestBody, bool) {
 	var req composeRequestBody
 	if !decodeComposeBody(w, r, &req) || !rejectSendOnlyFields(w, &req) {
-		return "", nil, false
+		return composeRequestBody{}, false
+	}
+	return req, true
+}
+
+// composeDraft composes req as a stored message (with Bcc) under a fresh
+// Message-ID. An attachOriginal is checked on engine first (409/404, nothing
+// saved) and streamed from it into the draft. On failure it has already
+// written the response.
+func composeDraft(w http.ResponseWriter, r *http.Request, engine imap.Engine, req composeRequestBody) (messageID string, raw []byte, ok bool) {
+	msg := toOutgoingMessage(req)
+	var original *originalSource
+	if req.AttachOriginal != nil {
+		var err error
+		original, err = checkOriginal(r.Context(), engine, *req.AttachOriginal)
+		if err != nil {
+			writeDraftError(w, r, err)
+			return "", nil, false
+		}
+		defer original.release()
+		msg.Attachments = append(msg.Attachments, original.attachment(r.Context()))
 	}
 
 	messageID = smtp.GenerateMessageID()
-	raw, err := smtp.ComposeStored(toOutgoingMessage(req), messageID, time.Now())
+	raw, err := smtp.ComposeStored(msg, messageID, time.Now())
 	if err != nil {
+		if original != nil && original.err() != nil {
+			writeDraftError(w, r, original.err())
+			return "", nil, false
+		}
 		if errors.Is(err, smtp.ErrMessageTooLarge) {
 			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
 				"error":   "payload_too_large",

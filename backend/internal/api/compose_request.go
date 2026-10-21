@@ -41,6 +41,35 @@ type composeRequestBody struct {
 	// delivery (specs/018 contracts/reply-forward.md). Send only: the
 	// draft endpoints reject it (rejectSendOnlyFields).
 	Origin *composeOrigin `json:"origin,omitempty"`
+
+	// AttachOriginal is a message to attach whole as message/rfc822
+	// (forward as attachment, specs/018 contracts/reply-forward.md).
+	// Accepted by send and drafts; checked by validateAttachOriginal.
+	AttachOriginal *composeAttachOriginal `json:"attachOriginal,omitempty"`
+}
+
+// composeAttachOriginal identifies the message to attach by the 012
+// message identity {folder, uid, uidValidity}.
+type composeAttachOriginal struct {
+	Folder      string `json:"folder"`
+	UID         uint32 `json:"uid"`
+	UIDValidity uint32 `json:"uidValidity"`
+}
+
+// validateAttachOriginal returns why a is invalid, or "" when it is absent
+// or valid: a folder and a positive uid and uidValidity, as validateOrigin.
+func validateAttachOriginal(a *composeAttachOriginal) string {
+	switch {
+	case a == nil:
+		return ""
+	case a.Folder == "":
+		return "attachOriginal.folder is required"
+	case a.UID == 0:
+		return "attachOriginal.uid must be positive"
+	case a.UIDValidity == 0:
+		return "attachOriginal.uidValidity must be positive"
+	}
+	return ""
 }
 
 // Origin actions (specs/018 contracts/reply-forward.md "origin").
@@ -97,7 +126,7 @@ type composeAttachmentRequest struct {
 
 // decodeComposeBody decodes r's JSON body into dst, enforcing
 // maxComposeRequestBytes, and checks the threading fields (validateThreading,
-// which also trims references). On failure it writes the error response
+// which also trims references) and attachOriginal. On failure it writes the error response
 // itself -- 413 payload_too_large or 400 invalid_request -- and returns false.
 func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeRequestBody) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeRequestBytes)
@@ -116,7 +145,11 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
-	if reason := validateThreading(dst); reason != "" {
+	reason := validateThreading(dst)
+	if reason == "" {
+		reason = validateAttachOriginal(dst.AttachOriginal)
+	}
+	if reason != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": reason,
@@ -129,6 +162,8 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 // toOutgoingMessage maps the request body onto smtp.OutgoingMessage. Each
 // attachment's base64 content is wrapped in a streaming decoder rather than
 // decoded up front; an invalid encoding surfaces when the content is read.
+// attachOriginal is not included: the handlers add it (attach_original.go)
+// once the original is checked.
 func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
 	msg := smtp.OutgoingMessage{
 		From:     req.From,
@@ -150,6 +185,7 @@ func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
 			Filename: a.Filename,
 			MIMEType: a.MIMEType,
 			Content:  base64.NewDecoder(base64.StdEncoding, strings.NewReader(a.ContentBase64)),
+			Size:     int64(base64.StdEncoding.DecodedLen(len(a.ContentBase64))),
 		})
 	}
 	return msg

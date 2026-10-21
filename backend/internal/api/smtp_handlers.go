@@ -99,12 +99,44 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 			return
 		}
 
+		// A forward as attachment needs IMAP before delivery: the original
+		// is checked (409/404) before anything is sent, and streamed into
+		// the message as Send composes it.
+		var engine imap.Engine
+		var engineErr error
+		var original *originalSource
+		if req.AttachOriginal != nil {
+			engine, err = resolveIMAP(r.Context(), accountID)
+			if err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			defer closeEngine(r.Context(), engine)
+			original, err = checkOriginal(r.Context(), engine, *req.AttachOriginal)
+			if err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			defer original.release()
+			msg.Attachments = append(msg.Attachments, original.attachment(r.Context()))
+		}
+
 		result, err := sender.Send(r.Context(), cfg, msg)
 		if err != nil {
 			// No recipient accepted (or delivery never started): nothing is
 			// written to Sent and any draft is left untouched (FR-012).
+			if original != nil && original.err() != nil {
+				// The original failed while composing, before any SMTP
+				// command: answer with that failure.
+				writeImapError(w, r, original.err())
+				return
+			}
 			writeSmtpError(w, r, err)
 			return
+		}
+		if original != nil {
+			// Send has composed the message: free the session now.
+			original.release()
 		}
 
 		resp := sendMessageResponseBody{
@@ -113,16 +145,18 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 			MessageID: result.MessageID,
 		}
 
-		engine, engineErr := resolveIMAP(r.Context(), accountID)
-		if engineErr != nil {
-			slog.Default().Warn("api: send: message sent but IMAP unavailable for Sent copy/draft removal", "accountID", accountID, "error", engineErr)
-		} else {
-			defer closeEngine(r.Context(), engine)
+		if engine == nil {
+			engine, engineErr = resolveIMAP(r.Context(), accountID)
+			if engineErr != nil {
+				slog.Default().Warn("api: send: message sent but IMAP unavailable for Sent copy/draft removal", "accountID", accountID, "error", engineErr)
+			} else {
+				defer closeEngine(r.Context(), engine)
+			}
 		}
 
 		// The Sent copy comes first, so a resumed draft is only removed
 		// after its content is safely in Sent (or the provider files it).
-		resp.SentCopy, resp.SentCopyError = saveSentCopy(r, engine, engineErr, req, msg)
+		resp.SentCopy, resp.SentCopyError = saveSentCopy(r, engine, engineErr, req, msg, original)
 
 		if req.DraftUID != nil {
 			removed := false
@@ -152,7 +186,11 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 // that itself (FR-016–FR-019, research.md §9), returning the sentCopy
 // outcome and, for "failed", a short reason for the client to show. It
 // never fails the send.
-func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage) (outcome, reason string) {
+//
+// original, when set, is fetched again into the copy: Send consumed its
+// first stream, and composing twice keeps one whole message in memory
+// rather than a buffered original next to it.
+func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage, original *originalSource) (outcome, reason string) {
 	if engineErr != nil {
 		return sentCopyFailed, "mail server unavailable: " + engineErr.Error()
 	}
@@ -167,7 +205,14 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 
 	// Send consumed sent's attachment readers; toOutgoingMessage builds
 	// fresh ones from the same request strings.
-	raw, err := smtp.ComposeStored(toOutgoingMessage(req), sent.MessageID, sent.Date)
+	stored := toOutgoingMessage(req)
+	if original != nil {
+		stored.Attachments = append(stored.Attachments, original.attachment(r.Context()))
+	}
+	raw, err := smtp.ComposeStored(stored, sent.MessageID, sent.Date)
+	if original != nil {
+		original.release()
+	}
 	if err != nil {
 		return sentCopyFailed, "could not compose the Sent copy: " + err.Error()
 	}
