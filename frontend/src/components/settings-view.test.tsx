@@ -14,6 +14,9 @@ vi.mock('@/components/folder-settings-section', () => ({
 vi.mock('@/components/two-factor-settings', () => ({
   TwoFactorSettings: () => <div>Security section content</div>,
 }))
+vi.mock('@/components/trusted-senders-section', () => ({
+  TrustedSendersSection: () => <div>Trusted senders section content</div>,
+}))
 vi.mock('@/components/account-recovery-section', () => ({
   AccountRecoverySection: () => <div>Recovery section content</div>,
 }))
@@ -77,6 +80,15 @@ describe('SettingsView', () => {
 
     expect(screen.getByText('Security section content')).toBeInTheDocument()
     expect(screen.queryByText('Accounts section content')).not.toBeInTheDocument()
+  })
+
+  it('switches to the Trusted senders section', () => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+
+    renderSettingsView()
+    fireEvent.click(screen.getByRole('button', { name: 'Trusted senders' }))
+
+    expect(screen.getByText('Trusted senders section content')).toBeInTheDocument()
   })
 
   it('hides the Recovery tab for a non-administrator', () => {

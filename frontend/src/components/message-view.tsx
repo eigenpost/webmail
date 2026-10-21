@@ -89,6 +89,8 @@ import { rowKey } from '@/components/message-list/list-state'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, type NotifyInput } from '@/context/notify-context'
+import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
+import { senderAddress } from '@/lib/sender-address'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
@@ -419,7 +421,7 @@ function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAc
       tone="neutral"
       className="mx-3 mt-3 py-2"
       action={
-        <div className="flex shrink-0 items-center gap-1.5">
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           <Button type="button" variant="outline" size="xs" onClick={onLoad}>
             Load images
           </Button>
@@ -473,9 +475,15 @@ export function MessageView({
   const [showRaw, setShowRaw] = useState(false)
   // The whole message as text for "View raw source", fetched only when asked.
   const [raw, setRaw] = useState<{ key: string; text: string | null; failed: boolean } | null>(null)
-  // The message whose remote content the user chose to load ("Load images").
+  // The message whose remote content the user chose to load ("Load images", or
+  // "Always from" once saved); a trusted sender's mail loads it at once (017 FR-008).
   const [remoteFor, setRemoteFor] = useState<string | null>(null)
-  const allowRemote = remoteFor !== null && remoteFor === openKey
+  const trustedSenders = useTrustedSenders()
+  const sender = state.status === 'done' ? senderAddress(state.structure.headers.from) : null
+  const senderTrusted = isTrusted(trustedSenders.state, sender)
+  const allowRemote = (remoteFor !== null && remoteFor === openKey) || senderTrusted
+  // The message whose "Always from" is being saved.
+  const [trustingFor, setTrustingFor] = useState<string | null>(null)
   const [actionPending, setActionPending] = useState(false)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
@@ -605,7 +613,13 @@ export function MessageView({
     state.status === 'done'
       ? listedAttachments(state.structure, state.body.kind === 'html' ? state.body.referenced : new Set())
       : []
-  const showRemoteBar = sanitized !== null && sanitized.blockedCount > 0 && !allowRemote
+  // Not while the trusted list is still loading, so a trusted sender's mail doesn't
+  // flash the bar.
+  const showRemoteBar =
+    sanitized !== null &&
+    sanitized.blockedCount > 0 &&
+    !allowRemote &&
+    !(sender !== null && trustedSenders.state.status === 'loading')
   const parsedDate = new Date(dateLabel)
   if (dateLabel && !Number.isNaN(parsedDate.getTime())) {
     dateLabel = parsedDate.toLocaleString()
@@ -923,6 +937,20 @@ export function MessageView({
   }
 
   /** "View raw source": fetches the whole message once per opening. */
+  async function handleTrustSender(address: string) {
+    const key = currentKey
+    setTrustingFor(key)
+    try {
+      await trustedSenders.trust(address)
+      setRemoteFor(key)
+    } catch (err) {
+      console.warn('Saving trusted sender failed', err)
+      report({ tone: 'danger', text: "Couldn't save" })
+    } finally {
+      setTrustingFor((trusting) => (trusting === key ? null : trusting))
+    }
+  }
+
   async function handleViewRaw() {
     setShowRaw(true)
     if (folder === null || uid === null || raw?.key === currentKey) return
@@ -1251,7 +1279,25 @@ export function MessageView({
 
       {state.status === 'done' && (
         <>
-          {showRemoteBar && <RemoteContentBar onLoad={() => setRemoteFor(currentKey)} />}
+          {showRemoteBar && (
+            <RemoteContentBar
+              onLoad={() => setRemoteFor(currentKey)}
+              trustAction={
+                sender !== null && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="max-w-56"
+                    disabled={trustingFor === currentKey}
+                    onClick={() => void handleTrustSender(sender)}
+                  >
+                    <span className="truncate">{`Always from ${sender}`}</span>
+                  </Button>
+                )
+              }
+            />
+          )}
           {/* HTML fills the pane and scrolls in its frame; text keeps its height so the
               pane scrolls instead of the text running under the attachments. */}
           <div className={cn('flex-1 p-3', state.body.kind === 'html' && 'min-h-0')}>

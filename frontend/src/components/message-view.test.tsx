@@ -1,10 +1,11 @@
 import { render as rtlRender, screen, waitFor, fireEvent, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ComponentProps, ReactElement } from 'react'
+import type { ComponentProps, ReactElement, ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageView } from '@/components/message-view'
 import { installMatchMedia } from '@/test-utils/match-media'
 import { NotifyProvider } from '@/components/notice-host'
+import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
@@ -16,14 +17,32 @@ vi.mock('@/lib/api', async () => {
     copyMessage: vi.fn(),
     permanentlyDeleteMessage: vi.fn(),
     downloadAuthorizedFile: vi.fn(),
+    listTrustedSenders: vi.fn(),
+    trustSender: vi.fn(),
   }
 })
 
-import { copyMessage, downloadAuthorizedFile, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
+import {
+  copyMessage,
+  downloadAuthorizedFile,
+  listTrustedSenders,
+  moveMessage,
+  permanentlyDeleteMessage,
+  setMessageFlags,
+  trustSender,
+} from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <NotifyProvider>
+      <TrustedSendersProvider>{children}</TrustedSendersProvider>
+    </NotifyProvider>
+  )
+}
+
 function render(ui: ReactElement, options?: RenderOptions) {
-  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+  return rtlRender(ui, { wrapper: Providers, ...options })
 }
 
 /** The bottom message (spec 014): the one notice with a Dismiss button. */
@@ -44,6 +63,8 @@ const mockedMoveMessage = vi.mocked(moveMessage)
 const mockedCopyMessage = vi.mocked(copyMessage)
 const mockedPermanentlyDeleteMessage = vi.mocked(permanentlyDeleteMessage)
 const mockedDownloadAuthorizedFile = vi.mocked(downloadAuthorizedFile)
+const mockedListTrustedSenders = vi.mocked(listTrustedSenders)
+const mockedTrustSender = vi.mocked(trustSender)
 
 const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
 
@@ -221,6 +242,8 @@ describe('MessageView', () => {
     mockedCopyMessage.mockReset()
     mockedPermanentlyDeleteMessage.mockReset()
     mockedDownloadAuthorizedFile.mockReset()
+    mockedListTrustedSenders.mockReset().mockResolvedValue([])
+    mockedTrustSender.mockReset()
   })
 
   afterEach(() => {
@@ -552,6 +575,63 @@ describe('MessageView', () => {
       expect(await srcDoc()).toContain('img-src data: https: http:')
       expect(vi.mocked(fetch).mock.calls.length).toBe(calls)
       expect(requested()).toEqual(['structure', 'parts/1'])
+    })
+  })
+
+  describe('trusted senders (017)', () => {
+    const newsletter = '<p>News</p><img src="https://example.com/img/logo.png" alt="Example Weekly">'
+    const fromAlice = { from: 'Alice Example <Alice@Example.com>' }
+
+    it('renders a trusted sender\'s mail with remote content at once and no bar', async () => {
+      mockedListTrustedSenders.mockResolvedValue([{ address: 'alice@example.com', createdAt: '2026-01-01T00:00:00Z' }])
+      serve(htmlMessage(newsletter, [], fromAlice))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      await waitFor(async () =>
+        expect((await frameDocument()).querySelector('img')?.getAttribute('src')).toBe('https://example.com/img/logo.png'),
+      )
+      expect(await srcDoc()).toContain('img-src data: https: http:')
+      expect(screen.queryByText('Remote images hidden.')).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Load images' })).not.toBeInTheDocument()
+    })
+
+    it('keeps another sender\'s mail blocked', async () => {
+      mockedListTrustedSenders.mockResolvedValue([{ address: 'bob@example.org', createdAt: '2026-01-01T00:00:00Z' }])
+      serve(htmlMessage(newsletter, [], fromAlice))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      expect(await screen.findByRole('button', { name: 'Always from alice@example.com' })).toBeInTheDocument()
+      expect(await srcDoc()).not.toMatch(/\ssrc="https:/)
+    })
+
+    it('"Always from" posts the lower-cased address, then allows remote content', async () => {
+      mockedTrustSender.mockResolvedValueOnce(undefined)
+      serve(htmlMessage(newsletter, [], fromAlice))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Always from alice@example.com' }))
+
+      await waitFor(() => expect(screen.queryByText('Remote images hidden.')).not.toBeInTheDocument())
+      expect(mockedTrustSender).toHaveBeenCalledWith('alice@example.com')
+      expect((await frameDocument()).querySelector('img')?.getAttribute('src')).toBe('https://example.com/img/logo.png')
+      expect(requested()).toEqual(['structure', 'parts/1'])
+    })
+
+    it('a failed "Always from" keeps the message blocked and says so', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      mockedTrustSender.mockRejectedValueOnce(new Error('down'))
+      serve(htmlMessage(newsletter, [], fromAlice))
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Always from alice@example.com' }))
+
+      expect(await findBottomMessage('alert')).toHaveTextContent("Couldn't save")
+      expect(screen.getByText('Remote images hidden.')).toBeInTheDocument()
+      expect(await srcDoc()).not.toMatch(/\ssrc="https:/)
     })
   })
 

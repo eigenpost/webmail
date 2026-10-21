@@ -436,3 +436,11 @@ export interface MessageStructure {
   html?: string
   parts: MessagePart[]
 }
+
+/** One entry of `GET /api/v1/trusted-senders` (specs/017 contracts/message-parts.md): a
+ * sender whose remote content the signed-in user always loads. */
+export interface TrustedSender {
+  /** Lower-cased. */
+  address: string
+  createdAt: string
+}

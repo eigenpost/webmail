@@ -7,7 +7,8 @@
  * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
  * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`two-factor-settings.tsx`), new-mail notifications
- * (`notification-settings-section.tsx`, spec 014), and — for administrators only — account recovery
+ * (`notification-settings-section.tsx`, spec 014), trusted senders
+ * (`trusted-senders-section.tsx`, spec 017), and — for administrators only — account recovery
  * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
  * enforcement stays server-side; this is UX, matching the former `/admin` route's
  * FR-019 comment). Quick account switching stays in `nav-user.tsx`'s account menu for
@@ -21,12 +22,13 @@ import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
+import { TrustedSendersSection } from '@/components/trusted-senders-section'
 import { TwoFactorSettings } from '@/components/two-factor-settings'
 import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
 
-type SettingsTab = 'accounts' | 'folders' | 'notifications' | 'security' | 'recovery'
+type SettingsTab = 'accounts' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -37,6 +39,7 @@ export function SettingsView() {
     { id: 'accounts', label: 'Accounts' },
     { id: 'folders', label: 'Folders' },
     { id: 'notifications', label: 'Notifications' },
+    { id: 'trusted-senders', label: 'Trusted senders' },
     { id: 'security', label: 'Security' },
     ...(isAdministrator ? [{ id: 'recovery' as const, label: 'Recovery' }] : []),
   ]
@@ -76,6 +79,7 @@ export function SettingsView() {
           {tab === 'accounts' && <AccountSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}
+          {tab === 'trusted-senders' && <TrustedSendersSection />}
           {tab === 'security' && <TwoFactorSettings />}
           {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
         </main>

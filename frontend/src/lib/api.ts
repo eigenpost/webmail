@@ -33,6 +33,7 @@ import type {
   SavedDraftResponse,
   SessionResponse,
   SieveScript,
+  TrustedSender,
   TwoFactorEnrollResponse,
 } from '@/lib/api-types'
 
@@ -1569,4 +1570,48 @@ export async function listRecoveryActions(
   }
   const body = (await response.json()) as { actions: RecoveryActionRow[] }
   return body.actions
+}
+
+/** `/api/v1/trusted-senders` (specs/017 contracts/message-parts.md), per signed-in user. */
+function trustedSendersUrl(baseUrl: string): string {
+  return `${baseUrl}/api/v1/trusted-senders`
+}
+
+/** GET /api/v1/trusted-senders, unwrapping `{senders: [...]}`. */
+export async function listTrustedSenders(baseUrl: string = DEFAULT_BASE_URL): Promise<TrustedSender[]> {
+  const response = await authorizedFetch(trustedSendersUrl(baseUrl), {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { senders: TrustedSender[] }
+  return body.senders
+}
+
+/** POST /api/v1/trusted-senders: idempotent, `204`. The address is sent lower-cased; an
+ * invalid one is `ApiError` 400 `invalid_request`. */
+export async function trustSender(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    trustedSendersUrl(baseUrl),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: address.toLowerCase() }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** DELETE /api/v1/trusted-senders/{address}: `204`, also when it was not trusted. */
+export async function untrustSender(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${trustedSendersUrl(baseUrl)}/${encodeURIComponent(address)}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
 }
