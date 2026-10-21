@@ -162,3 +162,67 @@ func (h *halfwayReader) Read(p []byte) (int, error) {
 	h.read += n
 	return n, err
 }
+
+// TestCompose_AttachmentsOnly: a message with no body and one attachment
+// (a forward as attachment, specs/018 US4) is valid and composes as a
+// multipart/mixed of the attachment alone, the original byte-identical.
+func TestCompose_AttachmentsOnly(t *testing.T) {
+	original := forwardedOriginal("Bis später, Grüße.")
+	msg := OutgoingMessage{
+		From:    "alice@example.com",
+		To:      []string{"carol@example.net"},
+		Subject: "Fwd: Lunch",
+		Attachments: []Attachment{{
+			Filename: "Lunch.eml",
+			MIMEType: "message/rfc822",
+			Content:  strings.NewReader(original),
+			Raw:      true,
+			Size:     int64(len(original)),
+		}},
+	}
+	if err := msg.validate(); err != nil {
+		t.Fatalf("validate() = %v, want nil", err)
+	}
+	raw, err := ComposeStored(msg, "fwd-2@example.com", time.Now())
+	if err != nil {
+		t.Fatalf("ComposeStored() error = %v", err)
+	}
+
+	mr, err := mail.CreateReader(bytes.NewReader(raw))
+	if err != nil {
+		t.Fatalf("parse composed: %v", err)
+	}
+	if ct, _, err := mr.Header.ContentType(); err != nil || ct != "multipart/mixed" {
+		t.Fatalf("Content-Type = %q (%v), want multipart/mixed", ct, err)
+	}
+	var parts int
+	for {
+		p, err := mr.NextPart()
+		if errors.Is(err, io.EOF) {
+			break
+		}
+		if err != nil {
+			t.Fatalf("next part: %v", err)
+		}
+		parts++
+		if _, ok := p.Header.(*mail.AttachmentHeader); !ok {
+			t.Fatalf("part %d is not an attachment: %v", parts, p.Header)
+		}
+		content, err := io.ReadAll(p.Body)
+		if err != nil {
+			t.Fatalf("read attachment: %v", err)
+		}
+		if string(content) != original {
+			t.Fatalf("attachment = %q, want the original", content)
+		}
+	}
+	if parts != 1 {
+		t.Fatalf("composed %d parts, want 1", parts)
+	}
+
+	empty := OutgoingMessage{From: "alice@example.com", To: []string{"carol@example.net"}}
+	var invalid *ErrInvalidMessage
+	if err := empty.validate(); !errors.As(err, &invalid) || !strings.Contains(invalid.Reason, "textBody/htmlBody") {
+		t.Fatalf("validate() of no body, no attachment = %v, want the body rule", err)
+	}
+}

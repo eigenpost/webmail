@@ -110,7 +110,8 @@ type Attachment struct {
 
 // ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight
 // validation rules (data-model.md "OutgoingMessage" validation rules: non-
-// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody)
+// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody
+// unless the message has an attachment)
 // before any SMTP connection was attempted (S016). The REST layer maps this
 // to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
 // payload_too_large when Err is ErrMessageTooLarge.
@@ -142,7 +143,9 @@ func (msg OutgoingMessage) validate() error {
 	if len(msg.To) == 0 && len(msg.Cc) == 0 && len(msg.Bcc) == 0 {
 		reasons = append(reasons, "at least one of to/cc/bcc is required")
 	}
-	if msg.TextBody == "" && msg.HTMLBody == "" {
+	// A message of attachments only (a forward as attachment, specs/018
+	// US4) is valid; one with neither body nor attachment is not.
+	if msg.TextBody == "" && msg.HTMLBody == "" && len(msg.Attachments) == 0 {
 		reasons = append(reasons, "at least one of textBody/htmlBody is required")
 	}
 

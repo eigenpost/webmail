@@ -256,7 +256,11 @@ func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) err
 		return err
 	}
 
-	if hasBoth {
+	switch {
+	case msg.TextBody == "" && msg.HTMLBody == "":
+		// Attachments only (a forward as attachment, specs/018 US4): no
+		// empty body part, just the attachments in the multipart/mixed.
+	case hasBoth:
 		iw, err := mw.CreateInline()
 		if err != nil {
 			return err
@@ -267,7 +271,7 @@ func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) err
 		if err := iw.Close(); err != nil {
 			return err
 		}
-	} else {
+	default:
 		if err := writeSingleInlinePart(mw, msg); err != nil {
 			return err
 		}
