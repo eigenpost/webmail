@@ -1,6 +1,6 @@
 /** One message row, shared by the normal folder list and search results. */
 import type React from 'react'
-import { CheckIcon, PaperclipIcon } from 'lucide-react'
+import { CheckIcon, ForwardIcon, PaperclipIcon, ReplyIcon } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
@@ -54,6 +54,10 @@ export function MessageRow({
   onSelectMessage,
 }: MessageRowProps) {
   const isUnread = showsReadState && !message.flags.includes('\\Seen')
+  const flags = message.flags.map((flag) => flag.toLowerCase())
+  const isAnswered = flags.includes('\\answered')
+  // Imapio sets `$Forwarded`; other clients use either keyword (spec 018 R6).
+  const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
   const from = message.envelope.from[0] ? formatAddressName(message.envelope.from[0]) : '(unknown sender)'
   const dateLabel = formatCompactTimestamp(message.envelope.date)
   const subjectLabel = message.envelope.subject || '(no subject)'
@@ -175,6 +179,12 @@ export function MessageRow({
                   className="size-3.5 shrink-0 text-muted-foreground"
                   aria-label="Has attachments"
                 />
+              )}
+              {isAnswered && (
+                <ReplyIcon role="img" aria-label="Answered" className="size-3.5 shrink-0 text-muted-foreground" />
+              )}
+              {isForwarded && (
+                <ForwardIcon role="img" aria-label="Forwarded" className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>
             </span>

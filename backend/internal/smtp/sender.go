@@ -76,6 +76,14 @@ type OutgoingMessage struct {
 	MessageID string
 	// Date optionally fixes the Date header; the zero value means "now".
 	Date time.Time
+
+	// InReplyTo and References are the threading headers of a reply or
+	// forward (specs/018 contracts/reply-forward.md), each a message-id
+	// with its angle brackets, written as given and omitted when empty.
+	// The API layer validates and trims them; the header writer refuses
+	// CR/LF in any value, so they cannot inject another header.
+	InReplyTo  string
+	References []string
 }
 
 // Attachment is one file attached to an OutgoingMessage. Content is read in
@@ -86,11 +94,24 @@ type Attachment struct {
 	Filename string
 	MIMEType string
 	Content  io.Reader
+
+	// Raw writes Content unencoded, labelled 7bit, or 8bit when it holds
+	// an octet over 127, instead of base64. It is for a message/rfc822
+	// attachment (a forwarded original, specs/018 research.md R5), which
+	// RFC 2046 §5.2.1 allows no other encoding, so the attachment decodes
+	// to the original's bytes. The one change made is go-message's: a line
+	// over SMTP's 998 octets is broken, as delivery requires.
+	Raw bool
+	// Size is Content's length in bytes when known, else 0. It sizes the
+	// compose buffer up front, so a large attachment is copied into it
+	// once rather than through repeated regrowth.
+	Size int64
 }
 
 // ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight
 // validation rules (data-model.md "OutgoingMessage" validation rules: non-
-// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody)
+// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody
+// unless the message has an attachment)
 // before any SMTP connection was attempted (S016). The REST layer maps this
 // to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
 // payload_too_large when Err is ErrMessageTooLarge.
@@ -122,7 +143,9 @@ func (msg OutgoingMessage) validate() error {
 	if len(msg.To) == 0 && len(msg.Cc) == 0 && len(msg.Bcc) == 0 {
 		reasons = append(reasons, "at least one of to/cc/bcc is required")
 	}
-	if msg.TextBody == "" && msg.HTMLBody == "" {
+	// A message of attachments only (a forward as attachment, specs/018
+	// US4) is valid; one with neither body nor attachment is not.
+	if msg.TextBody == "" && msg.HTMLBody == "" && len(msg.Attachments) == 0 {
 		reasons = append(reasons, "at least one of textBody/htmlBody is required")
 	}
 

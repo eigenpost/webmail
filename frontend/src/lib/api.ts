@@ -21,6 +21,8 @@ import type {
   LoginRequest,
   LoginResult,
   MessageListResponse,
+  MessageOrigin,
+  MessageRef,
   MessageStructure,
   MoveMessageResult,
   RecoveryActionRow,
@@ -921,6 +923,11 @@ export interface OutgoingComposeMessage {
   textBody?: string
   htmlBody?: string | null
   attachments?: { filename: string; mimeType: string; content: Blob | File }[]
+  inReplyTo?: string
+  references?: string[]
+  /** Send only; `saveDraft` leaves it out (drafts refuse it). */
+  origin?: MessageOrigin
+  attachOriginal?: MessageRef
 }
 
 /** Chunk size (bytes) for building the base64 string, to avoid blowing the call-stack
@@ -967,8 +974,12 @@ export async function sendMessage(
   return (await response.json()) as SendMessageResponse
 }
 
-/** The JSON body `POST /messages` and `POST /drafts` share, attachments base64-encoded. */
-async function composeRequestBody(message: OutgoingComposeMessage): Promise<SendMessageRequest> {
+/** The JSON body `POST /messages` and `POST /drafts` share, attachments base64-encoded.
+ * A draft carries no `origin` (specs/018: send only). */
+async function composeRequestBody(
+  message: OutgoingComposeMessage,
+  { draft = false }: { draft?: boolean } = {},
+): Promise<SendMessageRequest> {
   const attachments = message.attachments
     ? await Promise.all(
         message.attachments.map(async (attachment) => ({
@@ -988,6 +999,10 @@ async function composeRequestBody(message: OutgoingComposeMessage): Promise<Send
     textBody: message.textBody,
     htmlBody: message.htmlBody,
     attachments,
+    inReplyTo: message.inReplyTo,
+    references: message.references,
+    origin: draft ? undefined : message.origin,
+    attachOriginal: message.attachOriginal,
   }
 }
 
@@ -1007,7 +1022,7 @@ export async function saveDraft(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(await composeRequestBody(message)),
+      body: JSON.stringify(await composeRequestBody(message, { draft: true })),
     },
     baseUrl,
   )

@@ -35,6 +35,10 @@ type accountSummaryResponse struct {
 	IMAPUsername     string `json:"imapUsername"`
 	IsPrimary        bool   `json:"isPrimary"`
 	CredentialStatus string `json:"credentialStatus"`
+	// Address is the account's own email address (specs/018
+	// contracts/reply-forward.md "GET /api/v1/accounts addition"), omitted
+	// when unknown. Only GET /api/v1/accounts sets it.
+	Address string `json:"address,omitempty"`
 }
 
 func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
@@ -44,6 +48,31 @@ func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
 	}
+}
+
+// accountAddress is the lower-cased email address of account a owned by user
+// (specs/018 contracts/reply-forward.md): the user's sign-in address for the
+// primary account, otherwise the IMAP username when it is an email address,
+// else "" (a server with "username: localpart" logs in as a bare local part).
+func accountAddress(user auth.User, a auth.AccountSummary) string {
+	if a.IsPrimary && user.SignInAddress != nil {
+		if addr, err := config.NormalizeAddress(*user.SignInAddress); err == nil {
+			return addr
+		}
+	}
+	if addr, err := config.NormalizeAddress(a.IMAPUsername); err == nil {
+		return addr
+	}
+	return ""
+}
+
+func hasPrimary(accounts []auth.AccountSummary) bool {
+	for _, a := range accounts {
+		if a.IsPrimary {
+			return true
+		}
+	}
+	return false
 }
 
 func handleListAccounts(service auth.Service) http.HandlerFunc {
@@ -63,9 +92,23 @@ func handleListAccounts(service auth.Service) http.HandlerFunc {
 			return
 		}
 
+		// RequireAccessToken builds the context User from the token's claims
+		// only, so its SignInAddress is nil there: load the stored User when
+		// the primary account's address depends on it.
+		if user.SignInAddress == nil && hasPrimary(accounts) {
+			stored, err := service.GetUser(r.Context(), user.ID)
+			if err != nil {
+				writeInternalError(w, r, err)
+				return
+			}
+			user.SignInAddress = stored.SignInAddress
+		}
+
 		out := make([]accountSummaryResponse, 0, len(accounts))
 		for _, a := range accounts {
-			out = append(out, toAccountSummaryResponse(a))
+			item := toAccountSummaryResponse(a)
+			item.Address = accountAddress(user, a)
+			out = append(out, item)
 		}
 		writeJSON(w, http.StatusOK, map[string]any{"accounts": out})
 	}

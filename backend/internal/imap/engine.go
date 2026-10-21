@@ -63,6 +63,12 @@ type Engine interface {
 	// and PermanentDelete (Trash's), and BulkTarget.UIDValidity, work alike.
 	SetFlags(ctx context.Context, folder string, uid, uidValidity uint32, add, remove []string) error
 
+	// PermanentFlags returns folder's PERMANENTFLAGS from a fresh SELECT:
+	// the flags a STORE there keeps, with `\*` when new keywords can be
+	// created (RFC 9051 §7.1). Empty when the server sent none or an empty
+	// list. Use FlagPermitted to test one flag (specs/018 research.md R2).
+	PermanentFlags(ctx context.Context, folder string) ([]string, error)
+
 	// ResolveSpecialFolder finds the real folder name for a well-known
 	// mailbox role, for API-layer feature-gating (message-actions plan) and
 	// Move's destFolder argument below. Resolution order: (1) the

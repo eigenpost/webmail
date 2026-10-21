@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState, type ReactNode } from 'react'
+import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
@@ -41,6 +41,7 @@ import { ApiError, isUidValidityChanged, listMessagesByUid, setConnectionReporte
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
+import { accountAddress } from '@/lib/account-address'
 import type { AccountListItem } from '@/lib/api-types'
 
 /**
@@ -711,10 +712,14 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     moveStartOrders.current.set(rowKey(folder, uid), orderRef.current)
   }
 
-  // Reply-All's self-exclusion match (specs/008-message-actions-frontend, research.md
-  // §1) — the only "which address is me" signal available client-side, threaded from
-  // this component's existing `useAccounts()` call rather than a new fetch.
-  const imapUsername = accounts?.find((account) => account.id === accountId)?.imapUsername
+  // The active account's address is compose's From; every connected mailbox's
+  // address is "me" for replies (specs/018 R3).
+  const activeAccount = accounts?.find((account) => account.id === accountId)
+  const fromAddress = activeAccount ? accountAddress(activeAccount) : ''
+  const ownAddresses = useMemo(
+    () => (accounts ?? []).map((account) => accountAddress(account).trim().toLowerCase()),
+    [accounts],
+  )
 
   // When a message is already open, Compose/Reply dock as a floating panel over it
   // instead of taking over the reading pane — the open message stays visible and
@@ -814,7 +819,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   envelope={selectedMessage?.message.envelope}
                   specialFolders={specialFolders}
                   folders={folders}
-                  imapUsername={imapUsername}
+                  ownAddresses={ownAddresses}
                   onReply={handleReply}
                   onMessageMoved={handleMessageMovedFromView}
                   onMessageRestored={(folder, uid, newUid, uidValidity) =>
@@ -869,7 +874,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                     key={composeKey}
                     ref={composeRef}
                     accountId={accountId}
-                    fromAddress={imapUsername ?? ''}
+                    fromAddress={fromAddress}
                     onClose={closeComposeAndPop}
                     onRequestClose={requestCloseCompose}
                     initialValues={composeInitialValues}

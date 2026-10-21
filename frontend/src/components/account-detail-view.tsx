@@ -26,6 +26,7 @@ import { useNotify } from '@/context/notify-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { ApiError, removeAccount } from '@/lib/api'
+import { accountAddress } from '@/lib/account-address'
 import { formatInitials } from '@/lib/format-address'
 
 /** Cosmetic-only display label derived from an email's local-part — see
@@ -121,11 +122,11 @@ export function AccountDetailView() {
           <div className="flex max-w-lg flex-col gap-6">
             <div className="flex items-center gap-3 rounded-lg border p-4">
               <Avatar size="lg">
-                <AvatarFallback>{formatInitials(nameFromEmail(account.imapUsername))}</AvatarFallback>
+                <AvatarFallback>{formatInitials(nameFromEmail(accountAddress(account)))}</AvatarFallback>
               </Avatar>
               <div className="grid min-w-0 flex-1 gap-0.5">
-                <span className="truncate text-sm font-semibold">{nameFromEmail(account.imapUsername)}</span>
-                <span className="truncate text-xs text-muted-foreground">{account.imapUsername}</span>
+                <span className="truncate text-sm font-semibold">{nameFromEmail(accountAddress(account))}</span>
+                <span className="truncate text-xs text-muted-foreground">{accountAddress(account)}</span>
               </div>
               <div className="flex shrink-0 flex-wrap justify-end gap-1">
                 {account.isPrimary && (

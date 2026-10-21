@@ -91,9 +91,12 @@ type Server struct {
 	// bodyChunkDelay is the pause between the small chunks a BODY[]
 	// literal is written in (WithBodyChunkDelay); zero means 1ms.
 	bodyChunkDelay time.Duration
-	// sectionPause holds every BODY[<part>] literal at its halfway point
+	// sectionPause holds every BODY[<part>] and BODY[] literal at its halfway point
 	// until it is closed (WithSectionPause); nil means no pause.
 	sectionPause <-chan struct{}
+	// permanentFlags, when non-nil, replaces the PERMANENTFLAGS list SELECT
+	// reports (SetPermanentFlags).
+	permanentFlags []string
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -285,9 +288,11 @@ func WithBodyChunkDelay(d time.Duration) Option {
 }
 
 // WithSectionPause makes the server send the first half of every
-// BODY[<part>] literal, then wait until release is closed (or the server
-// is Close()'d) before sending the rest, so a test can prove the client
-// hands out a part's bytes before the server has finished sending it.
+// BODY[<part>] and whole-message BODY[] literal, then wait until release
+// is closed (or the server is Close()'d) before sending the rest, so a
+// test can prove the client hands out a part's bytes before the server has
+// finished sending it. Under it a BODY[] literal is paced like a section
+// (64 KiB chunks past 4 KiB), not in 8-byte chunks.
 func WithSectionPause(release <-chan struct{}) Option {
 	return func(s *Server) {
 		s.sectionPause = release
@@ -562,7 +567,7 @@ func (s *Server) handleConn(conn net.Conn) {
 			}
 			writeLine(w, fmt.Sprintf(`* OK [UIDNEXT %d] Predicted next UID`, s.uidNextOf(folder)))
 			writeLine(w, `* FLAGS (\Seen \Answered \Flagged \Deleted \Draft)`)
-			writeLine(w, `* OK [PERMANENTFLAGS (\Seen \Answered \Flagged \Deleted \Draft \*)] Limited`)
+			writeLine(w, "* OK [PERMANENTFLAGS ("+s.permanentFlagList()+")] Limited")
 			writeLine(w, tag+" OK [READ-WRITE] "+cmdUpper+" completed")
 			w.Flush()
 
@@ -1822,9 +1827,14 @@ func (s *Server) writeFetchResponse(
 		s.mu.Lock()
 		stall := s.stallBody
 		delay := s.bodyChunkDelay
+		pause := s.sectionPause
 		s.mu.Unlock()
 		if delay == 0 {
 			delay = time.Millisecond
+		}
+		if pause != nil && !stall {
+			// Paced and held like a section (WithSectionPause).
+			s.writeLiteral(w, []byte(body))
 		}
 		if stall {
 			w.WriteString(body[:len(body)/2])
@@ -1834,7 +1844,7 @@ func (s *Server) writeFetchResponse(
 		}
 
 		const chunkSize = 8
-		for i := 0; i < len(body); i += chunkSize {
+		for i := 0; pause == nil && i < len(body); i += chunkSize {
 			end := i + chunkSize
 			if end > len(body) {
 				end = len(body)
@@ -1928,7 +1938,13 @@ func (s *Server) writeSection(w *bufio.Writer, body, path string) {
 	content := sectionBytes(body, nums)
 	fmt.Fprintf(w, " BODY[%s] {%d}\r\n", path, len(content))
 	w.Flush()
+	s.writeLiteral(w, content)
+}
 
+// writeLiteral writes a section literal's content as writeSection
+// describes: paced by its size, held at its halfway point by
+// WithSectionPause.
+func (s *Server) writeLiteral(w *bufio.Writer, content []byte) {
 	s.mu.Lock()
 	delay := s.bodyChunkDelay
 	pause := s.sectionPause

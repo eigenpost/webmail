@@ -22,6 +22,7 @@ import {
   FileTextIcon,
   FolderInputIcon,
   ForwardIcon,
+  PaperclipIcon,
   ImageIcon,
   MailIcon,
   MoreVerticalIcon,
@@ -55,6 +56,17 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
+import {
+  attributionLine,
+  conversationReferences,
+  forwardHeaderBlock,
+  forwardSubject,
+  formatAddressList,
+  replyRecipients,
+  replySubject,
+  type ReplyMode,
+  type ReplyOriginal,
+} from '@/lib/reply'
 import { linkify } from '@/lib/linkify'
 import {
   AlertDialog,
@@ -83,7 +95,15 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import type { ApiErrorCode, Envelope, Folder, MessagePart, MessageStructure, SpecialFolders } from '@/lib/api-types'
+import type {
+  ApiErrorCode,
+  Envelope,
+  Folder,
+  MessagePart,
+  MessageStructure,
+  OriginAction,
+  SpecialFolders,
+} from '@/lib/api-types'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
@@ -172,18 +192,11 @@ export interface MessageViewProps {
    * real destinations in the running app.
    */
   folders?: Folder[] | null
-  /**
-   * The logged-in account's own IMAP login identity (`AccountListItem.imapUsername`,
-   * from `App.tsx`'s existing `useAccounts()` data) — used only for Reply-All's
-   * best-effort self-exclusion match (specs/008-message-actions-frontend, research.md
-   * §1). Not necessarily the account's actual email address, just the closest signal
-   * available; when it doesn't match any original recipient, Reply-All includes
-   * everyone rather than guessing wrong.
-   */
-  imapUsername?: string
-  /** Called with pre-filled `to`/`cc`/`subject`/`body`/`attachments` when Reply,
-   * Reply-All, or Forward is clicked — `App.tsx` forwards this straight into
-   * `ComposeView`'s `initialValues`. */
+  /** Every connected mailbox's address, lower-cased: a reply never goes to these
+   * (specs/018 research R3). */
+  ownAddresses?: string[]
+  /** Called with the compose's initial values when Reply, Reply All, Forward or
+   * Forward as attachment is chosen — `App.tsx` passes them to `ComposeView`. */
   onReply?: (initialValues: ComposeInitialValues) => void
   /** Called after a successful archive/delete of the currently open message, so
    * `App.tsx` can settle the selection on a sensible next message instead of leaving
@@ -283,6 +296,9 @@ interface PaneMove {
 function isUndoTargetGone(err: unknown): boolean {
   return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
 }
+
+/** The structure headers `lib/reply.ts` reads. */
+const REPLY_HEADERS = ['from', 'to', 'cc', 'replyTo', 'subject', 'date', 'messageId', 'references'] as const
 
 /** The shown body: decoded HTML with its embedded images as `data:` URLs, or text. */
 type MailBody =
@@ -443,7 +459,7 @@ export function MessageView({
   envelope,
   specialFolders,
   folders = null,
-  imapUsername,
+  ownAddresses = [],
   onReply,
   onMessageMoved,
   onMessageRestored,
@@ -799,67 +815,68 @@ export function MessageView({
     return htmlToText(body.html)
   }
 
-  /** Shared by Reply and Reply-All: the "Re:"-prefixed subject and quoted original
-   * body neither action's recipient-list logic differs on. */
-  async function buildReplySubjectAndBody() {
-    const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`
-    // Clicking Reply while still loading (or on error) just pre-fills To/Subject.
+  /** The original's headers for `lib/reply.ts`: the 017 structure headers, with the
+   * list envelope filling what they lack. */
+  function replyOriginal(): ReplyOriginal {
+    const fromEnvelope: ReplyOriginal = envelope
+      ? {
+          from: formatAddressListWithEmail(envelope.from),
+          to: formatAddressListWithEmail(envelope.to),
+          cc: envelope.cc && envelope.cc.length > 0 ? formatAddressListWithEmail(envelope.cc) : undefined,
+          subject: decodeEncodedWords(envelope.subject),
+          date: envelope.date,
+        }
+      : {}
+    const merged: ReplyOriginal = { ...fromEnvelope }
+    for (const name of REPLY_HEADERS) {
+      const value = headers?.[name]
+      if (value) merged[name] = value
+    }
+    return merged
+  }
+
+  /** The thread headers and the 012 identity of the open message, for `action`. Without
+   * the folder's UIDVALIDITY the original isn't named (nothing to mark). */
+  function threadValues(original: ReplyOriginal, action: OriginAction): ComposeInitialValues {
+    return {
+      ...conversationReferences(original),
+      origin: uidValidity === undefined ? undefined : { folder: currentFolder, uid: currentUid, uidValidity, action },
+    }
+  }
+
+  /** Reply and Reply All (specs/018 R3/R4): recipients from `lib/reply.ts`, the
+   * attribution line in the browser's locale and time zone, the text quoted. */
+  async function handleReply(mode: ReplyMode) {
+    const original = replyOriginal()
+    const { to: replyTo, cc } = replyRecipients(original, mode, ownAddresses)
     const text = await originalText()
-    const quotedBody =
-      text !== null
-        ? `On ${dateLabel || 'an earlier date'}, ${decodeEncodedWords(from)} wrote:\n${text
+    const quoted =
+      text === null
+        ? ''
+        : `\n\n${attributionLine(original.date, original.from, undefined, undefined)}\n${text
             .split(/\r?\n/)
             .map((line) => `> ${line}`)
             .join('\n')}`
-        : ''
-    return { replySubject, body: quotedBody ? `\n\n${quotedBody}` : '' }
-  }
-
-  async function handleReply() {
-    const replyTo = envelope?.from[0]?.email ?? headers?.from ?? ''
-    const { replySubject, body } = await buildReplySubjectAndBody()
-    onReply?.({ to: replyTo, subject: replySubject, body })
-  }
-
-  /** Reply-All (specs/008-message-actions-frontend, FR-001/FR-002): same subject/body
-   * as Reply, plus a Cc built from the original message's To + Cc, deduped by email
-   * and minus the account's own address whenever `imapUsername` confidently matches
-   * one of them (research.md §1 — no match means no exclusion, not a guess). */
-  async function handleReplyAll() {
-    const replyTo = envelope?.from[0]?.email ?? headers?.from ?? ''
-    const { replySubject, body } = await buildReplySubjectAndBody()
-
-    const originalRecipients = [...(envelope?.to ?? []), ...(envelope?.cc ?? [])]
-    const seenEmails = new Set<string>()
-    const ownEmail = imapUsername?.toLowerCase()
-    const ccRecipients = originalRecipients.filter((addr) => {
-      const key = addr.email.toLowerCase()
-      if (seenEmails.has(key)) return false
-      seenEmails.add(key)
-      return key !== ownEmail
-    })
-
     onReply?.({
-      to: replyTo,
-      cc: ccRecipients.length > 0 ? formatAddressListWithEmail(ccRecipients) : undefined,
-      subject: replySubject,
-      body,
+      to: formatAddressList(replyTo),
+      cc: cc.length > 0 ? formatAddressList(cc) : undefined,
+      subject: replySubject(original.subject),
+      body: quoted,
+      ...threadValues(original, 'reply'),
     })
   }
 
-  /** Forward (FR-003/FR-004): "Fwd:" subject, the original text quoted, and each
+  /** Forward (FR-003/FR-004): the forward header block, the original text, and each
    * listed attachment fetched by its part path, repackaged as `File`s for
    * `ComposeView`'s attachments (research R6). An attachment that fails to fetch is
    * left out; one warning covers the forward. */
   async function handleForward() {
     if (state.status !== 'done' || folder === null || uid === null) return
 
-    const forwardSubject = /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`
+    const original = replyOriginal()
     const startedAt = Date.now()
     const originalBody = (await originalText()) ?? ''
-    const quotedBody = `\n\n---------- Forwarded message ----------\nFrom: ${decodeEncodedWords(from)}\n${
-      dateLabel ? `Date: ${dateLabel}\n` : ''
-    }Subject: ${decodeEncodedWords(subject)}\n\n${originalBody}`
+    const body = `\n\n${forwardHeaderBlock(original)}\n\n${originalBody}`
 
     const files: File[] = []
     const missing: string[] = []
@@ -874,7 +891,12 @@ export function MessageView({
       }
     }
 
-    onReply?.({ subject: forwardSubject, body: quotedBody, attachments: files })
+    onReply?.({
+      subject: forwardSubject(original.subject),
+      body,
+      attachments: files,
+      ...threadValues(original, 'forward'),
+    })
     if (missing.length > 0) {
       report({
         tone: 'warning',
@@ -882,6 +904,24 @@ export function MessageView({
         startedAt,
       })
     }
+  }
+
+  /** Forward as attachment (specs/018 R5): the server attaches the original whole, so
+   * nothing is fetched here; compose starts empty but for the subject. */
+  function handleForwardAsAttachment() {
+    if (state.status !== 'done' || uidValidity === undefined) return
+    const original = replyOriginal()
+    onReply?.({
+      subject: forwardSubject(original.subject),
+      body: '',
+      ...threadValues(original, 'forward'),
+      attachOriginal: {
+        folder: currentFolder,
+        uid: currentUid,
+        uidValidity,
+        filename: `${original.subject?.trim() || 'message'}.eml`,
+      },
+    })
   }
 
   /** Download (FR-005): the whole message, through `downloadAuthorizedFile` (a bare
@@ -1055,8 +1095,18 @@ export function MessageView({
   }
 
   const loaded = state.status === 'done'
-  const replyAction: PaneAction = { label: 'Reply', icon: <ReplyIcon />, onSelect: () => void handleReply() }
-  const replyAllAction: PaneAction = { label: 'Reply All', icon: <ReplyAllIcon />, onSelect: () => void handleReplyAll() }
+  const replyAction: PaneAction = {
+    label: 'Reply',
+    icon: <ReplyIcon />,
+    onSelect: () => void handleReply('reply'),
+    disabled: !loaded,
+  }
+  const replyAllAction: PaneAction = {
+    label: 'Reply All',
+    icon: <ReplyAllIcon />,
+    onSelect: () => void handleReply('replyAll'),
+    disabled: !loaded,
+  }
   const archiveAction: PaneAction | null = specialFolders?.archive
     ? {
         label: isViewingArchive ? 'Unarchive' : 'Archive',
@@ -1077,6 +1127,12 @@ export function MessageView({
   const menuGroups: PaneAction[][] = [
     [
       { label: 'Forward', icon: <ForwardIcon />, onSelect: () => void handleForward(), disabled: !loaded },
+      {
+        label: 'Forward as attachment',
+        icon: <PaperclipIcon />,
+        onSelect: handleForwardAsAttachment,
+        disabled: !loaded || uidValidity === undefined,
+      },
       { label: 'Download', icon: <DownloadIcon />, onSelect: () => void handleDownload(), disabled: !loaded },
       { label: 'Print', icon: <PrinterIcon />, onSelect: handlePrint, disabled: !loaded },
     ],

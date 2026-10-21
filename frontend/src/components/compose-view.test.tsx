@@ -1,8 +1,8 @@
 import { render as rtlRender, screen, fireEvent, within, type RenderOptions } from '@testing-library/react'
-import { useState, type ReactElement, type ReactNode } from 'react'
+import { createRef, useState, type ReactElement, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { describe, expect, it, vi } from 'vitest'
-import { ComposeView, type ComposeViewProps } from '@/components/compose-view'
+import { ComposeView, type ComposeHandle, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
 import { NotifyProvider } from '@/components/notice-host'
 import { ApiError } from '@/lib/api'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
@@ -11,7 +11,13 @@ vi.mock('@/hooks/use-send-message', () => ({
   useSendMessage: vi.fn(),
 }))
 
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+  return { ...actual, saveDraft: vi.fn() }
+})
+
 import { useSendMessage } from '@/hooks/use-send-message'
+import { saveDraft } from '@/lib/api'
 
 const mockedUseSendMessage = vi.mocked(useSendMessage)
 
@@ -590,6 +596,98 @@ describe('ComposeView', () => {
         textBody: 'quoted body',
         attachments: [],
       })
+    })
+  })
+
+  describe('reply and forward fields (spec 018)', () => {
+    const ref = { folder: 'INBOX', uid: 42, uidValidity: 7 }
+    const reply: ComposeInitialValues = {
+      to: 'bob@example.net',
+      subject: 'Re: Lunch',
+      body: 'quoted',
+      inReplyTo: '<a@example.net>',
+      references: ['<r1@example.net>', '<a@example.net>'],
+      origin: { ...ref, action: 'reply' },
+    }
+    const forwardAsAttachment: ComposeInitialValues = {
+      subject: 'Fwd: Lunch',
+      body: '',
+      inReplyTo: '<a@example.net>',
+      references: ['<a@example.net>'],
+      origin: { ...ref, action: 'forward' },
+      attachOriginal: { ...ref, filename: 'Lunch.eml' },
+    }
+
+    it('Send carries the thread headers and the origin of a reply', () => {
+      const send = vi.fn()
+      mockedUseSendMessage.mockReturnValue(makeResult({ send }))
+      renderCompose({ initialValues: reply })
+
+      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          inReplyTo: '<a@example.net>',
+          references: ['<r1@example.net>', '<a@example.net>'],
+          origin: { folder: 'INBOX', uid: 42, uidValidity: 7, action: 'reply' },
+          attachOriginal: undefined,
+        }),
+      )
+    })
+
+    it('Save draft keeps the thread headers and the attached original but not the origin', async () => {
+      mockedUseSendMessage.mockReturnValue(makeResult({}))
+      vi.mocked(saveDraft).mockResolvedValue({ uid: 3, folder: 'Drafts' })
+      const ref2 = createRef<ComposeHandle>()
+      renderCompose({ initialValues: forwardAsAttachment, ref: ref2 })
+
+      await ref2.current?.saveDraft()
+
+      expect(saveDraft).toHaveBeenCalledTimes(1)
+      const draft = vi.mocked(saveDraft).mock.calls[0][1]
+      expect(draft).toMatchObject({
+        subject: 'Fwd: Lunch',
+        inReplyTo: '<a@example.net>',
+        references: ['<a@example.net>'],
+        attachOriginal: ref,
+      })
+      expect(draft.origin).toBeUndefined()
+    })
+
+    it('shows the original as an attachment chip and sends it as attachOriginal', () => {
+      const send = vi.fn()
+      mockedUseSendMessage.mockReturnValue(makeResult({ send }))
+      renderCompose({ initialValues: forwardAsAttachment })
+
+      const list = screen.getByRole('list', { name: 'Attachments' })
+      expect(within(list).getByText('Lunch.eml')).toBeInTheDocument()
+      fireEvent.change(screen.getByLabelText('To'), { target: { value: 'carol@example.org' } })
+      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+
+      expect(send).toHaveBeenCalledWith(
+        expect.objectContaining({
+          subject: 'Fwd: Lunch',
+          textBody: '',
+          attachments: [],
+          attachOriginal: ref,
+          origin: { folder: 'INBOX', uid: 42, uidValidity: 7, action: 'forward' },
+        }),
+      )
+    })
+
+    it('removing the original’s chip drops attachOriginal and marks the draft edited', () => {
+      const send = vi.fn()
+      const onDirtyChange = vi.fn()
+      mockedUseSendMessage.mockReturnValue(makeResult({ send }))
+      renderCompose({ initialValues: forwardAsAttachment, onDirtyChange })
+      expect(onDirtyChange).toHaveBeenLastCalledWith(false)
+
+      fireEvent.click(screen.getByRole('button', { name: 'Remove Lunch.eml' }))
+
+      expect(screen.queryByText('Lunch.eml')).not.toBeInTheDocument()
+      expect(onDirtyChange).toHaveBeenLastCalledWith(true)
+      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      expect(send.mock.calls[0][0].attachOriginal).toBeUndefined()
     })
   })
 })

@@ -150,6 +150,12 @@ type Service interface {
 	// §7 -- scoped by owner at the query level, not filtered after fetch).
 	ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error)
 
+	// GetUser returns the stored User identified by userID, for handlers
+	// whose context User was built from access-token claims and so lacks
+	// the stored fields (e.g. SignInAddress). An unknown userID returns an
+	// error wrapping ErrUserNotFound.
+	GetUser(ctx context.Context, userID string) (User, error)
+
 	// AddAccount validates cfg live (FR-016, same pre-flight-check pattern
 	// as internal/smtp.OutgoingMessage.validate) before creating a new,
 	// non-primary Mail Account owned by userID. When the IMAP username is
@@ -1072,6 +1078,18 @@ func toAccountSummary(a MailAccount) AccountSummary {
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
 	}
+}
+
+// GetUser implements Service.GetUser.
+func (s *service) GetUser(ctx context.Context, userID string) (User, error) {
+	if err := ctx.Err(); err != nil {
+		return User{}, err
+	}
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return User{}, fmt.Errorf("auth: get user %q: %w", userID, err)
+	}
+	return user, nil
 }
 
 // ListAccounts implements Service.ListAccounts (tasks.md T025): scoped to

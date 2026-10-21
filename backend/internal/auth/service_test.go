@@ -1344,3 +1344,27 @@ func TestServiceCompleteTwoFactorLogin_PendingTokenExpires(t *testing.T) {
 		t.Fatalf("CompleteTwoFactorLogin(expired token) error = %v, want ErrInvalidCredentials", err)
 	}
 }
+
+func TestServiceGetUser(t *testing.T) {
+	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
+	ctx := context.Background()
+	user, _, err := fs.CreateUserWithPrimaryAccount(ctx, MailAccount{IMAPHost: "imap.example.com", IMAPUsername: "test"})
+	if err != nil {
+		t.Fatalf("CreateUserWithPrimaryAccount: %v", err)
+	}
+	if err := fs.SetSignInAddress(ctx, user.ID, "test@example.com"); err != nil {
+		t.Fatalf("SetSignInAddress: %v", err)
+	}
+
+	got, err := svc.GetUser(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if got.SignInAddress == nil || *got.SignInAddress != "test@example.com" {
+		t.Errorf("SignInAddress = %v, want %q", got.SignInAddress, "test@example.com")
+	}
+
+	if _, err := svc.GetUser(ctx, "no-such-user"); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("GetUser(unknown) error = %v, want ErrUserNotFound", err)
+	}
+}

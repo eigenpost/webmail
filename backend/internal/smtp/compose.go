@@ -4,6 +4,7 @@ import (
 	"bytes"
 	"errors"
 	"io"
+	"strings"
 	"sync/atomic"
 	"time"
 
@@ -53,6 +54,48 @@ func (b *boundedBuffer) Write(p []byte) (int, error) {
 	return b.buf.Write(p)
 }
 
+// composeOverhead is what newComposeBuffer adds to the attachment sizes
+// for headers, text parts and MIME boundaries.
+const composeOverhead = 64 << 10
+
+// newComposeBuffer returns the bounded buffer msg is composed into, grown
+// up front when its attachments carry a Size: their encoded length (base64
+// adds a third plus line breaks; Raw adds nothing) plus the text bodies and
+// composeOverhead, never past the cap. Without sizes it starts empty, as
+// before.
+func newComposeBuffer(msg OutgoingMessage) *boundedBuffer {
+	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
+	var attached int64
+	for _, a := range msg.Attachments {
+		switch {
+		case a.Size <= 0:
+		case a.Raw:
+			attached += a.Size
+		default:
+			attached += a.Size*4/3 + a.Size/38
+		}
+	}
+	if attached == 0 {
+		return out
+	}
+	hint := attached + int64(len(msg.TextBody)+len(msg.HTMLBody)) + composeOverhead
+	out.buf.Grow(int(min(hint, int64(out.max))))
+	return out
+}
+
+// relabelEightBit rewrites the "Content-Transfer-Encoding: 7bit" header
+// written between offsets start and end to 8bit. Both values have the
+// same length, so nothing after it moves.
+func (b *boundedBuffer) relabelEightBit(start, end int) error {
+	region := b.buf.Bytes()[start:end]
+	i := bytes.Index(region, []byte(rawEncodingHeader))
+	if i < 0 {
+		return errors.New("compose: attachment transfer encoding header not found")
+	}
+	copy(region[i+len(rawEncodingHeader)-len("7bit"):], "8bit")
+	return nil
+}
+
 // composeMIME turns msg into a complete RFC 5322/MIME message, per S013 and
 // research.md §10 / data-model.md's OutgoingMessage notes:
 //
@@ -82,7 +125,7 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 
 	header := buildHeader(msg, false)
 
-	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
+	out := newComposeBuffer(msg)
 	if err := writeMessage(out, header, msg); err != nil {
 		return nil, nil, &ErrInvalidMessage{Reason: "compose: " + err.Error(), Err: err}
 	}
@@ -108,7 +151,7 @@ func ComposeStored(msg OutgoingMessage, messageID string, date time.Time) ([]byt
 	msg.MessageID = messageID
 	msg.Date = date
 
-	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
+	out := newComposeBuffer(msg)
 	if err := writeMessage(out, buildHeader(msg, true), msg); err != nil {
 		return nil, err
 	}
@@ -148,6 +191,15 @@ func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
 	}
 	h.SetMessageID(id)
 
+	if msg.InReplyTo != "" {
+		h.Set("In-Reply-To", msg.InReplyTo)
+	}
+	if len(msg.References) > 0 {
+		// Space-separated; the header writer folds the line at those spaces
+		// once it passes 76 characters (RFC 5322 §2.2.3).
+		h.Set("References", strings.Join(msg.References, " "))
+	}
+
 	return h
 }
 
@@ -181,7 +233,7 @@ func GenerateMessageID() string {
 
 // writeMessage streams msg's body (per hasAttachments/hasBoth combination)
 // into w using header as the top-level RFC 5322 header.
-func writeMessage(w io.Writer, header mail.Header, msg OutgoingMessage) error {
+func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) error {
 	hasAttachments := len(msg.Attachments) > 0
 	hasBoth := msg.TextBody != "" && msg.HTMLBody != ""
 
@@ -204,7 +256,11 @@ func writeMessage(w io.Writer, header mail.Header, msg OutgoingMessage) error {
 		return err
 	}
 
-	if hasBoth {
+	switch {
+	case msg.TextBody == "" && msg.HTMLBody == "":
+		// Attachments only (a forward as attachment, specs/018 US4): no
+		// empty body part, just the attachments in the multipart/mixed.
+	case hasBoth:
 		iw, err := mw.CreateInline()
 		if err != nil {
 			return err
@@ -215,14 +271,14 @@ func writeMessage(w io.Writer, header mail.Header, msg OutgoingMessage) error {
 		if err := iw.Close(); err != nil {
 			return err
 		}
-	} else {
+	default:
 		if err := writeSingleInlinePart(mw, msg); err != nil {
 			return err
 		}
 	}
 
 	for _, att := range msg.Attachments {
-		if err := writeAttachment(mw, att); err != nil {
+		if err := writeAttachment(w, mw, att); err != nil {
 			return err
 		}
 	}
@@ -314,21 +370,64 @@ func writeSingleInlinePart(mw *mail.Writer, msg OutgoingMessage) error {
 
 // writeAttachment streams att.Content into a new attachment part of mw,
 // never buffering the content fully in memory (io.Copy pulls bytes through
-// in whatever chunks att.Content.Read hands back).
-func writeAttachment(mw *mail.Writer, att Attachment) error {
+// in whatever chunks att.Content.Read hands back). out is the buffer mw
+// writes to: a Raw attachment's header is written as 7bit and relabelled
+// there once the content turns out to hold 8-bit octets, so the content is
+// read once and never held apart from the composed message.
+func writeAttachment(out *boundedBuffer, mw *mail.Writer, att Attachment) error {
 	var ah mail.AttachmentHeader
 	ah.SetFilename(att.Filename)
 	if att.MIMEType != "" {
 		ah.Set("Content-Type", att.MIMEType)
 	}
 
+	content := att.Content
+	var scan *eightBitScanner
+	if att.Raw {
+		ah.Set("Content-Transfer-Encoding", "7bit")
+		scan = &eightBitScanner{r: att.Content}
+		content = scan
+	}
+
+	start := out.buf.Len()
 	pw, err := mw.CreateAttachment(ah)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(pw, att.Content); err != nil {
+	headerEnd := out.buf.Len()
+	if _, err := io.Copy(pw, content); err != nil {
 		pw.Close()
 		return err
 	}
-	return pw.Close()
+	if err := pw.Close(); err != nil {
+		return err
+	}
+	if scan != nil && scan.found {
+		return out.relabelEightBit(start, headerEnd)
+	}
+	return nil
+}
+
+// rawEncodingHeader is the header line writeAttachment gives a Raw
+// attachment, as go-message's header writer formats it.
+const rawEncodingHeader = "Content-Transfer-Encoding: 7bit"
+
+// eightBitScanner passes r through, noting whether any octet over 127
+// went by.
+type eightBitScanner struct {
+	r     io.Reader
+	found bool
+}
+
+func (s *eightBitScanner) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if !s.found {
+		for _, c := range p[:n] {
+			if c >= 0x80 {
+				s.found = true
+				break
+			}
+		}
+	}
+	return n, err
 }

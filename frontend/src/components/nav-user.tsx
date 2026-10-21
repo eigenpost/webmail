@@ -13,9 +13,9 @@
  * Imapio's `User` identity has no display name (data-model.md: `User.ID` is an
  * opaque UUID, "never derived from mailbox address") — there is no backend field to
  * show as a GitHub-style bold "name" over a muted email. `nameFromEmail` derives a
- * cosmetic, readable label from the mail account's `imapUsername` local-part purely
+ * cosmetic, readable label from the mail account's address (`accountAddress`) local-part purely
  * for display (e.g. "alice.smith@example.com" -> "Alice Smith"); the real identity
- * shown and truncated with an ellipsis underneath is the actual `imapUsername`.
+ * shown and truncated with an ellipsis underneath is that address.
  *
  * Fetches its own account list (`useAccounts`) rather than receiving one via props —
  * the rest of the sidebar only needs the *active* account's id, but this menu
@@ -47,6 +47,7 @@ import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { formatInitials } from '@/lib/format-address'
+import { accountAddress } from '@/lib/account-address'
 import { cn } from '@/lib/utils'
 import { logout } from '@/lib/api'
 import { LogOutIcon } from 'lucide-react'
@@ -75,7 +76,11 @@ export function NavUser() {
   const otherAccounts = accounts?.filter((account) => account.id !== activeAccountId) ?? []
   // Falls back to the session's userId only for the brief window before the accounts
   // list resolves — every real render past that has a matching AccountListItem.
-  const activeEmail = activeAccount?.imapUsername ?? (session.status === 'authenticated' ? session.userId : '')
+  const activeEmail = activeAccount
+    ? accountAddress(activeAccount)
+    : session.status === 'authenticated'
+      ? session.userId
+      : ''
   const activeName = nameFromEmail(activeEmail)
 
   async function handleSignOut() {
@@ -147,7 +152,8 @@ export function NavUser() {
                 {otherAccounts.length > 0 && (
                   <div className="flex flex-col gap-1">
                     {otherAccounts.map((account) => {
-                      const name = nameFromEmail(account.imapUsername)
+                      const email = accountAddress(account)
+                      const name = nameFromEmail(email)
                       return (
                         <DropdownMenuItem
                           key={account.id}
@@ -159,7 +165,7 @@ export function NavUser() {
                           </Avatar>
                           <div className="grid min-w-0 flex-1 gap-0.5 text-left">
                             <span className="truncate text-sm font-semibold">{name}</span>
-                            <span className="truncate text-xs text-muted-foreground">{account.imapUsername}</span>
+                            <span className="truncate text-xs text-muted-foreground">{email}</span>
                           </div>
                           {account.credentialStatus === 'needs_update' && (
                             <span className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs whitespace-nowrap text-amber-700 dark:text-amber-400">

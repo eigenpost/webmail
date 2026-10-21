@@ -283,6 +283,25 @@ func (s *Server) SetUIDValidity(folder string, uidValidity uint32) bool {
 	return true
 }
 
+// SetPermanentFlags replaces the PERMANENTFLAGS list every later SELECT
+// reports (default `\Seen \Answered \Flagged \Deleted \Draft \*`), e.g.
+// without `\*` for a server that keeps no new keywords.
+func (s *Server) SetPermanentFlags(flags []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	s.permanentFlags = append([]string{}, flags...)
+}
+
+// permanentFlagList is the PERMANENTFLAGS list's content for SELECT.
+func (s *Server) permanentFlagList() string {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if s.permanentFlags == nil {
+		return `\Seen \Answered \Flagged \Deleted \Draft \*`
+	}
+	return strings.Join(s.permanentFlags, " ")
+}
+
 // SetFolders replaces the folder topology.
 func (s *Server) SetFolders(folders []Folder) {
 	s.mu.Lock()

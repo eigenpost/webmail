@@ -1361,6 +1361,56 @@ describe('MessageList', () => {
     })
   })
 
+  describe('answered and forwarded marks (018 T007)', () => {
+    function rowFor(subject: string): HTMLElement {
+      const row = screen.getByText(subject).closest('li')
+      if (!row) throw new Error(`row ${subject} not found`)
+      return row
+    }
+
+    it('marks answered and forwarded rows from their flags, in any case', () => {
+      mockedUseMessages.mockReturnValue(
+        makeResult({
+          data: [
+            { ...summary(5, 'Replied', true), flags: ['\\Seen', '\\Answered'] },
+            { ...summary(4, 'Dollar forwarded', true), flags: ['$Forwarded'] },
+            { ...summary(3, 'Plain forwarded', true), flags: ['forwarded'] },
+            { ...summary(2, 'Both', true), flags: ['\\answered', '$FORWARDED'] },
+            { ...summary(1, 'Neither', true), flags: ['\\Seen', '\\Flagged'] },
+          ],
+        }),
+      )
+
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+
+      const marks = (subject: string) => ({
+        answered: within(rowFor(subject)).queryByRole('img', { name: 'Answered' }),
+        forwarded: within(rowFor(subject)).queryByRole('img', { name: 'Forwarded' }),
+      })
+      expect(marks('Replied').answered).not.toBeNull()
+      expect(marks('Replied').forwarded).toBeNull()
+      expect(marks('Dollar forwarded').answered).toBeNull()
+      expect(marks('Dollar forwarded').forwarded).not.toBeNull()
+      expect(marks('Plain forwarded').forwarded).not.toBeNull()
+      expect(marks('Both').answered).not.toBeNull()
+      expect(marks('Both').forwarded).not.toBeNull()
+      expect(marks('Neither').answered).toBeNull()
+      expect(marks('Neither').forwarded).toBeNull()
+    })
+
+    it('shows the answered mark when a live flag event adds \\Answered', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const ref = createRef<MessageListHandle>()
+
+      render(<MessageList ref={ref} accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+
+      expect(within(rowFor('Newest')).queryByRole('img', { name: 'Answered' })).toBeNull()
+      act(() => ref.current?.applyLive.flags([{ uid: 10, flags: ['\\Seen', '\\Answered'] }]))
+      expect(within(rowFor('Newest')).getByRole('img', { name: 'Answered' })).toBeInTheDocument()
+      expect(within(rowFor('Middle')).queryByRole('img', { name: 'Answered' })).toBeNull()
+    })
+  })
+
   describe('search', () => {
     function makeSearchResult(uid: number, subject: string, folder: string, seen: boolean): SearchResult {
       return { folder, uidValidity: 4, message: summary(uid, subject, seen) }

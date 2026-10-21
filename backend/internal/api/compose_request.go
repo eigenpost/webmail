@@ -31,6 +31,91 @@ type composeRequestBody struct {
 	HTMLBody    *string                    `json:"htmlBody,omitempty"`
 	Attachments []composeAttachmentRequest `json:"attachments,omitempty"`
 	DraftUID    *uint32                    `json:"draftUid,omitempty"`
+
+	// Threading headers (specs/018 contracts/reply-forward.md), checked
+	// and trimmed by validateThreading.
+	InReplyTo  *string  `json:"inReplyTo,omitempty"`
+	References []string `json:"references,omitempty"`
+
+	// Origin is the message being replied to or forwarded, marked after
+	// delivery (specs/018 contracts/reply-forward.md). Send only: the
+	// draft endpoints reject it (rejectSendOnlyFields).
+	Origin *composeOrigin `json:"origin,omitempty"`
+
+	// AttachOriginal is a message to attach whole as message/rfc822
+	// (forward as attachment, specs/018 contracts/reply-forward.md).
+	// Accepted by send and drafts; checked by validateAttachOriginal.
+	AttachOriginal *composeAttachOriginal `json:"attachOriginal,omitempty"`
+}
+
+// composeAttachOriginal identifies the message to attach by the 012
+// message identity {folder, uid, uidValidity}.
+type composeAttachOriginal struct {
+	Folder      string `json:"folder"`
+	UID         uint32 `json:"uid"`
+	UIDValidity uint32 `json:"uidValidity"`
+}
+
+// validateAttachOriginal returns why a is invalid, or "" when it is absent
+// or valid: a folder and a positive uid and uidValidity, as validateOrigin.
+func validateAttachOriginal(a *composeAttachOriginal) string {
+	switch {
+	case a == nil:
+		return ""
+	case a.Folder == "":
+		return "attachOriginal.folder is required"
+	case a.UID == 0:
+		return "attachOriginal.uid must be positive"
+	case a.UIDValidity == 0:
+		return "attachOriginal.uidValidity must be positive"
+	}
+	return ""
+}
+
+// Origin actions (specs/018 contracts/reply-forward.md "origin").
+const (
+	originActionReply   = "reply"
+	originActionForward = "forward"
+)
+
+// composeOrigin identifies the original of a reply or forward by the
+// 012 message identity {folder, uid, uidValidity}.
+type composeOrigin struct {
+	Folder      string `json:"folder"`
+	UID         uint32 `json:"uid"`
+	UIDValidity uint32 `json:"uidValidity"`
+	Action      string `json:"action"`
+}
+
+// validateOrigin returns why o is invalid, or "" when it is absent or
+// valid: a folder, a positive uid and uidValidity, and a known action.
+func validateOrigin(o *composeOrigin) string {
+	switch {
+	case o == nil:
+		return ""
+	case o.Folder == "":
+		return "origin.folder is required"
+	case o.UID == 0:
+		return "origin.uid must be positive"
+	case o.UIDValidity == 0:
+		return "origin.uidValidity must be positive"
+	case o.Action != originActionReply && o.Action != originActionForward:
+		return `origin.action must be "reply" or "forward"`
+	}
+	return ""
+}
+
+// rejectSendOnlyFields writes 400 invalid_request and returns false when a
+// draft request carries a field only send accepts (origin).
+func rejectSendOnlyFields(w http.ResponseWriter, req *composeRequestBody) bool {
+	if req.Origin != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": "origin is accepted by send only",
+		})
+		return false
+	}
+	return true
 }
 
 type composeAttachmentRequest struct {
@@ -40,8 +125,9 @@ type composeAttachmentRequest struct {
 }
 
 // decodeComposeBody decodes r's JSON body into dst, enforcing
-// maxComposeRequestBytes. On failure it writes the error response itself --
-// 413 payload_too_large or 400 invalid_request -- and returns false.
+// maxComposeRequestBytes, and checks the threading fields (validateThreading,
+// which also trims references) and attachOriginal. On failure it writes the error response
+// itself -- 413 payload_too_large or 400 invalid_request -- and returns false.
 func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeRequestBody) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeRequestBytes)
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
@@ -59,12 +145,25 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
+	reason := validateThreading(dst)
+	if reason == "" {
+		reason = validateAttachOriginal(dst.AttachOriginal)
+	}
+	if reason != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": reason,
+		})
+		return false
+	}
 	return true
 }
 
 // toOutgoingMessage maps the request body onto smtp.OutgoingMessage. Each
 // attachment's base64 content is wrapped in a streaming decoder rather than
 // decoded up front; an invalid encoding surfaces when the content is read.
+// attachOriginal is not included: the handlers add it (attach_original.go)
+// once the original is checked.
 func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
 	msg := smtp.OutgoingMessage{
 		From:     req.From,
@@ -77,11 +176,16 @@ func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
 	if req.HTMLBody != nil {
 		msg.HTMLBody = *req.HTMLBody
 	}
+	if req.InReplyTo != nil {
+		msg.InReplyTo = *req.InReplyTo
+	}
+	msg.References = req.References
 	for _, a := range req.Attachments {
 		msg.Attachments = append(msg.Attachments, smtp.Attachment{
 			Filename: a.Filename,
 			MIMEType: a.MIMEType,
 			Content:  base64.NewDecoder(base64.StdEncoding, strings.NewReader(a.ContentBase64)),
+			Size:     int64(base64.StdEncoding.DecodedLen(len(a.ContentBase64))),
 		})
 	}
 	return msg

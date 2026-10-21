@@ -38,6 +38,7 @@ import {
   regenerateRecoveryCodes,
   removeAccount,
   renameFolder,
+  saveDraft,
   searchMessages,
   sendMessage,
   setAccessToken,
@@ -990,6 +991,41 @@ describe('api.ts', () => {
       const decodedBinary = atob(parsedBody.attachments[0].contentBase64)
       const decodedBytes = Array.from(decodedBinary, (char) => char.charCodeAt(0))
       expect(decodedBytes).toEqual(Array.from(attachmentBytes))
+    })
+
+    it('sends the reply/forward fields of specs/018; a draft of the same leaves out origin', async () => {
+      const ref = { folder: 'INBOX', uid: 42, uidValidity: 7 }
+      const message = {
+        from: 'alice@example.com',
+        to: ['bob@example.net'],
+        subject: 'Fwd: Lunch',
+        inReplyTo: '<a@example.net>',
+        references: ['<r1@example.net>', '<a@example.net>'],
+        origin: { ...ref, action: 'forward' as const },
+        attachOriginal: ref,
+      }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { ...fullAcceptResponse(), originMarked: true }))
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, { uid: 3, folder: 'Drafts' }))
+
+      const sent = await sendMessage('acct-1', message, BASE_URL)
+      await saveDraft('acct-1', message, BASE_URL)
+
+      expect(sent.originMarked).toBe(true)
+      const [sendBody, draftBody] = vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => JSON.parse(init?.body as string) as Record<string, unknown>)
+      expect(sendBody).toMatchObject({
+        inReplyTo: '<a@example.net>',
+        references: ['<r1@example.net>', '<a@example.net>'],
+        origin: { folder: 'INBOX', uid: 42, uidValidity: 7, action: 'forward' },
+        attachOriginal: ref,
+      })
+      expect(draftBody).toMatchObject({
+        inReplyTo: '<a@example.net>',
+        references: ['<r1@example.net>', '<a@example.net>'],
+        attachOriginal: ref,
+      })
+      expect(draftBody).not.toHaveProperty('origin')
     })
 
     it('resolves (not throws) on a 200 full-accept response', async () => {

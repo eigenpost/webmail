@@ -5,6 +5,7 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
+	"slices"
 	"strings"
 	"time"
 
@@ -48,7 +49,8 @@ const (
 // sendMessageResponseBody mirrors the 200 OK JSON response shape
 // (SendResult), extended by specs/009 with the Sent-copy and draft-removal
 // outcomes. DraftRemoved is a pointer so it encodes as null when the
-// request had no draftUid.
+// request had no draftUid. OriginMarked (specs/018) is present only when the
+// request had an origin.
 type sendMessageResponseBody struct {
 	Accepted      []string          `json:"accepted"`
 	Rejected      map[string]string `json:"rejected"`
@@ -56,6 +58,7 @@ type sendMessageResponseBody struct {
 	SentCopy      string            `json:"sentCopy"`
 	SentCopyError string            `json:"sentCopyError,omitempty"`
 	DraftRemoved  *bool             `json:"draftRemoved"`
+	OriginMarked  *bool             `json:"originMarked,omitempty"`
 }
 
 func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.HandlerFunc {
@@ -64,6 +67,13 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 
 		var req composeRequestBody
 		if !decodeComposeBody(w, r, &req) {
+			return
+		}
+		if reason := validateOrigin(req.Origin); reason != "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "invalid_request",
+				"message": reason,
+			})
 			return
 		}
 
@@ -89,12 +99,44 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 			return
 		}
 
+		// A forward as attachment needs IMAP before delivery: the original
+		// is checked (409/404) before anything is sent, and streamed into
+		// the message as Send composes it.
+		var engine imap.Engine
+		var engineErr error
+		var original *originalSource
+		if req.AttachOriginal != nil {
+			engine, err = resolveIMAP(r.Context(), accountID)
+			if err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			defer closeEngine(r.Context(), engine)
+			original, err = checkOriginal(r.Context(), engine, *req.AttachOriginal)
+			if err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			defer original.release()
+			msg.Attachments = append(msg.Attachments, original.attachment(r.Context()))
+		}
+
 		result, err := sender.Send(r.Context(), cfg, msg)
 		if err != nil {
 			// No recipient accepted (or delivery never started): nothing is
 			// written to Sent and any draft is left untouched (FR-012).
+			if original != nil && original.err() != nil {
+				// The original failed while composing, before any SMTP
+				// command: answer with that failure.
+				writeImapError(w, r, original.err())
+				return
+			}
 			writeSmtpError(w, r, err)
 			return
+		}
+		if original != nil {
+			// Send has composed the message: free the session now.
+			original.release()
 		}
 
 		resp := sendMessageResponseBody{
@@ -103,16 +145,18 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 			MessageID: result.MessageID,
 		}
 
-		engine, engineErr := resolveIMAP(r.Context(), accountID)
-		if engineErr != nil {
-			slog.Default().Warn("api: send: message sent but IMAP unavailable for Sent copy/draft removal", "accountID", accountID, "error", engineErr)
-		} else {
-			defer closeEngine(r.Context(), engine)
+		if engine == nil {
+			engine, engineErr = resolveIMAP(r.Context(), accountID)
+			if engineErr != nil {
+				slog.Default().Warn("api: send: message sent but IMAP unavailable for Sent copy/draft removal", "accountID", accountID, "error", engineErr)
+			} else {
+				defer closeEngine(r.Context(), engine)
+			}
 		}
 
 		// The Sent copy comes first, so a resumed draft is only removed
 		// after its content is safely in Sent (or the provider files it).
-		resp.SentCopy, resp.SentCopyError = saveSentCopy(r, engine, engineErr, req, msg)
+		resp.SentCopy, resp.SentCopyError = saveSentCopy(r, engine, engineErr, req, msg, original)
 
 		if req.DraftUID != nil {
 			removed := false
@@ -129,6 +173,11 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 			resp.DraftRemoved = &removed
 		}
 
+		if req.Origin != nil {
+			marked := markOrigin(r.Context(), engine, engineErr, accountID, *req.Origin)
+			resp.OriginMarked = &marked
+		}
+
 		writeJSON(w, http.StatusOK, resp)
 	}
 }
@@ -137,7 +186,11 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 // that itself (FR-016–FR-019, research.md §9), returning the sentCopy
 // outcome and, for "failed", a short reason for the client to show. It
 // never fails the send.
-func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage) (outcome, reason string) {
+//
+// original, when set, is fetched again into the copy: Send consumed its
+// first stream, and composing twice keeps one whole message in memory
+// rather than a buffered original next to it.
+func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage, original *originalSource) (outcome, reason string) {
 	if engineErr != nil {
 		return sentCopyFailed, "mail server unavailable: " + engineErr.Error()
 	}
@@ -152,7 +205,14 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 
 	// Send consumed sent's attachment readers; toOutgoingMessage builds
 	// fresh ones from the same request strings.
-	raw, err := smtp.ComposeStored(toOutgoingMessage(req), sent.MessageID, sent.Date)
+	stored := toOutgoingMessage(req)
+	if original != nil {
+		stored.Attachments = append(stored.Attachments, original.attachment(r.Context()))
+	}
+	raw, err := smtp.ComposeStored(stored, sent.MessageID, sent.Date)
+	if original != nil {
+		original.release()
+	}
 	if err != nil {
 		return sentCopyFailed, "could not compose the Sent copy: " + err.Error()
 	}
@@ -161,6 +221,59 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 		return sentCopyFailed, sentCopyFailureReason(err)
 	}
 	return sentCopySaved, ""
+}
+
+// originFlags maps origin.action to the flag set on the original
+// (specs/018 research.md R2).
+var originFlags = map[string]string{
+	originActionReply:   `\Answered`,
+	originActionForward: "$Forwarded", // IANA IMAP keywords registry
+}
+
+// markOrigin sets the flag for origin.Action on the original after a
+// successful send, through the same Engine.SetFlags path as PATCH .../flags,
+// checked against origin.UIDValidity, then read back. A keyword is skipped
+// only when the folder's PERMANENTFLAGS are listed and keep neither it nor
+// `\*`; with no list it is attempted and the read-back decides. Best effort: every failure is logged and
+// reported as false, never as a failed send.
+func markOrigin(ctx context.Context, engine imap.Engine, engineErr error, accountID string, origin composeOrigin) bool {
+	log := slog.Default().With("accountID", accountID, "folder", origin.Folder, "uid", origin.UID, "action", origin.Action)
+	if engineErr != nil {
+		log.Warn("api: send: message sent but original not marked: IMAP unavailable", "error", engineErr)
+		return false
+	}
+
+	flag := originFlags[origin.Action]
+	if !strings.HasPrefix(flag, `\`) {
+		permanent, err := engine.PermanentFlags(ctx, origin.Folder)
+		if err != nil {
+			log.Warn("api: send: message sent but original not marked: permanent flags", "error", err)
+			return false
+		}
+		if !imap.FlagPermitted(permanent, flag) {
+			log.Info("api: send: original not marked: folder does not keep the keyword", "flag", flag)
+			return false
+		}
+	}
+
+	if err := engine.SetFlags(ctx, origin.Folder, origin.UID, origin.UIDValidity, []string{flag}, nil); err != nil {
+		log.Warn("api: send: message sent but original not marked", "flag", flag, "error", err)
+		return false
+	}
+
+	// A UID STORE on a UID that no longer exists succeeds (RFC 9051
+	// §6.4.6), so read the flag back to tell a marked original from a
+	// gone one.
+	rows, uidValidity, err := engine.FetchMessagesByUID(ctx, origin.Folder, []uint32{origin.UID}, true)
+	if err != nil {
+		log.Warn("api: send: original marked but not confirmed", "flag", flag, "error", err)
+		return false
+	}
+	if uidValidity != origin.UIDValidity || len(rows) != 1 || !slices.ContainsFunc(rows[0].Flags, func(f string) bool { return strings.EqualFold(f, flag) }) {
+		log.Info("api: send: original not marked: message gone or flag not kept", "flag", flag)
+		return false
+	}
+	return true
 }
 
 // sentCopyFailureReason turns a SaveSentCopy error into the short
