@@ -8,6 +8,7 @@ import (
 	"net/http/httptest"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/imapio/imapio/backend/internal/auth"
 	"github.com/imapio/imapio/backend/internal/config"
@@ -25,6 +26,7 @@ func TestHandleListAccounts_OK(t *testing.T) {
 			}, nil
 		},
 	}
+	svc.GetUserFunc = func(userID string) (auth.User, error) { return auth.User{ID: userID}, nil }
 	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
 
 	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts", nil)
@@ -494,6 +496,7 @@ func TestHandleListAccounts_Address(t *testing.T) {
 				ListAccountsFunc: func(string) ([]auth.AccountSummary, error) {
 					return []auth.AccountSummary{tt.account}, nil
 				},
+				GetUserFunc: func(string) (auth.User, error) { return tt.user, nil },
 			}
 			handler := withUser(tt.user, NewAccountsHandlers(svc))
 
@@ -527,5 +530,73 @@ func TestHandleListAccounts_Address(t *testing.T) {
 				t.Errorf("existing fields changed: %v", item)
 			}
 		})
+	}
+}
+
+// TestHandleListAccounts_AddressThroughAccessToken goes through the real
+// RequireAccessToken, whose context User carries only the token's claims, so
+// the primary account's address must come from the stored User.
+func TestHandleListAccounts_AddressThroughAccessToken(t *testing.T) {
+	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	if err != nil {
+		t.Fatalf("NewEncryptor: %v", err)
+	}
+	signIn := "test@example.com"
+	svc := &fakeAuthService{
+		GetUserFunc: func(userID string) (auth.User, error) {
+			if userID != "user-1" {
+				t.Errorf("GetUser got userID = %q, want %q", userID, "user-1")
+			}
+			return auth.User{ID: "user-1", SignInAddress: &signIn, PrimaryIMAPUsername: "test"}, nil
+		},
+		ListAccountsFunc: func(string) ([]auth.AccountSummary, error) {
+			return []auth.AccountSummary{
+				{ID: "acct1", IMAPUsername: "test", IsPrimary: true, CredentialStatus: "ok"},
+			}, nil
+		},
+	}
+	h := RequireAccessToken(enc, AccessCheck{})(NewAccountsHandlers(svc))
+
+	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-1", ExpiresAt: time.Now().Add(time.Hour), SignIn: signIn})
+	if err != nil {
+		t.Fatalf("MintAccessToken: %v", err)
+	}
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts", nil)
+	req.Header.Set("Authorization", "Bearer "+token)
+	rec := httptest.NewRecorder()
+	h.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusOK {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+	}
+	var body struct {
+		Accounts []accountSummaryResponse `json:"accounts"`
+	}
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if len(body.Accounts) != 1 || body.Accounts[0].Address != "test@example.com" {
+		t.Fatalf("accounts = %+v, want one with address %q", body.Accounts, "test@example.com")
+	}
+}
+
+func TestHandleListAccounts_GetUserFails500(t *testing.T) {
+	svc := &fakeAuthService{
+		GetUserFunc: func(string) (auth.User, error) { return auth.User{}, errors.New("database down") },
+		ListAccountsFunc: func(string) ([]auth.AccountSummary, error) {
+			return []auth.AccountSummary{{ID: "acct1", IMAPUsername: "test", IsPrimary: true, CredentialStatus: "ok"}}, nil
+		},
+	}
+	handler := withUser(auth.User{ID: "user-1"}, NewAccountsHandlers(svc))
+
+	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts", nil)
+	rec := httptest.NewRecorder()
+	handler.ServeHTTP(rec, req)
+
+	if rec.Code != http.StatusInternalServerError {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusInternalServerError, rec.Body.String())
+	}
+	if strings.Contains(rec.Body.String(), "database down") {
+		t.Errorf("500 body leaks the error: %s", rec.Body.String())
 	}
 }

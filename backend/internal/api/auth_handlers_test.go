@@ -26,6 +26,7 @@ type fakeAuthService struct {
 	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string, clientIP netip.Addr) (auth.LoginResult, error)
 	LogoutFunc                  func(token string) error
 	CurrentUserFunc             func(token string) (auth.User, error)
+	GetUserFunc                 func(userID string) (auth.User, error)
 	ListAccountsFunc            func(userID string) ([]auth.AccountSummary, error)
 	AddAccountFunc              func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error)
 	AddAccountByAddressFunc     func(userID, email, password string) (auth.AccountSummary, error)
@@ -67,6 +68,13 @@ func (f *fakeAuthService) CurrentUser(ctx context.Context, token string) (auth.U
 		return f.CurrentUserFunc(token)
 	}
 	panic("fakeAuthService: CurrentUserFunc not set")
+}
+
+func (f *fakeAuthService) GetUser(ctx context.Context, userID string) (auth.User, error) {
+	if f.GetUserFunc != nil {
+		return f.GetUserFunc(userID)
+	}
+	panic("fakeAuthService: GetUserFunc not set")
 }
 
 func (f *fakeAuthService) ListAccounts(ctx context.Context, userID string) ([]auth.AccountSummary, error) {

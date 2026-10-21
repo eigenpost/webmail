@@ -66,6 +66,15 @@ func accountAddress(user auth.User, a auth.AccountSummary) string {
 	return ""
 }
 
+func hasPrimary(accounts []auth.AccountSummary) bool {
+	for _, a := range accounts {
+		if a.IsPrimary {
+			return true
+		}
+	}
+	return false
+}
+
 func handleListAccounts(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
@@ -81,6 +90,18 @@ func handleListAccounts(service auth.Service) http.HandlerFunc {
 				"message": err.Error(),
 			})
 			return
+		}
+
+		// RequireAccessToken builds the context User from the token's claims
+		// only, so its SignInAddress is nil there: load the stored User when
+		// the primary account's address depends on it.
+		if user.SignInAddress == nil && hasPrimary(accounts) {
+			stored, err := service.GetUser(r.Context(), user.ID)
+			if err != nil {
+				writeInternalError(w, r, err)
+				return
+			}
+			user.SignInAddress = stored.SignInAddress
 		}
 
 		out := make([]accountSummaryResponse, 0, len(accounts))
