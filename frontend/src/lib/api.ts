@@ -21,6 +21,7 @@ import type {
   LoginRequest,
   LoginResult,
   MessageListResponse,
+  MessageStructure,
   MoveMessageResult,
   RecoveryActionRow,
   RecoveryCodesResponse,
@@ -1022,8 +1023,81 @@ export function fetchBodyPartUrl(
   partPath: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): string {
+  return messagePartUrl(accountId, folder, uid, partPath, undefined, baseUrl)
+}
+
+/** `messages/{uid}`'s URL under `folder`. */
+function messageUrl(accountId: string, folder: string, uid: number, baseUrl: string): string {
+  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}`
+}
+
+/** `?uidValidity=` when known (specs/012), else nothing. */
+function uidValidityQuery(uidValidity: number | undefined): string {
+  return uidValidity === undefined ? '' : `?uidValidity=${uidValidity}`
+}
+
+/**
+ * GET .../messages/{uid}/parts/{path}?uidValidity= — one part with its transfer
+ * encoding removed; `''` or `'-'` is the whole message (specs/017
+ * contracts/message-parts.md). Fetch it with `fetchMessagePart` or
+ * `downloadAuthorizedFile`, never a bare link (it needs the bearer token).
+ */
+export function messagePartUrl(
+  accountId: string,
+  folder: string,
+  uid: number,
+  partPath: string,
+  uidValidity?: number,
+  baseUrl: string = DEFAULT_BASE_URL,
+): string {
   const resolvedPartPath = partPath === '' ? '-' : partPath
-  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/parts/${resolvedPartPath}`
+  return `${messageUrl(accountId, folder, uid, baseUrl)}/parts/${resolvedPartPath}${uidValidityQuery(uidValidity)}`
+}
+
+/**
+ * GET .../messages/{uid}/structure?uidValidity= — headers and the MIME tree, never
+ * the content (specs/017 contracts/message-parts.md). Never sets `\Seen`. 409
+ * `uid_validity_changed` when `uidValidity` no longer matches.
+ */
+export async function fetchStructure(
+  accountId: string,
+  folder: string,
+  uid: number,
+  uidValidity?: number,
+  options: { signal?: AbortSignal } = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<MessageStructure> {
+  const url = `${messageUrl(accountId, folder, uid, baseUrl)}/structure${uidValidityQuery(uidValidity)}`
+  const response = await authorizedFetch(url, { signal: options.signal }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MessageStructure
+}
+
+/** A fetched part: its decoded bytes and the `Content-Type` it was served with. */
+export interface FetchedPart {
+  bytes: Uint8Array<ArrayBuffer>
+  contentType: string
+}
+
+/** Fetches one part's bytes (see `messagePartUrl`). */
+export async function fetchMessagePart(
+  accountId: string,
+  folder: string,
+  uid: number,
+  partPath: string,
+  uidValidity?: number,
+  options: { signal?: AbortSignal } = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<FetchedPart> {
+  const url = messagePartUrl(accountId, folder, uid, partPath, uidValidity, baseUrl)
+  const response = await authorizedFetch(url, { signal: options.signal }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  return { bytes, contentType: response.headers.get('Content-Type') ?? '' }
 }
 
 /** How long a download's `blob:` URL stays valid after the click. */

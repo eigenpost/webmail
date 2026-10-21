@@ -1,31 +1,14 @@
 /**
- * `MessageView` streams the raw message body directly from the backend rather than
- * buffering it into a JS string first (Constitution Principle I, applied at the UI
- * layer per plan.md's Frontend Slice amendment), then parses it client-side with
- * `lib/mime.ts` before rendering — the backend has no endpoint that returns a parsed
- * `BODYSTRUCTURE`, only `GET .../parts/-` streaming the whole `message/rfc822` byte
- * stream (contracts/rest-api.md), so turning that into a readable message (decoded
- * text/HTML body, a real header block, a listed set of attachments) is this
- * component's job, not the backend's.
+ * `MessageView` shows one message from its structure (spec 017): it fetches
+ * `GET .../structure`, then only the part to show (the HTML body, else the text body)
+ * and the embedded images that HTML references. Attachments are listed from the
+ * structure and fetched one at a time when opened or saved; "Download original" and
+ * "View raw source" fetch the whole message (`parts/-`).
  *
- * Streaming is read as raw bytes (`Uint8Array` chunks), not decoded to UTF-8 text as
- * they arrive: the previous implementation decoded every chunk as UTF-8 immediately,
- * which silently corrupted non-UTF-8 bodies (ISO-8859-1, Windows-1252, base64
- * attachment bytes, ...) and rendered literal MIME boundaries/headers as if they were
- * the message. Bytes are concatenated and, once the stream completes, decoded once as
- * a byte-safe binary string for `parseMimeMessage` to work with (see lib/mime.ts's
- * module doc for why that's necessary) — there is no meaningful "progressive parse"
- * of a MIME tree, so the skeleton stays up for the whole fetch instead of streaming
- * partial (and structurally meaningless) parsed output.
- *
- * An `<iframe src=...>` pointed straight at the endpoint was tried first (simpler,
- * zero JS buffering) but does not work at all: the backend serves
- * `Content-Type: message/rfc822`, which browsers never render inline in a frame — the
- * pane stayed blank despite a successful 200 response, and it couldn't observe the
- * per-`ApiErrorCode` error states FolderList/MessageList already have either.
+ * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
+ * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
  */
 import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
-import DOMPurify from 'dompurify'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -50,23 +33,27 @@ import {
 } from 'lucide-react'
 import {
   ApiError,
-  authorizedFetch,
   downloadAuthorizedFile,
-  fetchBodyPartUrl,
+  fetchMessagePart,
+  fetchStructure,
   isUidValidityChanged,
+  messagePartUrl,
   moveMessage,
   permanentlyDeleteMessage,
   setMessageFlags,
-  throwApiError,
 } from '@/lib/api'
+import { charsetOf, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
+import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail } from '@/lib/sanitize-mail'
 import {
-  bytesToBinaryString,
-  decodeEncodedWords,
-  formatBytes,
-  headerText,
-  parseMimeMessage,
-  type ParsedMessage,
-} from '@/lib/mime'
+  INLINE_CONCURRENCY,
+  approxDecodedSize,
+  attachmentName,
+  eachLimited,
+  imageDataUrl,
+  listedAttachments,
+  pickInlineImages,
+  viewableType,
+} from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
 import {
   AlertDialog,
@@ -79,6 +66,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Notice } from '@/components/ui/notice'
 import { cn } from '@/lib/utils'
 import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
 import {
@@ -94,7 +82,7 @@ import {
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import type { ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import type { ApiErrorCode, Envelope, Folder, MessagePart, MessageStructure, SpecialFolders } from '@/lib/api-types'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
@@ -293,32 +281,70 @@ function isUndoTargetGone(err: unknown): boolean {
   return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
 }
 
+/** The shown body: decoded HTML with its embedded images as `data:` URLs, or text. */
+type MailBody =
+  | {
+      kind: 'html'
+      html: string
+      /** Normalized Content-ID → `data:` URL, for the images that were fetched. */
+      cidImages: Map<string, string>
+      /** Every Content-ID the HTML references (fetched or not). */
+      referenced: Set<string>
+    }
+  | { kind: 'text'; text: string }
+  | { kind: 'none' }
+
 type ViewState =
   | { status: 'loading' }
-  | { status: 'done'; parsed: ParsedMessage; raw: string }
+  | { status: 'done'; structure: MessageStructure; body: MailBody }
   | { status: 'error'; code: ApiErrorCode | undefined; message: string }
 
-function concatChunks(chunks: Uint8Array[]): Uint8Array {
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.length
-  }
-  return out
+/** How long a `blob:` URL opened in a tab stays valid. */
+const OPEN_URL_LIFETIME_MS = 60_000
+
+/** Fetches the part `structure` names to show (HTML, else text), decoded with its
+ * charset, and for HTML the embedded images it references (research R2, R4). A
+ * missing or failing image stays blank. */
+async function loadBody(
+  accountId: string,
+  folder: string,
+  uid: number,
+  uidValidity: number | undefined,
+  structure: MessageStructure,
+  signal: AbortSignal,
+): Promise<MailBody> {
+  const path = structure.html ?? structure.text
+  if (path === undefined) return { kind: 'none' }
+  const part = structure.parts.find((candidate) => candidate.path === path)
+  const fetched = await fetchMessagePart(accountId, folder, uid, path, uidValidity, { signal })
+  const text = decodePartText(fetched.bytes, part?.charset ?? charsetOf(fetched.contentType))
+  if (path !== structure.html) return { kind: 'text', text }
+
+  const referenced = findCidReferences(text)
+  const cidImages = new Map<string, string>()
+  await eachLimited(pickInlineImages(structure.parts, referenced), INLINE_CONCURRENCY, async (image) => {
+    try {
+      const { bytes } = await fetchMessagePart(accountId, folder, uid, image.path, uidValidity, { signal })
+      cidImages.set(normalizeCid(image.contentId ?? ''), await imageDataUrl(bytes, image.type))
+    } catch (err) {
+      if (signal.aborted) return
+      console.warn(`embedded image ${image.path} failed`, err)
+    }
+  })
+  return { kind: 'html', html: text, cidImages, referenced: new Set(referenced) }
 }
 
-/** Forces mail-body links to open in a new tab rather than trying to navigate the
- * sandboxed iframe itself (which has no `allow-top-navigation`). */
-function hardenLinkAttributes(node: Element) {
-  if (node.tagName === 'A') {
-    node.setAttribute('target', '_blank')
-    node.setAttribute('rel', 'noopener noreferrer')
-  }
+/** Plain text of an HTML body, for quoting when the message has no text part. */
+function htmlToText(html: string): string {
+  const doc = new DOMParser().parseFromString(sanitizeMail(html).html, 'text/html')
+  return (doc.body.textContent ?? '').replace(/\n\s*\n\s*\n+/g, '\n\n').trim()
 }
 
-DOMPurify.addHook('afterSanitizeAttributes', hardenLinkAttributes)
+/** A `text/plain` blob type with the part's charset, when it is a plain label. */
+function viewBlobType(type: string, charset: string | undefined): string {
+  if (type === 'text/plain' && charset && /^[a-z0-9._-]+$/i.test(charset)) return `text/plain;charset=${charset}`
+  return type
+}
 
 /** Maps an attachment's MIME type/filename to a file-type icon and a solid badge
  * color for the attachment preview cards below — a colored, at-a-glance file-type
@@ -346,53 +372,38 @@ function attachmentBadge(mimeType: string, filename: string | null): { Icon: typ
   return { Icon: FileIcon, className: 'bg-muted-foreground/70' }
 }
 
-function SandboxedHtml({ html }: { html: string }) {
-  const sanitized = useMemo(
-    () =>
-      DOMPurify.sanitize(html, {
-        // `true` here, not `false`: DOMPurify's fragment mode always drops <style>
-        // elements outright regardless of FORBID_TAGS (they're only kept in a real
-        // <head>). WHOLE_DOCUMENT wraps a bare fragment in html/head/body (harmless —
-        // the iframe below is a full document context anyway) and, for mail that's
-        // already a full document, sanitizes it as one — either way <style> blocks and
-        // inline `style` attributes survive, which real HTML mail (newsletters,
-        // receipts, notifications) relies on for layout almost universally. The
-        // sandboxed iframe gives that CSS its own isolated document, so there's no
-        // reason to make every styled email render as unstyled tag soup.
-        WHOLE_DOCUMENT: true,
-        FORBID_TAGS: ['script'],
-      }),
-    [html],
-  )
-
+/** The message's HTML in a frame without scripts or same-origin: links (forced to
+ * `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`. The
+ * frame fills the pane and scrolls inside; it stays light in dark mode. */
+function MailFrame({ srcDoc }: { srcDoc: string }) {
   return (
     <iframe
       title="Message content"
-      srcDoc={sanitized}
-      // No `allow-scripts`, even though DOMPurify already strips <script>/handlers —
-      // this is the second, independent layer of defense a sanitizer bypass can't get
-      // past. `allow-popups` only lets the forced target="_blank" links above open a
-      // normal new tab; `allow-popups-to-escape-sandbox` keeps that new tab from
-      // inheriting this iframe's own restrictions (without it, every link in a mail
-      // body would open a script-disabled, sandboxed copy of the destination page —
-      // that flag is what makes the opened tab behave like any other normal tab).
+      srcDoc={srcDoc}
       sandbox="allow-popups allow-popups-to-escape-sandbox"
-      // Fills the pane's full available height immediately on render — no
-      // measure-then-resize step (there used to be one, driven by reading
-      // `contentDocument.body.scrollHeight` after `onLoad`): that started
-      // every message at a small fixed height and visibly jumped to the
-      // measured size once content loaded, which read as the pane
-      // "expanding" after opening a message. `h-full` on an `<iframe>`
-      // resolves against this element's own parent (the `flex-1 min-h-0`
-      // wrapper in the JSX below), which already has a definite height from
-      // the surrounding flex column, so this takes the maximum space
-      // available from the very first paint. A message taller than that
-      // scrolls inside the iframe itself (a browser's own default overflow
-      // behavior for its document) rather than the outer pane growing to
-      // fit; a shorter message simply leaves blank space below it, the same
-      // way every other webmail reading pane behaves.
-      className="h-full w-full border-0"
+      className="h-full w-full border-0 bg-white scheme-light"
     />
+  )
+}
+
+/** Shown when the sanitizer held back remote content. `trustAction` is the slot for
+ * "Always from <sender>" (spec 017 T010). */
+function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAction?: ReactNode }) {
+  return (
+    <Notice
+      tone="neutral"
+      className="mx-3 mt-3 py-2"
+      action={
+        <div className="flex shrink-0 items-center gap-1.5">
+          <Button type="button" variant="outline" size="xs" onClick={onLoad}>
+            Load images
+          </Button>
+          {trustAction}
+        </div>
+      }
+    >
+      Remote images hidden.
+    </Notice>
   )
 }
 
@@ -433,7 +444,13 @@ export function MessageView({
   const reportNotFound = useEffectEvent((loadedFolder: string, loadedUid: number) =>
     onNotFound?.(loadedFolder, loadedUid),
   )
+  const reportUidValidityChanged = useEffectEvent(() => onUidValidityChanged?.())
   const [showRaw, setShowRaw] = useState(false)
+  // The whole message as text for "View raw source", fetched only when asked.
+  const [raw, setRaw] = useState<{ key: string; text: string | null; failed: boolean } | null>(null)
+  // The message whose remote content the user chose to load ("Load images").
+  const [remoteFor, setRemoteFor] = useState<string | null>(null)
+  const allowRemote = remoteFor !== null && remoteFor === openKey
   const [actionPending, setActionPending] = useState(false)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
@@ -469,6 +486,8 @@ export function MessageView({
   useEffect(() => {
     abortRef.current?.abort()
     setShowRaw(false)
+    setRaw(null)
+    setRemoteFor(null)
     setActionPending(false)
     setCopyDialogOpen(false)
     setPermanentDeleteOpen(false)
@@ -481,39 +500,21 @@ export function MessageView({
     const key = rowKey(requestFolder, requestUid)
 
     const controller = new AbortController()
+    const signal = controller.signal
     abortRef.current = controller
     setBody({ key, view: { status: 'loading' } })
 
     async function run() {
       try {
-        const url = fetchBodyPartUrl(accountId, requestFolder, requestUid, '')
-        const response = await authorizedFetch(url, { signal: controller.signal })
-
-        // A non-JSON error body becomes an ApiError with an undefined code; the
-        // catch below drops it if the pane has moved on mid-read (F18).
-        if (!response.ok) await throwApiError(response)
-        if (controller.signal.aborted) return
+        const structure = await fetchStructure(accountId, requestFolder, requestUid, uidValidity, { signal })
+        if (signal.aborted) return
+        // The message exists: App marks it read.
         reportLoaded(requestFolder, requestUid)
-
-        const chunks: Uint8Array[] = []
-        if (response.body) {
-          const reader = response.body.getReader()
-          for (;;) {
-            const { done, value } = await reader.read()
-            if (done) break
-            if (value) chunks.push(value)
-          }
-        } else {
-          chunks.push(new Uint8Array(await response.arrayBuffer()))
-        }
-
-        const bytes = concatChunks(chunks)
-        // Byte-safe binary string: see lib/mime.ts's module doc comment.
-        const raw = bytesToBinaryString(bytes)
-        if (controller.signal.aborted) return
-        setBody({ key, view: { status: 'done', parsed: parseMimeMessage(raw), raw } })
+        const mailBody = await loadBody(accountId, requestFolder, requestUid, uidValidity, structure, signal)
+        if (signal.aborted) return
+        setBody({ key, view: { status: 'done', structure, body: mailBody } })
       } catch (err) {
-        if (controller.signal.aborted) return
+        if (signal.aborted) return
         const code = err instanceof ApiError ? err.code : undefined
         setBody({
           key,
@@ -524,6 +525,7 @@ export function MessageView({
           },
         })
         if (code === 'not_found') reportNotFound(requestFolder, requestUid)
+        if (isUidValidityChanged(err)) reportUidValidityChanged()
       }
     }
 
@@ -532,7 +534,16 @@ export function MessageView({
     return () => {
       controller.abort()
     }
-  }, [accountId, folder, uid])
+  }, [accountId, folder, uid, uidValidity])
+
+  // The sanitized document for the frame (and Print); "Load images" re-sanitizes the
+  // same HTML with remote content allowed, without refetching.
+  const htmlBody = state.status === 'done' && state.body.kind === 'html' ? state.body : null
+  const sanitized = useMemo(() => {
+    if (htmlBody === null) return null
+    const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
+    return { blockedCount: result.blockedCount, document: buildMailDocument(result.html, { remote: allowRemote }) }
+  }, [htmlBody, allowRemote])
 
   if (gone && movingKey !== openKey) {
     return (
@@ -560,13 +571,16 @@ export function MessageView({
   const currentFolder = folder as string
   const currentUid = uid as number
 
-  const parsedHeaders = state.status === 'done' ? state.parsed.headers : null
-  const subject = envelope?.subject || (parsedHeaders && headerText(parsedHeaders, 'subject')) || '(no subject)'
-  const from = envelope
-    ? formatAddressListWithEmail(envelope.from)
-    : ((parsedHeaders && headerText(parsedHeaders, 'from')) ?? '(unknown sender)')
-  const to = envelope ? formatAddressListWithEmail(envelope.to) : (parsedHeaders && headerText(parsedHeaders, 'to'))
-  let dateLabel = envelope?.date ?? (parsedHeaders && headerText(parsedHeaders, 'date')) ?? ''
+  const headers = state.status === 'done' ? state.structure.headers : null
+  const subject = envelope?.subject || headers?.subject || '(no subject)'
+  const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? '(unknown sender)')
+  const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
+  let dateLabel = envelope?.date ?? headers?.date ?? ''
+  const attachments =
+    state.status === 'done'
+      ? listedAttachments(state.structure, state.body.kind === 'html' ? state.body.referenced : new Set())
+      : []
+  const showRemoteBar = sanitized !== null && sanitized.blockedCount > 0 && !allowRemote
   const parsedDate = new Date(dateLabel)
   if (dateLabel && !Number.isNaN(parsedDate.getTime())) {
     dateLabel = parsedDate.toLocaleString()
@@ -726,26 +740,45 @@ export function MessageView({
     }
   }
 
+  /** The original's text for quoting: the text body (fetched now when HTML is
+   * shown), else the HTML's text. Null while loading or with no body. */
+  async function originalText(): Promise<string | null> {
+    if (state.status !== 'done' || folder === null || uid === null) return null
+    const { structure, body } = state
+    if (body.kind === 'text') return body.text
+    if (body.kind === 'none') return null
+    const textPath = structure.text
+    if (textPath !== undefined) {
+      try {
+        const fetched = await fetchMessagePart(accountId, folder, uid, textPath, uidValidity)
+        const part = structure.parts.find((candidate) => candidate.path === textPath)
+        return decodePartText(fetched.bytes, part?.charset ?? charsetOf(fetched.contentType))
+      } catch (err) {
+        console.warn(`quote: could not fetch text part ${textPath}`, err)
+      }
+    }
+    return htmlToText(body.html)
+  }
+
   /** Shared by Reply and Reply-All: the "Re:"-prefixed subject and quoted original
    * body neither action's recipient-list logic differs on. */
-  function buildReplySubjectAndBody() {
+  async function buildReplySubjectAndBody() {
     const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`
-    // Quoting needs the decoded body, so it's only available once the fetch above
-    // has actually finished — clicking Reply while still loading (or on error) just
-    // pre-fills To/Subject with no quoted text, same as a text-less message today.
-    const textPart = state.status === 'done' ? state.parsed.textPart : null
-    const quotedBody = textPart
-      ? `On ${dateLabel || 'an earlier date'}, ${decodeEncodedWords(from)} wrote:\n${(textPart.text ?? '')
-          .split(/\r?\n/)
-          .map((line) => `> ${line}`)
-          .join('\n')}`
-      : ''
+    // Clicking Reply while still loading (or on error) just pre-fills To/Subject.
+    const text = await originalText()
+    const quotedBody =
+      text !== null
+        ? `On ${dateLabel || 'an earlier date'}, ${decodeEncodedWords(from)} wrote:\n${text
+            .split(/\r?\n/)
+            .map((line) => `> ${line}`)
+            .join('\n')}`
+        : ''
     return { replySubject, body: quotedBody ? `\n\n${quotedBody}` : '' }
   }
 
-  function handleReply() {
-    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
-    const { replySubject, body } = buildReplySubjectAndBody()
+  async function handleReply() {
+    const replyTo = envelope?.from[0]?.email ?? headers?.from ?? ''
+    const { replySubject, body } = await buildReplySubjectAndBody()
     onReply?.({ to: replyTo, subject: replySubject, body })
   }
 
@@ -753,9 +786,9 @@ export function MessageView({
    * as Reply, plus a Cc built from the original message's To + Cc, deduped by email
    * and minus the account's own address whenever `imapUsername` confidently matches
    * one of them (research.md §1 — no match means no exclusion, not a guess). */
-  function handleReplyAll() {
-    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
-    const { replySubject, body } = buildReplySubjectAndBody()
+  async function handleReplyAll() {
+    const replyTo = envelope?.from[0]?.email ?? headers?.from ?? ''
+    const { replySubject, body } = await buildReplySubjectAndBody()
 
     const originalRecipients = [...(envelope?.to ?? []), ...(envelope?.cc ?? [])]
     const seenEmails = new Set<string>()
@@ -775,37 +808,34 @@ export function MessageView({
     })
   }
 
-  /** Forward (FR-003/FR-004): "Fwd:" subject, the original content quoted, and every
-   * attachment refetched through the same `fetchBodyPartUrl` the attachment-download
-   * links already use, repackaged as `File`s so `ComposeView`'s existing attachments
-   * state can carry them exactly like a manually-picked file (research.md §2). An
-   * attachment that fails to fetch is left out; one warning covers the forward. */
+  /** Forward (FR-003/FR-004): "Fwd:" subject, the original text quoted, and each
+   * listed attachment fetched by its part path, repackaged as `File`s for
+   * `ComposeView`'s attachments (research R6). An attachment that fails to fetch is
+   * left out; one warning covers the forward. */
   async function handleForward() {
     if (state.status !== 'done' || folder === null || uid === null) return
 
     const forwardSubject = /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`
-    const originalText = state.parsed.textPart?.text ?? ''
+    const startedAt = Date.now()
+    const originalBody = (await originalText()) ?? ''
     const quotedBody = `\n\n---------- Forwarded message ----------\nFrom: ${decodeEncodedWords(from)}\n${
       dateLabel ? `Date: ${dateLabel}\n` : ''
-    }Subject: ${decodeEncodedWords(subject)}\n\n${originalText}`
+    }Subject: ${decodeEncodedWords(subject)}\n\n${originalBody}`
 
-    const startedAt = Date.now()
-    const attachments: File[] = []
+    const files: File[] = []
     const missing: string[] = []
-    for (const attachment of state.parsed.attachments) {
-      const label = attachment.filename ?? `Attachment (${attachment.mimeType})`
+    for (const part of attachments) {
+      const name = attachmentName(part)
       try {
-        const response = await authorizedFetch(fetchBodyPartUrl(accountId, folder, uid, attachment.partPath))
-        if (!response.ok) throw new Error(`request failed with status ${response.status}`)
-        const blob = await response.blob()
-        attachments.push(new File([blob], attachment.filename ?? 'attachment', { type: attachment.mimeType }))
+        const { bytes } = await fetchMessagePart(accountId, folder, uid, part.path, uidValidity)
+        files.push(new File([bytes], name, { type: part.type }))
       } catch (err) {
-        console.warn(`forward: could not fetch attachment ${attachment.partPath}`, err)
-        missing.push(label)
+        console.warn(`forward: could not fetch attachment ${part.path}`, err)
+        missing.push(name)
       }
     }
 
-    onReply?.({ subject: forwardSubject, body: quotedBody, attachments })
+    onReply?.({ subject: forwardSubject, body: quotedBody, attachments: files })
     if (missing.length > 0) {
       report({
         tone: 'warning',
@@ -815,15 +845,14 @@ export function MessageView({
     }
   }
 
-  /** Download (FR-005): fetches the whole-message endpoint through
-   * `downloadAuthorizedFile` — NOT a plain `<a href download>`, which cannot carry the
-   * `Authorization` header this endpoint requires (see that function's doc comment). */
+  /** Download (FR-005): the whole message, through `downloadAuthorizedFile` (a bare
+   * `<a href download>` can't carry the `Authorization` header). */
   async function handleDownload() {
     if (folder === null || uid === null) return
     const startedAt = Date.now()
     try {
       await downloadAuthorizedFile(
-        fetchBodyPartUrl(accountId, folder, uid, ''),
+        messagePartUrl(accountId, folder, uid, '', uidValidity),
         `${decodeEncodedWords(subject) || 'message'}.eml`,
       )
     } catch (err) {
@@ -832,25 +861,66 @@ export function MessageView({
     }
   }
 
-  async function handleAttachmentDownload(partPath: string, filename: string | null, label: string) {
+  /** Saves one attachment: fetches only its part. */
+  async function handleAttachmentSave(part: MessagePart) {
     if (folder === null || uid === null) return
+    const name = attachmentName(part)
     const startedAt = Date.now()
     try {
-      await downloadAuthorizedFile(fetchBodyPartUrl(accountId, folder, uid, partPath), filename ?? `attachment-${partPath}`)
+      await downloadAuthorizedFile(messagePartUrl(accountId, folder, uid, part.path, uidValidity), name)
     } catch (err) {
-      console.warn(`download attachment ${partPath} failed`, err)
-      report({ tone: 'danger', text: `Couldn't download "${label}"`, startedAt })
+      console.warn(`download attachment ${part.path} failed`, err)
+      report({ tone: 'danger', text: `Couldn't download "${name}"`, startedAt })
+    }
+  }
+
+  /** Opens one attachment in a new tab when its type can't run as Imapio, else saves
+   * it (research R6b). The tab opens on the click (no pop-up block) and is pointed at
+   * a `blob:` carrying the safe type, never the part's own. */
+  async function handleAttachmentOpen(part: MessagePart) {
+    const type = viewableType(part.type)
+    if (type === null || folder === null || uid === null) return handleAttachmentSave(part)
+    const tab = window.open('', '_blank')
+    if (tab === null) return handleAttachmentSave(part)
+    tab.opener = null
+    const name = attachmentName(part)
+    const startedAt = Date.now()
+    try {
+      const { bytes } = await fetchMessagePart(accountId, folder, uid, part.path, uidValidity)
+      const url = URL.createObjectURL(new Blob([bytes], { type: viewBlobType(type, part.charset) }))
+      tab.location.href = url
+      setTimeout(() => URL.revokeObjectURL(url), OPEN_URL_LIFETIME_MS)
+    } catch (err) {
+      tab.close()
+      console.warn(`open attachment ${part.path} failed`, err)
+      report({ tone: 'danger', text: `Couldn't open "${name}"`, startedAt })
+    }
+  }
+
+  /** "View raw source": fetches the whole message once per opening. */
+  async function handleViewRaw() {
+    setShowRaw(true)
+    if (folder === null || uid === null || raw?.key === currentKey) return
+    const key = currentKey
+    setRaw({ key, text: null, failed: false })
+    try {
+      const { bytes } = await fetchMessagePart(accountId, folder, uid, '', uidValidity)
+      setRaw((current) => (current?.key === key ? { key, text: decodePartText(bytes, undefined), failed: false } : current))
+    } catch (err) {
+      console.warn('raw source failed', err)
+      setRaw((current) => (current?.key === key ? { key, text: null, failed: true } : current))
     }
   }
 
   /** Print (FR-006, F7): writes only this message (never the app shell) into a hidden
    * iframe in this page and prints that frame, so no pop-up is needed. The frame is
    * removed after printing. Header text goes in through `textContent`, never
-   * `innerHTML`; an HTML body gets the same sandboxed iframe + `DOMPurify.sanitize`
-   * treatment `SandboxedHtml` gives it on screen. */
+   * `innerHTML`; an HTML body gets the same sanitized document and sandboxed frame
+   * as on screen. */
   function handlePrint() {
     if (state.status !== 'done') return
-    const parsed = state.parsed
+    const shown = state.body
+    const mailDocument = sanitized?.document ?? null
 
     document.querySelector('iframe[data-print-frame]')?.remove()
     const frame = document.createElement('iframe')
@@ -893,14 +963,14 @@ export function MessageView({
     doc.body.appendChild(doc.createElement('hr'))
 
     function appendAttachmentListing() {
-      if (parsed.attachments.length === 0) return
+      if (attachments.length === 0) return
       const h2 = doc.createElement('h2')
       h2.textContent = 'Attachments'
       doc.body.appendChild(h2)
       const ul = doc.createElement('ul')
-      for (const attachment of parsed.attachments) {
+      for (const part of attachments) {
         const li = doc.createElement('li')
-        li.textContent = `${attachment.filename ?? `Attachment (${attachment.mimeType})`} (${formatBytes(attachment.approxSize)})`
+        li.textContent = `${attachmentName(part)} (${formatBytes(approxDecodedSize(part))})`
         ul.appendChild(li)
       }
       doc.body.appendChild(ul)
@@ -912,7 +982,7 @@ export function MessageView({
       win.print()
     }
 
-    if (parsed.htmlPart) {
+    if (mailDocument !== null) {
       const body = doc.createElement('iframe')
       body.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
       body.style.width = '100%'
@@ -920,23 +990,20 @@ export function MessageView({
       // Print once the sanitized HTML has loaded, not before.
       body.addEventListener('load', finishAndPrint, { once: true })
       doc.body.appendChild(body)
-      body.srcdoc = DOMPurify.sanitize(parsed.htmlPart.text ?? '', {
-        WHOLE_DOCUMENT: true,
-        FORBID_TAGS: ['script'],
-      })
+      body.srcdoc = mailDocument
     } else {
       const pre = doc.createElement('pre')
       pre.style.whiteSpace = 'pre-wrap'
       pre.style.fontFamily = 'inherit'
-      pre.textContent = parsed.textPart?.text ?? ''
+      pre.textContent = shown.kind === 'text' ? shown.text : ''
       doc.body.appendChild(pre)
       finishAndPrint()
     }
   }
 
   const loaded = state.status === 'done'
-  const replyAction: PaneAction = { label: 'Reply', icon: <ReplyIcon />, onSelect: handleReply }
-  const replyAllAction: PaneAction = { label: 'Reply All', icon: <ReplyAllIcon />, onSelect: handleReplyAll }
+  const replyAction: PaneAction = { label: 'Reply', icon: <ReplyIcon />, onSelect: () => void handleReply() }
+  const replyAllAction: PaneAction = { label: 'Reply All', icon: <ReplyAllIcon />, onSelect: () => void handleReplyAll() }
   const archiveAction: PaneAction | null = specialFolders?.archive
     ? {
         label: isViewingArchive ? 'Unarchive' : 'Archive',
@@ -960,7 +1027,7 @@ export function MessageView({
       { label: 'Download', icon: <DownloadIcon />, onSelect: () => void handleDownload(), disabled: !loaded },
       { label: 'Print', icon: <PrinterIcon />, onSelect: handlePrint, disabled: !loaded },
     ],
-    [{ label: 'View raw source', onSelect: () => setShowRaw(true) }],
+    [{ label: 'View raw source', onSelect: () => void handleViewRaw() }],
     [{ label: 'Copy to folder', icon: <CopyIcon />, onSelect: () => setCopyDialogOpen(true) }],
   ]
   const moveDestinations = (folders ?? []).filter(
@@ -1159,38 +1226,42 @@ export function MessageView({
 
       {state.status === 'done' && (
         <>
+          {showRemoteBar && <RemoteContentBar onLoad={() => setRemoteFor(currentKey)} />}
           {/* HTML fills the pane and scrolls in its frame; text keeps its height so the
               pane scrolls instead of the text running under the attachments. */}
-          <div className={cn('flex-1 p-3', state.parsed.htmlPart && 'min-h-0')}>
-            {state.parsed.htmlPart ? (
-              <SandboxedHtml html={state.parsed.htmlPart.text ?? ''} />
-            ) : state.parsed.textPart ? (
-              <div className="text-sm whitespace-pre-wrap wrap-break-word">{state.parsed.textPart.text}</div>
-            ) : state.parsed.attachments.length > 0 ? null : (
+          <div className={cn('flex-1 p-3', state.body.kind === 'html' && 'min-h-0')}>
+            {state.body.kind === 'html' && sanitized !== null ? (
+              <MailFrame srcDoc={sanitized.document} />
+            ) : state.body.kind === 'text' ? (
+              <div className="text-sm whitespace-pre-wrap wrap-break-word">{state.body.text}</div>
+            ) : attachments.length > 0 ? null : (
               <p className="text-sm text-muted-foreground">No content</p>
             )}
           </div>
 
-          {state.parsed.attachments.length > 0 && (
+          {attachments.length > 0 && (
             <div className="flex flex-col gap-1.5 border-t p-3">
               <h2 className="text-xs font-medium text-muted-foreground">
-                {state.parsed.attachments.length} attachment{state.parsed.attachments.length > 1 ? 's' : ''}
+                {attachments.length} attachment{attachments.length > 1 ? 's' : ''}
               </h2>
               <ul className="flex flex-wrap gap-2">
-                {state.parsed.attachments.map((attachment) => {
-                  const { Icon, className: badgeClassName } = attachmentBadge(attachment.mimeType, attachment.filename)
-                  const label = attachment.filename ?? `Attachment (${attachment.mimeType})`
+                {attachments.map((part) => {
+                  const { Icon, className: badgeClassName } = attachmentBadge(part.type, part.filename ?? null)
+                  const name = attachmentName(part)
+                  // Safe types open in a tab (with a separate Download); the rest download.
+                  const opens = viewableType(part.type) !== null
                   return (
-                    <li key={attachment.partPath}>
-                      {/* A button, not an `<a href download>` — that pattern cannot carry
-                          the `Authorization` header this endpoint requires (see
-                          `downloadAuthorizedFile`'s doc comment in lib/api.ts); this is
-                          also why this element isn't a real link (no valid `href` to
-                          offer for "open in new tab" either, for the same reason). */}
+                    <li
+                      key={part.path}
+                      className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70"
+                    >
+                      {/* Buttons, not links: the part URL needs the `Authorization`
+                          header (see `downloadAuthorizedFile` in lib/api.ts). */}
                       <button
                         type="button"
-                        onClick={() => void handleAttachmentDownload(attachment.partPath, attachment.filename, label)}
-                        className="flex w-56 items-center gap-2.5 rounded-lg border bg-muted/40 p-2 text-left hover:bg-muted/70"
+                        onClick={() => void (opens ? handleAttachmentOpen(part) : handleAttachmentSave(part))}
+                        aria-label={opens ? `Open ${name}` : `Download ${name}`}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
                       >
                         <span
                           className={`flex size-9 shrink-0 items-center justify-center rounded-md text-white ${badgeClassName}`}
@@ -1198,14 +1269,27 @@ export function MessageView({
                           <Icon className="size-4" aria-hidden="true" />
                         </span>
                         <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-sm font-medium text-foreground">{label}</span>
-                          <span className="text-xs text-muted-foreground">{formatBytes(attachment.approxSize)}</span>
+                          <span className="truncate text-sm font-medium text-foreground">{name}</span>
+                          <span className="text-xs text-muted-foreground">
+                            {formatBytes(approxDecodedSize(part))}
+                          </span>
                         </span>
-                        <DownloadIcon
-                          className="size-3.5 shrink-0 text-muted-foreground/70"
-                          aria-hidden="true"
-                        />
+                        {!opens && (
+                          <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                        )}
                       </button>
+                      {opens && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Download ${name}`}
+                          onClick={() => void handleAttachmentSave(part)}
+                          className="mr-1.5 text-muted-foreground"
+                        >
+                          <DownloadIcon />
+                        </Button>
+                      )}
                     </li>
                   )
                 })}
@@ -1227,7 +1311,18 @@ export function MessageView({
                   <XIcon />
                 </Button>
               </div>
-              <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{state.raw}</pre>
+              {raw?.key === currentKey && raw.text !== null ? (
+                <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
+              ) : raw?.key === currentKey && raw.failed ? (
+                <p role="alert" className="p-3 text-sm text-destructive">
+                  Couldn&apos;t load the source
+                </p>
+              ) : (
+                <div role="status" className="p-3">
+                  <span className="sr-only">Loading source…</span>
+                  <Skeleton className="h-3 w-2/3" />
+                </div>
+              )}
             </div>
           )}
         </>

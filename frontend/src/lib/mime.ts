@@ -144,6 +144,21 @@ function normalizeCharset(charset: string | undefined): string | null {
   return trimmed === '' ? null : trimmed
 }
 
+/**
+ * Decodes one fetched text part's bytes with its declared charset (spec 017, R1).
+ * `us-ascii` counts as undeclared: it is the IMAP default when a part names none, so
+ * the bytes get strict UTF-8, then windows-1252.
+ */
+export function decodePartText(bytes: Uint8Array, charset: string | undefined): string {
+  const label = normalizeCharset(charset)
+  return decodeBytes(bytes, label === 'us-ascii' ? null : label)
+}
+
+/** The `charset` parameter of a `Content-Type` header value, if any. */
+export function charsetOf(contentType: string): string | undefined {
+  return parseHeaderParams(contentType).params.charset || undefined
+}
+
 function parseHeaderParams(value: string): { primary: string; params: Record<string, string> } {
   const parts = value.split(';')
   const primary = (parts[0] ?? '').trim().toLowerCase()

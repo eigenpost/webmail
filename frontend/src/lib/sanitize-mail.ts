@@ -1,0 +1,297 @@
+/**
+ * Sanitizes a mail's HTML for the reading pane's sandboxed frame (spec 017, research
+ * R3). Two layers: this sanitizer moves every remote reference aside and removes what
+ * could run, submit or navigate; `buildCsp` then stops anything it missed from loading.
+ *
+ * Remote references (`http:`, `https:`, `//host`) in resource attributes, inline
+ * styles, `<style>` blocks and `<link rel=stylesheet>` are moved into `data-imapio-*`
+ * attributes and counted, unless `allowRemote` is set ("Load images"). `data:` is kept;
+ * `cid:` is replaced by the embedded image's `data:` URL from `cidImages`, or left
+ * blank. Any other reference (relative, `javascript:`, unknown schemes) is dropped.
+ */
+import DOMPurify from 'dompurify'
+
+export interface SanitizeOptions {
+  /** Keep remote references in place (the user chose "Load images"). */
+  allowRemote?: boolean
+  /** Lower-cased Content-ID → `data:` URL for the embedded images that were fetched. */
+  cidImages?: ReadonlyMap<string, string>
+}
+
+export interface SanitizedMail {
+  /** A whole document (`<html><head>…`), without the CSP; see `buildMailDocument`. */
+  html: string
+  /** Remote references found; moved aside unless `allowRemote`. */
+  blockedCount: number
+}
+
+/** Prefix of the attributes holding remote references while they are blocked. */
+const HELD = 'data-imapio-'
+
+/** Marks an embedded image that wasn't fetched: hidden, never a broken-image icon. */
+const MISSING = 'data-imapio-missing'
+
+/** Forms and controls, frames and plugins, and document-level redirects. */
+const FORBIDDEN_TAGS = [
+  'script',
+  'noscript',
+  'form',
+  'input',
+  'button',
+  'select',
+  'option',
+  'optgroup',
+  'textarea',
+  'datalist',
+  'output',
+  'keygen',
+  'iframe',
+  'frame',
+  'frameset',
+  'object',
+  'embed',
+  'applet',
+  'param',
+  'portal',
+  'base',
+  'meta',
+]
+
+const FORBIDDEN_ATTRS = ['ping', 'action', 'formaction', 'srcdoc']
+
+/** Attributes that load a resource, on any element. `href` is handled separately. */
+const RESOURCE_ATTRS = ['src', 'poster', 'background']
+
+const LINK_SCHEMES = /^(?:https?:|mailto:|tel:)/i
+
+const REMOTE = /^(?:https?:)?\/\//i
+
+let active: { allowRemote: boolean; cidImages: ReadonlyMap<string, string>; blocked: number } = {
+  allowRemote: false,
+  cidImages: new Map(),
+  blocked: 0,
+}
+
+type Reference = { kind: 'remote' } | { kind: 'data' } | { kind: 'cid'; dataUrl: string | null } | { kind: 'drop' }
+
+/** How a resource URL is treated. */
+function classify(rawUrl: string): Reference {
+  const url = rawUrl.trim()
+  if (REMOTE.test(url)) return { kind: 'remote' }
+  if (/^data:/i.test(url)) return { kind: 'data' }
+  if (/^cid:/i.test(url)) return { kind: 'cid', dataUrl: active.cidImages.get(normalizeCid(url.slice(4))) ?? null }
+  return { kind: 'drop' }
+}
+
+/** A `cid:` reference's Content-ID: percent-decoded (RFC 2392), lower-cased. */
+export function normalizeCid(id: string): string {
+  let decoded = id
+  if (/%[0-9a-f]{2}/i.test(id)) {
+    try {
+      decoded = decodeURIComponent(id)
+    } catch (err) {
+      if (!(err instanceof URIError)) throw err
+    }
+  }
+  return decoded.trim().replace(/^<|>$/g, '').toLowerCase()
+}
+
+/** Every Content-ID the HTML references with `cid:`, in first-use order. */
+export function findCidReferences(html: string): string[] {
+  const found = new Set<string>()
+  for (const match of html.matchAll(/cid:([^\s"'()<>,;\\]+)/gi)) {
+    found.add(normalizeCid(match[1]))
+  }
+  return [...found]
+}
+
+/** Rewrites `url(...)` and `@import` in CSS; returns the CSS and the remote count. */
+function rewriteCss(css: string): { css: string; remote: number } {
+  let remote = 0
+  const imports = css.replace(
+    /@import\s+(?:url\(\s*(['"]?)([^'")]*)\1\s*\)|(['"])([^'"]*)\3)[^;]*;?/gi,
+    (rule: string, _q1: string, urlArg: string | undefined, _q2: string, stringArg: string | undefined) => {
+      const target = classify(urlArg ?? stringArg ?? '')
+      if (target.kind !== 'remote') return ''
+      remote += 1
+      return active.allowRemote ? rule : ''
+    },
+  )
+  const out = imports.replace(/url\(\s*(['"]?)([^'")]*)\1\s*\)/gi, (whole: string, _quote: string, url: string) => {
+    const target = classify(url)
+    switch (target.kind) {
+      case 'data':
+        return whole
+      case 'cid':
+        return target.dataUrl === null ? 'none' : `url("${target.dataUrl}")`
+      case 'remote':
+        remote += 1
+        return active.allowRemote ? whole : 'none'
+      case 'drop':
+        return 'none'
+    }
+  })
+  return { css: out, remote }
+}
+
+/** `srcset` candidates rewritten; null drops the attribute. */
+function rewriteSrcset(value: string): { value: string | null; remote: boolean } {
+  const candidates = value
+    .split(',')
+    .map((candidate) => candidate.trim())
+    .filter(Boolean)
+  let remote = false
+  const kept: string[] = []
+  for (const candidate of candidates) {
+    const [url, ...descriptor] = candidate.split(/\s+/)
+    const target = classify(url)
+    if (target.kind === 'remote') {
+      remote = true
+      kept.push(candidate)
+    } else if (target.kind === 'data') {
+      kept.push(candidate)
+    } else if (target.kind === 'cid' && target.dataUrl !== null) {
+      kept.push([target.dataUrl, ...descriptor].join(' '))
+    }
+  }
+  return { value: kept.length > 0 ? kept.join(', ') : null, remote }
+}
+
+/** Moves `name` aside into `data-imapio-<name>` (or keeps it when remote is allowed). */
+function holdRemote(node: Element, name: string, value: string) {
+  active.blocked += 1
+  if (active.allowRemote) return
+  node.setAttribute(`${HELD}${name.replace(':', '-')}`, value)
+  node.removeAttribute(name)
+}
+
+function rewriteResource(node: Element, name: string) {
+  const value = node.getAttribute(name)
+  if (value === null) return
+  const target = classify(value)
+  switch (target.kind) {
+    case 'remote':
+      holdRemote(node, name, value)
+      return
+    case 'data':
+      return
+    case 'cid':
+      if (target.dataUrl === null) {
+        node.removeAttribute(name)
+        node.setAttribute(MISSING, '')
+      } else {
+        node.setAttribute(name, target.dataUrl)
+      }
+      return
+    case 'drop':
+      node.removeAttribute(name)
+  }
+}
+
+const FORBIDDEN = new Set(FORBIDDEN_TAGS)
+
+function hardenElement(node: Element) {
+  const tag = node.nodeName.toLowerCase()
+  // Some forbidden elements reach this hook before DOMPurify drops them; they load
+  // nothing and are not counted.
+  if (FORBIDDEN.has(tag)) {
+    node.remove()
+    return
+  }
+
+  if (tag === 'link') {
+    const href = node.getAttribute('href') ?? ''
+    const isStylesheet = (node.getAttribute('rel') ?? '').trim().toLowerCase() === 'stylesheet'
+    if (!isStylesheet || classify(href).kind !== 'remote') {
+      node.remove()
+      return
+    }
+    holdRemote(node, 'href', href)
+    return
+  }
+
+  if (tag === 'a' || tag === 'area') {
+    for (const name of ['href', 'xlink:href']) {
+      const href = node.getAttribute(name)
+      if (href !== null && !LINK_SCHEMES.test(href.trim())) node.removeAttribute(name)
+    }
+    node.setAttribute('target', '_blank')
+    node.setAttribute('rel', 'noopener noreferrer')
+  } else {
+    // `<svg><image href>`, `<use href>` and the like load what they point at.
+    for (const name of ['href', 'xlink:href']) {
+      if (node.hasAttribute(name)) rewriteResource(node, name)
+    }
+  }
+
+  for (const name of RESOURCE_ATTRS) rewriteResource(node, name)
+
+  const srcset = node.getAttribute('srcset')
+  if (srcset !== null) {
+    const rewritten = rewriteSrcset(srcset)
+    if (rewritten.remote) {
+      holdRemote(node, 'srcset', srcset)
+      if (active.allowRemote && rewritten.value !== null) node.setAttribute('srcset', rewritten.value)
+    } else if (rewritten.value === null) {
+      node.removeAttribute('srcset')
+    } else {
+      node.setAttribute('srcset', rewritten.value)
+    }
+  }
+
+  const style = node.getAttribute('style')
+  if (style !== null) {
+    const rewritten = rewriteCss(style)
+    active.blocked += rewritten.remote
+    if (rewritten.remote > 0 && !active.allowRemote) node.setAttribute(`${HELD}style`, style)
+    node.setAttribute('style', rewritten.css)
+  }
+}
+
+const purify = DOMPurify(window)
+
+purify.addHook('uponSanitizeAttribute', (_node, data) => {
+  // The sender's own `data-imapio-*` attributes are never trusted as ours.
+  if (data.attrName.startsWith(HELD)) data.keepAttr = false
+})
+
+purify.addHook('afterSanitizeElements', (node) => {
+  if (node.nodeName.toLowerCase() !== 'style') return
+  const rewritten = rewriteCss(node.textContent ?? '')
+  active.blocked += rewritten.remote
+  if (rewritten.css !== node.textContent) node.textContent = rewritten.css
+})
+
+purify.addHook('afterSanitizeAttributes', hardenElement)
+
+/** Sanitizes a mail's HTML (see the module comment). */
+export function sanitizeMail(html: string, options: SanitizeOptions = {}): SanitizedMail {
+  active = { allowRemote: options.allowRemote ?? false, cidImages: options.cidImages ?? new Map(), blocked: 0 }
+  // WHOLE_DOCUMENT keeps <style> blocks, which fragment mode drops; the frame is a
+  // document of its own anyway.
+  const out = purify.sanitize(html, {
+    WHOLE_DOCUMENT: true,
+    ADD_TAGS: ['link'],
+    FORBID_TAGS: FORBIDDEN_TAGS,
+    FORBID_ATTR: FORBIDDEN_ATTRS,
+  })
+  return { html: out, blockedCount: active.blocked }
+}
+
+/** The frame's Content-Security-Policy: nothing remote unless `remote`. */
+export function buildCsp({ remote }: { remote: boolean }): string {
+  const extra = remote ? ' https: http:' : ''
+  return `default-src 'none'; img-src data:${extra}; style-src 'unsafe-inline'${extra}; font-src data:${extra}`
+}
+
+/** Before the mail's own styles: a light page, and unfetched embedded images hidden. */
+const BASE_STYLE = `<style>:root{color-scheme:light;background:#fff;color:#000}img[${MISSING}]{visibility:hidden}</style>`
+
+/** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style. */
+export function buildMailDocument(sanitizedHtml: string, { remote }: { remote: boolean }): string {
+  const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}`
+  const match = /<head[^>]*>/i.exec(sanitizedHtml)
+  if (match === null) return `<head>${head}</head>${sanitizedHtml}`
+  const at = match.index + match[0].length
+  return sanitizedHtml.slice(0, at) + head + sanitizedHtml.slice(at)
+}

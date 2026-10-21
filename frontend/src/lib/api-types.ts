@@ -392,3 +392,47 @@ export interface RecoveryActionRow {
   action: string
   createdAt: string
 }
+
+/** Decoded (RFC 2047) headers of `GET .../messages/{uid}/structure`; absent headers are
+ * omitted (specs/017 contracts/message-parts.md). */
+export interface MessageStructureHeaders {
+  from?: string
+  to?: string
+  cc?: string
+  subject?: string
+  date?: string
+  messageId?: string
+  inReplyTo?: string
+  references?: string
+  replyTo?: string
+}
+
+/** `text`/`html`: the body to show; `inline`: an embedded image; `attachment`: the rest. */
+export type MessagePartRole = 'text' | 'html' | 'inline' | 'attachment'
+
+/** One leaf part of a message's MIME tree (containers are not listed). */
+export interface MessagePart {
+  /** IMAP section path ("1", "2.1"), used with `.../parts/{path}`. */
+  path: string
+  /** Lower-cased MIME type. */
+  type: string
+  charset?: string
+  /** The encoded size the server reports (approximate for display). */
+  size: number
+  disposition?: 'inline' | 'attachment'
+  filename?: string
+  /** The Content-ID without angle brackets. */
+  contentId?: string
+  role: MessagePartRole
+}
+
+/** `GET .../messages/{uid}/structure`'s `200` body (specs/017). */
+export interface MessageStructure {
+  headers: MessageStructureHeaders
+  size: number
+  /** Path of the text body to show, if any. */
+  text?: string
+  /** Path of the HTML body to show, if any. */
+  html?: string
+  parts: MessagePart[]
+}
