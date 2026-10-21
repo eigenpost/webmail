@@ -94,6 +94,9 @@ type Server struct {
 	// sectionPause holds every BODY[<part>] literal at its halfway point
 	// until it is closed (WithSectionPause); nil means no pause.
 	sectionPause <-chan struct{}
+	// permanentFlags, when non-nil, replaces the PERMANENTFLAGS list SELECT
+	// reports (SetPermanentFlags).
+	permanentFlags []string
 
 	closed    chan struct{}
 	closeOnce sync.Once
@@ -562,7 +565,7 @@ func (s *Server) handleConn(conn net.Conn) {
 			}
 			writeLine(w, fmt.Sprintf(`* OK [UIDNEXT %d] Predicted next UID`, s.uidNextOf(folder)))
 			writeLine(w, `* FLAGS (\Seen \Answered \Flagged \Deleted \Draft)`)
-			writeLine(w, `* OK [PERMANENTFLAGS (\Seen \Answered \Flagged \Deleted \Draft \*)] Limited`)
+			writeLine(w, "* OK [PERMANENTFLAGS ("+s.permanentFlagList()+")] Limited")
 			writeLine(w, tag+" OK [READ-WRITE] "+cmdUpper+" completed")
 			w.Flush()
 

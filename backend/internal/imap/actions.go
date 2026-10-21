@@ -66,6 +66,51 @@ func (s *Session) SetFlags(ctx context.Context, folder string, uid, uidValidity 
 	return nil
 }
 
+// PermanentFlags returns folder's PERMANENTFLAGS. Implements
+// Engine.PermanentFlags. The selection is reset first so the flags come
+// from this SELECT's response, not an earlier one.
+func (s *Session) PermanentFlags(ctx context.Context, folder string) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+
+	s.ResetSelection()
+	data, err := s.selectFolder(ctx, folder)
+	if err != nil {
+		return nil, fmt.Errorf("imap: permanent flags: select %q: %w", folder, err)
+	}
+	if data == nil {
+		// Only possible if something selected folder between the reset
+		// and the SELECT; the session is not shared, so this is a bug.
+		return nil, fmt.Errorf("imap: permanent flags: select %q: no select data", folder)
+	}
+
+	flags := make([]string, 0, len(data.PermanentFlags))
+	for _, f := range data.PermanentFlags {
+		flags = append(flags, string(f))
+	}
+	return flags, nil
+}
+
+// FlagPermitted reports whether a STORE of flag may be kept permanently in
+// a folder whose PERMANENTFLAGS are permanent: the list is empty (go-imap
+// cannot tell a missing list, which RFC 3501 §7.1 says means every flag is
+// permanent, from an empty one, so neither blocks the attempt), flag is
+// listed, or it is a keyword (no leading `\`) and `\*` is listed. Flags
+// compare case-insensitively (RFC 9051 §2.3.2).
+func FlagPermitted(permanent []string, flag string) bool {
+	if len(permanent) == 0 {
+		return true
+	}
+	keyword := !strings.HasPrefix(flag, `\`)
+	for _, p := range permanent {
+		if strings.EqualFold(p, flag) || (keyword && p == string(imap.FlagWildcard)) {
+			return true
+		}
+	}
+	return false
+}
+
 // storeFlags issues one STORE (silent) command against numSet with the given
 // op, fully draining the resulting FetchCommand (STORE re-uses the FETCH
 // wire response shape in go-imap/v2) before returning.

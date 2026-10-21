@@ -108,6 +108,9 @@ type fakeEngine struct {
 	// specs/017-safe-html-mail.
 	FetchStructureFunc func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error)
 
+	// specs/018-reply-forward.
+	PermanentFlagsFunc func(folder string) ([]string, error)
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -213,6 +216,14 @@ func (f *fakeEngine) SetFlags(ctx context.Context, folder string, uid, uidValidi
 		return f.SetFlagsFunc(folder, uid, add, remove)
 	}
 	panic("fakeEngine: SetFlagsFunc not set")
+}
+
+func (f *fakeEngine) PermanentFlags(ctx context.Context, folder string) ([]string, error) {
+	f.gotFolder = folder
+	if f.PermanentFlagsFunc != nil {
+		return f.PermanentFlagsFunc(folder)
+	}
+	panic("fakeEngine: PermanentFlagsFunc not set")
 }
 
 func (f *fakeEngine) ResolveSpecialFolder(ctx context.Context, kind imap.SpecialFolder) (string, error) {

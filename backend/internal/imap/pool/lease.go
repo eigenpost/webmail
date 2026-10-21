@@ -254,6 +254,17 @@ func (l *Lease) SetFlags(ctx context.Context, folder string, uid, uidValidity ui
 	return err
 }
 
+func (l *Lease) PermanentFlags(ctx context.Context, folder string) ([]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.PermanentFlags(c.ctx, folder)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
 func (l *Lease) ResolveSpecialFolder(ctx context.Context, kind imap.SpecialFolder) (string, error) {
 	c, err := l.begin(ctx)
 	if err != nil {

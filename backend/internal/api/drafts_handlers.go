@@ -111,7 +111,7 @@ func handleDeleteDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerFu
 // written the response.
 func composeDraft(w http.ResponseWriter, r *http.Request) (messageID string, raw []byte, ok bool) {
 	var req composeRequestBody
-	if !decodeComposeBody(w, r, &req) {
+	if !decodeComposeBody(w, r, &req) || !rejectSendOnlyFields(w, &req) {
 		return "", nil, false
 	}
 

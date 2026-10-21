@@ -36,6 +36,57 @@ type composeRequestBody struct {
 	// and trimmed by validateThreading.
 	InReplyTo  *string  `json:"inReplyTo,omitempty"`
 	References []string `json:"references,omitempty"`
+
+	// Origin is the message being replied to or forwarded, marked after
+	// delivery (specs/018 contracts/reply-forward.md). Send only: the
+	// draft endpoints reject it (rejectSendOnlyFields).
+	Origin *composeOrigin `json:"origin,omitempty"`
+}
+
+// Origin actions (specs/018 contracts/reply-forward.md "origin").
+const (
+	originActionReply   = "reply"
+	originActionForward = "forward"
+)
+
+// composeOrigin identifies the original of a reply or forward by the
+// 012 message identity {folder, uid, uidValidity}.
+type composeOrigin struct {
+	Folder      string `json:"folder"`
+	UID         uint32 `json:"uid"`
+	UIDValidity uint32 `json:"uidValidity"`
+	Action      string `json:"action"`
+}
+
+// validateOrigin returns why o is invalid, or "" when it is absent or
+// valid: a folder, a positive uid and uidValidity, and a known action.
+func validateOrigin(o *composeOrigin) string {
+	switch {
+	case o == nil:
+		return ""
+	case o.Folder == "":
+		return "origin.folder is required"
+	case o.UID == 0:
+		return "origin.uid must be positive"
+	case o.UIDValidity == 0:
+		return "origin.uidValidity must be positive"
+	case o.Action != originActionReply && o.Action != originActionForward:
+		return `origin.action must be "reply" or "forward"`
+	}
+	return ""
+}
+
+// rejectSendOnlyFields writes 400 invalid_request and returns false when a
+// draft request carries a field only send accepts (origin).
+func rejectSendOnlyFields(w http.ResponseWriter, req *composeRequestBody) bool {
+	if req.Origin != nil {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": "origin is accepted by send only",
+		})
+		return false
+	}
+	return true
 }
 
 type composeAttachmentRequest struct {
