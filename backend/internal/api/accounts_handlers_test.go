@@ -448,3 +448,84 @@ func TestHandleAddAccount_AmbiguousBodies_400(t *testing.T) {
 		})
 	}
 }
+
+func TestHandleListAccounts_Address(t *testing.T) {
+	signIn := "Alice@Example.com"
+	tests := []struct {
+		name    string
+		user    auth.User
+		account auth.AccountSummary
+		want    string
+	}{
+		{
+			name:    "primary with sign-in address and local-part username",
+			user:    auth.User{ID: "user-1", SignInAddress: &signIn},
+			account: auth.AccountSummary{ID: "acct1", IMAPUsername: "test", IsPrimary: true, CredentialStatus: "ok"},
+			want:    "alice@example.com",
+		},
+		{
+			name:    "primary without sign-in address and email username",
+			user:    auth.User{ID: "user-1"},
+			account: auth.AccountSummary{ID: "acct1", IMAPUsername: "Bob@Example.org", IsPrimary: true, CredentialStatus: "ok"},
+			want:    "bob@example.org",
+		},
+		{
+			name:    "primary without sign-in address and local-part username",
+			user:    auth.User{ID: "user-1"},
+			account: auth.AccountSummary{ID: "acct1", IMAPUsername: "test", IsPrimary: true, CredentialStatus: "ok"},
+			want:    "",
+		},
+		{
+			name:    "non-primary with email username ignores sign-in address",
+			user:    auth.User{ID: "user-1", SignInAddress: &signIn},
+			account: auth.AccountSummary{ID: "acct2", IMAPUsername: "ALICE@example.net", IsPrimary: false, CredentialStatus: "ok"},
+			want:    "alice@example.net",
+		},
+		{
+			name:    "non-primary with local-part username",
+			user:    auth.User{ID: "user-1", SignInAddress: &signIn},
+			account: auth.AccountSummary{ID: "acct2", IMAPUsername: "bob", IsPrimary: false, CredentialStatus: "ok"},
+			want:    "",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeAuthService{
+				ListAccountsFunc: func(string) ([]auth.AccountSummary, error) {
+					return []auth.AccountSummary{tt.account}, nil
+				},
+			}
+			handler := withUser(tt.user, NewAccountsHandlers(svc))
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts", nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+			}
+			var body struct {
+				Accounts []map[string]any `json:"accounts"`
+			}
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+			}
+			if len(body.Accounts) != 1 {
+				t.Fatalf("len(accounts) = %d, want 1", len(body.Accounts))
+			}
+			item := body.Accounts[0]
+			got, present := item["address"]
+			if tt.want == "" {
+				if present {
+					t.Errorf("address = %v, want omitted", got)
+				}
+			} else if got != tt.want {
+				t.Errorf("address = %v, want %q", got, tt.want)
+			}
+			if item["imapUsername"] != tt.account.IMAPUsername || item["id"] != tt.account.ID ||
+				item["isPrimary"] != tt.account.IsPrimary || item["credentialStatus"] != tt.account.CredentialStatus {
+				t.Errorf("existing fields changed: %v", item)
+			}
+		})
+	}
+}
