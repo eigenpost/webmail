@@ -33,6 +33,24 @@ export function folderRole(name: string, attributes: string[]): FolderRole | nul
   return null
 }
 
+const DISPLAY_NAMES: Record<FolderRole, string> = {
+  inbox: 'Inbox',
+  sent: 'Sent',
+  drafts: 'Drafts',
+  trash: 'Trash',
+  junk: 'Junk',
+  archive: 'Archive',
+  all: 'All mail',
+  flagged: 'Flagged',
+}
+
+/** The name shown for a folder: a special folder's English name, else the last segment
+ * of its path ("Projects/2026" → "2026"). The server name stays the key. */
+export function folderDisplayName(name: string, role: FolderRole | null): string {
+  if (role) return DISPLAY_NAMES[role]
+  return name.split(/[/.]/).pop() || name
+}
+
 /** The person wrote every message in Sent and Drafts, so read/unread means nothing there. */
 export function ignoresReadState(role: FolderRole | null): boolean {
   return role === 'sent' || role === 'drafts'

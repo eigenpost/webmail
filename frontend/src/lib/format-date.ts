@@ -37,3 +37,51 @@ export function formatCompactTimestamp(dateInput: string): string {
   const sameYear = parsed.getFullYear() === now.getFullYear()
   return sameYear ? MONTH_DAY.format(parsed) : MONTH_DAY_YEAR.format(parsed)
 }
+
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale ?? ''}|${JSON.stringify(options)}`
+  let cached = formatters.get(key)
+  if (!cached) {
+    cached = new Intl.DateTimeFormat(locale, options)
+    formatters.set(key, cached)
+  }
+  return cached
+}
+
+/** Whole local calendar days from `earlier` to `later` (DST-safe). */
+function calendarDaysBetween(earlier: Date, later: Date): number {
+  const a = new Date(earlier.getFullYear(), earlier.getMonth(), earlier.getDate())
+  const b = new Date(later.getFullYear(), later.getMonth(), later.getDate())
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000)
+}
+
+/**
+ * The message pane's date (contract `specs/019-mail-design-pass/contracts/ui.md`):
+ * "Today 11:21", "Yesterday 09:02", weekday and time within the last 6 days ("Tue 14:05"),
+ * day and short month this year ("12 Oct"), else with the year ("12 Oct 2025"). Local
+ * calendar days; times and names per `locale` (default the user's). Unparseable input is
+ * returned unchanged.
+ */
+export function formatMessageDate(date: string, now: Date = new Date(), locale?: string): string {
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return date
+
+  const time = formatter(locale, { hour: '2-digit', minute: '2-digit' }).format(parsed)
+  const days = calendarDaysBetween(parsed, now)
+  if (days === 0) return `Today ${time}`
+  if (days === 1) return `Yesterday ${time}`
+  if (days > 1 && days <= 6) return `${formatter(locale, { weekday: 'short' }).format(parsed)} ${time}`
+  if (parsed.getFullYear() === now.getFullYear()) {
+    return formatter(locale, { day: 'numeric', month: 'short' }).format(parsed)
+  }
+  return formatter(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
+}
+
+/** Full date and time, for a date's `title`. Unparseable input is returned unchanged. */
+export function formatFullDate(date: string, locale?: string): string {
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return date
+  return formatter(locale, { dateStyle: 'full', timeStyle: 'short' }).format(parsed)
+}
