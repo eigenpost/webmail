@@ -473,6 +473,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     },
     markRead: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), ['\\Seen'], []),
     markUnread: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), [], ['\\Seen']),
+    setFlags: (rowFolder, uid, add, remove) => setFlagsEverywhere(rowKey(rowFolder, uid), add, remove),
     uidValidityChanged: (changedFolder) => {
       const gens = currentGenerations()
       if (changedFolder === undefined || changedFolder === folder) {

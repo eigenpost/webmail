@@ -60,6 +60,9 @@ export interface MessageListHandle {
   markRead: (folder: string, uid: number) => void
   /** Mirrors `markRead` after `message-view.tsx`'s "Mark unread" succeeds. */
   markUnread: (folder: string, uid: number) => void
+  /** Mirrors the reading pane's Flag/Unflag after it succeeds: adds and removes
+   * `folder:uid`'s flags in both lists. */
+  setFlags: (folder: string, uid: number, add: string[], remove: string[]) => void
   /** An action outside the list (the reading pane) was refused with
    * `uid_validity_changed`: reload the folder's list (once per call), or with
    * `folder`, only if the list shows that folder; and the search results if shown. */

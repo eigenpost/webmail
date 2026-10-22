@@ -102,6 +102,7 @@ vi.mock('@/components/message-list', () => ({
       },
       markRead: () => {},
       markUnread: () => {},
+      setFlags: () => {},
       uidValidityChanged: (changedFolder) => {
         listReloads += 1
         staleFolders.push(changedFolder)

@@ -840,6 +840,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                     protectUnread(rowKey(folder, uid))
                     messageListRef.current?.markUnread(folder, uid)
                   }}
+                  flags={selectedMessage?.message.flags}
+                  onFlagsChanged={(folder, uid, add, remove) =>
+                    messageListRef.current?.setFlags(folder, uid, add, remove)
+                  }
                   onLoaded={(folder, uid) => void handleBodyLoaded(folder, uid)}
                   onNotFound={handleBodyNotFound}
                   onFoldersChanged={refetchFolders}
