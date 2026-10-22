@@ -8,11 +8,15 @@ function ScrollArea({
   children,
   viewportRef,
   viewportClassName,
+  focusableViewport = false,
   ...props
 }: ScrollAreaPrimitive.Root.Props & {
   /** The scrolling element, e.g. as an IntersectionObserver root. */
   viewportRef?: React.Ref<HTMLDivElement>
   viewportClassName?: string
+  /** Make the viewport a tab stop, for content with nothing focusable of its own.
+   * Off by default: the content's own focus (e.g. the list's roving row) scrolls it. */
+  focusableViewport?: boolean
 }) {
   return (
     <ScrollAreaPrimitive.Root
@@ -23,8 +27,9 @@ function ScrollArea({
       <ScrollAreaPrimitive.Viewport
         ref={viewportRef}
         data-slot="scroll-area-viewport"
+        tabIndex={focusableViewport ? undefined : -1}
         className={cn(
-          "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50 focus-visible:outline-1",
+          "size-full rounded-[inherit] transition-[color,box-shadow] outline-none focus-visible:ring-[3px] focus-visible:ring-ring focus-visible:outline-1",
           viewportClassName
         )}
       >
