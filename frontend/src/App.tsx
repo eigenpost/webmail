@@ -1,4 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { PenSquareIcon } from 'lucide-react'
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
@@ -21,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
@@ -734,6 +736,8 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label="Menu" /> : undefined
+  // Phones have no rail: Compose floats over the list pane (spec 019 R8).
+  const floatingCompose = layoutMode === 'phone' && pane === 'list'
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
@@ -750,7 +754,13 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
         />
         {/* Below 1024 px compose fills the content area: the bottom message sits above
             its footer instead of over Attach files. */}
-        <SidebarInset className={cn('min-w-0', singlePane && composing && '[--notice-bottom:4.5rem]')}>
+        <SidebarInset
+          className={cn(
+            'min-w-0',
+            singlePane && composing && '[--notice-bottom:4.5rem]',
+            floatingCompose && '[--notice-bottom:calc(4rem+env(safe-area-inset-bottom))]',
+          )}
+        >
           {/* Below 1024 px the list and the pane share one cell and the one not shown
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
@@ -888,6 +898,24 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
               )}
             </main>
           </div>
+          {floatingCompose && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon"
+                    onClick={handleCompose}
+                    aria-label="Compose"
+                    className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
+                  />
+                }
+              >
+                <PenSquareIcon className="size-6" />
+              </TooltipTrigger>
+              <TooltipContent side="left">Compose</TooltipContent>
+            </Tooltip>
+          )}
           <NoticeSlot />
         </SidebarInset>
         <AlertDialog

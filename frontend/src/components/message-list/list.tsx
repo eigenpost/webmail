@@ -363,7 +363,9 @@ export function MessageListBody({
 
   return (
     <ScrollArea className="min-h-0 flex-1" viewportRef={setViewport} viewportClassName="[overflow-anchor:none]">
-      {body}
+      {/* Below 768 px the floating Compose button (App.tsx) sits over the list's end:
+          room under the last row lets it scroll clear. */}
+      <div className="max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))]">{body}</div>
     </ScrollArea>
   )
 }

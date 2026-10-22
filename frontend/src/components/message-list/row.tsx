@@ -1,11 +1,17 @@
 /** One message row, shared by the normal folder list and search results. */
 import type React from 'react'
+import { useEffect, useRef } from 'react'
 import { CheckIcon, ForwardIcon, PaperclipIcon, ReplyIcon } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
 import type { MessageSummary } from '@/lib/api-types'
 import { cn } from '@/lib/utils'
+
+/** A touch held this long ticks the row (spec 019 R8). */
+const LONG_PRESS_MS = 500
+/** Moving further than this before then cancels the long press. */
+const LONG_PRESS_SLOP_PX = 10
 
 export interface MessageRowProps {
   /** `rowKey(rowFolder, message.uid)`. */
@@ -69,8 +75,63 @@ export function MessageRow({
   // Moot once bulk mode has its own selection, since the toolbar then acts on the
   // checked set instead.
   const armedViaOpen = isSelected && selectionSize === 0 && !isChecked
+
+  // Long press to select on touch (spec 019 R8): a held touch ticks the row and the
+  // click that follows it is dropped; while anything is ticked, a tap toggles instead
+  // of opening. The mouse keeps click-to-open; keyboard activation (`detail === 0`)
+  // always opens.
+  const press = useRef<{ timer: number; x: number; y: number; cancelOnScroll: () => void } | null>(null)
+  const lastPointerType = useRef<string>('mouse')
+  const suppressClick = useRef(false)
+  function cancelPress() {
+    const current = press.current
+    if (!current) return
+    press.current = null
+    window.clearTimeout(current.timer)
+    document.removeEventListener('scroll', current.cancelOnScroll, true)
+  }
+  useEffect(() => cancelPress, [])
+
+  function handlePointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+    lastPointerType.current = event.pointerType
+    suppressClick.current = false
+    cancelPress()
+    if (event.pointerType === 'mouse' || !event.isPrimary) return
+    const cancelOnScroll = () => cancelPress()
+    document.addEventListener('scroll', cancelOnScroll, { capture: true, passive: true })
+    const timer = window.setTimeout(() => {
+      cancelPress()
+      suppressClick.current = true
+      if (!isChecked) onToggleSelected(rowFolder, message.uid, false)
+      navigator.vibrate?.(10)
+    }, LONG_PRESS_MS)
+    press.current = { timer, x: event.clientX, y: event.clientY, cancelOnScroll }
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLButtonElement>) {
+    const current = press.current
+    if (!current) return
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > LONG_PRESS_SLOP_PX) cancelPress()
+  }
+
+  function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
+    if (suppressClick.current) {
+      suppressClick.current = false
+      return
+    }
+    const byTouch = event.detail > 0 && lastPointerType.current !== 'mouse'
+    if (byTouch && selectionSize > 0) {
+      onToggleSelected(rowFolder, message.uid, false)
+      return
+    }
+    onSelectMessage(message, rowFolder)
+  }
+
   return (
-    <li className="group" data-row-key={rowKey}>
+    <li
+      className="group pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      data-row-key={rowKey}
+    >
       {/* The card: checkbox, avatar, and text all live inside this one highlighted
           container, so hover/selected background covers the whole row rather than
           stopping short of the checkbox — previously the checkbox sat outside the
@@ -85,9 +146,10 @@ export function MessageRow({
             "hover the avatar to select" pattern) instead of a separate small
             checkbox competing for the same slot: it's the avatar's own circle
             with initials by default, morphing into a smaller, letter-free square
-            — the universal "this is a checkbox now" shape — on hover/focus/touch,
-            so the shape change itself is the affordance rather than a second
-            overlaid glyph. A checked row keeps the square and shows a solid
+            — the universal "this is a checkbox now" shape — on hover/focus, so
+            the shape change itself is the affordance rather than a second
+            overlaid glyph. On touch (no hover) it stays a square that keeps the
+            initials (spec 019 R8). A checked row keeps the square and shows a solid
             checkmark in the initials' place. `isSelected` (this row is the open
             message) and `selectionSize > 0` (bulk mode already active) both keep
             it squared off without needing to hover first, same reveal rule the
@@ -136,7 +198,7 @@ export function MessageRow({
                 'transition-opacity',
                 selectionSize > 0 || isSelected
                   ? 'opacity-0'
-                  : 'group-hover:opacity-0 group-focus-within:opacity-0 any-pointer-coarse:opacity-0',
+                  : 'group-hover:opacity-0 group-focus-within:opacity-0',
               )}
             >
               {formatInitials(from)}
@@ -153,7 +215,16 @@ export function MessageRow({
           tabIndex={isActive ? 0 : -1}
           onFocus={() => onFocusRow(rowKey)}
           onKeyDown={onKeyDown}
-          onClick={() => onSelectMessage(message, rowFolder)}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={cancelPress}
+          onPointerCancel={cancelPress}
+          onPointerLeave={cancelPress}
+          // The browser's own long-press menu would cover the tick.
+          onContextMenu={(event) => {
+            if (lastPointerType.current !== 'mouse') event.preventDefault()
+          }}
+          onClick={handleClick}
           aria-current={isSelected ? 'true' : undefined}
           className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm"
         >
