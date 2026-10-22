@@ -69,14 +69,6 @@ export function MessageRow({
   const from = (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
   const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date) : ''
   const subjectLabel = message.envelope.subject || '(no subject)'
-  // Distinct from the transient hover-revealed square: this row is the one the
-  // toolbar will act on with nothing checked (`findOpenMessage`), so it gets its
-  // own persistent ring rather than looking identical to "just hovering,
-  // unchecked" — critique finding: reflexively hitting Delete while believing
-  // nothing is "selected" could otherwise delete the open message unintentionally.
-  // Moot once bulk mode has its own selection, since the toolbar then acts on the
-  // checked set instead.
-  const armedViaOpen = isSelected && selectionSize === 0 && !isChecked
 
   // Long press to select on touch (spec 019 R8): a held touch ticks the row and the
   // click that follows it is dropped; while anything is ticked, a tap toggles instead
@@ -179,7 +171,7 @@ export function MessageRow({
           tabIndex={-1}
           // `size-8` never changes — shrinking is a `group-hover`/`group-focus-
           // within`-only transform, deliberately NOT triggered by `any-pointer-
-          // coarse` (touch) or by the persistent checked/bulk/armed states, so a
+          // coarse` (touch) or by the persistent checked/bulk/open states, so a
           // touch device's real tap target never drops below the resting size.
           // On a coarse pointer an invisible `before:` square 10px out on every side
           // makes the tap target 52px (45.5px while shrunk by focus), spec 015 FR-007.
@@ -191,9 +183,7 @@ export function MessageRow({
             'group-hover:scale-[0.875] group-focus-within:scale-[0.875]',
             isChecked
               ? 'bg-primary text-primary-foreground after:border-border'
-              : armedViaOpen
-                ? 'bg-muted text-muted-foreground ring-2 ring-primary/50 after:border-primary'
-                : 'bg-muted text-muted-foreground after:border-border',
+              : 'bg-muted text-muted-foreground after:border-border',
           )}
         >
           {isChecked ? (

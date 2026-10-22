@@ -524,7 +524,7 @@ describe('MessageList', () => {
       expect(initials?.className).toContain('group-focus-within:opacity-0')
     })
 
-    it("gives the currently open row's avatar-checkbox a persistent ring distinct from the transient hover-revealed square, without needing hover", () => {
+    it("gives the currently open row's avatar-checkbox a persistent square and no ring, without needing hover", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
@@ -532,28 +532,12 @@ describe('MessageList', () => {
       const openCheckbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
       expect(openCheckbox.className).toContain('rounded-lg')
       expect(openCheckbox.className).not.toContain('group-hover:rounded-lg')
-      // "Armed via open" (this row is what the toolbar acts on with nothing
-      // checked) gets its own ring so it never looks identical to "just hovering,
-      // unchecked" — critique finding: reflexively hitting Delete while believing
-      // nothing is "selected" could otherwise delete the open message.
-      expect(openCheckbox.className).toContain('ring-2')
-      expect(openCheckbox.className).toContain('ring-primary/50')
+      // The list toolbar no longer acts on the open message (spec 019 R7), so no ring.
+      expect(openCheckbox.className).not.toContain('ring-primary/50')
 
       // The open row keeps its initials (spec 019): the square shape alone marks it.
       const initials = openCheckbox.querySelector('span')
       expect(initials?.className).not.toContain('opacity-0')
-    })
-
-    it("does not give a checked row the armed-via-open ring — the checkmark itself is enough", () => {
-      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
-
-      render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
-
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-
-      const checkedBox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
-      expect(checkedBox.className).toContain('bg-primary')
-      expect(checkedBox.className).not.toContain('ring-primary/50')
     })
 
     it('hides Archive when specialFolders.archive is null', () => {

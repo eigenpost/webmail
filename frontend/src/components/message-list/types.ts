@@ -183,10 +183,3 @@ export interface PendingBulkUndo {
   succeededCount: number
   items: BulkUndoItem[]
 }
-
-/** The single message the toolbar acts on when nothing is checked. */
-export interface OpenMessage {
-  message: MessageSummary
-  rowFolder: string
-  isSearchRow: boolean
-}

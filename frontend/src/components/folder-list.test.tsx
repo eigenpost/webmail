@@ -31,7 +31,7 @@ describe('FolderList', () => {
   it('renders an icon-only button per folder (accessible name) with unseen-count badges', () => {
     renderFolderList({ folders })
 
-    expect(screen.getByRole('button', { name: /^INBOX\b/ })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /^Inbox\b/ })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
     expect(screen.getByText('3')).toBeInTheDocument()
   })
@@ -39,11 +39,11 @@ describe('FolderList', () => {
   it('puts the unseen count in the folder accessible name', () => {
     renderFolderList({ folders })
 
-    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 3 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
   })
 
-  it('shows unread counts only on INBOX and the person\'s own folders', () => {
+  it('shows unread counts only on Inbox and the person\'s own folders', () => {
     const f = (name: string, unseen: number, attributes: string[] = []) => ({ name, delimiter: '/', attributes, unseen, exists: 10, uidValidity: 1 })
     renderFolderList({
       folders: [
@@ -58,11 +58,13 @@ describe('FolderList', () => {
       ],
     })
 
-    expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
-    for (const name of ['Archive', 'Junk', 'Trash', 'Sent', 'Drafts', 'Bulk']) {
+    for (const name of ['Archive', 'Trash', 'Sent', 'Drafts']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
+    // "Bulk" is \Junk, so it shows as Junk too.
+    expect(screen.getAllByRole('button', { name: 'Junk' })).toHaveLength(2)
     expect(screen.queryByText('22')).not.toBeInTheDocument()
     expect(screen.queryByText('4')).not.toBeInTheDocument()
   })
@@ -71,7 +73,7 @@ describe('FolderList', () => {
     const onSelectFolder = vi.fn()
 
     renderFolderList({ folders, onSelectFolder })
-    fireEvent.click(screen.getByRole('button', { name: /^INBOX\b/ }))
+    fireEvent.click(screen.getByRole('button', { name: /^Inbox\b/ }))
 
     expect(onSelectFolder).toHaveBeenCalledWith('INBOX')
   })
@@ -95,13 +97,13 @@ describe('FolderList', () => {
     renderFolderList({ folders, loading: true })
 
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 3 unread' })).toBeInTheDocument()
   })
 
   it('keeps rendering existing folders when a background revalidation fails, instead of showing an error', () => {
     renderFolderList({ folders, error: new Error('boom') })
 
-    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 3 unread' })).toBeInTheDocument()
     expect(screen.queryByText(/something went wrong/i)).not.toBeInTheDocument()
   })
 
@@ -119,7 +121,7 @@ describe('FolderList', () => {
 
     renderFolderList({ folders: withNoSelect })
 
-    expect(screen.getByRole('button', { name: 'INBOX, 3 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 3 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: '[Gmail]' })).not.toBeInTheDocument()
   })
