@@ -64,8 +64,10 @@ export function MessageRow({
   const isAnswered = flags.includes('\\answered')
   // Imapio sets `$Forwarded`; other clients use either keyword (spec 018 R6).
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
-  const from = message.envelope.from[0] ? formatAddressName(message.envelope.from[0]) : '(unknown sender)'
-  const dateLabel = formatCompactTimestamp(message.envelope.date)
+  const sender = message.envelope.from[0]
+  // No name (or a blank one) → the address.
+  const from = (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
+  const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date) : ''
   const subjectLabel = message.envelope.subject || '(no subject)'
   // Distinct from the transient hover-revealed square: this row is the one the
   // toolbar will act on with nothing checked (`findOpenMessage`), so it gets its
@@ -139,7 +141,11 @@ export function MessageRow({
       <div
         className={cn(
           'flex items-start gap-2 px-2 py-2 transition-colors',
-          isSelected ? 'bg-muted' : 'hover:bg-muted',
+          // Three states, all neutral: unread a faint tint, hover a full `muted`, the
+          // open row `muted` plus a foreground bar on its leading edge.
+          isSelected
+            ? 'bg-muted shadow-[inset_3px_0_0_var(--foreground)]'
+            : cn('hover:bg-muted', isUnread && 'bg-muted/50'),
         )}
       >
         {/* The avatar doubles as the row's select control (Superhuman/Gmail's own
@@ -178,7 +184,7 @@ export function MessageRow({
           // On a coarse pointer an invisible `before:` square 10px out on every side
           // makes the tap target 52px (45.5px while shrunk by focus), spec 015 FR-007.
           className={cn(
-            'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-all pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
+            'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,transform,background-color,color,box-shadow] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
             isChecked || selectionSize > 0 || isSelected
               ? 'rounded-lg after:rounded-lg'
               : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
@@ -196,9 +202,13 @@ export function MessageRow({
             <span
               className={cn(
                 'transition-opacity',
-                selectionSize > 0 || isSelected
-                  ? 'opacity-0'
-                  : 'group-hover:opacity-0 group-focus-within:opacity-0',
+                // The open row keeps its initials: its square shape marks it. In bulk
+                // mode unticked rows show the empty checkbox square.
+                isSelected
+                  ? undefined
+                  : selectionSize > 0
+                    ? 'opacity-0'
+                    : 'group-hover:opacity-0 group-focus-within:opacity-0',
               )}
             >
               {formatInitials(from)}
@@ -236,12 +246,17 @@ export function MessageRow({
                 <span
                   role="img"
                   aria-label="Unread"
-                  className="inline-block size-2 shrink-0 rounded-full bg-primary"
+                  className="inline-block size-2 shrink-0 rounded-full bg-foreground"
                 />
               )}
-              <span className={cn('min-w-0 flex-1 truncate', isUnread && 'font-semibold')}>{from}</span>
+              <span
+                title={from}
+                className={cn('min-w-0 flex-1 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
+              >
+                {from}
+              </span>
               {folderLabel && (
-                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                   {folderLabel}
                 </span>
               )}
@@ -257,9 +272,12 @@ export function MessageRow({
               {isForwarded && (
                 <ForwardIcon role="img" aria-label="Forwarded" className="size-3.5 shrink-0 text-muted-foreground" />
               )}
-              <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>
+              {dateLabel && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>}
             </span>
-            <span className={cn('w-full min-w-0 truncate', isUnread ? 'font-medium text-foreground' : 'text-muted-foreground')}>
+            <span
+              title={subjectLabel}
+              className={cn('w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+            >
               {subjectLabel}
             </span>
             {message.previewPending ? (

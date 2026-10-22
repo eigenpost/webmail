@@ -524,9 +524,9 @@ describe('MessageList', () => {
       expect(openCheckbox.className).toContain('ring-2')
       expect(openCheckbox.className).toContain('ring-primary/50')
 
+      // The open row keeps its initials (spec 019): the square shape alone marks it.
       const initials = openCheckbox.querySelector('span')
-      expect(initials?.className).toContain('opacity-0')
-      expect(initials?.className).not.toContain('group-hover:opacity-0')
+      expect(initials?.className).not.toContain('opacity-0')
     })
 
     it("does not give a checked row the armed-via-open ring — the checkmark itself is enough", () => {
