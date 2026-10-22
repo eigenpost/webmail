@@ -417,14 +417,16 @@ function attachmentBadge(mimeType: string, filename: string | null): { Icon: typ
 
 /** The message's HTML in a frame without scripts or same-origin: links (forced to
  * `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`. The
- * frame fills the pane and scrolls inside; it stays light in dark mode. */
+ * frame fills the pane and scrolls inside. Its canvas is transparent: the mail's white sheet
+ * ends where the mail ends. The light scheme matches the frame document's (`BASE_STYLE`); a
+ * mismatch makes browsers paint an opaque canvas behind the frame. */
 function MailFrame({ srcDoc }: { srcDoc: string }) {
   return (
     <iframe
       title="Message content"
       srcDoc={srcDoc}
       sandbox="allow-popups allow-popups-to-escape-sandbox"
-      className="h-full w-full border-0 bg-white scheme-light"
+      className="h-full w-full border-0 bg-transparent scheme-light"
     />
   )
 }
