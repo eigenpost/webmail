@@ -56,12 +56,14 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
+import { MessageHeader, type HeaderAddress } from '@/components/message-header'
 import {
   attributionLine,
   conversationReferences,
   forwardHeaderBlock,
   forwardSubject,
   formatAddressList,
+  parseAddressList,
   replyRecipients,
   replySubject,
   type ReplyMode,
@@ -98,6 +100,7 @@ import type { ComposeInitialValues } from '@/components/compose-view'
 import type {
   ApiErrorCode,
   Envelope,
+  EnvelopeAddress,
   Folder,
   MessagePart,
   MessageStructure,
@@ -297,6 +300,11 @@ function isUndoTargetGone(err: unknown): boolean {
   return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
 }
 
+/** An envelope address as the header shows it, its name decoded. */
+function envelopeAddress(address: EnvelopeAddress): HeaderAddress {
+  return { name: address.name ? decodeEncodedWords(address.name) : '', email: address.email }
+}
+
 /** The structure headers `lib/reply.ts` reads. */
 const REPLY_HEADERS = ['from', 'to', 'cc', 'replyTo', 'subject', 'date', 'messageId', 'references'] as const
 
@@ -363,7 +371,7 @@ function htmlToText(html: string): string {
 function PlainTextBody({ text }: { text: string }) {
   const pieces = useMemo(() => linkify(text), [text])
   return (
-    <div className="text-sm whitespace-pre-wrap wrap-break-word">
+    <div className="max-w-[72ch] text-sm leading-relaxed whitespace-pre-wrap wrap-break-word">
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           <Fragment key={index}>{piece.text}</Fragment>
@@ -610,7 +618,12 @@ export function MessageView({
   }
 
   if (uid === null || folder === null) {
-    return <div className="p-3 text-sm text-muted-foreground">Select a message to view</div>
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+        <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
+        <p className="text-sm">No message selected</p>
+      </div>
+    )
   }
 
   // The header/toolbar below renders regardless of `state.status` — it only needs
@@ -626,7 +639,11 @@ export function MessageView({
   const subject = envelope?.subject || headers?.subject || '(no subject)'
   const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? '(unknown sender)')
   const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
-  let dateLabel = envelope?.date ?? headers?.date ?? ''
+  const rawDate = envelope?.date ?? headers?.date ?? ''
+  let dateLabel = rawDate
+  const headerFrom = envelope ? envelope.from.map(envelopeAddress) : headers ? parseAddressList(headers.from) : null
+  const headerTo = envelope ? envelope.to.map(envelopeAddress) : parseAddressList(headers?.to)
+  const headerCc = envelope ? (envelope.cc ?? []).map(envelopeAddress) : parseAddressList(headers?.cc)
   const attachments =
     state.status === 'done'
       ? listedAttachments(state.structure, state.body.kind === 'html' ? state.body.referenced : new Set())
@@ -1288,18 +1305,15 @@ export function MessageView({
             </DropdownMenu>
           </div>
         </div>
-        <h1 className="text-base font-semibold wrap-break-word">{decodeEncodedWords(subject)}</h1>
-        <div className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
-          <span className="truncate" title={decodeEncodedWords(from)}>
-            <span className="font-medium text-foreground">From:</span> {decodeEncodedWords(from)}
-          </span>
-          {to && (
-            <span className="truncate" title={decodeEncodedWords(to)}>
-              <span className="font-medium text-foreground">To:</span> {decodeEncodedWords(to)}
-            </span>
-          )}
-          {dateLabel && <span>{dateLabel}</span>}
-        </div>
+        <MessageHeader
+          key={currentKey}
+          subject={subject}
+          from={headerFrom}
+          to={headerTo}
+          cc={headerCc}
+          date={rawDate}
+          ownAddresses={ownAddresses}
+        />
       </div>
 
       {state.status === 'loading' && (

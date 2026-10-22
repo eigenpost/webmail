@@ -256,14 +256,14 @@ describe('MessageView', () => {
   it('renders a placeholder when uid is null', () => {
     render(<MessageView accountId="test" folder="INBOX" uid={null} />)
 
-    expect(screen.getByText(/select a message to view/i)).toBeInTheDocument()
+    expect(screen.getByText(/no message selected/i)).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
 
   it('renders a placeholder when folder is null', () => {
     render(<MessageView accountId="test" folder={null} uid={42} />)
 
-    expect(screen.getByText(/select a message to view/i)).toBeInTheDocument()
+    expect(screen.getByText(/no message selected/i)).toBeInTheDocument()
   })
 
   describe('opening (017)', () => {
