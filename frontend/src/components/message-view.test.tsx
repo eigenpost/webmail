@@ -881,7 +881,7 @@ describe('MessageView', () => {
   })
 
   describe('header actions', () => {
-    it('renders Reply, Archive, Delete, and Mark unread in that order when both special folders resolve', async () => {
+    it('renders Reply, Reply all, Forward, Archive, Delete and Flag in that order when both special folders resolve', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
@@ -891,8 +891,17 @@ describe('MessageView', () => {
       // Icon-only buttons: accessible name comes from aria-label, not visible text.
       const buttons = screen
         .getAllByRole('button')
-        .filter((b) => ['Reply', 'Archive', 'Delete', 'Mark unread'].includes(b.getAttribute('aria-label') ?? ''))
-      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Reply', 'Archive', 'Delete', 'Mark unread'])
+        .filter((b) =>
+          ['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag'].includes(b.getAttribute('aria-label') ?? ''),
+        )
+      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Reply',
+        'Reply all',
+        'Forward',
+        'Archive',
+        'Delete',
+        'Flag',
+      ])
     })
 
     it('hides Mark unread in Drafts', async () => {
@@ -912,7 +921,9 @@ describe('MessageView', () => {
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Mark unread' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      await screen.findByRole('menuitem', { name: /copy to folder/i })
+      expect(screen.queryByRole('menuitem', { name: 'Mark unread' })).not.toBeInTheDocument()
     })
 
     it('hides Archive when specialFolders.archive is null', async () => {
@@ -1068,7 +1079,8 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
 
       await waitFor(() =>
         expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 42, [], ['\\Seen'], 7),
@@ -1130,7 +1142,8 @@ describe('MessageView', () => {
       render(<MessageView accountId="test" folder="INBOX" uid={42} specialFolders={bothSpecialFolders} />)
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
 
       await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
     })
@@ -1240,7 +1253,8 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
       await waitFor(() => expect(bottomMessage('alert')).toHaveTextContent(/^Message not found/))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
       await waitFor(() =>
         expect(bottomMessage('alert')).toHaveTextContent(/^Something went wrong performing that action$/),
       )
@@ -1370,7 +1384,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
@@ -1401,7 +1415,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].cc).toBe('me@example.com')
@@ -1429,7 +1443,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].cc).toBeUndefined()
@@ -1445,8 +1459,7 @@ describe('MessageView', () => {
 
     async function forward() {
       await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Forward' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
     }
 
     it('prefixes "Fwd:", quotes the original message, and fetches each attachment by its part path as a File', async () => {
@@ -1495,8 +1508,7 @@ describe('MessageView', () => {
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
       await screen.findByRole('button', { name: 'Open pasted.png' })
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Forward' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
@@ -1555,8 +1567,7 @@ describe('MessageView', () => {
       vi.mocked(fetch).mockImplementation(() => new Promise(() => {})) // never resolves
       render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      expect(await screen.findByRole('menuitem', { name: 'Forward' })).toHaveAttribute('data-disabled')
+      expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled()
     })
   })
 
@@ -1811,8 +1822,8 @@ describe('MessageView toolbar by pane width (015)', () => {
     return screen.findByRole('menu')
   }
 
-  it('keeps Reply, Archive, Delete and More as buttons at any pane width', async () => {
-    const primary = ['Reply', 'Archive', 'Delete', 'More']
+  it('keeps Reply and More as buttons at any pane width', async () => {
+    const primary = ['Reply', 'More']
     const wide = await renderView()
     for (const name of primary) expect(screen.getByRole('button', { name })).toBeInTheDocument()
     wide.unmount()
@@ -1822,28 +1833,28 @@ describe('MessageView toolbar by pane width (015)', () => {
     for (const name of primary) expect(screen.getByRole('button', { name })).toBeInTheDocument()
   })
 
-  it('wide: Reply All and Mark unread are buttons, not More items', async () => {
+  it('wide: Reply all and Forward are buttons, not More items', async () => {
     await renderView()
 
-    expect(screen.getByRole('button', { name: 'Reply All' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Mark unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reply all' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Forward' })).toBeInTheDocument()
     const menu = await openMore()
-    expect(within(menu).queryByRole('menuitem', { name: 'Reply All' })).not.toBeInTheDocument()
-    expect(within(menu).queryByRole('menuitem', { name: 'Mark unread' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: 'Reply all' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: 'Forward' })).not.toBeInTheDocument()
   })
 
-  it('narrow: Reply All in More replies exactly as the button does', async () => {
+  it('narrow: Reply all in More replies exactly as the button does', async () => {
     const wide = await renderView()
-    fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
     await waitFor(() => expect(wide.onReply).toHaveBeenCalledTimes(1))
     const fromButton = wide.onReply.mock.calls[0][0]
     wide.unmount()
 
     makeNarrow()
     const narrow = await renderView()
-    expect(screen.queryByRole('button', { name: 'Reply All' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reply all' })).not.toBeInTheDocument()
     const menu = await openMore()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Reply All' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Reply all' }))
 
     await waitFor(() => expect(narrow.onReply).toHaveBeenCalledWith(fromButton))
     expect(fromButton.cc).toBe('Bob <bob@example.com>')
@@ -1852,7 +1863,8 @@ describe('MessageView toolbar by pane width (015)', () => {
   it('narrow: Mark unread in More sends the same flags as the button', async () => {
     mockedSetMessageFlags.mockResolvedValue(undefined)
     const wide = await renderView()
-    fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
     await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledTimes(1))
     const fromButton = mockedSetMessageFlags.mock.calls[0]
     wide.unmount()
@@ -1868,7 +1880,7 @@ describe('MessageView toolbar by pane width (015)', () => {
     expect(fromButton).toEqual(['test', 'INBOX', 42, [], ['\\Seen'], 7])
   })
 
-  it('moves the open message from More, offering neither its own folder nor Drafts', async () => {
+  it('moves the open message from Move, offering neither its own folder nor Drafts', async () => {
     mockedMoveMessage.mockResolvedValueOnce({ newUid: 3, uidValidity: 9 })
     const onMessageMoved = vi.fn()
     await renderView({
@@ -1876,8 +1888,7 @@ describe('MessageView toolbar by pane width (015)', () => {
       onMessageMoved,
     })
 
-    const menu = await openMore()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move to' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Move' }))
     const destinations = await screen.findAllByRole('menuitem', { name: /^(INBOX|Trash|Receipts|Drafts)$/ })
     expect(destinations.map((item) => item.textContent)).toEqual(['Trash', 'Receipts'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Receipts' }))
@@ -1949,7 +1960,7 @@ describe('reply and forward (spec 018)', () => {
   /** Renders the message, waits for its body, and runs `action` from the header or More. */
   async function run(
     headers: MessageStructureHeaders,
-    action: 'Reply' | 'Reply All' | 'Forward' | 'Forward as attachment',
+    action: 'Reply' | 'Reply all' | 'Forward' | 'Forward as attachment',
     props: Partial<ComponentProps<typeof MessageView>> = {},
   ) {
     serve({ ...textMessage('Hi there.', headers), uidValidity: 7 })
@@ -1966,7 +1977,7 @@ describe('reply and forward (spec 018)', () => {
       />,
     )
     await screen.findByText('Hi there.')
-    if (action === 'Reply' || action === 'Reply All') {
+    if (action !== 'Forward as attachment') {
       fireEvent.click(screen.getByRole('button', { name: action }))
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
@@ -2011,7 +2022,7 @@ describe('reply and forward (spec 018)', () => {
     expect(values.origin).toEqual({ folder: 'Sent', uid: 42, uidValidity: 7, action: 'reply' })
   })
 
-  it('Reply All leaves out the addresses of every connected mailbox and duplicates', async () => {
+  it('Reply all leaves out the addresses of every connected mailbox and duplicates', async () => {
     const values = await run(
       {
         from: 'bob@example.net',
@@ -2020,14 +2031,14 @@ describe('reply and forward (spec 018)', () => {
         subject: 'Re: Lunch',
         messageId: '<orig-2@example.net>',
       },
-      'Reply All',
+      'Reply all',
     )
     expect(values.to).toBe('bob@example.net')
     expect(values.cc).toBe('carol@example.org, dave@example.net')
     expect(values.subject).toBe('Re: Lunch')
   })
 
-  it("Reply All leaves out an account's address when its login is only a local part", async () => {
+  it("Reply all leaves out an account's address when its login is only a local part", async () => {
     const values = await run(
       {
         from: 'bob@example.net',
@@ -2035,14 +2046,14 @@ describe('reply and forward (spec 018)', () => {
         subject: 'Lunch',
         messageId: '<orig-5@example.net>',
       },
-      'Reply All',
+      'Reply all',
       { ownAddresses: ['test@example.com'] },
     )
     expect(values.to).toBe('bob@example.net')
     expect(values.cc).toBe('carol@example.org')
   })
 
-  it('Reply All on mail the user sent keeps the original To and Cc, without the user', async () => {
+  it('Reply all on mail the user sent keeps the original To and Cc, without the user', async () => {
     const values = await run(
       {
         from: 'alice@example.com',
@@ -2050,7 +2061,7 @@ describe('reply and forward (spec 018)', () => {
         cc: 'dave@example.net, alice@example.com',
         subject: 'Project plan',
       },
-      'Reply All',
+      'Reply all',
       { folder: 'Sent' },
     )
     expect(values.to).toBe('carol@example.org')
