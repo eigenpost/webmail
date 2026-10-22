@@ -856,7 +856,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   tabIndex={0}
                   onMouseDown={handleDockResizeStart}
                   onKeyDown={handleDockResizeKeyDown}
-                  className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring"
                 />
               )}
               {/* One ComposeView at one place in the tree whether docked or filling the

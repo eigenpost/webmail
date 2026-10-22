@@ -10,7 +10,8 @@
  * (spec 015; Settings and the account menu leave or remount the mailbox).
  */
 import * as React from 'react'
-import { MailIcon, PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
+import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
+import { BrandLogo } from '@/components/brand-logo'
 import { FiltersButton } from '@/components/filters-button'
 import { FiltersPanel } from '@/components/filters-panel'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
@@ -59,14 +60,10 @@ export function AppSidebar({
     <>
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton aria-label="Imapio" className={cn(RAIL_BUTTON, 'cursor-default font-semibold')}>
-              <MailIcon className="size-4" />
-              {!iconOnly && <span>Imapio</span>}
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        {/* Not a button: the logo does nothing, so it takes no tab stop. */}
+        <div className={cn(RAIL_BUTTON, 'flex items-center px-1.5')}>
+          <BrandLogo compact={iconOnly} />
+        </div>
       </SidebarHeader>
 
       <SidebarContent>

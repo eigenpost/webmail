@@ -116,7 +116,7 @@ export function MessageRow({
           // On a coarse pointer an invisible `before:` square 10px out on every side
           // makes the tap target 52px (45.5px while shrunk by focus), spec 015 FR-007.
           className={cn(
-            'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-all pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring/50 dark:after:mix-blend-lighten',
+            'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-all pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
             isChecked || selectionSize > 0 || isSelected
               ? 'rounded-lg after:rounded-lg'
               : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
