@@ -5,24 +5,12 @@
  * ever reflects the *latest* fetched window/page, the loaded pages, previews,
  * selection and active row live in the list-state reducer (`list-state.ts`).
  *
- * Message actions (mark read/unread, flag/unflag, archive, move, delete-as-move-to-
- * trash) live in one compact, icon-only toolbar folded into the header's own title
- * row (`toolbar.tsx`, rendered inline next to the folder name/Empty Trash) rather
- * than a separate stacked band — an Outlook-style unification of what used to be two
- * separate surfaces (per-row hover icons plus a bulk selection bar). Clicking a row
- * both opens it (`onSelectMessage`) and implicitly "arms" the
- * toolbar for that one message (`findOpenMessage` below) without requiring its own
- * checkbox too; checking one or more boxes switches the toolbar into bulk mode
- * (`bulkModeActive`) and every button then acts on the checked set instead. Per-row
- * checkboxes stay hidden until hover/focus/a coarse pointer, until the row's own
- * message is the open one, or until any selection is active (then every row's
- * checkbox shows, matching Outlook). Archive only renders when the account's
- * `specialFolders.archive` resolves to a real folder name (and Delete needs
- * `.trash`) — `App.tsx` supplies `specialFolders` from its one shared `useFolders`
- * call, so this component never re-derives that resolution itself. When the folder
- * being *viewed* is itself the Archive folder, the Archive button becomes Unarchive
- * (move back to `INBOX`) instead — archiving an already-archived message isn't a
- * real action.
+ * The header shows the folder's display name and search only. Ticking one or more rows
+ * (`bulkModeActive`) swaps its title row for the selection bar (`toolbar.tsx`): clear,
+ * select all, the count and the bulk actions (read, flag, move, archive, delete or
+ * restore). Nothing ticked means no list actions; the open message's actions live in
+ * its own pane. Archive only renders when `specialFolders.archive` resolves (Delete
+ * needs `.trash`); while viewing Archive it becomes Unarchive (back to `INBOX`).
  *
  * The header's search input (`useMessageSearch`, debounced via `useDebouncedValue`,
  * `specs/006-search-and-folder-management-frontend`) searches either the open folder
@@ -56,7 +44,14 @@ import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchScope } fr
 import { useNotify, type NotifyInput } from '@/context/notify-context'
 import { EmptyTrashDialog, LargeBulkActionDialog } from './bulk-actions'
 import { folderIgnoresReadState } from '@/lib/folder-role'
-import { buildBulkRequest, describeActionError, describeBulkFailures, describeUndo, isComposeOnlyFolder } from './helpers'
+import {
+  buildBulkRequest,
+  describeActionError,
+  describeBulkFailures,
+  describeUndo,
+  displayFolderName,
+  isComposeOnlyFolder,
+} from './helpers'
 import {
   displayMessage,
   folderOfKey,
@@ -70,7 +65,7 @@ import {
   type ListState,
 } from './list-state'
 import { MessageListBody } from './list'
-import { MessageListHeader, MessageListToolbar } from './toolbar'
+import { MessageListHeader, SelectionBar } from './toolbar'
 import {
   LARGE_BULK_ACTION_THRESHOLD,
   PAGE_SIZE,
@@ -79,7 +74,6 @@ import {
   type MessageListHandle,
   type MessageListProps,
   type MoveKind,
-  type OpenMessage,
   type PendingBulkUndo,
   type PendingUndo,
 } from './types'
@@ -573,42 +567,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
-  /** Toggles the `\Flagged` flag for `message` in `messageFolder` — same
-   * normal-row-vs-search-row distinction as `handleToggleRead`. */
-  async function handleToggleFlag(
-    message: MessageSummary,
-    messageFolder: string,
-    isSearchRow: boolean,
-    event: React.SyntheticEvent,
-  ) {
-    event.stopPropagation()
-    event.preventDefault()
-    const isFlagged = message.flags.includes('\\Flagged')
-    const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
-    const gens = currentGenerations()
-    const startedAt = Date.now()
-    try {
-      if (isFlagged) {
-        await setMessageFlags(accountId, messageFolder, message.uid, [], ['\\Flagged'], uidValidity)
-      } else {
-        await setMessageFlags(accountId, messageFolder, message.uid, ['\\Flagged'], [], uidValidity)
-      }
-      dispatchTo(isSearchRow)({
-        type: 'flagsSet',
-        keys: [rowKey(messageFolder, message.uid)],
-        add: isFlagged ? [] : ['\\Flagged'],
-        remove: isFlagged ? ['\\Flagged'] : [],
-      })
-      onFoldersChanged?.()
-    } catch (err) {
-      handleActionError(err, gens, isSearchRow, messageFolder, startedAt)
-    }
-  }
-
   /** Moves `message` (living in `messageFolder`) to `destFolder` — same
    * normal-row-vs-search-row distinction as `handleToggleRead` above. `event` is
-   * optional because the unified toolbar's Move-to-folder `Select` (single-message
-   * mode) has no DOM event to forward — nothing there needs stopPropagation. */
+   * optional: not every caller has a DOM event to stop. */
   async function handleMove(
     message: MessageSummary,
     messageFolder: string,
@@ -996,28 +957,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     (candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate),
   )
 
-  /** The single message the fixed toolbar acts on when nothing is checked —
-   * Outlook-style: clicking a row both opens it (`onSelectMessage`) and implicitly
-   * "arms" the toolbar for that one message. Returns `null` once any checkbox is
-   * checked (bulk mode takes over) or nothing is open. */
-  function findOpenMessage(): OpenMessage | null {
-    if (selection.size > 0 || selectedKey === null || folder === null) return null
-    const found = orderShown.find((row) => keyOf(row) === selectedKey)
-    return found ? { message: found.message, rowFolder: found.folder, isSearchRow: isShowingSearchResults } : null
-  }
-
-  const openMessage = findOpenMessage()
   const bulkModeActive = selection.size > 0
   // Sent and Drafts have no read/unread toggle (`folderIgnoresReadState`).
   const readTargets = Array.from(selection.values()).filter((t) => !ignoresReadState(t.folder))
-  const showReadToggle = bulkModeActive
-    ? readTargets.length > 0
-    : !ignoresReadState(openMessage?.rowFolder ?? folder ?? '')
-  const openMessageIsUnread = openMessage ? !openMessage.message.flags.includes('\\Seen') : false
-  const openMessageIsFlagged = openMessage ? openMessage.message.flags.includes('\\Flagged') : false
-  // Drives the toolbar's grayed-out-vs-lit-up state (Outlook-style): nothing checked
-  // and nothing open means every button is disabled, not just hidden.
-  const toolbarActiveCount = bulkModeActive ? selection.size : openMessage ? 1 : 0
 
   /** Looks up a checked target's actual message so the merged read/unread and
    * flag/unflag toggle buttons can inspect real flags for a bulk selection. */
@@ -1028,33 +970,26 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   /** Merges "Mark read"/"Mark unread" (and "Flag"/"Unflag") into one toggle button
    * each, mirroring Gmail: a mixed selection toggles toward "mark read". */
-  const toolbarIsUnread = bulkModeActive
-    ? readTargets.some((t) => {
-        const m = findSelectedMessage(t)
-        return m ? !m.flags.includes('\\Seen') : false
-      })
-    : openMessageIsUnread
-  const toolbarIsFlagged = bulkModeActive
-    ? !Array.from(selection.values()).some((t) => {
-        const m = findSelectedMessage(t)
-        return m ? !m.flags.includes('\\Flagged') : false
-      })
-    : openMessageIsFlagged
+  const toolbarIsUnread = readTargets.some((t) => {
+    const m = findSelectedMessage(t)
+    return m ? !m.flags.includes('\\Seen') : false
+  })
+  const toolbarIsFlagged = !Array.from(selection.values()).some((t) => {
+    const m = findSelectedMessage(t)
+    return m ? !m.flags.includes('\\Flagged') : false
+  })
 
-  // A compact, icon-only toolbar (Outlook-style) that lives in the header's own
-  // title row rather than a separate stacked band. Only rendered once there's at
-  // least one visible message to act on.
-  const toolbar = visibleTargets.length > 0 && (
-    <MessageListToolbar
+  const selectionBar = bulkModeActive && (
+    <SelectionBar
       specialFolders={specialFolders}
+      folders={folders}
+      selectionSize={selection.size}
       allVisibleSelected={allVisibleSelected}
       someVisibleSelected={someVisibleSelected}
       onToggleSelectAllVisible={handleToggleSelectAllVisible}
-      bulkModeActive={bulkModeActive}
+      onClearSelection={clearSelections}
       bulkPending={bulkPending}
-      openMessage={openMessage}
-      toolbarActiveCount={toolbarActiveCount}
-      showReadToggle={showReadToggle}
+      showReadToggle={readTargets.length > 0}
       toolbarIsUnread={toolbarIsUnread}
       toolbarIsFlagged={toolbarIsFlagged}
       isViewingArchive={isViewingArchive}
@@ -1064,10 +999,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       setBulkMoveDest={setBulkMoveDest}
       handleBulkAction={handleBulkAction}
       requestBulkAction={requestBulkAction}
-      handleToggleRead={handleToggleRead}
-      handleToggleFlag={handleToggleFlag}
-      handleMove={handleMove}
-      onEmptyTrash={isViewingTrash ? () => setEmptyTrashOpen(true) : undefined}
     />
   )
 
@@ -1078,14 +1009,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       {folder !== null && (
         <MessageListHeader
           folder={folder}
-          bulkModeActive={bulkModeActive}
-          selectionSize={selection.size}
-          bulkPending={bulkPending}
+          folderLabel={displayFolderName(folder, folders)}
           liveReconnecting={liveReconnecting}
           menuButton={menuButton}
-          toolbar={toolbar}
-          isViewingTrash={isViewingTrash}
-          onEmptyTrash={() => setEmptyTrashOpen(true)}
+          selectionBar={selectionBar}
+          onEmptyTrash={isViewingTrash ? () => setEmptyTrashOpen(true) : undefined}
           searchQuery={searchQuery}
           setSearchQuery={changeSearchQuery}
           trimmedSearchQuery={trimmedSearchQuery}
@@ -1131,6 +1059,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       <LargeBulkActionDialog
         pendingAction={pendingLargeBulkAction}
         selectionSize={selection.size}
+        folders={folders}
         bulkPending={bulkPending}
         onCancel={() => setPendingLargeBulkAction(null)}
         onConfirm={() => void handleConfirmLargeBulkAction()}

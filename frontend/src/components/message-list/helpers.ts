@@ -1,7 +1,7 @@
 /** Pure helpers shared by the `message-list/` modules. */
 import { ApiError } from '@/lib/api'
 import type { BulkActionRequest, BulkTarget, Folder } from '@/lib/api-types'
-import { folderRole } from '@/lib/folder-role'
+import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 
 /** Distinct-per-`ApiErrorCode` copy for the mark read/unread, archive, and delete
@@ -54,6 +54,13 @@ export function isComposeOnlyFolder(candidate: Folder): boolean {
   return role === 'sent' || role === 'drafts'
 }
 
+/** The name shown for the folder called `name`: its role from its attributes in `folders`
+ * when listed there, else from the name alone. The server name stays the key. */
+export function displayFolderName(name: string, folders?: Folder[] | null): string {
+  const folder = folders?.find((candidate) => candidate.name === name)
+  return folderDisplayName(name, folderRole(name, folder?.attributes ?? []))
+}
+
 export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], destFolder?: string): BulkActionRequest {
   switch (kind) {
     case 'mark_read':
@@ -86,7 +93,7 @@ export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
 export function describeMove(kind: MoveKind, destFolder: string): string {
   if (kind === 'archived') return 'Archived'
   if (kind === 'unarchived') return 'Moved to Inbox'
-  if (kind === 'moved') return `Moved to ${destFolder}`
+  if (kind === 'moved') return `Moved to ${displayFolderName(destFolder)}`
   return 'Deleted'
 }
 
