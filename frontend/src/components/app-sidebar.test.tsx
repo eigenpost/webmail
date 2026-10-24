@@ -5,6 +5,7 @@ import { AppSidebar } from '@/components/app-sidebar'
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import type { Folder } from '@/lib/api-types'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
+import sidebarSource from '@/components/ui/sidebar.tsx?raw'
 
 // The account menu and the filters panel fetch their own data; neither is under test.
 // The Filters entry is real (its script status is stubbed) so the sheet can close on it.
@@ -33,6 +34,9 @@ const folders: Folder[] = [
   f('Bulk', 4, ['\\Junk']),
   f('Projects', 3),
 ]
+
+// What the sidebar shows for `folders` ("Bulk" is \Junk, so it shows as Junk).
+const shownNames = ['Inbox', 'Archive', 'Junk', 'Trash', 'Sent', 'Drafts', 'Projects']
 
 // Mirrors App.tsx: the provider's initial state comes from the cookie, and on phones
 // the list header carries the menu button.
@@ -90,19 +94,19 @@ afterEach(() => {
 })
 
 describe('AppSidebar', () => {
-  it('starts collapsed: no folder names, unread badges on INBOX and own folders', () => {
+  it('starts collapsed: no folder names, unread badges on Inbox and own folders', () => {
     renderSidebar()
 
     const list = folderList()
-    for (const folder of folders) {
-      expect(list.queryByText(folder.name)).not.toBeInTheDocument()
+    for (const name of shownNames) {
+      expect(list.queryAllByText(name)).toHaveLength(0)
     }
     expect(list.getByText('5')).toBeInTheDocument()
     expect(list.getByText('3')).toBeInTheDocument()
     for (const hidden of ['2', '22', '7', '1', '4']) {
       expect(list.queryByText(hidden)).not.toBeInTheDocument()
     }
-    expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Sent' })).toBeInTheDocument()
   })
 
@@ -133,15 +137,15 @@ describe('AppSidebar', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Expand sidebar' }))
 
     const list = folderList()
-    for (const folder of folders) {
-      expect(list.getByText(folder.name)).toBeInTheDocument()
+    for (const name of shownNames) {
+      expect(list.getAllByText(name).length).toBeGreaterThan(0)
     }
     expect(list.getByText('5')).toBeInTheDocument()
     expect(list.getByText('3')).toBeInTheDocument()
     for (const hidden of ['2', '22', '7', '1', '4']) {
       expect(list.queryByText(hidden)).not.toBeInTheDocument()
     }
-    expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Drafts' })).toBeInTheDocument()
   })
@@ -163,11 +167,11 @@ describe('AppSidebar', () => {
 
     fireEvent.keyDown(window, { key: 'b', ctrlKey: true })
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
-    expect(folderList().getByText('INBOX')).toBeInTheDocument()
+    expect(folderList().getByText('Inbox')).toBeInTheDocument()
 
     fireEvent.keyDown(window, { key: 'b', metaKey: true })
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toHaveAttribute('aria-expanded', 'false')
-    expect(folderList().queryByText('INBOX')).not.toBeInTheDocument()
+    expect(folderList().queryByText('Inbox')).not.toBeInTheDocument()
   })
 
   it('writes the state to the sidebar_state cookie on toggle', () => {
@@ -185,7 +189,7 @@ describe('AppSidebar', () => {
     renderSidebar()
 
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
-    expect(folderList().getByText('INBOX')).toBeInTheDocument()
+    expect(folderList().getByText('Inbox')).toBeInTheDocument()
   })
 
   it('starts collapsed when the cookie is malformed', () => {
@@ -193,7 +197,7 @@ describe('AppSidebar', () => {
     renderSidebar()
 
     expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
-    expect(folderList().queryByText('INBOX')).not.toBeInTheDocument()
+    expect(folderList().queryByText('Inbox')).not.toBeInTheDocument()
   })
 
   describe('below 768 px', () => {
@@ -208,8 +212,8 @@ describe('AppSidebar', () => {
 
       const panel = within(screen.getByRole('dialog', { name: 'Sidebar' }))
       const list = within(panel.getByRole('list', { name: 'Folders' }))
-      for (const folder of folders) {
-        expect(list.getByText(folder.name)).toBeInTheDocument()
+      for (const name of shownNames) {
+        expect(list.getAllByText(name).length).toBeGreaterThan(0)
       }
       expect(panel.getByRole('button', { name: 'Compose' })).toBeInTheDocument()
       expect(panel.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
@@ -253,15 +257,42 @@ describe('AppSidebar', () => {
     })
   })
 
-  for (const [mode, width] of [['tablet', 800], ['desktop', 1280]] as const) {
-    it(`keeps the icon rail on ${mode} (${width} px), with no sheet`, () => {
-      setWidth(width)
-      renderSidebar()
+  it('keeps the icon rail on tablet (800 px), with no sheet', () => {
+    setWidth(800)
+    renderSidebar()
 
-      expect(sheet()).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
-      expect(folderList().queryByText('INBOX')).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'INBOX, 5 unread' })).toBeInTheDocument()
+    expect(sheet()).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
+    expect(folderList().queryByText('Inbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
+  })
+
+  it('starts expanded on desktop (1280 px) without a cookie, with no sheet', () => {
+    setWidth(1280)
+    renderSidebar()
+
+    expect(sheet()).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
+    expect(folderList().getByText('Inbox')).toBeInTheDocument()
+  })
+
+  describe('collapses at once (spec 019 R16)', () => {
+    /** A Tailwind transition of layout: `transition-all` or a property list naming one. */
+    const LAYOUT_TRANSITION = /transition-(?:all|\[[^\]]*\b(?:width|height|left|right|margin|padding)\b[^\]]*\])/
+
+    it('the sidebar primitive animates no width, position, margin or padding', () => {
+      expect(sidebarSource).not.toMatch(LAYOUT_TRANSITION)
     })
-  }
+
+    it('the rendered rail, its gap and its folder buttons have no layout transition', () => {
+      setWidth(1280)
+      const { container } = renderSidebar()
+
+      const parts = container.querySelectorAll(
+        '[data-slot="sidebar-gap"], [data-slot="sidebar-container"], [data-sidebar="menu-button"], [data-sidebar="group-label"]',
+      )
+      expect(parts.length).toBeGreaterThan(2)
+      for (const part of parts) expect(part.className).not.toMatch(LAYOUT_TRANSITION)
+    })
+  })
 })

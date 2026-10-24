@@ -22,7 +22,7 @@ import { useConnection, useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { useSidebar } from '@/components/ui/sidebar'
 import type { SessionContextValue } from '@/context/session-context'
-import type { MessageSummary, SearchResult } from '@/lib/api-types'
+import type { Folder, MessageSummary, SearchResult } from '@/lib/api-types'
 import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
@@ -74,7 +74,7 @@ function FakeSidebar({ folders, onSelectFolder, onCompose }: AppSidebarProps) {
 }
 vi.mock('@/components/message-list', () => ({
   MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList(
-    { accountId, folder, onSelectMessage, onMessagesChanged, menuButton },
+    { accountId, folder, onSelectMessage, onMessagesChanged, menuButton, onSelectionSizeChanged },
     ref,
   ) {
     const [rows, setRows] = useState(messages)
@@ -91,7 +91,7 @@ vi.mock('@/components/message-list', () => ({
       () => results ?? rows.map((message) => ({ folder: folder ?? '', message, uidValidity: 7 })),
       [results, rows, folder],
     )
-    useEffect(() => onMessagesChanged?.(shown), [shown, onMessagesChanged])
+    useEffect(() => onMessagesChanged?.(shown, results !== null), [shown, results, onMessagesChanged])
     useImperativeHandle(ref, () => ({
       removeMessage: (rowFolder, uid) => {
         const index = shown.findIndex((row) => row.folder === rowFolder && row.message.uid === uid)
@@ -102,6 +102,7 @@ vi.mock('@/components/message-list', () => ({
       },
       markRead: () => {},
       markUnread: () => {},
+      setFlags: () => {},
       uidValidityChanged: (changedFolder) => {
         listReloads += 1
         staleFolders.push(changedFolder)
@@ -140,6 +141,13 @@ vi.mock('@/components/message-list', () => ({
         >
           Archive
         </button>
+        {/* The real list reports its selection size whenever it changes. */}
+        <button type="button" onClick={() => onSelectionSizeChanged?.(1)}>
+          Tick a row
+        </button>
+        <button type="button" onClick={() => onSelectionSizeChanged?.(0)}>
+          Untick all
+        </button>
       </>
     )
   }),
@@ -168,8 +176,8 @@ function FakeMessageView({
   onNext,
   onBack,
   positionLabel,
-  menuButton,
   ownAddresses,
+  listSelecting,
 }: MessageViewProps) {
   const [body, setBody] = useState<string | null>(null)
   // Like the real pane: its Undo is a bottom message that closes when the pane unmounts.
@@ -200,7 +208,6 @@ function FakeMessageView({
       data-uid-validity={uidValidity}
       data-own-addresses={ownAddresses?.join(' ')}
     >
-      {menuButton}
       {body && <p>{body}</p>}
       {positionLabel && <p>{positionLabel}</p>}
       <button type="button" onClick={() => onReply?.({ to: 'bob@example.com', subject: `Re: ${uid}`, body: '> hi' })}>
@@ -232,22 +239,25 @@ function FakeMessageView({
           Header back
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => {
-          onMoveStart?.(folder, uid)
-          void pendingMove.promise.then(() => {
-            onMessageMoved?.(folder, uid)
-            lastNotice.current = notify({
-              tone: 'neutral',
-              text: 'Archived',
-              action: { label: 'Undo', onAction: () => {} },
+      {/* Like the real pane: the message actions go while the list has a selection. */}
+      {!listSelecting && (
+        <button
+          type="button"
+          onClick={() => {
+            onMoveStart?.(folder, uid)
+            void pendingMove.promise.then(() => {
+              onMessageMoved?.(folder, uid)
+              lastNotice.current = notify({
+                tone: 'neutral',
+                text: 'Archived',
+                action: { label: 'Undo', onAction: () => {} },
+              })
             })
-          })
-        }}
-      >
-        Archive message
-      </button>
+          }}
+        >
+          Archive message
+        </button>
+      )}
       <button type="button" onClick={() => onUidValidityChanged?.()}>
         Stale
       </button>
@@ -706,6 +716,32 @@ describe('App reading-pane actions', () => {
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
     expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
+  })
+})
+
+describe('App position label (019 R19)', () => {
+  function foldersWith(data: Folder[] | null) {
+    return { ...vi.mocked(useFolders)(''), data }
+  }
+
+  it("counts against the open folder's message count, not the rows loaded", async () => {
+    vi.mocked(useFolders).mockReturnValue(
+      foldersWith([{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 300, unseen: 0 }]),
+    )
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
+
+    expect(screen.getByText('2 of 300')).toBeInTheDocument()
+  })
+
+  it('shows only the position while the count is unknown', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    vi.mocked(useFolders).mockReturnValue(foldersWith(null))
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
+
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.queryByText(/ of /)).not.toBeInTheDocument()
   })
 })
 
@@ -1600,5 +1636,73 @@ describe('App tablet, 768 to 1023 (015 US3)', () => {
 
     expect(screen.getByRole('navigation', { name: 'Sheet' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument()
+  })
+})
+
+describe('App floating Compose (spec 019 R8)', () => {
+  const fab = () => screen.queryByRole('button', { name: 'Compose' })
+
+  it('floats over the phone list and opens compose', async () => {
+    media.setWidth(390)
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compose' }))
+
+    expect(screen.getByLabelText('Message')).toBeInTheDocument()
+    expect(fab()).not.toBeInTheDocument()
+  })
+
+  it('is gone while a message is open on a phone', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(fab()).not.toBeInTheDocument()
+  })
+
+  it.each([820, 1280])('is not shown at %i px, where the rail has Compose', async (width) => {
+    media.setWidth(width)
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    expect(fab()).not.toBeInTheDocument()
+  })
+})
+
+describe('App review follow-up (spec 019 R12, R13, R15)', () => {
+  const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
+
+  it('a ticked row in the list hides the open message’s actions; unticking brings them back', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    const article = screen.getByRole('article', { name: 'Message 1' })
+    expect(within(article).getByRole('button', { name: 'Archive message' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tick a row' }))
+    expect(within(article).queryByRole('button', { name: 'Archive message' })).not.toBeInTheDocument()
+    expect(within(article).getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Untick all' }))
+    expect(within(article).getByRole('button', { name: 'Archive message' })).toBeInTheDocument()
+  })
+
+  it('sizes the list column 24rem, 28rem from 1440 px', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    expect(listPane()?.parentElement).toHaveClass('grid-cols-[24rem_1fr]', 'min-[1440px]:grid-cols-[28rem_1fr]')
+  })
+
+  it('on a phone the Menu button stays with the list, not the open message', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    const article = screen.getByRole('article', { name: 'Message 1' })
+    expect(within(article).queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
+    expect(within(article).getByRole('button', { name: 'Header back' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Menu' })).toHaveLength(1)
+    expect(listPane()).toContainElement(screen.getByRole('button', { name: 'Menu' }))
   })
 })

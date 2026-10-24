@@ -1,4 +1,5 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { PenSquareIcon } from 'lucide-react'
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
 import { AppSidebar } from '@/components/app-sidebar'
@@ -21,6 +22,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
@@ -145,6 +147,12 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // with its folder, via `onMessagesChanged`) so `message-view.tsx`'s Previous/Next
   // step through it.
   const [messageOrder, setMessageOrder] = useState<ListRow[]>([])
+  // Whether `messageOrder` holds search results (019 R19: their count is the total).
+  const [orderIsSearch, setOrderIsSearch] = useState(false)
+  const handleMessagesChanged = useCallback((rows: ListRow[], showingSearch: boolean) => {
+    setMessageOrder(rows)
+    setOrderIsSearch(showingSearch)
+  }, [])
   // Row keys (`folder:uid`) explicitly marked unread by the person, tracked
   // independently of any message's own `flags` (a snapshot that can go stale).
   // Auto-mark-read checks this set instead of trusting flags, so an explicit "mark
@@ -152,6 +160,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // is inert since a UID is never reused within a folder (UIDVALIDITY).
   const [protectedUnreadKeys, setProtectedUnreadKeys] = useState<Set<string>>(new Set())
   const messageListRef = useRef<MessageListHandle>(null)
+  // Rows are ticked in the list: the reading pane keeps only navigation and the reply
+  // group (019 R12). The selection itself stays in the list's reducer.
+  const [listSelecting, setListSelecting] = useState(false)
+  const handleSelectionSizeChanged = useCallback((size: number) => setListSelecting(size > 0), [])
   // The open message was deleted or moved elsewhere (a live update): the reading
   // pane says so instead of showing it (specs/010 US5).
   const [openMessageGone, setOpenMessageGone] = useState(false)
@@ -657,12 +669,15 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   const currentMessageIndex = selectedKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === selectedKey)
   const hasPreviousMessage = currentMessageIndex > 0
   const hasNextMessage = currentMessageIndex !== -1 && currentMessageIndex < messageOrder.length - 1
-  // "1 of 149" for the header's position readout — only meaningful once the open
-  // message has actually been found in the list `MessageList` mirrored up.
-  const messagePositionLabel =
-    currentMessageIndex !== -1 && messageOrder.length > 0
-      ? `${currentMessageIndex + 1} of ${messageOrder.length}`
-      : undefined
+  const messagePositionLabel = positionLabel(
+    currentMessageIndex,
+    orderIsSearch
+      ? messageOrder.length
+      : selectedMessage !== null && selectedMessage.folder === selectedFolder
+        ? folders?.find((f) => f.name === selectedFolder)?.exists
+        : undefined,
+    messageOrder.length,
+  )
 
   function handleSelectPreviousMessage() {
     if (!hasPreviousMessage) return
@@ -733,7 +748,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   const pane: 'list' | 'message' | 'compose' = composing ? 'compose' : hasOpenMessage ? 'message' : 'list'
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
+  // The list's Menu (phones); the message view has Back instead (019 R15).
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label="Menu" /> : undefined
+  // Phones have no rail: Compose floats over the list pane (spec 019 R8).
+  const floatingCompose = layoutMode === 'phone' && pane === 'list'
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
@@ -750,14 +768,20 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
         />
         {/* Below 1024 px compose fills the content area: the bottom message sits above
             its footer instead of over Attach files. */}
-        <SidebarInset className={cn('min-w-0', singlePane && composing && '[--notice-bottom:4.5rem]')}>
+        <SidebarInset
+          className={cn(
+            'min-w-0',
+            singlePane && composing && '[--notice-bottom:4.5rem]',
+            floatingCompose && '[--notice-bottom:calc(4rem+env(safe-area-inset-bottom))]',
+          )}
+        >
           {/* Below 1024 px the list and the pane share one cell and the one not shown
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
           <div
             className={cn(
               'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
-              singlePane ? 'grid-cols-1' : 'grid-cols-[24rem_1fr]',
+              singlePane ? 'grid-cols-1' : 'grid-cols-[24rem_1fr] min-[1440px]:grid-cols-[28rem_1fr]',
             )}
           >
             <section
@@ -793,12 +817,13 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                 folders={folders}
                 onMessageRemoved={handleMessageRemoved}
                 onFoldersChanged={refetchFolders}
-                onMessagesChanged={setMessageOrder}
+                onMessagesChanged={handleMessagesChanged}
                 onReadStateChanged={(folder, uid, read) =>
                   read ? unprotectUnread(rowKey(folder, uid)) : protectUnread(rowKey(folder, uid))
                 }
                 liveReconnecting={live.reconnecting}
                 menuButton={menuButton}
+                onSelectionSizeChanged={handleSelectionSizeChanged}
               />
               </div>
             </section>
@@ -830,6 +855,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                     protectUnread(rowKey(folder, uid))
                     messageListRef.current?.markUnread(folder, uid)
                   }}
+                  flags={selectedMessage?.message.flags}
+                  onFlagsChanged={(folder, uid, add, remove) =>
+                    messageListRef.current?.setFlags(folder, uid, add, remove)
+                  }
                   onLoaded={(folder, uid) => void handleBodyLoaded(folder, uid)}
                   onNotFound={handleBodyNotFound}
                   onFoldersChanged={refetchFolders}
@@ -842,7 +871,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   gone={openMessageGone}
                   onBackToList={closeMessagePane}
                   onBack={singlePane ? closeMessagePane : undefined}
-                  menuButton={menuButton}
+                  listSelecting={listSelecting}
                 />
               </div>
               {composeDocked && (
@@ -856,7 +885,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   tabIndex={0}
                   onMouseDown={handleDockResizeStart}
                   onKeyDown={handleDockResizeKeyDown}
-                  className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring/50"
+                  className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring"
                 />
               )}
               {/* One ComposeView at one place in the tree whether docked or filling the
@@ -888,6 +917,24 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
               )}
             </main>
           </div>
+          {floatingCompose && (
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <Button
+                    type="button"
+                    size="icon"
+                    onClick={handleCompose}
+                    aria-label="Compose"
+                    className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
+                  />
+                }
+              >
+                <PenSquareIcon className="size-6" />
+              </TooltipTrigger>
+              <TooltipContent side="left">Compose</TooltipContent>
+            </Tooltip>
+          )}
           <NoticeSlot />
         </SidebarInset>
         <AlertDialog
@@ -918,6 +965,16 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 }
 
 /** The bottom message for a failed "Save draft?" → Save. */
+/** The header's position readout (019 R19): "4 of 300" with the folder's message count
+ * (or the search's result count), just "4" while that count is unknown. `index` is the
+ * open message's place in the loaded order; a total behind the loaded rows (a count not
+ * yet refreshed after new mail) is raised to them. */
+function positionLabel(index: number, total: number | undefined, loaded: number): string | undefined {
+  if (index === -1) return undefined
+  const n = index + 1
+  return total === undefined ? `${n}` : `${n} of ${Math.max(total, loaded)}`
+}
+
 function draftErrorText(err: unknown): string {
   if (err instanceof ApiError && err.code === 'imap_unavailable') return 'Server unreachable'
   if (err instanceof ApiError && err.code === 'reauth_required') return 'Sign in again'

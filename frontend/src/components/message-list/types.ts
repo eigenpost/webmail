@@ -31,8 +31,8 @@ export interface MessageListProps {
   /** Fired whenever the rows shown change (the folder's loaded pages, or the search
    * results while a search is shown), each with the folder it lives in — so
    * `message-view.tsx`'s Previous/Next can step through the same order and open each
-   * neighbour in its own folder. */
-  onMessagesChanged?: (rows: ListRow[]) => void
+   * neighbour in its own folder. `showingSearch` says the rows are search results. */
+  onMessagesChanged?: (rows: ListRow[], showingSearch: boolean) => void
   /** Fired after this component's own row-level read/unread toggle succeeds, with the
    * message's new read state — `App.tsx` uses this (alongside `message-view.tsx`'s
    * "Mark unread" button) to keep its explicit-unread protection set in sync, so
@@ -43,6 +43,9 @@ export interface MessageListProps {
   liveReconnecting?: boolean
   /** Shown first in the header (the phone's menu button, spec 015). */
   menuButton?: ReactNode
+  /** The number of ticked rows in the list shown, whenever it changes: the reading
+   * pane drops the actions the selection bar owns (019 R12). */
+  onSelectionSizeChanged?: (size: number) => void
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated
@@ -60,6 +63,9 @@ export interface MessageListHandle {
   markRead: (folder: string, uid: number) => void
   /** Mirrors `markRead` after `message-view.tsx`'s "Mark unread" succeeds. */
   markUnread: (folder: string, uid: number) => void
+  /** Mirrors the reading pane's Flag/Unflag after it succeeds: adds and removes
+   * `folder:uid`'s flags in both lists. */
+  setFlags: (folder: string, uid: number, add: string[], remove: string[]) => void
   /** An action outside the list (the reading pane) was refused with
    * `uid_validity_changed`: reload the folder's list (once per call), or with
    * `folder`, only if the list shows that folder; and the search results if shown. */
@@ -182,11 +188,4 @@ export interface PendingBulkUndo {
    * M can't be undone" instead of silently undercounting what actually happened. */
   succeededCount: number
   items: BulkUndoItem[]
-}
-
-/** The single message the toolbar acts on when nothing is checked. */
-export interface OpenMessage {
-  message: MessageSummary
-  rowFolder: string
-  isSearchRow: boolean
 }

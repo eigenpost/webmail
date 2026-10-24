@@ -370,7 +370,8 @@ describe('ComposeView', () => {
       .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
     if (notice === undefined) throw new Error('no bottom message')
     expect(notice).toHaveAttribute('data-tone', 'danger')
-    expect(notice.firstElementChild?.textContent).toBe('No outgoing server')
+    // The text is the first cell of the notice's layout row; the action follows it.
+    expect(notice.firstElementChild?.firstElementChild?.textContent).toBe('No outgoing server')
 
     fireEvent.click(within(notice).getByRole('button', { name: 'Settings' }))
 

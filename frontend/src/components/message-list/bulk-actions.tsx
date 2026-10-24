@@ -10,6 +10,8 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import type { Folder } from '@/lib/api-types'
+import { displayFolderName } from './helpers'
 
 export interface EmptyTrashDialogProps {
   open: boolean
@@ -50,6 +52,8 @@ export function EmptyTrashDialog({ open, onOpenChange, pending, error, onConfirm
 export interface LargeBulkActionDialogProps {
   pendingAction: { kind: 'move' | 'delete'; destFolder?: string } | null
   selectionSize: number
+  /** Every folder, for the destination's display name. */
+  folders?: Folder[] | null
   bulkPending: boolean
   onCancel: () => void
   onConfirm: () => void
@@ -62,6 +66,7 @@ export interface LargeBulkActionDialogProps {
 export function LargeBulkActionDialog({
   pendingAction,
   selectionSize,
+  folders,
   bulkPending,
   onCancel,
   onConfirm,
@@ -78,7 +83,7 @@ export function LargeBulkActionDialog({
           <AlertDialogTitle>
             {pendingAction?.kind === 'delete'
               ? `Delete ${selectionSize} messages?`
-              : `Move ${selectionSize} messages to ${pendingAction?.destFolder}?`}
+              : `Move ${selectionSize} messages to ${displayFolderName(pendingAction?.destFolder ?? '', folders)}?`}
           </AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogFooter>

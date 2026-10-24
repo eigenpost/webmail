@@ -342,8 +342,32 @@ export function buildCsp({ remote }: { remote: boolean }): string {
   return `default-src 'none'; img-src data:${extra}; style-src 'unsafe-inline'${extra}; font-src data:${extra}`
 }
 
-/** Before the mail's own styles: a light page, and unfetched embedded images hidden. */
-const BASE_STYLE = `<style>:root{color-scheme:light;background:#fff;color:#000}img[${MISSING}]{visibility:hidden}</style>`
+/** Before the mail's own styles. Light scheme, matching the frame element's, so the frame's
+ * canvas stays transparent; no root background, and a transparent root image stops the body's
+ * background from spreading to the canvas, so the white sheet ends where the mail ends. Sheet,
+ * text and spacing are `:where()` (no specificity) and skip `bgcolor`/`text` hints, so the
+ * mail's own colours win. The size limits are `!important`: images, video and tables never get
+ * wider than the frame, long words wrap, and whatever is still wider scrolls sideways. Unfetched
+ * embedded images stay hidden. */
+const BASE_STYLE =
+  '<style>' +
+  ':root{color-scheme:light}' +
+  ':where(html){background-image:linear-gradient(transparent,transparent)}' +
+  'html{overflow:auto!important}' +
+  // A neutral thumb on no track: the light scheme would paint a bright scrollbar on the
+  // dark pane, and the frame can't read the app's tokens.
+  ':where(html){scrollbar-color:rgb(128 128 128/.5) transparent;scrollbar-width:thin}' +
+  'body{overflow:visible!important}' +
+  ':where(body){margin:0;padding:8px;overflow-wrap:anywhere;word-break:break-word}' +
+  ':where(body:not([bgcolor])){background-color:#fff}' +
+  ':where(body:not([text])){color:#000}' +
+  'img,video{max-width:100%!important}' +
+  'img[width],img[style*="width"],video{height:auto!important}' +
+  'table{max-width:100%!important}' +
+  ':where(div,center,p,blockquote,section,article,header,footer,main,aside,figure,h1,h2,h3,h4,h5,h6,ul,ol,dl){max-width:100%}' +
+  ':where(pre){white-space:pre-wrap}' +
+  `img[${MISSING}]{visibility:hidden}` +
+  '</style>'
 
 /** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style. */
 export function buildMailDocument(sanitizedHtml: string, { remote }: { remote: boolean }): string {

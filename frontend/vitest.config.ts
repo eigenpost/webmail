@@ -14,6 +14,9 @@ export default defineConfig({
   test: {
     environment: 'jsdom',
     passWithNoTests: true,
+    // Tests stub CSS imports to empty; index.css is let through so theme-contrast.test.ts
+    // can read the theme tokens (`?raw`) and compute their contrast.
+    css: { include: [/\/src\/index\.css/] },
     setupFiles: ['./src/test-setup.ts'],
     testTimeout: 15000,
     hookTimeout: 15000,

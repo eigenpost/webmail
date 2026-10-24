@@ -28,6 +28,7 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useNotify } from '@/context/notify-context'
 import { ApiError, copyMessage, isUidValidityChanged } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
+import { folderDisplayName, folderRole } from '@/lib/folder-role'
 
 export interface CopyToFolderDialogProps {
   open: boolean
@@ -91,7 +92,12 @@ export function CopyToFolderDialog({
 
   // Copying a message into the folder it's already in isn't a meaningful action
   // (spec.md's Edge Cases) — excluded here rather than left for the server to reject.
-  const destinations = (folders ?? []).filter((candidate) => candidate.name !== folder)
+  const destinations = (folders ?? [])
+    .filter((candidate) => candidate.name !== folder)
+    .map((candidate) => ({
+      value: candidate.name,
+      label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
+    }))
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
@@ -110,7 +116,8 @@ export function CopyToFolderDialog({
       const result = await copyMessage(accountId, folder, uid, destFolder, uidValidity)
       onCopied?.({ destFolder, newUid: result.newUid })
       handleOpenChange(false)
-      notify({ tone: 'success', text: `Copied to ${destFolder}`, startedAt })
+      const label = destinations.find((candidate) => candidate.value === destFolder)?.label ?? destFolder
+      notify({ tone: 'success', text: `Copied to ${label}`, startedAt })
     } catch (err) {
       setState({ status: 'error', message: describeCopyError(err) })
       if (isUidValidityChanged(err)) onUidValidityChanged?.()
@@ -138,14 +145,19 @@ export function CopyToFolderDialog({
           {noDestinationsAvailable ? (
             <p className="text-sm text-muted-foreground">No other folders are available to copy into.</p>
           ) : (
-            <Select value={destFolder} onValueChange={(value) => setDestFolder(value ?? '')} disabled={pending}>
+            <Select
+              value={destFolder}
+              onValueChange={(value) => setDestFolder(value ?? '')}
+              items={destinations}
+              disabled={pending}
+            >
               <SelectTrigger id={`${formId}-dest-folder`} className="w-full">
                 <SelectValue placeholder="Choose a folder…" />
               </SelectTrigger>
               <SelectContent>
                 {destinations.map((candidate) => (
-                  <SelectItem key={candidate.name} value={candidate.name}>
-                    <span className="truncate">{candidate.name}</span>
+                  <SelectItem key={candidate.value} value={candidate.value} title={candidate.value}>
+                    <span className="truncate">{candidate.label}</span>
                   </SelectItem>
                 ))}
               </SelectContent>

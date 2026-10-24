@@ -20,6 +20,8 @@ import {
   FileArchiveIcon,
   FileIcon,
   FileTextIcon,
+  FlagIcon,
+  FlagOffIcon,
   FolderInputIcon,
   ForwardIcon,
   PaperclipIcon,
@@ -56,12 +58,15 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
+import { formatFullDate } from '@/lib/format-date'
+import { MessageHeader, type HeaderAddress } from '@/components/message-header'
 import {
   attributionLine,
   conversationReferences,
   forwardHeaderBlock,
   forwardSubject,
   formatAddressList,
+  parseAddressList,
   replyRecipients,
   replySubject,
   type ReplyMode,
@@ -98,13 +103,14 @@ import type { ComposeInitialValues } from '@/components/compose-view'
 import type {
   ApiErrorCode,
   Envelope,
+  EnvelopeAddress,
   Folder,
   MessagePart,
   MessageStructure,
   OriginAction,
   SpecialFolders,
 } from '@/lib/api-types'
-import { folderIgnoresReadState } from '@/lib/folder-role'
+import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
@@ -122,6 +128,7 @@ function ToolbarIconButton({
   disabled,
   className,
   buttonRef,
+  labelled,
   children,
 }: {
   label: string
@@ -129,6 +136,8 @@ function ToolbarIconButton({
   disabled?: boolean
   className?: string
   buttonRef?: Ref<HTMLButtonElement>
+  /** Shows `label` beside the icon when the header has this much room. */
+  labelled?: LabelRoom
   children: React.ReactNode
 }) {
   return (
@@ -143,11 +152,12 @@ function ToolbarIconButton({
             onClick={onClick}
             disabled={disabled}
             aria-label={label}
-            className={className}
+            className={cn(labelled && LABELLED[labelled].button, className)}
           />
         }
       >
         {children}
+        {labelled && <span className={LABELLED[labelled].text}>{label}</span>}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
@@ -195,7 +205,7 @@ export interface MessageViewProps {
   /** Every connected mailbox's address, lower-cased: a reply never goes to these
    * (specs/018 research R3). */
   ownAddresses?: string[]
-  /** Called with the compose's initial values when Reply, Reply All, Forward or
+  /** Called with the compose's initial values when Reply, Reply all, Forward or
    * Forward as attachment is chosen — `App.tsx` passes them to `ComposeView`. */
   onReply?: (initialValues: ComposeInitialValues) => void
   /** Called after a successful archive/delete of the currently open message, so
@@ -216,6 +226,10 @@ export interface MessageViewProps {
    * stale row flowing back through `onSelectMessage` could re-trigger auto-mark-read
    * and silently undo the very thing this button just did. */
   onMarkedUnread?: (folder: string, uid: number) => void
+  /** The open message's flags when it was listed; Flag/Unflag starts from these. */
+  flags?: string[]
+  /** Called after Flag/Unflag succeeds, so the list's row shows the same state. */
+  onFlagsChanged?: (folder: string, uid: number, add: string[], remove: string[]) => void
   /** The body request for `folder:uid` succeeded (the message exists): `App.tsx`
    * marks it read then, so a missing message sends no flag request. */
   onLoaded?: (folder: string, uid: number) => void
@@ -244,36 +258,71 @@ export interface MessageViewProps {
   /** Back to the list, shown in the header when the message fills the content area
    * (below 1024 px, spec 015). */
   onBack?: () => void
-  /** The phone's menu button, at the start of the header. */
-  menuButton?: ReactNode
+  /** Rows are ticked in the list: the selection bar owns the message actions, so the
+   * toolbar keeps only Back, Previous/Next and the reply group (019 R12). */
+  listSelecting?: boolean
 }
 
-/** A header action, defined once and rendered as an icon button or a More item. */
-interface PaneAction {
+/** The message fills the pane (019 R13, as Gmail): toolbar, header, body and attachments
+ * span its width; an HTML mail centres itself on its own background, plain text keeps 72ch. */
+const READING_COLUMN = 'flex w-full flex-1 flex-col'
+
+/** Where a toolbar action folds into More as the header narrows. */
+type FoldSlot = 'replyAll' | 'forward' | 'archive' | 'delete' | 'flag'
+
+/** A header action, defined once and rendered as a toolbar button or a More item: a
+ * command, or a folder menu (Move). */
+type PaneAction = {
+  id: string
   label: string
   icon?: ReactNode
-  onSelect: () => void
   disabled?: boolean
   destructive?: boolean
+  /** A toolbar action that folds into More below its width; absent on Reply (never
+   * folds) and on actions that live in More. */
+  fold?: FoldSlot
+  /** Shows the label beside the icon when the header has room (Reply, Archive, Delete). */
+  labelled?: LabelRoom
+} & (
+  | { kind: 'command'; onSelect: () => void }
+  | { kind: 'folders'; destinations: { value: string; label: string }[]; onPick: (value: string) => void }
+)
+
+/** The pane width each folding action needs (spec 015: the header's own width, not the
+ * viewport's), so actions fold from the right end: Flag first, Reply all last; Reply
+ * never folds. Fine pointers use 28px buttons; coarse ones 44px, which need more room. */
+const FOLDS: Record<FoldSlot, string> = {
+  replyAll: 'hidden not-pointer-coarse:@min-[18rem]:inline-flex pointer-coarse:@min-[16rem]:inline-flex',
+  forward: 'hidden not-pointer-coarse:@min-[21rem]:inline-flex pointer-coarse:@min-[19rem]:inline-flex',
+  archive: 'hidden not-pointer-coarse:@min-[33rem]:inline-flex pointer-coarse:@min-[33rem]:inline-flex',
+  delete: 'hidden not-pointer-coarse:@min-[37rem]:inline-flex pointer-coarse:@min-[48rem]:inline-flex',
+  flag: 'hidden not-pointer-coarse:@min-[41rem]:inline-flex pointer-coarse:@min-[53rem]:inline-flex',
 }
 
-/** Folding buttons show while the header is wide enough for the three-track layout
- * and move into More below that (spec 015, contracts/layout.md): 32rem with a fine
- * pointer, 45rem with a coarse one, whose 44px buttons need that room. */
-const FOLDING_BUTTON =
-  'hidden not-pointer-coarse:@min-[32rem]:inline-flex pointer-coarse:@min-[45rem]:inline-flex'
+/** Which labels a toolbar button shows when the header has room: Reply's first, once
+ * every toolbar action shows, plus the label's own room; then Archive's and Delete's
+ * (019 R19), so as the header narrows they go before Reply's. Coarse pointers' 44px
+ * buttons need more room. */
+type LabelRoom = 'reply' | 'actions'
 
-/** The header row: a plain row when narrow, three tracks when wide (same widths as
- * `FOLDING_BUTTON`). */
-const HEADER_ROW =
-  'flex items-center gap-2 not-pointer-coarse:@min-[32rem]:grid not-pointer-coarse:@min-[32rem]:grid-cols-[1fr_auto_1fr] pointer-coarse:@min-[45rem]:grid pointer-coarse:@min-[45rem]:grid-cols-[1fr_auto_1fr]'
+const LABELLED: Record<LabelRoom, { button: string; text: string }> = {
+  reply: {
+    button:
+      'not-pointer-coarse:@min-[45rem]:w-auto not-pointer-coarse:@min-[45rem]:gap-1.5 not-pointer-coarse:@min-[45rem]:px-2.5 pointer-coarse:@min-[57rem]:w-auto pointer-coarse:@min-[57rem]:gap-1.5 pointer-coarse:@min-[57rem]:px-3',
+    text: 'hidden not-pointer-coarse:@min-[45rem]:inline pointer-coarse:@min-[57rem]:inline',
+  },
+  actions: {
+    button:
+      'not-pointer-coarse:@min-[56rem]:w-auto not-pointer-coarse:@min-[56rem]:gap-1.5 not-pointer-coarse:@min-[56rem]:px-2.5 pointer-coarse:@min-[68rem]:w-auto pointer-coarse:@min-[68rem]:gap-1.5 pointer-coarse:@min-[68rem]:px-3',
+    text: 'hidden not-pointer-coarse:@min-[56rem]:inline pointer-coarse:@min-[68rem]:inline',
+  },
+}
 
-/** The action group: pushed right in the plain row, its own track when wide. */
-const HEADER_ACTIONS =
-  'ml-auto flex shrink-0 items-center justify-self-end gap-0.5 not-pointer-coarse:@min-[32rem]:ml-0 pointer-coarse:@min-[45rem]:ml-0'
+/** The line between toolbar groups. */
+const GROUP_DIVIDER = 'mx-1 h-4 w-px shrink-0 bg-border'
 
 /** Previous/Next and the position fold into More below 28rem with a coarse pointer:
- * Back, the menu and four 44px actions fill a phone's header. */
+ * Back and four 44px actions fill a phone's header. */
 const NAV_FOLDS = 'pointer-coarse:@max-[28rem]:hidden'
 
 function isHidden(element: HTMLElement | null): boolean {
@@ -295,6 +344,11 @@ interface PaneMove {
 /** The Undo can never succeed: the message is no longer at its destination UID. */
 function isUndoTargetGone(err: unknown): boolean {
   return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
+}
+
+/** An envelope address as the header shows it, its name decoded. */
+function envelopeAddress(address: EnvelopeAddress): HeaderAddress {
+  return { name: address.name ? decodeEncodedWords(address.name) : '', email: address.email }
 }
 
 /** The structure headers `lib/reply.ts` reads. */
@@ -363,7 +417,7 @@ function htmlToText(html: string): string {
 function PlainTextBody({ text }: { text: string }) {
   const pieces = useMemo(() => linkify(text), [text])
   return (
-    <div className="text-sm whitespace-pre-wrap wrap-break-word">
+    <div className="max-w-[72ch] text-[15px] leading-relaxed whitespace-pre-wrap wrap-break-word">
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           <Fragment key={index}>{piece.text}</Fragment>
@@ -389,42 +443,36 @@ function viewBlobType(type: string, charset: string | undefined): string {
   return type
 }
 
-/** Maps an attachment's MIME type/filename to a file-type icon and a solid badge
- * color for the attachment preview cards below — a colored, at-a-glance file-type
- * cue (matching common webmail conventions, e.g. Outlook/Gmail) reads far better
- * than one flat paperclip glyph repeated for every attachment regardless of type. */
-function attachmentBadge(mimeType: string, filename: string | null): { Icon: typeof FileIcon; className: string } {
+/** The icon for an attachment's type, shown on a neutral tile: the icon alone tells
+ * the type. */
+function attachmentIcon(mimeType: string, filename: string | null): typeof FileIcon {
   const name = (filename ?? '').toLowerCase()
-  if (mimeType === 'application/pdf' || name.endsWith('.pdf')) {
-    return { Icon: FileTextIcon, className: 'bg-red-500' }
-  }
+  if (mimeType === 'application/pdf' || name.endsWith('.pdf')) return FileTextIcon
   if (
     mimeType.includes('zip') ||
     mimeType.includes('compressed') ||
     mimeType.includes('tar') ||
     /\.(zip|rar|7z|tar|gz)$/.test(name)
   ) {
-    return { Icon: FileArchiveIcon, className: 'bg-emerald-500' }
+    return FileArchiveIcon
   }
-  if (mimeType.startsWith('image/')) {
-    return { Icon: ImageIcon, className: 'bg-violet-500' }
-  }
-  if (mimeType.startsWith('text/') || mimeType.includes('word') || mimeType.includes('document')) {
-    return { Icon: FileTextIcon, className: 'bg-sky-500' }
-  }
-  return { Icon: FileIcon, className: 'bg-muted-foreground/70' }
+  if (mimeType.startsWith('image/')) return ImageIcon
+  if (mimeType.startsWith('text/') || mimeType.includes('word') || mimeType.includes('document')) return FileTextIcon
+  return FileIcon
 }
 
 /** The message's HTML in a frame without scripts or same-origin: links (forced to
  * `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`. The
- * frame fills the pane and scrolls inside; it stays light in dark mode. */
+ * frame fills the reading column and scrolls inside. Its canvas is transparent: the mail's white sheet
+ * ends where the mail ends. The light scheme matches the frame document's (`BASE_STYLE`); a
+ * mismatch makes browsers paint an opaque canvas behind the frame. */
 function MailFrame({ srcDoc }: { srcDoc: string }) {
   return (
     <iframe
       title="Message content"
       srcDoc={srcDoc}
       sandbox="allow-popups allow-popups-to-escape-sandbox"
-      className="h-full w-full border-0 bg-white scheme-light"
+      className="h-full w-full border-0 bg-transparent scheme-light"
     />
   )
 }
@@ -465,6 +513,8 @@ export function MessageView({
   onMessageRestored,
   onMoveStart,
   onMarkedUnread,
+  flags,
+  onFlagsChanged,
   onLoaded,
   onNotFound,
   onFoldersChanged,
@@ -476,7 +526,7 @@ export function MessageView({
   gone = false,
   onBackToList,
   onBack,
-  menuButton,
+  listSelecting = false,
 }: MessageViewProps) {
   // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
   // shown only while its message is the open one, never for a later message (R5).
@@ -512,10 +562,14 @@ export function MessageView({
   // Back is for the one-pane layout only (below 1024 px, spec 015).
   const layoutMode = useLayoutMode()
   const showBack = onBack !== undefined && layoutMode !== 'desktop'
-  // Whether the header was narrow when More last opened: its folding buttons are
-  // hidden by the container query, so More lists them instead.
-  const foldProbeRef = useRef<HTMLButtonElement>(null)
-  const [folded, setFolded] = useState(false)
+  // Phones get the compact header (019 R15): the mail keeps most of the screen.
+  const compact = layoutMode === 'phone'
+  // The toolbar's folding buttons, and which of them the container query hid when
+  // More last opened: More lists those instead.
+  const foldingRefs = useRef(new Map<string, HTMLElement>())
+  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
+  // Flag/Unflag's result for a message, until another message opens.
+  const [flagOverride, setFlagOverride] = useState<{ key: string; flagged: boolean } | null>(null)
   // The same for Previous/Next.
   const navProbeRef = useRef<HTMLDivElement>(null)
   const [navFolded, setNavFolded] = useState(false)
@@ -608,7 +662,12 @@ export function MessageView({
   }
 
   if (uid === null || folder === null) {
-    return <div className="p-3 text-sm text-muted-foreground">Select a message to view</div>
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+        <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
+        <p className="text-sm">No message selected</p>
+      </div>
+    )
   }
 
   // The header/toolbar below renders regardless of `state.status` — it only needs
@@ -624,7 +683,12 @@ export function MessageView({
   const subject = envelope?.subject || headers?.subject || '(no subject)'
   const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? '(unknown sender)')
   const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
-  let dateLabel = envelope?.date ?? headers?.date ?? ''
+  const rawDate = envelope?.date ?? headers?.date ?? ''
+  // formatFullDate returns unparseable input unchanged.
+  const dateLabel = rawDate ? formatFullDate(rawDate) : ''
+  const headerFrom = envelope ? envelope.from.map(envelopeAddress) : headers ? parseAddressList(headers.from) : null
+  const headerTo = envelope ? envelope.to.map(envelopeAddress) : parseAddressList(headers?.to)
+  const headerCc = envelope ? (envelope.cc ?? []).map(envelopeAddress) : parseAddressList(headers?.cc)
   const attachments =
     state.status === 'done'
       ? listedAttachments(state.structure, state.body.kind === 'html' ? state.body.referenced : new Set())
@@ -636,10 +700,6 @@ export function MessageView({
     sanitized.blockedCount > 0 &&
     !allowRemote &&
     !(sender !== null && trustedSenders.state.status === 'loading')
-  const parsedDate = new Date(dateLabel)
-  if (dateLabel && !Number.isNaN(parsedDate.getTime())) {
-    dateLabel = parsedDate.toLocaleString()
-  }
 
   // A message in the Archive folder itself: Archive becomes Unarchive (move back to
   // INBOX) — archiving an already-archived message isn't a real action.
@@ -795,6 +855,31 @@ export function MessageView({
     }
   }
 
+  const flagged =
+    flagOverride !== null && flagOverride.key === currentKey
+      ? flagOverride.flagged
+      : (flags?.includes('\\Flagged') ?? false)
+
+  /** Flag/Unflag: the same per-message flags call as Mark unread; the list's row
+   * follows through `onFlagsChanged`. */
+  async function handleToggleFlag() {
+    const key = currentKey
+    const next = !flagged
+    const add = next ? ['\\Flagged'] : []
+    const remove = next ? [] : ['\\Flagged']
+    setActionPending(true)
+    const startedAt = Date.now()
+    try {
+      await setMessageFlags(accountId, currentFolder, currentUid, add, remove, uidValidity)
+      setFlagOverride({ key, flagged: next })
+      onFlagsChanged?.(currentFolder, currentUid, add, remove)
+    } catch (err) {
+      showActionError(err, startedAt)
+    } finally {
+      setActionPending(false)
+    }
+  }
+
   /** The original's text for quoting: the text body (fetched now when HTML is
    * shown), else the HTML's text. Null while loading or with no body. */
   async function originalText(): Promise<string | null> {
@@ -844,7 +929,7 @@ export function MessageView({
     }
   }
 
-  /** Reply and Reply All (specs/018 R3/R4): recipients from `lib/reply.ts`, the
+  /** Reply and Reply all (specs/018 R3/R4): recipients from `lib/reply.ts`, the
    * attribution line in the browser's locale and time zone, the text quoted. */
   async function handleReply(mode: ReplyMode) {
     const original = replyOriginal()
@@ -1095,80 +1180,183 @@ export function MessageView({
   }
 
   const loaded = state.status === 'done'
-  const replyAction: PaneAction = {
-    label: 'Reply',
-    icon: <ReplyIcon />,
-    onSelect: () => void handleReply('reply'),
-    disabled: !loaded,
-  }
-  const replyAllAction: PaneAction = {
-    label: 'Reply All',
-    icon: <ReplyAllIcon />,
-    onSelect: () => void handleReply('replyAll'),
-    disabled: !loaded,
-  }
-  const archiveAction: PaneAction | null = specialFolders?.archive
-    ? {
-        label: isViewingArchive ? 'Unarchive' : 'Archive',
-        icon: isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-        onSelect: () => void handleArchiveToggle(),
-        disabled: actionPending,
-      }
-    : null
-  const deleteAction: PaneAction | null = specialFolders?.trash
-    ? { label: 'Delete', icon: <Trash2Icon />, onSelect: () => void handleDelete(), disabled: actionPending }
-    : null
-  const markUnreadAction: PaneAction | null = showsReadState
-    ? { label: 'Mark unread', icon: <MailIcon />, onSelect: () => void handleMarkUnread(), disabled: actionPending }
-    : null
-  // Buttons while the header is wide, the top of More while it is narrow.
-  const foldingActions = [replyAllAction, markUnreadAction].filter((action) => action !== null)
-  // Always in More.
-  const menuGroups: PaneAction[][] = [
-    [
-      { label: 'Forward', icon: <ForwardIcon />, onSelect: () => void handleForward(), disabled: !loaded },
-      {
-        label: 'Forward as attachment',
-        icon: <PaperclipIcon />,
-        onSelect: handleForwardAsAttachment,
-        disabled: !loaded || uidValidity === undefined,
-      },
-      { label: 'Download', icon: <DownloadIcon />, onSelect: () => void handleDownload(), disabled: !loaded },
-      { label: 'Print', icon: <PrinterIcon />, onSelect: handlePrint, disabled: !loaded },
-    ],
-    [{ label: 'View raw source', onSelect: () => void handleViewRaw() }],
-    [{ label: 'Copy to folder', icon: <CopyIcon />, onSelect: () => setCopyDialogOpen(true) }],
-  ]
-  const moveDestinations = (folders ?? []).filter(
-    (candidate) => candidate.name !== currentFolder && !isComposeOnlyFolder(candidate),
-  )
-  const permanentDeleteAction: PaneAction | null = isViewingTrash
-    ? {
-        label: 'Permanently delete',
-        icon: <Trash2Icon />,
-        onSelect: () => setPermanentDeleteOpen(true),
-        destructive: true,
-      }
-    : null
+  const moveDestinations = (folders ?? [])
+    .filter((candidate) => candidate.name !== currentFolder && !isComposeOnlyFolder(candidate))
+    .map((candidate) => ({
+      value: candidate.name,
+      label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
+    }))
+  const command = (
+    id: string,
+    label: string,
+    icon: ReactNode,
+    onSelect: () => void,
+    options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean; labelled?: LabelRoom } = {},
+  ): PaneAction => ({ kind: 'command', id, label, icon, onSelect, ...options })
 
-  function actionButton(action: PaneAction, options: { folds?: boolean; ref?: Ref<HTMLButtonElement> } = {}) {
+  const moveAction: PaneAction | null =
+    moveDestinations.length > 0
+      ? {
+          kind: 'folders',
+          id: 'move',
+          label: 'Move',
+          icon: <FolderInputIcon />,
+          disabled: actionPending,
+          destinations: moveDestinations,
+          onPick: (destFolder) => void moveOpenMessage(destFolder, 'moved'),
+        }
+      : null
+
+  // The toolbar, in groups, left to right (019 R14). `fold` actions move into the top of
+  // More as the header narrows, from the right end; Reply stays. While rows are ticked
+  // in the list only the reply group shows, unfolded, since More is gone (019 R12).
+  const replyGroup: PaneAction[] = [
+    command('reply', 'Reply', <ReplyIcon />, () => void handleReply('reply'), { disabled: !loaded, labelled: 'reply' }),
+    command('replyAll', 'Reply all', <ReplyAllIcon />, () => void handleReply('replyAll'), {
+      disabled: !loaded,
+      fold: 'replyAll',
+    }),
+    command('forward', 'Forward', <ForwardIcon />, () => void handleForward(), { disabled: !loaded, fold: 'forward' }),
+  ]
+  const messageGroup: PaneAction[] = [
+    specialFolders?.archive
+      ? command(
+          'archive',
+          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+          () => void handleArchiveToggle(),
+          { disabled: actionPending, fold: 'archive', labelled: 'actions' },
+        )
+      : null,
+    specialFolders?.trash
+      ? command('delete', 'Delete', <Trash2Icon />, () => void handleDelete(), {
+          disabled: actionPending,
+          fold: 'delete',
+          labelled: 'actions',
+        })
+      : null,
+    command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
+      disabled: actionPending,
+      fold: 'flag',
+    }),
+  ].filter((action) => action !== null)
+  const toolbarGroups: PaneAction[][] = listSelecting
+    ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
+    : [replyGroup, messageGroup]
+  const toolbarActions = toolbarGroups.flat()
+  // Always in More; Move first.
+  const menuGroups: PaneAction[][] = [
+    ...(moveAction ? [[moveAction]] : []),
+    [
+      command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, handleForwardAsAttachment, {
+        disabled: !loaded || uidValidity === undefined,
+      }),
+      ...(showsReadState
+        ? [command('markUnread', 'Mark unread', <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
+        : []),
+    ],
+    [
+      command('download', 'Download', <DownloadIcon />, () => void handleDownload(), { disabled: !loaded }),
+      command('print', 'Print', <PrinterIcon />, handlePrint, { disabled: !loaded }),
+      command('raw', 'View raw source', null, () => void handleViewRaw()),
+    ],
+    [command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))],
+    ...(isViewingTrash
+      ? [
+          [
+            command('permanentDelete', 'Permanently delete', <Trash2Icon />, () => setPermanentDeleteOpen(true), {
+              destructive: true,
+            }),
+          ],
+        ]
+      : []),
+  ]
+  const foldedActions = toolbarActions.filter((action) => folded.has(action.id))
+
+  /** Keeps a folding button's element, to tell when the container query hid it. */
+  function foldingRef(action: PaneAction) {
+    if (action.fold === undefined) return undefined
+    return (element: HTMLElement | null) => {
+      if (element) foldingRefs.current.set(action.id, element)
+      else foldingRefs.current.delete(action.id)
+    }
+  }
+
+  function actionButton(action: PaneAction) {
+    const className = action.fold ? FOLDS[action.fold] : undefined
+    if (action.kind === 'command') {
+      return (
+        <ToolbarIconButton
+          key={action.id}
+          label={action.label}
+          onClick={action.onSelect}
+          disabled={action.disabled}
+          className={className}
+          buttonRef={foldingRef(action)}
+          labelled={action.labelled}
+        >
+          {action.icon}
+        </ToolbarIconButton>
+      )
+    }
     return (
-      <ToolbarIconButton
-        label={action.label}
-        onClick={action.onSelect}
-        disabled={action.disabled}
-        className={options.folds ? FOLDING_BUTTON : undefined}
-        buttonRef={options.ref}
-      >
-        {action.icon}
-      </ToolbarIconButton>
+      <DropdownMenu key={action.id}>
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <DropdownMenuTrigger
+                render={
+                  <Button
+                    ref={foldingRef(action)}
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    aria-label={action.label}
+                    disabled={action.disabled}
+                    className={className}
+                  />
+                }
+              />
+            }
+          >
+            {action.icon}
+          </TooltipTrigger>
+          <TooltipContent>{action.label}</TooltipContent>
+        </Tooltip>
+        <DropdownMenuContent align="end" className="w-auto max-w-72">
+          {destinationItems(action)}
+        </DropdownMenuContent>
+      </DropdownMenu>
     )
   }
 
+  function destinationItems(action: Extract<PaneAction, { kind: 'folders' }>) {
+    return action.destinations.map((destination) => (
+      <DropdownMenuItem
+        key={destination.value}
+        title={destination.value}
+        onClick={() => action.onPick(destination.value)}
+      >
+        <span className="truncate">{destination.label}</span>
+      </DropdownMenuItem>
+    ))
+  }
+
   function actionItem(action: PaneAction) {
+    if (action.kind === 'folders') {
+      return (
+        <DropdownMenuSub key={action.id}>
+          <DropdownMenuSubTrigger disabled={action.disabled}>
+            {action.icon}
+            {action.label}
+          </DropdownMenuSubTrigger>
+          <DropdownMenuSubContent className="max-w-72">{destinationItems(action)}</DropdownMenuSubContent>
+        </DropdownMenuSub>
+      )
+    }
     return (
       <DropdownMenuItem
-        key={action.label}
+        key={action.id}
         variant={action.destructive ? 'destructive' : 'default'}
         onClick={action.onSelect}
         disabled={action.disabled}
@@ -1179,281 +1367,271 @@ export function MessageView({
     )
   }
 
+  /** The line before a group, shown while the group's first button is. */
+  function groupDivider(group: PaneAction[]) {
+    const first = group[0]
+    if (first === undefined) return null
+    return <span aria-hidden="true" className={cn(GROUP_DIVIDER, first.fold && FOLDS[first.fold])} />
+  }
+
   return (
     <div className="flex h-full min-w-0 flex-col overflow-auto">
-      {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
-      <div className="@container flex flex-col gap-1 border-b p-3">
-        {/* Narrow: a plain row (Back and the menu first, actions pushed right). Wide:
-            three tracks, the outer two pinned to equal `1fr` widths so the nav cluster
-            in the middle sits truly centered on the bar's full width, regardless of how
-            wide the action-icon group on the right ends up being. */}
-        <div className={HEADER_ROW}>
-          <div className="flex items-center gap-0.5">
-            {showBack && (
-              <ToolbarIconButton label="Back" onClick={onBack}>
-                <ArrowLeftIcon />
-              </ToolbarIconButton>
-            )}
-            {menuButton}
-          </div>
-          <div ref={navProbeRef} className={cn('flex shrink-0 items-center justify-self-center gap-0.5', NAV_FOLDS)}>
-            <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
-              <ChevronLeftIcon />
-            </ToolbarIconButton>
-            {positionLabel && (
-              <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground">{positionLabel}</span>
-            )}
-            <ToolbarIconButton label="Next message" onClick={onNext} disabled={!hasNext}>
-              <ChevronRightIcon />
-            </ToolbarIconButton>
-          </div>
-          <div className={HEADER_ACTIONS}>
-            {actionButton(replyAction)}
-            {actionButton(replyAllAction, { folds: true, ref: foldProbeRef })}
-            {archiveAction && actionButton(archiveAction)}
-            {deleteAction && actionButton(deleteAction)}
-            {markUnreadAction && actionButton(markUnreadAction, { folds: true })}
-            <DropdownMenu
-              onOpenChange={(open) => {
-                if (!open) return
-                setFolded(isHidden(foldProbeRef.current))
-                setNavFolded(isHidden(navProbeRef.current))
-              }}
-            >
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />}
-                    />
-                  }
-                >
-                  <MoreVerticalIcon />
-                </TooltipTrigger>
-                <TooltipContent>More</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="w-auto">
-                {navFolded && (
-                  <>
-                    <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
-                      <ChevronLeftIcon />
-                      Previous message
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
-                      <ChevronRightIcon />
-                      Next message
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
+      <div className={READING_COLUMN}>
+        {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
+        <div className={cn('@container flex flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
+          {/* Navigation on the left (Back, Previous, "N of M", Next), actions pushed right. */}
+          <div className="flex items-center gap-2">
+            <div className="flex min-w-0 items-center gap-0.5">
+              {showBack && (
+                <ToolbarIconButton label="Back" onClick={onBack}>
+                  <ArrowLeftIcon />
+                </ToolbarIconButton>
+              )}
+              <div
+                ref={navProbeRef}
+                className={cn('flex shrink-0 items-center gap-0.5', !listSelecting && NAV_FOLDS)}
+              >
+                <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
+                  <ChevronLeftIcon />
+                </ToolbarIconButton>
+                {positionLabel && (
+                  <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+                    {positionLabel}
+                  </span>
                 )}
-                {folded && (
-                  <>
-                    {foldingActions.map(actionItem)}
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                {menuGroups.map((group, index) => (
-                  <Fragment key={group[0].label}>
-                    {index > 0 && <DropdownMenuSeparator />}
-                    {group.map(actionItem)}
-                  </Fragment>
-                ))}
-                {moveDestinations.length > 0 && (
-                  <DropdownMenuSub>
-                    <DropdownMenuSubTrigger disabled={actionPending}>
-                      <FolderInputIcon />
-                      Move to
-                    </DropdownMenuSubTrigger>
-                    <DropdownMenuSubContent>
-                      {moveDestinations.map((candidate) => (
-                        <DropdownMenuItem
-                          key={candidate.name}
-                          onClick={() => void moveOpenMessage(candidate.name, 'moved')}
-                        >
-                          <span className="truncate">{candidate.name}</span>
-                        </DropdownMenuItem>
-                      ))}
-                    </DropdownMenuSubContent>
-                  </DropdownMenuSub>
-                )}
-                {permanentDeleteAction && (
-                  <>
-                    <DropdownMenuSeparator />
-                    {actionItem(permanentDeleteAction)}
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
-        </div>
-        <h1 className="text-base font-semibold wrap-break-word">{decodeEncodedWords(subject)}</h1>
-        <div className="flex min-w-0 flex-col gap-0.5 text-xs text-muted-foreground">
-          <span className="truncate" title={decodeEncodedWords(from)}>
-            <span className="font-medium text-foreground">From:</span> {decodeEncodedWords(from)}
-          </span>
-          {to && (
-            <span className="truncate" title={decodeEncodedWords(to)}>
-              <span className="font-medium text-foreground">To:</span> {decodeEncodedWords(to)}
-            </span>
-          )}
-          {dateLabel && <span>{dateLabel}</span>}
-        </div>
-      </div>
-
-      {state.status === 'loading' && (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
-          <span className="sr-only">Loading message…</span>
-          {/* Two loose "paragraphs" of varied-width bars — reads as body text still
-              streaming in, rather than the old single uniform block that made sense
-              when this replaced the whole pane (header/subject were skeletons too
-              back then) but just looks like leftover filler now that the header
-              renders for real above this immediately. */}
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-5/6" />
-            <Skeleton className="h-3 w-full" />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-2/3" />
-          </div>
-        </div>
-      )}
-
-      {state.status === 'error' && (
-        <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
-          {state.code === 'imap_unavailable'
-            ? 'Server unreachable'
-            : state.code === 'reauth_required'
-              ? 'Sign in again'
-              : state.code === 'not_found'
-                ? 'Message not found'
-                : 'Something went wrong loading this message.'}
-        </div>
-      )}
-
-      {state.status === 'done' && (
-        <>
-          {showRemoteBar && (
-            <RemoteContentBar
-              onLoad={() => setRemoteFor(currentKey)}
-              trustAction={
-                sender !== null && (
-                  <Button
-                    type="button"
-                    variant="outline"
-                    size="xs"
-                    className="max-w-56"
-                    disabled={trustingFor === currentKey}
-                    onClick={() => void handleTrustSender(sender)}
-                  >
-                    <span className="truncate">{`Always from ${sender}`}</span>
-                  </Button>
-                )
-              }
-            />
-          )}
-          {/* HTML fills the pane and scrolls in its frame; text keeps its height so the
-              pane scrolls instead of the text running under the attachments. */}
-          <div className={cn('flex-1 p-3', state.body.kind === 'html' && 'min-h-0')}>
-            {state.body.kind === 'html' && sanitized !== null ? (
-              <MailFrame srcDoc={sanitized.document} />
-            ) : state.body.kind === 'text' ? (
-              <PlainTextBody text={state.body.text} />
-            ) : attachments.length > 0 ? null : (
-              <p className="text-sm text-muted-foreground">No content</p>
-            )}
-          </div>
-
-          {attachments.length > 0 && (
-            <div className="flex flex-col gap-1.5 border-t p-3">
-              <h2 className="text-xs font-medium text-muted-foreground">
-                {attachments.length} attachment{attachments.length > 1 ? 's' : ''}
-              </h2>
-              <ul className="flex flex-wrap gap-2">
-                {attachments.map((part) => {
-                  const { Icon, className: badgeClassName } = attachmentBadge(part.type, part.filename ?? null)
-                  const name = attachmentName(part)
-                  // Safe types open in a tab (with a separate Download); the rest download.
-                  const opens = viewableType(part.type) !== null
-                  return (
-                    <li
-                      key={part.path}
-                      className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70"
-                    >
-                      {/* Buttons, not links: the part URL needs the `Authorization`
-                          header (see `downloadAuthorizedFile` in lib/api.ts). */}
-                      <button
-                        type="button"
-                        onClick={() => void (opens ? handleAttachmentOpen(part) : handleAttachmentSave(part))}
-                        aria-label={opens ? `Open ${name}` : `Download ${name}`}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
-                      >
-                        <span
-                          className={`flex size-9 shrink-0 items-center justify-center rounded-md text-white ${badgeClassName}`}
-                        >
-                          <Icon className="size-4" aria-hidden="true" />
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-sm font-medium text-foreground">{name}</span>
-                          <span className="text-xs text-muted-foreground">
-                            {formatBytes(approxDecodedSize(part))}
-                          </span>
-                        </span>
-                        {!opens && (
-                          <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
-                        )}
-                      </button>
-                      {opens && (
-                        <Button
-                          type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={`Download ${name}`}
-                          onClick={() => void handleAttachmentSave(part)}
-                          className="mr-1.5 text-muted-foreground"
-                        >
-                          <DownloadIcon />
-                        </Button>
-                      )}
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          )}
-
-          {showRaw && (
-            <div className="border-t">
-              <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
-                <span className="text-xs font-medium text-muted-foreground">Raw source</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => setShowRaw(false)}
-                  aria-label="Close raw source"
-                >
-                  <XIcon />
-                </Button>
+                <ToolbarIconButton label="Next message" onClick={onNext} disabled={!hasNext}>
+                  <ChevronRightIcon />
+                </ToolbarIconButton>
               </div>
-              {raw?.key === currentKey && raw.text !== null ? (
-                <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
-              ) : raw?.key === currentKey && raw.failed ? (
-                <p role="alert" className="p-3 text-sm text-destructive">
-                  Couldn&apos;t load the source
-                </p>
-              ) : (
-                <div role="status" className="p-3">
-                  <span className="sr-only">Loading source…</span>
-                  <Skeleton className="h-3 w-2/3" />
-                </div>
+            </div>
+            <div role="toolbar" aria-label="Message actions" className="ml-auto flex shrink-0 items-center gap-0.5">
+              {toolbarGroups.map((group, index) => (
+                <Fragment key={group[0]?.id ?? index}>
+                  {index > 0 && groupDivider(group)}
+                  {group.map(actionButton)}
+                </Fragment>
+              ))}
+              {/* Before More while the whole reply group shows. */}
+              {!listSelecting && <span aria-hidden="true" className={cn(GROUP_DIVIDER, FOLDS.forward)} />}
+              {!listSelecting && (
+                <DropdownMenu
+                  onOpenChange={(open) => {
+                    if (!open) return
+                    const hidden = new Set<string>()
+                    for (const [id, element] of foldingRefs.current) if (isHidden(element)) hidden.add(id)
+                    setFolded(hidden)
+                    setNavFolded(isHidden(navProbeRef.current))
+                  }}
+                >
+                  <Tooltip>
+                    <TooltipTrigger
+                      render={
+                        <DropdownMenuTrigger
+                          render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />}
+                        />
+                      }
+                    >
+                      <MoreVerticalIcon />
+                    </TooltipTrigger>
+                    <TooltipContent>More</TooltipContent>
+                  </Tooltip>
+                  <DropdownMenuContent align="end" className="w-auto">
+                    {navFolded && (
+                      <>
+                        <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
+                          <ChevronLeftIcon />
+                          Previous message
+                        </DropdownMenuItem>
+                        <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
+                          <ChevronRightIcon />
+                          Next message
+                        </DropdownMenuItem>
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    {foldedActions.length > 0 && (
+                      <>
+                        {foldedActions.map(actionItem)}
+                        <DropdownMenuSeparator />
+                      </>
+                    )}
+                    {menuGroups.map((group, index) => (
+                      <Fragment key={group[0].id}>
+                        {index > 0 && <DropdownMenuSeparator />}
+                        {group.map(actionItem)}
+                      </Fragment>
+                    ))}
+                  </DropdownMenuContent>
+                </DropdownMenu>
               )}
             </div>
-          )}
-        </>
-      )}
+          </div>
+          <MessageHeader
+            key={currentKey}
+            subject={subject}
+            from={headerFrom}
+            to={headerTo}
+            cc={headerCc}
+            date={rawDate}
+            ownAddresses={ownAddresses}
+            compact={compact}
+          />
+        </div>
+
+        {state.status === 'loading' && (
+          <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
+            <span className="sr-only">Loading message…</span>
+            {/* Two loose "paragraphs" of varied-width bars — reads as body text still
+                streaming in, rather than the old single uniform block that made sense
+                when this replaced the whole pane (header/subject were skeletons too
+                back then) but just looks like leftover filler now that the header
+                renders for real above this immediately. */}
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-5/6" />
+              <Skeleton className="h-3 w-full" />
+            </div>
+            <div className="flex flex-col gap-2">
+              <Skeleton className="h-3 w-full" />
+              <Skeleton className="h-3 w-2/3" />
+            </div>
+          </div>
+        )}
+
+        {state.status === 'error' && (
+          <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
+            {state.code === 'imap_unavailable'
+              ? 'Server unreachable'
+              : state.code === 'reauth_required'
+                ? 'Sign in again'
+                : state.code === 'not_found'
+                  ? 'Message not found'
+                  : 'Something went wrong loading this message.'}
+          </div>
+        )}
+
+        {state.status === 'done' && (
+          <>
+            {showRemoteBar && (
+              <RemoteContentBar
+                onLoad={() => setRemoteFor(currentKey)}
+                trustAction={
+                  sender !== null && (
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      className="max-w-56"
+                      disabled={trustingFor === currentKey}
+                      onClick={() => void handleTrustSender(sender)}
+                    >
+                      <span className="truncate">{`Always from ${sender}`}</span>
+                    </Button>
+                  )
+                }
+              />
+            )}
+            {/* HTML fills the column and scrolls in its frame, whose 8px body padding plus
+                `px-1` lines its text up with the header's; text keeps its height so the pane
+                scrolls instead of the text running under the attachments. */}
+            <div className={cn('flex-1', state.body.kind === 'html' && sanitized !== null ? 'min-h-0 p-1' : 'p-3')}>
+              {state.body.kind === 'html' && sanitized !== null ? (
+                <MailFrame srcDoc={sanitized.document} />
+              ) : state.body.kind === 'text' ? (
+                <PlainTextBody text={state.body.text} />
+              ) : attachments.length > 0 ? null : (
+                <p className="text-sm text-muted-foreground">No content</p>
+              )}
+            </div>
+
+            {attachments.length > 0 && (
+              <div className="flex flex-col gap-1.5 border-t p-3">
+                <h2 className="text-xs font-medium text-muted-foreground">
+                  {attachments.length} attachment{attachments.length > 1 ? 's' : ''}
+                </h2>
+                <ul className="flex flex-wrap gap-2">
+                  {attachments.map((part) => {
+                    const Icon = attachmentIcon(part.type, part.filename ?? null)
+                    const name = attachmentName(part)
+                    // Safe types open in a tab (with a separate Download); the rest download.
+                    const opens = viewableType(part.type) !== null
+                    return (
+                      <li
+                        key={part.path}
+                        className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70"
+                      >
+                        {/* Buttons, not links: the part URL needs the `Authorization`
+                            header (see `downloadAuthorizedFile` in lib/api.ts). */}
+                        <button
+                          type="button"
+                          onClick={() => void (opens ? handleAttachmentOpen(part) : handleAttachmentSave(part))}
+                          aria-label={opens ? `Open ${name}` : `Download ${name}`}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
+                        >
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+                            <Icon className="size-4" aria-hidden="true" />
+                          </span>
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span className="truncate text-sm font-medium text-foreground">{name}</span>
+                            <span className="text-xs text-muted-foreground">
+                              {formatBytes(approxDecodedSize(part))}
+                            </span>
+                          </span>
+                          {!opens && (
+                            <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                          )}
+                        </button>
+                        {opens && (
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={`Download ${name}`}
+                            onClick={() => void handleAttachmentSave(part)}
+                            className="mr-1.5 text-muted-foreground"
+                          >
+                            <DownloadIcon />
+                          </Button>
+                        )}
+                      </li>
+                    )
+                  })}
+                </ul>
+              </div>
+            )}
+
+            {showRaw && (
+              <div className="border-t">
+                <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
+                  <span className="text-xs font-medium text-muted-foreground">Raw source</span>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon-sm"
+                    onClick={() => setShowRaw(false)}
+                    aria-label="Close raw source"
+                  >
+                    <XIcon />
+                  </Button>
+                </div>
+                {raw?.key === currentKey && raw.text !== null ? (
+                  <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
+                ) : raw?.key === currentKey && raw.failed ? (
+                  <p role="alert" className="p-3 text-sm text-destructive">
+                    Couldn&apos;t load the source
+                  </p>
+                ) : (
+                  <div role="status" className="p-3">
+                    <span className="sr-only">Loading source…</span>
+                    <Skeleton className="h-3 w-2/3" />
+                  </div>
+                )}
+              </div>
+            )}
+          </>
+        )}
+      </div>
 
       <CopyToFolderDialog
         open={copyDialogOpen}

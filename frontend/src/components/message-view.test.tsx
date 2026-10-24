@@ -256,14 +256,14 @@ describe('MessageView', () => {
   it('renders a placeholder when uid is null', () => {
     render(<MessageView accountId="test" folder="INBOX" uid={null} />)
 
-    expect(screen.getByText(/select a message to view/i)).toBeInTheDocument()
+    expect(screen.getByText(/no message selected/i)).toBeInTheDocument()
     expect(fetch).not.toHaveBeenCalled()
   })
 
   it('renders a placeholder when folder is null', () => {
     render(<MessageView accountId="test" folder={null} uid={42} />)
 
-    expect(screen.getByText(/select a message to view/i)).toBeInTheDocument()
+    expect(screen.getByText(/no message selected/i)).toBeInTheDocument()
   })
 
   describe('opening (017)', () => {
@@ -881,7 +881,7 @@ describe('MessageView', () => {
   })
 
   describe('header actions', () => {
-    it('renders Reply, Archive, Delete, and Mark unread in that order when both special folders resolve', async () => {
+    it('renders Reply, Reply all, Forward, Archive, Delete and Flag in that order when both special folders resolve', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
@@ -891,8 +891,17 @@ describe('MessageView', () => {
       // Icon-only buttons: accessible name comes from aria-label, not visible text.
       const buttons = screen
         .getAllByRole('button')
-        .filter((b) => ['Reply', 'Archive', 'Delete', 'Mark unread'].includes(b.getAttribute('aria-label') ?? ''))
-      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual(['Reply', 'Archive', 'Delete', 'Mark unread'])
+        .filter((b) =>
+          ['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag'].includes(b.getAttribute('aria-label') ?? ''),
+        )
+      expect(buttons.map((b) => b.getAttribute('aria-label'))).toEqual([
+        'Reply',
+        'Reply all',
+        'Forward',
+        'Archive',
+        'Delete',
+        'Flag',
+      ])
     })
 
     it('hides Mark unread in Drafts', async () => {
@@ -912,7 +921,9 @@ describe('MessageView', () => {
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Mark unread' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      await screen.findByRole('menuitem', { name: /copy to folder/i })
+      expect(screen.queryByRole('menuitem', { name: 'Mark unread' })).not.toBeInTheDocument()
     })
 
     it('hides Archive when specialFolders.archive is null', async () => {
@@ -968,7 +979,9 @@ describe('MessageView', () => {
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
+      const unarchive = screen.getByRole('button', { name: 'Unarchive' })
+      expect(within(unarchive).getByText('Unarchive')).toHaveClass('hidden', 'not-pointer-coarse:@min-[56rem]:inline')
+      fireEvent.click(unarchive)
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 42, 'INBOX', 7))
     })
@@ -1068,7 +1081,8 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
 
       await waitFor(() =>
         expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 42, [], ['\\Seen'], 7),
@@ -1130,7 +1144,8 @@ describe('MessageView', () => {
       render(<MessageView accountId="test" folder="INBOX" uid={42} specialFolders={bothSpecialFolders} />)
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
 
       await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
     })
@@ -1240,7 +1255,8 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
       await waitFor(() => expect(bottomMessage('alert')).toHaveTextContent(/^Message not found/))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
       await waitFor(() =>
         expect(bottomMessage('alert')).toHaveTextContent(/^Something went wrong performing that action$/),
       )
@@ -1370,7 +1386,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
@@ -1401,7 +1417,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].cc).toBe('me@example.com')
@@ -1429,7 +1445,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       expect(onReply.mock.calls[0][0].cc).toBeUndefined()
@@ -1445,8 +1461,7 @@ describe('MessageView', () => {
 
     async function forward() {
       await waitFor(() => expect(screen.getByText('Original body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Forward' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
     }
 
     it('prefixes "Fwd:", quotes the original message, and fetches each attachment by its part path as a File', async () => {
@@ -1495,8 +1510,7 @@ describe('MessageView', () => {
 
       render(<MessageView accountId="test" folder="INBOX" uid={1} onReply={onReply} />)
       await screen.findByRole('button', { name: 'Open pasted.png' })
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Forward' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
 
       await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
       const initialValues = onReply.mock.calls[0][0]
@@ -1555,8 +1569,7 @@ describe('MessageView', () => {
       vi.mocked(fetch).mockImplementation(() => new Promise(() => {})) // never resolves
       render(<MessageView accountId="test" folder="INBOX" uid={1} />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      expect(await screen.findByRole('menuitem', { name: 'Forward' })).toHaveAttribute('data-disabled')
+      expect(screen.getByRole('button', { name: 'Forward' })).toBeDisabled()
     })
   })
 
@@ -1811,8 +1824,8 @@ describe('MessageView toolbar by pane width (015)', () => {
     return screen.findByRole('menu')
   }
 
-  it('keeps Reply, Archive, Delete and More as buttons at any pane width', async () => {
-    const primary = ['Reply', 'Archive', 'Delete', 'More']
+  it('keeps Reply and More as buttons at any pane width', async () => {
+    const primary = ['Reply', 'More']
     const wide = await renderView()
     for (const name of primary) expect(screen.getByRole('button', { name })).toBeInTheDocument()
     wide.unmount()
@@ -1822,28 +1835,28 @@ describe('MessageView toolbar by pane width (015)', () => {
     for (const name of primary) expect(screen.getByRole('button', { name })).toBeInTheDocument()
   })
 
-  it('wide: Reply All and Mark unread are buttons, not More items', async () => {
+  it('wide: Reply all and Forward are buttons, not More items', async () => {
     await renderView()
 
-    expect(screen.getByRole('button', { name: 'Reply All' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Mark unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Reply all' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Forward' })).toBeInTheDocument()
     const menu = await openMore()
-    expect(within(menu).queryByRole('menuitem', { name: 'Reply All' })).not.toBeInTheDocument()
-    expect(within(menu).queryByRole('menuitem', { name: 'Mark unread' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: 'Reply all' })).not.toBeInTheDocument()
+    expect(within(menu).queryByRole('menuitem', { name: 'Forward' })).not.toBeInTheDocument()
   })
 
-  it('narrow: Reply All in More replies exactly as the button does', async () => {
+  it('narrow: Reply all in More replies exactly as the button does', async () => {
     const wide = await renderView()
-    fireEvent.click(screen.getByRole('button', { name: 'Reply All' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Reply all' }))
     await waitFor(() => expect(wide.onReply).toHaveBeenCalledTimes(1))
     const fromButton = wide.onReply.mock.calls[0][0]
     wide.unmount()
 
     makeNarrow()
     const narrow = await renderView()
-    expect(screen.queryByRole('button', { name: 'Reply All' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Reply all' })).not.toBeInTheDocument()
     const menu = await openMore()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Reply All' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Reply all' }))
 
     await waitFor(() => expect(narrow.onReply).toHaveBeenCalledWith(fromButton))
     expect(fromButton.cc).toBe('Bob <bob@example.com>')
@@ -1852,7 +1865,8 @@ describe('MessageView toolbar by pane width (015)', () => {
   it('narrow: Mark unread in More sends the same flags as the button', async () => {
     mockedSetMessageFlags.mockResolvedValue(undefined)
     const wide = await renderView()
-    fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
     await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledTimes(1))
     const fromButton = mockedSetMessageFlags.mock.calls[0]
     wide.unmount()
@@ -1868,7 +1882,7 @@ describe('MessageView toolbar by pane width (015)', () => {
     expect(fromButton).toEqual(['test', 'INBOX', 42, [], ['\\Seen'], 7])
   })
 
-  it('moves the open message from More, offering neither its own folder nor Drafts', async () => {
+  it('moves the open message from Move, offering neither its own folder nor Drafts', async () => {
     mockedMoveMessage.mockResolvedValueOnce({ newUid: 3, uidValidity: 9 })
     const onMessageMoved = vi.fn()
     await renderView({
@@ -1877,7 +1891,7 @@ describe('MessageView toolbar by pane width (015)', () => {
     })
 
     const menu = await openMore()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move to' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move' }))
     const destinations = await screen.findAllByRole('menuitem', { name: /^(INBOX|Trash|Receipts|Drafts)$/ })
     expect(destinations.map((item) => item.textContent)).toEqual(['Trash', 'Receipts'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Receipts' }))
@@ -1949,7 +1963,7 @@ describe('reply and forward (spec 018)', () => {
   /** Renders the message, waits for its body, and runs `action` from the header or More. */
   async function run(
     headers: MessageStructureHeaders,
-    action: 'Reply' | 'Reply All' | 'Forward' | 'Forward as attachment',
+    action: 'Reply' | 'Reply all' | 'Forward' | 'Forward as attachment',
     props: Partial<ComponentProps<typeof MessageView>> = {},
   ) {
     serve({ ...textMessage('Hi there.', headers), uidValidity: 7 })
@@ -1966,7 +1980,7 @@ describe('reply and forward (spec 018)', () => {
       />,
     )
     await screen.findByText('Hi there.')
-    if (action === 'Reply' || action === 'Reply All') {
+    if (action !== 'Forward as attachment') {
       fireEvent.click(screen.getByRole('button', { name: action }))
     } else {
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
@@ -2011,7 +2025,7 @@ describe('reply and forward (spec 018)', () => {
     expect(values.origin).toEqual({ folder: 'Sent', uid: 42, uidValidity: 7, action: 'reply' })
   })
 
-  it('Reply All leaves out the addresses of every connected mailbox and duplicates', async () => {
+  it('Reply all leaves out the addresses of every connected mailbox and duplicates', async () => {
     const values = await run(
       {
         from: 'bob@example.net',
@@ -2020,14 +2034,14 @@ describe('reply and forward (spec 018)', () => {
         subject: 'Re: Lunch',
         messageId: '<orig-2@example.net>',
       },
-      'Reply All',
+      'Reply all',
     )
     expect(values.to).toBe('bob@example.net')
     expect(values.cc).toBe('carol@example.org, dave@example.net')
     expect(values.subject).toBe('Re: Lunch')
   })
 
-  it("Reply All leaves out an account's address when its login is only a local part", async () => {
+  it("Reply all leaves out an account's address when its login is only a local part", async () => {
     const values = await run(
       {
         from: 'bob@example.net',
@@ -2035,14 +2049,14 @@ describe('reply and forward (spec 018)', () => {
         subject: 'Lunch',
         messageId: '<orig-5@example.net>',
       },
-      'Reply All',
+      'Reply all',
       { ownAddresses: ['test@example.com'] },
     )
     expect(values.to).toBe('bob@example.net')
     expect(values.cc).toBe('carol@example.org')
   })
 
-  it('Reply All on mail the user sent keeps the original To and Cc, without the user', async () => {
+  it('Reply all on mail the user sent keeps the original To and Cc, without the user', async () => {
     const values = await run(
       {
         from: 'alice@example.com',
@@ -2050,7 +2064,7 @@ describe('reply and forward (spec 018)', () => {
         cc: 'dave@example.net, alice@example.com',
         subject: 'Project plan',
       },
-      'Reply All',
+      'Reply all',
       { folder: 'Sent' },
     )
     expect(values.to).toBe('carol@example.org')
@@ -2110,5 +2124,286 @@ describe('reply and forward (spec 018)', () => {
     await screen.findByText('Hi there.')
     fireEvent.click(screen.getByRole('button', { name: 'More' }))
     expect(await screen.findByRole('menuitem', { name: 'Forward as attachment' })).toHaveAttribute('data-disabled')
+  })
+})
+
+describe('MessageView one toolbar (spec 019 R7)', () => {
+  let foldStyle: HTMLStyleElement | null = null
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    serve(textMessage('Body.', { subject: 'Hello' }))
+    mockedListTrustedSenders.mockReset().mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    foldStyle?.remove()
+    foldStyle = null
+    vi.unstubAllGlobals()
+  })
+
+  /** jsdom has no container queries: hides the toolbar buttons whose fold width (the
+   * `@min-[…]` in their class) is one of `widths`, as a pane narrower than those does. */
+  function foldAt(...widths: string[]) {
+    foldStyle = document.createElement('style')
+    foldStyle.textContent = `${widths.map((width) => `[class*="@min-[${width}]"]`).join(', ')} { display: none; }`
+    document.head.appendChild(foldStyle)
+  }
+
+  async function renderView() {
+    render(
+      <MessageView
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        uidValidity={7}
+        specialFolders={bothSpecialFolders}
+        folders={allFolders}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+  }
+
+  const toolbarLabels = () =>
+    within(screen.getByRole('toolbar', { name: 'Message actions' }))
+      .getAllByRole('button')
+      .filter((button) => window.getComputedStyle(button).display !== 'none')
+      .map((button) => button.getAttribute('aria-label'))
+
+  async function moreItems() {
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    const menu = await screen.findByRole('menu')
+    return within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+  }
+
+  it('reads Reply, Reply all, Forward | Archive, Delete, Flag | More', async () => {
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag', 'More'])
+  })
+
+  it('keeps the rest in More, in its own order', async () => {
+    await renderView()
+    expect(await moreItems()).toEqual([
+      'Move',
+      'Forward as attachment',
+      'Mark unread',
+      'Download',
+      'Print',
+      'View raw source',
+      'Copy to folder',
+    ])
+  })
+
+  it('folds from the right: Flag goes to the top of More, above Move', async () => {
+    foldAt('41rem')
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'More'])
+    expect((await moreItems()).slice(0, 2)).toEqual(['Flag', 'Move'])
+  })
+
+  it('a narrower pane folds Delete and Flag together, in reading order', async () => {
+    foldAt('41rem', '37rem')
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'More'])
+    expect((await moreItems()).slice(0, 3)).toEqual(['Delete', 'Flag', 'Move'])
+  })
+
+  it('every action but Reply and More folds in the narrowest pane', async () => {
+    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem')
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'More'])
+    expect((await moreItems()).slice(0, 7)).toEqual([
+      'Reply all',
+      'Forward',
+      'Archive',
+      'Delete',
+      'Flag',
+      'Move',
+      'Forward as attachment',
+    ])
+  })
+
+  it('shows a mail icon and "No message selected" with nothing open', () => {
+    const { container } = render(<MessageView accountId="test" folder="INBOX" uid={null} />)
+    const text = screen.getByText('No message selected')
+    expect(text.parentElement).toHaveClass('items-center', 'justify-center', 'text-muted-foreground')
+    expect(container.querySelector('svg.lucide-mail')).toHaveAttribute('aria-hidden')
+  })
+})
+
+describe('MessageView review follow-up (spec 019 R12–R16)', () => {
+  let media: ReturnType<typeof installMatchMedia> | null = null
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    serve(textMessage('Body.', { subject: 'Hello' }))
+    mockedListTrustedSenders.mockReset().mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    media?.restore()
+    media = null
+    vi.unstubAllGlobals()
+  })
+
+  function view(props: Partial<ComponentProps<typeof MessageView>> = {}) {
+    return (
+      <MessageView
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        uidValidity={7}
+        specialFolders={bothSpecialFolders}
+        folders={allFolders}
+        positionLabel="3 of 12"
+        hasPrevious
+        hasNext
+        onPrevious={vi.fn()}
+        onNext={vi.fn()}
+        {...props}
+      />
+    )
+  }
+
+  async function renderView(props: Partial<ComponentProps<typeof MessageView>> = {}) {
+    const result = render(view(props))
+    await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+    return result
+  }
+
+  const toolbar = () => screen.getByRole('toolbar', { name: 'Message actions' })
+
+  /** The toolbar left to right: each button's name, `|` for a group divider. */
+  const toolbarSequence = () =>
+    Array.from(toolbar().children).map((element) =>
+      element.getAttribute('aria-hidden') === 'true' ? '|' : element.getAttribute('aria-label'),
+    )
+
+  describe('toolbar (R14)', () => {
+    it('reads Reply · Reply all · Forward | Archive · Delete · Flag | More, in three groups', async () => {
+      await renderView()
+      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward', '|', 'Archive', 'Delete', 'Flag', '|', 'More'])
+    })
+
+    it('has Move as the first item of More', async () => {
+      await renderView()
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      const items = within(await screen.findByRole('menu')).getAllByRole('menuitem')
+      expect(items[0]).toHaveTextContent('Move')
+      expect(within(toolbar()).queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
+    })
+
+    it('labels Reply when the toolbar’s container has room, then Archive and Delete; the others stay icons', async () => {
+      await renderView()
+      const reply = within(toolbar()).getByRole('button', { name: 'Reply' })
+      expect(reply).toHaveClass('not-pointer-coarse:@min-[45rem]:w-auto', 'pointer-coarse:@min-[57rem]:w-auto')
+      const label = within(reply).getByText('Reply')
+      expect(label).toHaveClass('hidden', 'not-pointer-coarse:@min-[45rem]:inline', 'pointer-coarse:@min-[57rem]:inline')
+      for (const name of ['Archive', 'Delete']) {
+        const button = within(toolbar()).getByRole('button', { name })
+        expect(button).toHaveClass('not-pointer-coarse:@min-[56rem]:w-auto', 'pointer-coarse:@min-[68rem]:w-auto')
+        expect(within(button).getByText(name)).toHaveClass(
+          'hidden',
+          'not-pointer-coarse:@min-[56rem]:inline',
+          'pointer-coarse:@min-[68rem]:inline',
+        )
+      }
+      for (const name of ['Reply all', 'Forward', 'Flag']) {
+        expect(within(toolbar()).getByRole('button', { name }).textContent).toBe('')
+      }
+      // The container the queries answer to is the toolbar's header, not the viewport.
+      expect(toolbar().closest('.\\@container')).not.toBeNull()
+    })
+  })
+
+  describe('while rows are ticked in the list (R12)', () => {
+    it('keeps only Back, Previous/Next and the reply group', async () => {
+      media = installMatchMedia(820)
+      await renderView({ listSelecting: true, onBack: vi.fn() })
+
+      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward'])
+      for (const name of ['Archive', 'Delete', 'Flag', 'More', 'Move']) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+      }
+      for (const name of ['Back', 'Previous message', 'Next message']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      // With no More to fold into, nothing folds.
+      for (const name of ['Reply all', 'Forward']) {
+        expect(screen.getByRole('button', { name })).not.toHaveClass('hidden')
+      }
+      expect(screen.getByText('3 of 12').parentElement).not.toHaveClass('pointer-coarse:@max-[28rem]:hidden')
+    })
+
+    it('brings the message actions back when the selection clears', async () => {
+      const { rerender } = await renderView({ listSelecting: true })
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+
+      rerender(view({ listSelecting: false }))
+
+      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward', '|', 'Archive', 'Delete', 'Flag', '|', 'More'])
+    })
+  })
+
+  describe('reading column (R13, R16)', () => {
+    it('lets toolbar, header and an HTML frame span the pane, with no max-width column', async () => {
+      media = installMatchMedia(1920)
+      serve(htmlMessage('<p>Newsletter</p>', [], { subject: 'Hello' }))
+      const { container } = render(view())
+      const frame = await screen.findByTitle('Message content')
+
+      const pane = container.firstElementChild as HTMLElement
+      for (const start of [toolbar(), screen.getByRole('heading', { level: 1 }), frame]) {
+        for (let element: HTMLElement | null = start; element && element !== pane.parentElement; element = element.parentElement) {
+          expect(element.className).not.toMatch(/(^|\s)max-w-(?!\[72ch\])/)
+        }
+      }
+      expect(toolbar().closest('.\\@container')?.parentElement).toHaveClass('w-full')
+    })
+
+    it('keeps plain text at 15 px in a 72ch measure', async () => {
+      await renderView()
+      expect(screen.getByText('Body.')).toHaveClass('text-[15px]', 'max-w-[72ch]')
+    })
+
+    it('puts "N of M" with Back and Previous/Next, before the actions', async () => {
+      media = installMatchMedia(820)
+      await renderView({ onBack: vi.fn() })
+
+      const position = screen.getByText('3 of 12')
+      const navigation = position.parentElement as HTMLElement
+      expect(within(navigation).getByRole('button', { name: 'Previous message' })).toBeInTheDocument()
+      expect(within(navigation).getByRole('button', { name: 'Next message' })).toBeInTheDocument()
+      expect(navigation.parentElement).toContainElement(screen.getByRole('button', { name: 'Back' }))
+      expect(navigation.parentElement).not.toContainElement(toolbar())
+      expect(position.compareDocumentPosition(toolbar()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('has a 24 px subject on desktop and tablet', async () => {
+      media = installMatchMedia(1280)
+      await renderView()
+      expect(screen.getByRole('heading', { level: 1, name: 'Hello' })).toHaveClass('text-2xl')
+    })
+  })
+
+  describe('phone (R15)', () => {
+    it('uses the compact header: an 18 px subject in two lines with the full subject as its title', async () => {
+      media = installMatchMedia(390)
+      await renderView({ onBack: vi.fn() })
+
+      const heading = screen.getByRole('heading', { level: 1, name: 'Hello' })
+      expect(heading).toHaveClass('text-lg', 'line-clamp-2')
+      expect(heading).toHaveAttribute('title', 'Hello')
+    })
+
+    it('has Back and no Menu button', async () => {
+      media = installMatchMedia(390)
+      await renderView({ onBack: vi.fn() })
+
+      expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
+    })
   })
 })

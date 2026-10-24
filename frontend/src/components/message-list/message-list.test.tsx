@@ -1,12 +1,13 @@
 import { act, render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useLayoutEffect, type ReactElement } from 'react'
+import { createRef, useLayoutEffect, type ComponentProps, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
 import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
 import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
+import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 import type { ListRow } from './list-state'
 
 /** Renders inside the app's bottom-message slot, where the list reports results. */
@@ -119,6 +120,21 @@ class FakeIntersectionObserver {
   root = null
   rootMargin = ''
   thresholds: number[] = []
+}
+
+/** With nothing ticked the list header has no actions (spec 019 R7): a single message
+ * is acted on from its own row. Presses `key` ("e", "#", "u") on the open row. */
+function pressOnOpenRow(key: string) {
+  const row = document.querySelector<HTMLElement>('button[aria-current="true"]')
+  if (!row) throw new Error('no open row')
+  row.focus()
+  fireEvent.keyDown(row, { key })
+}
+
+/** Select all lives in the selection bar: tick the first row, then select all. */
+function selectAllVisible() {
+  fireEvent.click(screen.getAllByRole('checkbox', { name: /^Select message from / })[0])
+  fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
 }
 
 function triggerLoadMoreIntersection() {
@@ -505,11 +521,12 @@ describe('MessageList', () => {
 
       const initials = checkbox.querySelector('span')
       expect(initials?.textContent).toBe('A@')
-      expect(initials?.className).toContain('group-hover:opacity-0')
-      expect(initials?.className).toContain('group-focus-within:opacity-0')
+      // Hidden on hover with a fine pointer only; keyboard focus keeps them (spec 019 R16).
+      expect(initials?.className).toContain('pointer-fine:group-hover:opacity-0')
+      expect(initials?.className).not.toContain('group-focus-within:opacity-0')
     })
 
-    it("gives the currently open row's avatar-checkbox a persistent ring distinct from the transient hover-revealed square, without needing hover", () => {
+    it("gives the currently open row's avatar-checkbox a persistent square and no ring, without needing hover", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
@@ -517,28 +534,12 @@ describe('MessageList', () => {
       const openCheckbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
       expect(openCheckbox.className).toContain('rounded-lg')
       expect(openCheckbox.className).not.toContain('group-hover:rounded-lg')
-      // "Armed via open" (this row is what the toolbar acts on with nothing
-      // checked) gets its own ring so it never looks identical to "just hovering,
-      // unchecked" — critique finding: reflexively hitting Delete while believing
-      // nothing is "selected" could otherwise delete the open message.
-      expect(openCheckbox.className).toContain('ring-2')
-      expect(openCheckbox.className).toContain('ring-primary/50')
+      // The list toolbar no longer acts on the open message (spec 019 R7), so no ring.
+      expect(openCheckbox.className).not.toContain('ring-primary/50')
 
+      // The open row keeps its initials (spec 019): the square shape alone marks it.
       const initials = openCheckbox.querySelector('span')
-      expect(initials?.className).toContain('opacity-0')
-      expect(initials?.className).not.toContain('group-hover:opacity-0')
-    })
-
-    it("does not give a checked row the armed-via-open ring — the checkmark itself is enough", () => {
-      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
-
-      render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
-
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-
-      const checkedBox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
-      expect(checkedBox.className).toContain('bg-primary')
-      expect(checkedBox.className).not.toContain('ring-primary/50')
+      expect(initials?.className).not.toContain('opacity-0')
     })
 
     it('hides Archive when specialFolders.archive is null', () => {
@@ -554,6 +555,7 @@ describe('MessageList', () => {
         />,
       )
 
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
       expect(screen.getAllByRole('button', { name: 'Delete' }).length).toBeGreaterThan(0)
     })
@@ -571,6 +573,7 @@ describe('MessageList', () => {
         />,
       )
 
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
       expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
     })
 
@@ -579,6 +582,7 @@ describe('MessageList', () => {
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
     })
@@ -598,7 +602,7 @@ describe('MessageList', () => {
       )
 
       expect(screen.queryAllByRole('button', { name: 'Archive' })).toHaveLength(0)
-      fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
+      pressOnOpenRow('e')
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 10, 'INBOX', 7))
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Moved to Inbox/))
@@ -619,7 +623,7 @@ describe('MessageList', () => {
       )
 
       expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0)
-      fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
+      pressOnOpenRow('#')
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX', 7))
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Moved to Inbox/))
@@ -642,7 +646,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+      pressOnOpenRow('u')
 
       await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], [], 7))
       expect(onSelectMessage).not.toHaveBeenCalled()
@@ -665,7 +669,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      pressOnOpenRow('u')
 
       await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 10, [], ['\\Seen'], 7))
     })
@@ -686,7 +690,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive', 7))
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
@@ -711,7 +715,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      pressOnOpenRow('#')
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Deleted/))
@@ -735,7 +739,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       await waitFor(() => expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument())
 
       fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
@@ -753,10 +757,10 @@ describe('MessageList', () => {
       const props = { accountId: 'test', folder: 'INBOX', onSelectMessage: vi.fn(), specialFolders: bothSpecialFolders }
       const { rerender } = render(<MessageList {...props} selectedKey="INBOX:10" />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       await screen.findByRole('button', { name: 'Undo' })
       rerender(<MessageList {...props} selectedKey="INBOX:9" />)
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
 
       expect(screen.getAllByRole('button', { name: 'Undo' })).toHaveLength(1)
@@ -783,7 +787,7 @@ describe('MessageList', () => {
           />,
         )
 
-        fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+        pressOnOpenRow('e')
         await screen.findByRole('button', { name: 'Undo' })
         await act(async () => {})
         act(() => {
@@ -808,7 +812,7 @@ describe('MessageList', () => {
       const props = { accountId: 'test', selectedKey: 'INBOX:10', onSelectMessage: vi.fn(), specialFolders: bothSpecialFolders }
       const { rerender } = render(<MessageList {...props} folder="INBOX" />)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       await screen.findByRole('button', { name: 'Undo' })
       rerender(<MessageList {...props} folder="Work" />)
 
@@ -831,7 +835,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
       expect(await screen.findByRole('alert')).toHaveTextContent(/^Server unreachable/)
       fireEvent.click(within(screen.getByRole('alert')).getByRole('button', { name: 'Retry' }))
@@ -855,7 +859,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
 
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Archived/))
       expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
@@ -877,7 +881,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
 
       await waitFor(() => expect(onMessageRemoved).toHaveBeenCalledWith({ folder: 'INBOX', message: page1[1], uidValidity: 7 }))
     })
@@ -898,7 +902,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
 
       await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
     })
@@ -919,7 +923,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+      pressOnOpenRow('u')
 
       await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
     })
@@ -938,7 +942,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      pressOnOpenRow('#')
 
       await waitFor(() => expect(screen.getByText(/message not found/i)).toBeInTheDocument())
     })
@@ -1267,7 +1271,7 @@ describe('MessageList', () => {
       expect(screen.getByText('Without attachment').closest('li')?.querySelector('[aria-label="Has attachments"]')).toBeNull()
     })
 
-    it('renders the fixed toolbar with clean, non-overlapping button spacing', () => {
+    it('renders the selection bar with clean, non-overlapping button spacing', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(
@@ -1280,6 +1284,7 @@ describe('MessageList', () => {
         />,
       )
 
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' }))
       const markReadButton = screen.getByRole('button', { name: 'Mark read' })
       const cluster = markReadButton.parentElement as HTMLElement
       // Every button in the toolbar gets a real gap between it and its neighbors —
@@ -1551,12 +1556,12 @@ describe('MessageList', () => {
       await flush(300)
       expect(screen.getByText('Found it')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+      pressOnOpenRow('u')
       await flush()
 
       expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'Projects', 77, ['\\Seen'], [], 4)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      pressOnOpenRow('#')
       await flush()
 
       expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Projects', 77, 'Trash', 4)
@@ -1587,7 +1592,7 @@ describe('MessageList', () => {
       fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
       await flush(300)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       await flush()
 
       expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 77, 'Archive', 4)
@@ -1617,7 +1622,7 @@ describe('MessageList', () => {
       fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
       await flush(300)
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       await flush()
 
       expect(onMessageRemoved).toHaveBeenCalledTimes(1)
@@ -1672,12 +1677,12 @@ describe('MessageList', () => {
       expect(onSelectMessage).toHaveBeenCalledWith(archived)
     })
 
-    it('the toolbar acts on the open result in its own folder', async () => {
+    it("the open result's actions use its own folder", async () => {
       mockedSetMessageFlags.mockResolvedValue(undefined)
       render(<MessageList accountId="test" folder="INBOX" selectedKey="Archive:17" onSelectMessage={vi.fn()} />)
       await searchAllFolders()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+      pressOnOpenRow('u')
 
       await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'Archive', 17, ['\\Seen'], [], 4))
       expect(mockedSetMessageFlags).toHaveBeenCalledTimes(1)
@@ -1694,11 +1699,14 @@ describe('MessageList', () => {
           onMessagesChanged={onMessagesChanged}
         />,
       )
-      expect(onMessagesChanged).toHaveBeenLastCalledWith(page1.map((message) => ({ folder: 'INBOX', message, uidValidity: 7 })))
+      expect(onMessagesChanged).toHaveBeenLastCalledWith(
+        page1.map((message) => ({ folder: 'INBOX', message, uidValidity: 7 })),
+        false,
+      )
 
       await searchAllFolders()
 
-      expect(onMessagesChanged).toHaveBeenLastCalledWith([archived, inInbox])
+      expect(onMessagesChanged).toHaveBeenLastCalledWith([archived, inInbox], true)
     })
   })
 
@@ -1909,12 +1917,11 @@ describe('MessageList', () => {
 
     const allFolders: Folder[] = [folder('INBOX'), folder('Archive'), folder('Projects')]
 
-    /** Selects `optionName` from the bulk "Move to…" picker — `userEvent`, not a raw
-     * `fireEvent.click`, mirroring `copy-to-folder-dialog.test.tsx`'s own note: `@base-
-     * ui/react`'s Select popup only commits a selection from a fuller pointer sequence. */
+    /** Selects `optionName` from the bulk "Move to folder" menu, with `userEvent`'s full
+     * pointer sequence. */
     async function chooseMoveDestination(user: ReturnType<typeof userEvent.setup>, optionName: string) {
-      await user.click(screen.getByRole('combobox', { name: /move to folder/i }))
-      await user.click(await screen.findByRole('option', { name: optionName }))
+      await user.click(screen.getByRole('button', { name: /move to folder/i }))
+      await user.click(await screen.findByRole('menuitem', { name: optionName }))
     }
 
     it('toggles an individual row via its own checkbox, updating the selection count', () => {
@@ -1963,7 +1970,7 @@ describe('MessageList', () => {
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
 
       expect(screen.getByText('2 selected')).toBeInTheDocument()
       expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })).toBeChecked()
@@ -2027,7 +2034,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
 
       await waitFor(() =>
@@ -2145,7 +2152,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
-      expect(screen.queryByRole('combobox', { name: /move to folder/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /move to folder/i })).not.toBeInTheDocument()
     })
 
     it('excludes Sent/Drafts from the "Move to…" picker — filing an arbitrary message there makes no sense', async () => {
@@ -2174,13 +2181,13 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      await user.click(screen.getByRole('combobox', { name: /move to folder/i }))
+      await user.click(screen.getByRole('button', { name: /move to folder/i }))
 
-      expect(await screen.findByRole('option', { name: 'Projects' })).toBeInTheDocument()
-      expect(screen.getByRole('option', { name: 'Presentations' })).toBeInTheDocument()
-      expect(screen.getByRole('option', { name: 'Consent Forms' })).toBeInTheDocument()
-      expect(screen.queryByRole('option', { name: 'Sent Items' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('option', { name: 'Entwürfe' })).not.toBeInTheDocument()
+      expect(await screen.findByRole('menuitem', { name: 'Projects' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'Presentations' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'Consent Forms' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Sent Items' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Entwürfe' })).not.toBeInTheDocument()
     })
 
     it('still allows moving a message out of Sent/Drafts to a normal folder — only Sent/Drafts as a *destination* is excluded', async () => {
@@ -2230,7 +2237,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
       await waitFor(() =>
@@ -2265,7 +2272,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0)
       fireEvent.click(screen.getByRole('button', { name: 'Restore' }))
 
@@ -2297,7 +2304,7 @@ describe('MessageList', () => {
         <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} folders={allFolders} />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       await chooseMoveDestination(user, 'Projects')
 
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
@@ -2333,7 +2340,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
@@ -2363,7 +2370,7 @@ describe('MessageList', () => {
         <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} folders={allFolders} />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       await chooseMoveDestination(user, 'Projects')
 
       await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
@@ -2393,7 +2400,7 @@ describe('MessageList', () => {
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
 
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^1 not updated/))
@@ -2413,7 +2420,7 @@ describe('MessageList', () => {
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       expect(screen.getByText(`${BULK_ACTION_MAX_TARGETS + 1} selected`)).toBeInTheDocument()
 
       // Every fixture row here is already read, so the merged toggle offers "Mark
@@ -2441,7 +2448,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       expect(screen.getByText('21 selected')).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
@@ -2470,7 +2477,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
       const dialog = await screen.findByRole('alertdialog')
@@ -2498,7 +2505,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
       expect(await screen.findByText('Move 21 messages to Archive?')).toBeInTheDocument()
@@ -2524,7 +2531,7 @@ describe('MessageList', () => {
       const { rerender } = render(
         <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
       )
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       expect(screen.getByText('2 selected')).toBeInTheDocument()
 
       rerender(<MessageList accountId="test" folder="Archive" selectedKey={null} onSelectMessage={vi.fn()} />)
@@ -2655,10 +2662,10 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Mark unread' }))
+      pressOnOpenRow('u')
       await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 10, [], ['\\Seen'], 7))
 
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      pressOnOpenRow('#')
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
     })
 
@@ -2687,7 +2694,7 @@ describe('MessageList', () => {
         fireEvent.click(screen.getByText('Found it'))
         expect(onSelectMessage).toHaveBeenCalledWith(expect.objectContaining({ folder: 'Projects', uidValidity: 4 }))
 
-        fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+        pressOnOpenRow('u')
         await act(async () => {
           await vi.advanceTimersByTimeAsync(0)
         })
@@ -2729,7 +2736,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
 
       expect(await screen.findByText('Folder changed')).toBeInTheDocument()
       await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
@@ -2756,7 +2763,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
 
       await waitFor(() => expect(refetch).toHaveBeenCalledTimes(1))
@@ -2796,7 +2803,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9))
@@ -2841,7 +2848,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      pressOnOpenRow('e')
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
 
       expect(await screen.findByText('Message not found')).toBeInTheDocument()
@@ -2878,7 +2885,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
 
@@ -2914,7 +2921,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('checkbox', { name: 'Select all visible messages' }))
+      selectAllVisible()
       fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
       fireEvent.click(await screen.findByRole('button', { name: 'Undo' }))
 
@@ -2952,7 +2959,7 @@ describe('MessageList', () => {
         await renderSearch(refetch)
         mockedSetMessageFlags.mockRejectedValueOnce(staleError())
 
-        fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+        pressOnOpenRow('u')
         await act(async () => {
           await vi.advanceTimersByTimeAsync(1000)
         })
@@ -2992,28 +2999,30 @@ describe('MessageList', () => {
     })
   })
 
-  describe('toolbar More menu (015 T005)', () => {
+  describe('selection bar More menu (015 T005)', () => {
     const moveFolders: Folder[] = [
       { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
       { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
     ]
+    const middle = [{ folder: 'INBOX', uid: 9, uidValidity: 7 }]
 
-    function renderOpen(folder = 'INBOX') {
+    function renderTicked(folder = 'INBOX') {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       render(
         <MessageList
           accountId="test"
           folder={folder}
-          selectedKey={`${folder}:9`}
+          selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
           folders={moveFolders}
         />,
       )
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' }))
     }
 
     it('keeps select all, archive and delete as buttons beside More', () => {
-      renderOpen()
+      renderTicked()
       expect(screen.getByRole('checkbox', { name: 'Select all visible messages' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Archive' })).toBeInTheDocument()
       expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
@@ -3021,38 +3030,594 @@ describe('MessageList', () => {
     })
 
     it('Mark read in More sends the same flags as the button', async () => {
-      mockedSetMessageFlags.mockResolvedValue(undefined)
-      renderOpen()
+      mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 9, error: null }] })
+      renderTicked()
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark read' }))
-      await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], [], 7))
-    })
-
-    it('Flag in More sends the same flags as the button', async () => {
-      mockedSetMessageFlags.mockResolvedValue(undefined)
-      renderOpen()
-      await userEvent.click(screen.getByRole('button', { name: 'More' }))
-      await userEvent.click(await screen.findByRole('menuitem', { name: 'Flag' }))
       await waitFor(() =>
-        expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Flagged'], [], 7),
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: middle,
+          add: ['\\Seen'],
+          remove: [],
+        }),
       )
     })
 
-    it('Move to in More moves the open message', async () => {
-      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
-      renderOpen()
+    it('Flag in More sends the same flags as the button', async () => {
+      mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 9, error: null }] })
+      renderTicked()
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Flag' }))
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'set_flags',
+          targets: middle,
+          add: ['\\Flagged'],
+          remove: [],
+        }),
+      )
+    })
+
+    it('Move to in More moves the ticked messages', async () => {
+      mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 501 }] })
+      renderTicked()
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: 'Move to' }))
       await userEvent.click(await screen.findByRole('menuitem', { name: 'Projects' }))
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 9, 'Projects', 7))
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+          action: 'move',
+          targets: middle,
+          destFolder: 'Projects',
+        }),
+      )
     })
 
-    it('Empty trash in More opens the confirmation, and the header shows it once', async () => {
-      renderOpen('Trash')
+    it('with nothing ticked the header has no actions; Empty trash shows once in Trash', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      render(
+        <MessageList
+          accountId="test"
+          folder="Trash"
+          selectedKey="Trash:9"
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          folders={moveFolders}
+        />,
+      )
+      expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('checkbox', { name: 'Select all visible messages' })).not.toBeInTheDocument()
       expect(screen.getAllByRole('button', { name: /empty trash/i })).toHaveLength(1)
-      await userEvent.click(screen.getByRole('button', { name: 'More' }))
-      await userEvent.click(await screen.findByRole('menuitem', { name: 'Empty trash' }))
+      await userEvent.click(screen.getByRole('button', { name: /empty trash/i }))
       expect(await screen.findByText('Empty trash?')).toBeInTheDocument()
+    })
+  })
+})
+
+describe('mail design pass (spec 019)', () => {
+  const designFolders: Folder[] = [
+    { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+    { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+    { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+  ]
+
+  beforeEach(() => {
+    mockedSetMessageFlags.mockReset()
+    mockedMoveMessage.mockReset()
+    mockedSearchMessages.mockReset()
+    mockedBulkMessageAction.mockReset()
+    FakeIntersectionObserver.instances = []
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function renderList(props: Partial<ComponentProps<typeof MessageList>> = {}) {
+    return render(
+      <MessageList
+        accountId="test"
+        folder="INBOX"
+        selectedKey={null}
+        onSelectMessage={vi.fn()}
+        specialFolders={bothSpecialFolders}
+        folders={designFolders}
+        {...props}
+      />,
+    )
+  }
+
+  /** The row's open button, found by its subject. */
+  function rowButton(subject: string): HTMLButtonElement {
+    const button = screen.getByText(subject).closest('button')
+    if (button === null) throw new Error(`no row for ${subject}`)
+    return button
+  }
+
+  const rowBox = (subject: string) =>
+    screen.getByRole('checkbox', { name: `Select message from a@example.com: ${subject}` })
+
+  /** The highlighted card around a row's avatar and text. */
+  function rowCard(subject: string): HTMLElement {
+    const card = rowBox(subject).parentElement
+    if (card === null) throw new Error(`no card for ${subject}`)
+    return card
+  }
+
+  function touchDown(element: HTMLElement, clientX = 10, clientY = 10) {
+    fireEvent.pointerDown(element, { pointerType: 'touch', isPrimary: true, clientX, clientY })
+  }
+
+  /** A finger's tap: down, up, then the click it makes (`detail` 1, unlike a key). */
+  function tap(element: HTMLElement) {
+    touchDown(element)
+    fireEvent.pointerUp(element, { pointerType: 'touch', isPrimary: true })
+    fireEvent.click(element, { detail: 1 })
+  }
+
+  describe('rows', () => {
+    it('sets unread rows apart: semibold sender and subject, a faint tint; read rows mute the subject', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      // Middle is unread, Newest is read.
+      expect(within(rowButton('Middle')).getByTitle('a@example.com')).toHaveClass('font-semibold', 'text-foreground')
+      expect(screen.getByText('Middle')).toHaveClass('font-semibold', 'text-foreground')
+      expect(rowCard('Middle')).toHaveClass('bg-muted/50')
+      expect(within(rowButton('Middle')).getByRole('img', { name: 'Unread' })).toBeInTheDocument()
+
+      expect(within(rowButton('Newest')).getByTitle('a@example.com')).toHaveClass('font-normal')
+      expect(screen.getByText('Newest')).toHaveClass('text-muted-foreground')
+      expect(screen.getByText('Newest')).not.toHaveClass('font-semibold')
+      expect(rowCard('Newest')).not.toHaveClass('bg-muted/50')
+    })
+
+    it('shows the address when the sender has no name', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+      expect(within(rowButton('Newest')).getByText('a@example.com')).toBeInTheDocument()
+    })
+
+    it('tints a ticked row with the primary colour', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Newest'))
+
+      expect(rowCard('Newest')).toHaveClass('bg-primary/8')
+      expect(rowCard('Middle')).not.toHaveClass('bg-primary/8')
+    })
+
+    it('the open row keeps its initials, in bulk mode too', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList({ selectedKey: 'INBOX:10' })
+
+      fireEvent.click(rowBox('Middle'))
+
+      const initials = rowBox('Newest').querySelector('span')
+      expect(initials?.textContent).toBe('A@')
+      expect(initials?.className ?? '').not.toContain('opacity-0')
+      expect(rowBox('Newest')).toHaveClass('rounded-lg')
+    })
+
+    it('a 500 ms touch ticks the row and enters selection; the click that follows is dropped', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      touchDown(rowButton('Middle'))
+      act(() => vi.advanceTimersByTime(499))
+      expect(rowBox('Middle')).not.toBeChecked()
+
+      act(() => vi.advanceTimersByTime(1))
+      expect(rowBox('Middle')).toBeChecked()
+      expect(screen.getByRole('status')).toHaveTextContent('1 selected')
+
+      fireEvent.pointerUp(rowButton('Middle'), { pointerType: 'touch', isPrimary: true })
+      fireEvent.click(rowButton('Middle'), { detail: 1 })
+      expect(onSelectMessage).not.toHaveBeenCalled()
+      expect(rowBox('Middle')).toBeChecked()
+    })
+
+    it('while selecting, a tap toggles a row instead of opening it', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      touchDown(rowButton('Middle'))
+      act(() => vi.advanceTimersByTime(500))
+      fireEvent.pointerUp(rowButton('Middle'), { pointerType: 'touch', isPrimary: true })
+      fireEvent.click(rowButton('Middle'), { detail: 1 })
+
+      tap(rowButton('Newest'))
+      expect(rowBox('Newest')).toBeChecked()
+      expect(screen.getByRole('status')).toHaveTextContent('2 selected')
+
+      tap(rowButton('Newest'))
+      expect(rowBox('Newest')).not.toBeChecked()
+      expect(onSelectMessage).not.toHaveBeenCalled()
+    })
+
+    it('moving more than 10 px cancels the long press; up to 10 px does not', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      touchDown(rowButton('Middle'), 10, 10)
+      fireEvent.pointerMove(rowButton('Middle'), { pointerType: 'touch', isPrimary: true, clientX: 21, clientY: 10 })
+      act(() => vi.advanceTimersByTime(600))
+      expect(rowBox('Middle')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+
+      touchDown(rowButton('Newest'), 10, 10)
+      fireEvent.pointerMove(rowButton('Newest'), { pointerType: 'touch', isPrimary: true, clientX: 16, clientY: 18 })
+      act(() => vi.advanceTimersByTime(500))
+      expect(rowBox('Newest')).toBeChecked()
+    })
+
+    it('a tap with nothing ticked opens the message; a mouse never long-presses', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      fireEvent.pointerDown(rowButton('Middle'), { pointerType: 'mouse', isPrimary: true, clientX: 10, clientY: 10 })
+      act(() => vi.advanceTimersByTime(600))
+      expect(rowBox('Middle')).not.toBeChecked()
+
+      tap(rowButton('Newest'))
+      expect(onSelectMessage).toHaveBeenCalledWith({ folder: 'INBOX', message: page1[0], uidValidity: 7 })
+    })
+  })
+
+  describe('selection bar', () => {
+    it('with nothing ticked the header is the folder name and search, with no actions', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      expect(screen.getByRole('heading', { name: 'Inbox' })).toHaveAttribute('title', 'INBOX')
+      expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
+      for (const name of ['Archive', 'Delete', 'More', 'Mark read', 'Flag']) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+      }
+      expect(screen.queryByRole('checkbox', { name: /select all visible/i })).not.toBeInTheDocument()
+    })
+
+    it('ticking replaces the title with "N selected" and the bulk actions; there is no clear button', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+
+      expect(screen.getByRole('status')).toHaveTextContent('1 selected')
+      expect(screen.queryByRole('heading', { name: 'Inbox' })).not.toBeInTheDocument()
+      for (const name of ['Archive', 'Delete', 'Mark read', 'Flag', 'More']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      expect(screen.getByRole('button', { name: 'Move to folder' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /clear/i })).not.toBeInTheDocument()
+      // The search stays.
+      expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
+    })
+
+    it('select all is a dash while some are ticked, ticks all, then unticks every row', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+      const partial = screen.getByRole('checkbox', { name: 'Select all visible messages' })
+      expect(partial).toHaveAttribute('aria-checked', 'mixed')
+      expect(partial.querySelector('svg.lucide-minus')).not.toBeNull()
+
+      fireEvent.click(partial)
+      const all = screen.getByRole('checkbox', { name: 'Deselect all visible messages' })
+      expect(all).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('status')).toHaveTextContent('2 selected')
+      expect(rowBox('Newest')).toBeChecked()
+
+      fireEvent.click(all)
+      expect(rowBox('Newest')).not.toBeChecked()
+      expect(rowBox('Middle')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Inbox' })).toBeInTheDocument()
+    })
+
+    it('unticking all in search results clears the selection there and in the folder', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValue({
+        results: [
+          { folder: 'Archive', uidValidity: 4, message: summary(17, 'In archive', false) },
+          { folder: 'INBOX', uidValidity: 7, message: summary(18, 'In inbox', false) },
+        ],
+      })
+      renderList()
+
+      await act(async () => {
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search mail' }), { target: { value: 'hit' } })
+        await new Promise((resolve) => setTimeout(resolve, 350))
+      })
+      await screen.findByText('In archive')
+
+      selectAllVisible()
+      expect(screen.getByRole('status')).toHaveTextContent('2 selected')
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Deselect all visible messages' }))
+      expect(rowBox('In archive')).not.toBeChecked()
+      expect(rowBox('In inbox')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+      await screen.findByText('Newest')
+      expect(rowBox('Newest')).not.toBeChecked()
+      expect(rowBox('Middle')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('review follow-up (R12, R15, R16)', () => {
+    const oldest = summary(8, 'Oldest', true)
+    const ROW_HEIGHT = 60
+    const VIEW_HEIGHT = 100
+    let media: MatchMediaControl | null = null
+
+    afterEach(() => {
+      media?.restore()
+      media = null
+      vi.restoreAllMocks()
+    })
+
+    const viewport = () => {
+      const element = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
+      if (element === null) throw new Error('no scroll viewport')
+      return element
+    }
+
+    /** jsdom has no layout: the viewport shows 100 px, rows are 60 px each in DOM order
+     * and move with `scrollTop`. Returns every `scrollTop` the list writes. */
+    function fakeScrollGeometry(): number[] {
+      const element = viewport()
+      const writes: number[] = []
+      let scrollTop = 0
+      Object.defineProperty(element, 'scrollTop', {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value: number) => {
+          writes.push(value)
+          scrollTop = value
+        },
+      })
+      const rect = (top: number, height: number) =>
+        ({ top, bottom: top + height, left: 0, right: 300, width: 300, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this === element) return rect(0, VIEW_HEIGHT)
+        const index = Array.from(element.querySelectorAll('[data-row-key]')).indexOf(this)
+        return index === -1 ? rect(0, 0) : rect(index * ROW_HEIGHT - scrollTop, ROW_HEIGHT)
+      })
+      return writes
+    }
+
+    function rerenderList(view: ReturnType<typeof renderList>, props: Partial<ComponentProps<typeof MessageList>> = {}) {
+      view.rerender(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          folders={designFolders}
+          {...props}
+        />,
+      )
+    }
+
+    it('scrolls the open row into view once, when its page loads', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const view = renderList({ selectedKey: 'INBOX:8' })
+      const writes = fakeScrollGeometry()
+
+      mockedUseMessages.mockReturnValue(makeResult({ data: [...page1, oldest] }))
+      rerenderList(view, { selectedKey: 'INBOX:8' })
+
+      // The third row (120–180) is brought just inside the 100 px view: block 'nearest'.
+      expect(writes).toEqual([80])
+
+      // A later update of the rows leaves the scroll where the user has it.
+      mockedUseMessages.mockReturnValue(makeResult({ data: [...page1, { ...oldest, flags: [] }] }))
+      rerenderList(view, { selectedKey: 'INBOX:8' })
+      expect(writes).toEqual([80])
+    })
+
+    it.each([
+      ['wheel', (target: HTMLElement) => fireEvent.wheel(target)],
+      ['pointer', (target: HTMLElement) => fireEvent.pointerDown(target)],
+    ])('does not scroll to the open row after the user’s own %s input', (_input, input) => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const view = renderList({ selectedKey: 'INBOX:8' })
+      const writes = fakeScrollGeometry()
+
+      input(viewport())
+      mockedUseMessages.mockReturnValue(makeResult({ data: [...page1, oldest] }))
+      rerenderList(view, { selectedKey: 'INBOX:8' })
+
+      expect(screen.getByText('Oldest')).toBeInTheDocument()
+      expect(writes).toEqual([])
+    })
+
+    it('rings the whole row on keyboard focus and keeps the initials', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      expect(rowCard('Newest')).toHaveClass('ring-inset', 'ring-ring', 'has-[>button:focus-visible]:ring-2')
+      expect(rowButton('Newest')).toHaveClass('outline-none')
+      const avatar = rowBox('Newest')
+      expect(avatar.className).not.toContain('group-focus-within:scale')
+      expect(avatar.querySelector('span')?.className ?? '').not.toContain('focus-within:opacity-0')
+    })
+
+    it('tints a ticked row primary/20 in dark', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Newest'))
+
+      expect(rowCard('Newest')).toHaveClass('dark:bg-primary/20')
+    })
+
+    it('has Move in the selection bar as a ghost icon button whose menu lists display names', async () => {
+      const user = userEvent.setup()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList({ folder: 'Projects' })
+
+      fireEvent.click(rowBox('Newest'))
+      const move = screen.getByRole('button', { name: 'Move to folder' })
+      expect(move).toHaveClass('hover:bg-muted', 'size-7')
+      expect(move).not.toHaveClass('bg-primary')
+      expect(move.textContent).toBe('')
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+
+      await user.click(move)
+      const items = await screen.findAllByRole('menuitem')
+      expect(items.map((item) => item.textContent)).toEqual(['Inbox', 'Archive'])
+      expect(items[0]).toHaveAttribute('title', 'INBOX')
+    })
+
+    it('reports the selection size so the pane can drop its actions', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectionSizeChanged = vi.fn()
+      renderList({ onSelectionSizeChanged })
+      expect(onSelectionSizeChanged).toHaveBeenLastCalledWith(0)
+
+      fireEvent.click(rowBox('Newest'))
+      fireEvent.click(rowBox('Middle'))
+      expect(onSelectionSizeChanged).toHaveBeenLastCalledWith(2)
+
+      fireEvent.click(rowBox('Newest'))
+      fireEvent.click(rowBox('Middle'))
+      expect(onSelectionSizeChanged).toHaveBeenLastCalledWith(0)
+    })
+
+    it.each([
+      [390, true],
+      [820, false],
+      [1280, false],
+    ])('at %i px leaves room under the last row for the floating Compose: %s', (width, padded) => {
+      media = installMatchMedia(width)
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      const content = viewport().firstElementChild
+      if (padded) expect(content).toHaveClass('pb-[calc(5.5rem+env(safe-area-inset-bottom))]')
+      else expect(content?.className ?? '').not.toContain('pb-[')
+    })
+  })
+
+  describe('an emptied list', () => {
+    it('reloads from the first page when every loaded row is gone while older mail remains', () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: fullPage, refetch }))
+      const ref = createRef<MessageListHandle>()
+      const view = renderList({ ref })
+
+      act(() => ref.current?.applyLive.remove(fullPage.map((message) => message.uid)))
+
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(mockedUseMessages.mock.lastCall?.[2]).toEqual({ limit: 50 })
+
+      // The first page comes back empty: the folder really is empty now, so no loop.
+      mockedUseMessages.mockReturnValue(makeResult({ data: [], refetch }))
+      view.rerender(
+        <MessageList
+          ref={ref}
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          folders={designFolders}
+        />,
+      )
+
+      expect(screen.getByText('No messages in this folder')).toBeInTheDocument()
+      expect(refetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays empty without a reload when the folder had only one short page', () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, refetch }))
+      const ref = createRef<MessageListHandle>()
+      renderList({ ref })
+
+      act(() => ref.current?.applyLive.remove([10, 9]))
+
+      expect(screen.getByText('No messages in this folder')).toBeInTheDocument()
+      expect(refetch).not.toHaveBeenCalled()
+    })
+
+    it('never reloads a folder that is empty from the start', () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: [], refetch }))
+      renderList()
+
+      expect(screen.getByText('No messages in this folder')).toBeInTheDocument()
+      expect(refetch).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Undo after the list reloaded', () => {
+    it('bulk Undo reloads a list whose generation changed during its moves instead of inserting', async () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, refetch }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 }],
+      })
+      let finishUndo: (value: { newUid: number | null; uidValidity?: number }) => void = () => {}
+      mockedMoveMessage.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishUndo = resolve
+        }),
+      )
+      const ref = createRef<MessageListHandle>()
+      renderList({ ref })
+
+      fireEvent.click(rowBox('Middle'))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+
+      fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 901, 'INBOX', 9))
+
+      // The list reloads while the Undo's move is on its way.
+      act(() => ref.current?.uidValidityChanged())
+      expect(refetch).toHaveBeenCalledTimes(1)
+
+      await act(async () => finishUndo({ newUid: 77, uidValidity: 7 }))
+
+      // Loaded again, not put into a list whose page may predate the move.
+      expect(refetch).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('Middle')).not.toBeInTheDocument()
+    })
+
+    it('bulk Undo on an unchanged list puts the rows back without a reload', async () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, refetch }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 }],
+      })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+      fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+
+      expect(await screen.findByText('Middle')).toBeInTheDocument()
+      expect(refetch).not.toHaveBeenCalled()
     })
   })
 })

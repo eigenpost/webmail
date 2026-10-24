@@ -2,8 +2,10 @@
  * `FolderList` renders a column of icon-only `SidebarMenu` buttons on the icon rail
  * (`app-sidebar.tsx`) from the live folder list its parent (`App.tsx`) fetches via
  * `useFolders` — an icon per folder (from its role, `lib/folder-role.ts`) with its unread
- * count: on the collapsed rail a badge on the icon plus a hover tooltip for the name,
- * expanded the name and the count beside it. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
+ * count: on the collapsed rail a small count under the icon (never over it) plus a hover
+ * tooltip for the name, expanded the name and the count beside it. Names are display
+ * names (`folderDisplayName`); the server name stays the key, the value selected and,
+ * when it differs, the label's `title`. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
  * rather than shown as one generic message, since "server unreachable" and "please
  * sign in again" call for different user reactions.
  *
@@ -16,17 +18,17 @@
  */
 import {
   ArchiveIcon,
+  BanIcon,
   FileTextIcon,
   FolderIcon,
   InboxIcon,
   SendIcon,
-  ShieldAlertIcon,
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
 import { ApiError } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
-import { folderRole, type FolderRole } from '@/lib/folder-role'
+import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
@@ -45,12 +47,12 @@ const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
   sent: SendIcon,
   drafts: FileTextIcon,
   trash: Trash2Icon,
-  junk: ShieldAlertIcon,
+  junk: BanIcon,
   archive: ArchiveIcon,
 }
 
 /**
- * Unread counts show only on INBOX and the person's own folders. Mail can be unread
+ * Unread counts show only on Inbox and the person's own folders. Mail can be unread
  * in Archive, Trash or Junk, and other clients can leave Sent or Drafts unread, but a
  * count there is noise.
  */
@@ -118,30 +120,32 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
         const role = folderRole(folder.name, folder.attributes)
         const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
         const unread = showsUnreadCount(role) ? folder.unseen : 0
+        const label = folderDisplayName(folder.name, role)
+        const count = unread > 99 ? '99+' : String(unread)
         return (
-          <SidebarMenuItem key={folder.name}>
+          <SidebarMenuItem key={folder.name} className={cn(iconOnly && 'flex flex-col items-center')}>
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              aria-label={unread > 0 ? `${folder.name}, ${unread} unread` : folder.name}
+              aria-label={unread > 0 ? `${label}, ${unread} unread` : label}
               onClick={() => onSelectFolder(folder.name)}
-              tooltip={{ children: folder.name, hidden: !iconOnly }}
+              tooltip={{ children: label, hidden: !iconOnly }}
               className={cn(RAIL_BUTTON, !iconOnly && unread > 0 && 'pr-10')}
             >
               <Icon />
-              {!iconOnly && <span>{folder.name}</span>}
+              {!iconOnly && <span title={label !== folder.name ? folder.name : undefined}>{label}</span>}
             </SidebarMenuButton>
             {!iconOnly && unread > 0 && (
-              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5">
-                {unread > 99 ? '99+' : unread}
+              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5 text-xs">
+                {count}
               </SidebarMenuBadge>
             )}
             {iconOnly && unread > 0 && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums"
+                className="pointer-events-none mt-0.5 mb-1 flex h-4 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs leading-none font-semibold text-primary-foreground tabular-nums"
               >
-                {unread > 99 ? '99+' : unread}
+                {count}
               </span>
             )}
           </SidebarMenuItem>
