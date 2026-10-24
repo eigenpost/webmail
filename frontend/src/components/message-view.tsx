@@ -263,9 +263,9 @@ export interface MessageViewProps {
   listSelecting?: boolean
 }
 
-/** The reading column (019 R13): toolbar, header, body and attachments share it, centred
- * in the pane; a narrower pane it simply fills. */
-const READING_COLUMN = 'mx-auto flex w-full max-w-4xl flex-1 flex-col'
+/** The message fills the pane (019 R13, as Gmail): toolbar, header, body and attachments
+ * span its width; an HTML mail centres itself on its own background, plain text keeps 72ch. */
+const READING_COLUMN = 'flex w-full flex-1 flex-col'
 
 /** Where a toolbar action folds into More as the header narrows. */
 type FoldSlot = 'replyAll' | 'forward' | 'archive' | 'delete' | 'flag'
@@ -1363,7 +1363,7 @@ export function MessageView({
   return (
     <div className="flex h-full min-w-0 flex-col overflow-auto">
       <div className={READING_COLUMN}>
-        {/* The container the toolbar folds by: the column's own width, not the viewport's. */}
+        {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
         <div className={cn('@container flex flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
           {/* Navigation on the left (Back, Previous, "N of M", Next), actions pushed right. */}
           <div className="flex items-center gap-2">
