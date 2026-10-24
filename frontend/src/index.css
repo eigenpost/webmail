@@ -7,6 +7,16 @@
 /* Density (spec 020 R3): `data-density` on <html>, set by the preferences provider and
    index.html's pre-paint script. Spacing only. */
 @custom-variant compact (:where([data-density=compact]) &);
+/* Less motion (spec 019 R16, 020 R11): the system setting, or `data-motion=always` on
+   <html> (set like `data-density`). */
+@custom-variant reduced-motion {
+    @media (prefers-reduced-motion: reduce) {
+        @slot;
+    }
+    &:where([data-motion=always]) {
+        @slot;
+    }
+}
 
 @theme inline {
     --font-heading: var(--font-sans);
@@ -128,6 +138,22 @@
     --sidebar-ring: var(--ring);
 }
 
+/* High contrast (spec 020 R11): `data-contrast` on <html>. Darker secondary text and borders
+   that reach 3:1 against the surfaces they sit on. */
+:root[data-contrast=high] {
+    --muted-foreground: oklch(0.42 0 0);
+    --border: oklch(0.62 0 0);
+    --input: oklch(0.62 0 0);
+    --sidebar-border: oklch(0.62 0 0);
+}
+
+:root.dark[data-contrast=high] {
+    --muted-foreground: oklch(0.8 0 0);
+    --border: oklch(0.56 0 0);
+    --input: oklch(0.56 0 0);
+    --sidebar-border: oklch(0.56 0 0);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;
@@ -138,13 +164,22 @@
   html {
     @apply font-sans;
     }
-  /* Reduced motion: no transitions or animations anywhere (spec 019 R16). */
-  @media (prefers-reduced-motion: reduce) {
-    *, *::before, *::after {
-      animation-duration: 0.01ms !important;
-      animation-iteration-count: 1 !important;
-      transition-duration: 0.01ms !important;
-      scroll-behavior: auto !important;
+  /* Text size (spec 020 R11): `data-text-size` on <html> scales every rem. */
+  html[data-text-size=small] {
+    font-size: 87.5%;
+    }
+  html[data-text-size=large] {
+    font-size: 112.5%;
+    }
+  /* Less motion: no transitions or animations anywhere. */
+  html {
+    @variant reduced-motion {
+      &, *, *::before, *::after {
+        animation-duration: 0.01ms !important;
+        animation-iteration-count: 1 !important;
+        transition-duration: 0.01ms !important;
+        scroll-behavior: auto !important;
+      }
     }
   }
 }

@@ -70,6 +70,7 @@ import {
 import { formatAddressListWithEmail } from '@/lib/format-address'
 import { formatFullDate } from '@/lib/format-date'
 import { useClock } from '@/hooks/use-clock'
+import { usePreference } from '@/hooks/use-preference'
 import { MessageHeader, type HeaderAddress } from '@/components/message-header'
 import {
   attributionLine,
@@ -128,7 +129,7 @@ import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, type NotifyInput } from '@/context/notify-context'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
 import { senderAddress } from '@/lib/sender-address'
-import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -439,8 +440,15 @@ function htmlToText(html: string): string {
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
 function PlainTextBody({ text }: { text: string }) {
   const pieces = useMemo(() => linkify(text), [text])
+  const font = usePreference('plainTextFont')
   return (
-    <div className="max-w-[72ch] text-[15px] leading-relaxed whitespace-pre-wrap wrap-break-word">
+    // 15 px in rem so the text size preference scales it (spec 020 R11).
+    <div
+      className={cn(
+        'max-w-[72ch] text-[0.9375rem] leading-relaxed whitespace-pre-wrap wrap-break-word',
+        font === 'monospace' && 'font-mono',
+      )}
+    >
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           <Fragment key={index}>{piece.text}</Fragment>
@@ -584,10 +592,12 @@ export function MessageView({
   // "removed" for it, so `gone` is not shown meanwhile (F10).
   const [movingKey, setMovingKey] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  // Back is for the one-pane layout only (below 1024 px, spec 015).
+  // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
+  // off, spec 020 R11).
   const layoutMode = useLayoutMode()
+  const singlePane = useSinglePane()
   const clock = useClock()
-  const showBack = onBack !== undefined && layoutMode !== 'desktop'
+  const showBack = onBack !== undefined && singlePane
   // Phones get the compact header (019 R15): the mail keeps most of the screen.
   const compact = layoutMode === 'phone'
   // The toolbar's folding buttons, and which of them the container query hid when

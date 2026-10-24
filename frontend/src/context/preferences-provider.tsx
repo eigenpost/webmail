@@ -4,7 +4,10 @@ import { PreferencesContext, type PreferencesValue } from '@/context/preferences
 import { useSession } from '@/hooks/use-session'
 import { ApiError, getPreferences, patchPreferences } from '@/lib/api'
 import {
+  applyContrast,
   applyDensity,
+  applyMotion,
+  applyTextSize,
   applyTheme,
   followSystemTheme,
   isValidPreference,
@@ -89,6 +92,12 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => (theme === 'system' ? followSystemTheme() : undefined), [theme])
   const density = preferenceOf(preferences, 'density')
   useEffect(() => applyDensity(density), [density])
+  const textSize = preferenceOf(preferences, 'textSize')
+  useEffect(() => applyTextSize(textSize), [textSize])
+  const contrast = preferenceOf(preferences, 'contrast')
+  useEffect(() => applyContrast(contrast), [contrast])
+  const reduceMotion = preferenceOf(preferences, 'reduceMotion')
+  useEffect(() => applyMotion(reduceMotion), [reduceMotion])
 
   const value = useMemo<PreferencesValue>(
     () => ({ preferences, setPreference, resetLayout }),

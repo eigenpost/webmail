@@ -2365,7 +2365,7 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
 
     it('keeps plain text at 15 px in a 72ch measure', async () => {
       await renderView()
-      expect(screen.getByText('Body.')).toHaveClass('text-[15px]', 'max-w-[72ch]')
+      expect(screen.getByText('Body.')).toHaveClass('text-[0.9375rem]', 'max-w-[72ch]')
     })
 
     it('puts "N of M" with Back and Previous/Next, before the actions', async () => {

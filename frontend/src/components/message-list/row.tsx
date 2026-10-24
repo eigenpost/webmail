@@ -3,7 +3,9 @@ import type React from 'react'
 import { useEffect, useRef } from 'react'
 import { CheckIcon, ForwardIcon, PaperclipIcon, ReplyIcon } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
+import { Checkbox } from '@/components/ui/checkbox'
 import { useClock } from '@/hooks/use-clock'
+import { usePreference } from '@/hooks/use-preference'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
 import type { MessageSummary } from '@/lib/api-types'
@@ -61,6 +63,8 @@ export function MessageRow({
   onSelectMessage,
 }: MessageRowProps) {
   const clock = useClock()
+  const senderPictures = usePreference('senderPictures')
+  const previewLine = usePreference('previewLine')
   const isUnread = showsReadState && !message.flags.includes('\\Seen')
   const flags = message.flags.map((flag) => flag.toLowerCase())
   const isAnswered = flags.includes('\\answered')
@@ -109,6 +113,14 @@ export function MessageRow({
     if (!current) return
     if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > LONG_PRESS_SLOP_PX) cancelPress()
   }
+
+  const toggleFromCheckbox = (_checked: boolean, eventDetails: CheckboxPrimitive.Root.ChangeEventDetails) =>
+    onToggleSelected(
+      rowFolder,
+      message.uid,
+      'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
+    )
+  const checkboxLabel = `Select message from ${from}: ${subjectLabel}`
 
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (suppressClick.current) {
@@ -162,59 +174,75 @@ export function MessageRow({
             message) and `selectionSize > 0` (bulk mode already active) both keep
             it squared off without needing to hover first, same reveal rule the
             old standalone checkbox used. */}
-        <CheckboxPrimitive.Root
-          checked={isChecked}
-          onCheckedChange={(_checked, eventDetails) =>
-            onToggleSelected(
-              rowFolder,
-              message.uid,
-              'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
-            )
-          }
-          aria-label={`Select message from ${from}: ${subjectLabel}`}
-          // Skipped by sequential Tab navigation on purpose — every row would
-          // otherwise add its own checkbox as a second Tab stop, undermining the
-          // one-stop-per-row roving tabindex on the button below. Still fully
-          // operable: a click/tap works regardless of tabIndex, and the "x"
-          // keyboard shortcut (`handleRowKeyDown` in `list.tsx`) toggles the focused
-          // row's own selection without ever needing to reach the checkbox directly.
-          tabIndex={-1}
-          // `size-8` never changes — shrinking is a `group-hover`-only transform,
-          // deliberately NOT triggered by `any-pointer-coarse` (touch) or by the
-          // persistent checked/bulk/open states, so a touch device's real tap target
-          // never drops below the resting size. On a coarse pointer an invisible
-          // `before:` square 10px out on every side makes the tap target 52px,
-          // spec 015 FR-007.
-          className={cn(
-            'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,transform,background-color,color,box-shadow] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
-            isChecked || selectionSize > 0 || isSelected
-              ? 'rounded-lg after:rounded-lg'
-              : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
-            'group-hover:scale-[0.875]',
-            isChecked
-              ? 'bg-primary text-primary-foreground after:border-border'
-              : 'bg-muted text-muted-foreground after:border-border',
-          )}
-        >
-          {isChecked ? (
-            <CheckIcon className="size-3.5" />
-          ) : (
-            <span
-              className={cn(
-                'transition-opacity',
-                // The open row keeps its initials: its square shape marks it. In bulk
-                // mode unticked rows show the empty checkbox square.
-                isSelected
-                  ? undefined
-                  : selectionSize > 0
-                    ? 'opacity-0'
-                    : 'pointer-fine:group-hover:opacity-0',
-              )}
-            >
-              {formatInitials(from)}
-            </span>
-          )}
-        </CheckboxPrimitive.Root>
+        {senderPictures ? (
+          <CheckboxPrimitive.Root
+            checked={isChecked}
+            onCheckedChange={toggleFromCheckbox}
+            aria-label={checkboxLabel}
+            // Skipped by sequential Tab navigation on purpose — every row would
+            // otherwise add its own checkbox as a second Tab stop, undermining the
+            // one-stop-per-row roving tabindex on the button below. Still fully
+            // operable: a click/tap works regardless of tabIndex, and the "x"
+            // keyboard shortcut (`handleRowKeyDown` in `list.tsx`) toggles the focused
+            // row's own selection without ever needing to reach the checkbox directly.
+            tabIndex={-1}
+            // `size-8` never changes — shrinking is a `group-hover`-only transform,
+            // deliberately NOT triggered by `any-pointer-coarse` (touch) or by the
+            // persistent checked/bulk/open states, so a touch device's real tap target
+            // never drops below the resting size. On a coarse pointer an invisible
+            // `before:` square 10px out on every side makes the tap target 52px,
+            // spec 015 FR-007.
+            className={cn(
+              'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,transform,background-color,color,box-shadow] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
+              isChecked || selectionSize > 0 || isSelected
+                ? 'rounded-lg after:rounded-lg'
+                : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
+              'group-hover:scale-[0.875]',
+              isChecked
+                ? 'bg-primary text-primary-foreground after:border-border'
+                : 'bg-muted text-muted-foreground after:border-border',
+            )}
+          >
+            {isChecked ? (
+              <CheckIcon className="size-3.5" />
+            ) : (
+              <span
+                className={cn(
+                  'transition-opacity',
+                  // The open row keeps its initials: its square shape marks it. In bulk
+                  // mode unticked rows show the empty checkbox square.
+                  isSelected
+                    ? undefined
+                    : selectionSize > 0
+                      ? 'opacity-0'
+                      : 'pointer-fine:group-hover:opacity-0',
+                )}
+              >
+                {formatInitials(from)}
+              </span>
+            )}
+          </CheckboxPrimitive.Root>
+        ) : (
+          // Sender pictures off (spec 020 R11): a plain checkbox in the first line's
+          // height. Fine pointers show it on hover or focus; coarse pointers tick by
+          // long press and show it in selection mode.
+          <span
+            className={cn(
+              'flex h-5 shrink-0 items-center px-1',
+              !isChecked &&
+                selectionSize === 0 &&
+                'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:hidden',
+            )}
+          >
+            <Checkbox
+              checked={isChecked}
+              onCheckedChange={toggleFromCheckbox}
+              aria-label={checkboxLabel}
+              // Not a Tab stop, like the avatar: "x" toggles the focused row.
+              tabIndex={-1}
+            />
+          </span>
+        )}
         <button
           type="button"
           ref={(el) => registerButton(rowKey, el)}
@@ -280,7 +308,7 @@ export function MessageRow({
             >
               {subjectLabel}
             </span>
-            {message.previewPending ? (
+            {!previewLine ? null : message.previewPending ? (
               // The preview is on its way (deferred previews, specs/010): hold its
               // line so the row does not grow when it arrives.
               <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted compact:hidden" />

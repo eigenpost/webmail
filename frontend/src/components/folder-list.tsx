@@ -33,6 +33,7 @@ import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-rol
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { usePreference } from '@/hooks/use-preference'
 import { cn } from '@/lib/utils'
 
 export interface FolderListProps {
@@ -66,6 +67,8 @@ function showsUnreadCount(role: FolderRole | null): boolean {
 
 export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder }: FolderListProps) {
   const iconOnly = useIconRail()
+  // Unread counts off (spec 020 R11): no badge and no count in the name.
+  const unreadCounts = usePreference('unreadCounts')
 
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list
   // has loaded once, a `refetch()` (fired after every mark-read/unread, archive, or
@@ -123,7 +126,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
         const isSelected = folder.name === selectedFolder
         const role = folderRole(folder.name, folder.attributes)
         const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
-        const unread = showsUnreadCount(role) ? folder.unseen : 0
+        const unread = unreadCounts && showsUnreadCount(role) ? folder.unseen : 0
         const label = folderDisplayName(folder.name, role)
         const count = unread > 99 ? '99+' : String(unread)
         return (

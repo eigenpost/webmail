@@ -39,7 +39,7 @@ import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
-import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
@@ -311,12 +311,12 @@ function MailboxView({
     }
   }, [accountId, urlFolder, urlUid, urlUidValidity])
 
-  // Below 1024 px one pane fills the content area: the list, the open message or
-  // compose (spec 015). The open message is its URL (spec 020 R9), so Back and the
+  // Below 1024 px, or with the reading pane off (spec 020 R11), one pane fills the
+  // content area: the list, the open message or compose (spec 015). The open message is its URL (spec 020 R9), so Back and the
   // browser's back pop it; opening compose pushes `{ pane: 'compose' }` on the same URL,
   // so Back closes compose, after "Save draft?" when the draft was edited.
   const layoutMode = useLayoutMode()
-  const singlePane = layoutMode !== 'desktop'
+  const singlePane = useSinglePane()
 
   // Pane widths (spec 020 R5): the saved preference, or the live value while a handle
   // is moved. What shows is clamped so the message pane keeps MESSAGE_PANE_MIN; the
@@ -836,7 +836,7 @@ function MailboxView({
   const dockedCompose = composing && hasOpenMessage
   // Below 1024 px compose always fills the content area, without a docked split.
   const composeDocked = dockedCompose && !composeFullScreen && !singlePane
-  // The one pane shown below 1024 px; from 1024 px list and pane both show.
+  // The one pane shown when single-pane; otherwise list and pane both show.
   const pane: 'list' | 'message' | 'compose' = composing ? 'compose' : hasOpenMessage ? 'message' : 'list'
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'

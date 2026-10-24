@@ -306,3 +306,20 @@ export function followSystemTheme(): () => void {
 export function applyDensity(density: Density): void {
   document.documentElement.dataset.density = density
 }
+
+// --- Text size, contrast and motion on <html> (spec 020 R11) ---------------------
+
+/** Sets `data-text-size` on `<html>`; `index.css` scales the root font size from it. */
+export function applyTextSize(textSize: TextSize): void {
+  document.documentElement.dataset.textSize = textSize
+}
+
+/** Sets `data-contrast` on `<html>`; `index.css` raises the muted and border tokens for `high`. */
+export function applyContrast(contrast: Contrast): void {
+  document.documentElement.dataset.contrast = contrast
+}
+
+/** Sets `data-motion` on `<html>`; `always` turns motion off as the system setting does. */
+export function applyMotion(reduceMotion: ReduceMotion): void {
+  document.documentElement.dataset.motion = reduceMotion
+}
