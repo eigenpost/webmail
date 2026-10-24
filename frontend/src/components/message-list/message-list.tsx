@@ -776,8 +776,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setLastToggledKey(key)
   }
 
+  // The select-all box is the only way out of a selection: with every visible row
+  // ticked, a click clears the whole selection (both lists and the shift-click anchor).
   function handleToggleSelectAllVisible() {
-    shownDispatch({ type: 'selected', targets: visibleTargets, checked: !allVisibleSelected })
+    if (allVisibleSelected) {
+      clearSelections()
+      return
+    }
+    shownDispatch({ type: 'selected', targets: visibleTargets, checked: true })
   }
 
   /** Applies a bulk request's *successful* per-target results to whichever list(s)
@@ -988,7 +994,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       allVisibleSelected={allVisibleSelected}
       someVisibleSelected={someVisibleSelected}
       onToggleSelectAllVisible={handleToggleSelectAllVisible}
-      onClearSelection={clearSelections}
       bulkPending={bulkPending}
       showReadToggle={readTargets.length > 0}
       toolbarIsUnread={toolbarIsUnread}

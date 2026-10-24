@@ -80,7 +80,6 @@ export interface SelectionBarProps {
   allVisibleSelected: boolean
   someVisibleSelected: boolean
   onToggleSelectAllVisible: () => void
-  onClearSelection: () => void
   bulkPending: boolean
   /** False when every ticked message is in Sent or Drafts, where read state means nothing. */
   showReadToggle: boolean
@@ -104,8 +103,8 @@ interface FoldableAction {
   run: () => void
 }
 
-/** Replaces the header's title row while one or more rows are ticked: clear, select
- * all, the count and the bulk actions. Archive, delete (or restore) always show; read,
+/** Replaces the header's title row while one or more rows are ticked: select all (with
+ * everything ticked, a click clears the selection), the count and the bulk actions. Archive, delete (or restore) always show; read,
  * flag and move show while the bar's own container is at least 22rem wide and fold into
  * More below that (spec 015, contracts/layout.md). */
 export function SelectionBar({
@@ -115,7 +114,6 @@ export function SelectionBar({
   allVisibleSelected,
   someVisibleSelected,
   onToggleSelectAllVisible,
-  onClearSelection,
   bulkPending,
   showReadToggle,
   toolbarIsUnread,
@@ -152,9 +150,6 @@ export function SelectionBar({
 
   return (
     <>
-      <ToolbarIconButton label="Clear selection" onClick={onClearSelection}>
-        <XIcon />
-      </ToolbarIconButton>
       <Checkbox
         checked={allVisibleSelected}
         indeterminate={someVisibleSelected}
