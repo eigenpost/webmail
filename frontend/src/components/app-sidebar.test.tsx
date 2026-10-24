@@ -256,15 +256,22 @@ describe('AppSidebar', () => {
     })
   })
 
-  for (const [mode, width] of [['tablet', 800], ['desktop', 1280]] as const) {
-    it(`keeps the icon rail on ${mode} (${width} px), with no sheet`, () => {
-      setWidth(width)
-      renderSidebar()
+  it('keeps the icon rail on tablet (800 px), with no sheet', () => {
+    setWidth(800)
+    renderSidebar()
 
-      expect(sheet()).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
-      expect(folderList().queryByText('Inbox')).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
-    })
-  }
+    expect(sheet()).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Expand sidebar' })).toBeInTheDocument()
+    expect(folderList().queryByText('Inbox')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
+  })
+
+  it('starts expanded on desktop (1280 px) without a cookie, with no sheet', () => {
+    setWidth(1280)
+    renderSidebar()
+
+    expect(sheet()).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
+    expect(folderList().getByText('Inbox')).toBeInTheDocument()
+  })
 })

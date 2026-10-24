@@ -18,10 +18,10 @@
  */
 import {
   ArchiveIcon,
+  BanIcon,
   FileTextIcon,
   FolderIcon,
   InboxIcon,
-  MailWarningIcon,
   SendIcon,
   Trash2Icon,
   type LucideIcon,
@@ -47,7 +47,7 @@ const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
   sent: SendIcon,
   drafts: FileTextIcon,
   trash: Trash2Icon,
-  junk: MailWarningIcon,
+  junk: BanIcon,
   archive: ArchiveIcon,
 }
 

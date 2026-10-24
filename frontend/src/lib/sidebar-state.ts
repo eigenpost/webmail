@@ -2,7 +2,17 @@
  * writes it (shadcn expects a server to read it back), so the client reads it here. */
 const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 
-/** The remembered sidebar state: expanded only if the person last left it expanded. */
+/** Same breakpoint as `useLayoutMode`'s desktop. */
+const DESKTOP_QUERY = '(min-width: 1024px)'
+
+/** The remembered sidebar state: the person's last choice if the cookie exists,
+ * otherwise expanded on desktop widths and collapsed below (spec 019 R17). */
 export function sidebarOpenFromCookie(): boolean {
-  return document.cookie.split(';').some((part) => part.trim() === `${SIDEBAR_COOKIE_NAME}=true`)
+  const prefix = `${SIDEBAR_COOKIE_NAME}=`
+  const cookie = document.cookie
+    .split(';')
+    .map((part) => part.trim())
+    .find((part) => part.startsWith(prefix))
+  if (cookie !== undefined) return cookie === `${prefix}true`
+  return typeof window.matchMedia === 'function' && window.matchMedia(DESKTOP_QUERY).matches
 }
