@@ -79,6 +79,7 @@ import {
   type MoveKind,
   type PendingBulkUndo,
   type PendingUndo,
+  type RowAction,
 } from './types'
 
 /** The generation of the folder list and of the search results when an action started. */
@@ -114,6 +115,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     accountId,
     folder,
     selectedKey,
+    highlightKey = null,
     onSelectMessage,
     specialFolders,
     folders,
@@ -128,6 +130,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   ref,
 ) {
   const [win, setWin] = useState<MessageWindow>({ limit: PAGE_SIZE })
+  // The list's root, to tell which of its rows has focus (the E # U X shortcuts).
+  const rootRef = useRef<HTMLDivElement>(null)
   // What the window in `win` asks for: the first page (a fresh list) or the next one
   // (appended). Kept after a failure, so Retry repeats the same kind of request.
   const pageKind = useRef<'first' | 'more'>('first')
@@ -458,13 +462,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return !isSearchRow && rowFolder === folder ? (list.uidValidity ?? undefined) : undefined
   }
 
-  /** A row was clicked (or arrowed to beside the pane, with `replace`): report it with
-   * its folder's UIDVALIDITY. */
-  function selectMessage(message: MessageSummary, rowFolder: string, replace?: boolean) {
+  /** A row was clicked: report it with its folder's UIDVALIDITY. */
+  function selectMessage(message: MessageSummary, rowFolder: string) {
     const uidValidity = uidValidityOf(rowFolder, message.uid, isShowingSearchResults)
-    const row: ListRow = { folder: rowFolder, message, uidValidity }
-    if (replace) onSelectMessage(row, true)
-    else onSelectMessage(row)
+    onSelectMessage({ folder: rowFolder, message, uidValidity })
   }
 
   // Cursors off the last loaded page (`list.pages`): ListMessages sorts by envelope
@@ -542,6 +543,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       reloadList()
     },
     focusSearch: () => searchInputRef.current?.focus(),
+    rowAction: (action, target) => {
+      const key = target ? rowKey(target.folder, target.uid) : focusedRowKey()
+      const row = key === null ? undefined : visibleRows.find((candidate) => keyOf(candidate) === key)
+      if (!row) return false
+      runRowAction(row.message, row.folder, isShowingSearchResults, action)
+      return true
+    },
     applyLive: {
       insert: (rows, rowsUidValidity) => {
         if (folder === null) return
@@ -591,9 +599,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     message: MessageSummary,
     messageFolder: string,
     isSearchRow: boolean,
-    // `React.SyntheticEvent`, not `React.MouseEvent`: this fires from both a row
-    // action button's onClick and the row's own onKeyDown (the "u" shortcut) — both
-    // need `stopPropagation`/`preventDefault`, which every synthetic event carries.
+    // `React.SyntheticEvent`, not `React.MouseEvent`: any caller's event (a button's
+    // click, a key) needs `stopPropagation`/`preventDefault`; the U shortcut and swipes
+    // pass none.
     event?: React.SyntheticEvent,
   ) {
     if (ignoresReadState(messageFolder)) return
@@ -634,8 +642,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     destFolder: string,
     kind: MoveKind,
     isSearchRow: boolean,
-    // Same reasoning as `handleToggleRead` above — the "e" and "#"/Delete row
-    // shortcuts call this from a `KeyboardEvent`, not just a button's `onClick`.
+    // Same reasoning as `handleToggleRead` above; the E # shortcuts and Delete key
+    // pass none.
     event?: React.SyntheticEvent,
   ) {
     event?.stopPropagation()
@@ -896,6 +904,39 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setLastToggledKey(key)
   }
 
+  /** The row whose open button has focus in this list, if any. */
+  function focusedRowKey(): string | null {
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement) || !rootRef.current?.contains(active)) return null
+    return active.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey ?? null
+  }
+
+  /** A row's E # U X (or Delete key) action, through the same handlers as its buttons
+   * and swipes. Archive in Archive moves back to Inbox, and Delete in Trash restores
+   * there, like the toolbar's own swap. */
+  function runRowAction(message: MessageSummary, rowFolder: string, isSearchRow: boolean, action: RowAction) {
+    const archive = specialFolders?.archive
+    const trash = specialFolders?.trash
+    switch (action) {
+      case 'archive':
+        if (!archive) return
+        if (rowFolder === archive) void requestMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow)
+        else void requestMove(message, rowFolder, archive, 'archived', isSearchRow)
+        return
+      case 'delete':
+        if (!trash) return
+        if (rowFolder === trash) void requestMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow)
+        else void requestMove(message, rowFolder, trash, 'deleted', isSearchRow)
+        return
+      case 'toggleRead':
+        void handleToggleRead(message, rowFolder, isSearchRow)
+        return
+      case 'toggleSelect':
+        toggleSelected(rowFolder, message.uid, false)
+        return
+    }
+  }
+
   /** Shift + ↑/↓ (spec 020 R12): ticks every row from the anchor (the last toggled
    * row, else `fromKey`, the row the move started on) through `toKey`, like
    * Shift-click. The anchor stays put, so further moves extend from it. */
@@ -1145,7 +1186,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   )
 
   return (
-    <div className="flex h-full flex-col">
+    <div ref={rootRef} className="flex h-full flex-col">
       {/* No folder yet (folders loading or failed): the phone still needs the menu. */}
       {folder === null && menuButton && <div className="flex items-center border-b p-3">{menuButton}</div>}
       {folder !== null && (
@@ -1167,6 +1208,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       <MessageListBody
         folder={folder}
         selectedKey={selectedKey}
+        highlightKey={highlightKey}
         specialFolders={specialFolders}
         onSelectMessage={selectMessage}
         listRows={listShown}
@@ -1188,6 +1230,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         toggleSelected={toggleSelected}
         selectRange={selectRange}
         ignoresReadState={ignoresReadState}
+        onRowAction={runRowAction}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}
         onMove={requestMove}

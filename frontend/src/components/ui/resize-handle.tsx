@@ -45,6 +45,10 @@ type Drag = {
   userSelect: string
 }
 
+// While dragging, frames (an open HTML email) don't take the pointer, so the drag
+// keeps going when the cursor crosses one.
+const DRAGGING_BODY_CLASS = "[&_iframe]:pointer-events-none"
+
 function clamp(px: number, min: number, max: number) {
   return Math.round(Math.min(max, Math.max(min, px)))
 }
@@ -95,6 +99,7 @@ function ResizeHandle({
     drag.current = null
     document.body.style.cursor = d.cursor
     document.body.style.userSelect = d.userSelect
+    document.body.classList.remove(DRAGGING_BODY_CLASS)
     setDragging(false)
     return d
   }, [])
@@ -124,6 +129,7 @@ function ResizeHandle({
     }
     document.body.style.cursor = "col-resize"
     document.body.style.userSelect = "none"
+    document.body.classList.add(DRAGGING_BODY_CLASS)
     setDragging(true)
   }
 
@@ -231,7 +237,7 @@ function ResizeHandle({
       aria-valuemax={max}
       tabIndex={0}
       className={cn(
-        "relative z-10 -mx-1 w-2 shrink-0 cursor-col-resize touch-none self-stretch outline-none select-none",
+        "group/resize relative z-10 -mx-1 w-2 shrink-0 cursor-col-resize touch-none self-stretch outline-none select-none",
         "before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-transparent",
         "hover:before:bg-ring focus-visible:before:bg-ring data-dragging:before:bg-ring",
         "focus-visible:ring-3 focus-visible:ring-ring",
@@ -247,7 +253,13 @@ function ResizeHandle({
       onBlur={handleBlur}
       onDoubleClick={handleDoubleClick}
       {...props}
-    />
+    >
+      {/* The grip: a short bar on the line while hovered, focused or dragged. */}
+      <span
+        aria-hidden="true"
+        className="pointer-events-none absolute top-1/2 left-1/2 h-8 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ring opacity-0 transition-opacity group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 group-data-dragging/resize:opacity-100"
+      />
+    </div>
   )
 }
 

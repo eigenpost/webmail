@@ -1,7 +1,7 @@
 /**
- * The keyboard shortcuts list (spec 020 R6): every shortcut in groups plus the touch
- * gestures. One dialog for the whole app, owned by `ShortcutsProvider`; Shift + / on the
- * mail screens and "Keyboard shortcuts" in the user menu open it.
+ * The keyboard shortcuts list (spec 020 R13): four small groups, keys only. One dialog
+ * for the whole app, owned by `ShortcutsProvider`; Shift + / on the mail screens and
+ * "Keyboard shortcuts" in the user menu open it.
  */
 import { Fragment, useCallback, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
@@ -14,57 +14,48 @@ interface Key {
 }
 
 interface Shortcut {
-  /** Alternatives joined by "or"; each alternative is one key or a gesture. */
+  /** Alternatives joined by "or". */
   keys: Key[]
   /** Keys shown side by side without "or": pressed separately for related actions
-   * ("Home End": first, last) or together ("Shift /"). */
+   * ("J K": next, previous) or together ("Shift /"). */
   separate?: boolean
-  gesture?: boolean
   action: string
 }
 
-const UP: Key = { legend: '↑', name: 'Up arrow' }
-const DOWN: Key = { legend: '↓', name: 'Down arrow' }
-const HOME: Key = { legend: 'Home' }
-const END: Key = { legend: 'End' }
-
+// Spec 020 R13: one small set. Arrow keys, Delete and the compose dock's keys work but
+// are not listed.
 const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
   {
-    title: 'Anywhere',
+    title: 'Move',
+    shortcuts: [
+      { keys: [{ legend: 'J' }, { legend: 'K' }], separate: true, action: 'Next, previous message' },
+      { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'Close' },
+    ],
+  },
+  {
+    title: 'Write',
     shortcuts: [
       { keys: [{ legend: 'C' }], action: 'New message' },
       { keys: [{ legend: 'R' }], action: 'Reply' },
       { keys: [{ legend: 'A' }], action: 'Reply all' },
       { keys: [{ legend: 'F' }], action: 'Forward' },
-      { keys: [{ legend: 'J' }, { legend: 'K' }], separate: true, action: 'Next, previous message' },
+    ],
+  },
+  {
+    title: 'Act',
+    shortcuts: [
+      { keys: [{ legend: 'E' }], action: 'Archive' },
+      { keys: [{ legend: '#' }], action: 'Delete' },
+      { keys: [{ legend: 'U' }], action: 'Read or unread' },
+      { keys: [{ legend: 'X' }], action: 'Select' },
+      { keys: [{ legend: 'Z' }], action: 'Undo' },
+    ],
+  },
+  {
+    title: 'Find',
+    shortcuts: [
       { keys: [{ legend: '/' }], action: 'Search' },
       { keys: [{ legend: 'Shift' }, { legend: '/' }], separate: true, action: 'Keyboard shortcuts' },
-    ],
-  },
-  {
-    title: 'Message list',
-    shortcuts: [
-      { keys: [UP, DOWN], separate: true, action: 'Move (opens beside the list)' },
-      { keys: [HOME, END], separate: true, action: 'First, last' },
-      { keys: [{ legend: 'Shift' }, UP, DOWN], separate: true, action: 'Select a range' },
-      { keys: [{ legend: 'X' }], action: 'Select' },
-      { keys: [{ legend: 'U' }], action: 'Read or unread' },
-      { keys: [{ legend: 'E' }], action: 'Archive' },
-      { keys: [{ legend: '#' }, { legend: 'Delete' }], action: 'Delete' },
-    ],
-  },
-  {
-    title: 'Compose',
-    shortcuts: [
-      { keys: [UP, DOWN], separate: true, action: 'Resize' },
-      { keys: [HOME, END], separate: true, action: 'Smallest, largest' },
-    ],
-  },
-  {
-    title: 'Touch',
-    shortcuts: [
-      { keys: [{ legend: 'Long press' }], gesture: true, action: 'Select' },
-      { keys: [{ legend: 'Tap the avatar' }], gesture: true, action: 'Tick' },
     ],
   },
 ]
@@ -89,7 +80,6 @@ function Kbd({ legend, name }: Key) {
 }
 
 function Keys({ shortcut }: { shortcut: Shortcut }): ReactNode {
-  if (shortcut.gesture) return shortcut.keys.map((key) => key.legend).join(' or ')
   return shortcut.keys.map((key, i) => (
     <Fragment key={key.legend}>
       {i > 0 && !shortcut.separate && <span className="text-xs text-muted-foreground">or</span>}

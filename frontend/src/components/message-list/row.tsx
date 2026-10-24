@@ -261,32 +261,27 @@ export function MessageRow({
         className={cn(
           // Compact (spec 020 R3): two lines, no snippet, tighter padding; about 48 px.
           'flex items-start gap-2 px-2 py-2 transition-colors compact:py-1',
-          // Keyboard focus on the row's button rings the whole row, avatar included.
-          'ring-inset ring-ring has-[>button:focus-visible]:ring-2',
-          // Unread a faint neutral tint, hover a full `muted`, the open row `muted` plus
-          // a foreground bar on its leading edge. A ticked row takes a `primary` tint
+          // Keyboard focus (spec 020 R13): a quiet 1 px outline inside the row, only for
+          // :focus-visible and never on the open row, whose own style already marks it
+          // (a key pressed after a click would otherwise outline the clicked row).
+          !isSelected && 'outline-ring has-[>button:focus-visible]:outline-1 has-[>button:focus-visible]:-outline-offset-1',
+          // One open style: `muted` plus a foreground bar on its leading edge. Hover is
+          // lighter than that, unread lighter still. A ticked row takes a `primary` tint
           // (the checkbox's own colour) over any of these; open and ticked keeps the bar.
           isSelected && 'shadow-[inset_3px_0_0_var(--foreground)]',
           isChecked
             ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/20 dark:hover:bg-primary/25'
             : isSelected
               ? 'bg-muted'
-              : cn('hover:bg-muted', isUnread && 'bg-muted/50'),
+              : cn('hover:bg-muted/60', isUnread && 'bg-muted/35'),
         )}
       >
-        {/* The avatar doubles as the row's select control (Superhuman/Gmail's own
-            "hover the avatar to select" pattern) instead of a separate small
-            checkbox competing for the same slot: it's the avatar's own circle
-            with initials by default, morphing into a smaller, letter-free square
-            — the universal "this is a checkbox now" shape — on hover with a fine
-            pointer, so the shape change itself is the affordance rather than a
-            second overlaid glyph. Keyboard focus squares it but keeps the initials
-            (the row's ring marks focus, spec 019 R16); on touch (no hover) it stays
-            a square that keeps the initials (spec 019 R8). A checked row keeps the square and shows a solid
-            checkmark in the initials' place. `isSelected` (this row is the open
-            message) and `selectionSize > 0` (bulk mode already active) both keep
-            it squared off without needing to hover first, same reveal rule the
-            old standalone checkbox used. */}
+        {/* The avatar doubles as the row's select control (spec 020 R13). Hovering the
+            avatar itself (not the row) turns it into the checkbox: the circle squares and
+            the initials fade, so moving the mouse down the list changes nothing and no
+            row flickers. Ticked rows, and every row while any are ticked (selection
+            mode), show the checkbox square: a check, or empty. On touch the square keeps
+            the initials (spec 019 R8); a tap on it ticks. */}
         {senderPictures ? (
           <CheckboxPrimitive.Root
             checked={isChecked}
@@ -295,22 +290,17 @@ export function MessageRow({
             // Skipped by sequential Tab navigation on purpose — every row would
             // otherwise add its own checkbox as a second Tab stop, undermining the
             // one-stop-per-row roving tabindex on the button below. Still fully
-            // operable: a click/tap works regardless of tabIndex, and the "x"
-            // keyboard shortcut (`handleRowKeyDown` in `list.tsx`) toggles the focused
+            // operable: a click/tap works regardless of tabIndex, and the X shortcut
+            // (global, `App.tsx`, through the list's `rowAction`) toggles the focused
             // row's own selection without ever needing to reach the checkbox directly.
             tabIndex={-1}
-            // `size-8` never changes — shrinking is a `group-hover`-only transform,
-            // deliberately NOT triggered by `any-pointer-coarse` (touch) or by the
-            // persistent checked/bulk/open states, so a touch device's real tap target
-            // never drops below the resting size. On a coarse pointer an invisible
-            // `before:` square 10px out on every side makes the tap target 52px,
-            // spec 015 FR-007.
+            // `size-8` never changes. On a coarse pointer an invisible `before:` square
+            // 10px out on every side makes the tap target 52px, spec 015 FR-007.
             className={cn(
-              'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,transform,background-color,color,box-shadow] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
-              isChecked || selectionSize > 0 || isSelected
+              'group/avatar relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,background-color,color] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
+              isChecked || selectionSize > 0
                 ? 'rounded-lg after:rounded-lg'
-                : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
-              'group-hover:scale-[0.875]',
+                : 'rounded-full after:rounded-full pointer-fine:hover:rounded-lg pointer-fine:hover:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
               isChecked
                 ? 'bg-primary text-primary-foreground after:border-border'
                 : 'bg-muted text-muted-foreground after:border-border',
@@ -322,13 +312,10 @@ export function MessageRow({
               <span
                 className={cn(
                   'transition-opacity',
-                  // The open row keeps its initials: its square shape marks it. In bulk
-                  // mode unticked rows show the empty checkbox square.
-                  isSelected
-                    ? undefined
-                    : selectionSize > 0
-                      ? 'opacity-0'
-                      : 'pointer-fine:group-hover:opacity-0',
+                  // In selection mode unticked rows show the empty checkbox square (the
+                  // open row keeps its initials, spec 019); otherwise only hovering the
+                  // avatar itself does.
+                  selectionSize > 0 && !isSelected ? 'opacity-0' : 'pointer-fine:group-hover/avatar:opacity-0',
                 )}
               >
                 {formatInitials(from)}

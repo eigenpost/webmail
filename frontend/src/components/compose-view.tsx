@@ -185,10 +185,30 @@ export function ComposeView({
   const sendStartedAt = useRef<number | undefined>(undefined)
   // The values this instance started from, kept to tell an edited draft from an
   // untouched one (a new key, not a prop change, starts a new draft).
-  const [initial] = useState(() => ({
-    form: initialForm(initialValues),
-    attachments: initialValues?.attachments ?? [],
-  }))
+  const [initial] = useState(() => {
+    const form = initialForm(initialValues)
+    return {
+      form,
+      attachments: initialValues?.attachments ?? [],
+      // Where the cursor starts (spec 020 R13): a reply's body, above the quote; else
+      // To while it is empty (new, forward, a draft without recipients), else the body.
+      focus: initialValues?.origin?.action === 'reply' || form.to.trim() !== '' ? ('body' as const) : ('to' as const),
+    }
+  })
+  const toRef = useRef<HTMLInputElement>(null)
+  const bodyRef = useRef<HTMLTextAreaElement>(null)
+  // Once, on opening; without scrolling the page.
+  useEffect(() => {
+    if (initial.focus === 'to') {
+      toRef.current?.focus({ preventScroll: true })
+      return
+    }
+    const body = bodyRef.current
+    if (!body) return
+    body.focus({ preventScroll: true })
+    body.setSelectionRange(0, 0)
+    body.scrollTop = 0
+  }, [initial])
   const [form, setForm] = useState(initial.form)
   const [attachments, setAttachments] = useState<File[]>(initial.attachments)
   const [original, setOriginal] = useState<OriginalAttachment | null>(initialValues?.attachOriginal ?? null)
@@ -377,6 +397,7 @@ export function ComposeView({
                 To
               </Label>
               <Input
+                ref={toRef}
                 id={`${formId}-to`}
                 value={form.to}
                 onChange={(event) => setForm((prev) => ({ ...prev, to: event.target.value }))}
@@ -462,6 +483,7 @@ export function ComposeView({
             </div>
             <div className="min-h-0 flex-1 pt-1">
               <Textarea
+                ref={bodyRef}
                 id={`${formId}-body`}
                 aria-label="Message"
                 value={form.body}

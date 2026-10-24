@@ -1,6 +1,15 @@
 import { act, render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useLayoutEffect, type ComponentProps, type ReactElement, type ReactNode } from 'react'
+import {
+  cloneElement,
+  createRef,
+  isValidElement,
+  useLayoutEffect,
+  type ComponentProps,
+  type ReactElement,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
@@ -20,9 +29,37 @@ function Providers({ children }: { children: ReactNode }) {
   )
 }
 
+/** The rendered list's handle, for the E # U X shortcuts, which `App.tsx` runs through
+ * it (spec 020 R13). */
+let listHandle: MessageListHandle | null = null
+
+/** `ui` with the list's handle also kept in `listHandle` (alongside the test's own ref). */
+function withHandle(ui: ReactElement): ReactElement {
+  if (!isValidElement(ui) || ui.type !== MessageList) return ui
+  const own = (ui.props as { ref?: Ref<MessageListHandle> }).ref
+  return cloneElement(ui as ReactElement<{ ref?: Ref<MessageListHandle> }>, {
+    ref: (handle: MessageListHandle | null) => {
+      if (handle !== null) listHandle = handle
+      if (typeof own === 'function') own(handle)
+      else if (own) own.current = handle
+    },
+  })
+}
+
 /** Renders inside the app's bottom-message slot, where the list reports results. */
 function render(ui: ReactElement, options?: RenderOptions) {
-  return rtlRender(ui, { wrapper: Providers, ...options })
+  const result = rtlRender(withHandle(ui), { wrapper: Providers, ...options })
+  return { ...result, rerender: (next: ReactElement) => result.rerender(withHandle(next)) }
+}
+
+const SHORTCUT_ACTIONS = { e: 'archive', '#': 'delete', u: 'toggleRead', x: 'toggleSelect' } as const
+
+/** Presses E, #, U or X on the focused row: the global shortcut's call into the list. */
+function pressShortcut(row: HTMLElement, key: keyof typeof SHORTCUT_ACTIONS) {
+  row.focus()
+  act(() => {
+    listHandle?.rowAction(SHORTCUT_ACTIONS[key])
+  })
 }
 
 /** A mocked `useMessages` result; `dataFor` defaults to the request it was called with. */
@@ -134,11 +171,10 @@ class FakeIntersectionObserver {
 
 /** With nothing ticked the list header has no actions (spec 019 R7): a single message
  * is acted on from its own row. Presses `key` ("e", "#", "u") on the open row. */
-function pressOnOpenRow(key: string) {
+function pressOnOpenRow(key: keyof typeof SHORTCUT_ACTIONS) {
   const row = document.querySelector<HTMLElement>('button[aria-current="true"]')
   if (!row) throw new Error('no open row')
-  row.focus()
-  fireEvent.keyDown(row, { key })
+  pressShortcut(row, key)
 }
 
 /** Select all lives in the selection bar: tick the first row, then select all. */
@@ -510,20 +546,19 @@ describe('MessageList', () => {
   })
 
   describe('row actions', () => {
-    it("keeps a row's own avatar-checkbox circular with visible initials by default, morphing to a smaller letter-free square via group-hover/group-focus-within classes (Outlook-style)", () => {
+    it("keeps a row's own avatar-checkbox circular with visible initials by default, turning into a letter-free square only while the avatar itself is hovered (spec 020 R13)", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       const checkbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
-      // `size-8` is fixed (never conditional) — only `scale-*`, a transform rather
-      // than a layout property, shrinks the square, so the row's text column never
-      // reflows on hover.
+      // `size-8` is fixed (never conditional), so the row's text column never reflows.
+      // Hovering the row changes nothing; only hovering the avatar squares it.
       expect(checkbox.className).toContain('size-8')
       expect(checkbox.className).toContain('rounded-full')
-      expect(checkbox.className).toContain('group-hover:scale-[0.875]')
-      expect(checkbox.className).toContain('group-hover:rounded-lg')
-      expect(checkbox.className).toContain('group-focus-within:rounded-lg')
+      expect(checkbox.className).toContain('pointer-fine:hover:rounded-lg')
+      expect(checkbox.className).not.toContain('group-hover:')
+      expect(checkbox.className).not.toContain('group-focus-within:')
       // Excluded from sequential Tab order on purpose — every row would otherwise
       // add its own checkbox as a second Tab stop alongside the roving row button.
       // Still fully operable via click/tap or the "x" keyboard shortcut.
@@ -531,25 +566,25 @@ describe('MessageList', () => {
 
       const initials = checkbox.querySelector('span')
       expect(initials?.textContent).toBe('A@')
-      // Hidden on hover with a fine pointer only; keyboard focus keeps them (spec 019 R16).
-      expect(initials?.className).toContain('pointer-fine:group-hover:opacity-0')
+      // Hidden while the avatar is hovered with a fine pointer only; keyboard focus keeps
+      // them (spec 019 R16).
+      expect(initials?.className).toContain('pointer-fine:group-hover/avatar:opacity-0')
       expect(initials?.className).not.toContain('group-focus-within:opacity-0')
     })
 
-    it("gives the currently open row's avatar-checkbox a persistent square and no ring, without needing hover", () => {
+    it("leaves the currently open row's avatar-checkbox round with its initials: one open-row style (spec 020 R13)", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
 
       const openCheckbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
-      expect(openCheckbox.className).toContain('rounded-lg')
-      expect(openCheckbox.className).not.toContain('group-hover:rounded-lg')
+      expect(openCheckbox.className).toContain('rounded-full')
       // The list toolbar no longer acts on the open message (spec 019 R7), so no ring.
       expect(openCheckbox.className).not.toContain('ring-primary/50')
 
-      // The open row keeps its initials (spec 019): the square shape alone marks it.
+      // The open row keeps its initials (spec 019); only hovering the avatar hides them.
       const initials = openCheckbox.querySelector('span')
-      expect(initials?.className).not.toContain('opacity-0')
+      expect(initials?.className).not.toMatch(/(^|\s)opacity-0(\s|$)/)
     })
 
     it('hides Archive when specialFolders.archive is null', () => {
@@ -1035,7 +1070,7 @@ describe('MessageList', () => {
 
       const first = openButtonFor('Newest')
       first.focus()
-      fireEvent.keyDown(first, { key: 'x' })
+      pressShortcut(first, 'x')
 
       expect(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })).toBeChecked()
       expect(screen.getByText('1 selected')).toBeInTheDocument()
@@ -1049,7 +1084,7 @@ describe('MessageList', () => {
 
       const middle = openButtonFor('Middle') // unread in the page1 fixture
       middle.focus()
-      fireEvent.keyDown(middle, { key: 'u' })
+      pressShortcut(middle, 'u')
 
       await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 9, ['\\Seen'], [], 7))
     })
@@ -1070,7 +1105,7 @@ describe('MessageList', () => {
 
       const first = openButtonFor('Newest')
       first.focus()
-      fireEvent.keyDown(first, { key: 'e' })
+      pressShortcut(first, 'e')
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Archive', 7))
     })
@@ -1091,7 +1126,7 @@ describe('MessageList', () => {
 
       const first = openButtonFor('Newest')
       first.focus()
-      fireEvent.keyDown(first, { key: '#' })
+      pressShortcut(first, '#')
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
     })
@@ -1112,7 +1147,7 @@ describe('MessageList', () => {
 
       const first = openButtonFor('Newest')
       first.focus()
-      fireEvent.keyDown(first, { key: '#' })
+      pressShortcut(first, '#')
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX', 7))
     })
@@ -1124,8 +1159,8 @@ describe('MessageList', () => {
 
       const first = openButtonFor('Newest')
       first.focus()
-      fireEvent.keyDown(first, { key: 'e' })
-      fireEvent.keyDown(first, { key: '#' })
+      pressShortcut(first, 'e')
+      pressShortcut(first, '#')
 
       expect(mockedMoveMessage).not.toHaveBeenCalled()
     })
@@ -1165,10 +1200,10 @@ describe('MessageList', () => {
 
       const first = openButtonFor('Newest')
       first.focus()
-      fireEvent.keyDown(first, { key: 'e' })
+      pressShortcut(first, 'e')
       const second = openButtonFor('Middle')
       second.focus()
-      fireEvent.keyDown(second, { key: 'e' })
+      pressShortcut(second, 'e')
       expect(mockedMoveMessage).toHaveBeenCalledTimes(2)
 
       await act(async () => resolveFirst({ newUid: 501 }))
@@ -2580,7 +2615,7 @@ describe('MessageList', () => {
       expect(screen.queryByRole('button', { name: 'Mark unread' })).toBeNull()
 
       unreadInSent.focus()
-      fireEvent.keyDown(unreadInSent, { key: 'u' })
+      pressShortcut(unreadInSent, 'u')
       expect(mockedSetMessageFlags).not.toHaveBeenCalled()
     })
 
@@ -3175,13 +3210,13 @@ describe('mail design pass (spec 019)', () => {
       // Middle is unread, Newest is read.
       expect(within(rowButton('Middle')).getByTitle('a@example.com')).toHaveClass('font-semibold', 'text-foreground')
       expect(screen.getByText('Middle')).toHaveClass('font-semibold', 'text-foreground')
-      expect(rowCard('Middle')).toHaveClass('bg-muted/50')
+      expect(rowCard('Middle')).toHaveClass('bg-muted/35')
       expect(within(rowButton('Middle')).getByRole('img', { name: 'Unread' })).toBeInTheDocument()
 
       expect(within(rowButton('Newest')).getByTitle('a@example.com')).toHaveClass('font-normal')
       expect(screen.getByText('Newest')).toHaveClass('text-muted-foreground')
       expect(screen.getByText('Newest')).not.toHaveClass('font-semibold')
-      expect(rowCard('Newest')).not.toHaveClass('bg-muted/50')
+      expect(rowCard('Newest')).not.toHaveClass('bg-muted/35')
     })
 
     it('shows the address when the sender has no name', () => {
@@ -3208,7 +3243,8 @@ describe('mail design pass (spec 019)', () => {
 
       const initials = rowBox('Newest').querySelector('span')
       expect(initials?.textContent).toBe('A@')
-      expect(initials?.className ?? '').not.toContain('opacity-0')
+      // Shown at rest; only hovering the avatar itself hides them.
+      expect(initials?.className ?? '').not.toMatch(/(^|\s)opacity-0(\s|$)/)
       expect(rowBox('Newest')).toHaveClass('rounded-lg')
     })
 
@@ -3458,11 +3494,15 @@ describe('mail design pass (spec 019)', () => {
       expect(writes).toEqual([])
     })
 
-    it('rings the whole row on keyboard focus and keeps the initials', () => {
+    it('outlines the whole row quietly on keyboard focus and keeps the initials', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       renderList()
 
-      expect(rowCard('Newest')).toHaveClass('ring-inset', 'ring-ring', 'has-[>button:focus-visible]:ring-2')
+      expect(rowCard('Newest')).toHaveClass(
+        'outline-ring',
+        'has-[>button:focus-visible]:outline-1',
+        'has-[>button:focus-visible]:-outline-offset-1',
+      )
       expect(rowButton('Newest')).toHaveClass('outline-none')
       const avatar = rowBox('Newest')
       expect(avatar.className).not.toContain('group-focus-within:scale')

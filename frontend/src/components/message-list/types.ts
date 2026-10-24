@@ -9,10 +9,11 @@ export interface MessageListProps {
   /** The open message's row key (`rowKey(folder, uid)`), or `null`. */
   selectedKey: string | null
   /** The row opened: its `folder` is the one the message lives in (a search result's
-   * own, else the open folder, 012 US1), with that folder's `uidValidity`. `replace`:
-   * the arrow keys moved to it beside an open message (spec 020 R12), so the URL is
-   * replaced rather than pushed. */
-  onSelectMessage: (row: ListRow, replace?: boolean) => void
+   * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
+  onSelectMessage: (row: ListRow) => void
+  /** The row a held J/K has reached (spec 020 R13): drawn as the open row and kept in
+   * view until it opens. */
+  highlightKey?: string | null
   specialFolders?: SpecialFolders | null
   /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
    * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
@@ -82,6 +83,10 @@ export interface MessageListHandle {
   /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
    * is shown. */
   focusSearch: () => void
+  /** The E # U X shortcuts (spec 020 R13) on `target`'s row, else the row that has
+   * focus, through the row's own handlers (confirm delete and Undo apply). False when
+   * there is no such row shown. */
+  rowAction: (action: RowAction, target?: { folder: string; uid: number }) => boolean
   /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */
@@ -129,6 +134,10 @@ export type MessageSelection = Map<string, BulkTarget>
  * can contain a mix of read and unread (or flagged/unflagged) messages with no single
  * "opposite" to toggle to. */
 export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete'
+
+/** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (or
+ * restores in Trash), U toggles read, X ticks. */
+export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect'
 
 /** The kind of a single-message move, which drives the bottom message's wording. */
 export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved'

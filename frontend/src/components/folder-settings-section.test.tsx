@@ -314,6 +314,8 @@ describe('FolderSettingsSection', () => {
 
       render(<FolderSettingsSection />)
       const inboxRow = screen.getByText('Inbox').closest('li')!
+      // Reached with Tab: tooltips open on focus that a key moved (spec 020 R13).
+      fireEvent.keyDown(document.body, { key: 'Tab' })
       fireEvent.focus(within(inboxRow).getByRole('button', { name: 'Delete Inbox' }))
 
       expect(await screen.findByText("This is a protected folder and can't be deleted.")).toBeInTheDocument()

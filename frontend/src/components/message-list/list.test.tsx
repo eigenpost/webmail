@@ -193,7 +193,7 @@ describe('MessageListBody (scroll component)', () => {
     expect(observer?.options?.rootMargin).toBe('600px')
   })
 
-  it('ArrowDown moves focus to the next row and scrolls it into view', async () => {
+  it('ArrowDown moves focus to the next row, scrolling only the list (never the page)', async () => {
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
     mockedListMessages.mockResolvedValueOnce(page(200, 3))
     renderList()
@@ -205,8 +205,8 @@ describe('MessageListBody (scroll component)', () => {
 
     expect(document.activeElement).toBe(second)
     expect(second).toHaveAttribute('tabindex', '0')
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(scrollIntoView.mock.contexts[0]).toBe(second)
+    // The whole row is brought into the list's viewport by its own scrollTop.
+    expect(scrollIntoView).not.toHaveBeenCalled()
   })
 })
 

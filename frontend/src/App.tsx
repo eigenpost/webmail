@@ -6,6 +6,7 @@ import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
 import { LoginScreen } from '@/components/login-screen'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
+import type { RowAction } from '@/components/message-list/types'
 import { keyOf, nextAfterRemoval, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
@@ -28,7 +29,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/com
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
 import { useMailConnection } from '@/context/connection-context'
-import { useNotify } from '@/context/notify-context'
+import { useNotify, useUndoKey } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
@@ -62,6 +63,8 @@ const WIDE_LIST_FROM = 1440
 const WIDE_LIST_DEFAULT = 448
 /** Mark as read "after 3 seconds" (spec 020 R11). */
 const MARK_READ_DELAY_MS = 3000
+/** J/K held: the highlighted row opens once the key has repeated no more for this long. */
+const HOLD_SETTLE_MS = 150
 
 /** `px` within `min`–`max`; `min` wins when the range is empty. */
 function clampWidth(px: number, min: number, max: number): number {
@@ -798,11 +801,15 @@ function MailboxView({
     const startY = event.clientY
     const startHeight = composeDockHeight
 
+    // The open HTML email's frame would swallow the mouse once the cursor crosses it.
+    document.body.classList.add('[&_iframe]:pointer-events-none')
+
     function onMove(moveEvent: MouseEvent) {
       const next = startHeight + (startY - moveEvent.clientY)
       setComposeDockHeight(Math.min(MAX_DOCK_HEIGHT, Math.max(MIN_DOCK_HEIGHT, next)))
     }
     function onUp() {
+      document.body.classList.remove('[&_iframe]:pointer-events-none')
       window.removeEventListener('mousemove', onMove)
       window.removeEventListener('mouseup', onUp)
     }
@@ -847,10 +854,88 @@ function MailboxView({
     handleSelectMessage(messageOrder[currentMessageIndex + 1], true)
   }
 
-  /** `j` with no message open: opens the list's first row, like a click. */
-  function handleOpenFirstMessage() {
-    const first = messageOrder[0]
-    if (first) handleSelectMessage(first)
+  // J/K held (spec 020 R13): repeats move a highlight through the rows, and the row it
+  // stops on opens once the key has been quiet for `HOLD_SETTLE_MS`, so holding the key
+  // loads one message, not one per row. `openHeldRef` is this render's opener for the
+  // timer, so it sees the open message and draft as they are when it fires.
+  const [highlightKey, setHighlightKey] = useState<string | null>(null)
+  const highlightTimer = useRef<number | null>(null)
+  const openHeldRef = useRef<((key: string) => void) | null>(null)
+  useEffect(() => {
+    openHeldRef.current = (key) => {
+      setHighlightKey(null)
+      const row = orderRef.current.find((candidate) => keyOf(candidate) === key)
+      if (row) handleSelectMessage(row, selectedRef.current !== null)
+    }
+  })
+  useEffect(
+    () => () => {
+      if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
+    },
+    [],
+  )
+
+  /** J (`direction` 1) or K (-1): the next or previous row from the highlight, else the
+   * open message; with nothing open J starts at the first row. A single press opens it
+   * at once; `held` (the key repeating) only moves the highlight. */
+  function stepMessage(direction: 1 | -1, held: boolean) {
+    const fromKey = highlightKey ?? selectedKey
+    const index = fromKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === fromKey)
+    const target = index === -1 ? (direction === 1 ? messageOrder[0] : undefined) : messageOrder[index + direction]
+    if (highlightTimer.current !== null) {
+      window.clearTimeout(highlightTimer.current)
+      highlightTimer.current = null
+    }
+    if (!held) {
+      setHighlightKey(null)
+      // At the end of the list a press still opens a pending highlight.
+      const row = target ?? (highlightKey === null ? undefined : messageOrder[index])
+      if (row && keyOf(row) !== selectedKey) handleSelectMessage(row, selectedKey !== null)
+      return
+    }
+    const key = target ? keyOf(target) : highlightKey
+    if (key === null) return
+    setHighlightKey(key)
+    highlightTimer.current = window.setTimeout(() => {
+      highlightTimer.current = null
+      openHeldRef.current?.(key)
+    }, HOLD_SETTLE_MS)
+  }
+
+  /** E # U X (spec 020 R13): on the open message through the reading pane's toolbar
+   * handlers (X ticks its row), else on the list's focused row through the row's. */
+  function actOnMessage(action: RowAction) {
+    if (messageShown && selectedMessage !== null) {
+      const view = messageViewRef.current
+      const target = { folder: selectedMessage.folder, uid: selectedMessage.message.uid }
+      switch (action) {
+        case 'archive':
+          view?.archive()
+          return
+        case 'delete':
+          view?.delete()
+          return
+        case 'toggleRead':
+          // The row's toggle reads its current flags; a message not in the list can only
+          // be marked unread from the pane.
+          if (!messageListRef.current?.rowAction('toggleRead', target)) view?.markUnread()
+          return
+        case 'toggleSelect':
+          messageListRef.current?.rowAction('toggleSelect', target)
+          return
+      }
+    }
+    if (listShown) messageListRef.current?.rowAction(action)
+  }
+
+  /** Escape (spec 020 R13): closes compose (asking "Save draft?" when edited), else the
+   * open message. Open dialogs and menus close themselves first. */
+  function handleEscape() {
+    if (composing) {
+      requestCloseCompose()
+      return
+    }
+    if (hasOpenMessage) closeMessagePane()
   }
 
   /** Called by `MessageList`'s row archive/delete actions when the removed message
@@ -923,17 +1008,25 @@ function MailboxView({
   const showShortcuts = useShowShortcuts()
   // The reading pane's reply group is reachable while its toolbar is on screen.
   const messageShown = selectedMessage !== null && mainShown && (!composing || composeDocked)
+  // Z runs the bottom message's Undo; registered so Undo buttons show the key.
+  const undoKey = useUndoKey()
+  useEffect(() => undoKey?.registerUndoKey(), [undoKey])
   useGlobalShortcuts({
     onCompose: handleCompose,
     onReply: messageShown ? () => messageViewRef.current?.reply() : undefined,
     onReplyAll: messageShown ? () => messageViewRef.current?.replyAll() : undefined,
     onForward: messageShown ? () => messageViewRef.current?.forward() : undefined,
+    onArchive: () => actOnMessage('archive'),
+    onDelete: () => actOnMessage('delete'),
+    onToggleRead: () => actOnMessage('toggleRead'),
+    onToggleSelect: () => actOnMessage('toggleSelect'),
+    onUndo: undoKey ? () => void undoKey.undoCurrent() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
     onShowShortcuts: showShortcuts ?? undefined,
-    // J/K (spec 020 R12): like the pane's Next/Previous; with nothing open, J opens the
-    // first row.
-    onNextMessage: selectedKey === null ? handleOpenFirstMessage : hasNextMessage ? handleSelectNextMessage : undefined,
-    onPreviousMessage: hasPreviousMessage ? handleSelectPreviousMessage : undefined,
+    // J/K: next/previous from anywhere on the mail screen, like the pane's arrows.
+    onNextMessage: (held) => stepMessage(1, held),
+    onPreviousMessage: (held) => stepMessage(-1, held),
+    onEscape: handleEscape,
   })
 
   return (
@@ -1011,6 +1104,7 @@ function MailboxView({
                 accountId={accountId}
                 folder={selectedFolder}
                 selectedKey={selectedKey}
+                highlightKey={highlightKey}
                 onSelectMessage={handleSelectMessage}
                 specialFolders={specialFolders}
                 folders={folders}
@@ -1108,6 +1202,8 @@ function MailboxView({
                   pane, so the draft survives the switch when the open message goes away. */}
               {composing && (
                 <div
+                  // Escape closes compose even from its fields (useGlobalShortcuts).
+                  data-compose=""
                   style={composeDocked ? { height: composeDockHeight } : undefined}
                   className={cn(
                     'flex flex-col',

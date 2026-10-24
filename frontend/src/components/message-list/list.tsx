@@ -8,15 +8,17 @@
  *   single-flight.
  *   A failed page shows a retry row under the loaded rows, which stay (F5).
  * - Keyboard: roving tabindex; ArrowUp/Down/Home/End move real focus and scroll the
- *   row into view; with the message pane beside the list they also open it (URL
- *   replaced), and Shift + ↑/↓ ticks a range (spec 020 R12). Only a key press moves
- *   focus, never a data change.
+ *   whole row into view, never opening it (Enter or a click opens); Shift + ↑/↓ ticks
+ *   a range and Delete deletes the row (spec 020 R13). The single letters (E # U X)
+ *   are global shortcuts (`App.tsx`), not row keys. Only a key press moves focus, never
+ *   a data change.
  * - Scroll anchoring: rows inserted or removed above the first visible row keep the
  *   visible rows in place (done here rather than by the browser's `overflow-anchor`,
  *   which not every engine supports).
- * - The open row: when the open message changes from outside the list (Prev/Next, a
- *   deep link), its row is scrolled into view once, as soon as it is rendered. The
- *   user scrolling first, or opening it from the list, cancels that.
+ * - The open row: when the open message (or J/K's held highlight) changes from outside
+ *   the list (Prev/Next, a deep link), its row is scrolled fully into view once, as
+ *   soon as it is rendered. The user scrolling first, or opening it from the list,
+ *   cancels that.
  */
 import type React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -25,22 +27,23 @@ import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-type
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { describeSearchError } from './helpers'
 import { rowKey, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
-import type { MessageSelection, MoveKind } from './types'
+import type { MessageSelection, MoveKind, RowAction } from './types'
 
 export interface MessageListBodyProps {
   folder: string | null
   /** The open message's row key, or `null`. */
   selectedKey: string | null
+  /** The row J/K's held key has reached, shown as the open row until it opens. */
+  highlightKey?: string | null
   specialFolders?: SpecialFolders | null
-  /** Opens a row; `replace` when the arrow keys moved to it beside an open message. */
-  onSelectMessage: (message: MessageSummary, folder: string, replace?: boolean) => void
+  onSelectMessage: (message: MessageSummary, folder: string) => void
 
   /** The folder's loaded rows, each with the folder it belongs to. */
   listRows: ListRow[]
@@ -72,6 +75,8 @@ export interface MessageListBodyProps {
   selectRange: (fromKey: string, toKey: string) => void
   /** Messages in this folder (Sent, Drafts) show as read and have no "u". */
   ignoresReadState: (rowFolder: string) => boolean
+  /** A row's action by key (Delete), the same as the global shortcuts'. */
+  onRowAction: (message: MessageSummary, rowFolder: string, isSearchRow: boolean, action: RowAction) => void
   onToggleRead: (
     message: MessageSummary,
     messageFolder: string,
@@ -93,6 +98,7 @@ export interface MessageListBodyProps {
 export function MessageListBody({
   folder,
   selectedKey,
+  highlightKey = null,
   specialFolders,
   onSelectMessage,
   listRows,
@@ -114,14 +120,16 @@ export function MessageListBody({
   toggleSelected,
   selectRange,
   ignoresReadState,
+  onRowAction,
   onToggleRead,
   onToggleFlag,
   onMove,
 }: MessageListBodyProps) {
   const layoutMode = useLayoutMode()
-  // Spec 020 R12: with the message pane beside the list, moving to a row opens it.
-  const opensOnMove = !useSinglePane()
-  // Spec 020 R11: single-key row shortcuts, and what a row swipe does each way.
+  // The row drawn as open: J/K's held highlight, else the open message.
+  const shownOpenKey = highlightKey ?? selectedKey
+  // Spec 020 R11: the Delete key follows the single-key shortcuts setting, and what a
+  // row swipe does each way.
   const shortcuts = usePreference('shortcuts')
   const swipeLeftAction = usePreference('swipeLeft')
   const swipeRightAction = usePreference('swipeRight')
@@ -153,7 +161,13 @@ export function MessageListBody({
     const el = rowButtons.current.get(key)
     if (!el) return
     el.focus({ preventScroll: true })
-    el.scrollIntoView({ block: 'nearest' })
+    // The whole row (the button sits inside its padding), within the list only.
+    const row = el.closest<HTMLElement>('[data-row-key]')
+    if (viewport && row) {
+      scrollToNearest(viewport, row)
+      // Taken now: a commit before the scroll event would otherwise "anchor" back.
+      anchor.current = firstVisibleRow(viewport)
+    }
   }
 
   // Scroll anchoring: the first visible row and its offset from the viewport top,
@@ -185,20 +199,73 @@ export function MessageListBody({
   // already dealt with (scrolled to, opened from the list, or given up on because the
   // user scrolled while its page was still loading).
   const revealedKey = useRef<string | null>(null)
-  const selectedKeyRef = useRef(selectedKey)
+  const selectedKeyRef = useRef(shownOpenKey)
   useLayoutEffect(() => {
-    selectedKeyRef.current = selectedKey
-    if (selectedKey === null) {
+    selectedKeyRef.current = shownOpenKey
+    if (shownOpenKey === null) {
       revealedKey.current = null
       return
     }
-    if (!viewport || revealedKey.current === selectedKey) return
-    const el = findRow(viewport, selectedKey)
+    if (!viewport || revealedKey.current === shownOpenKey) return
+    const el = findRow(viewport, shownOpenKey)
     if (!el) return
-    revealedKey.current = selectedKey
+    revealedKey.current = shownOpenKey
     scrollToNearest(viewport, el)
     anchor.current = firstVisibleRow(viewport)
-  }, [viewport, selectedKey, shownRows])
+  }, [viewport, shownOpenKey, shownRows])
+  // Focus in the list follows a row opened from outside it (J/K, Prev/Next): the row
+  // focused before would otherwise take the keyboard outline from the key press.
+  const focusFollowedKey = useRef(shownOpenKey)
+  useLayoutEffect(() => {
+    if (focusFollowedKey.current === shownOpenKey) return
+    focusFollowedKey.current = shownOpenKey
+    if (shownOpenKey === null || !viewport) return
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement) || !viewport.contains(active) || active.closest('[data-row-key]') === null) return
+    const button = rowButtons.current.get(shownOpenKey)
+    if (!button || button === active) return
+    setActiveRowKey(shownOpenKey)
+    button.focus({ preventScroll: true })
+  }, [viewport, shownOpenKey, setActiveRowKey])
+  // The row that last had focus and where it stood, until focus moves somewhere else
+  // on the page. When that row goes (E or # on it, or on the open message from the
+  // pane) focus would fall to <body>; it moves to the row that opened next, else the
+  // row now in its place, so a keyboard user keeps their place.
+  const lastFocusedRow = useRef<{ key: string; index: number } | null>(null)
+  useEffect(() => {
+    if (!viewport) return
+    const onFocusIn = (event: FocusEvent) => {
+      const key = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey : undefined
+      lastFocusedRow.current = key === undefined ? null : { key, index: visibleKeysRef.current.indexOf(key) }
+    }
+    const onFocusOut = (event: FocusEvent) => {
+      // `null`: the row was removed, or the window lost focus; keep it.
+      if (event.relatedTarget !== null && !viewport.contains(event.relatedTarget as Node)) lastFocusedRow.current = null
+    }
+    viewport.addEventListener('focusin', onFocusIn)
+    viewport.addEventListener('focusout', onFocusOut)
+    return () => {
+      viewport.removeEventListener('focusin', onFocusIn)
+      viewport.removeEventListener('focusout', onFocusOut)
+    }
+  }, [viewport])
+  const visibleKeysRef = useRef(visibleKeys)
+  useLayoutEffect(() => {
+    visibleKeysRef.current = visibleKeys
+    const lost = lastFocusedRow.current
+    if (lost === null || rowButtons.current.has(lost.key)) return
+    const active = document.activeElement
+    if (active !== null && active !== document.body) {
+      lastFocusedRow.current = null
+      return
+    }
+    const key =
+      shownOpenKey !== null && rowButtons.current.has(shownOpenKey)
+        ? shownOpenKey
+        : visibleKeys[Math.min(Math.max(lost.index, 0), visibleKeys.length - 1)]
+    if (key === undefined) return
+    focusRow(key)
+  })
   useEffect(() => {
     if (!viewport) return
     // Only input from the user counts, not the list's own scrolling (anchoring). The
@@ -214,16 +281,12 @@ export function MessageListBody({
     }
   }, [viewport])
 
-  /** Arrow-key roving navigation (opening the row when the pane is beside the list,
-   * Shift + ↑/↓ ticking a range, spec 020 R12) plus a small set of Gmail-style single-letter
-   * shortcuts, both scoped to whichever row's own open-message button actually has
-   * focus (`MessageRow`'s `onKeyDown`) — never a document-level listener, which is
-   * what makes the shortcuts safe: they can only ever fire when a row itself is
-   * focused, never while typing in the search input or anywhere else. `key` is the
-   * row's own `rowKey(folder, uid)` identity, its position in `visibleKeys` giving the
-   * roving-nav order. A modifier key (Ctrl/Alt/Meta) held down always falls through
-   * untouched, so this never shadows a browser or OS shortcut that happens to share
-   * a letter. */
+  /** Roving navigation and the row's own keys, scoped to whichever row's open-message
+   * button has focus (`MessageRow`'s `onKeyDown`). ↑/↓/Home/End move focus only (spec
+   * 020 R13: Enter or a click opens); Shift + ↑/↓ ticks a range like Shift-click;
+   * Delete deletes the row. The single letters are global shortcuts (`App.tsx`), so
+   * each key is handled once. A modifier (Ctrl/Alt/Meta) always falls through, so a
+   * browser or OS shortcut is never shadowed. */
   function handleRowKeyDown(
     event: React.KeyboardEvent<HTMLButtonElement>,
     message: MessageSummary,
@@ -247,61 +310,14 @@ export function MessageListBody({
       const nextKey = visibleKeys[nextIndex]
       if (!nextKey) return
       focusRow(nextKey)
-      if (event.shiftKey) {
-        // Shift + ↑/↓ ticks a range; Shift + Home/End only moves.
-        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') selectRange(key, nextKey)
-        return
-      }
-      if (opensOnMove && nextKey !== selectedKey) {
-        const row = shownRows.find((candidate) => rowKey(candidate.folder, candidate.message.uid) === nextKey)
-        if (row) {
-          // Already scrolled into view by `focusRow`.
-          revealedKey.current = nextKey
-          // In place of an open message, so Back doesn't step through every row.
-          onSelectMessage(row.message, row.folder, selectedKey !== null)
-        }
-      }
+      // Shift + ↑/↓ ticks a range; Shift + Home/End only moves.
+      if (event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) selectRange(key, nextKey)
       return
     }
 
-    // Shortcuts off (spec 020 R11): the arrows and Home/End above keep working.
-    if (!shortcuts) return
-
-    // "x" mirrors Gmail's own row-select mnemonic.
-    if (event.key.toLowerCase() === 'x') {
+    if (shortcuts && event.key === 'Delete' && !event.shiftKey) {
       event.preventDefault()
-      toggleSelected(rowFolder, message.uid, event.shiftKey)
-      return
-    }
-
-    if (event.key.toLowerCase() === 'u' && !ignoresReadState(rowFolder)) {
-      event.preventDefault()
-      void onToggleRead(message, rowFolder, isSearchRow, event)
-      return
-    }
-
-    if (specialFolders?.archive && event.key.toLowerCase() === 'e') {
-      event.preventDefault()
-      if (rowFolder === specialFolders.archive) {
-        void onMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow, event)
-      } else {
-        void onMove(message, rowFolder, specialFolders.archive as string, 'archived', isSearchRow, event)
-      }
-      return
-    }
-
-    // "#" mirrors Gmail's own delete mnemonic; "Delete" is the more discoverable
-    // alternative for anyone who doesn't already know it. Moving an already-
-    // trashed message to Trash again is meaningless, so from inside Trash itself
-    // this restores to Inbox instead — same swap the toolbar's Delete/Restore
-    // button makes.
-    if (specialFolders?.trash && (event.key === '#' || event.key === 'Delete')) {
-      event.preventDefault()
-      if (rowFolder === specialFolders.trash) {
-        void onMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow, event)
-        return
-      }
-      void onMove(message, rowFolder, specialFolders.trash as string, 'deleted', isSearchRow, event)
+      onRowAction(message, rowFolder, isSearchRow, 'delete')
     }
   }
 
@@ -351,7 +367,7 @@ export function MessageListBody({
         rowFolder={rowFolder}
         showsReadState={!ignoresReadState(rowFolder)}
         folderLabel={folderLabel}
-        isSelected={key === selectedKey}
+        isSelected={key === shownOpenKey}
         isChecked={selection.has(key)}
         selectionSize={selection.size}
         isActive={key === activeRowKey}
@@ -501,12 +517,15 @@ function rowTop(viewport: HTMLElement, el: HTMLElement): number {
 }
 
 /** Scrolls `viewport` the least needed to show all of `el` (`block: 'nearest'`), without
- * scrolling any outer container. */
+ * scrolling any outer container. The part of the viewport that can be seen is what
+ * counts (nothing in the list is sticky; the window's bottom edge can cut it). */
 function scrollToNearest(viewport: HTMLElement, el: HTMLElement) {
-  const view = viewport.getBoundingClientRect()
+  const box = viewport.getBoundingClientRect()
+  const top = box.top
+  const bottom = Math.min(box.bottom, window.innerHeight || box.bottom)
   const rect = el.getBoundingClientRect()
-  if (rect.top < view.top) viewport.scrollTop += rect.top - view.top
-  else if (rect.bottom > view.bottom) viewport.scrollTop += Math.min(rect.bottom - view.bottom, rect.top - view.top)
+  if (rect.top < top) viewport.scrollTop += rect.top - top
+  else if (rect.bottom > bottom) viewport.scrollTop += Math.min(rect.bottom - bottom, rect.top - top)
 }
 
 function firstVisibleRow(viewport: HTMLElement): { key: string; top: number } | null {

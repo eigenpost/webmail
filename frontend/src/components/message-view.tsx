@@ -28,6 +28,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FileArchiveIcon,
+  FileCodeIcon,
   FileIcon,
   FileTextIcon,
   FlagIcon,
@@ -177,12 +178,18 @@ function ToolbarIconButton({
   )
 }
 
-/** The reply group for `App.tsx`'s keyboard shortcuts (spec 020 R6): the toolbar's own
- * handlers, doing nothing until the message has loaded (when the toolbar enables them). */
+/** The toolbar's actions for `App.tsx`'s keyboard shortcuts (spec 020 R6, R13): its
+ * own handlers, doing nothing while the toolbar has the action disabled or hidden. */
 export interface MessageViewHandle {
   reply: () => void
   replyAll: () => void
   forward: () => void
+  /** E: Archive (Unarchive in Archive). */
+  archive: () => void
+  /** #: Delete, asking first when confirm delete says so. */
+  delete: () => void
+  /** U, when the message is read: Mark unread. */
+  markUnread: () => void
 }
 
 export interface MessageViewProps {
@@ -697,6 +704,8 @@ export function MessageView({
   // that returned early.
   useImperativeHandle(ref, () => {
     const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+    // The toolbar's message group: shown once a message is open and no rows are ticked.
+    const acts = openKey !== null && !(gone && movingKey !== openKey) && !listSelecting && !actionPending
     return {
       reply: () => {
         if (ready) void handleReply('reply')
@@ -706,6 +715,15 @@ export function MessageView({
       },
       forward: () => {
         if (ready) void handleForward()
+      },
+      archive: () => {
+        if (acts) void handleArchiveToggle()
+      },
+      delete: () => {
+        if (acts) requestDelete()
+      },
+      markUnread: () => {
+        if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
       },
     }
   })
@@ -1330,9 +1348,10 @@ export function MessageView({
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
     : [replyGroup, messageGroup]
   const toolbarActions = toolbarGroups.flat()
-  // Always in More; Move first.
+  // Always in More; Move and Copy to folder first, side by side (spec 020 R13).
+  const copyAction = command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))
   const menuGroups: PaneAction[][] = [
-    ...(moveAction ? [[moveAction]] : []),
+    moveAction ? [moveAction, copyAction] : [copyAction],
     [
       command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, handleForwardAsAttachment, {
         disabled: !loaded || uidValidity === undefined,
@@ -1344,9 +1363,8 @@ export function MessageView({
     [
       command('download', 'Download', <DownloadIcon />, () => void handleDownload(), { disabled: !loaded }),
       command('print', 'Print', <PrinterIcon />, handlePrint, { disabled: !loaded }),
-      command('raw', 'View raw source', null, () => void handleViewRaw()),
+      command('raw', 'View raw source', <FileCodeIcon />, () => void handleViewRaw()),
     ],
-    [command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))],
     ...(isViewingTrash
       ? [
           [

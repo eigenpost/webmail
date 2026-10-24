@@ -116,6 +116,7 @@ vi.mock('@/components/message-list', () => ({
         failedListReloads += 1
       },
       focusSearch: () => {},
+      rowAction: () => false,
       applyLive: {
         insert: () => {},
         previews: () => {},

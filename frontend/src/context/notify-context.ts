@@ -57,6 +57,24 @@ export const NotifyContext = createContext<Notify | null>(null)
 /** Where the mailbox wants the message drawn; `null` means the fixed fallback. */
 export const NoticeTargetContext = createContext<((element: HTMLElement | null) => void) | null>(null)
 
+/** The Z shortcut (spec 020 R13): runs the shown message's Undo, if it has one. */
+export interface UndoKey {
+  /** Runs the shown message's action when it is Undo, as its button would; false when
+   * no Undo is shown. */
+  undoCurrent: () => boolean
+  /** A screen that handles Z calls this while mounted, so Undo buttons show the key;
+   * returns the unregister function. */
+  registerUndoKey: () => () => void
+}
+
+/** Stable across renders. */
+export const UndoKeyContext = createContext<UndoKey | null>(null)
+
+/** The Z shortcut's handle, or `null` outside a `NotifyProvider`. */
+export function useUndoKey(): UndoKey | null {
+  return useContext(UndoKeyContext)
+}
+
 export function useNotify(): Notify {
   const notify = useContext(NotifyContext)
   if (notify === null) {

@@ -2187,12 +2187,12 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
     await renderView()
     expect(await moreItems()).toEqual([
       'Move',
+      'Copy to folder',
       'Forward as attachment',
       'Mark unread',
       'Download',
       'Print',
       'View raw source',
-      'Copy to folder',
     ])
   })
 
@@ -2221,7 +2221,7 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
       'Delete',
       'Flag',
       'Move',
-      'Forward as attachment',
+      'Copy to folder',
     ])
   })
 
