@@ -26,6 +26,7 @@ import {
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
+import type { MouseEvent } from 'react'
 import { ApiError } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
@@ -39,6 +40,9 @@ export interface FolderListProps {
   loading: boolean
   error: ApiError | Error | null
   selectedFolder: string | null
+  /** Each folder's URL: with it, folders are links (a plain click still goes through
+   * `onSelectFolder`; a modified or middle click is the browser's). */
+  folderHref?: (folderName: string) => string
   onSelectFolder: (folderName: string) => void
 }
 
@@ -60,7 +64,7 @@ function showsUnreadCount(role: FolderRole | null): boolean {
   return role === 'inbox' || role === null
 }
 
-export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
+export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder }: FolderListProps) {
   const iconOnly = useIconRail()
 
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list
@@ -128,7 +132,14 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
               aria-label={unread > 0 ? `${label}, ${unread} unread` : label}
-              onClick={() => onSelectFolder(folder.name)}
+              render={folderHref ? <a href={folderHref(folder.name)} /> : undefined}
+              onClick={(event: MouseEvent) => {
+                if (folderHref && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+                  return
+                }
+                event.preventDefault()
+                onSelectFolder(folder.name)
+              }}
               tooltip={{ children: label, hidden: !iconOnly }}
               className={cn(RAIL_BUTTON, !iconOnly && 'compact:not-pointer-coarse:h-8', !iconOnly && unread > 0 && 'pr-10')}
             >

@@ -242,7 +242,7 @@ export function ComposeView({
       if (text === null) return
       const action =
         error.code === 'smtp_not_configured'
-          ? { label: 'Settings', onAction: () => navigate(`/accounts/${accountId}`) }
+          ? { label: 'Settings', onAction: () => navigate(`/settings/accounts/${encodeURIComponent(accountId)}`) }
           : undefined
       notify({ tone: 'danger', text, action, startedAt })
     }

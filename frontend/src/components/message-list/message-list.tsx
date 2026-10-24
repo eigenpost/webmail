@@ -28,6 +28,7 @@
  * carries the folder's name and is the one place always visible while Trash is open.
  */
 import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
+import { useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
   BULK_ACTION_MAX_TARGETS,
@@ -44,6 +45,7 @@ import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchScope } fr
 import { useNotify, type NotifyInput } from '@/context/notify-context'
 import { EmptyTrashDialog, LargeBulkActionDialog } from './bulk-actions'
 import { folderIgnoresReadState } from '@/lib/folder-role'
+import { searchOf, withSearch } from '@/lib/mail-route'
 import {
   buildBulkRequest,
   describeActionError,
@@ -187,8 +189,18 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     lastNotice.current = null
   }, [])
 
-  const [searchQuery, setSearchQuery] = useState('')
-  const [searchScope, setSearchScope] = useState<SearchScope>('folder')
+  // The search lives in the URL (`?q=`, `&scope=all`, spec 020 R9): starting one pushes
+  // an entry, editing or clearing it replaces the current one.
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { query: searchQuery, scope: searchScope } = searchOf(location.search)
+  function setSearch(query: string, scope: SearchScope) {
+    const replace = searchQuery !== '' || query === ''
+    navigate(
+      { pathname: location.pathname, search: withSearch(location.search, { query, scope }) },
+      { replace, state: replace ? location.state : undefined },
+    )
+  }
 
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false)
   const [emptyTrashPending, setEmptyTrashPending] = useState(false)
@@ -206,17 +218,16 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     destFolder?: string
   } | null>(null)
 
-  // Reset both lists, the fetch window, and any active search whenever the account
+  // Reset both lists, the fetch window and the search results whenever the account
   // or folder changes — none of this view-scoped state survives a switch (F11), nor
-  // does the list's bottom message (and its Undo).
+  // does the list's bottom message (and its Undo). The query itself is in the URL; a
+  // folder's link carries none.
   useEffect(() => {
     pageKind.current = 'first'
     pageBusy.current = true
     setWin({ limit: PAGE_SIZE })
     resetList(folder)
     resetSearch()
-    setSearchQuery('')
-    setSearchScope('folder')
     setEmptyTrashOpen(false)
     setEmptyTrashPending(false)
     setEmptyTrashError(null)
@@ -248,11 +259,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setLastToggledKey(null)
   }
   function changeSearchQuery(value: string) {
-    setSearchQuery(value)
+    setSearch(value, searchScope)
     clearSelections()
   }
   function changeSearchScope(scope: SearchScope) {
-    setSearchScope(scope)
+    setSearch(searchQuery, scope)
     clearSelections()
   }
 

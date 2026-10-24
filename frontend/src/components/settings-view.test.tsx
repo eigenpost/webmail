@@ -46,9 +46,9 @@ function makeSessionResult(overrides: Partial<SessionContextValue>): SessionCont
 
 function renderSettingsView() {
   return render(
-    <MemoryRouter initialEntries={['/settings']}>
+    <MemoryRouter initialEntries={['/settings/appearance']}>
       <Routes>
-        <Route path="/settings" element={<SettingsView />} />
+        <Route path="/settings/:section" element={<SettingsView />} />
         <Route path="/" element={<div>Mailbox root</div>} />
       </Routes>
     </MemoryRouter>,
@@ -69,7 +69,7 @@ describe('SettingsView', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
 
     renderSettingsView()
-    fireEvent.click(screen.getByRole('button', { name: 'Folders' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Folders' }))
 
     expect(screen.getByText('Folders section content')).toBeInTheDocument()
     expect(screen.queryByText('Appearance section content')).not.toBeInTheDocument()
@@ -79,7 +79,7 @@ describe('SettingsView', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
 
     renderSettingsView()
-    fireEvent.click(screen.getByRole('button', { name: 'Security' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Security' }))
 
     expect(screen.getByText('Security section content')).toBeInTheDocument()
     expect(screen.queryByText('Appearance section content')).not.toBeInTheDocument()
@@ -89,7 +89,7 @@ describe('SettingsView', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
 
     renderSettingsView()
-    fireEvent.click(screen.getByRole('button', { name: 'Trusted senders' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Trusted senders' }))
 
     expect(screen.getByText('Trusted senders section content')).toBeInTheDocument()
   })
@@ -103,7 +103,7 @@ describe('SettingsView', () => {
 
     renderSettingsView()
 
-    expect(screen.queryByRole('button', { name: 'Recovery' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('link', { name: 'Recovery' })).not.toBeInTheDocument()
   })
 
   it('shows and switches to the Recovery tab for an administrator', () => {
@@ -114,7 +114,7 @@ describe('SettingsView', () => {
     )
 
     renderSettingsView()
-    fireEvent.click(screen.getByRole('button', { name: 'Recovery' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Recovery' }))
 
     expect(screen.getByText('Recovery section content')).toBeInTheDocument()
   })
@@ -159,7 +159,7 @@ describe('SettingsView notifications', () => {
 
   function openNotifications() {
     renderSettingsView()
-    fireEvent.click(screen.getByRole('button', { name: 'Notifications' }))
+    fireEvent.click(screen.getByRole('link', { name: 'Notifications' }))
     return screen.getByRole('switch', { name: 'New mail notifications' })
   }
 

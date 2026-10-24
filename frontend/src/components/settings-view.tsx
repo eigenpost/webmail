@@ -1,5 +1,6 @@
 /**
- * `SettingsView` is the account settings page, routed at `/settings` behind
+ * `SettingsView` is the account settings page, routed at `/settings/:section` (and
+ * `/settings/accounts/:accountId`, that account's row expanded; spec 020 R9/R10) behind
  * `protected-route.tsx`'s `ProtectedRoute` (any authenticated person — the Recovery
  * tab below is what's administrator-gated, not the route). It's the one destination
  * everything that used to be its own rail icon/`Sheet` now lives behind: full account
@@ -14,10 +15,10 @@
  * FR-019 comment). Quick account switching stays in `nav-user.tsx`'s account menu for
  * one-click access without leaving the mailbox — this page is where "everything else"
  * lives, per that split. Appearance (`appearance-settings-section.tsx`, spec 020) is
- * the first tab and the one shown on arrival.
+ * the first tab. The URL names the section: an unknown one, or Recovery for someone who
+ * isn't an administrator, goes to Appearance.
  */
-import { useState } from 'react'
-import { Link } from 'react-router'
+import { Link, Navigate, useParams } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
@@ -35,7 +36,8 @@ type SettingsTab = 'appearance' | 'accounts' | 'folders' | 'notifications' | 'tr
 export function SettingsView() {
   const { session } = useSession()
   const isAdministrator = session.status === 'authenticated' && session.isAdministrator
-  const [tab, setTab] = useState<SettingsTab>('appearance')
+  const { section, accountId } = useParams()
+  const requested = accountId !== undefined ? 'accounts' : section
 
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'appearance', label: 'Appearance' },
@@ -46,6 +48,8 @@ export function SettingsView() {
     { id: 'security', label: 'Security' },
     ...(isAdministrator ? [{ id: 'recovery' as const, label: 'Recovery' }] : []),
   ]
+  const tab = tabs.find((t) => t.id === requested)?.id
+  if (tab === undefined) return <Navigate to="/settings/appearance" replace />
 
   return (
     <div className="flex h-app flex-col">
@@ -62,17 +66,16 @@ export function SettingsView() {
           <ul className="flex flex-wrap gap-0.5 md:flex-col">
             {tabs.map((t) => (
               <li key={t.id}>
-                <button
-                  type="button"
-                  onClick={() => setTab(t.id)}
+                <Link
+                  to={`/settings/${t.id}`}
                   aria-current={tab === t.id ? 'page' : undefined}
                   className={cn(
-                    'w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted',
+                    'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted',
                     tab === t.id && 'bg-muted font-medium text-foreground',
                   )}
                 >
                   {t.label}
-                </button>
+                </Link>
               </li>
             ))}
           </ul>

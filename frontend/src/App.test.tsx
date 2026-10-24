@@ -364,6 +364,9 @@ function makeSession(): SessionContextValue {
   }
 }
 
+/** The current URL's path and query (spec 020 R9: the mailbox state lives in it). */
+const currentUrl = () => window.location.pathname + window.location.search
+
 // The viewport: desktop (1280 px) unless a test sets another width.
 let media: MatchMediaControl
 
@@ -999,16 +1002,17 @@ describe('App account switch', () => {
     }
   })
 
-  it('below 1024 a switch over an open message leaves no message entry behind', async () => {
+  it("below 1024 a switch over an open message opens the other account's inbox", async () => {
     media.setWidth(390)
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
     const routerState = () => (window.history.state as { usr?: unknown } | null)?.usr ?? null
-    expect(routerState()).toEqual({ pane: 'message' })
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/1?v=7')
 
     fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
 
     await waitFor(() => expect(listAccountIds.at(-1)).toBe('acct-2'))
+    expect(currentUrl()).toBe('/mail/acct-2/INBOX')
     expect(routerState()).toBeNull()
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'List INBOX' }).closest('section')).not.toHaveAttribute('inert')
@@ -1048,7 +1052,9 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
       setFolderCounts: vi.fn(),
       subscriptionKnown: true,
     })
-    // INBOX is open; the all-folders results share UID 17 across Archive and INBOX.
+    // INBOX is open with an all-folders search; its results share UID 17 across
+    // Archive and INBOX.
+    window.history.pushState({}, '', '/mail/acct-1/INBOX?q=hit&scope=all')
     searchResults = [
       { folder: 'Archive', uidValidity: 4, message: unread(17, 'archived') },
       { folder: 'INBOX', uidValidity: 7, message: unread(17, 'inboxed') },
@@ -1303,7 +1309,8 @@ describe('App new mail (014 US3)', () => {
 
     expect(await screen.findByRole('article', { name: 'Message 17' })).toBeInTheDocument()
     expect(screen.getByRole('list', { name: 'List INBOX' }).closest('section')).toHaveAttribute('inert')
-    expect((window.history.state as { usr?: unknown } | null)?.usr).toEqual({ pane: 'message' })
+    expect(window.location.pathname).toBe('/mail/acct-1/INBOX/17')
+    expect((window.history.state as { usr?: unknown } | null)?.usr).toEqual({ listBelow: true })
   })
 
   it('the first inbox event after load is compared with the folder list (INBOX exists=5)', async () => {
@@ -1342,7 +1349,7 @@ describe('App one pane below 1024 (015 US1)', () => {
   const listPane = (folder = 'INBOX') => screen.getByRole('list', { name: `List ${folder}` }).closest('section')
   const readingPane = () => screen.getByRole('article').closest('main')
 
-  it('desktop shows the list and the pane side by side, with no history entry', async () => {
+  it("desktop shows the list and the pane side by side; the message's URL is pushed", async () => {
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
     const before = window.history.length
@@ -1352,8 +1359,8 @@ describe('App one pane below 1024 (015 US1)', () => {
     expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
     expect(listPane()).not.toHaveAttribute('inert')
     expect(readingPane()).not.toHaveAttribute('inert')
-    expect(window.history.length).toBe(before)
-    expect(paneState()).toBeNull()
+    expect(window.history.length).toBe(before + 1)
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/1?v=7')
     expect(screen.queryByRole('button', { name: 'Header back' })).not.toBeInTheDocument()
   })
 
@@ -1369,13 +1376,15 @@ describe('App one pane below 1024 (015 US1)', () => {
     expect(listPane()).toHaveAttribute('inert')
     expect(readingPane()).not.toHaveAttribute('inert')
     expect(window.history.length).toBe(before + 1)
-    expect(paneState()).toEqual({ pane: 'message' })
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/1?v=7')
+    expect(paneState()).toEqual({ listBelow: true })
 
     fireEvent.click(screen.getByRole('button', { name: 'Next' }))
 
     expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
     expect(window.history.length).toBe(before + 1)
-    expect(paneState()).toEqual({ pane: 'message' })
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/2?v=7')
+    expect(paneState()).toEqual({ listBelow: true })
   })
 
   it("Back and the browser's back return to the same list at the same scroll offset", async () => {
@@ -1424,7 +1433,7 @@ describe('App one pane below 1024 (015 US1)', () => {
     act(() => media.setWidth(820))
     expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
     expect(listPane()).toHaveAttribute('inert')
-    expect(paneState()).toEqual({ pane: 'message' })
+    expect(paneState()).toEqual({ listBelow: true })
 
     act(() => media.setWidth(1280))
     expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
@@ -1461,7 +1470,7 @@ describe('App one pane below 1024 (015 US1)', () => {
     expect(screen.queryByRole('separator', { name: 'Resize compose panel' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Full screen' })).not.toBeInTheDocument()
     expect(listPane()).toHaveAttribute('inert')
-    expect(paneState()).toEqual({ pane: 'compose', below: 'message' })
+    expect(paneState()).toEqual({ pane: 'compose', listBelow: true })
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
 
     act(() => media.setWidth(1280))
@@ -1567,17 +1576,17 @@ describe('App one pane below 1024 (015 US1)', () => {
     media.setWidth(390)
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
-    expect(paneState()).toEqual({ pane: 'compose', below: null })
+    expect(paneState()).toEqual({ pane: 'compose' })
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
 
     act(() => window.history.back())
     const first = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    expect(paneState()).toEqual({ pane: 'compose', below: null })
+    expect(paneState()).toEqual({ pane: 'compose' })
     fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
 
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-    expect(paneState()).toEqual({ pane: 'compose', below: null })
+    expect(paneState()).toEqual({ pane: 'compose' })
 
     act(() => window.history.back())
     const second = await screen.findByRole('alertdialog', { name: 'Save draft?' })

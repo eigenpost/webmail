@@ -1,18 +1,28 @@
 import { act, render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useLayoutEffect, type ComponentProps, type ReactElement } from 'react'
+import { createRef, useLayoutEffect, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
+import { MemoryRouter } from 'react-router'
 import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
 import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 import type { ListRow } from './list-state'
 
+/** The app's router (the search lives in the URL) and its bottom-message slot. */
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <MemoryRouter>
+      <NotifyProvider>{children}</NotifyProvider>
+    </MemoryRouter>
+  )
+}
+
 /** Renders inside the app's bottom-message slot, where the list reports results. */
 function render(ui: ReactElement, options?: RenderOptions) {
-  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+  return rtlRender(ui, { wrapper: Providers, ...options })
 }
 
 /** A mocked `useMessages` result; `dataFor` defaults to the request it was called with. */

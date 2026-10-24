@@ -263,7 +263,10 @@ export interface MessageViewProps {
   /** The open message was deleted or moved elsewhere while it was shown (a live
    * update, specs/010 US5): show that instead of the message. */
   gone?: boolean
-  /** "Back to the list" in the `gone` state. */
+  /** The message a URL names couldn't be opened (not found, or the folder's numbering
+   * changed): this text shows instead, with "Back to the list" (spec 020 R9). */
+  missing?: string
+  /** "Back to the list" in the `gone` and `missing` states. */
   onBackToList?: () => void
   /** Steps to the previous/next message in `App.tsx`'s current list ordering —
    * `hasPrevious`/`hasNext` (rather than this component checking on its own) are
@@ -545,6 +548,7 @@ export function MessageView({
   hasNext,
   positionLabel,
   gone = false,
+  missing,
   onBackToList,
   onBack,
   listSelecting = false,
@@ -692,6 +696,19 @@ export function MessageView({
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
         <span>Message removed</span>
+        {onBackToList && (
+          <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
+            Back to the list
+          </Button>
+        )}
+      </div>
+    )
+  }
+
+  if (missing !== undefined && (uid === null || folder === null)) {
+    return (
+      <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
+        <span>{missing}</span>
         {onBackToList && (
           <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
             Back to the list

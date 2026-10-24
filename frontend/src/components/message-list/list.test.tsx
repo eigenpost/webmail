@@ -3,6 +3,7 @@ import { StrictMode, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
+import { MemoryRouter } from 'react-router'
 import type { MessageListResponse, MessageSummary } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
@@ -15,9 +16,18 @@ import { fetchPreviews, listMessages } from '@/lib/api'
 const mockedListMessages = vi.mocked(listMessages)
 const mockedFetchPreviews = vi.mocked(fetchPreviews)
 
+/** The app's router (the search lives in the URL) and its bottom-message slot. */
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <MemoryRouter>
+      <NotifyProvider>{children}</NotifyProvider>
+    </MemoryRouter>
+  )
+}
+
 /** The list reports results through the bottom message. */
 function render(ui: ReactNode, options?: RenderOptions) {
-  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+  return rtlRender(ui, { wrapper: Providers, ...options })
 }
 
 const BASE = Date.UTC(2026, 6, 1)

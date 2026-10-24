@@ -361,7 +361,7 @@ describe('ComposeView', () => {
     render(
       <Routes>
         <Route path="/" element={<ComposeView accountId="acct-1" fromAddress="alice@example.com" onClose={vi.fn()} />} />
-        <Route path="/accounts/acct-1" element={<p>Account acct-1 settings</p>} />
+        <Route path="/settings/accounts/acct-1" element={<p>Account acct-1 settings</p>} />
       </Routes>,
     )
 

@@ -60,7 +60,7 @@ function renderNavUser() {
         <Routes>
           <Route path="/" element={<NavUser />} />
           <Route path="/settings" element={<div>Settings screen</div>} />
-          <Route path="/accounts/:accountId" element={<div>Account detail screen</div>} />
+          <Route path="/settings/accounts/:accountId" element={<div>Account detail screen</div>} />
         </Routes>
       </MemoryRouter>
     </SidebarProvider>,
