@@ -30,11 +30,36 @@ export function ActionsSettingsSection() {
   return (
     <div className="flex max-w-xl flex-col gap-6">
       <h2 className="text-lg font-semibold">Actions</h2>
-      <PreferenceChoiceGroup field="confirmDelete" label="Confirm before deleting" choices={CONFIRM_DELETE} />
-      <PreferenceChoiceGroup field="undoSeconds" label="Undo time" choices={UNDO_SECONDS} />
-      <PreferenceChoiceGroup field="swipeLeft" label="Swipe left" choices={SWIPES} />
-      <PreferenceChoiceGroup field="swipeRight" label="Swipe right" choices={SWIPES} />
-      <PreferenceChoiceGroup field="shortcuts" label="Keyboard shortcuts" choices={ON_OFF} />
+      <PreferenceChoiceGroup
+        field="confirmDelete"
+        label="Confirm before deleting"
+        description="Ask before moving messages to Trash. Several messages: more than 20"
+        choices={CONFIRM_DELETE}
+      />
+      <PreferenceChoiceGroup
+        field="undoSeconds"
+        label="Undo time"
+        description="How long you can undo a move or delete."
+        choices={UNDO_SECONDS}
+      />
+      <PreferenceChoiceGroup
+        field="swipeLeft"
+        label="Swipe left"
+        description="What a swipe on a message does on touch screens."
+        choices={SWIPES}
+      />
+      <PreferenceChoiceGroup
+        field="swipeRight"
+        label="Swipe right"
+        description="What a swipe on a message does on touch screens."
+        choices={SWIPES}
+      />
+      <PreferenceChoiceGroup
+        field="shortcuts"
+        label="Keyboard shortcuts"
+        description="Single-key shortcuts like C and R. Shift + / lists them all."
+        choices={ON_OFF}
+      />
     </div>
   )
 }

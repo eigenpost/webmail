@@ -4,6 +4,7 @@
  */
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { ON_OFF, type Choice } from '@/lib/preference-choices'
+import { cn } from '@/lib/utils'
 
 const MARK_READ: Array<Choice<'markRead'>> = [
   { value: 'open', label: 'When opened' },
@@ -41,13 +42,51 @@ export function ReadingSettingsSection() {
   return (
     <div className="flex max-w-xl flex-col gap-6">
       <h2 className="text-lg font-semibold">Reading</h2>
-      <PreferenceChoiceGroup field="markRead" label="Mark as read" choices={MARK_READ} />
-      <PreferenceChoiceGroup field="afterMove" label="After archive or delete" choices={AFTER_MOVE} />
-      <PreferenceChoiceGroup field="remoteImages" label="Remote images" choices={REMOTE_IMAGES} />
-      <PreferenceChoiceGroup field="recipientsExpanded" label="Recipients" choices={RECIPIENTS} />
-      <PreferenceChoiceGroup field="plainTextFont" label="Plain-text font" choices={PLAIN_TEXT_FONTS} />
-      <PreferenceChoiceGroup field="startFolder" label="Start in" choices={START_FOLDERS} />
-      <PreferenceChoiceGroup field="unreadCounts" label="Unread counts" choices={ON_OFF} />
+      <PreferenceChoiceGroup
+        field="markRead"
+        label="Mark as read"
+        description="When an opened message counts as read. After 3 seconds: skimming past doesn't mark it"
+        choices={MARK_READ}
+      />
+      <PreferenceChoiceGroup
+        field="afterMove"
+        label="After archive or delete"
+        description="What opens after you move a message away."
+        choices={AFTER_MOVE}
+      />
+      <PreferenceChoiceGroup
+        field="remoteImages"
+        label="Remote images"
+        description="Load images from the web in every email, or ask each time. Trusted senders always load"
+        choices={REMOTE_IMAGES}
+      />
+      <PreferenceChoiceGroup
+        field="recipientsExpanded"
+        label="Recipients"
+        description="Show the full To and Cc list when a message opens."
+        choices={RECIPIENTS}
+      />
+      <PreferenceChoiceGroup
+        field="plainTextFont"
+        label="Plain-text font"
+        description="Font for emails sent as plain text."
+        choices={PLAIN_TEXT_FONTS}
+        renderChoice={(choice) => (
+          <span className={cn(choice.value === 'monospace' && 'font-mono')}>{choice.label}</span>
+        )}
+      />
+      <PreferenceChoiceGroup
+        field="startFolder"
+        label="Start in"
+        description="The folder Imapio opens when you sign in. Last folder is remembered on this device"
+        choices={START_FOLDERS}
+      />
+      <PreferenceChoiceGroup
+        field="unreadCounts"
+        label="Unread counts"
+        description="Show how many unread messages each folder has."
+        choices={ON_OFF}
+      />
     </div>
   )
 }
