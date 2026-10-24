@@ -23,12 +23,14 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-handle'
+import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
 import { useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
+import { usePreferences } from '@/context/preferences-context'
 import { PreferencesProvider } from '@/context/preferences-provider'
 import { SessionProvider } from '@/context/session-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
@@ -45,7 +47,51 @@ import { folderIgnoresReadState } from '@/lib/folder-role'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
 import { accountAddress } from '@/lib/account-address'
+import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
+
+/** The message pane's floor next to the list (spec 020 contracts/ui.md). */
+const MESSAGE_PANE_MIN = 384
+/** From this width the list's default is `WIDE_LIST_DEFAULT` instead of 384 px. */
+const WIDE_LIST_FROM = 1440
+const WIDE_LIST_DEFAULT = 448
+
+/** `px` within `min`–`max`; `min` wins when the range is empty. */
+function clampWidth(px: number, min: number, max: number): number {
+  return Math.max(min, Math.min(max, px))
+}
+
+/** The element's content width in px, kept current by a ResizeObserver; 0 until
+ * measured (and where ResizeObserver is missing). */
+function useElementWidth<T extends HTMLElement>() {
+  const [element, setElement] = useState<T | null>(null)
+  const [width, setWidth] = useState(0)
+  useEffect(() => {
+    if (!element || typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver((entries) => {
+      const entry = entries[entries.length - 1]
+      if (entry) setWidth(entry.contentRect.width)
+    })
+    observer.observe(element)
+    return () => observer.disconnect()
+  }, [element])
+  return [setElement, width] as const
+}
+
+/** A live width during a drag or key sequence, tied to the saved value it started from:
+ * once that changes (the commit, "Reset layout", another device) it no longer applies. */
+interface WidthOverride {
+  px: number
+  base: number | undefined
+}
+
+/** The folder sidebar's handle: only while the sidebar is expanded, never below 768 px. */
+function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
+  const { state } = useSidebar()
+  const layoutMode = useLayoutMode()
+  if (state !== 'expanded' || layoutMode === 'phone') return null
+  return <ResizeHandle aria-label="Resize folders" {...props} />
+}
 
 /**
  * Once a person is authenticated, `session-context.tsx`'s `activeAccountId` starts out
@@ -189,6 +235,40 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // compose, after "Save draft?" when the draft was edited.
   const layoutMode = useLayoutMode()
   const singlePane = layoutMode !== 'desktop'
+
+  // Pane widths (spec 020 R5): the saved preference, or the live value while a handle
+  // is moved. What shows is clamped so the message pane keeps MESSAGE_PANE_MIN; the
+  // clamped value is never saved, only a handle's commit writes the preference.
+  const { preferences, setPreference } = usePreferences()
+  const [appRef, appWidth] = useElementWidth<HTMLDivElement>()
+  const [mailRef, mailWidth] = useElementWidth<HTMLDivElement>()
+  const [sidebarOverride, setSidebarOverride] = useState<WidthOverride | null>(null)
+  const [listOverride, setListOverride] = useState<WidthOverride | null>(null)
+  const viewportWidth = appWidth > 0 ? appWidth : window.innerWidth
+  const sidebarBounds = WIDTH_BOUNDS.sidebarWidth
+  const listBounds = WIDTH_BOUNDS.listWidth
+  const sidebarDefault = DEFAULT_PREFERENCES.sidebarWidth
+  const listDefault = viewportWidth >= WIDE_LIST_FROM ? WIDE_LIST_DEFAULT : DEFAULT_PREFERENCES.listWidth
+  const sidebarWanted =
+    sidebarOverride && sidebarOverride.base === preferences.sidebarWidth
+      ? sidebarOverride.px
+      : preferenceOf(preferences, 'sidebarWidth')
+  const listWanted =
+    listOverride && listOverride.base === preferences.listWidth
+      ? listOverride.px
+      : (preferences.listWidth ?? listDefault)
+  // The sidebar leaves room for the message pane, and from 1024 px for the narrowest list.
+  const sidebarMax =
+    appWidth > 0
+      ? clampWidth(appWidth - MESSAGE_PANE_MIN - (singlePane ? 0 : listBounds.min), sidebarBounds.min, sidebarBounds.max)
+      : sidebarBounds.max
+  const sidebarWidth = clampWidth(sidebarWanted, sidebarBounds.min, sidebarMax)
+  // The list gets what the mail area (measured, so after the sidebar or its rail) has
+  // beyond the message pane's floor.
+  const listMax =
+    mailWidth > 0 ? clampWidth(mailWidth - MESSAGE_PANE_MIN, listBounds.min, listBounds.max) : listBounds.max
+  const listWidth = clampWidth(listWanted, listBounds.min, listMax)
+
   const location = useLocation()
   const navigate = useNavigate()
   // For handlers that run after later renders (a notification's fetch), and for the
@@ -757,7 +837,12 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
       <OpenMessageContext value={openFromOutside}>
-      <SidebarProvider defaultOpen={sidebarOpenFromCookie()} className={`h-app ${RAIL_WIDTH}`}>
+      <SidebarProvider
+        ref={appRef}
+        defaultOpen={sidebarOpenFromCookie()}
+        className={`h-app ${RAIL_WIDTH}`}
+        style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
+      >
         <AppSidebar
           accountId={accountId}
           folders={folders}
@@ -766,6 +851,17 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
           selectedFolder={selectedFolder}
           onSelectFolder={handleSelectFolder}
           onCompose={handleCompose}
+        />
+        <SidebarResizeHandle
+          value={sidebarWidth}
+          min={sidebarBounds.min}
+          max={sidebarMax}
+          defaultValue={sidebarDefault}
+          onChange={(px) => setSidebarOverride({ px, base: preferences.sidebarWidth })}
+          onCommit={(px) => {
+            setSidebarOverride(null)
+            setPreference('sidebarWidth', px)
+          }}
         />
         {/* Below 1024 px compose fills the content area: the bottom message sits above
             its footer instead of over Attach files. */}
@@ -780,15 +876,14 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
           <div
-            className={cn(
-              'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
-              singlePane ? 'grid-cols-1' : 'grid-cols-[24rem_1fr] min-[1440px]:grid-cols-[28rem_1fr]',
-            )}
+            ref={mailRef}
+            className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', singlePane && 'grid-cols-1')}
+            style={singlePane ? undefined : { gridTemplateColumns: `${listWidth}px minmax(0, 1fr)` }}
           >
             <section
               inert={!listShown}
               className={cn(
-                'flex min-h-0 min-w-0 flex-col',
+                'relative flex min-h-0 min-w-0 flex-col',
                 singlePane ? 'col-start-1 row-start-1' : 'border-r',
                 !listShown && 'invisible',
               )}
@@ -827,6 +922,21 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                 onSelectionSizeChanged={handleSelectionSizeChanged}
               />
               </div>
+              {!singlePane && (
+                <ResizeHandle
+                  aria-label="Resize message list"
+                  value={listWidth}
+                  min={listBounds.min}
+                  max={listMax}
+                  defaultValue={listDefault}
+                  onChange={(px) => setListOverride({ px, base: preferences.listWidth })}
+                  onCommit={(px) => {
+                    setListOverride(null)
+                    setPreference('listWidth', px)
+                  }}
+                  className="absolute inset-y-0 right-0 mx-0 translate-x-1/2"
+                />
+              )}
             </section>
             <main
               inert={!mainShown}
