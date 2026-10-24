@@ -124,6 +124,7 @@ import type {
 } from '@/lib/api-types'
 import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
+import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, type NotifyInput } from '@/context/notify-context'
@@ -580,12 +581,18 @@ export function MessageView({
   const trustedSenders = useTrustedSenders()
   const sender = state.status === 'done' ? senderAddress(state.structure.headers.from) : null
   const senderTrusted = isTrusted(trustedSenders.state, sender)
-  const allowRemote = (remoteFor !== null && remoteFor === openKey) || senderTrusted
+  // Remote images "always" (spec 020 R11) loads them for every sender, as "Load images" does.
+  const remoteImages = usePreference('remoteImages')
+  const confirmDelete = usePreference('confirmDelete')
+  const undoSeconds = usePreference('undoSeconds')
+  const allowRemote = remoteImages === 'always' || (remoteFor !== null && remoteFor === openKey) || senderTrusted
   // The message whose "Always from" is being saved.
   const [trustingFor, setTrustingFor] = useState<string | null>(null)
   const [actionPending, setActionPending] = useState(false)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
+  // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
   // The message whose archive/delete is in flight: its own move answers a live
@@ -632,6 +639,7 @@ export function MessageView({
     setPermanentDeleteOpen(false)
     setPermanentDeletePending(false)
     setPermanentDeleteError(null)
+    setConfirmDeleteOpen(false)
 
     if (uid === null || folder === null) return
     const requestFolder = folder
@@ -823,6 +831,7 @@ export function MessageView({
       text: describeMove(move.kind, move.destFolder),
       startedAt,
       action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => void undoMove(move) },
+      duration: undoSeconds * 1000,
     })
   }
 
@@ -868,6 +877,16 @@ export function MessageView({
 
   function endMove() {
     setMovingKey((moving) => (moving === currentKey ? null : moving))
+  }
+
+  /** Delete (to Trash): asks first with confirm delete "always". */
+  function requestDelete() {
+    if (!specialFolders?.trash) return
+    if (confirmDelete === 'always') {
+      setConfirmDeleteOpen(true)
+      return
+    }
+    void handleDelete()
   }
 
   async function handleDelete() {
@@ -1296,7 +1315,7 @@ export function MessageView({
         )
       : null,
     specialFolders?.trash
-      ? command('delete', 'Delete', <Trash2Icon />, () => void handleDelete(), {
+      ? command('delete', 'Delete', <Trash2Icon />, requestDelete, {
           disabled: actionPending,
           fold: 'delete',
           labelled: 'actions',
@@ -1711,6 +1730,14 @@ export function MessageView({
         folders={folders}
       />
 
+      <ConfirmDeleteDialog
+        open={confirmDeleteOpen}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteOpen(false)
+          void handleDelete()
+        }}
+      />
       <AlertDialog open={permanentDeleteOpen} onOpenChange={handlePermanentDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>

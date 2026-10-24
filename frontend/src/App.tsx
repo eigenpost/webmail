@@ -6,7 +6,7 @@ import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
 import { LoginScreen } from '@/components/login-screen'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
-import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
+import { keyOf, nextAfterRemoval, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
@@ -31,6 +31,7 @@ import { useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
+import { usePreference } from '@/hooks/use-preference'
 import { PreferencesProvider } from '@/context/preferences-provider'
 import { SessionProvider } from '@/context/session-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
@@ -49,8 +50,9 @@ import { folderIgnoresReadState } from '@/lib/folder-role'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
 import { accountAddress } from '@/lib/account-address'
+import { readLastFolder, storeLastFolder } from '@/lib/last-folder'
 import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
-import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS } from '@/lib/preferences'
+import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
 
 /** The message pane's floor next to the list (spec 020 contracts/ui.md). */
@@ -58,6 +60,8 @@ const MESSAGE_PANE_MIN = 384
 /** From this width the list's default is `WIDE_LIST_DEFAULT` instead of 384 px. */
 const WIDE_LIST_FROM = 1440
 const WIDE_LIST_DEFAULT = 448
+/** Mark as read "after 3 seconds" (spec 020 R11). */
+const MARK_READ_DELAY_MS = 3000
 
 /** `px` within `min`–`max`; `min` wins when the range is empty. */
 function clampWidth(px: number, min: number, max: number): number {
@@ -98,18 +102,35 @@ function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
 
 /**
  * `/` and `/mail/:accountId`: the active account's INBOX, else the primary account's
- * (spec 020 R9). Waits for the account list, which says which accounts exist.
+ * (spec 020 R9). Waits for the account list, which says which accounts exist. With the
+ * start folder "last" (R11), the folder last opened on this device instead, once the
+ * folder list says it still exists.
  */
 function MailRedirect() {
   const { activeAccountId } = useSession()
   const { accountId: routeAccountId } = useParams()
   const { data: accounts, loading, error } = useAccounts()
+  const startFolder = usePreference('startFolder')
   const target =
     accounts?.find((account) => account.id === (routeAccountId ?? activeAccountId)) ??
     accounts?.find((account) => account.isPrimary) ??
     accounts?.[0]
+  const lastFolder = startFolder === 'last' && target ? readLastFolder(target.id) : null
+  const remembered = lastFolder !== null && lastFolder.toUpperCase() !== 'INBOX' ? lastFolder : null
+  // No request unless a remembered folder needs checking.
+  const { data: folders, error: foldersError } = useFolders(remembered !== null && target ? target.id : '')
 
-  if (target) return <Navigate to={mailPath(target.id, 'INBOX')} replace />
+  if (target && remembered !== null && folders === null && foldersError === null) {
+    return (
+      <div className="flex h-app items-center justify-center">
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      </div>
+    )
+  }
+  if (target) {
+    const folder = remembered !== null && folders?.some((f) => f.name === remembered) ? remembered : 'INBOX'
+    return <Navigate to={mailPath(target.id, folder)} replace />
+  }
   if (error) {
     return (
       <div className="flex h-app items-center justify-center p-4">
@@ -197,6 +218,10 @@ function MailboxView({
   const keepsListFolder = urlUid !== null && route.query.trim() !== '' && route.scope === 'all_folders'
   const [selectedFolder, setSelectedFolder] = useState(urlFolder)
   if (selectedFolder !== urlFolder && !keepsListFolder) setSelectedFolder(urlFolder)
+  // The start folder "last" (spec 020 R11) opens this on the next visit, on this device.
+  useEffect(() => {
+    storeLastFolder(accountId, selectedFolder)
+  }, [accountId, selectedFolder])
   // The open message, the folder it lives in (not always the open folder: a search
   // result can come from any folder, 012 US1, F1) and that folder's UIDVALIDITY, which
   // the reading pane's actions send (012 US4).
@@ -240,6 +265,23 @@ function MailboxView({
   // unread" is never overridden by read-on-open. Reset on folder change; a stale entry
   // is inert since a UID is never reused within a folder (UIDVALIDITY).
   const [protectedUnreadKeys, setProtectedUnreadKeys] = useState<Set<string>>(new Set())
+  // Mark as read "after 3 seconds" (spec 020 R11): the pending timer, and this render's
+  // `markOpenRead` for it to call, so it sees the open message and protections as they
+  // are when it fires.
+  const markReadTimer = useRef<number | null>(null)
+  const markOpenReadRef = useRef<((folder: string, uid: number) => Promise<void>) | null>(null)
+  useEffect(() => {
+    markOpenReadRef.current = markOpenRead
+  })
+  // Another message (or none) opened, or the mailbox closed: the pending mark is dropped.
+  useEffect(() => {
+    const timer = markReadTimer
+    return () => {
+      if (timer.current === null) return
+      window.clearTimeout(timer.current)
+      timer.current = null
+    }
+  }, [selectedKey])
   const messageListRef = useRef<MessageListHandle>(null)
   const messageViewRef = useRef<MessageViewHandle>(null)
   // Rows are ticked in the list: the reading pane keeps only navigation and the reply
@@ -626,11 +668,35 @@ function MailboxView({
    * message that no longer exists (404) sends no flag request (012 edge case).
    *
    * The backend fetches bodies with IMAP's Peek, so reading never sets \Seen on its
-   * own. Best-effort: if the flag sync fails the message still reads fine.
-   * `protectedUnreadKeys` wins over `flags` on purpose: flags are a snapshot that can
-   * lag behind an explicit "mark unread", this set cannot. A re-selected open message
-   * is not refetched, so this runs once per opening. */
-  async function handleBodyLoaded(folder: string, uid: number) {
+   * own. The "mark as read" preference (spec 020 R11) picks when: now (`open`), after
+   * the message has been open 3 s (`delay`, cancelled when another message opens) or
+   * never (`manual`). A re-selected open message is not refetched, so this runs once
+   * per opening. */
+  function handleBodyLoaded(folder: string, uid: number) {
+    const markRead = preferenceOf(preferences, 'markRead')
+    if (markRead === 'manual') return
+    if (markRead === 'open') {
+      void markOpenRead(folder, uid)
+      return
+    }
+    clearMarkReadTimer()
+    markReadTimer.current = window.setTimeout(() => {
+      markReadTimer.current = null
+      void markOpenReadRef.current?.(folder, uid)
+    }, MARK_READ_DELAY_MS)
+  }
+
+  function clearMarkReadTimer() {
+    if (markReadTimer.current === null) return
+    window.clearTimeout(markReadTimer.current)
+    markReadTimer.current = null
+  }
+
+  /** Marks `folder:uid` read if it is still the open message. Best-effort: if the flag
+   * sync fails the message still reads fine. `protectedUnreadKeys` wins over `flags` on
+   * purpose: flags are a snapshot that can lag behind an explicit "mark unread", this
+   * set cannot. */
+  async function markOpenRead(folder: string, uid: number) {
     const open = selectedMessage
     if (open === null || keyOf(open) !== rowKey(folder, uid)) return
     if (
@@ -786,7 +852,8 @@ function MailboxView({
    * message `MessageList` already computed, rather than leaving the reading pane
    * pointed at a message that no longer exists in this folder. */
   function handleMessageRemoved(next: ListRow | null) {
-    if (next) showMessage(next, true)
+    // "After archive/delete: back to the list" (spec 020 R11).
+    if (next && preferenceOf(preferences, 'afterMove') !== 'list') showMessage(next, true)
     else go(listPath(), true)
   }
 
@@ -809,7 +876,7 @@ function MailboxView({
     // "Next" comes from the order before the request; a live removal may already
     // have dropped it from the list (F10).
     const next = startOrder?.some((row) => keyOf(row) === key)
-      ? nextStillListed(startOrder, key, orderRef.current)
+      ? nextStillListed(startOrder, key, orderRef.current, preferenceOf(preferences, 'afterMove'))
       : listNext
     handleMessageRemoved(next)
   }
@@ -997,7 +1064,7 @@ function MailboxView({
                   onFlagsChanged={(folder, uid, add, remove) =>
                     messageListRef.current?.setFlags(folder, uid, add, remove)
                   }
-                  onLoaded={(folder, uid) => void handleBodyLoaded(folder, uid)}
+                  onLoaded={handleBodyLoaded}
                   onNotFound={handleBodyNotFound}
                   onFoldersChanged={refetchFolders}
                   onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
@@ -1147,20 +1214,18 @@ function openErrorText(err: unknown): string {
 }
 
 /** The row to open after `key` leaves the list: the first row after it in
- * `startOrder` that is still in `currentOrder`, else the nearest one before it. */
-function nextStillListed(startOrder: ListRow[], key: string, currentOrder: ListRow[]): ListRow | null {
+ * `startOrder` that is still in `currentOrder`, else the nearest one before it; with
+ * `afterMove` "previous" (spec 020 R11) the nearest one before it first. */
+function nextStillListed(
+  startOrder: ListRow[],
+  key: string,
+  currentOrder: ListRow[],
+  afterMove: AfterMove,
+): ListRow | null {
   const current = new Map(currentOrder.map((row) => [keyOf(row), row]))
-  const index = startOrder.findIndex((row) => keyOf(row) === key)
-  if (index === -1) return null
-  for (let i = index + 1; i < startOrder.length; i++) {
-    const row = current.get(keyOf(startOrder[i]))
-    if (row) return row
-  }
-  for (let i = index - 1; i >= 0; i--) {
-    const row = current.get(keyOf(startOrder[i]))
-    if (row) return row
-  }
-  return null
+  const kept = startOrder.filter((row) => keyOf(row) === key || current.has(keyOf(row)))
+  const next = nextAfterRemoval(kept, new Set([key]), key, afterMove)
+  return next ? (current.get(keyOf(next)) ?? null) : null
 }
 
 /** `/accounts/:accountId` (before spec 020): the account's row in Settings. */

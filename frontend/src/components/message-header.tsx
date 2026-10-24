@@ -10,6 +10,7 @@ import { ChevronDownIcon } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useClock } from '@/hooks/use-clock'
+import { usePreference } from '@/hooks/use-preference'
 import { formatInitials } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { decodeEncodedWords } from '@/lib/mime'
@@ -64,7 +65,9 @@ function DetailRow({ label, addresses }: { label: string; addresses: HeaderAddre
 }
 
 export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compact = false }: MessageHeaderProps) {
-  const [expanded, setExpanded] = useState(false)
+  // Recipients expanded (spec 020 R11): the details start open.
+  const recipientsExpanded = usePreference('recipientsExpanded')
+  const [expanded, setExpanded] = useState(recipientsExpanded)
   const detailsId = useId()
   const clock = useClock()
 

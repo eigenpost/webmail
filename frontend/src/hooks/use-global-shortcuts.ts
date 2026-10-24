@@ -1,4 +1,5 @@
 import { useEffect, useEffectEvent } from 'react'
+import { usePreference } from '@/hooks/use-preference'
 
 /** The mail screens' single-key shortcuts (spec 020 R6). An action left undefined is
  * unavailable, and its key does nothing (`onReply` etc. without an open message). */
@@ -31,10 +32,12 @@ function ignored(event: KeyboardEvent): boolean {
   return document.querySelector(OPEN_OVERLAY) !== null
 }
 
-/** Listens on the document while mounted; mount it only on the mail screens. */
+/** Listens on the document while mounted; mount it only on the mail screens. Does
+ * nothing while the shortcuts preference is off (spec 020 R11). */
 export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
+  const enabled = usePreference('shortcuts')
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
-    if (ignored(event)) return
+    if (!enabled || ignored(event)) return
     // Shift + `/` by physical key, so it works on any layout; `?` covers layouts where it
     // sits elsewhere.
     const showShortcuts = (event.code === 'Slash' && event.shiftKey) || event.key === '?'

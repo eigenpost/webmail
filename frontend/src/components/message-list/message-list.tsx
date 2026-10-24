@@ -43,7 +43,8 @@ import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-m
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchScope } from '@/lib/api-types'
 import { useNotify, type NotifyInput } from '@/context/notify-context'
-import { EmptyTrashDialog, LargeBulkActionDialog } from './bulk-actions'
+import { usePreference } from '@/hooks/use-preference'
+import { ConfirmDeleteDialog, EmptyTrashDialog, LargeBulkActionDialog } from './bulk-actions'
 import { folderIgnoresReadState } from '@/lib/folder-role'
 import { searchOf, withSearch } from '@/lib/mail-route'
 import {
@@ -202,6 +203,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     )
   }
 
+  // Spec 020 R11: which message opens after a move, when moves to Trash ask first, and
+  // how long a move's Undo stays.
+  const afterMove = usePreference('afterMove')
+  const confirmDelete = usePreference('confirmDelete')
+  const undoSeconds = usePreference('undoSeconds')
+
   const [emptyTrashOpen, setEmptyTrashOpen] = useState(false)
   const [emptyTrashPending, setEmptyTrashPending] = useState(false)
   const [emptyTrashError, setEmptyTrashError] = useState<string | null>(null)
@@ -216,6 +223,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const [pendingLargeBulkAction, setPendingLargeBulkAction] = useState<{
     kind: 'move' | 'delete'
     destFolder?: string
+  } | null>(null)
+  // A single row's move to Trash waiting on "Delete message?" (confirm delete "always").
+  const [pendingDelete, setPendingDelete] = useState<{
+    message: MessageSummary
+    messageFolder: string
+    isSearchRow: boolean
   } | null>(null)
 
   // Reset both lists, the fetch window and the search results whenever the account
@@ -233,6 +246,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setEmptyTrashError(null)
     setLastToggledKey(null)
     setPendingLargeBulkAction(null)
+    setPendingDelete(null)
     return closeNotice
   }, [accountId, folder, resetList, resetSearch, closeNotice])
 
@@ -418,7 +432,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** Reports a move; its Undo works while the message shows. No Undo without a
    * destination UID (the server lacks UIDPLUS). */
   function reportMoved(undo: PendingUndo | PendingBulkUndo, startedAt: number) {
-    report({ tone: 'neutral', text: describeUndo(undo), startedAt, action: undoAction(undo) })
+    report({
+      tone: 'neutral',
+      text: describeUndo(undo),
+      startedAt,
+      action: undoAction(undo),
+      duration: undoSeconds * 1000,
+    })
   }
 
   function undoAction(undo: PendingUndo | PendingBulkUndo): NotifyInput['action'] {
@@ -466,7 +486,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * following row, else the preceding one, else `null`) — the current state of the
    * list shown, which the caller passes in. */
   function removeEverywhere(from: ListState, key: string): ListRow | null {
-    const next = nextAfterRemoval(from.rows, new Set([key]), key)
+    const next = nextAfterRemoval(from.rows, new Set([key]), key, afterMove)
     listDispatch({ type: 'moved', keys: [key] })
     searchDispatch({ type: 'moved', keys: [key] })
     return next ? { ...next, message: displayMessage(from.previews, next) } : null
@@ -571,11 +591,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     // `React.SyntheticEvent`, not `React.MouseEvent`: this fires from both a row
     // action button's onClick and the row's own onKeyDown (the "u" shortcut) — both
     // need `stopPropagation`/`preventDefault`, which every synthetic event carries.
-    event: React.SyntheticEvent,
+    event?: React.SyntheticEvent,
   ) {
     if (ignoresReadState(messageFolder)) return
-    event.stopPropagation()
-    event.preventDefault()
+    event?.stopPropagation()
+    event?.preventDefault()
     const isUnread = !message.flags.includes('\\Seen')
     const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
     const gens = currentGenerations()
@@ -644,6 +664,50 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         startedAt,
       )
       onFoldersChanged?.()
+    } catch (err) {
+      handleActionError(err, gens, isSearchRow, messageFolder, startedAt)
+    }
+  }
+
+  /** A single row's move: a move to Trash asks first with confirm delete "always"
+   * (spec 020 R11); everything else goes straight to `handleMove`. */
+  function requestMove(
+    message: MessageSummary,
+    messageFolder: string,
+    destFolder: string,
+    kind: MoveKind,
+    isSearchRow: boolean,
+    event?: React.SyntheticEvent,
+  ): Promise<void> {
+    if (kind === 'deleted' && confirmDelete === 'always') {
+      event?.stopPropagation()
+      event?.preventDefault()
+      setPendingDelete({ message, messageFolder, isSearchRow })
+      return Promise.resolve()
+    }
+    return handleMove(message, messageFolder, destFolder, kind, isSearchRow, event)
+  }
+
+  function handleConfirmDelete() {
+    const pending = pendingDelete
+    setPendingDelete(null)
+    const trash = specialFolders?.trash
+    if (!pending || !trash) return
+    void handleMove(pending.message, pending.messageFolder, trash, 'deleted', pending.isSearchRow)
+  }
+
+  /** Flags or unflags `message` (a row swipe, spec 020 R11); no Undo, like the
+   * read toggle. */
+  async function handleToggleFlag(message: MessageSummary, messageFolder: string, isSearchRow: boolean) {
+    const isFlagged = message.flags.includes('\\Flagged')
+    const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
+    const gens = currentGenerations()
+    const startedAt = Date.now()
+    const add = isFlagged ? [] : ['\\Flagged']
+    const remove = isFlagged ? ['\\Flagged'] : []
+    try {
+      await setMessageFlags(accountId, messageFolder, message.uid, add, remove, uidValidity)
+      dispatchTo(isSearchRow)({ type: 'flagsSet', keys: [rowKey(messageFolder, message.uid)], add, remove })
     } catch (err) {
       handleActionError(err, gens, isSearchRow, messageFolder, startedAt)
     }
@@ -866,7 +930,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       const openKey = now.selectedKey
       const openWasRemoved = openKey !== null && successKeys.has(openKey)
       const from = now.showingSearch ? now.search : now.list
-      const next = openWasRemoved ? nextAfterRemoval(from.rows, successKeys, openKey) : null
+      const next = openWasRemoved ? nextAfterRemoval(from.rows, successKeys, openKey, afterMove) : null
 
       const keys = [...successKeys]
       listDispatch({ type: 'moved', keys })
@@ -992,7 +1056,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * ('move' — including Archive — and 'delete'): above `LARGE_BULK_ACTION_THRESHOLD`
    * targets, this asks first via `pendingLargeBulkAction`. */
   function requestBulkAction(kind: 'move' | 'delete', destFolder?: string) {
-    if (selection.size > LARGE_BULK_ACTION_THRESHOLD) {
+    // Confirm delete (spec 020 R11): "several" is the size rule, "always" asks for every
+    // delete, "never" asks for none. Moves keep the size rule.
+    const confirm =
+      kind === 'delete' && confirmDelete !== 'several'
+        ? confirmDelete === 'always'
+        : selection.size > LARGE_BULK_ACTION_THRESHOLD
+    if (confirm) {
       setPendingLargeBulkAction({ kind, destFolder })
       return
     }
@@ -1102,7 +1172,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         toggleSelected={toggleSelected}
         ignoresReadState={ignoresReadState}
         onToggleRead={handleToggleRead}
-        onMove={handleMove}
+        onToggleFlag={handleToggleFlag}
+        onMove={requestMove}
       />
 
       <EmptyTrashDialog
@@ -1111,6 +1182,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         pending={emptyTrashPending}
         error={emptyTrashError}
         onConfirm={() => void handleEmptyTrashConfirm()}
+      />
+
+      <ConfirmDeleteDialog
+        open={pendingDelete !== null}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={handleConfirmDelete}
       />
 
       <LargeBulkActionDialog

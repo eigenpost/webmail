@@ -1,7 +1,18 @@
 /** One message row, shared by the normal folder list and search results. */
 import type React from 'react'
-import { useEffect, useRef } from 'react'
-import { CheckIcon, ForwardIcon, PaperclipIcon, ReplyIcon } from 'lucide-react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArchiveIcon,
+  CheckIcon,
+  FlagIcon,
+  FlagOffIcon,
+  ForwardIcon,
+  MailIcon,
+  MailOpenIcon,
+  PaperclipIcon,
+  ReplyIcon,
+  Trash2Icon,
+} from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useClock } from '@/hooks/use-clock'
@@ -9,12 +20,24 @@ import { usePreference } from '@/hooks/use-preference'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
 import type { MessageSummary } from '@/lib/api-types'
+import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 
 /** A touch held this long ticks the row (spec 019 R8). */
 const LONG_PRESS_MS = 500
 /** Moving further than this before then cancels the long press. */
 const LONG_PRESS_SLOP_PX = 10
+/** A swipe (spec 020 R11) is horizontal once it moves this far sideways before moving
+ * this far up or down; otherwise the list scrolls. */
+const SWIPE_LOCK_PX = 10
+/** A swipe past this share of the row's width runs its action on release. */
+const SWIPE_COMMIT_RATIO = 0.3
+
+/** What a swipe to one side does: the preference's action and how to run it. */
+export interface RowSwipe {
+  action: Exclude<SwipeAction, 'none'>
+  run: () => void
+}
 
 export interface MessageRowProps {
   /** `rowKey(rowFolder, message.uid)`. */
@@ -41,6 +64,9 @@ export interface MessageRowProps {
   onFocusRow: (rowKey: string) => void
   onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void
   onSelectMessage: (message: MessageSummary, folder: string) => void
+  /** A touch swipe to the left/right (spec 020 R11); `null` = no swipe that side. */
+  swipeLeft?: RowSwipe | null
+  swipeRight?: RowSwipe | null
 }
 
 /** Shared row markup for both the normal accumulated folder list and rendered
@@ -61,6 +87,8 @@ export function MessageRow({
   onFocusRow,
   onKeyDown,
   onSelectMessage,
+  swipeLeft = null,
+  swipeRight = null,
 }: MessageRowProps) {
   const clock = useClock()
   const senderPictures = usePreference('senderPictures')
@@ -92,10 +120,73 @@ export function MessageRow({
   }
   useEffect(() => cancelPress, [])
 
+  // Swipes (spec 020 R11): touch only, never while rows are ticked. The row follows the
+  // finger by transform only and snaps back; the action's icon shows behind it.
+  const swipeEnabled = selectionSize === 0 && (swipeLeft !== null || swipeRight !== null)
+  const liRef = useRef<HTMLLIElement>(null)
+  const slideRef = useRef<HTMLDivElement>(null)
+  const swipe = useRef<{ x: number; y: number; width: number; horizontal: boolean; run: (() => void) | null } | null>(
+    null,
+  )
+  // Which swipe shows behind the row, and whether letting go now runs it.
+  const [swipeShown, setSwipeShown] = useState<{ side: 'left' | 'right'; armed: boolean } | null>(null)
+
+  function slideTo(px: number, animate: boolean) {
+    const slide = slideRef.current
+    if (!slide) return
+    // The class's transition animates the snap back; a drag follows the finger at once.
+    slide.style.transition = animate ? '' : 'none'
+    slide.style.transform = px === 0 ? '' : `translateX(${px}px)`
+  }
+
+  function endSwipe(commit: boolean) {
+    const current = swipe.current
+    swipe.current = null
+    if (!current?.horizontal) return
+    slideTo(0, true)
+    setSwipeShown(null)
+    if (commit) current.run?.()
+  }
+
+  function handleSwipeMove(event: React.PointerEvent<HTMLButtonElement>) {
+    const current = swipe.current
+    if (!current) return
+    const dx = event.clientX - current.x
+    const dy = event.clientY - current.y
+    if (!current.horizontal) {
+      // Vertical first: the list scrolls and this is no swipe.
+      if (Math.abs(dy) >= SWIPE_LOCK_PX && Math.abs(dx) < SWIPE_LOCK_PX) {
+        swipe.current = null
+        return
+      }
+      if (Math.abs(dx) < SWIPE_LOCK_PX) return
+      current.horizontal = true
+      cancelPress()
+      suppressClick.current = true
+    }
+    const side = dx < 0 ? 'left' : 'right'
+    const target = side === 'left' ? swipeLeft : swipeRight
+    const armed = target !== null && Math.abs(dx) >= current.width * SWIPE_COMMIT_RATIO
+    current.run = armed ? target.run : null
+    slideTo(target === null ? 0 : dx, false)
+    setSwipeShown((shown) =>
+      target === null
+        ? null
+        : shown?.side === side && shown.armed === armed
+          ? shown
+          : { side, armed },
+    )
+  }
+
   function handlePointerDown(event: React.PointerEvent<HTMLButtonElement>) {
     lastPointerType.current = event.pointerType
     suppressClick.current = false
     cancelPress()
+    swipe.current = null
+    if (swipeEnabled && event.pointerType === 'touch' && event.isPrimary) {
+      const width = liRef.current?.getBoundingClientRect().width ?? 0
+      swipe.current = { x: event.clientX, y: event.clientY, width, horizontal: false, run: null }
+    }
     if (event.pointerType === 'mouse' || !event.isPrimary) return
     const cancelOnScroll = () => cancelPress()
     document.addEventListener('scroll', cancelOnScroll, { capture: true, passive: true })
@@ -109,6 +200,7 @@ export function MessageRow({
   }
 
   function handlePointerMove(event: React.PointerEvent<HTMLButtonElement>) {
+    handleSwipeMove(event)
     const current = press.current
     if (!current) return
     if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > LONG_PRESS_SLOP_PX) cancelPress()
@@ -135,11 +227,32 @@ export function MessageRow({
     onSelectMessage(message, rowFolder)
   }
 
+  const shownSwipe = swipeShown === null ? null : swipeShown.side === 'left' ? swipeLeft : swipeRight
+
   return (
     <li
-      className="group pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      ref={liRef}
+      className="group relative overflow-hidden pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
       data-row-key={rowKey}
     >
+      {swipeShown !== null && shownSwipe !== null && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            'absolute inset-0 flex items-center px-6 transition-colors',
+            swipeShown.side === 'left' ? 'justify-end' : 'justify-start',
+            swipeShown.armed ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          <SwipeIcon
+            action={shownSwipe.action}
+            unread={!message.flags.includes('\\Seen')}
+            flagged={message.flags.includes('\\Flagged')}
+          />
+        </div>
+      )}
+      {/* What a swipe moves: the card, on an opaque layer over the swipe's icon. */}
+      <div ref={slideRef} className="relative bg-background transition-transform">
       {/* The card: checkbox, avatar, and text all live inside this one highlighted
           container, so hover/selected background covers the whole row rather than
           stopping short of the checkbox — previously the checkbox sat outside the
@@ -255,8 +368,14 @@ export function MessageRow({
           onKeyDown={onKeyDown}
           onPointerDown={handlePointerDown}
           onPointerMove={handlePointerMove}
-          onPointerUp={cancelPress}
-          onPointerCancel={cancelPress}
+          onPointerUp={() => {
+            cancelPress()
+            endSwipe(true)
+          }}
+          onPointerCancel={() => {
+            cancelPress()
+            endSwipe(false)
+          }}
           onPointerLeave={cancelPress}
           // The browser's own long-press menu would cover the tick.
           onContextMenu={(event) => {
@@ -264,7 +383,11 @@ export function MessageRow({
           }}
           onClick={handleClick}
           aria-current={isSelected ? 'true' : undefined}
-          className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none"
+          className={cn(
+            'flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none',
+            // The browser keeps vertical scrolling; sideways moves come here as a swipe.
+            swipeEnabled && 'pointer-coarse:touch-pan-y',
+          )}
         >
           <span className="flex min-w-0 flex-1 flex-col gap-0.5 compact:gap-0">
             {/* Sender above subject (not below it) — matches every mail client's
@@ -320,6 +443,22 @@ export function MessageRow({
           </span>
         </button>
       </div>
+      </div>
     </li>
   )
+}
+
+/** The icon behind a swiped row: what letting go will do. */
+function SwipeIcon({ action, unread, flagged }: { action: RowSwipe['action']; unread: boolean; flagged: boolean }) {
+  const className = 'size-5'
+  switch (action) {
+    case 'archive':
+      return <ArchiveIcon className={className} />
+    case 'delete':
+      return <Trash2Icon className={className} />
+    case 'read':
+      return unread ? <MailOpenIcon className={className} /> : <MailIcon className={className} />
+    case 'flag':
+      return flagged ? <FlagOffIcon className={className} /> : <FlagIcon className={className} />
+  }
 }

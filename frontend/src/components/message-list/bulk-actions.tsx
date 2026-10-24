@@ -94,7 +94,9 @@ export function LargeBulkActionDialog({
             {isDelete
               ? showLoadedOnly
                 ? `Delete the ${selectionSize} loaded messages?`
-                : `Delete ${selectionSize} messages?`
+                : selectionSize === 1
+                  ? 'Delete 1 message?'
+                  : `Delete ${selectionSize} messages?`
               : `Move ${selectionSize} messages to ${displayFolderName(pendingAction?.destFolder ?? '', folders)}?`}
           </AlertDialogTitle>
           {showLoadedOnly && (
@@ -118,6 +120,36 @@ export function LargeBulkActionDialog({
             onClick={onConfirm}
           >
             {bulkPending ? 'Applying…' : isDelete ? 'Delete' : 'Move'}
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}
+
+export interface ConfirmDeleteDialogProps {
+  open: boolean
+  onCancel: () => void
+  onConfirm: () => void
+}
+
+/** One message's move to Trash, with confirm delete "always" (spec 020 R11). */
+export function ConfirmDeleteDialog({ open, onCancel, onConfirm }: ConfirmDeleteDialogProps) {
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onCancel()
+      }}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Delete message?</AlertDialogTitle>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onConfirm}>
+            Delete
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

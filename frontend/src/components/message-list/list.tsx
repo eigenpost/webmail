@@ -24,10 +24,12 @@ import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { usePreference } from '@/hooks/use-preference'
+import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { describeSearchError } from './helpers'
 import { rowKey, type ListRow } from './list-state'
-import { MessageRow } from './row'
+import { MessageRow, type RowSwipe } from './row'
 import type { MessageSelection, MoveKind } from './types'
 
 export interface MessageListBodyProps {
@@ -69,8 +71,10 @@ export interface MessageListBodyProps {
     message: MessageSummary,
     messageFolder: string,
     isSearchRow: boolean,
-    event: React.SyntheticEvent,
+    event?: React.SyntheticEvent,
   ) => Promise<void>
+  /** Flags or unflags the row's message (a swipe). */
+  onToggleFlag: (message: MessageSummary, messageFolder: string, isSearchRow: boolean) => Promise<void>
   onMove: (
     message: MessageSummary,
     messageFolder: string,
@@ -105,9 +109,14 @@ export function MessageListBody({
   toggleSelected,
   ignoresReadState,
   onToggleRead,
+  onToggleFlag,
   onMove,
 }: MessageListBodyProps) {
   const layoutMode = useLayoutMode()
+  // Spec 020 R11: single-key row shortcuts, and what a row swipe does each way.
+  const shortcuts = usePreference('shortcuts')
+  const swipeLeftAction = usePreference('swipeLeft')
+  const swipeRightAction = usePreference('swipeRight')
   // Elements held in state (callback refs), so the effects below re-run when they mount.
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null)
@@ -233,6 +242,9 @@ export function MessageListBody({
       return
     }
 
+    // Shortcuts off (spec 020 R11): the arrows and Home/End above keep working.
+    if (!shortcuts) return
+
     // "x" mirrors Gmail's own row-select mnemonic.
     if (event.key.toLowerCase() === 'x') {
       event.preventDefault()
@@ -271,6 +283,37 @@ export function MessageListBody({
     }
   }
 
+  /** What swiping `message`'s row does for `action`, through the same handlers as its
+   * keys (moves report with Undo); `null` where the action doesn't apply to the row
+   * (Archive in Archive, Delete in Trash, read state in Sent and Drafts). */
+  function rowSwipe(
+    action: SwipeAction,
+    message: MessageSummary,
+    rowFolder: string,
+    isSearchRow: boolean,
+  ): RowSwipe | null {
+    const archive = specialFolders?.archive
+    const trash = specialFolders?.trash
+    switch (action) {
+      case 'archive':
+        return archive && rowFolder !== archive
+          ? { action, run: () => void onMove(message, rowFolder, archive, 'archived', isSearchRow) }
+          : null
+      case 'delete':
+        return trash && rowFolder !== trash
+          ? { action, run: () => void onMove(message, rowFolder, trash, 'deleted', isSearchRow) }
+          : null
+      case 'read':
+        return ignoresReadState(rowFolder)
+          ? null
+          : { action, run: () => void onToggleRead(message, rowFolder, isSearchRow) }
+      case 'flag':
+        return { action, run: () => void onToggleFlag(message, rowFolder, isSearchRow) }
+      case 'none':
+        return null
+    }
+  }
+
   function renderMessageRow(
     message: MessageSummary,
     rowFolder: string,
@@ -294,6 +337,8 @@ export function MessageListBody({
         registerButton={registerRowButton}
         onFocusRow={setActiveRowKey}
         onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, key)}
+        swipeLeft={rowSwipe(swipeLeftAction, message, rowFolder, isSearchRow)}
+        swipeRight={rowSwipe(swipeRightAction, message, rowFolder, isSearchRow)}
         onSelectMessage={(selected, selectedFolder) => {
           // Opened from the list: the row is already where the user is looking.
           revealedKey.current = key
