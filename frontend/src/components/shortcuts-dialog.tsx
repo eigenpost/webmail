@@ -1,6 +1,6 @@
 /**
  * The keyboard shortcuts list (spec 020 R6): every shortcut in groups plus the touch
- * gestures. One dialog for the whole app, owned by `ShortcutsProvider`; `?` on the
+ * gestures. One dialog for the whole app, owned by `ShortcutsProvider`; Shift + / on the
  * mail screens and "Keyboard shortcuts" in the user menu open it.
  */
 import { Fragment, useCallback, useState, type ReactNode } from 'react'
@@ -16,7 +16,8 @@ interface Key {
 interface Shortcut {
   /** Alternatives joined by "or"; each alternative is one key or a gesture. */
   keys: Key[]
-  /** Keys pressed separately for related actions ("Home End": first, last). */
+  /** Keys shown side by side without "or": pressed separately for related actions
+   * ("Home End": first, last) or together ("Shift /"). */
   separate?: boolean
   gesture?: boolean
   action: string
@@ -36,7 +37,7 @@ const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
       { keys: [{ legend: 'A' }], action: 'Reply all' },
       { keys: [{ legend: 'F' }], action: 'Forward' },
       { keys: [{ legend: '/' }], action: 'Search' },
-      { keys: [{ legend: '?' }], action: 'Keyboard shortcuts' },
+      { keys: [{ legend: 'Shift' }, { legend: '/' }], separate: true, action: 'Keyboard shortcuts' },
     ],
   },
   {

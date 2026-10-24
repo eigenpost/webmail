@@ -11,9 +11,9 @@ export interface GlobalShortcutHandlers {
   onReplyAll?: () => void
   /** `f` */
   onForward?: () => void
-  /** `/` */
+  /** `/` (Shift allowed where the layout needs it) */
   onFocusSearch?: () => void
-  /** `?` */
+  /** Shift + `/` */
   onShowShortcuts?: () => void
 }
 
@@ -35,8 +35,12 @@ function ignored(event: KeyboardEvent): boolean {
 export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
   const onKeyDown = useEffectEvent((event: KeyboardEvent) => {
     if (ignored(event)) return
-    const action =
-      event.key === 'c'
+    // Shift + `/` by physical key, so it works on any layout; `?` covers layouts where it
+    // sits elsewhere.
+    const showShortcuts = (event.code === 'Slash' && event.shiftKey) || event.key === '?'
+    const action = showShortcuts
+      ? handlers.onShowShortcuts
+      : event.key === 'c'
         ? handlers.onCompose
         : event.key === 'r'
           ? handlers.onReply
@@ -46,9 +50,7 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
               ? handlers.onForward
               : event.key === '/'
                 ? handlers.onFocusSearch
-                : event.key === '?'
-                  ? handlers.onShowShortcuts
-                  : undefined
+                : undefined
     if (!action) return
     // `/` would otherwise be typed into the field it focuses (or start Find in Firefox).
     event.preventDefault()
