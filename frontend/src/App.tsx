@@ -739,6 +739,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   const pane: 'list' | 'message' | 'compose' = composing ? 'compose' : hasOpenMessage ? 'message' : 'list'
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
+  // The list's Menu (phones); the message view has Back instead (019 R15).
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label="Menu" /> : undefined
   // Phones have no rail: Compose floats over the list pane (spec 019 R8).
   const floatingCompose = layoutMode === 'phone' && pane === 'list'
@@ -771,7 +772,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
           <div
             className={cn(
               'grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]',
-              singlePane ? 'grid-cols-1' : 'grid-cols-[24rem_1fr]',
+              singlePane ? 'grid-cols-1' : 'grid-cols-[24rem_1fr] min-[1440px]:grid-cols-[28rem_1fr]',
             )}
           >
             <section
@@ -861,7 +862,6 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   gone={openMessageGone}
                   onBackToList={closeMessagePane}
                   onBack={singlePane ? closeMessagePane : undefined}
-                  menuButton={menuButton}
                   listSelecting={listSelecting}
                 />
               </div>

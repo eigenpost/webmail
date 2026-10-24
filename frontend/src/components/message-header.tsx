@@ -1,7 +1,9 @@
 /**
  * The open message's header (spec 019 R6): the subject first, then the sender with avatar
  * and name (address on hover and in the details), recipients on one line ("to me",
- * "to Alice, +2") and the friendly date. One disclosure reveals the full From/To/Cc.
+ * "to Alice, +2") and the friendly date beside the name. One disclosure reveals the full
+ * From/To/Cc. `compact` (phones, R15) clamps the subject to two lines and uses a smaller
+ * avatar, so the mail keeps most of the screen.
  */
 import { useId, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
@@ -27,6 +29,8 @@ export interface MessageHeaderProps {
   date: string
   /** Lower-cased addresses of every connected mailbox. */
   ownAddresses: string[]
+  /** The phone header (019 R15). */
+  compact?: boolean
 }
 
 /** The name to show for an address: its display name, else the address itself. */
@@ -58,7 +62,7 @@ function DetailRow({ label, addresses }: { label: string; addresses: HeaderAddre
   )
 }
 
-export function MessageHeader({ subject, from, to, cc, date, ownAddresses }: MessageHeaderProps) {
+export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compact = false }: MessageHeaderProps) {
   const [expanded, setExpanded] = useState(false)
   const detailsId = useId()
 
@@ -69,14 +73,26 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses }: Mes
   const summary = recipientSummary(recipients, own)
   const hasDetails = recipients.length > 0 || (sender !== null && senderName !== sender.email)
   const dateLabel = date ? formatMessageDate(date) : ''
+  const decodedSubject = decodeEncodedWords(subject)
 
   const senderText = (
     <>
-      <span className="max-w-full truncate font-medium text-foreground" title={sender ? fullAddress(sender) : undefined}>
-        {senderName}
+      <span className="flex max-w-full min-w-0 items-baseline gap-2">
+        <span className="min-w-0 truncate font-medium text-foreground" title={sender ? fullAddress(sender) : undefined}>
+          {senderName}
+        </span>
+        {dateLabel && (
+          <time
+            dateTime={date}
+            title={formatFullDate(date)}
+            className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+          >
+            {dateLabel}
+          </time>
+        )}
       </span>
       {summary && (
-        <span className="flex max-w-full min-w-0 items-center gap-0.5 text-muted-foreground">
+        <span className={cn('flex max-w-full min-w-0 items-center gap-0.5 text-muted-foreground', compact && 'text-xs')}>
           <span className="truncate">{summary}</span>
           {hasDetails && (
             <ChevronDownIcon
@@ -90,15 +106,21 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses }: Mes
   )
 
   return (
-    <div className="flex flex-col gap-4 px-1 pt-3 pb-1">
-      <h1 className="text-xl leading-snug font-semibold tracking-tight text-balance wrap-break-word">
-        {decodeEncodedWords(subject)}
+    <div className={cn('flex flex-col', compact ? 'gap-2' : 'gap-4 pt-3 pb-1')}>
+      <h1
+        title={compact ? decodedSubject : undefined}
+        className={cn(
+          'leading-snug font-semibold tracking-tight wrap-break-word',
+          compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
+        )}
+      >
+        {decodedSubject}
       </h1>
-      <div className="flex flex-col gap-3">
-        <div className="flex min-w-0 items-center gap-3">
+      <div className={cn('flex flex-col', compact ? 'gap-2' : 'gap-3')}>
+        <div className={cn('flex min-w-0 items-center', compact ? 'gap-2.5' : 'gap-3')}>
           {from === null ? (
             <>
-              <Skeleton className="size-10 shrink-0 rounded-full" />
+              <Skeleton className={cn('shrink-0 rounded-full', compact ? 'size-8' : 'size-10')} />
               <div className="flex min-w-0 flex-1 flex-col gap-2">
                 <Skeleton className="h-3.5 w-40 max-w-full" />
                 <Skeleton className="h-3 w-24 max-w-full" />
@@ -106,7 +128,7 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses }: Mes
             </>
           ) : (
             <>
-              <Avatar size="lg" aria-hidden>
+              <Avatar size={compact ? 'default' : 'lg'} aria-hidden>
                 <AvatarFallback className="font-medium">{formatInitials(senderName)}</AvatarFallback>
               </Avatar>
               {hasDetails ? (
@@ -124,20 +146,14 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses }: Mes
               )}
             </>
           )}
-          {dateLabel && (
-            <time
-              dateTime={date}
-              title={formatFullDate(date)}
-              className="shrink-0 self-start pt-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-            >
-              {dateLabel}
-            </time>
-          )}
         </div>
         {expanded && hasDetails && (
           <dl
             id={detailsId}
-            className="ml-13 grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs select-text"
+            className={cn(
+              'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs select-text',
+              compact ? 'ml-10.5' : 'ml-13',
+            )}
           >
             <DetailRow label="From" addresses={sender ? [sender] : []} />
             <DetailRow label="To" addresses={to} />

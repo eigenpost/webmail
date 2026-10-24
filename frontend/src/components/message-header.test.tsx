@@ -38,7 +38,7 @@ describe('MessageHeader (spec 019 R6)', () => {
 
   it('puts the subject first as the heading', () => {
     renderHeader()
-    expect(screen.getByRole('heading', { level: 1, name: 'Quarterly numbers' })).toHaveClass('text-xl', 'font-semibold')
+    expect(screen.getByRole('heading', { level: 1, name: 'Quarterly numbers' })).toHaveClass('text-2xl', 'font-semibold')
   })
 
   it('shows the sender by name with the address as its title', () => {

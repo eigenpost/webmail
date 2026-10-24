@@ -169,7 +169,6 @@ function FakeMessageView({
   onNext,
   onBack,
   positionLabel,
-  menuButton,
   ownAddresses,
 }: MessageViewProps) {
   const [body, setBody] = useState<string | null>(null)
@@ -201,7 +200,6 @@ function FakeMessageView({
       data-uid-validity={uidValidity}
       data-own-addresses={ownAddresses?.join(' ')}
     >
-      {menuButton}
       {body && <p>{body}</p>}
       {positionLabel && <p>{positionLabel}</p>}
       <button type="button" onClick={() => onReply?.({ to: 'bob@example.com', subject: `Re: ${uid}`, body: '> hi' })}>
