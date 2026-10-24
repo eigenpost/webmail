@@ -43,6 +43,9 @@ export interface MessageListProps {
   liveReconnecting?: boolean
   /** Shown first in the header (the phone's menu button, spec 015). */
   menuButton?: ReactNode
+  /** The number of ticked rows in the list shown, whenever it changes: the reading
+   * pane drops the actions the selection bar owns (019 R12). */
+  onSelectionSizeChanged?: (size: number) => void
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated

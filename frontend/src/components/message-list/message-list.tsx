@@ -120,6 +120,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onReadStateChanged,
     liveReconnecting,
     menuButton,
+    onSelectionSizeChanged,
   },
   ref,
 ) {
@@ -783,6 +784,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const shown = isShowingSearchResults ? search : list
   const shownDispatch = dispatchTo(isShowingSearchResults)
   const selection = shown.selection
+  const selectionSize = selection.size
+  useEffect(() => onSelectionSizeChanged?.(selectionSize), [selectionSize, onSelectionSizeChanged])
   const activeRowKey = shown.activeKey
   const visibleRows = folder === null ? [] : shown.rows
   const visibleTargets: BulkTarget[] = visibleRows.map((row) => ({ folder: row.folder, uid: row.message.uid }))

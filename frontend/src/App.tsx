@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { PenSquareIcon } from 'lucide-react'
 import { BrowserRouter, Route, Routes, useLocation, useNavigate } from 'react-router'
 import { AccountDetailView } from '@/components/account-detail-view'
@@ -154,6 +154,10 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // is inert since a UID is never reused within a folder (UIDVALIDITY).
   const [protectedUnreadKeys, setProtectedUnreadKeys] = useState<Set<string>>(new Set())
   const messageListRef = useRef<MessageListHandle>(null)
+  // Rows are ticked in the list: the reading pane keeps only navigation and the reply
+  // group (019 R12). The selection itself stays in the list's reducer.
+  const [listSelecting, setListSelecting] = useState(false)
+  const handleSelectionSizeChanged = useCallback((size: number) => setListSelecting(size > 0), [])
   // The open message was deleted or moved elsewhere (a live update): the reading
   // pane says so instead of showing it (specs/010 US5).
   const [openMessageGone, setOpenMessageGone] = useState(false)
@@ -809,6 +813,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                 }
                 liveReconnecting={live.reconnecting}
                 menuButton={menuButton}
+                onSelectionSizeChanged={handleSelectionSizeChanged}
               />
               </div>
             </section>
@@ -857,6 +862,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                   onBackToList={closeMessagePane}
                   onBack={singlePane ? closeMessagePane : undefined}
                   menuButton={menuButton}
+                  listSelecting={listSelecting}
                 />
               </div>
               {composeDocked && (
