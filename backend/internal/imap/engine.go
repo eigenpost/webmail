@@ -21,8 +21,11 @@ type Engine interface {
 	// already-closed or never-connected Engine.
 	Close(ctx context.Context) error
 
-	// ListFolders returns the full folder list for the connected account.
-	ListFolders(ctx context.Context) ([]Folder, error)
+	// ListFolders returns the full folder list for the connected account,
+	// and whether the server was asked for subscription state (LIST RETURN
+	// (SUBSCRIBED)); when false, "\Subscribed" is never present and its
+	// absence does not mean "not subscribed" (specs/020).
+	ListFolders(ctx context.Context) ([]Folder, bool, error)
 
 	// ListMessages returns message summaries for the given folder, most
 	// recent first, bounded by the given window, and the folder's

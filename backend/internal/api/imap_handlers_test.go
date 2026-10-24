@@ -105,6 +105,10 @@ type fakeEngine struct {
 	FetchMessagesByUIDFunc func(folder string, uids []uint32, deferPreviews bool) ([]imap.MessageSummary, error)
 	UIDValidity            uint32
 
+	// specs/020-settings-preferences. SubscriptionKnown is what
+	// ListFolders reports alongside its folders.
+	SubscriptionKnown bool
+
 	// specs/017-safe-html-mail.
 	FetchStructureFunc func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error)
 
@@ -152,9 +156,10 @@ func (f *fakeEngine) Close(ctx context.Context) error {
 	return nil
 }
 
-func (f *fakeEngine) ListFolders(ctx context.Context) ([]imap.Folder, error) {
+func (f *fakeEngine) ListFolders(ctx context.Context) ([]imap.Folder, bool, error) {
 	if f.ListFoldersFunc != nil {
-		return f.ListFoldersFunc()
+		folders, err := f.ListFoldersFunc()
+		return folders, f.SubscriptionKnown, err
 	}
 	panic("fakeEngine: ListFoldersFunc not set")
 }
@@ -426,6 +431,42 @@ func TestListFolders_OK(t *testing.T) {
 	}
 	if got.SpecialFolders.Archive != nil {
 		t.Errorf("specialFolders.archive = %v, want null", *got.SpecialFolders.Archive)
+	}
+}
+
+// TestListFolders_SubscriptionKnown pins specs/020 contracts/preferences.md
+// "Folders reply": the engine's subscriptionKnown is always present in the
+// JSON, false included.
+func TestListFolders_SubscriptionKnown(t *testing.T) {
+	for _, known := range []bool{true, false} {
+		t.Run(fmt.Sprintf("known=%v", known), func(t *testing.T) {
+			engine := &fakeEngine{
+				ListFoldersFunc: func() ([]imap.Folder, error) {
+					return []imap.Folder{{Name: "INBOX", Delimiter: "/"}}, nil
+				},
+				SubscriptionKnown: known,
+			}
+			handler := NewImapHandlers(fixedImapResolver(engine))
+
+			req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusOK {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusOK, rec.Body.String())
+			}
+			var got map[string]json.RawMessage
+			if err := json.Unmarshal(rec.Body.Bytes(), &got); err != nil {
+				t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+			}
+			raw, ok := got["subscriptionKnown"]
+			if !ok {
+				t.Fatalf("subscriptionKnown missing; body = %s", rec.Body.String())
+			}
+			if want := fmt.Sprintf("%v", known); string(raw) != want {
+				t.Errorf("subscriptionKnown = %s, want %s", raw, want)
+			}
+		})
 	}
 }
 

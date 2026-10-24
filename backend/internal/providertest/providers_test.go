@@ -745,7 +745,7 @@ func (h *harness) folderWithAttr(t *testing.T, cfg imap.SessionConfig, attr stri
 		t.Fatalf("connect %s: %v", cfg.AccountID, err)
 	}
 	defer s.Close(context.Background())
-	folders, err := s.ListFolders(h.ctx)
+	folders, _, err := s.ListFolders(h.ctx)
 	if err != nil {
 		t.Fatalf("list folders: %v", err)
 	}

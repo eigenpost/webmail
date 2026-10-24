@@ -40,7 +40,7 @@ func TestRunReadCommand_RetriesOnlyOnce(t *testing.T) {
 	s, ctx := connectFake(t, srv)
 
 	srv.DropNextCommand("LIST")
-	if _, err := s.ListFolders(ctx); err != nil {
+	if _, _, err := s.ListFolders(ctx); err != nil {
 		t.Fatalf("ListFolders() after one drop = %v, want nil", err)
 	}
 
@@ -50,7 +50,7 @@ func TestRunReadCommand_RetriesOnlyOnce(t *testing.T) {
 	s.broken = false
 	s.mu.Unlock()
 	srv.DropConnections()
-	if _, err := s.ListFolders(ctx); err == nil {
+	if _, _, err := s.ListFolders(ctx); err == nil {
 		t.Fatal("ListFolders() = nil when both the attempt and its retry failed, want an error")
 	}
 }

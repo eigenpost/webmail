@@ -177,15 +177,15 @@ func (l *Lease) Connect(ctx context.Context, cfg imap.SessionConfig) error {
 	return errPooledConnect
 }
 
-func (l *Lease) ListFolders(ctx context.Context) ([]imap.Folder, error) {
+func (l *Lease) ListFolders(ctx context.Context) ([]imap.Folder, bool, error) {
 	c, err := l.begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, false, err
 	}
-	v, err := c.s.ListFolders(c.ctx)
+	v, subscriptionKnown, err := c.s.ListFolders(c.ctx)
 	err = c.end(err)
 	l.check(err)
-	return v, err
+	return v, subscriptionKnown, err
 }
 
 func (l *Lease) ListMessages(ctx context.Context, folder string, window imap.FetchWindow) ([]imap.MessageSummary, uint32, error) {

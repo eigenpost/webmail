@@ -982,7 +982,7 @@ func TestHub_PausedServerStaysUnreachableUntilItAnswers(t *testing.T) {
 		if err != nil {
 			t.Fatalf("Lease() = %v", err)
 		}
-		if _, err := l.ListFolders(e.ctx); err != nil {
+		if _, _, err := l.ListFolders(e.ctx); err != nil {
 			t.Fatalf("ListFolders() = %v", err)
 		}
 		leases = append(leases, l)
@@ -1005,7 +1005,7 @@ func TestHub_PausedServerStaysUnreachableUntilItAnswers(t *testing.T) {
 			reqErr <- err
 			return
 		}
-		_, err = l.ListFolders(e.ctx)
+		_, _, err = l.ListFolders(e.ctx)
 		if cerr := l.Close(e.ctx); cerr != nil && err == nil {
 			err = cerr
 		}

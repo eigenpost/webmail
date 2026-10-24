@@ -162,7 +162,7 @@ type messageResponse struct {
 func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			folders, err := engine.ListFolders(r.Context())
+			folders, subscriptionKnown, err := engine.ListFolders(r.Context())
 			if err != nil {
 				writeImapError(w, r, err)
 				return
@@ -186,12 +186,16 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 			trash := specialFolderOrNil(folders, imap.SpecialFolderTrash)
 			archive := specialFolderOrNil(folders, imap.SpecialFolderArchive)
 
+			// subscriptionKnown (specs/020 contracts/preferences.md, "Folders
+			// reply"): true when the LIST asked for subscription state; when
+			// false, a missing "\Subscribed" does not mean "not subscribed".
 			writeJSON(w, http.StatusOK, map[string]any{
 				"folders": out,
 				"specialFolders": map[string]any{
 					"trash":   trash,
 					"archive": archive,
 				},
+				"subscriptionKnown": subscriptionKnown,
 			})
 		})
 	}

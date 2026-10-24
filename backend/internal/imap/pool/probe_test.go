@@ -35,7 +35,7 @@ func listWithin(t *testing.T, ctx context.Context, l *Lease, limit time.Duration
 	done := make(chan error, 1)
 	start := time.Now()
 	go func() {
-		_, err := l.ListFolders(ctx)
+		_, _, err := l.ListFolders(ctx)
 		done <- err
 	}()
 	select {
@@ -140,7 +140,7 @@ func TestEarlyProbe_StallsShareOneProbe(t *testing.T) {
 		wg.Add(1)
 		go func() {
 			defer wg.Done()
-			if _, err := l.ListFolders(ctx); err != nil {
+			if _, _, err := l.ListFolders(ctx); err != nil {
 				t.Errorf("ListFolders() = %v", err)
 			}
 		}()

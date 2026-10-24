@@ -77,7 +77,7 @@ func TestLease_CancelledRequestDiscardsSession(t *testing.T) {
 	l := mustLease(t, ctx, p, cfg)
 	reqCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 	defer cancel()
-	if _, err := l.ListFolders(reqCtx); err == nil {
+	if _, _, err := l.ListFolders(reqCtx); err == nil {
 		t.Fatal("ListFolders() on a hung server = nil, want a deadline error")
 	}
 	_ = l.Close(ctx)
@@ -256,7 +256,7 @@ func TestHealth_DroppedConnectionOnLeaseMarksUnreachable(t *testing.T) {
 	defer l.Close(ctx)
 	srv.SetRefuseConnections(true)
 	srv.DropConnections()
-	if _, err := l.ListFolders(ctx); err == nil {
+	if _, _, err := l.ListFolders(ctx); err == nil {
 		t.Fatal("ListFolders() on a dropped connection with no reconnect = nil, want an error")
 	}
 	if p.Reachable("acct-1") {
@@ -329,7 +329,7 @@ func TestHealth_RecoveryAndSubscribersSeeEachChangeOnce(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Lease() after recovery = %v", err)
 	}
-	if _, err := l.ListFolders(ctx); err != nil {
+	if _, _, err := l.ListFolders(ctx); err != nil {
 		t.Fatalf("ListFolders() after recovery = %v", err)
 	}
 	_ = l.Close(ctx)
@@ -369,7 +369,7 @@ func TestHealth_InFlightLeaseFailsAtOnceOnTransition(t *testing.T) {
 
 	result := make(chan error, 1)
 	go func() {
-		_, err := hung.ListFolders(ctx)
+		_, _, err := hung.ListFolders(ctx)
 		result <- err
 	}()
 	if !waitFor(func() bool { return srv.CountCommand("LIST") == 1 }) {
@@ -390,7 +390,7 @@ func TestHealth_InFlightLeaseFailsAtOnceOnTransition(t *testing.T) {
 		t.Fatal("the in-flight ListFolders() was not cancelled when the account went unreachable")
 	}
 	// Later calls on the lease fail at once too.
-	_, err := hung.ListFolders(ctx)
+	_, _, err := hung.ListFolders(ctx)
 	wantNotAnswering(t, "ListFolders() on a lease after the transition", err)
 }
 
@@ -438,7 +438,7 @@ func TestHealth_ImapioSideFailuresLeaveReachable(t *testing.T) {
 		defer l.Close(ctx)
 		reqCtx, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
 		defer cancel()
-		if _, err := l.ListFolders(reqCtx); err == nil {
+		if _, _, err := l.ListFolders(reqCtx); err == nil {
 			t.Fatal("ListFolders() on a hung server = nil")
 		}
 		if !p.Reachable("acct-1") {

@@ -165,7 +165,7 @@ func TestHealthLog_CancelledLeasesStayQuiet(t *testing.T) {
 		l := mustLease(t, ctx, p, cfg)
 		defer l.Close(ctx)
 		go func() {
-			_, err := l.ListFolders(ctx)
+			_, _, err := l.ListFolders(ctx)
 			results <- err
 		}()
 	}

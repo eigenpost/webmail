@@ -75,7 +75,7 @@ func TestLease_ReusesSession(t *testing.T) {
 
 	for i := 0; i < 3; i++ {
 		l := mustLease(t, ctx, p, cfg)
-		if _, err := l.ListFolders(ctx); err != nil {
+		if _, _, err := l.ListFolders(ctx); err != nil {
 			t.Fatalf("ListFolders() error = %v", err)
 		}
 		_ = l.Close(ctx)
@@ -201,7 +201,7 @@ func TestLease_ClosedLeaseRejectsCalls(t *testing.T) {
 	l := mustLease(t, ctx, p, sessionConfig(t, srv, "acct-1"))
 	_ = l.Close(ctx)
 	_ = l.Close(ctx) // idempotent
-	if _, err := l.ListFolders(ctx); !errors.Is(err, errLeaseClosed) {
+	if _, _, err := l.ListFolders(ctx); !errors.Is(err, errLeaseClosed) {
 		t.Fatalf("ListFolders() after Close = %v, want errLeaseClosed", err)
 	}
 	if idle, _, _ := p.Stats("acct-1"); idle != 1 {
