@@ -113,3 +113,16 @@ describe('theme contrast (specs/019 contracts/ui.md)', () => {
     expect(contrast(theme, foreground, background)).toBeCloseTo(ratio, 1)
   })
 })
+
+describe('reduced motion (specs/019 R16)', () => {
+  it('turns every transition and animation off when the person asks for less motion', () => {
+    const start = css.indexOf('@media (prefers-reduced-motion: reduce)')
+    expect(start).toBeGreaterThan(-1)
+    const block = css.slice(start, css.indexOf('}', start))
+    expect(block).toMatch(/\*,\s*\*::before,\s*\*::after\s*\{/)
+    expect(block).toMatch(/transition-duration:\s*0\.01ms\s*!important/)
+    expect(block).toMatch(/animation-duration:\s*0\.01ms\s*!important/)
+    expect(block).toMatch(/animation-iteration-count:\s*1\s*!important/)
+    expect(block).toMatch(/scroll-behavior:\s*auto\s*!important/)
+  })
+})

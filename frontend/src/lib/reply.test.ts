@@ -242,6 +242,12 @@ describe('attributionLine', () => {
     expect(attributionLine(date, from, 'en-US', 'UTC', '24h')).toBe('On Oct 20, 2026, 07:30, Alice wrote:')
     expect(plain(attributionLine(date, from, 'en-US', 'UTC', '12h'))).toBe('On Oct 20, 2026, 7:30 AM, Alice wrote:')
     expect(plain(attributionLine(date, from, 'en-GB', 'UTC', '12h'))).toBe('On 20 Oct 2026, 7:30 am, Alice wrote:')
+    expect(attributionLine(date, from, 'de-DE', 'UTC', '24h')).toBe('On 20.10.2026, 07:30, Alice wrote:')
+    expect(plain(attributionLine(date, from, 'de-DE', 'UTC', '12h'))).toBe('On 20.10.2026, 7:30 AM, Alice wrote:')
+    // An afternoon hour on both clocks.
+    const afternoon = 'Tue, 20 Oct 2026 16:05:00 +0000'
+    expect(attributionLine(afternoon, from, 'en-US', 'UTC', '24h')).toBe('On Oct 20, 2026, 16:05, Alice wrote:')
+    expect(plain(attributionLine(afternoon, from, 'de-DE', 'UTC', '12h'))).toBe('On 20.10.2026, 4:05 PM, Alice wrote:')
     expect(attributionLine('not a date', from, 'en-GB', 'UTC', '12h')).toBe('Alice wrote:')
   })
 })

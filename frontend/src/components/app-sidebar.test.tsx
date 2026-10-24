@@ -5,6 +5,7 @@ import { AppSidebar } from '@/components/app-sidebar'
 import { SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import type { Folder } from '@/lib/api-types'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
+import sidebarSource from '@/components/ui/sidebar.tsx?raw'
 
 // The account menu and the filters panel fetch their own data; neither is under test.
 // The Filters entry is real (its script status is stubbed) so the sheet can close on it.
@@ -273,5 +274,25 @@ describe('AppSidebar', () => {
     expect(sheet()).not.toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Collapse sidebar' })).toHaveAttribute('aria-expanded', 'true')
     expect(folderList().getByText('Inbox')).toBeInTheDocument()
+  })
+
+  describe('collapses at once (spec 019 R16)', () => {
+    /** A Tailwind transition of layout: `transition-all` or a property list naming one. */
+    const LAYOUT_TRANSITION = /transition-(?:all|\[[^\]]*\b(?:width|height|left|right|margin|padding)\b[^\]]*\])/
+
+    it('the sidebar primitive animates no width, position, margin or padding', () => {
+      expect(sidebarSource).not.toMatch(LAYOUT_TRANSITION)
+    })
+
+    it('the rendered rail, its gap and its folder buttons have no layout transition', () => {
+      setWidth(1280)
+      const { container } = renderSidebar()
+
+      const parts = container.querySelectorAll(
+        '[data-slot="sidebar-gap"], [data-slot="sidebar-container"], [data-sidebar="menu-button"], [data-sidebar="group-label"]',
+      )
+      expect(parts.length).toBeGreaterThan(2)
+      for (const part of parts) expect(part.className).not.toMatch(LAYOUT_TRANSITION)
+    })
   })
 })

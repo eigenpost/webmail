@@ -7,6 +7,7 @@ import { NotifyProvider } from '@/components/notice-host'
 import { ApiError, BULK_ACTION_MAX_TARGETS } from '@/lib/api'
 import type { UseMessagesResult, MessageWindow } from '@/hooks/use-messages'
 import type { Folder, MessageSummary, SearchResult, SpecialFolders } from '@/lib/api-types'
+import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 import type { ListRow } from './list-state'
 
 /** Renders inside the app's bottom-message slot, where the list reports results. */
@@ -3352,6 +3353,163 @@ describe('mail design pass (spec 019)', () => {
       expect(rowBox('Newest')).not.toBeChecked()
       expect(rowBox('Middle')).not.toBeChecked()
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('review follow-up (R12, R15, R16)', () => {
+    const oldest = summary(8, 'Oldest', true)
+    const ROW_HEIGHT = 60
+    const VIEW_HEIGHT = 100
+    let media: MatchMediaControl | null = null
+
+    afterEach(() => {
+      media?.restore()
+      media = null
+      vi.restoreAllMocks()
+    })
+
+    const viewport = () => {
+      const element = document.querySelector<HTMLElement>('[data-slot="scroll-area-viewport"]')
+      if (element === null) throw new Error('no scroll viewport')
+      return element
+    }
+
+    /** jsdom has no layout: the viewport shows 100 px, rows are 60 px each in DOM order
+     * and move with `scrollTop`. Returns every `scrollTop` the list writes. */
+    function fakeScrollGeometry(): number[] {
+      const element = viewport()
+      const writes: number[] = []
+      let scrollTop = 0
+      Object.defineProperty(element, 'scrollTop', {
+        configurable: true,
+        get: () => scrollTop,
+        set: (value: number) => {
+          writes.push(value)
+          scrollTop = value
+        },
+      })
+      const rect = (top: number, height: number) =>
+        ({ top, bottom: top + height, left: 0, right: 300, width: 300, height, x: 0, y: top, toJSON: () => ({}) }) as DOMRect
+      vi.spyOn(Element.prototype, 'getBoundingClientRect').mockImplementation(function (this: Element) {
+        if (this === element) return rect(0, VIEW_HEIGHT)
+        const index = Array.from(element.querySelectorAll('[data-row-key]')).indexOf(this)
+        return index === -1 ? rect(0, 0) : rect(index * ROW_HEIGHT - scrollTop, ROW_HEIGHT)
+      })
+      return writes
+    }
+
+    function rerenderList(view: ReturnType<typeof renderList>, props: Partial<ComponentProps<typeof MessageList>> = {}) {
+      view.rerender(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          folders={designFolders}
+          {...props}
+        />,
+      )
+    }
+
+    it('scrolls the open row into view once, when its page loads', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const view = renderList({ selectedKey: 'INBOX:8' })
+      const writes = fakeScrollGeometry()
+
+      mockedUseMessages.mockReturnValue(makeResult({ data: [...page1, oldest] }))
+      rerenderList(view, { selectedKey: 'INBOX:8' })
+
+      // The third row (120–180) is brought just inside the 100 px view: block 'nearest'.
+      expect(writes).toEqual([80])
+
+      // A later update of the rows leaves the scroll where the user has it.
+      mockedUseMessages.mockReturnValue(makeResult({ data: [...page1, { ...oldest, flags: [] }] }))
+      rerenderList(view, { selectedKey: 'INBOX:8' })
+      expect(writes).toEqual([80])
+    })
+
+    it.each([
+      ['wheel', (target: HTMLElement) => fireEvent.wheel(target)],
+      ['pointer', (target: HTMLElement) => fireEvent.pointerDown(target)],
+    ])('does not scroll to the open row after the user’s own %s input', (_input, input) => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const view = renderList({ selectedKey: 'INBOX:8' })
+      const writes = fakeScrollGeometry()
+
+      input(viewport())
+      mockedUseMessages.mockReturnValue(makeResult({ data: [...page1, oldest] }))
+      rerenderList(view, { selectedKey: 'INBOX:8' })
+
+      expect(screen.getByText('Oldest')).toBeInTheDocument()
+      expect(writes).toEqual([])
+    })
+
+    it('rings the whole row on keyboard focus and keeps the initials', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      expect(rowCard('Newest')).toHaveClass('ring-inset', 'ring-ring', 'has-[>button:focus-visible]:ring-2')
+      expect(rowButton('Newest')).toHaveClass('outline-none')
+      const avatar = rowBox('Newest')
+      expect(avatar.className).not.toContain('group-focus-within:scale')
+      expect(avatar.querySelector('span')?.className ?? '').not.toContain('focus-within:opacity-0')
+    })
+
+    it('tints a ticked row primary/20 in dark', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Newest'))
+
+      expect(rowCard('Newest')).toHaveClass('dark:bg-primary/20')
+    })
+
+    it('has Move in the selection bar as a ghost icon button whose menu lists display names', async () => {
+      const user = userEvent.setup()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList({ folder: 'Projects' })
+
+      fireEvent.click(rowBox('Newest'))
+      const move = screen.getByRole('button', { name: 'Move to folder' })
+      expect(move).toHaveClass('hover:bg-muted', 'size-7')
+      expect(move).not.toHaveClass('bg-primary')
+      expect(move.textContent).toBe('')
+      expect(screen.queryByRole('combobox')).not.toBeInTheDocument()
+
+      await user.click(move)
+      const items = await screen.findAllByRole('menuitem')
+      expect(items.map((item) => item.textContent)).toEqual(['Inbox', 'Archive'])
+      expect(items[0]).toHaveAttribute('title', 'INBOX')
+    })
+
+    it('reports the selection size so the pane can drop its actions', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectionSizeChanged = vi.fn()
+      renderList({ onSelectionSizeChanged })
+      expect(onSelectionSizeChanged).toHaveBeenLastCalledWith(0)
+
+      fireEvent.click(rowBox('Newest'))
+      fireEvent.click(rowBox('Middle'))
+      expect(onSelectionSizeChanged).toHaveBeenLastCalledWith(2)
+
+      fireEvent.click(rowBox('Newest'))
+      fireEvent.click(rowBox('Middle'))
+      expect(onSelectionSizeChanged).toHaveBeenLastCalledWith(0)
+    })
+
+    it.each([
+      [390, true],
+      [820, false],
+      [1280, false],
+    ])('at %i px leaves room under the last row for the floating Compose: %s', (width, padded) => {
+      media = installMatchMedia(width)
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      const content = viewport().firstElementChild
+      if (padded) expect(content).toHaveClass('pb-[calc(5.5rem+env(safe-area-inset-bottom))]')
+      else expect(content?.className ?? '').not.toContain('pb-[')
     })
   })
 

@@ -74,7 +74,7 @@ function FakeSidebar({ folders, onSelectFolder, onCompose }: AppSidebarProps) {
 }
 vi.mock('@/components/message-list', () => ({
   MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList(
-    { accountId, folder, onSelectMessage, onMessagesChanged, menuButton },
+    { accountId, folder, onSelectMessage, onMessagesChanged, menuButton, onSelectionSizeChanged },
     ref,
   ) {
     const [rows, setRows] = useState(messages)
@@ -141,6 +141,13 @@ vi.mock('@/components/message-list', () => ({
         >
           Archive
         </button>
+        {/* The real list reports its selection size whenever it changes. */}
+        <button type="button" onClick={() => onSelectionSizeChanged?.(1)}>
+          Tick a row
+        </button>
+        <button type="button" onClick={() => onSelectionSizeChanged?.(0)}>
+          Untick all
+        </button>
       </>
     )
   }),
@@ -170,6 +177,7 @@ function FakeMessageView({
   onBack,
   positionLabel,
   ownAddresses,
+  listSelecting,
 }: MessageViewProps) {
   const [body, setBody] = useState<string | null>(null)
   // Like the real pane: its Undo is a bottom message that closes when the pane unmounts.
@@ -231,22 +239,25 @@ function FakeMessageView({
           Header back
         </button>
       )}
-      <button
-        type="button"
-        onClick={() => {
-          onMoveStart?.(folder, uid)
-          void pendingMove.promise.then(() => {
-            onMessageMoved?.(folder, uid)
-            lastNotice.current = notify({
-              tone: 'neutral',
-              text: 'Archived',
-              action: { label: 'Undo', onAction: () => {} },
+      {/* Like the real pane: the message actions go while the list has a selection. */}
+      {!listSelecting && (
+        <button
+          type="button"
+          onClick={() => {
+            onMoveStart?.(folder, uid)
+            void pendingMove.promise.then(() => {
+              onMessageMoved?.(folder, uid)
+              lastNotice.current = notify({
+                tone: 'neutral',
+                text: 'Archived',
+                action: { label: 'Undo', onAction: () => {} },
+              })
             })
-          })
-        }}
-      >
-        Archive message
-      </button>
+          }}
+        >
+          Archive message
+        </button>
+      )}
       <button type="button" onClick={() => onUidValidityChanged?.()}>
         Stale
       </button>
@@ -1631,5 +1642,41 @@ describe('App floating Compose (spec 019 R8)', () => {
     await screen.findByRole('list', { name: 'List INBOX' })
 
     expect(fab()).not.toBeInTheDocument()
+  })
+})
+
+describe('App review follow-up (spec 019 R12, R13, R15)', () => {
+  const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
+
+  it('a ticked row in the list hides the open message’s actions; unticking brings them back', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    const article = screen.getByRole('article', { name: 'Message 1' })
+    expect(within(article).getByRole('button', { name: 'Archive message' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Tick a row' }))
+    expect(within(article).queryByRole('button', { name: 'Archive message' })).not.toBeInTheDocument()
+    expect(within(article).getByRole('button', { name: 'Reply' })).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Untick all' }))
+    expect(within(article).getByRole('button', { name: 'Archive message' })).toBeInTheDocument()
+  })
+
+  it('sizes the list column 24rem, 28rem from 1440 px', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    expect(listPane()?.parentElement).toHaveClass('grid-cols-[24rem_1fr]', 'min-[1440px]:grid-cols-[28rem_1fr]')
+  })
+
+  it('on a phone the Menu button stays with the list, not the open message', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    const article = screen.getByRole('article', { name: 'Message 1' })
+    expect(within(article).queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
+    expect(within(article).getByRole('button', { name: 'Header back' })).toBeInTheDocument()
+    expect(screen.getAllByRole('button', { name: 'Menu' })).toHaveLength(1)
+    expect(listPane()).toContainElement(screen.getByRole('button', { name: 'Menu' }))
   })
 })

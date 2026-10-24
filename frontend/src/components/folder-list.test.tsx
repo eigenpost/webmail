@@ -69,6 +69,16 @@ describe('FolderList', () => {
     expect(screen.queryByText('4')).not.toBeInTheDocument()
   })
 
+  it('marks Junk with the ban icon, not a warning (spec 019 R17)', () => {
+    renderFolderList({
+      folders: [{ name: 'Junk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 1, unseen: 0 }],
+    })
+
+    const junk = screen.getByRole('button', { name: 'Junk' })
+    expect(junk.querySelector('svg.lucide-ban')).not.toBeNull()
+    expect(junk.querySelector('svg.lucide-mail-warning')).toBeNull()
+  })
+
   it('calls onSelectFolder with the folder name when clicked', () => {
     const onSelectFolder = vi.fn()
 

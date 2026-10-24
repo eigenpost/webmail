@@ -2230,3 +2230,169 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
     expect(container.querySelector('svg.lucide-mail')).toHaveAttribute('aria-hidden')
   })
 })
+
+describe('MessageView review follow-up (spec 019 R12–R16)', () => {
+  let media: ReturnType<typeof installMatchMedia> | null = null
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    serve(textMessage('Body.', { subject: 'Hello' }))
+    mockedListTrustedSenders.mockReset().mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    media?.restore()
+    media = null
+    vi.unstubAllGlobals()
+  })
+
+  function view(props: Partial<ComponentProps<typeof MessageView>> = {}) {
+    return (
+      <MessageView
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        uidValidity={7}
+        specialFolders={bothSpecialFolders}
+        folders={allFolders}
+        positionLabel="3 of 12"
+        hasPrevious
+        hasNext
+        onPrevious={vi.fn()}
+        onNext={vi.fn()}
+        {...props}
+      />
+    )
+  }
+
+  async function renderView(props: Partial<ComponentProps<typeof MessageView>> = {}) {
+    const result = render(view(props))
+    await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+    return result
+  }
+
+  const toolbar = () => screen.getByRole('toolbar', { name: 'Message actions' })
+
+  /** The toolbar left to right: each button's name, `|` for a group divider. */
+  const toolbarSequence = () =>
+    Array.from(toolbar().children).map((element) =>
+      element.getAttribute('aria-hidden') === 'true' ? '|' : element.getAttribute('aria-label'),
+    )
+
+  describe('toolbar (R14)', () => {
+    it('reads Reply · Reply all · Forward | Archive · Delete · Flag | More, in three groups', async () => {
+      await renderView()
+      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward', '|', 'Archive', 'Delete', 'Flag', '|', 'More'])
+    })
+
+    it('has Move as the first item of More', async () => {
+      await renderView()
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      const items = within(await screen.findByRole('menu')).getAllByRole('menuitem')
+      expect(items[0]).toHaveTextContent('Move')
+      expect(within(toolbar()).queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
+    })
+
+    it('labels Reply only when the toolbar’s container has room; the others stay icons', async () => {
+      await renderView()
+      const reply = within(toolbar()).getByRole('button', { name: 'Reply' })
+      expect(reply).toHaveClass('not-pointer-coarse:@min-[45rem]:w-auto', 'pointer-coarse:@min-[57rem]:w-auto')
+      const label = within(reply).getByText('Reply')
+      expect(label).toHaveClass('hidden', 'not-pointer-coarse:@min-[45rem]:inline', 'pointer-coarse:@min-[57rem]:inline')
+      for (const name of ['Reply all', 'Forward', 'Archive', 'Delete', 'Flag']) {
+        expect(within(toolbar()).getByRole('button', { name }).textContent).toBe('')
+      }
+      // The container the queries answer to is the toolbar's header, not the viewport.
+      expect(toolbar().closest('.\\@container')).not.toBeNull()
+    })
+  })
+
+  describe('while rows are ticked in the list (R12)', () => {
+    it('keeps only Back, Previous/Next and the reply group', async () => {
+      media = installMatchMedia(820)
+      await renderView({ listSelecting: true, onBack: vi.fn() })
+
+      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward'])
+      for (const name of ['Archive', 'Delete', 'Flag', 'More', 'Move']) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+      }
+      for (const name of ['Back', 'Previous message', 'Next message']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      // With no More to fold into, nothing folds.
+      for (const name of ['Reply all', 'Forward']) {
+        expect(screen.getByRole('button', { name })).not.toHaveClass('hidden')
+      }
+      expect(screen.getByText('3 of 12').parentElement).not.toHaveClass('pointer-coarse:@max-[28rem]:hidden')
+    })
+
+    it('brings the message actions back when the selection clears', async () => {
+      const { rerender } = await renderView({ listSelecting: true })
+      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+
+      rerender(view({ listSelecting: false }))
+
+      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward', '|', 'Archive', 'Delete', 'Flag', '|', 'More'])
+    })
+  })
+
+  describe('reading column (R13, R16)', () => {
+    it('lets toolbar, header and an HTML frame span the pane, with no max-width column', async () => {
+      media = installMatchMedia(1920)
+      serve(htmlMessage('<p>Newsletter</p>', [], { subject: 'Hello' }))
+      const { container } = render(view())
+      const frame = await screen.findByTitle('Message content')
+
+      const pane = container.firstElementChild as HTMLElement
+      for (const start of [toolbar(), screen.getByRole('heading', { level: 1 }), frame]) {
+        for (let element: HTMLElement | null = start; element && element !== pane.parentElement; element = element.parentElement) {
+          expect(element.className).not.toMatch(/(^|\s)max-w-(?!\[72ch\])/)
+        }
+      }
+      expect(toolbar().closest('.\\@container')?.parentElement).toHaveClass('w-full')
+    })
+
+    it('keeps plain text at 15 px in a 72ch measure', async () => {
+      await renderView()
+      expect(screen.getByText('Body.')).toHaveClass('text-[15px]', 'max-w-[72ch]')
+    })
+
+    it('puts "N of M" with Back and Previous/Next, before the actions', async () => {
+      media = installMatchMedia(820)
+      await renderView({ onBack: vi.fn() })
+
+      const position = screen.getByText('3 of 12')
+      const navigation = position.parentElement as HTMLElement
+      expect(within(navigation).getByRole('button', { name: 'Previous message' })).toBeInTheDocument()
+      expect(within(navigation).getByRole('button', { name: 'Next message' })).toBeInTheDocument()
+      expect(navigation.parentElement).toContainElement(screen.getByRole('button', { name: 'Back' }))
+      expect(navigation.parentElement).not.toContainElement(toolbar())
+      expect(position.compareDocumentPosition(toolbar()) & Node.DOCUMENT_POSITION_FOLLOWING).toBeTruthy()
+    })
+
+    it('has a 24 px subject on desktop and tablet', async () => {
+      media = installMatchMedia(1280)
+      await renderView()
+      expect(screen.getByRole('heading', { level: 1, name: 'Hello' })).toHaveClass('text-2xl')
+    })
+  })
+
+  describe('phone (R15)', () => {
+    it('uses the compact header: an 18 px subject in two lines with the full subject as its title', async () => {
+      media = installMatchMedia(390)
+      await renderView({ onBack: vi.fn() })
+
+      const heading = screen.getByRole('heading', { level: 1, name: 'Hello' })
+      expect(heading).toHaveClass('text-lg', 'line-clamp-2')
+      expect(heading).toHaveAttribute('title', 'Hello')
+    })
+
+    it('has Back and no Menu button', async () => {
+      media = installMatchMedia(390)
+      await renderView({ onBack: vi.fn() })
+
+      expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
+    })
+  })
+})
