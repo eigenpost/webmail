@@ -1,0 +1,40 @@
+/**
+ * Settings → Actions (spec 020 R11): deleting, Undo, phone swipes and keyboard shortcuts.
+ * This section only stores the choices; their effects are elsewhere (T022).
+ */
+import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
+import { ON_OFF, type Choice } from '@/lib/preference-choices'
+import type { SwipeAction } from '@/lib/preferences'
+
+const CONFIRM_DELETE: Array<Choice<'confirmDelete'>> = [
+  { value: 'always', label: 'Always' },
+  { value: 'several', label: 'Several messages' },
+  { value: 'never', label: 'Never' },
+]
+
+const UNDO_SECONDS: Array<Choice<'undoSeconds'>> = [
+  { value: 5, label: '5 seconds' },
+  { value: 10, label: '10 seconds' },
+  { value: 20, label: '20 seconds' },
+]
+
+const SWIPES: ReadonlyArray<{ value: SwipeAction; label: string }> = [
+  { value: 'none', label: 'None' },
+  { value: 'archive', label: 'Archive' },
+  { value: 'delete', label: 'Delete' },
+  { value: 'read', label: 'Read' },
+  { value: 'flag', label: 'Flag' },
+]
+
+export function ActionsSettingsSection() {
+  return (
+    <div className="flex max-w-xl flex-col gap-6">
+      <h2 className="text-lg font-semibold">Actions</h2>
+      <PreferenceChoiceGroup field="confirmDelete" label="Confirm before deleting" choices={CONFIRM_DELETE} />
+      <PreferenceChoiceGroup field="undoSeconds" label="Undo time" choices={UNDO_SECONDS} />
+      <PreferenceChoiceGroup field="swipeLeft" label="Swipe left" choices={SWIPES} />
+      <PreferenceChoiceGroup field="swipeRight" label="Swipe right" choices={SWIPES} />
+      <PreferenceChoiceGroup field="shortcuts" label="Keyboard shortcuts" choices={ON_OFF} />
+    </div>
+  )
+}

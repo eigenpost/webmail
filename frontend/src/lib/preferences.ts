@@ -7,6 +7,20 @@
 export type Theme = 'light' | 'dark' | 'system'
 export type Density = 'comfortable' | 'compact'
 export type Clock = 'locale' | '12h' | '24h'
+export type TextSize = 'small' | 'default' | 'large'
+export type ReadingPane = 'right' | 'off'
+export type Contrast = 'standard' | 'high'
+export type ReduceMotion = 'system' | 'always'
+/** `delay` = after 3 seconds. */
+export type MarkRead = 'open' | 'delay' | 'manual'
+export type AfterMove = 'next' | 'previous' | 'list'
+export type RemoteImages = 'ask' | 'always'
+export type PlainTextFont = 'proportional' | 'monospace'
+/** `last` = the last folder opened on this device. */
+export type StartFolder = 'inbox' | 'last'
+export type ConfirmDelete = 'always' | 'several' | 'never'
+export type UndoSeconds = 5 | 10 | 20
+export type SwipeAction = 'none' | 'archive' | 'delete' | 'read' | 'flag'
 
 export interface KnownPreferences {
   theme?: Theme
@@ -16,6 +30,24 @@ export interface KnownPreferences {
   sidebarWidth?: number
   /** CSS px, 288–640. */
   listWidth?: number
+  textSize?: TextSize
+  senderPictures?: boolean
+  previewLine?: boolean
+  readingPane?: ReadingPane
+  contrast?: Contrast
+  reduceMotion?: ReduceMotion
+  markRead?: MarkRead
+  afterMove?: AfterMove
+  remoteImages?: RemoteImages
+  recipientsExpanded?: boolean
+  plainTextFont?: PlainTextFont
+  startFolder?: StartFolder
+  unreadCounts?: boolean
+  confirmDelete?: ConfirmDelete
+  undoSeconds?: UndoSeconds
+  swipeLeft?: SwipeAction
+  swipeRight?: SwipeAction
+  shortcuts?: boolean
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -31,19 +63,66 @@ export const WIDTH_BOUNDS = {
   listWidth: { min: 288, max: 640 },
 } as const
 
-/** Values used when a field is absent. `listWidth` is 448 from 1440 px wide (T008). */
+/** Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide (T008). */
 export const DEFAULT_PREFERENCES = {
   theme: 'system',
   density: 'comfortable',
   clock: 'locale',
   sidebarWidth: 256,
   listWidth: 384,
+  textSize: 'default',
+  senderPictures: true,
+  previewLine: true,
+  readingPane: 'right',
+  contrast: 'standard',
+  reduceMotion: 'system',
+  markRead: 'open',
+  afterMove: 'next',
+  remoteImages: 'ask',
+  recipientsExpanded: false,
+  plainTextFont: 'proportional',
+  startFolder: 'inbox',
+  unreadCounts: true,
+  confirmDelete: 'several',
+  undoSeconds: 5,
+  swipeLeft: 'archive',
+  swipeRight: 'read',
+  shortcuts: true,
 } as const satisfies Required<KnownPreferences>
 
-const KNOWN_FIELDS: readonly PreferenceField[] = ['theme', 'density', 'clock', 'sidebarWidth', 'listWidth']
+const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
+
+type Rule = 'boolean' | 'width' | readonly (string | number)[]
+
+/** Each known field's rule (the contract's, same as the backend's). */
+const RULES: { [K in PreferenceField]-?: Rule } = {
+  theme: ['light', 'dark', 'system'],
+  density: ['comfortable', 'compact'],
+  clock: ['locale', '12h', '24h'],
+  sidebarWidth: 'width',
+  listWidth: 'width',
+  textSize: ['small', 'default', 'large'],
+  senderPictures: 'boolean',
+  previewLine: 'boolean',
+  readingPane: ['right', 'off'],
+  contrast: ['standard', 'high'],
+  reduceMotion: ['system', 'always'],
+  markRead: ['open', 'delay', 'manual'],
+  afterMove: ['next', 'previous', 'list'],
+  remoteImages: ['ask', 'always'],
+  recipientsExpanded: 'boolean',
+  plainTextFont: ['proportional', 'monospace'],
+  startFolder: ['inbox', 'last'],
+  unreadCounts: 'boolean',
+  confirmDelete: ['always', 'several', 'never'],
+  undoSeconds: [5, 10, 20],
+  swipeLeft: SWIPE_ACTIONS,
+  swipeRight: SWIPE_ACTIONS,
+  shortcuts: 'boolean',
+}
 
 function isKnownField(key: string): key is PreferenceField {
-  return (KNOWN_FIELDS as readonly string[]).includes(key)
+  return Object.hasOwn(RULES, key)
 }
 
 function isWidth(value: unknown, field: 'sidebarWidth' | 'listWidth'): value is number {
@@ -53,17 +132,10 @@ function isWidth(value: unknown, field: 'sidebarWidth' | 'listWidth'): value is 
 
 /** Whether `value` is valid for the known `field` (the contract's rules). */
 export function isValidPreference(field: PreferenceField, value: unknown): boolean {
-  switch (field) {
-    case 'theme':
-      return value === 'light' || value === 'dark' || value === 'system'
-    case 'density':
-      return value === 'comfortable' || value === 'compact'
-    case 'clock':
-      return value === 'locale' || value === '12h' || value === '24h'
-    case 'sidebarWidth':
-    case 'listWidth':
-      return isWidth(value, field)
-  }
+  const rule = RULES[field]
+  if (rule === 'boolean') return typeof value === 'boolean'
+  if (rule === 'width') return (field === 'sidebarWidth' || field === 'listWidth') && isWidth(value, field)
+  return (typeof value === 'string' || typeof value === 'number') && rule.includes(value)
 }
 
 function isRecord(value: unknown): value is Record<string, unknown> {

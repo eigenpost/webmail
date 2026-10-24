@@ -1,21 +1,12 @@
 /**
- * Settings → Appearance (spec 020 US1, US2 AS3, research R7): theme, density and clock,
- * each a segmented set of toggle buttons (`aria-pressed`) inside a labelled group, and
- * "Reset layout" for the pane widths. Every change goes through `usePreferences()`, which
- * applies it at once and saves it in the background.
+ * Settings → Appearance (spec 020 US1, US2 AS3, research R7, R11): theme, density, clock,
+ * text size, sender pictures, preview line, reading pane, contrast and motion, each a
+ * `PreferenceChoiceGroup`, and "Reset layout" for the pane widths.
  */
-import { useId } from 'react'
 import { Button } from '@/components/ui/button'
+import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
+import { ON_OFF, type Choice } from '@/lib/preference-choices'
 import { usePreferences } from '@/context/preferences-context'
-import { preferenceOf, type KnownPreferences } from '@/lib/preferences'
-import { cn } from '@/lib/utils'
-
-type ChoiceField = 'theme' | 'density' | 'clock'
-
-interface Choice<K extends ChoiceField> {
-  value: NonNullable<KnownPreferences[K]>
-  label: string
-}
 
 const THEMES: Array<Choice<'theme'>> = [
   { value: 'light', label: 'Light' },
@@ -34,6 +25,27 @@ const CLOCKS: Array<Choice<'clock'>> = [
   { value: '24h', label: '24-hour' },
 ]
 
+const TEXT_SIZES: Array<Choice<'textSize'>> = [
+  { value: 'small', label: 'Small' },
+  { value: 'default', label: 'Default' },
+  { value: 'large', label: 'Large' },
+]
+
+const READING_PANES: Array<Choice<'readingPane'>> = [
+  { value: 'right', label: 'Right' },
+  { value: 'off', label: 'Off' },
+]
+
+const CONTRASTS: Array<Choice<'contrast'>> = [
+  { value: 'standard', label: 'Standard' },
+  { value: 'high', label: 'High' },
+]
+
+const MOTIONS: Array<Choice<'reduceMotion'>> = [
+  { value: 'system', label: 'System' },
+  { value: 'always', label: 'Always' },
+]
+
 export function AppearanceSettingsSection() {
   const { preferences, resetLayout } = usePreferences()
   const layoutSet = preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined
@@ -41,54 +53,19 @@ export function AppearanceSettingsSection() {
   return (
     <div className="flex max-w-xl flex-col gap-6">
       <h2 className="text-lg font-semibold">Appearance</h2>
-      <ChoiceGroup field="theme" label="Theme" choices={THEMES} />
-      <ChoiceGroup field="density" label="Density" choices={DENSITIES} />
-      <ChoiceGroup field="clock" label="Clock" choices={CLOCKS} />
+      <PreferenceChoiceGroup field="theme" label="Theme" choices={THEMES} />
+      <PreferenceChoiceGroup field="density" label="Density" choices={DENSITIES} />
+      <PreferenceChoiceGroup field="clock" label="Clock" choices={CLOCKS} />
+      <PreferenceChoiceGroup field="textSize" label="Text size" choices={TEXT_SIZES} />
+      <PreferenceChoiceGroup field="senderPictures" label="Sender pictures" choices={ON_OFF} />
+      <PreferenceChoiceGroup field="previewLine" label="Preview line" choices={ON_OFF} />
+      <PreferenceChoiceGroup field="readingPane" label="Reading pane" choices={READING_PANES} />
+      <PreferenceChoiceGroup field="contrast" label="Contrast" choices={CONTRASTS} />
+      <PreferenceChoiceGroup field="reduceMotion" label="Reduce motion" choices={MOTIONS} />
       <div>
         <Button variant="outline" disabled={!layoutSet} onClick={resetLayout}>
           Reset layout
         </Button>
-      </div>
-    </div>
-  )
-}
-
-function ChoiceGroup<K extends ChoiceField>({
-  field,
-  label,
-  choices,
-}: {
-  field: K
-  label: string
-  choices: Array<Choice<K>>
-}) {
-  const { preferences, setPreference } = usePreferences()
-  const current = preferenceOf(preferences, field)
-  const labelId = useId()
-
-  return (
-    <div className="flex flex-col gap-2">
-      <span id={labelId} className="text-sm font-medium">
-        {label}
-      </span>
-      <div role="group" aria-labelledby={labelId} className="inline-flex w-fit flex-wrap gap-0.5 rounded-lg bg-muted p-0.5">
-        {choices.map((choice) => {
-          const pressed = current === choice.value
-          return (
-            <Button
-              key={choice.value}
-              variant="ghost"
-              aria-pressed={pressed}
-              onClick={() => setPreference(field, choice.value)}
-              className={cn(
-                'px-3 text-muted-foreground hover:text-foreground',
-                pressed && 'bg-background text-foreground shadow-sm hover:bg-background dark:bg-input/50 dark:hover:bg-input/50',
-              )}
-            >
-              {choice.label}
-            </Button>
-          )
-        })}
       </div>
     </div>
   )

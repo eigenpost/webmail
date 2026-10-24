@@ -14,24 +14,30 @@
  * enforcement stays server-side; this is UX, matching the former `/admin` route's
  * FR-019 comment). Quick account switching stays in `nav-user.tsx`'s account menu for
  * one-click access without leaving the mailbox — this page is where "everything else"
- * lives, per that split. Appearance (`appearance-settings-section.tsx`, spec 020) is
- * the first tab. The URL names the section: an unknown one, or Recovery for someone who
+ * lives, per that split. Appearance, Reading and Actions (`appearance-`, `reading-`,
+ * `actions-settings-section.tsx`, spec 020) are the first tabs. The URL names the section: an unknown one, or Recovery for someone who
  * isn't an administrator, goes to Appearance.
  */
 import { Link, Navigate, useParams } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
+import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
+import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { TrustedSendersSection } from '@/components/trusted-senders-section'
 import { TwoFactorSettings } from '@/components/two-factor-settings'
 import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
 
-type SettingsTab = 'appearance' | 'accounts' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
+type SettingsTab =
+  | 'appearance'
+  | 'reading'
+  | 'actions'
+  | 'accounts' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -41,6 +47,8 @@ export function SettingsView() {
 
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'appearance', label: 'Appearance' },
+    { id: 'reading', label: 'Reading' },
+    { id: 'actions', label: 'Actions' },
     { id: 'accounts', label: 'Accounts' },
     { id: 'folders', label: 'Folders' },
     { id: 'notifications', label: 'Notifications' },
@@ -83,6 +91,8 @@ export function SettingsView() {
 
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
           {tab === 'appearance' && <AppearanceSettingsSection />}
+          {tab === 'reading' && <ReadingSettingsSection />}
+          {tab === 'actions' && <ActionsSettingsSection />}
           {tab === 'accounts' && <AccountSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}
