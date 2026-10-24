@@ -123,12 +123,17 @@ function retryDelay(failures: number): number {
  * only in the old `prefs` are never sent back: the server may have removed them (Reset
  * layout on another device).
  *
- * Saving: `pending` is PATCHed whenever it is non-empty and this user's, Imapio is
- * reachable and no PATCH is out. Success replaces `prefs` with the reply and drops the
+ * Saving: `pending` is PATCHed whenever it is non-empty and this user's, the browser is
+ * online and no PATCH is out. Success replaces `prefs` with the reply and drops the
  * sent fields that were not changed since. A 400 drops them (they can never be saved).
  * Any other failure keeps them and retries after 5 s, 15 s, then every 60 s, and at once
  * when an outage (`offline`/`imapioDown`) ends. A failed load retries the same way. No
  * notices either way.
+ *
+ * Only `offline` pauses the schedule. While `imapioDown` these requests are the probe:
+ * on a page where nothing else calls Imapio, nothing else could clear it. They go
+ * through `authorizedFetch`, so a reply reports Imapio up like any other request.
+ * At most one retry timer exists: a request that starts cancels the one pending.
  */
 function PreferencesSync({
   userId,
@@ -142,7 +147,6 @@ function PreferencesSync({
   commit: (next: LocalCopy) => void
 }) {
   const { offline, imapioDown } = useAppConnection()
-  const reachable = !offline && !imapioDown
   const [loaded, setLoaded] = useState(false)
   // Bumped by a retry timer to run the load or save effect again.
   const [retryTick, setRetryTick] = useState(0)
@@ -160,11 +164,15 @@ function PreferencesSync({
     }, retryDelay(failures.current))
   }, [])
 
-  const succeeded = useCallback(() => {
-    failures.current = 0
+  const cancelRetry = useCallback(() => {
     if (retryTimer.current !== null) clearTimeout(retryTimer.current)
     retryTimer.current = null
   }, [])
+
+  const succeeded = useCallback(() => {
+    failures.current = 0
+    cancelRetry()
+  }, [cancelRetry])
 
   useEffect(() => {
     alive.current = true
@@ -176,7 +184,8 @@ function PreferencesSync({
   }, [])
 
   useEffect(() => {
-    if (loaded || !reachable) return
+    if (loaded || offline) return
+    cancelRetry()
     let cancelled = false
     const before = copyRef.current
     getPreferences().then(
@@ -208,12 +217,13 @@ function PreferencesSync({
     return () => {
       cancelled = true
     }
-  }, [loaded, reachable, retryTick, userId, copyRef, commit, succeeded, scheduleRetry])
+  }, [loaded, offline, retryTick, userId, copyRef, commit, cancelRetry, succeeded, scheduleRetry])
 
   useEffect(() => {
-    if (!loaded || !reachable || sending.current || copy.owner !== userId) return
+    if (!loaded || offline || sending.current || copy.owner !== userId) return
     const sent = copy.pending
     if (Object.keys(sent).length === 0) return
+    cancelRetry()
     sending.current = true
     patchPreferences(sent).then(
       (doc) => {
@@ -237,7 +247,16 @@ function PreferencesSync({
         scheduleRetry()
       },
     )
-  }, [copy, loaded, reachable, retryTick, userId, copyRef, commit, succeeded, scheduleRetry])
+  }, [copy, loaded, offline, retryTick, userId, copyRef, commit, cancelRetry, succeeded, scheduleRetry])
+
+  // Imapio answered another request: retry now instead of waiting out the delay. (The
+  // end of `offline` re-runs the effects above directly.) Declared after them so a
+  // request they just started has already taken the pending timer.
+  useEffect(() => {
+    if (imapioDown || retryTimer.current === null) return
+    cancelRetry()
+    setRetryTick((tick) => tick + 1)
+  }, [imapioDown, cancelRetry])
 
   return null
 }
