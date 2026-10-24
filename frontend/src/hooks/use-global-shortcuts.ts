@@ -16,6 +16,10 @@ export interface GlobalShortcutHandlers {
   onFocusSearch?: () => void
   /** Shift + `/` */
   onShowShortcuts?: () => void
+  /** `j`: the next message (spec 020 R12) */
+  onNextMessage?: () => void
+  /** `k`: the previous message */
+  onPreviousMessage?: () => void
 }
 
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'
@@ -53,7 +57,11 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
               ? handlers.onForward
               : event.key === '/'
                 ? handlers.onFocusSearch
-                : undefined
+                : event.key === 'j'
+                  ? handlers.onNextMessage
+                  : event.key === 'k'
+                    ? handlers.onPreviousMessage
+                    : undefined
     if (!action) return
     // `/` would otherwise be typed into the field it focuses (or start Find in Firefox).
     event.preventDefault()

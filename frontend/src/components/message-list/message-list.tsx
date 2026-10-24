@@ -458,10 +458,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return !isSearchRow && rowFolder === folder ? (list.uidValidity ?? undefined) : undefined
   }
 
-  /** A row was clicked: report it with its folder's UIDVALIDITY. */
-  function selectMessage(message: MessageSummary, rowFolder: string) {
+  /** A row was clicked (or arrowed to beside the pane, with `replace`): report it with
+   * its folder's UIDVALIDITY. */
+  function selectMessage(message: MessageSummary, rowFolder: string, replace?: boolean) {
     const uidValidity = uidValidityOf(rowFolder, message.uid, isShowingSearchResults)
-    onSelectMessage({ folder: rowFolder, message, uidValidity })
+    const row: ListRow = { folder: rowFolder, message, uidValidity }
+    if (replace) onSelectMessage(row, true)
+    else onSelectMessage(row)
   }
 
   // Cursors off the last loaded page (`list.pages`): ListMessages sorts by envelope
@@ -893,6 +896,19 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setLastToggledKey(key)
   }
 
+  /** Shift + ↑/↓ (spec 020 R12): ticks every row from the anchor (the last toggled
+   * row, else `fromKey`, the row the move started on) through `toKey`, like
+   * Shift-click. The anchor stays put, so further moves extend from it. */
+  function selectRange(fromKey: string, toKey: string) {
+    const anchor = lastToggledKey !== null && visibleKeys.includes(lastToggledKey) ? lastToggledKey : fromKey
+    const anchorIndex = visibleKeys.indexOf(anchor)
+    const targetIndex = visibleKeys.indexOf(toKey)
+    if (anchorIndex === -1 || targetIndex === -1) return
+    const [start, end] = anchorIndex <= targetIndex ? [anchorIndex, targetIndex] : [targetIndex, anchorIndex]
+    shownDispatch({ type: 'selected', targets: visibleTargets.slice(start, end + 1), checked: true })
+    setLastToggledKey(anchor)
+  }
+
   // The select-all box is the only way out of a selection: with every visible row
   // ticked, a click clears the whole selection (both lists and the shift-click anchor).
   function handleToggleSelectAllVisible() {
@@ -1170,6 +1186,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         visibleKeys={visibleKeys}
         setActiveRowKey={setActiveRowKey}
         toggleSelected={toggleSelected}
+        selectRange={selectRange}
         ignoresReadState={ignoresReadState}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}

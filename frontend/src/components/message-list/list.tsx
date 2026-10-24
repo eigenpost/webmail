@@ -8,7 +8,9 @@
  *   single-flight.
  *   A failed page shows a retry row under the loaded rows, which stay (F5).
  * - Keyboard: roving tabindex; ArrowUp/Down/Home/End move real focus and scroll the
- *   row into view. Only a key press moves focus, never a data change.
+ *   row into view; with the message pane beside the list they also open it (URL
+ *   replaced), and Shift + ↑/↓ ticks a range (spec 020 R12). Only a key press moves
+ *   focus, never a data change.
  * - Scroll anchoring: rows inserted or removed above the first visible row keep the
  *   visible rows in place (done here rather than by the browser's `overflow-anchor`,
  *   which not every engine supports).
@@ -23,7 +25,7 @@ import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-type
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
-import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
@@ -37,7 +39,8 @@ export interface MessageListBodyProps {
   /** The open message's row key, or `null`. */
   selectedKey: string | null
   specialFolders?: SpecialFolders | null
-  onSelectMessage: (message: MessageSummary, folder: string) => void
+  /** Opens a row; `replace` when the arrow keys moved to it beside an open message. */
+  onSelectMessage: (message: MessageSummary, folder: string, replace?: boolean) => void
 
   /** The folder's loaded rows, each with the folder it belongs to. */
   listRows: ListRow[]
@@ -65,6 +68,8 @@ export interface MessageListBodyProps {
 
   setActiveRowKey: (key: string) => void
   toggleSelected: (rowFolder: string, uid: number, shiftKey: boolean) => void
+  /** Shift + ↑/↓: ticks from the selection anchor (else `fromKey`) through `toKey`. */
+  selectRange: (fromKey: string, toKey: string) => void
   /** Messages in this folder (Sent, Drafts) show as read and have no "u". */
   ignoresReadState: (rowFolder: string) => boolean
   onToggleRead: (
@@ -107,12 +112,15 @@ export function MessageListBody({
   visibleKeys,
   setActiveRowKey,
   toggleSelected,
+  selectRange,
   ignoresReadState,
   onToggleRead,
   onToggleFlag,
   onMove,
 }: MessageListBodyProps) {
   const layoutMode = useLayoutMode()
+  // Spec 020 R12: with the message pane beside the list, moving to a row opens it.
+  const opensOnMove = !useSinglePane()
   // Spec 020 R11: single-key row shortcuts, and what a row swipe does each way.
   const shortcuts = usePreference('shortcuts')
   const swipeLeftAction = usePreference('swipeLeft')
@@ -206,7 +214,8 @@ export function MessageListBody({
     }
   }, [viewport])
 
-  /** Arrow-key roving navigation plus a small set of Gmail-style single-letter
+  /** Arrow-key roving navigation (opening the row when the pane is beside the list,
+   * Shift + ↑/↓ ticking a range, spec 020 R12) plus a small set of Gmail-style single-letter
    * shortcuts, both scoped to whichever row's own open-message button actually has
    * focus (`MessageRow`'s `onKeyDown`) — never a document-level listener, which is
    * what makes the shortcuts safe: they can only ever fire when a row itself is
@@ -236,8 +245,21 @@ export function MessageListBody({
               ? 0
               : visibleKeys.length - 1
       const nextKey = visibleKeys[nextIndex]
-      if (nextKey) {
-        focusRow(nextKey)
+      if (!nextKey) return
+      focusRow(nextKey)
+      if (event.shiftKey) {
+        // Shift + ↑/↓ ticks a range; Shift + Home/End only moves.
+        if (event.key === 'ArrowDown' || event.key === 'ArrowUp') selectRange(key, nextKey)
+        return
+      }
+      if (opensOnMove && nextKey !== selectedKey) {
+        const row = shownRows.find((candidate) => rowKey(candidate.folder, candidate.message.uid) === nextKey)
+        if (row) {
+          // Already scrolled into view by `focusRow`.
+          revealedKey.current = nextKey
+          // In place of an open message, so Back doesn't step through every row.
+          onSelectMessage(row.message, row.folder, selectedKey !== null)
+        }
       }
       return
     }

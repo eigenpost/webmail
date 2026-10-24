@@ -847,6 +847,12 @@ function MailboxView({
     handleSelectMessage(messageOrder[currentMessageIndex + 1], true)
   }
 
+  /** `j` with no message open: opens the list's first row, like a click. */
+  function handleOpenFirstMessage() {
+    const first = messageOrder[0]
+    if (first) handleSelectMessage(first)
+  }
+
   /** Called by `MessageList`'s row archive/delete actions when the removed message
    * was the one currently selected — settles the selection on the sensible next
    * message `MessageList` already computed, rather than leaving the reading pane
@@ -924,6 +930,10 @@ function MailboxView({
     onForward: messageShown ? () => messageViewRef.current?.forward() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
     onShowShortcuts: showShortcuts ?? undefined,
+    // J/K (spec 020 R12): like the pane's Next/Previous; with nothing open, J opens the
+    // first row.
+    onNextMessage: selectedKey === null ? handleOpenFirstMessage : hasNextMessage ? handleSelectNextMessage : undefined,
+    onPreviousMessage: hasPreviousMessage ? handleSelectPreviousMessage : undefined,
   })
 
   return (

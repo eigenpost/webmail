@@ -36,6 +36,7 @@ const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
       { keys: [{ legend: 'R' }], action: 'Reply' },
       { keys: [{ legend: 'A' }], action: 'Reply all' },
       { keys: [{ legend: 'F' }], action: 'Forward' },
+      { keys: [{ legend: 'J' }, { legend: 'K' }], separate: true, action: 'Next, previous message' },
       { keys: [{ legend: '/' }], action: 'Search' },
       { keys: [{ legend: 'Shift' }, { legend: '/' }], separate: true, action: 'Keyboard shortcuts' },
     ],
@@ -43,8 +44,9 @@ const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
   {
     title: 'Message list',
     shortcuts: [
-      { keys: [UP, DOWN], separate: true, action: 'Move' },
+      { keys: [UP, DOWN], separate: true, action: 'Move (opens beside the list)' },
       { keys: [HOME, END], separate: true, action: 'First, last' },
+      { keys: [{ legend: 'Shift' }, UP, DOWN], separate: true, action: 'Select a range' },
       { keys: [{ legend: 'X' }], action: 'Select' },
       { keys: [{ legend: 'U' }], action: 'Read or unread' },
       { keys: [{ legend: 'E' }], action: 'Archive' },

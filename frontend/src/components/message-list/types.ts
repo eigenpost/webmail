@@ -9,8 +9,10 @@ export interface MessageListProps {
   /** The open message's row key (`rowKey(folder, uid)`), or `null`. */
   selectedKey: string | null
   /** The row opened: its `folder` is the one the message lives in (a search result's
-   * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
-  onSelectMessage: (row: ListRow) => void
+   * own, else the open folder, 012 US1), with that folder's `uidValidity`. `replace`:
+   * the arrow keys moved to it beside an open message (spec 020 R12), so the URL is
+   * replaced rather than pushed. */
+  onSelectMessage: (row: ListRow, replace?: boolean) => void
   specialFolders?: SpecialFolders | null
   /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
    * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
