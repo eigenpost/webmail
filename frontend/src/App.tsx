@@ -12,6 +12,7 @@ import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
+import { ShortcutsProvider } from '@/components/shortcuts-dialog'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -33,6 +34,7 @@ import { ConnectionProvider, MailConnectionProvider } from '@/context/connection
 import { usePreferences } from '@/context/preferences-context'
 import { PreferencesProvider } from '@/context/preferences-provider'
 import { SessionProvider } from '@/context/session-context'
+import { useShowShortcuts } from '@/context/shortcuts-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
@@ -836,8 +838,9 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // Phones have no rail: Compose floats over the list pane (spec 019 R8).
   const floatingCompose = layoutMode === 'phone' && pane === 'list'
 
-  // The keyboard shortcuts list (`?`, spec 020 R6).
-  const [, setShortcutsOpen] = useState(false)
+  // The keyboard shortcuts list (`?`, spec 020 R6); the dialog lives in the app shell's
+  // `ShortcutsProvider` so the user menu opens the same one.
+  const showShortcuts = useShowShortcuts()
   // The reading pane's reply group is reachable while its toolbar is on screen.
   const messageShown = hasOpenMessage && mainShown && (!composing || composeDocked)
   useGlobalShortcuts({
@@ -846,7 +849,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
     onReplyAll: messageShown ? () => messageViewRef.current?.replyAll() : undefined,
     onForward: messageShown ? () => messageViewRef.current?.forward() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
-    onShowShortcuts: () => setShortcutsOpen(true),
+    onShowShortcuts: showShortcuts ?? undefined,
   })
 
   return (
@@ -1156,33 +1159,35 @@ function App() {
           <BrowserRouter>
             <NotifyProvider>
               <UserTrustedSenders>
-                <Routes>
-                  <Route path="/login" element={<LoginScreen />} />
-                  <Route
-                    path="/settings"
-                    element={
-                      <ProtectedRoute>
-                        <SettingsView />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/accounts/:accountId"
-                    element={
-                      <ProtectedRoute>
-                        <AccountDetailView />
-                      </ProtectedRoute>
-                    }
-                  />
-                  <Route
-                    path="/"
-                    element={
-                      <ProtectedRoute>
-                        <Mailbox />
-                      </ProtectedRoute>
-                    }
-                  />
-                </Routes>
+                <ShortcutsProvider>
+                  <Routes>
+                    <Route path="/login" element={<LoginScreen />} />
+                    <Route
+                      path="/settings"
+                      element={
+                        <ProtectedRoute>
+                          <SettingsView />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="/accounts/:accountId"
+                      element={
+                        <ProtectedRoute>
+                          <AccountDetailView />
+                        </ProtectedRoute>
+                      }
+                    />
+                    <Route
+                      path="/"
+                      element={
+                        <ProtectedRoute>
+                          <Mailbox />
+                        </ProtectedRoute>
+                      }
+                    />
+                  </Routes>
+                </ShortcutsProvider>
               </UserTrustedSenders>
             </NotifyProvider>
           </BrowserRouter>

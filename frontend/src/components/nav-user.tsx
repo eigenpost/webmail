@@ -23,7 +23,7 @@
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeftRightIcon, ChevronRightIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
+import { ArrowLeftRightIcon, ChevronRightIcon, KeyboardIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -43,6 +43,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useAccountSwitch } from '@/context/account-switch-context'
+import { useShowShortcuts } from '@/context/shortcuts-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -68,6 +69,7 @@ export function NavUser() {
   const { requestAccountSwitch } = useAccountSwitch()
   const { data: accounts, refetch } = useAccounts()
   const navigate = useNavigate()
+  const showShortcuts = useShowShortcuts()
 
   const [signingOut, setSigningOut] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -190,6 +192,12 @@ export function NavUser() {
               <SettingsIcon />
               Settings
             </DropdownMenuItem>
+            {showShortcuts && (
+              <DropdownMenuItem onClick={showShortcuts}>
+                <KeyboardIcon />
+                Keyboard shortcuts
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut} disabled={signingOut}>
               <LogOutIcon />
