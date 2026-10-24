@@ -470,3 +470,11 @@ export interface TrustedSender {
   address: string
   createdAt: string
 }
+
+/** `GET`/`PATCH /api/v1/preferences`'s `200` body (specs/020 contracts/preferences.md). The
+ * document is as stored; `lib/preferences.ts` parses it. */
+export interface PreferencesResponse {
+  preferences: Record<string, unknown>
+  /** `null` when nothing is saved. */
+  updatedAt: string | null
+}

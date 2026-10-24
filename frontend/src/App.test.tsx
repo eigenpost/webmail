@@ -43,6 +43,8 @@ vi.mock('@/lib/api', async () => {
     listMessages: vi.fn(),
     listMessagesByUid: vi.fn(),
     saveDraft: vi.fn(),
+    // PreferencesProvider loads the signed-in user's preferences; none saved.
+    getPreferences: () => Promise.resolve({ preferences: {}, updatedAt: null }),
   }
 })
 

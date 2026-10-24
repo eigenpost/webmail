@@ -29,6 +29,7 @@ import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-
 import { useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
+import { PreferencesProvider } from '@/context/preferences-provider'
 import { SessionProvider } from '@/context/session-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -1024,40 +1025,42 @@ function App() {
   return (
     <SessionProvider>
       <ConnectionProvider>
-        <ConnectionBanner />
-        <BrowserRouter>
-          <NotifyProvider>
-            <UserTrustedSenders>
-              <Routes>
-                <Route path="/login" element={<LoginScreen />} />
-                <Route
-                  path="/settings"
-                  element={
-                    <ProtectedRoute>
-                      <SettingsView />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/accounts/:accountId"
-                  element={
-                    <ProtectedRoute>
-                      <AccountDetailView />
-                    </ProtectedRoute>
-                  }
-                />
-                <Route
-                  path="/"
-                  element={
-                    <ProtectedRoute>
-                      <Mailbox />
-                    </ProtectedRoute>
-                  }
-                />
-              </Routes>
-            </UserTrustedSenders>
-          </NotifyProvider>
-        </BrowserRouter>
+        <PreferencesProvider>
+          <ConnectionBanner />
+          <BrowserRouter>
+            <NotifyProvider>
+              <UserTrustedSenders>
+                <Routes>
+                  <Route path="/login" element={<LoginScreen />} />
+                  <Route
+                    path="/settings"
+                    element={
+                      <ProtectedRoute>
+                        <SettingsView />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/accounts/:accountId"
+                    element={
+                      <ProtectedRoute>
+                        <AccountDetailView />
+                      </ProtectedRoute>
+                    }
+                  />
+                  <Route
+                    path="/"
+                    element={
+                      <ProtectedRoute>
+                        <Mailbox />
+                      </ProtectedRoute>
+                    }
+                  />
+                </Routes>
+              </UserTrustedSenders>
+            </NotifyProvider>
+          </BrowserRouter>
+        </PreferencesProvider>
       </ConnectionProvider>
     </SessionProvider>
   )

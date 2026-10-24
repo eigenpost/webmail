@@ -6,14 +6,26 @@
     <meta name="viewport" content="width=device-width, initial-scale=1.0" />
     <title>Imapio</title>
     <script>
-      // Keep this key in sync with STORAGE_KEY in src/hooks/use-theme.ts. Runs
-      // before paint so switching themes never flashes the previous one.
+      // Keep the keys in sync with LOCAL_KEY and LEGACY_THEME_KEY in
+      // src/lib/preferences.ts. Runs before paint so the theme never flashes. The copy's
+      // pending change wins over its prefs (null = removed); the old key is read only
+      // until the app moves it into the copy.
       (function () {
+        var theme = null;
         try {
-          var stored = localStorage.getItem('imapio-theme');
-          var dark = stored === 'dark' || (stored !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
-          document.documentElement.classList.toggle('dark', dark);
-        } catch (e) {}
+          var copy = JSON.parse(localStorage.getItem('imapio-preferences') || 'null');
+          if (copy && typeof copy === 'object') {
+            if (copy.pending && typeof copy.pending === 'object' && 'theme' in copy.pending) theme = copy.pending.theme;
+            else if (copy.prefs && typeof copy.prefs === 'object' && 'theme' in copy.prefs) theme = copy.prefs.theme;
+            else theme = localStorage.getItem('imapio-theme');
+          } else {
+            theme = localStorage.getItem('imapio-theme');
+          }
+        } catch (e) {
+          theme = null; // storage blocked or the copy unreadable: follow the system
+        }
+        var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
+        document.documentElement.classList.toggle('dark', dark);
       })();
     </script>
   </head>

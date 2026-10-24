@@ -35,6 +35,7 @@ import type {
   SavedDraftResponse,
   SessionResponse,
   SieveScript,
+  PreferencesResponse,
   TrustedSender,
   TwoFactorEnrollResponse,
 } from '@/lib/api-types'
@@ -1629,4 +1630,39 @@ export async function untrustSender(address: string, baseUrl: string = DEFAULT_B
   if (!response.ok) {
     await throwApiError(response)
   }
+}
+
+/** `/api/v1/preferences` (specs/020 contracts/preferences.md), per signed-in user. */
+function preferencesUrl(baseUrl: string): string {
+  return `${baseUrl}/api/v1/preferences`
+}
+
+/** GET /api/v1/preferences: the stored document, `{}` with `updatedAt: null` when none. */
+export async function getPreferences(baseUrl: string = DEFAULT_BASE_URL): Promise<PreferencesResponse> {
+  const response = await authorizedFetch(preferencesUrl(baseUrl), {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as PreferencesResponse
+}
+
+/** PATCH /api/v1/preferences: merges `patch` (`null` removes a field) and returns the
+ * merged document. An invalid known field is `ApiError` 400 `invalid_request` naming it. */
+export async function patchPreferences(
+  patch: Record<string, unknown>,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<PreferencesResponse> {
+  const response = await authorizedFetch(
+    preferencesUrl(baseUrl),
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as PreferencesResponse
 }
