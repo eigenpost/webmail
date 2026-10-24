@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Folder } from '@/lib/api-types'
-import { folderIgnoresReadState, folderRole, ignoresReadState } from './folder-role'
+import { folderDisplayName, folderIgnoresReadState, folderRole, ignoresReadState, type FolderRole } from './folder-role'
 
 function folder(name: string, attributes: string[] = []): Folder {
   return { name, delimiter: '/', attributes, uidValidity: 1, exists: 0, unseen: 0 }
@@ -70,5 +70,25 @@ describe('ignoresReadState', () => {
     expect(folderIgnoresReadState('Sent', folders)).toBe(false)
     expect(folderIgnoresReadState('Drafts', null)).toBe(true)
     expect(folderIgnoresReadState('INBOX', folders)).toBe(false)
+  })
+})
+
+describe('folderDisplayName (contract vectors, specs/019 contracts/ui.md)', () => {
+  it.each<[string, FolderRole | null, string]>([
+    ['INBOX', 'inbox', 'Inbox'],
+    ['Sent Items', 'sent', 'Sent'],
+    ['[Gmail]/Sent Mail', 'sent', 'Sent'],
+    ['Junk E-mail', 'junk', 'Junk'],
+    ['Deleted Items', 'trash', 'Trash'],
+    ['Projects/2026', null, '2026'],
+    ['Receipts', null, 'Receipts'],
+  ])('%s (%s) → %s', (name, role, expected) => {
+    expect(folderDisplayName(name, role)).toBe(expected)
+  })
+
+  it('gives the server name its role from folderRole', () => {
+    expect(folderDisplayName('INBOX.Sent Items', folderRole('INBOX.Sent Items', []))).toBe('Sent')
+    expect(folderDisplayName('Bulk', folderRole('Bulk', ['\\Junk']))).toBe('Junk')
+    expect(folderDisplayName('INBOX/Receipts', folderRole('INBOX/Receipts', []))).toBe('Receipts')
   })
 })

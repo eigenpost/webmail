@@ -1,6 +1,6 @@
 import { act, render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, useLayoutEffect, type ReactElement } from 'react'
+import { createRef, useLayoutEffect, type ComponentProps, type ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
@@ -3087,6 +3087,376 @@ describe('MessageList', () => {
       expect(screen.getAllByRole('button', { name: /empty trash/i })).toHaveLength(1)
       await userEvent.click(screen.getByRole('button', { name: /empty trash/i }))
       expect(await screen.findByText('Empty trash?')).toBeInTheDocument()
+    })
+  })
+})
+
+describe('mail design pass (spec 019)', () => {
+  const designFolders: Folder[] = [
+    { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+    { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+    { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+  ]
+
+  beforeEach(() => {
+    mockedSetMessageFlags.mockReset()
+    mockedMoveMessage.mockReset()
+    mockedSearchMessages.mockReset()
+    mockedBulkMessageAction.mockReset()
+    FakeIntersectionObserver.instances = []
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+  })
+
+  function renderList(props: Partial<ComponentProps<typeof MessageList>> = {}) {
+    return render(
+      <MessageList
+        accountId="test"
+        folder="INBOX"
+        selectedKey={null}
+        onSelectMessage={vi.fn()}
+        specialFolders={bothSpecialFolders}
+        folders={designFolders}
+        {...props}
+      />,
+    )
+  }
+
+  /** The row's open button, found by its subject. */
+  function rowButton(subject: string): HTMLButtonElement {
+    const button = screen.getByText(subject).closest('button')
+    if (button === null) throw new Error(`no row for ${subject}`)
+    return button
+  }
+
+  const rowBox = (subject: string) =>
+    screen.getByRole('checkbox', { name: `Select message from a@example.com: ${subject}` })
+
+  /** The highlighted card around a row's avatar and text. */
+  function rowCard(subject: string): HTMLElement {
+    const card = rowBox(subject).parentElement
+    if (card === null) throw new Error(`no card for ${subject}`)
+    return card
+  }
+
+  function touchDown(element: HTMLElement, clientX = 10, clientY = 10) {
+    fireEvent.pointerDown(element, { pointerType: 'touch', isPrimary: true, clientX, clientY })
+  }
+
+  /** A finger's tap: down, up, then the click it makes (`detail` 1, unlike a key). */
+  function tap(element: HTMLElement) {
+    touchDown(element)
+    fireEvent.pointerUp(element, { pointerType: 'touch', isPrimary: true })
+    fireEvent.click(element, { detail: 1 })
+  }
+
+  describe('rows', () => {
+    it('sets unread rows apart: semibold sender and subject, a faint tint; read rows mute the subject', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      // Middle is unread, Newest is read.
+      expect(within(rowButton('Middle')).getByTitle('a@example.com')).toHaveClass('font-semibold', 'text-foreground')
+      expect(screen.getByText('Middle')).toHaveClass('font-semibold', 'text-foreground')
+      expect(rowCard('Middle')).toHaveClass('bg-muted/50')
+      expect(within(rowButton('Middle')).getByRole('img', { name: 'Unread' })).toBeInTheDocument()
+
+      expect(within(rowButton('Newest')).getByTitle('a@example.com')).toHaveClass('font-normal')
+      expect(screen.getByText('Newest')).toHaveClass('text-muted-foreground')
+      expect(screen.getByText('Newest')).not.toHaveClass('font-semibold')
+      expect(rowCard('Newest')).not.toHaveClass('bg-muted/50')
+    })
+
+    it('shows the address when the sender has no name', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+      expect(within(rowButton('Newest')).getByText('a@example.com')).toBeInTheDocument()
+    })
+
+    it('tints a ticked row with the primary colour', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Newest'))
+
+      expect(rowCard('Newest')).toHaveClass('bg-primary/8')
+      expect(rowCard('Middle')).not.toHaveClass('bg-primary/8')
+    })
+
+    it('the open row keeps its initials, in bulk mode too', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList({ selectedKey: 'INBOX:10' })
+
+      fireEvent.click(rowBox('Middle'))
+
+      const initials = rowBox('Newest').querySelector('span')
+      expect(initials?.textContent).toBe('A@')
+      expect(initials?.className ?? '').not.toContain('opacity-0')
+      expect(rowBox('Newest')).toHaveClass('rounded-lg')
+    })
+
+    it('a 500 ms touch ticks the row and enters selection; the click that follows is dropped', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      touchDown(rowButton('Middle'))
+      act(() => vi.advanceTimersByTime(499))
+      expect(rowBox('Middle')).not.toBeChecked()
+
+      act(() => vi.advanceTimersByTime(1))
+      expect(rowBox('Middle')).toBeChecked()
+      expect(screen.getByRole('status')).toHaveTextContent('1 selected')
+
+      fireEvent.pointerUp(rowButton('Middle'), { pointerType: 'touch', isPrimary: true })
+      fireEvent.click(rowButton('Middle'), { detail: 1 })
+      expect(onSelectMessage).not.toHaveBeenCalled()
+      expect(rowBox('Middle')).toBeChecked()
+    })
+
+    it('while selecting, a tap toggles a row instead of opening it', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      touchDown(rowButton('Middle'))
+      act(() => vi.advanceTimersByTime(500))
+      fireEvent.pointerUp(rowButton('Middle'), { pointerType: 'touch', isPrimary: true })
+      fireEvent.click(rowButton('Middle'), { detail: 1 })
+
+      tap(rowButton('Newest'))
+      expect(rowBox('Newest')).toBeChecked()
+      expect(screen.getByRole('status')).toHaveTextContent('2 selected')
+
+      tap(rowButton('Newest'))
+      expect(rowBox('Newest')).not.toBeChecked()
+      expect(onSelectMessage).not.toHaveBeenCalled()
+    })
+
+    it('moving more than 10 px cancels the long press; up to 10 px does not', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      touchDown(rowButton('Middle'), 10, 10)
+      fireEvent.pointerMove(rowButton('Middle'), { pointerType: 'touch', isPrimary: true, clientX: 21, clientY: 10 })
+      act(() => vi.advanceTimersByTime(600))
+      expect(rowBox('Middle')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+
+      touchDown(rowButton('Newest'), 10, 10)
+      fireEvent.pointerMove(rowButton('Newest'), { pointerType: 'touch', isPrimary: true, clientX: 16, clientY: 18 })
+      act(() => vi.advanceTimersByTime(500))
+      expect(rowBox('Newest')).toBeChecked()
+    })
+
+    it('a tap with nothing ticked opens the message; a mouse never long-presses', () => {
+      vi.useFakeTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      const onSelectMessage = vi.fn()
+      renderList({ onSelectMessage })
+
+      fireEvent.pointerDown(rowButton('Middle'), { pointerType: 'mouse', isPrimary: true, clientX: 10, clientY: 10 })
+      act(() => vi.advanceTimersByTime(600))
+      expect(rowBox('Middle')).not.toBeChecked()
+
+      tap(rowButton('Newest'))
+      expect(onSelectMessage).toHaveBeenCalledWith({ folder: 'INBOX', message: page1[0], uidValidity: 7 })
+    })
+  })
+
+  describe('selection bar', () => {
+    it('with nothing ticked the header is the folder name and search, with no actions', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      expect(screen.getByRole('heading', { name: 'Inbox' })).toHaveAttribute('title', 'INBOX')
+      expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
+      for (const name of ['Archive', 'Delete', 'More', 'Mark read', 'Flag']) {
+        expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
+      }
+      expect(screen.queryByRole('checkbox', { name: /select all visible/i })).not.toBeInTheDocument()
+    })
+
+    it('ticking replaces the title with "N selected" and the bulk actions; there is no clear button', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+
+      expect(screen.getByRole('status')).toHaveTextContent('1 selected')
+      expect(screen.queryByRole('heading', { name: 'Inbox' })).not.toBeInTheDocument()
+      for (const name of ['Archive', 'Delete', 'Mark read', 'Flag', 'More']) {
+        expect(screen.getByRole('button', { name })).toBeInTheDocument()
+      }
+      expect(screen.getByRole('combobox', { name: 'Move to folder' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /clear/i })).not.toBeInTheDocument()
+      // The search stays.
+      expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
+    })
+
+    it('select all is a dash while some are ticked, ticks all, then unticks every row', () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+      const partial = screen.getByRole('checkbox', { name: 'Select all visible messages' })
+      expect(partial).toHaveAttribute('aria-checked', 'mixed')
+      expect(partial.querySelector('svg.lucide-minus')).not.toBeNull()
+
+      fireEvent.click(partial)
+      const all = screen.getByRole('checkbox', { name: 'Deselect all visible messages' })
+      expect(all).toHaveAttribute('aria-checked', 'true')
+      expect(screen.getByRole('status')).toHaveTextContent('2 selected')
+      expect(rowBox('Newest')).toBeChecked()
+
+      fireEvent.click(all)
+      expect(rowBox('Newest')).not.toBeChecked()
+      expect(rowBox('Middle')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Inbox' })).toBeInTheDocument()
+    })
+
+    it('unticking all in search results clears the selection there and in the folder', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      mockedSearchMessages.mockResolvedValue({
+        results: [
+          { folder: 'Archive', uidValidity: 4, message: summary(17, 'In archive', false) },
+          { folder: 'INBOX', uidValidity: 7, message: summary(18, 'In inbox', false) },
+        ],
+      })
+      renderList()
+
+      await act(async () => {
+        fireEvent.change(screen.getByRole('searchbox', { name: 'Search mail' }), { target: { value: 'hit' } })
+        await new Promise((resolve) => setTimeout(resolve, 350))
+      })
+      await screen.findByText('In archive')
+
+      selectAllVisible()
+      expect(screen.getByRole('status')).toHaveTextContent('2 selected')
+
+      fireEvent.click(screen.getByRole('checkbox', { name: 'Deselect all visible messages' }))
+      expect(rowBox('In archive')).not.toBeChecked()
+      expect(rowBox('In inbox')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Clear search' }))
+      await screen.findByText('Newest')
+      expect(rowBox('Newest')).not.toBeChecked()
+      expect(rowBox('Middle')).not.toBeChecked()
+      expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
+    })
+  })
+
+  describe('an emptied list', () => {
+    it('reloads from the first page when every loaded row is gone while older mail remains', () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: fullPage, refetch }))
+      const ref = createRef<MessageListHandle>()
+      const view = renderList({ ref })
+
+      act(() => ref.current?.applyLive.remove(fullPage.map((message) => message.uid)))
+
+      expect(refetch).toHaveBeenCalledTimes(1)
+      expect(mockedUseMessages.mock.lastCall?.[2]).toEqual({ limit: 50 })
+
+      // The first page comes back empty: the folder really is empty now, so no loop.
+      mockedUseMessages.mockReturnValue(makeResult({ data: [], refetch }))
+      view.rerender(
+        <MessageList
+          ref={ref}
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={bothSpecialFolders}
+          folders={designFolders}
+        />,
+      )
+
+      expect(screen.getByText('No messages in this folder')).toBeInTheDocument()
+      expect(refetch).toHaveBeenCalledTimes(1)
+    })
+
+    it('stays empty without a reload when the folder had only one short page', () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, refetch }))
+      const ref = createRef<MessageListHandle>()
+      renderList({ ref })
+
+      act(() => ref.current?.applyLive.remove([10, 9]))
+
+      expect(screen.getByText('No messages in this folder')).toBeInTheDocument()
+      expect(refetch).not.toHaveBeenCalled()
+    })
+
+    it('never reloads a folder that is empty from the start', () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: [], refetch }))
+      renderList()
+
+      expect(screen.getByText('No messages in this folder')).toBeInTheDocument()
+      expect(refetch).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Undo after the list reloaded', () => {
+    it('bulk Undo reloads a list whose generation changed during its moves instead of inserting', async () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, refetch }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 }],
+      })
+      let finishUndo: (value: { newUid: number | null; uidValidity?: number }) => void = () => {}
+      mockedMoveMessage.mockReturnValueOnce(
+        new Promise((resolve) => {
+          finishUndo = resolve
+        }),
+      )
+      const ref = createRef<MessageListHandle>()
+      renderList({ ref })
+
+      fireEvent.click(rowBox('Middle'))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+
+      fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 901, 'INBOX', 9))
+
+      // The list reloads while the Undo's move is on its way.
+      act(() => ref.current?.uidValidityChanged())
+      expect(refetch).toHaveBeenCalledTimes(1)
+
+      await act(async () => finishUndo({ newUid: 77, uidValidity: 7 }))
+
+      // Loaded again, not put into a list whose page may predate the move.
+      expect(refetch).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('Middle')).not.toBeInTheDocument()
+    })
+
+    it('bulk Undo on an unchanged list puts the rows back without a reload', async () => {
+      const refetch = vi.fn()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1, refetch }))
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 901, uidValidity: 9 }],
+      })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+      fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+
+      expect(await screen.findByText('Middle')).toBeInTheDocument()
+      expect(refetch).not.toHaveBeenCalled()
     })
   })
 })

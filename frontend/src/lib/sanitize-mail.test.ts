@@ -515,3 +515,45 @@ describe('buildMailDocument', () => {
     }
   })
 })
+
+describe('frame base style (spec 019 R3/R4)', () => {
+  /** The base `<style>` right after the CSP `<meta>`, as its rules (`selector{body}`). */
+  function baseRules(): { selector: string; body: string }[] {
+    const style = parse(buildMailDocument('<p>x</p>', { remote: false })).head.children[1]
+    expect(style?.nodeName.toLowerCase()).toBe('style')
+    return [...(style?.textContent ?? '').matchAll(/([^{}]+)\{([^{}]*)\}/g)].map((match) => ({
+      selector: match[1],
+      body: match[2],
+    }))
+  }
+  const rule = (selector: string) => baseRules().find((candidate) => candidate.selector === selector)?.body
+
+  it('keeps images, video and tables inside the frame', () => {
+    expect(rule('img,video')).toContain('max-width:100%!important')
+    expect(rule('img[width],img[style*="width"],video')).toContain('height:auto!important')
+    expect(rule('table')).toContain('max-width:100%!important')
+  })
+
+  it('wraps long words and scrolls sideways only as the last resort', () => {
+    expect(rule(':where(body)')).toContain('overflow-wrap:anywhere')
+    expect(rule('html')).toBe('overflow:auto!important')
+    expect(rule(':where(pre)')).toBe('white-space:pre-wrap')
+  })
+
+  it('paints the white sheet on body only: the root has no background colour', () => {
+    expect(rule(':where(body:not([bgcolor]))')).toBe('background-color:#fff')
+    expect(rule(':where(body:not([text]))')).toBe('color:#000')
+    const rootRules = baseRules().filter(({ selector }) => /html|:root/.test(selector))
+    expect(rootRules.length).toBeGreaterThan(0)
+    for (const { body } of rootRules) expect(body).not.toMatch(/background(-color)?:/)
+  })
+
+  it('draws a quiet scrollbar: a neutral thumb on no track', () => {
+    const declarations = baseRules()
+      .filter(({ selector }) => selector === ':where(html)')
+      .map(({ body }) => body)
+      .join(';')
+    expect(declarations).toMatch(/scrollbar-color:rgb\(128 128 128\/\.5\) transparent/)
+    expect(declarations).toContain('scrollbar-width:thin')
+  })
+})

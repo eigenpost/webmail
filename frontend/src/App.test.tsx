@@ -1603,3 +1603,35 @@ describe('App tablet, 768 to 1023 (015 US3)', () => {
     expect(screen.getByRole('button', { name: 'Menu' })).toBeInTheDocument()
   })
 })
+
+describe('App floating Compose (spec 019 R8)', () => {
+  const fab = () => screen.queryByRole('button', { name: 'Compose' })
+
+  it('floats over the phone list and opens compose', async () => {
+    media.setWidth(390)
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Compose' }))
+
+    expect(screen.getByLabelText('Message')).toBeInTheDocument()
+    expect(fab()).not.toBeInTheDocument()
+  })
+
+  it('is gone while a message is open on a phone', async () => {
+    media.setWidth(390)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(fab()).not.toBeInTheDocument()
+  })
+
+  it.each([820, 1280])('is not shown at %i px, where the rail has Compose', async (width) => {
+    media.setWidth(width)
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    expect(fab()).not.toBeInTheDocument()
+  })
+})

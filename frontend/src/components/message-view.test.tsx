@@ -2123,3 +2123,108 @@ describe('reply and forward (spec 018)', () => {
     expect(await screen.findByRole('menuitem', { name: 'Forward as attachment' })).toHaveAttribute('data-disabled')
   })
 })
+
+describe('MessageView one toolbar (spec 019 R7)', () => {
+  let foldStyle: HTMLStyleElement | null = null
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    serve(textMessage('Body.', { subject: 'Hello' }))
+    mockedListTrustedSenders.mockReset().mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    foldStyle?.remove()
+    foldStyle = null
+    vi.unstubAllGlobals()
+  })
+
+  /** jsdom has no container queries: hides the toolbar buttons whose fold width (the
+   * `@min-[…]` in their class) is one of `widths`, as a pane narrower than those does. */
+  function foldAt(...widths: string[]) {
+    foldStyle = document.createElement('style')
+    foldStyle.textContent = `${widths.map((width) => `[class*="@min-[${width}]"]`).join(', ')} { display: none; }`
+    document.head.appendChild(foldStyle)
+  }
+
+  async function renderView() {
+    render(
+      <MessageView
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        uidValidity={7}
+        specialFolders={bothSpecialFolders}
+        folders={allFolders}
+      />,
+    )
+    await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+  }
+
+  const toolbarLabels = () =>
+    within(screen.getByRole('toolbar', { name: 'Message actions' }))
+      .getAllByRole('button')
+      .filter((button) => window.getComputedStyle(button).display !== 'none')
+      .map((button) => button.getAttribute('aria-label'))
+
+  async function moreItems() {
+    fireEvent.click(screen.getByRole('button', { name: 'More' }))
+    const menu = await screen.findByRole('menu')
+    return within(menu)
+      .getAllByRole('menuitem')
+      .map((item) => item.textContent)
+  }
+
+  it('reads Reply, Reply all, Forward | Archive, Delete, Move, Flag | More', async () => {
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Move', 'Flag', 'More'])
+  })
+
+  it('keeps the rest in More, in its own order', async () => {
+    await renderView()
+    expect(await moreItems()).toEqual([
+      'Forward as attachment',
+      'Mark unread',
+      'Download',
+      'Print',
+      'View raw source',
+      'Copy to folder',
+    ])
+  })
+
+  it('folds from the right: Flag, then Move go to the top of More, in reading order', async () => {
+    foldAt('46rem')
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Move', 'More'])
+    expect((await moreItems()).slice(0, 2)).toEqual(['Flag', 'Forward as attachment'])
+  })
+
+  it('a narrower pane folds Move and Flag together, Move first', async () => {
+    foldAt('46rem', '41rem')
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'More'])
+    expect((await moreItems()).slice(0, 3)).toEqual(['Move', 'Flag', 'Forward as attachment'])
+  })
+
+  it('every action but Reply and More folds in the narrowest pane', async () => {
+    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem', '46rem', '59rem')
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'More'])
+    expect((await moreItems()).slice(0, 7)).toEqual([
+      'Reply all',
+      'Forward',
+      'Archive',
+      'Delete',
+      'Move',
+      'Flag',
+      'Forward as attachment',
+    ])
+  })
+
+  it('shows a mail icon and "No message selected" with nothing open', () => {
+    const { container } = render(<MessageView accountId="test" folder="INBOX" uid={null} />)
+    const text = screen.getByText('No message selected')
+    expect(text.parentElement).toHaveClass('items-center', 'justify-center', 'text-muted-foreground')
+    expect(container.querySelector('svg.lucide-mail')).toHaveAttribute('aria-hidden')
+  })
+})

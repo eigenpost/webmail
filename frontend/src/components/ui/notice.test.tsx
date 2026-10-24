@@ -60,3 +60,30 @@ describe('Notice', () => {
     expect(onUndo).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('Notice in a narrow container (spec 019 R8)', () => {
+  it('is its own container and puts the action on a row below the text until it is wide', () => {
+    render(
+      <Notice tone="neutral" onClose={vi.fn()} action={<button type="button">Undo</button>}>
+        Moved
+      </Notice>,
+    )
+    const notice = screen.getByRole('status')
+    expect(notice).toHaveClass('@container')
+
+    const layout = notice.firstElementChild
+    // Narrow: a grid, text and Dismiss on the first row, the action across the second.
+    expect(layout).toHaveClass('grid', 'grid-cols-[minmax(0,1fr)_auto]', '@md:flex')
+    expect(layout?.firstElementChild).toHaveTextContent('Moved')
+
+    const action = notice.querySelector('[data-slot="notice-action"]')
+    expect(action).toHaveClass('col-span-full', 'row-start-2', 'justify-start', '@md:shrink-0')
+    expect(action).toContainElement(screen.getByRole('button', { name: 'Undo' }))
+    expect(screen.getByRole('button', { name: 'Dismiss' })).toHaveClass('col-start-2', 'row-start-1')
+  })
+
+  it('without Dismiss the text takes the whole row', () => {
+    render(<Notice tone="danger" action={<button type="button">Retry</button>}>Failed</Notice>)
+    expect(screen.getByRole('alert').firstElementChild).toHaveClass('grid-cols-1')
+  })
+})
