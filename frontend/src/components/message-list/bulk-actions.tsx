@@ -10,6 +10,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
+import { Link } from 'react-router'
 import type { Folder } from '@/lib/api-types'
 import { displayFolderName } from './helpers'
 
@@ -55,6 +56,10 @@ export interface LargeBulkActionDialogProps {
   /** Every folder, for the destination's display name. */
   folders?: Folder[] | null
   bulkPending: boolean
+  /** The selection is every loaded row and the folder holds more than are loaded. */
+  loadedOnly?: boolean
+  /** The open folder's server name, for the "loaded only" line. */
+  folder?: string | null
   onCancel: () => void
   onConfirm: () => void
 }
@@ -68,9 +73,14 @@ export function LargeBulkActionDialog({
   selectionSize,
   folders,
   bulkPending,
+  loadedOnly = false,
+  folder = null,
   onCancel,
   onConfirm,
 }: LargeBulkActionDialogProps) {
+  const isDelete = pendingAction?.kind === 'delete'
+  const showLoadedOnly = isDelete && loadedOnly && folder !== null
+  const folderName = folder === null ? '' : displayFolderName(folder, folders)
   return (
     <AlertDialog
       open={pendingAction !== null}
@@ -81,19 +91,33 @@ export function LargeBulkActionDialog({
       <AlertDialogContent>
         <AlertDialogHeader>
           <AlertDialogTitle>
-            {pendingAction?.kind === 'delete'
-              ? `Delete ${selectionSize} messages?`
+            {isDelete
+              ? showLoadedOnly
+                ? `Delete the ${selectionSize} loaded messages?`
+                : `Delete ${selectionSize} messages?`
               : `Move ${selectionSize} messages to ${displayFolderName(pendingAction?.destFolder ?? '', folders)}?`}
           </AlertDialogTitle>
+          {showLoadedOnly && (
+            <AlertDialogDescription>
+              Not every message in {folderName}. To empty the folder:{' '}
+              <Link
+                to="/settings/folders"
+                onClick={onCancel}
+                className="font-medium text-foreground underline underline-offset-4"
+              >
+                Delete all in {folderName}
+              </Link>
+            </AlertDialogDescription>
+          )}
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel disabled={bulkPending}>Cancel</AlertDialogCancel>
           <AlertDialogAction
-            variant={pendingAction?.kind === 'delete' ? 'destructive' : 'default'}
+            variant={isDelete ? 'destructive' : 'default'}
             disabled={bulkPending}
             onClick={onConfirm}
           >
-            {bulkPending ? 'Applying…' : pendingAction?.kind === 'delete' ? 'Delete' : 'Move'}
+            {bulkPending ? 'Applying…' : isDelete ? 'Delete' : 'Move'}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

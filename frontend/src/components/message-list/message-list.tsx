@@ -1118,6 +1118,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         selectionSize={selection.size}
         folders={folders}
         bulkPending={bulkPending}
+        loadedOnly={
+          !isShowingSearchResults && allVisibleSelected && selection.size === visibleKeys.length && list.pages.hasMore
+        }
+        folder={folder}
         onCancel={() => setPendingLargeBulkAction(null)}
         onConfirm={() => void handleConfirmLargeBulkAction()}
       />
