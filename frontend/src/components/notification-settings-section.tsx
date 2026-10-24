@@ -62,7 +62,7 @@ export function NotificationSettingsSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-base font-semibold">Notifications</h2>
+      <h2 className="text-lg font-semibold">Notifications</h2>
       <div className="flex items-center gap-3">
         <Switch
           id={SWITCH_ID}

@@ -54,7 +54,7 @@ export function SettingsView() {
           <ArrowLeftIcon />
           Back to Mail
         </Link>
-        <h1 className="text-sm font-semibold">Settings</h1>
+        <h1 className="text-2xl font-semibold">Settings</h1>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">

@@ -26,7 +26,7 @@ export function AccountSettingsSection() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h2 className="text-base font-semibold">Accounts</h2>
+        <h2 className="text-lg font-semibold">Accounts</h2>
       </header>
 
       {loading && (

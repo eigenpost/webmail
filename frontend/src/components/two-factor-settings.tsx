@@ -161,8 +161,8 @@ export function TwoFactorSettings() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h2 className="text-base font-semibold">Two-factor authentication</h2>
-        <p className="text-sm text-muted-foreground">
+        <h2 className="text-lg font-semibold">Two-factor authentication</h2>
+        <p className="text-xs text-muted-foreground">
           Add a second step to your login using an authenticator app.
         </p>
       </header>
