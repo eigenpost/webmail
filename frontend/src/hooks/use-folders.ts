@@ -43,6 +43,9 @@ function isRetryable(err: Error): boolean {
 export interface UseFoldersResult {
   data: Folder[] | null
   specialFolders: SpecialFolders | null
+  /** Whether the server reported subscription state (`\Subscribed`); false until
+   * loaded (specs/020). */
+  subscriptionKnown: boolean
   error: ApiError | Error | null
   loading: boolean
   refetch: () => void
@@ -54,6 +57,7 @@ export interface UseFoldersResult {
 export function useFolders(accountId: string): UseFoldersResult {
   const [data, setData] = useState<Folder[] | null>(null)
   const [specialFolders, setSpecialFolders] = useState<SpecialFolders | null>(null)
+  const [subscriptionKnown, setSubscriptionKnown] = useState<boolean>(false)
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
   const [version, setVersion] = useState<number>(0)
@@ -76,6 +80,7 @@ export function useFolders(accountId: string): UseFoldersResult {
       fetchStateRef.current = { accountId, hasLoaded: false }
       setData(null)
       setSpecialFolders(null)
+      setSubscriptionKnown(false)
       setError(null)
       setLoading(true)
       return
@@ -95,6 +100,7 @@ export function useFolders(accountId: string): UseFoldersResult {
         if (cancelled) return
         setData(response.folders)
         setSpecialFolders(response.specialFolders)
+        setSubscriptionKnown(response.subscriptionKnown)
         setError(null)
         setLoading(false)
         fetchStateRef.current.hasLoaded = true
@@ -104,6 +110,7 @@ export function useFolders(accountId: string): UseFoldersResult {
         if (!wasAlreadyLoaded) {
           setData(null)
           setSpecialFolders(null)
+          setSubscriptionKnown(false)
         }
         setError(err instanceof Error ? err : new Error(String(err)))
         setLoading(false)
@@ -130,7 +137,15 @@ export function useFolders(accountId: string): UseFoldersResult {
   }, [])
 
   if (!accountId) {
-    return { data: null, specialFolders: null, error: null, loading: false, refetch, setFolderCounts }
+    return {
+      data: null,
+      specialFolders: null,
+      subscriptionKnown: false,
+      error: null,
+      loading: false,
+      refetch,
+      setFolderCounts,
+    }
   }
-  return { data, specialFolders, error, loading, refetch, setFolderCounts }
+  return { data, specialFolders, subscriptionKnown, error, loading, refetch, setFolderCounts }
 }

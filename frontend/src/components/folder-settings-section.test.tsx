@@ -23,6 +23,9 @@ function folderApiError(code: string, message: string, status = 409): ApiError {
 vi.mock('@/hooks/use-folders', () => ({
   useFolders: vi.fn(),
 }))
+vi.mock('@/hooks/use-accounts', () => ({
+  useAccounts: vi.fn(),
+}))
 vi.mock('@/hooks/use-session', () => ({
   useSession: vi.fn(),
 }))
@@ -38,6 +41,7 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
+import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
 import { createFolder, deleteFolder, renameFolder, subscribeFolder, unsubscribeFolder } from '@/lib/api'
@@ -71,6 +75,7 @@ function makeFoldersResult(overrides: Partial<UseFoldersResult>): UseFoldersResu
   return {
     data: [],
     specialFolders: { trash: null, archive: null },
+    subscriptionKnown: true,
     error: null,
     loading: false,
     refetch: vi.fn(),
@@ -106,6 +111,15 @@ describe('FolderSettingsSection', () => {
     vi.mocked(subscribeFolder).mockReset()
     vi.mocked(unsubscribeFolder).mockReset()
     mockedUseSession.mockReturnValue(makeSessionResult({}))
+    vi.mocked(useAccounts).mockReturnValue({
+      data: [
+        { id: 'acct-1', imapUsername: 'alice', address: 'alice@example.com', isPrimary: false, credentialStatus: 'ok' },
+        { id: 'acct-2', imapUsername: 'bob', address: 'bob@example.com', isPrimary: true, credentialStatus: 'ok' },
+      ],
+      error: null,
+      loading: false,
+      refetch: vi.fn(),
+    })
   })
 
   afterEach(() => {
@@ -371,13 +385,13 @@ describe('FolderSettingsSection', () => {
     })
   })
 
-  it('shows a message instead of the list when there is no active account', () => {
-    mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: false }))
+  it('shows the primary account folders when there is no active account', () => {
+    mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
     mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: null }))
 
     render(<FolderSettingsSection />)
 
-    expect(screen.getByText(/select an account/i)).toBeInTheDocument()
-    expect(screen.queryByRole('button', { name: 'Add folder' })).not.toBeInTheDocument()
+    expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-2')
+    expect(screen.getByRole('button', { name: 'Add folder' })).toBeInTheDocument()
   })
 })

@@ -29,6 +29,9 @@ export interface SpecialFolders {
 export interface FoldersResponse {
   folders: Folder[]
   specialFolders: SpecialFolders
+  /** True when the server reported subscription state; when false, a missing
+   * `\Subscribed` does not mean "not subscribed" (specs/020 contracts/preferences.md). */
+  subscriptionKnown: boolean
 }
 
 /** One parsed From/To/Cc entry (`GET .../messages`'s envelope address shape). */

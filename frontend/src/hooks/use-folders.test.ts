@@ -19,7 +19,7 @@ const folders: Folder[] = [
 
 const specialFolders: SpecialFolders = { trash: 'Trash', archive: null }
 
-const response: FoldersResponse = { folders, specialFolders }
+const response: FoldersResponse = { folders, specialFolders, subscriptionKnown: true }
 
 describe('useFolders', () => {
   beforeEach(() => {
@@ -143,7 +143,8 @@ describe('useFolders setFolderCounts', () => {
         { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 2, exists: 3, unseen: 0 },
       ],
       specialFolders: { trash: null, archive: null },
-    } as FoldersResponse)
+      subscriptionKnown: true,
+    } satisfies FoldersResponse)
     const { result } = renderHook(() => useFolders('acct'))
     await waitFor(() => expect(result.current.data).not.toBeNull())
 

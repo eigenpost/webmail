@@ -395,6 +395,7 @@ beforeEach(() => {
     loading: false,
     refetch: vi.fn(),
     setFolderCounts: vi.fn(),
+    subscriptionKnown: true,
   })
   vi.mocked(useLiveFolder).mockReturnValue({ status: null, reconnecting: false })
   vi.mocked(useSendMessage).mockReturnValue({
@@ -537,6 +538,7 @@ describe('App connection banner', () => {
         loading: false,
         refetch,
         setFolderCounts: vi.fn(),
+        subscriptionKnown: true,
       }
       vi.mocked(useFolders).mockReturnValue(failed)
       render(<App />)
@@ -772,6 +774,7 @@ describe('App auto-mark-read on open', () => {
       loading: false,
       refetch: vi.fn(),
       setFolderCounts: vi.fn(),
+      subscriptionKnown: true,
     })
   })
 
@@ -847,6 +850,7 @@ describe('App account switch', () => {
     loading: false,
     refetch: vi.fn(),
     setFolderCounts: vi.fn(),
+    subscriptionKnown: true,
   }
   // B has no "Work" folder.
   const foldersB = {
@@ -1041,6 +1045,7 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
       loading: false,
       refetch: vi.fn(),
       setFolderCounts: vi.fn(),
+      subscriptionKnown: true,
     })
     // INBOX is open; the all-folders results share UID 17 across Archive and INBOX.
     searchResults = [
@@ -1690,10 +1695,10 @@ describe('App review follow-up (spec 019 R12, R13, R15)', () => {
     expect(within(article).getByRole('button', { name: 'Archive message' })).toBeInTheDocument()
   })
 
-  it('sizes the list column 24rem, 28rem from 1440 px', async () => {
+  it('sizes the list column 384 px when no width is saved', async () => {
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
-    expect(listPane()?.parentElement).toHaveClass('grid-cols-[24rem_1fr]', 'min-[1440px]:grid-cols-[28rem_1fr]')
+    expect(listPane()?.parentElement).toHaveStyle({ gridTemplateColumns: '384px minmax(0, 1fr)' })
   })
 
   it('on a phone the Menu button stays with the list, not the open message', async () => {
