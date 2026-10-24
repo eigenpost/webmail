@@ -6,6 +6,7 @@
  */
 
 import type { MessageStructureHeaders } from '@/lib/api-types'
+import type { Clock } from '@/lib/format-date'
 
 /** One mailbox from an address header. `name` is empty when the header had none. */
 export interface Address {
@@ -263,11 +264,17 @@ export function attributionLine(
   fromHeader: string | undefined,
   locale: string | undefined,
   timeZone: string | undefined,
+  clock?: Clock,
 ): string {
   const name = senderName(fromHeader)
   const date = parseDateHeader(dateHeader)
   if (date === null) return `${name} wrote:`
-  const formatted = new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date)
+  const formatted = new Intl.DateTimeFormat(locale, {
+    dateStyle: 'medium',
+    timeStyle: 'short',
+    timeZone,
+    ...(clock ? { hourCycle: clock === '12h' ? 'h12' : 'h23' } : {}),
+  }).format(date)
   return `On ${formatted}, ${name} wrote:`
 }
 

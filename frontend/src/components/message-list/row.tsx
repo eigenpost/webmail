@@ -133,11 +133,15 @@ export function MessageRow({
       <div
         className={cn(
           'flex items-start gap-2 px-2 py-2 transition-colors',
-          // Three states, all neutral: unread a faint tint, hover a full `muted`, the
-          // open row `muted` plus a foreground bar on its leading edge.
-          isSelected
-            ? 'bg-muted shadow-[inset_3px_0_0_var(--foreground)]'
-            : cn('hover:bg-muted', isUnread && 'bg-muted/50'),
+          // Unread a faint neutral tint, hover a full `muted`, the open row `muted` plus
+          // a foreground bar on its leading edge. A ticked row takes a `primary` tint
+          // (the checkbox's own colour) over any of these; open and ticked keeps the bar.
+          isSelected && 'shadow-[inset_3px_0_0_var(--foreground)]',
+          isChecked
+            ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/15 dark:hover:bg-primary/20'
+            : isSelected
+              ? 'bg-muted'
+              : cn('hover:bg-muted', isUnread && 'bg-muted/50'),
         )}
       >
         {/* The avatar doubles as the row's select control (Superhuman/Gmail's own

@@ -58,6 +58,7 @@ import {
   viewableType,
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
+import { formatFullDate } from '@/lib/format-date'
 import { MessageHeader, type HeaderAddress } from '@/components/message-header'
 import {
   attributionLine,
@@ -662,7 +663,8 @@ export function MessageView({
   const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? '(unknown sender)')
   const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
   const rawDate = envelope?.date ?? headers?.date ?? ''
-  let dateLabel = rawDate
+  // formatFullDate returns unparseable input unchanged.
+  const dateLabel = rawDate ? formatFullDate(rawDate) : ''
   const headerFrom = envelope ? envelope.from.map(envelopeAddress) : headers ? parseAddressList(headers.from) : null
   const headerTo = envelope ? envelope.to.map(envelopeAddress) : parseAddressList(headers?.to)
   const headerCc = envelope ? (envelope.cc ?? []).map(envelopeAddress) : parseAddressList(headers?.cc)
@@ -677,10 +679,6 @@ export function MessageView({
     sanitized.blockedCount > 0 &&
     !allowRemote &&
     !(sender !== null && trustedSenders.state.status === 'loading')
-  const parsedDate = new Date(dateLabel)
-  if (dateLabel && !Number.isNaN(parsedDate.getTime())) {
-    dateLabel = parsedDate.toLocaleString()
-  }
 
   // A message in the Archive folder itself: Archive becomes Unarchive (move back to
   // INBOX) — archiving an already-archived message isn't a real action.

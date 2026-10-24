@@ -354,6 +354,9 @@ const BASE_STYLE =
   ':root{color-scheme:light}' +
   ':where(html){background-image:linear-gradient(transparent,transparent)}' +
   'html{overflow:auto!important}' +
+  // A neutral thumb on no track: the light scheme would paint a bright scrollbar on the
+  // dark pane, and the frame can't read the app's tokens.
+  ':where(html){scrollbar-color:rgb(128 128 128/.5) transparent;scrollbar-width:thin}' +
   'body{overflow:visible!important}' +
   ':where(body){margin:0;padding:8px;overflow-wrap:anywhere;word-break:break-word}' +
   ':where(body:not([bgcolor])){background-color:#fff}' +

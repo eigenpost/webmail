@@ -12,31 +12,9 @@
  * actually sees on their own clock, not UTC.
  */
 
-const TIME_ONLY = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-const MONTH_DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-const MONTH_DAY_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
-
-/**
- * Formats `dateInput` (a parseable date string, e.g. a message envelope's `date` field)
- * into a compact, age-appropriate label. Falls back to `dateInput` itself, unchanged,
- * when it doesn't parse as a valid date — matching `message-list.tsx`'s pre-existing
- * fallback behavior for an unparseable envelope date, so a broken/missing date never
- * renders as blank or "Invalid Date".
- */
-export function formatCompactTimestamp(dateInput: string): string {
-  const parsed = new Date(dateInput)
-  if (Number.isNaN(parsed.getTime())) return dateInput
-
-  const now = new Date()
-  const sameDay =
-    parsed.getFullYear() === now.getFullYear() &&
-    parsed.getMonth() === now.getMonth() &&
-    parsed.getDate() === now.getDate()
-  if (sameDay) return TIME_ONLY.format(parsed)
-
-  const sameYear = parsed.getFullYear() === now.getFullYear()
-  return sameYear ? MONTH_DAY.format(parsed) : MONTH_DAY_YEAR.format(parsed)
-}
+// A user setting will supply this; until then callers pass nothing.
+/** 12- or 24-hour time; undefined follows the locale. */
+export type Clock = '12h' | '24h'
 
 const formatters = new Map<string, Intl.DateTimeFormat>()
 
@@ -48,6 +26,49 @@ function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptio
     formatters.set(key, cached)
   }
   return cached
+}
+
+/**
+ * The time options every time in this module is printed with. A 24-hour clock pads the
+ * hour ("09:02"), a 12-hour one doesn't ("9:02 AM"). With no clock the locale decides
+ * both the cycle and the padding, as its own short time does (en-GB "09:02", en-US
+ * "9:02 AM"); `hour: 'numeric'` alone would print en-GB as "9:02".
+ */
+function timeOptions(locale: string | undefined, clock?: Clock): Intl.DateTimeFormatOptions {
+  if (clock) {
+    return {
+      hour: clock === '24h' ? '2-digit' : 'numeric',
+      minute: '2-digit',
+      hourCycle: clock === '24h' ? 'h23' : 'h12',
+    }
+  }
+  const nine = formatter(locale, { timeStyle: 'short' }).formatToParts(new Date(2000, 0, 1, 9))
+  const padded = nine.find((part) => part.type === 'hour')?.value.length === 2
+  return { hour: padded ? '2-digit' : 'numeric', minute: '2-digit' }
+}
+
+/**
+ * Formats `dateInput` (a parseable date string, e.g. a message envelope's `date` field)
+ * into a compact, age-appropriate label. Falls back to `dateInput` itself, unchanged,
+ * when it doesn't parse as a valid date — matching `message-list.tsx`'s pre-existing
+ * fallback behavior for an unparseable envelope date, so a broken/missing date never
+ * renders as blank or "Invalid Date".
+ */
+export function formatCompactTimestamp(dateInput: string, clock?: Clock): string {
+  const parsed = new Date(dateInput)
+  if (Number.isNaN(parsed.getTime())) return dateInput
+
+  const now = new Date()
+  const sameDay =
+    parsed.getFullYear() === now.getFullYear() &&
+    parsed.getMonth() === now.getMonth() &&
+    parsed.getDate() === now.getDate()
+  if (sameDay) return formatter(undefined, timeOptions(undefined, clock)).format(parsed)
+
+  const sameYear = parsed.getFullYear() === now.getFullYear()
+  return sameYear
+    ? formatter(undefined, { month: 'short', day: 'numeric' }).format(parsed)
+    : formatter(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(parsed)
 }
 
 /** Whole local calendar days from `earlier` to `later` (DST-safe). */
@@ -64,11 +85,11 @@ function calendarDaysBetween(earlier: Date, later: Date): number {
  * calendar days; times and names per `locale` (default the user's). Unparseable input is
  * returned unchanged.
  */
-export function formatMessageDate(date: string, now: Date = new Date(), locale?: string): string {
+export function formatMessageDate(date: string, now: Date = new Date(), locale?: string, clock?: Clock): string {
   const parsed = new Date(date)
   if (Number.isNaN(parsed.getTime())) return date
 
-  const time = formatter(locale, { hour: '2-digit', minute: '2-digit' }).format(parsed)
+  const time = formatter(locale, timeOptions(locale, clock)).format(parsed)
   const days = calendarDaysBetween(parsed, now)
   if (days === 0) return `Today ${time}`
   if (days === 1) return `Yesterday ${time}`
@@ -80,8 +101,14 @@ export function formatMessageDate(date: string, now: Date = new Date(), locale?:
 }
 
 /** Full date and time, for a date's `title`. Unparseable input is returned unchanged. */
-export function formatFullDate(date: string, locale?: string): string {
+export function formatFullDate(date: string, locale?: string, clock?: Clock): string {
   const parsed = new Date(date)
   if (Number.isNaN(parsed.getTime())) return date
-  return formatter(locale, { dateStyle: 'full', timeStyle: 'short' }).format(parsed)
+  return formatter(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    ...timeOptions(locale, clock),
+  }).format(parsed)
 }
