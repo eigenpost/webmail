@@ -13,12 +13,14 @@
  * enforcement stays server-side; this is UX, matching the former `/admin` route's
  * FR-019 comment). Quick account switching stays in `nav-user.tsx`'s account menu for
  * one-click access without leaving the mailbox — this page is where "everything else"
- * lives, per that split.
+ * lives, per that split. Appearance (`appearance-settings-section.tsx`, spec 020) is
+ * the first tab and the one shown on arrival.
  */
 import { useState } from 'react'
 import { Link } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
+import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
@@ -28,14 +30,15 @@ import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
 
-type SettingsTab = 'accounts' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
+type SettingsTab = 'appearance' | 'accounts' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
 
 export function SettingsView() {
   const { session } = useSession()
   const isAdministrator = session.status === 'authenticated' && session.isAdministrator
-  const [tab, setTab] = useState<SettingsTab>('accounts')
+  const [tab, setTab] = useState<SettingsTab>('appearance')
 
   const tabs: Array<{ id: SettingsTab; label: string }> = [
+    { id: 'appearance', label: 'Appearance' },
     { id: 'accounts', label: 'Accounts' },
     { id: 'folders', label: 'Folders' },
     { id: 'notifications', label: 'Notifications' },
@@ -76,6 +79,7 @@ export function SettingsView() {
         </nav>
 
         <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+          {tab === 'appearance' && <AppearanceSettingsSection />}
           {tab === 'accounts' && <AccountSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}

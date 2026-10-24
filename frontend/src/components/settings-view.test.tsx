@@ -5,6 +5,9 @@ import { NOTIFICATION_REASON_MS } from '@/components/notification-settings-secti
 import { SettingsView } from '@/components/settings-view'
 import type { SessionContextValue } from '@/context/session-context'
 
+vi.mock('@/components/appearance-settings-section', () => ({
+  AppearanceSettingsSection: () => <div>Appearance section content</div>,
+}))
 vi.mock('@/components/account-settings-section', () => ({
   AccountSettingsSection: () => <div>Accounts section content</div>,
 }))
@@ -53,12 +56,12 @@ function renderSettingsView() {
 }
 
 describe('SettingsView', () => {
-  it('defaults to the Accounts section', () => {
+  it('defaults to the Appearance section', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
 
     renderSettingsView()
 
-    expect(screen.getByText('Accounts section content')).toBeInTheDocument()
+    expect(screen.getByText('Appearance section content')).toBeInTheDocument()
     expect(screen.queryByText('Security section content')).not.toBeInTheDocument()
   })
 
@@ -69,7 +72,7 @@ describe('SettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Folders' }))
 
     expect(screen.getByText('Folders section content')).toBeInTheDocument()
-    expect(screen.queryByText('Accounts section content')).not.toBeInTheDocument()
+    expect(screen.queryByText('Appearance section content')).not.toBeInTheDocument()
   })
 
   it('switches to the Security section', () => {
@@ -79,7 +82,7 @@ describe('SettingsView', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Security' }))
 
     expect(screen.getByText('Security section content')).toBeInTheDocument()
-    expect(screen.queryByText('Accounts section content')).not.toBeInTheDocument()
+    expect(screen.queryByText('Appearance section content')).not.toBeInTheDocument()
   })
 
   it('switches to the Trusted senders section', () => {
