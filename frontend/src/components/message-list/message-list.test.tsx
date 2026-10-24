@@ -1699,11 +1699,14 @@ describe('MessageList', () => {
           onMessagesChanged={onMessagesChanged}
         />,
       )
-      expect(onMessagesChanged).toHaveBeenLastCalledWith(page1.map((message) => ({ folder: 'INBOX', message, uidValidity: 7 })))
+      expect(onMessagesChanged).toHaveBeenLastCalledWith(
+        page1.map((message) => ({ folder: 'INBOX', message, uidValidity: 7 })),
+        false,
+      )
 
       await searchAllFolders()
 
-      expect(onMessagesChanged).toHaveBeenLastCalledWith([archived, inInbox])
+      expect(onMessagesChanged).toHaveBeenLastCalledWith([archived, inInbox], true)
     })
   })
 

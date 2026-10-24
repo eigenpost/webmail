@@ -128,7 +128,7 @@ function ToolbarIconButton({
   disabled,
   className,
   buttonRef,
-  labelled = false,
+  labelled,
   children,
 }: {
   label: string
@@ -136,8 +136,8 @@ function ToolbarIconButton({
   disabled?: boolean
   className?: string
   buttonRef?: Ref<HTMLButtonElement>
-  /** Shows `label` beside the icon when the header has room. */
-  labelled?: boolean
+  /** Shows `label` beside the icon when the header has this much room. */
+  labelled?: LabelRoom
   children: React.ReactNode
 }) {
   return (
@@ -152,12 +152,12 @@ function ToolbarIconButton({
             onClick={onClick}
             disabled={disabled}
             aria-label={label}
-            className={cn(labelled && LABELLED_BUTTON, className)}
+            className={cn(labelled && LABELLED[labelled].button, className)}
           />
         }
       >
         {children}
-        {labelled && <span className={LABELLED_TEXT}>{label}</span>}
+        {labelled && <span className={LABELLED[labelled].text}>{label}</span>}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
@@ -281,8 +281,8 @@ type PaneAction = {
   /** A toolbar action that folds into More below its width; absent on Reply (never
    * folds) and on actions that live in More. */
   fold?: FoldSlot
-  /** Shows the label beside the icon when the header has room (Reply). */
-  labelled?: boolean
+  /** Shows the label beside the icon when the header has room (Reply, Archive, Delete). */
+  labelled?: LabelRoom
 } & (
   | { kind: 'command'; onSelect: () => void }
   | { kind: 'folders'; destinations: { value: string; label: string }[]; onPick: (value: string) => void }
@@ -299,11 +299,24 @@ const FOLDS: Record<FoldSlot, string> = {
   flag: 'hidden not-pointer-coarse:@min-[41rem]:inline-flex pointer-coarse:@min-[53rem]:inline-flex',
 }
 
-/** Reply's label shows once every toolbar action does, plus the label's own room, so
- * it is the first thing to go as the header narrows. */
-const LABELLED_BUTTON =
-  'not-pointer-coarse:@min-[45rem]:w-auto not-pointer-coarse:@min-[45rem]:gap-1.5 not-pointer-coarse:@min-[45rem]:px-2.5 pointer-coarse:@min-[57rem]:w-auto pointer-coarse:@min-[57rem]:gap-1.5 pointer-coarse:@min-[57rem]:px-3'
-const LABELLED_TEXT = 'hidden not-pointer-coarse:@min-[45rem]:inline pointer-coarse:@min-[57rem]:inline'
+/** Which labels a toolbar button shows when the header has room: Reply's first, once
+ * every toolbar action shows, plus the label's own room; then Archive's and Delete's
+ * (019 R19), so as the header narrows they go before Reply's. Coarse pointers' 44px
+ * buttons need more room. */
+type LabelRoom = 'reply' | 'actions'
+
+const LABELLED: Record<LabelRoom, { button: string; text: string }> = {
+  reply: {
+    button:
+      'not-pointer-coarse:@min-[45rem]:w-auto not-pointer-coarse:@min-[45rem]:gap-1.5 not-pointer-coarse:@min-[45rem]:px-2.5 pointer-coarse:@min-[57rem]:w-auto pointer-coarse:@min-[57rem]:gap-1.5 pointer-coarse:@min-[57rem]:px-3',
+    text: 'hidden not-pointer-coarse:@min-[45rem]:inline pointer-coarse:@min-[57rem]:inline',
+  },
+  actions: {
+    button:
+      'not-pointer-coarse:@min-[56rem]:w-auto not-pointer-coarse:@min-[56rem]:gap-1.5 not-pointer-coarse:@min-[56rem]:px-2.5 pointer-coarse:@min-[68rem]:w-auto pointer-coarse:@min-[68rem]:gap-1.5 pointer-coarse:@min-[68rem]:px-3',
+    text: 'hidden not-pointer-coarse:@min-[56rem]:inline pointer-coarse:@min-[68rem]:inline',
+  },
+}
 
 /** The line between toolbar groups. */
 const GROUP_DIVIDER = 'mx-1 h-4 w-px shrink-0 bg-border'
@@ -1178,7 +1191,7 @@ export function MessageView({
     label: string,
     icon: ReactNode,
     onSelect: () => void,
-    options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean; labelled?: boolean } = {},
+    options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean; labelled?: LabelRoom } = {},
   ): PaneAction => ({ kind: 'command', id, label, icon, onSelect, ...options })
 
   const moveAction: PaneAction | null =
@@ -1198,7 +1211,7 @@ export function MessageView({
   // More as the header narrows, from the right end; Reply stays. While rows are ticked
   // in the list only the reply group shows, unfolded, since More is gone (019 R12).
   const replyGroup: PaneAction[] = [
-    command('reply', 'Reply', <ReplyIcon />, () => void handleReply('reply'), { disabled: !loaded, labelled: true }),
+    command('reply', 'Reply', <ReplyIcon />, () => void handleReply('reply'), { disabled: !loaded, labelled: 'reply' }),
     command('replyAll', 'Reply all', <ReplyAllIcon />, () => void handleReply('replyAll'), {
       disabled: !loaded,
       fold: 'replyAll',
@@ -1212,13 +1225,14 @@ export function MessageView({
           isViewingArchive ? 'Unarchive' : 'Archive',
           isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
           () => void handleArchiveToggle(),
-          { disabled: actionPending, fold: 'archive' },
+          { disabled: actionPending, fold: 'archive', labelled: 'actions' },
         )
       : null,
     specialFolders?.trash
       ? command('delete', 'Delete', <Trash2Icon />, () => void handleDelete(), {
           disabled: actionPending,
           fold: 'delete',
+          labelled: 'actions',
         })
       : null,
     command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {

@@ -22,7 +22,7 @@ import { useConnection, useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { useSidebar } from '@/components/ui/sidebar'
 import type { SessionContextValue } from '@/context/session-context'
-import type { MessageSummary, SearchResult } from '@/lib/api-types'
+import type { Folder, MessageSummary, SearchResult } from '@/lib/api-types'
 import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
@@ -91,7 +91,7 @@ vi.mock('@/components/message-list', () => ({
       () => results ?? rows.map((message) => ({ folder: folder ?? '', message, uidValidity: 7 })),
       [results, rows, folder],
     )
-    useEffect(() => onMessagesChanged?.(shown), [shown, onMessagesChanged])
+    useEffect(() => onMessagesChanged?.(shown, results !== null), [shown, results, onMessagesChanged])
     useImperativeHandle(ref, () => ({
       removeMessage: (rowFolder, uid) => {
         const index = shown.findIndex((row) => row.folder === rowFolder && row.message.uid === uid)
@@ -716,6 +716,32 @@ describe('App reading-pane actions', () => {
     expect(screen.queryByRole('article')).not.toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
     expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
+  })
+})
+
+describe('App position label (019 R19)', () => {
+  function foldersWith(data: Folder[] | null) {
+    return { ...vi.mocked(useFolders)(''), data }
+  }
+
+  it("counts against the open folder's message count, not the rows loaded", async () => {
+    vi.mocked(useFolders).mockReturnValue(
+      foldersWith([{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 300, unseen: 0 }]),
+    )
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
+
+    expect(screen.getByText('2 of 300')).toBeInTheDocument()
+  })
+
+  it('shows only the position while the count is unknown', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    vi.mocked(useFolders).mockReturnValue(foldersWith(null))
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
+
+    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.queryByText(/ of /)).not.toBeInTheDocument()
   })
 })
 

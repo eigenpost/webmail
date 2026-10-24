@@ -277,8 +277,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // `message-view.tsx`'s Previous/Next step through it and open each neighbour in its
   // own folder (012 US1).
   useEffect(() => {
-    onMessagesChanged?.(orderShown)
-  }, [orderShown, onMessagesChanged])
+    onMessagesChanged?.(orderShown, isShowingSearchResults)
+  }, [orderShown, isShowingSearchResults, onMessagesChanged])
 
   // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
   // page (a new folder, or a reload) starts a fresh list. A failed page keeps the

@@ -979,7 +979,9 @@ describe('MessageView', () => {
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Unarchive' }))
+      const unarchive = screen.getByRole('button', { name: 'Unarchive' })
+      expect(within(unarchive).getByText('Unarchive')).toHaveClass('hidden', 'not-pointer-coarse:@min-[56rem]:inline')
+      fireEvent.click(unarchive)
 
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Archive', 42, 'INBOX', 7))
     })
@@ -2293,13 +2295,22 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
       expect(within(toolbar()).queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
     })
 
-    it('labels Reply only when the toolbar’s container has room; the others stay icons', async () => {
+    it('labels Reply when the toolbar’s container has room, then Archive and Delete; the others stay icons', async () => {
       await renderView()
       const reply = within(toolbar()).getByRole('button', { name: 'Reply' })
       expect(reply).toHaveClass('not-pointer-coarse:@min-[45rem]:w-auto', 'pointer-coarse:@min-[57rem]:w-auto')
       const label = within(reply).getByText('Reply')
       expect(label).toHaveClass('hidden', 'not-pointer-coarse:@min-[45rem]:inline', 'pointer-coarse:@min-[57rem]:inline')
-      for (const name of ['Reply all', 'Forward', 'Archive', 'Delete', 'Flag']) {
+      for (const name of ['Archive', 'Delete']) {
+        const button = within(toolbar()).getByRole('button', { name })
+        expect(button).toHaveClass('not-pointer-coarse:@min-[56rem]:w-auto', 'pointer-coarse:@min-[68rem]:w-auto')
+        expect(within(button).getByText(name)).toHaveClass(
+          'hidden',
+          'not-pointer-coarse:@min-[56rem]:inline',
+          'pointer-coarse:@min-[68rem]:inline',
+        )
+      }
+      for (const name of ['Reply all', 'Forward', 'Flag']) {
         expect(within(toolbar()).getByRole('button', { name }).textContent).toBe('')
       }
       // The container the queries answer to is the toolbar's header, not the viewport.

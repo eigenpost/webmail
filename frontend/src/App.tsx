@@ -147,6 +147,12 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // with its folder, via `onMessagesChanged`) so `message-view.tsx`'s Previous/Next
   // step through it.
   const [messageOrder, setMessageOrder] = useState<ListRow[]>([])
+  // Whether `messageOrder` holds search results (019 R19: their count is the total).
+  const [orderIsSearch, setOrderIsSearch] = useState(false)
+  const handleMessagesChanged = useCallback((rows: ListRow[], showingSearch: boolean) => {
+    setMessageOrder(rows)
+    setOrderIsSearch(showingSearch)
+  }, [])
   // Row keys (`folder:uid`) explicitly marked unread by the person, tracked
   // independently of any message's own `flags` (a snapshot that can go stale).
   // Auto-mark-read checks this set instead of trusting flags, so an explicit "mark
@@ -663,12 +669,15 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   const currentMessageIndex = selectedKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === selectedKey)
   const hasPreviousMessage = currentMessageIndex > 0
   const hasNextMessage = currentMessageIndex !== -1 && currentMessageIndex < messageOrder.length - 1
-  // "1 of 149" for the header's position readout — only meaningful once the open
-  // message has actually been found in the list `MessageList` mirrored up.
-  const messagePositionLabel =
-    currentMessageIndex !== -1 && messageOrder.length > 0
-      ? `${currentMessageIndex + 1} of ${messageOrder.length}`
-      : undefined
+  const messagePositionLabel = positionLabel(
+    currentMessageIndex,
+    orderIsSearch
+      ? messageOrder.length
+      : selectedMessage !== null && selectedMessage.folder === selectedFolder
+        ? folders?.find((f) => f.name === selectedFolder)?.exists
+        : undefined,
+    messageOrder.length,
+  )
 
   function handleSelectPreviousMessage() {
     if (!hasPreviousMessage) return
@@ -808,7 +817,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
                 folders={folders}
                 onMessageRemoved={handleMessageRemoved}
                 onFoldersChanged={refetchFolders}
-                onMessagesChanged={setMessageOrder}
+                onMessagesChanged={handleMessagesChanged}
                 onReadStateChanged={(folder, uid, read) =>
                   read ? unprotectUnread(rowKey(folder, uid)) : protectUnread(rowKey(folder, uid))
                 }
@@ -956,6 +965,16 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
 }
 
 /** The bottom message for a failed "Save draft?" → Save. */
+/** The header's position readout (019 R19): "4 of 300" with the folder's message count
+ * (or the search's result count), just "4" while that count is unknown. `index` is the
+ * open message's place in the loaded order; a total behind the loaded rows (a count not
+ * yet refreshed after new mail) is raised to them. */
+function positionLabel(index: number, total: number | undefined, loaded: number): string | undefined {
+  if (index === -1) return undefined
+  const n = index + 1
+  return total === undefined ? `${n}` : `${n} of ${Math.max(total, loaded)}`
+}
+
 function draftErrorText(err: unknown): string {
   if (err instanceof ApiError && err.code === 'imap_unavailable') return 'Server unreachable'
   if (err instanceof ApiError && err.code === 'reauth_required') return 'Sign in again'
