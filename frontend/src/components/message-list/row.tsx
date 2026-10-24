@@ -133,12 +133,14 @@ export function MessageRow({
       <div
         className={cn(
           'flex items-start gap-2 px-2 py-2 transition-colors',
+          // Keyboard focus on the row's button rings the whole row, avatar included.
+          'ring-inset ring-ring has-[>button:focus-visible]:ring-2',
           // Unread a faint neutral tint, hover a full `muted`, the open row `muted` plus
           // a foreground bar on its leading edge. A ticked row takes a `primary` tint
           // (the checkbox's own colour) over any of these; open and ticked keeps the bar.
           isSelected && 'shadow-[inset_3px_0_0_var(--foreground)]',
           isChecked
-            ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/15 dark:hover:bg-primary/20'
+            ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/20 dark:hover:bg-primary/25'
             : isSelected
               ? 'bg-muted'
               : cn('hover:bg-muted', isUnread && 'bg-muted/50'),
@@ -148,10 +150,11 @@ export function MessageRow({
             "hover the avatar to select" pattern) instead of a separate small
             checkbox competing for the same slot: it's the avatar's own circle
             with initials by default, morphing into a smaller, letter-free square
-            — the universal "this is a checkbox now" shape — on hover/focus, so
-            the shape change itself is the affordance rather than a second
-            overlaid glyph. On touch (no hover) it stays a square that keeps the
-            initials (spec 019 R8). A checked row keeps the square and shows a solid
+            — the universal "this is a checkbox now" shape — on hover with a fine
+            pointer, so the shape change itself is the affordance rather than a
+            second overlaid glyph. Keyboard focus squares it but keeps the initials
+            (the row's ring marks focus, spec 019 R16); on touch (no hover) it stays
+            a square that keeps the initials (spec 019 R8). A checked row keeps the square and shows a solid
             checkmark in the initials' place. `isSelected` (this row is the open
             message) and `selectionSize > 0` (bulk mode already active) both keep
             it squared off without needing to hover first, same reveal rule the
@@ -173,18 +176,18 @@ export function MessageRow({
           // keyboard shortcut (`handleRowKeyDown` in `list.tsx`) toggles the focused
           // row's own selection without ever needing to reach the checkbox directly.
           tabIndex={-1}
-          // `size-8` never changes — shrinking is a `group-hover`/`group-focus-
-          // within`-only transform, deliberately NOT triggered by `any-pointer-
-          // coarse` (touch) or by the persistent checked/bulk/open states, so a
-          // touch device's real tap target never drops below the resting size.
-          // On a coarse pointer an invisible `before:` square 10px out on every side
-          // makes the tap target 52px (45.5px while shrunk by focus), spec 015 FR-007.
+          // `size-8` never changes — shrinking is a `group-hover`-only transform,
+          // deliberately NOT triggered by `any-pointer-coarse` (touch) or by the
+          // persistent checked/bulk/open states, so a touch device's real tap target
+          // never drops below the resting size. On a coarse pointer an invisible
+          // `before:` square 10px out on every side makes the tap target 52px,
+          // spec 015 FR-007.
           className={cn(
             'relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,transform,background-color,color,box-shadow] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
             isChecked || selectionSize > 0 || isSelected
               ? 'rounded-lg after:rounded-lg'
               : 'rounded-full after:rounded-full group-hover:rounded-lg group-hover:after:rounded-lg group-focus-within:rounded-lg group-focus-within:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
-            'group-hover:scale-[0.875] group-focus-within:scale-[0.875]',
+            'group-hover:scale-[0.875]',
             isChecked
               ? 'bg-primary text-primary-foreground after:border-border'
               : 'bg-muted text-muted-foreground after:border-border',
@@ -202,7 +205,7 @@ export function MessageRow({
                   ? undefined
                   : selectionSize > 0
                     ? 'opacity-0'
-                    : 'group-hover:opacity-0 group-focus-within:opacity-0',
+                    : 'pointer-fine:group-hover:opacity-0',
               )}
             >
               {formatInitials(from)}
@@ -230,7 +233,7 @@ export function MessageRow({
           }}
           onClick={handleClick}
           aria-current={isSelected ? 'true' : undefined}
-          className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm"
+          className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none"
         >
           <span className="flex min-w-0 flex-1 flex-col gap-0.5">
             {/* Sender above subject (not below it) — matches every mail client's

@@ -520,8 +520,9 @@ describe('MessageList', () => {
 
       const initials = checkbox.querySelector('span')
       expect(initials?.textContent).toBe('A@')
-      expect(initials?.className).toContain('group-hover:opacity-0')
-      expect(initials?.className).toContain('group-focus-within:opacity-0')
+      // Hidden on hover with a fine pointer only; keyboard focus keeps them (spec 019 R16).
+      expect(initials?.className).toContain('pointer-fine:group-hover:opacity-0')
+      expect(initials?.className).not.toContain('group-focus-within:opacity-0')
     })
 
     it("gives the currently open row's avatar-checkbox a persistent square and no ring, without needing hover", () => {
@@ -1912,12 +1913,11 @@ describe('MessageList', () => {
 
     const allFolders: Folder[] = [folder('INBOX'), folder('Archive'), folder('Projects')]
 
-    /** Selects `optionName` from the bulk "Move to…" picker — `userEvent`, not a raw
-     * `fireEvent.click`, mirroring `copy-to-folder-dialog.test.tsx`'s own note: `@base-
-     * ui/react`'s Select popup only commits a selection from a fuller pointer sequence. */
+    /** Selects `optionName` from the bulk "Move to folder" menu, with `userEvent`'s full
+     * pointer sequence. */
     async function chooseMoveDestination(user: ReturnType<typeof userEvent.setup>, optionName: string) {
-      await user.click(screen.getByRole('combobox', { name: /move to folder/i }))
-      await user.click(await screen.findByRole('option', { name: optionName }))
+      await user.click(screen.getByRole('button', { name: /move to folder/i }))
+      await user.click(await screen.findByRole('menuitem', { name: optionName }))
     }
 
     it('toggles an individual row via its own checkbox, updating the selection count', () => {
@@ -2148,7 +2148,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
-      expect(screen.queryByRole('combobox', { name: /move to folder/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /move to folder/i })).not.toBeInTheDocument()
     })
 
     it('excludes Sent/Drafts from the "Move to…" picker — filing an arbitrary message there makes no sense', async () => {
@@ -2177,13 +2177,13 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      await user.click(screen.getByRole('combobox', { name: /move to folder/i }))
+      await user.click(screen.getByRole('button', { name: /move to folder/i }))
 
-      expect(await screen.findByRole('option', { name: 'Projects' })).toBeInTheDocument()
-      expect(screen.getByRole('option', { name: 'Presentations' })).toBeInTheDocument()
-      expect(screen.getByRole('option', { name: 'Consent Forms' })).toBeInTheDocument()
-      expect(screen.queryByRole('option', { name: 'Sent Items' })).not.toBeInTheDocument()
-      expect(screen.queryByRole('option', { name: 'Entwürfe' })).not.toBeInTheDocument()
+      expect(await screen.findByRole('menuitem', { name: 'Projects' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'Presentations' })).toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'Consent Forms' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Sent Items' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Entwürfe' })).not.toBeInTheDocument()
     })
 
     it('still allows moving a message out of Sent/Drafts to a normal folder — only Sent/Drafts as a *destination* is excluded', async () => {
@@ -3295,7 +3295,7 @@ describe('mail design pass (spec 019)', () => {
       for (const name of ['Archive', 'Delete', 'Mark read', 'Flag', 'More']) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
       }
-      expect(screen.getByRole('combobox', { name: 'Move to folder' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Move to folder' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /clear/i })).not.toBeInTheDocument()
       // The search stays.
       expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()

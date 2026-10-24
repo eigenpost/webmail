@@ -195,11 +195,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // User Story 5 (bulk actions). The last row toggled via checkbox (its
   // `${folder}:${uid}` key) is the anchor for a Shift+click range-select.
-  // `bulkMoveDest` is the Move `Select`'s own controlled value, reset after every bulk
-  // attempt.
   const [lastToggledKey, setLastToggledKey] = useState<string | null>(null)
   const [bulkPending, setBulkPending] = useState(false)
-  const [bulkMoveDest, setBulkMoveDest] = useState('')
   // A move/delete against more than `LARGE_BULK_ACTION_THRESHOLD` targets waits
   // here for confirmation instead of firing immediately — `destFolder` is only
   // meaningful for 'move' (mirrors `handleBulkAction`'s own optional param).
@@ -971,7 +968,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       }
     } finally {
       setBulkPending(false)
-      setBulkMoveDest('')
     }
   }
 
@@ -1040,8 +1036,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       isViewingArchive={isViewingArchive}
       isViewingTrash={isViewingTrash}
       moveDestinations={moveDestinations}
-      bulkMoveDest={bulkMoveDest}
-      setBulkMoveDest={setBulkMoveDest}
       handleBulkAction={handleBulkAction}
       requestBulkAction={requestBulkAction}
     />

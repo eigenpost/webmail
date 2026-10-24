@@ -30,7 +30,6 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { displayFolderName } from './helpers'
@@ -88,8 +87,6 @@ export interface SelectionBarProps {
   isViewingArchive: boolean
   isViewingTrash: boolean
   moveDestinations: Folder[]
-  bulkMoveDest: string
-  setBulkMoveDest: (value: string) => void
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
   requestBulkAction: (kind: 'move' | 'delete', destFolder?: string) => void
 }
@@ -121,8 +118,6 @@ export function SelectionBar({
   isViewingArchive,
   isViewingTrash,
   moveDestinations,
-  bulkMoveDest,
-  setBulkMoveDest,
   handleBulkAction,
   requestBulkAction,
 }: SelectionBarProps) {
@@ -144,7 +139,6 @@ export function SelectionBar({
   const folding = readAction ? [readAction, flagAction] : [flagAction]
 
   function moveTo(value: string) {
-    setBulkMoveDest(value)
     requestBulkAction('move', value)
   }
 
@@ -175,30 +169,36 @@ export function SelectionBar({
           </ToolbarIconButton>
         ))}
         {moveDestinations.length > 0 && (
-          <Select
-            value={bulkMoveDest}
-            onValueChange={(value) => {
-              if (value) moveTo(value)
-            }}
-            disabled={bulkPending}
-          >
-            <SelectTrigger
-              size="sm"
-              aria-label="Move to folder"
-              title="Move to folder"
-              className="hidden h-7 gap-0.5 px-1.5 @min-[22rem]:flex pointer-coarse:h-11! pointer-coarse:min-w-11"
-            >
-              <FolderInputIcon className="size-4" />
-              <SelectValue placeholder="Move to…" className="sr-only" />
-            </SelectTrigger>
-            <SelectContent>
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <DropdownMenuTrigger
+                    render={
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-sm"
+                        aria-label="Move to folder"
+                        disabled={bulkPending}
+                        className="hidden @min-[22rem]:inline-flex"
+                      />
+                    }
+                  />
+                }
+              >
+                <FolderInputIcon />
+              </TooltipTrigger>
+              <TooltipContent>Move to folder</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-auto">
               {moveDestinations.map((candidate) => (
-                <SelectItem key={candidate.name} value={candidate.name} title={candidate.name}>
+                <DropdownMenuItem key={candidate.name} title={candidate.name} onClick={() => moveTo(candidate.name)}>
                   <span className="truncate">{displayFolderName(candidate.name, folders)}</span>
-                </SelectItem>
+                </DropdownMenuItem>
               ))}
-            </SelectContent>
-          </Select>
+            </DropdownMenuContent>
+          </DropdownMenu>
         )}
         {specialFolders?.archive && (
           <ToolbarIconButton

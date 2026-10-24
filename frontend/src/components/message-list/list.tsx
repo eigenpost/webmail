@@ -12,6 +12,9 @@
  * - Scroll anchoring: rows inserted or removed above the first visible row keep the
  *   visible rows in place (done here rather than by the browser's `overflow-anchor`,
  *   which not every engine supports).
+ * - The open row: when the open message changes from outside the list (Prev/Next, a
+ *   deep link), its row is scrolled into view once, as soon as it is rendered. The
+ *   user scrolling first, or opening it from the list, cancels that.
  */
 import type React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
@@ -20,6 +23,8 @@ import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-type
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { cn } from '@/lib/utils'
 import { describeSearchError } from './helpers'
 import { rowKey, type ListRow } from './list-state'
 import { MessageRow } from './row'
@@ -102,6 +107,7 @@ export function MessageListBody({
   onToggleRead,
   onMove,
 }: MessageListBodyProps) {
+  const layoutMode = useLayoutMode()
   // Elements held in state (callback refs), so the effects below re-run when they mount.
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null)
@@ -156,6 +162,39 @@ export function MessageListBody({
     }
     viewport.addEventListener('scroll', onScroll, { passive: true })
     return () => viewport.removeEventListener('scroll', onScroll)
+  }, [viewport])
+
+  // The open row, scrolled into view once per open message: `revealedKey` is the key
+  // already dealt with (scrolled to, opened from the list, or given up on because the
+  // user scrolled while its page was still loading).
+  const revealedKey = useRef<string | null>(null)
+  const selectedKeyRef = useRef(selectedKey)
+  useLayoutEffect(() => {
+    selectedKeyRef.current = selectedKey
+    if (selectedKey === null) {
+      revealedKey.current = null
+      return
+    }
+    if (!viewport || revealedKey.current === selectedKey) return
+    const el = findRow(viewport, selectedKey)
+    if (!el) return
+    revealedKey.current = selectedKey
+    scrollToNearest(viewport, el)
+    anchor.current = firstVisibleRow(viewport)
+  }, [viewport, selectedKey, shownRows])
+  useEffect(() => {
+    if (!viewport) return
+    // Only input from the user counts, not the list's own scrolling (anchoring). The
+    // scroll area's root also holds its scrollbar.
+    const area = viewport.parentElement ?? viewport
+    const onUserScroll = () => {
+      revealedKey.current = selectedKeyRef.current
+    }
+    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
+    for (const name of events) area.addEventListener(name, onUserScroll, { passive: true })
+    return () => {
+      for (const name of events) area.removeEventListener(name, onUserScroll)
+    }
   }, [viewport])
 
   /** Arrow-key roving navigation plus a small set of Gmail-style single-letter
@@ -255,7 +294,11 @@ export function MessageListBody({
         registerButton={registerRowButton}
         onFocusRow={setActiveRowKey}
         onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, key)}
-        onSelectMessage={onSelectMessage}
+        onSelectMessage={(selected, selectedFolder) => {
+          // Opened from the list: the row is already where the user is looking.
+          revealedKey.current = key
+          onSelectMessage(selected, selectedFolder)
+        }}
       />
     )
   }
@@ -363,9 +406,9 @@ export function MessageListBody({
 
   return (
     <ScrollArea className="min-h-0 flex-1" viewportRef={setViewport} viewportClassName="[overflow-anchor:none]">
-      {/* Below 768 px the floating Compose button (App.tsx) sits over the list's end:
-          room under the last row lets it scroll clear. */}
-      <div className="max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))]">{body}</div>
+      {/* On phones the floating Compose button (App.tsx: 3.5rem, 1rem above the safe
+          area) sits over the list's end: room under the last row lets it scroll clear. */}
+      <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
     </ScrollArea>
   )
 }
@@ -388,6 +431,15 @@ function findRow(viewport: HTMLElement, key: string): HTMLElement | undefined {
 
 function rowTop(viewport: HTMLElement, el: HTMLElement): number {
   return el.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+}
+
+/** Scrolls `viewport` the least needed to show all of `el` (`block: 'nearest'`), without
+ * scrolling any outer container. */
+function scrollToNearest(viewport: HTMLElement, el: HTMLElement) {
+  const view = viewport.getBoundingClientRect()
+  const rect = el.getBoundingClientRect()
+  if (rect.top < view.top) viewport.scrollTop += rect.top - view.top
+  else if (rect.bottom > view.bottom) viewport.scrollTop += Math.min(rect.bottom - view.bottom, rect.top - view.top)
 }
 
 function firstVisibleRow(viewport: HTMLElement): { key: string; top: number } | null {
