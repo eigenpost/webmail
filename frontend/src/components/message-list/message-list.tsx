@@ -342,12 +342,34 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (list.stale) reloadList()
   }, [list.stale, reloadList])
 
-  // The same for the search results: the search runs again on a new generation.
-  useEffect(() => {
-    if (!search.stale) return
+  // Runs the search again on a new generation.
+  const reloadSearch = useCallback(() => {
     resetSearch()
     refetchSearch()
-  }, [search.stale, resetSearch, refetchSearch])
+  }, [resetSearch, refetchSearch])
+
+  // The same for the search results.
+  useEffect(() => {
+    if (search.stale) reloadSearch()
+  }, [search.stale, reloadSearch])
+
+  // Removals (actions, the pane, live events) emptied the loaded rows while older mail
+  // remains: load-more needs a last row for its cursor, so start again from the first
+  // page. Not during a load (initial, reload or load-more: `loading`/`pageBusy`) nor
+  // after a failure; a really empty folder reloads as one page with `hasMore` false,
+  // so this cannot repeat. Keyed on `list.pages` too, so a page that lands without
+  // adding rows is checked again. Search results load as one page (`hasMore` false).
+  const loadedRowsGone =
+    folder !== null &&
+    list.rows.length === 0 &&
+    list.pages.hasMore &&
+    !list.pages.loading &&
+    list.pages.error === null &&
+    !list.stale
+  useEffect(() => {
+    if (!loadedRowsGone || pageBusy.current) return
+    reloadList()
+  }, [loadedRowsGone, list.pages, reloadList])
 
   /** The generation each list is on when an action starts. */
   function currentGenerations(): Generations {
@@ -637,6 +659,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       // it back is still a move) — reflect that rather than resurrecting the stale
       // pre-move UID, which would desync this row from what's really in the mailbox.
       const restoredMessage = restored.newUid !== null ? { ...undo.message, uid: restored.newUid } : undo.message
+      // The list reloaded meanwhile: its page may predate the move, so load it again.
+      if (generation !== (undo.fromSearch ? searchGeneration.current : listGeneration.current)) {
+        if (undo.fromSearch) reloadSearch()
+        else reloadList()
+        onFoldersChanged?.()
+        return
+      }
       dispatchTo(undo.fromSearch)({
         type: 'liveNew',
         generation,
@@ -692,11 +721,21 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       if (item.inSearch) restoredToSearch.push(row)
     })
 
+    // A list that reloaded meanwhile would drop these rows as stale, and its page may
+    // predate the moves: load it again instead.
     if (restoredToList.length > 0) {
-      listDispatch({ type: 'liveNew', generation: generations.list, rows: restoredToList })
+      if (generations.list === listGeneration.current) {
+        listDispatch({ type: 'liveNew', generation: generations.list, rows: restoredToList })
+      } else {
+        reloadList()
+      }
     }
     if (restoredToSearch.length > 0) {
-      searchDispatch({ type: 'liveNew', generation: generations.search, rows: restoredToSearch })
+      if (generations.search === searchGeneration.current) {
+        searchDispatch({ type: 'liveNew', generation: generations.search, rows: restoredToSearch })
+      } else {
+        reloadSearch()
+      }
     }
 
     if (failedCount > 0) {
