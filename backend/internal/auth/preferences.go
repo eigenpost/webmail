@@ -53,6 +53,42 @@ var preferenceRules = map[string]preferenceRule{
 	"clock":        oneOf("locale", "12h", "24h"),
 	"sidebarWidth": wholeNumberIn(192, 320),
 	"listWidth":    wholeNumberIn(288, 640),
+
+	"textSize":           oneOf("small", "default", "large"),
+	"senderPictures":     jsonBoolean(),
+	"previewLine":        jsonBoolean(),
+	"readingPane":        oneOf("right", "off"),
+	"contrast":           oneOf("standard", "high"),
+	"reduceMotion":       oneOf("system", "always"),
+	"markRead":           oneOf("open", "delay", "manual"),
+	"afterMove":          oneOf("next", "previous", "list"),
+	"remoteImages":       oneOf("ask", "always"),
+	"recipientsExpanded": jsonBoolean(),
+	"plainTextFont":      oneOf("proportional", "monospace"),
+	"startFolder":        oneOf("inbox", "last"),
+	"unreadCounts":       jsonBoolean(),
+	"confirmDelete":      oneOf("always", "several", "never"),
+	"undoSeconds":        wholeNumberOf(5, 10, 20),
+	"swipeLeft":          oneOf(swipeActions...),
+	"swipeRight":         oneOf(swipeActions...),
+	"shortcuts":          jsonBoolean(),
+}
+
+// swipeActions are the values of swipeLeft and swipeRight.
+var swipeActions = []string{"none", "archive", "delete", "read", "flag"}
+
+// jsonBoolean accepts only the JSON literals true and false; "true", 1
+// and the like are refused.
+func jsonBoolean() preferenceRule {
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		switch string(bytes.TrimSpace(raw)) {
+		case "true":
+			return json.RawMessage("true"), nil
+		case "false":
+			return json.RawMessage("false"), nil
+		}
+		return nil, errors.New("must be true or false")
+	}
 }
 
 func oneOf(values ...string) preferenceRule {
@@ -76,18 +112,42 @@ func oneOf(values ...string) preferenceRule {
 func wholeNumberIn(lowest, highest int) preferenceRule {
 	return func(raw json.RawMessage) (json.RawMessage, error) {
 		reason := fmt.Errorf("must be a whole number from %d to %d", lowest, highest)
-		// json.Number would also take "400" (a quoted number); only a
-		// number literal is a number here.
-		trimmed := bytes.TrimSpace(raw)
-		if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
+		n, ok := wholeNumber(raw)
+		if !ok || n < float64(lowest) || n > float64(highest) {
 			return nil, reason
 		}
-		f, err := strconv.ParseFloat(string(trimmed), 64)
-		if err != nil || math.Trunc(f) != f || f < float64(lowest) || f > float64(highest) {
-			return nil, reason
-		}
-		return json.RawMessage(strconv.Itoa(int(f))), nil
+		return json.RawMessage(strconv.Itoa(int(n))), nil
 	}
+}
+
+// wholeNumberOf accepts a JSON number equal to one of values, read the way
+// wholeNumberIn reads one (10.0 counts as 10 and is stored as 10).
+func wholeNumberOf(values ...int) preferenceRule {
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		if n, ok := wholeNumber(raw); ok {
+			for _, v := range values {
+				if n == float64(v) {
+					return json.RawMessage(strconv.Itoa(v)), nil
+				}
+			}
+		}
+		return nil, fmt.Errorf("must be one of %v", values)
+	}
+}
+
+// wholeNumber reads a JSON number literal with no fractional part.
+// json.Number would also take "400" (a quoted number); only a number
+// literal is a number here.
+func wholeNumber(raw json.RawMessage) (float64, bool) {
+	trimmed := bytes.TrimSpace(raw)
+	if len(trimmed) == 0 || (trimmed[0] != '-' && (trimmed[0] < '0' || trimmed[0] > '9')) {
+		return 0, false
+	}
+	f, err := strconv.ParseFloat(string(trimmed), 64)
+	if err != nil || math.IsInf(f, 0) || math.Trunc(f) != f {
+		return 0, false
+	}
+	return f, true
 }
 
 // ParsePreferencesPatch reads a PATCH body: a JSON object whose fields are
