@@ -131,7 +131,7 @@ describe('FolderSettingsSection', () => {
 
     render(<FolderSettingsSection />)
 
-    expect(screen.getByText('INBOX')).toBeInTheDocument()
+    expect(screen.getByText('Inbox')).toHaveAttribute('title', 'INBOX')
     expect(screen.getByText('Sent')).toBeInTheDocument()
     expect(screen.getByText('Receipts')).toBeInTheDocument()
 
@@ -298,13 +298,13 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const inboxRow = screen.getByText('INBOX').closest('li')!
+      const inboxRow = screen.getByText('Inbox').closest('li')!
 
-      expect(within(inboxRow).getByRole('button', { name: 'Rename INBOX' })).toBeDisabled()
-      expect(within(inboxRow).getByRole('button', { name: 'Delete INBOX' })).toBeDisabled()
+      expect(within(inboxRow).getByRole('button', { name: 'Rename Inbox' })).toBeDisabled()
+      expect(within(inboxRow).getByRole('button', { name: 'Delete Inbox' })).toBeDisabled()
 
-      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Rename INBOX' }))
-      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Delete INBOX' }))
+      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Rename Inbox' }))
+      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Delete Inbox' }))
       expect(renameFolder).not.toHaveBeenCalled()
       expect(deleteFolder).not.toHaveBeenCalled()
     })
@@ -313,8 +313,8 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const inboxRow = screen.getByText('INBOX').closest('li')!
-      fireEvent.focus(within(inboxRow).getByRole('button', { name: 'Delete INBOX' }))
+      const inboxRow = screen.getByText('Inbox').closest('li')!
+      fireEvent.focus(within(inboxRow).getByRole('button', { name: 'Delete Inbox' }))
 
       expect(await screen.findByText("This is a protected folder and can't be deleted.")).toBeInTheDocument()
     })
@@ -329,10 +329,10 @@ describe('FolderSettingsSection', () => {
       )
 
       render(<FolderSettingsSection />)
-      const trashRow = screen.getByText('Deleted Items').closest('li')!
+      const trashRow = screen.getByText('Trash').closest('li')!
 
-      expect(within(trashRow).getByRole('button', { name: 'Rename Deleted Items' })).toBeDisabled()
-      expect(within(trashRow).getByRole('button', { name: 'Delete Deleted Items' })).toBeDisabled()
+      expect(within(trashRow).getByRole('button', { name: 'Rename Trash' })).toBeDisabled()
+      expect(within(trashRow).getByRole('button', { name: 'Delete Trash' })).toBeDisabled()
     })
   })
 

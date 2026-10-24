@@ -38,6 +38,9 @@
  * control. `useFolderActions.createFolder`'s `parent` argument still accepts a nested
  * parent, so a parent picker can be added here later without any hook/API change.
  *
+ * Rows show `folderDisplayName` ("INBOX" → "Inbox"); the server name stays the key, the
+ * row's `title` and the rename field's starting value, since rename takes a server name.
+ *
  * The subscribed toggle reflects `folder.attributes` for `\Subscribed` (RFC 5258).
  * Servers without LIST-EXTENDED (e.g. the dev Greenmail) never report it; the folders
  * reply then says `subscriptionKnown: false` and no toggles are shown, since every one
@@ -74,6 +77,7 @@ import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
+import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { AccountListItem, Folder, SpecialFolders } from '@/lib/api-types'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
@@ -86,6 +90,10 @@ function isProtectedFolder(name: string, specialFolders: SpecialFolders | null):
   if (name.toLowerCase() === 'inbox') return true
   if (!specialFolders) return false
   return name === specialFolders.trash || name === specialFolders.archive
+}
+
+function displayName(folder: Folder): string {
+  return folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))
 }
 
 function accountLabel(account: AccountListItem): string {
@@ -121,6 +129,8 @@ export function FolderSettingsSection() {
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const deleteFolderEntry = folders?.find((folder) => folder.name === deleteTarget)
+  const deleteLabel = deleteFolderEntry ? displayName(deleteFolderEntry) : deleteTarget
 
   function closeAddDialog(open: boolean) {
     setAddOpen(open)
@@ -260,10 +270,13 @@ export function FolderSettingsSection() {
                 const isSubscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
                 const rowPending = actions.state.status === 'pending' && actions.state.folder === folder.name
                 const switchId = `${formId}-subscribed-${folder.name}`
+                const label = displayName(folder)
 
                 return (
                   <li key={folder.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 text-sm sm:flex-nowrap">
-                    <span className="w-full min-w-0 truncate sm:w-auto sm:flex-1">{folder.name}</span>
+                    <span className="w-full min-w-0 truncate sm:w-auto sm:flex-1" title={folder.name}>
+                      {label}
+                    </span>
 
                     {subscriptionKnown && (
                       <div className="flex shrink-0 items-center gap-1.5">
@@ -278,7 +291,7 @@ export function FolderSettingsSection() {
                           // The visible "Subscribed" text stays (sighted users already
                           // have the folder name in the same row) but this aria-label
                           // takes over as the announced name.
-                          aria-label={`${folder.name} subscribed`}
+                          aria-label={`${label} subscribed`}
                           onCheckedChange={(checked) => void handleSubscribedChange(folder.name, checked)}
                         />
                         <Label htmlFor={switchId} className="font-normal text-muted-foreground">
@@ -298,7 +311,7 @@ export function FolderSettingsSection() {
                               variant="ghost"
                               size="sm"
                               disabled
-                              aria-label={`Rename ${folder.name}`}
+                              aria-label={`Rename ${label}`}
                             />
                           }
                         >
@@ -313,7 +326,7 @@ export function FolderSettingsSection() {
                         size="sm"
                         onClick={() => openRenameDialog(folder)}
                         disabled={rowPending}
-                        aria-label={`Rename ${folder.name}`}
+                        aria-label={`Rename ${label}`}
                       >
                         Rename
                       </Button>
@@ -328,7 +341,7 @@ export function FolderSettingsSection() {
                               variant="ghost"
                               size="sm"
                               disabled
-                              aria-label={`Delete ${folder.name}`}
+                              aria-label={`Delete ${label}`}
                             />
                           }
                         >
@@ -343,7 +356,7 @@ export function FolderSettingsSection() {
                         size="sm"
                         onClick={() => setDeleteTarget(folder.name)}
                         disabled={rowPending}
-                        aria-label={`Delete ${folder.name}`}
+                        aria-label={`Delete ${label}`}
                       >
                         Delete
                       </Button>
@@ -434,7 +447,7 @@ export function FolderSettingsSection() {
       <AlertDialog open={deleteTarget !== null} onOpenChange={closeDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete &quot;{deleteTarget}&quot;?</AlertDialogTitle>
+            <AlertDialogTitle>Delete &quot;{deleteLabel}&quot;?</AlertDialogTitle>
             <AlertDialogDescription>Its messages are deleted too. This can&apos;t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
