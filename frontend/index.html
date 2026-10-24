@@ -7,25 +7,28 @@
     <title>Imapio</title>
     <script>
       // Keep the keys in sync with LOCAL_KEY and LEGACY_THEME_KEY in
-      // src/lib/preferences.ts. Runs before paint so the theme never flashes. The copy's
-      // pending change wins over its prefs (null = removed); the old key is read only
-      // until the app moves it into the copy.
+      // src/lib/preferences.ts. Runs before paint so theme and density never flash. The
+      // copy's pending change wins over its prefs (null = removed); the old key is read
+      // only until the app moves it into the copy.
       (function () {
         var theme = null;
+        var density = null;
         try {
           var copy = JSON.parse(localStorage.getItem('imapio-preferences') || 'null');
-          if (copy && typeof copy === 'object') {
-            if (copy.pending && typeof copy.pending === 'object' && 'theme' in copy.pending) theme = copy.pending.theme;
-            else if (copy.prefs && typeof copy.prefs === 'object' && 'theme' in copy.prefs) theme = copy.prefs.theme;
-            else theme = localStorage.getItem('imapio-theme');
-          } else {
-            theme = localStorage.getItem('imapio-theme');
-          }
+          var pending = copy && typeof copy === 'object' && copy.pending && typeof copy.pending === 'object' ? copy.pending : {};
+          var prefs = copy && typeof copy === 'object' && copy.prefs && typeof copy.prefs === 'object' ? copy.prefs : {};
+          if ('theme' in pending) theme = pending.theme;
+          else if ('theme' in prefs) theme = prefs.theme;
+          else theme = localStorage.getItem('imapio-theme');
+          if ('density' in pending) density = pending.density;
+          else if ('density' in prefs) density = prefs.density;
         } catch (e) {
-          theme = null; // storage blocked or the copy unreadable: follow the system
+          theme = null; // storage blocked or the copy unreadable: the defaults
+          density = null;
         }
         var dark = theme === 'dark' || (theme !== 'light' && matchMedia('(prefers-color-scheme: dark)').matches);
         document.documentElement.classList.toggle('dark', dark);
+        document.documentElement.setAttribute('data-density', density === 'compact' ? 'compact' : 'comfortable');
       })();
     </script>
   </head>

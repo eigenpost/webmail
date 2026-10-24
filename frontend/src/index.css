@@ -4,6 +4,9 @@
 @import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
+/* Density (spec 020 R3): `data-density` on <html>, set by the preferences provider and
+   index.html's pre-paint script. Spacing only. */
+@custom-variant compact (:where([data-density=compact]) &);
 
 @theme inline {
     --font-heading: var(--font-sans);

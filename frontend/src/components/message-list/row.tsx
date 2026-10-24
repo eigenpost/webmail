@@ -3,6 +3,7 @@ import type React from 'react'
 import { useEffect, useRef } from 'react'
 import { CheckIcon, ForwardIcon, PaperclipIcon, ReplyIcon } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
+import { useClock } from '@/hooks/use-clock'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
 import type { MessageSummary } from '@/lib/api-types'
@@ -59,6 +60,7 @@ export function MessageRow({
   onKeyDown,
   onSelectMessage,
 }: MessageRowProps) {
+  const clock = useClock()
   const isUnread = showsReadState && !message.flags.includes('\\Seen')
   const flags = message.flags.map((flag) => flag.toLowerCase())
   const isAnswered = flags.includes('\\answered')
@@ -67,7 +69,7 @@ export function MessageRow({
   const sender = message.envelope.from[0]
   // No name (or a blank one) → the address.
   const from = (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
-  const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date) : ''
+  const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date, clock) : ''
   const subjectLabel = message.envelope.subject || '(no subject)'
 
   // Long press to select on touch (spec 019 R8): a held touch ticks the row and the
@@ -132,7 +134,8 @@ export function MessageRow({
           card's own hover background as a visually disconnected sibling. */}
       <div
         className={cn(
-          'flex items-start gap-2 px-2 py-2 transition-colors',
+          // Compact (spec 020 R3): two lines, no snippet, tighter padding; about 48 px.
+          'flex items-start gap-2 px-2 py-2 transition-colors compact:py-1',
           // Keyboard focus on the row's button rings the whole row, avatar included.
           'ring-inset ring-ring has-[>button:focus-visible]:ring-2',
           // Unread a faint neutral tint, hover a full `muted`, the open row `muted` plus
@@ -235,7 +238,7 @@ export function MessageRow({
           aria-current={isSelected ? 'true' : undefined}
           className="flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none"
         >
-          <span className="flex min-w-0 flex-1 flex-col gap-0.5">
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 compact:gap-0">
             {/* Sender above subject (not below it) — matches every mail client's
                 own convention for "who is this from" being the first thing read. */}
             <span className="flex w-full items-center gap-1.5">
@@ -280,10 +283,10 @@ export function MessageRow({
             {message.previewPending ? (
               // The preview is on its way (deferred previews, specs/010): hold its
               // line so the row does not grow when it arrives.
-              <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
+              <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted compact:hidden" />
             ) : (
               message.snippet && (
-                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+                <span className="w-full min-w-0 truncate text-xs text-muted-foreground compact:hidden">{message.snippet}</span>
               )
             )}
           </span>

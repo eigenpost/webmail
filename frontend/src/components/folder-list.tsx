@@ -130,13 +130,13 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
               aria-label={unread > 0 ? `${label}, ${unread} unread` : label}
               onClick={() => onSelectFolder(folder.name)}
               tooltip={{ children: label, hidden: !iconOnly }}
-              className={cn(RAIL_BUTTON, !iconOnly && unread > 0 && 'pr-10')}
+              className={cn(RAIL_BUTTON, !iconOnly && 'compact:not-pointer-coarse:h-8', !iconOnly && unread > 0 && 'pr-10')}
             >
               <Icon />
               {!iconOnly && <span title={label !== folder.name ? folder.name : undefined}>{label}</span>}
             </SidebarMenuButton>
             {!iconOnly && unread > 0 && (
-              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5 text-xs">
+              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5 text-xs compact:not-pointer-coarse:top-1.5">
                 {count}
               </SidebarMenuBadge>
             )}

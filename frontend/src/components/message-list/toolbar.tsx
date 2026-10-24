@@ -313,7 +313,7 @@ export function MessageListHeader({
   setSearchScope,
 }: MessageListHeaderProps) {
   return (
-    <div className="flex flex-col gap-2 border-b p-3">
+    <div className="flex flex-col gap-2 border-b p-3 compact:gap-1.5 compact:py-2">
       {/* One fixed-height row, so swapping title and selection bar never moves the list.
           It is also the container the selection bar folds by. */}
       <div className="@container flex h-8 min-w-0 items-center gap-1 pointer-coarse:h-11">

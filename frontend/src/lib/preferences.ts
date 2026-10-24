@@ -227,3 +227,10 @@ export function followSystemTheme(): () => void {
   mql.addEventListener('change', handleChange)
   return () => mql.removeEventListener('change', handleChange)
 }
+
+// --- Density on <html> -------------------------------------------------------------
+
+/** Sets `data-density` on `<html>`; the `compact:` variant in `index.css` reads it. */
+export function applyDensity(density: Density): void {
+  document.documentElement.dataset.density = density
+}

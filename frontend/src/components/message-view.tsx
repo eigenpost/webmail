@@ -59,6 +59,7 @@ import {
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
 import { formatFullDate } from '@/lib/format-date'
+import { useClock } from '@/hooks/use-clock'
 import { MessageHeader, type HeaderAddress } from '@/components/message-header'
 import {
   attributionLine,
@@ -561,6 +562,7 @@ export function MessageView({
   const abortRef = useRef<AbortController | null>(null)
   // Back is for the one-pane layout only (below 1024 px, spec 015).
   const layoutMode = useLayoutMode()
+  const clock = useClock()
   const showBack = onBack !== undefined && layoutMode !== 'desktop'
   // Phones get the compact header (019 R15): the mail keeps most of the screen.
   const compact = layoutMode === 'phone'
@@ -685,7 +687,7 @@ export function MessageView({
   const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
   const rawDate = envelope?.date ?? headers?.date ?? ''
   // formatFullDate returns unparseable input unchanged.
-  const dateLabel = rawDate ? formatFullDate(rawDate) : ''
+  const dateLabel = rawDate ? formatFullDate(rawDate, undefined, clock) : ''
   const headerFrom = envelope ? envelope.from.map(envelopeAddress) : headers ? parseAddressList(headers.from) : null
   const headerTo = envelope ? envelope.to.map(envelopeAddress) : parseAddressList(headers?.to)
   const headerCc = envelope ? (envelope.cc ?? []).map(envelopeAddress) : parseAddressList(headers?.cc)
@@ -938,7 +940,7 @@ export function MessageView({
     const quoted =
       text === null
         ? ''
-        : `\n\n${attributionLine(original.date, original.from, undefined, undefined)}\n${text
+        : `\n\n${attributionLine(original.date, original.from, undefined, undefined, clock)}\n${text
             .split(/\r?\n/)
             .map((line) => `> ${line}`)
             .join('\n')}`

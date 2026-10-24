@@ -4,6 +4,7 @@ import { PreferencesContext, type PreferencesValue } from '@/context/preferences
 import { useSession } from '@/hooks/use-session'
 import { ApiError, getPreferences, patchPreferences } from '@/lib/api'
 import {
+  applyDensity,
   applyTheme,
   followSystemTheme,
   isValidPreference,
@@ -86,6 +87,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   const theme = preferenceOf(preferences, 'theme')
   useEffect(() => applyTheme(theme), [theme])
   useEffect(() => (theme === 'system' ? followSystemTheme() : undefined), [theme])
+  const density = preferenceOf(preferences, 'density')
+  useEffect(() => applyDensity(density), [density])
 
   const value = useMemo<PreferencesValue>(
     () => ({ preferences, setPreference, resetLayout }),
