@@ -3,6 +3,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"time"
 
@@ -311,6 +312,20 @@ type Store interface {
 	// RemoveTrustedSender removes address from userID's trusted senders.
 	// Removing an address that isn't there is not an error.
 	RemoveTrustedSender(ctx context.Context, userID string, address string) error
+
+	// GetPreferences returns userID's preferences document (spec 020) and
+	// when it was last changed. A User with nothing saved gets an empty,
+	// non-nil document and a nil time.
+	GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error)
+
+	// PatchPreferences merges patch into userID's document (see
+	// MergePreferences: a field replaces the stored one, null removes it)
+	// and returns the result. The read, merge and write are one atomic
+	// step, so concurrent patches to different fields all survive. A patch
+	// MergePreferences refuses returns its *InvalidPreferenceError and
+	// changes nothing. An empty patch writes nothing. An unknown userID
+	// returns an error wrapping ErrUserNotFound.
+	PatchPreferences(ctx context.Context, userID string, patch map[string]json.RawMessage) (Preferences, *time.Time, error)
 }
 
 // checkSMTPSettings enforces UpdateMailAccountServers' all-or-nothing SMTP

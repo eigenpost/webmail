@@ -465,3 +465,11 @@ func TestPostgresStore_Integration_TrustedSenders(t *testing.T) {
 	store := integrationStore(t)
 	checkTrustedSendersStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
 }
+
+// TestPostgresStore_Integration_Preferences runs the preferences Store
+// contract (preferences_test.go) against 0004_user_preferences, including
+// concurrent patches to different fields of one row.
+func TestPostgresStore_Integration_Preferences(t *testing.T) {
+	store := integrationStore(t)
+	checkPreferencesStore(t, store, fmt.Sprintf("%d", time.Now().UnixNano()))
+}
