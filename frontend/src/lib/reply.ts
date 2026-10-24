@@ -6,7 +6,7 @@
  */
 
 import type { MessageStructureHeaders } from '@/lib/api-types'
-import type { Clock } from '@/lib/format-date'
+import { type Clock, timeOptions } from '@/lib/format-date'
 
 /** One mailbox from an address header. `name` is empty when the header had none. */
 export interface Address {
@@ -269,12 +269,11 @@ export function attributionLine(
   const name = senderName(fromHeader)
   const date = parseDateHeader(dateHeader)
   if (date === null) return `${name} wrote:`
-  const formatted = new Intl.DateTimeFormat(locale, {
-    dateStyle: 'medium',
-    timeStyle: 'short',
-    timeZone,
-    ...(clock ? { hourCycle: clock === '12h' ? 'h12' : 'h23' } : {}),
-  }).format(date)
+  // With no clock the locale's own medium date + short time stands. With a clock the time
+  // uses the same options as every other time (format-date.ts), so 12h never pads the hour.
+  const formatted = clock
+    ? `${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(date)}, ${new Intl.DateTimeFormat(locale, { ...timeOptions(locale, clock), timeZone }).format(date)}`
+    : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date)
   return `On ${formatted}, ${name} wrote:`
 }
 

@@ -241,7 +241,7 @@ describe('attributionLine', () => {
     expect(attributionLine(date, from, 'en-GB', 'UTC', '24h')).toBe('On 20 Oct 2026, 07:30, Alice wrote:')
     expect(attributionLine(date, from, 'en-US', 'UTC', '24h')).toBe('On Oct 20, 2026, 07:30, Alice wrote:')
     expect(plain(attributionLine(date, from, 'en-US', 'UTC', '12h'))).toBe('On Oct 20, 2026, 7:30 AM, Alice wrote:')
-    expect(plain(attributionLine(date, from, 'en-GB', 'UTC', '12h'))).toMatch(/^On 20 Oct 2026, 0?7:30 am, Alice wrote:$/)
+    expect(plain(attributionLine(date, from, 'en-GB', 'UTC', '12h'))).toBe('On 20 Oct 2026, 7:30 am, Alice wrote:')
     expect(attributionLine('not a date', from, 'en-GB', 'UTC', '12h')).toBe('Alice wrote:')
   })
 })

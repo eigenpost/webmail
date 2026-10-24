@@ -34,7 +34,7 @@ function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptio
  * both the cycle and the padding, as its own short time does (en-GB "09:02", en-US
  * "9:02 AM"); `hour: 'numeric'` alone would print en-GB as "9:02".
  */
-function timeOptions(locale: string | undefined, clock?: Clock): Intl.DateTimeFormatOptions {
+export function timeOptions(locale: string | undefined, clock?: Clock): Intl.DateTimeFormatOptions {
   if (clock) {
     return {
       hour: clock === '24h' ? '2-digit' : 'numeric',
