@@ -8,7 +8,17 @@
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
  */
-import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -165,7 +175,16 @@ function ToolbarIconButton({
   )
 }
 
+/** The reply group for `App.tsx`'s keyboard shortcuts (spec 020 R6): the toolbar's own
+ * handlers, doing nothing until the message has loaded (when the toolbar enables them). */
+export interface MessageViewHandle {
+  reply: () => void
+  replyAll: () => void
+  forward: () => void
+}
+
 export interface MessageViewProps {
+  ref?: Ref<MessageViewHandle>
   accountId: string
   /** The folder the open message lives in (a search result's own folder, which may
    * differ from the folder open in the list). */
@@ -500,6 +519,7 @@ function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAc
 }
 
 export function MessageView({
+  ref,
   accountId,
   folder,
   uid,
@@ -649,6 +669,24 @@ export function MessageView({
     const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
     return { blockedCount: result.blockedCount, document: buildMailDocument(result.html, { remote: allowRemote }) }
   }, [htmlBody, allowRemote])
+
+  // Here, above the early returns, as hooks must be. `ready` is exactly the render that
+  // shows the toolbar with Reply enabled, so the handlers below never run for a render
+  // that returned early.
+  useImperativeHandle(ref, () => {
+    const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+    return {
+      reply: () => {
+        if (ready) void handleReply('reply')
+      },
+      replyAll: () => {
+        if (ready) void handleReply('replyAll')
+      },
+      forward: () => {
+        if (ready) void handleForward()
+      },
+    }
+  })
 
   if (gone && movingKey !== openKey) {
     return (

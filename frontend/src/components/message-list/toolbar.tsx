@@ -1,7 +1,7 @@
 /** The list header: the folder name and search, or, while rows are ticked, the selection
  * bar with the bulk actions in its place (spec 019 R7). */
 import type React from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -294,6 +294,7 @@ export interface MessageListHeaderProps {
   onEmptyTrash?: () => void
   searchQuery: string
   setSearchQuery: (value: string) => void
+  searchInputRef?: Ref<HTMLInputElement>
   trimmedSearchQuery: string
   searchScope: SearchScope
   setSearchScope: (scope: SearchScope) => void
@@ -308,6 +309,7 @@ export function MessageListHeader({
   onEmptyTrash,
   searchQuery,
   setSearchQuery,
+  searchInputRef,
   trimmedSearchQuery,
   searchScope,
   setSearchScope,
@@ -350,6 +352,7 @@ export function MessageListHeader({
       <div className="relative">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={searchInputRef}
           type="search"
           placeholder="Search mail"
           value={searchQuery}

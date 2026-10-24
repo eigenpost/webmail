@@ -466,6 +466,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     searchDispatch({ type: 'flagsSet', keys: [key], add, remove })
   }
 
+  const searchInputRef = useRef<HTMLInputElement>(null)
+
   // No deps array: the handle reads this render's lists and `folder`.
   useImperativeHandle(ref, () => ({
     removeMessage: (rowFolder, uid) => {
@@ -505,6 +507,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       if (folder === null || pageBusy.current || list.pages.error === null || list.rows.length > 0) return
       reloadList()
     },
+    focusSearch: () => searchInputRef.current?.focus(),
     applyLive: {
       insert: (rows, rowsUidValidity) => {
         if (folder === null) return
@@ -1058,6 +1061,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           onEmptyTrash={isViewingTrash ? () => setEmptyTrashOpen(true) : undefined}
           searchQuery={searchQuery}
           setSearchQuery={changeSearchQuery}
+          searchInputRef={searchInputRef}
           trimmedSearchQuery={trimmedSearchQuery}
           searchScope={searchScope}
           setSearchScope={changeSearchScope}

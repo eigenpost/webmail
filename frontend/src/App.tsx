@@ -8,7 +8,7 @@ import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/co
 import { LoginScreen } from '@/components/login-screen'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
-import { MessageView } from '@/components/message-view'
+import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
@@ -36,6 +36,7 @@ import { SessionProvider } from '@/context/session-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
+import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useLiveFolder } from '@/hooks/use-live-folder'
@@ -207,6 +208,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // is inert since a UID is never reused within a folder (UIDVALIDITY).
   const [protectedUnreadKeys, setProtectedUnreadKeys] = useState<Set<string>>(new Set())
   const messageListRef = useRef<MessageListHandle>(null)
+  const messageViewRef = useRef<MessageViewHandle>(null)
   // Rows are ticked in the list: the reading pane keeps only navigation and the reply
   // group (019 R12). The selection itself stays in the list's reducer.
   const [listSelecting, setListSelecting] = useState(false)
@@ -834,6 +836,19 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
   // Phones have no rail: Compose floats over the list pane (spec 019 R8).
   const floatingCompose = layoutMode === 'phone' && pane === 'list'
 
+  // The keyboard shortcuts list (`?`, spec 020 R6).
+  const [, setShortcutsOpen] = useState(false)
+  // The reading pane's reply group is reachable while its toolbar is on screen.
+  const messageShown = hasOpenMessage && mainShown && (!composing || composeDocked)
+  useGlobalShortcuts({
+    onCompose: handleCompose,
+    onReply: messageShown ? () => messageViewRef.current?.reply() : undefined,
+    onReplyAll: messageShown ? () => messageViewRef.current?.replyAll() : undefined,
+    onForward: messageShown ? () => messageViewRef.current?.forward() : undefined,
+    onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
+    onShowShortcuts: () => setShortcutsOpen(true),
+  })
+
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
       <OpenMessageContext value={openFromOutside}>
@@ -948,6 +963,7 @@ function MailboxView({ accountId, accounts }: { accountId: string; accounts: Acc
             >
               <div className={cn('min-h-0 flex-1', composing && !composeDocked && 'hidden')}>
                 <MessageView
+                  ref={messageViewRef}
                   accountId={accountId}
                   folder={selectedMessage?.folder ?? null}
                   uid={selectedMessage?.message.uid ?? null}

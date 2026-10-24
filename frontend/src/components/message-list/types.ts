@@ -77,6 +77,9 @@ export interface MessageListHandle {
   /** Reloads the folder from its first page if that page failed and no rows are
    * shown (the mail server came back, spec 013); otherwise does nothing. */
   reloadIfFailed: () => void
+  /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
+   * is shown. */
+  focusSearch: () => void
   /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */
