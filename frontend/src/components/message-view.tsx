@@ -128,6 +128,7 @@ function ToolbarIconButton({
   disabled,
   className,
   buttonRef,
+  labelled = false,
   children,
 }: {
   label: string
@@ -135,6 +136,8 @@ function ToolbarIconButton({
   disabled?: boolean
   className?: string
   buttonRef?: Ref<HTMLButtonElement>
+  /** Shows `label` beside the icon when the header has room. */
+  labelled?: boolean
   children: React.ReactNode
 }) {
   return (
@@ -149,11 +152,12 @@ function ToolbarIconButton({
             onClick={onClick}
             disabled={disabled}
             aria-label={label}
-            className={className}
+            className={cn(labelled && LABELLED_BUTTON, className)}
           />
         }
       >
         {children}
+        {labelled && <span className={LABELLED_TEXT}>{label}</span>}
       </TooltipTrigger>
       <TooltipContent>{label}</TooltipContent>
     </Tooltip>
@@ -256,10 +260,13 @@ export interface MessageViewProps {
   onBack?: () => void
   /** The phone's menu button, at the start of the header. */
   menuButton?: ReactNode
+  /** Rows are ticked in the list: the selection bar owns the message actions, so the
+   * toolbar keeps only Back, Previous/Next and the reply group (019 R12). */
+  listSelecting?: boolean
 }
 
 /** Where a toolbar action folds into More as the header narrows. */
-type FoldSlot = 'replyAll' | 'forward' | 'archive' | 'delete' | 'move' | 'flag'
+type FoldSlot = 'replyAll' | 'forward' | 'archive' | 'delete' | 'flag'
 
 /** A header action, defined once and rendered as a toolbar button or a More item: a
  * command, or a folder menu (Move). */
@@ -272,6 +279,8 @@ type PaneAction = {
   /** A toolbar action that folds into More below its width; absent on Reply (never
    * folds) and on actions that live in More. */
   fold?: FoldSlot
+  /** Shows the label beside the icon when the header has room (Reply). */
+  labelled?: boolean
 } & (
   | { kind: 'command'; onSelect: () => void }
   | { kind: 'folders'; destinations: { value: string; label: string }[]; onPick: (value: string) => void }
@@ -286,9 +295,14 @@ const FOLDS: Record<FoldSlot, string> = {
   forward: 'hidden not-pointer-coarse:@min-[21rem]:inline-flex pointer-coarse:@min-[19rem]:inline-flex',
   archive: 'hidden not-pointer-coarse:@min-[33rem]:inline-flex pointer-coarse:@min-[33rem]:inline-flex',
   delete: 'hidden not-pointer-coarse:@min-[37rem]:inline-flex pointer-coarse:@min-[48rem]:inline-flex',
-  move: 'hidden not-pointer-coarse:@min-[41rem]:inline-flex pointer-coarse:@min-[53rem]:inline-flex',
-  flag: 'hidden not-pointer-coarse:@min-[46rem]:inline-flex pointer-coarse:@min-[59rem]:inline-flex',
+  flag: 'hidden not-pointer-coarse:@min-[41rem]:inline-flex pointer-coarse:@min-[53rem]:inline-flex',
 }
+
+/** Reply's label shows once every toolbar action does, plus the label's own room, so
+ * it is the first thing to go as the header narrows. */
+const LABELLED_BUTTON =
+  'not-pointer-coarse:@min-[45rem]:w-auto not-pointer-coarse:@min-[45rem]:gap-1.5 not-pointer-coarse:@min-[45rem]:px-2.5 pointer-coarse:@min-[57rem]:w-auto pointer-coarse:@min-[57rem]:gap-1.5 pointer-coarse:@min-[57rem]:px-3'
+const LABELLED_TEXT = 'hidden not-pointer-coarse:@min-[45rem]:inline pointer-coarse:@min-[57rem]:inline'
 
 /** The line between toolbar groups. */
 const GROUP_DIVIDER = 'mx-1 h-4 w-px shrink-0 bg-border'
@@ -508,6 +522,7 @@ export function MessageView({
   onBackToList,
   onBack,
   menuButton,
+  listSelecting = false,
 }: MessageViewProps) {
   // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
   // shown only while its message is the open one, never for a later message (R5).
@@ -1170,7 +1185,7 @@ export function MessageView({
     label: string,
     icon: ReactNode,
     onSelect: () => void,
-    options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean } = {},
+    options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean; labelled?: boolean } = {},
   ): PaneAction => ({ kind: 'command', id, label, icon, onSelect, ...options })
 
   const moveAction: PaneAction | null =
@@ -1181,49 +1196,50 @@ export function MessageView({
           label: 'Move',
           icon: <FolderInputIcon />,
           disabled: actionPending,
-          fold: 'move',
           destinations: moveDestinations,
           onPick: (destFolder) => void moveOpenMessage(destFolder, 'moved'),
         }
       : null
 
-  // The toolbar, in groups, left to right. `fold` actions move into the top of More as
-  // the header narrows, from the right end; Reply stays.
-  const toolbarGroups: PaneAction[][] = [
-    [
-      command('reply', 'Reply', <ReplyIcon />, () => void handleReply('reply'), { disabled: !loaded }),
-      command('replyAll', 'Reply all', <ReplyAllIcon />, () => void handleReply('replyAll'), {
-        disabled: !loaded,
-        fold: 'replyAll',
-      }),
-      command('forward', 'Forward', <ForwardIcon />, () => void handleForward(), { disabled: !loaded, fold: 'forward' }),
-    ],
-    [
-      specialFolders?.archive
-        ? command(
-            'archive',
-            isViewingArchive ? 'Unarchive' : 'Archive',
-            isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-            () => void handleArchiveToggle(),
-            { disabled: actionPending, fold: 'archive' },
-          )
-        : null,
-      specialFolders?.trash
-        ? command('delete', 'Delete', <Trash2Icon />, () => void handleDelete(), {
-            disabled: actionPending,
-            fold: 'delete',
-          })
-        : null,
-      moveAction,
-      command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
-        disabled: actionPending,
-        fold: 'flag',
-      }),
-    ].filter((action) => action !== null),
+  // The toolbar, in groups, left to right (019 R14). `fold` actions move into the top of
+  // More as the header narrows, from the right end; Reply stays. While rows are ticked
+  // in the list only the reply group shows, unfolded, since More is gone (019 R12).
+  const replyGroup: PaneAction[] = [
+    command('reply', 'Reply', <ReplyIcon />, () => void handleReply('reply'), { disabled: !loaded, labelled: true }),
+    command('replyAll', 'Reply all', <ReplyAllIcon />, () => void handleReply('replyAll'), {
+      disabled: !loaded,
+      fold: 'replyAll',
+    }),
+    command('forward', 'Forward', <ForwardIcon />, () => void handleForward(), { disabled: !loaded, fold: 'forward' }),
   ]
+  const messageGroup: PaneAction[] = [
+    specialFolders?.archive
+      ? command(
+          'archive',
+          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+          () => void handleArchiveToggle(),
+          { disabled: actionPending, fold: 'archive' },
+        )
+      : null,
+    specialFolders?.trash
+      ? command('delete', 'Delete', <Trash2Icon />, () => void handleDelete(), {
+          disabled: actionPending,
+          fold: 'delete',
+        })
+      : null,
+    command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
+      disabled: actionPending,
+      fold: 'flag',
+    }),
+  ].filter((action) => action !== null)
+  const toolbarGroups: PaneAction[][] = listSelecting
+    ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
+    : [replyGroup, messageGroup]
   const toolbarActions = toolbarGroups.flat()
-  // Always in More.
+  // Always in More; Move first.
   const menuGroups: PaneAction[][] = [
+    ...(moveAction ? [[moveAction]] : []),
     [
       command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, handleForwardAsAttachment, {
         disabled: !loaded || uidValidity === undefined,
@@ -1270,6 +1286,7 @@ export function MessageView({
           disabled={action.disabled}
           className={className}
           buttonRef={foldingRef(action)}
+          labelled={action.labelled}
         >
           {action.icon}
         </ToolbarIconButton>
@@ -1367,7 +1384,10 @@ export function MessageView({
             )}
             {menuButton}
           </div>
-          <div ref={navProbeRef} className={cn('flex shrink-0 items-center justify-self-center gap-0.5', NAV_FOLDS)}>
+          <div
+            ref={navProbeRef}
+            className={cn('flex shrink-0 items-center justify-self-center gap-0.5', !listSelecting && NAV_FOLDS)}
+          >
             <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
               <ChevronLeftIcon />
             </ToolbarIconButton>
@@ -1386,56 +1406,58 @@ export function MessageView({
               </Fragment>
             ))}
             {/* Before More while the whole reply group shows. */}
-            <span aria-hidden="true" className={cn(GROUP_DIVIDER, FOLDS.forward)} />
-            <DropdownMenu
-              onOpenChange={(open) => {
-                if (!open) return
-                const hidden = new Set<string>()
-                for (const [id, element] of foldingRefs.current) if (isHidden(element)) hidden.add(id)
-                setFolded(hidden)
-                setNavFolded(isHidden(navProbeRef.current))
-              }}
-            >
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />}
-                    />
-                  }
-                >
-                  <MoreVerticalIcon />
-                </TooltipTrigger>
-                <TooltipContent>More</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end" className="w-auto">
-                {navFolded && (
-                  <>
-                    <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
-                      <ChevronLeftIcon />
-                      Previous message
-                    </DropdownMenuItem>
-                    <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
-                      <ChevronRightIcon />
-                      Next message
-                    </DropdownMenuItem>
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                {foldedActions.length > 0 && (
-                  <>
-                    {foldedActions.map(actionItem)}
-                    <DropdownMenuSeparator />
-                  </>
-                )}
-                {menuGroups.map((group, index) => (
-                  <Fragment key={group[0].id}>
-                    {index > 0 && <DropdownMenuSeparator />}
-                    {group.map(actionItem)}
-                  </Fragment>
-                ))}
-              </DropdownMenuContent>
-            </DropdownMenu>
+            {!listSelecting && <span aria-hidden="true" className={cn(GROUP_DIVIDER, FOLDS.forward)} />}
+            {!listSelecting && (
+              <DropdownMenu
+                onOpenChange={(open) => {
+                  if (!open) return
+                  const hidden = new Set<string>()
+                  for (const [id, element] of foldingRefs.current) if (isHidden(element)) hidden.add(id)
+                  setFolded(hidden)
+                  setNavFolded(isHidden(navProbeRef.current))
+                }}
+              >
+                <Tooltip>
+                  <TooltipTrigger
+                    render={
+                      <DropdownMenuTrigger
+                        render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />}
+                      />
+                    }
+                  >
+                    <MoreVerticalIcon />
+                  </TooltipTrigger>
+                  <TooltipContent>More</TooltipContent>
+                </Tooltip>
+                <DropdownMenuContent align="end" className="w-auto">
+                  {navFolded && (
+                    <>
+                      <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
+                        <ChevronLeftIcon />
+                        Previous message
+                      </DropdownMenuItem>
+                      <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
+                        <ChevronRightIcon />
+                        Next message
+                      </DropdownMenuItem>
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  {foldedActions.length > 0 && (
+                    <>
+                      {foldedActions.map(actionItem)}
+                      <DropdownMenuSeparator />
+                    </>
+                  )}
+                  {menuGroups.map((group, index) => (
+                    <Fragment key={group[0].id}>
+                      {index > 0 && <DropdownMenuSeparator />}
+                      {group.map(actionItem)}
+                    </Fragment>
+                  ))}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
         </div>
         <MessageHeader

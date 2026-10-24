@@ -1888,7 +1888,8 @@ describe('MessageView toolbar by pane width (015)', () => {
       onMessageMoved,
     })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Move' }))
+    const menu = await openMore()
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move' }))
     const destinations = await screen.findAllByRole('menuitem', { name: /^(INBOX|Trash|Receipts|Drafts)$/ })
     expect(destinations.map((item) => item.textContent)).toEqual(['Trash', 'Receipts'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Receipts' }))
@@ -2175,14 +2176,15 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
       .map((item) => item.textContent)
   }
 
-  it('reads Reply, Reply all, Forward | Archive, Delete, Move, Flag | More', async () => {
+  it('reads Reply, Reply all, Forward | Archive, Delete, Flag | More', async () => {
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Move', 'Flag', 'More'])
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag', 'More'])
   })
 
   it('keeps the rest in More, in its own order', async () => {
     await renderView()
     expect(await moreItems()).toEqual([
+      'Move',
       'Forward as attachment',
       'Mark unread',
       'Download',
@@ -2192,22 +2194,22 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
     ])
   })
 
-  it('folds from the right: Flag, then Move go to the top of More, in reading order', async () => {
-    foldAt('46rem')
-    await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Move', 'More'])
-    expect((await moreItems()).slice(0, 2)).toEqual(['Flag', 'Forward as attachment'])
-  })
-
-  it('a narrower pane folds Move and Flag together, Move first', async () => {
-    foldAt('46rem', '41rem')
+  it('folds from the right: Flag goes to the top of More, above Move', async () => {
+    foldAt('41rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'More'])
-    expect((await moreItems()).slice(0, 3)).toEqual(['Move', 'Flag', 'Forward as attachment'])
+    expect((await moreItems()).slice(0, 2)).toEqual(['Flag', 'Move'])
+  })
+
+  it('a narrower pane folds Delete and Flag together, in reading order', async () => {
+    foldAt('41rem', '37rem')
+    await renderView()
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'More'])
+    expect((await moreItems()).slice(0, 3)).toEqual(['Delete', 'Flag', 'Move'])
   })
 
   it('every action but Reply and More folds in the narrowest pane', async () => {
-    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem', '46rem', '59rem')
+    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'More'])
     expect((await moreItems()).slice(0, 7)).toEqual([
@@ -2215,8 +2217,8 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
       'Forward',
       'Archive',
       'Delete',
-      'Move',
       'Flag',
+      'Move',
       'Forward as attachment',
     ])
   })
