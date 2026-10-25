@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
+import { brand } from '@/lib/brand'
 
 function renderSection(preferences: Preferences = {}) {
   const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
@@ -28,7 +29,7 @@ describe('ReadingSettingsSection', () => {
     ['Remote images', 'Load images from the web in every email, or ask each time. Trusted senders always load.'],
     ['Recipients', 'Show the full To and Cc list when a message opens.'],
     ['Plain-text font', 'Font for emails sent as plain text.'],
-    ['Start in', 'The folder Imapio opens when you sign in. Last folder is remembered on this device.'],
+    ['Start in', `The folder ${brand.name} opens when you sign in. Last folder is remembered on this device.`],
     ['Unread counts', 'Show how many unread messages each folder has.'],
   ])('describes %s', (label, description) => {
     renderSection()

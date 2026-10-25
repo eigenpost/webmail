@@ -4,6 +4,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
+import { brand } from '@/lib/brand'
 
 function renderSection(preferences: Preferences = {}) {
   const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
@@ -20,7 +21,7 @@ describe('AppearanceSettingsSection', () => {
     ['Theme', 'Light, dark, or follow your device.'],
     ['Density', 'How much space the message list uses.'],
     ['Clock', 'How times are shown everywhere.'],
-    ['Text size', 'Size of text across Imapio. Emails keep their own sizes.'],
+    ['Text size', `Size of text across ${brand.name}. Emails keep their own sizes.`],
     ['Sender pictures', "Show the sender's initials beside each message."],
     ['Preview line', 'Show the first words of each message in the list.'],
     ['Reading pane', 'Open messages next to the list, or on their own.'],

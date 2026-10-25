@@ -11,6 +11,7 @@ import { ON_OFF, type Choice } from '@/lib/preference-choices'
 import { usePreferences } from '@/context/preferences-context'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { cn } from '@/lib/utils'
+import { brand } from '@/lib/brand'
 
 const THEMES: Array<Choice<'theme'>> = [
   { value: 'light', label: 'Light' },
@@ -97,7 +98,7 @@ export function AppearanceSettingsSection() {
         <PreferenceChoiceGroup
           field="textSize"
           label="Text size"
-          description="Size of text across Imapio. Emails keep their own sizes."
+          description={`Size of text across ${brand.name}. Emails keep their own sizes.`}
           choices={TEXT_SIZES}
           choiceExtraEm={1.75}
           renderChoice={(choice) => (

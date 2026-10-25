@@ -5,6 +5,7 @@
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { ON_OFF, type Choice } from '@/lib/preference-choices'
 import { cn } from '@/lib/utils'
+import { brand } from '@/lib/brand'
 
 const MARK_READ: Array<Choice<'markRead'>> = [
   { value: 'open', label: 'When opened' },
@@ -78,7 +79,7 @@ export function ReadingSettingsSection() {
       <PreferenceChoiceGroup
         field="startFolder"
         label="Start in"
-        description="The folder Imapio opens when you sign in. Last folder is remembered on this device."
+        description={`The folder ${brand.name} opens when you sign in. Last folder is remembered on this device.`}
         choices={START_FOLDERS}
       />
       <PreferenceChoiceGroup
