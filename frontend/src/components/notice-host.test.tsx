@@ -1,12 +1,13 @@
 import { act, fireEvent, render, screen } from '@testing-library/react'
-import type { ReactNode } from 'react'
+import { useEffect, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConnectionBanner } from '@/components/connection-banner'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { useConnection } from '@/context/connection-context'
 import { ConnectionProvider } from '@/context/connection-provider'
-import { useNotify, type Notify } from '@/context/notify-context'
+import { useNotify, useUndoKey, type Notify, type UndoKey } from '@/context/notify-context'
+import { PreferencesContext } from '@/context/preferences-context'
 
 let notify: Notify
 
@@ -257,5 +258,150 @@ describe('notify()', () => {
     show({ tone: 'success', text: 'Saved' })
     expect(screen.getByRole('status')).toHaveTextContent('Saved')
     expect(screen.queryByTestId('inset')).not.toBeInTheDocument()
+  })
+})
+
+describe('Z and the Undo button (spec 020 R13)', () => {
+  let undoKey: UndoKey | null
+
+  /** Takes the Z handle; with `handlesZ`, registers as a screen that handles Z, like the
+   * mail screen does. */
+  function Screen({ handlesZ }: { handlesZ: boolean }) {
+    const key = useUndoKey()
+    undoKey = key
+    useEffect(() => (handlesZ ? key?.registerUndoKey() : undefined), [key, handlesZ])
+    return null
+  }
+
+  function renderWith({ handlesZ = true, shortcuts }: { handlesZ?: boolean; shortcuts?: boolean } = {}) {
+    const preferences = shortcuts === undefined ? {} : { shortcuts }
+    return render(
+      <PreferencesContext value={{ preferences, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+        <NotifyProvider>
+          <Capture />
+          <Screen handlesZ={handlesZ} />
+        </NotifyProvider>
+      </PreferencesContext>,
+    )
+  }
+
+  const undoButton = () => screen.getByRole('button', { name: /^Undo/ })
+
+  it('runs the shown Undo once, closing the message', () => {
+    renderWith()
+    const onAction = vi.fn()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction } })
+
+    let ran = false
+    act(() => {
+      ran = undoKey?.undoCurrent() ?? false
+    })
+
+    expect(ran).toBe(true)
+    expect(onAction).toHaveBeenCalledTimes(1)
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+    act(() => {
+      ran = undoKey?.undoCurrent() ?? false
+    })
+    expect(ran).toBe(false)
+    expect(onAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('shares run-once with the button: Z after a click does nothing', () => {
+    renderWith()
+    const onAction = vi.fn()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction } })
+    const button = undoButton()
+
+    fireEvent.click(button)
+    // A second click on the same (now detached) button and Z both find it already run.
+    fireEvent.click(button)
+    act(() => {
+      undoKey?.undoCurrent()
+    })
+
+    expect(onAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('does nothing without a message, or for an action that is not Undo', () => {
+    renderWith()
+    expect(undoKey?.undoCurrent()).toBe(false)
+
+    const onAction = vi.fn()
+    show({ tone: 'danger', text: 'Failed', action: { label: 'Retry', onAction } })
+    act(() => {
+      expect(undoKey?.undoCurrent()).toBe(false)
+    })
+
+    expect(onAction).not.toHaveBeenCalled()
+    expect(screen.getByRole('alert')).toHaveTextContent('Failed')
+  })
+
+  it('runs the newest Undo, not one it replaced', () => {
+    renderWith()
+    const first = vi.fn()
+    const second = vi.fn()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: first } })
+    show({ tone: 'neutral', text: 'Deleted', action: { label: 'Undo', onAction: second } })
+
+    act(() => {
+      undoKey?.undoCurrent()
+    })
+
+    expect(first).not.toHaveBeenCalled()
+    expect(second).toHaveBeenCalledTimes(1)
+  })
+
+  it('shows a Z keycap, hidden on coarse pointers, while a screen handles Z and shortcuts are on', () => {
+    renderWith()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: vi.fn() } })
+
+    const button = undoButton()
+    expect(button).toHaveAccessibleName('Undo')
+    expect(button).toHaveAttribute('aria-keyshortcuts', 'z')
+    const keycap = button.querySelector('kbd')
+    expect(keycap).toHaveTextContent('Z')
+    expect(keycap).toHaveAttribute('aria-hidden', 'true')
+    expect(keycap).toHaveClass('pointer-coarse:hidden')
+  })
+
+  it('shows no keycap with shortcuts off', () => {
+    renderWith({ shortcuts: false })
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: vi.fn() } })
+
+    expect(undoButton().querySelector('kbd')).toBeNull()
+    expect(undoButton()).not.toHaveAttribute('aria-keyshortcuts')
+  })
+
+  it('shows no keycap where no screen handles Z (Settings)', () => {
+    renderWith({ handlesZ: false })
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: vi.fn() } })
+
+    expect(undoButton().querySelector('kbd')).toBeNull()
+  })
+
+  it('shows no keycap on other actions', () => {
+    renderWith()
+    show({ tone: 'danger', text: 'Failed', action: { label: 'Retry', onAction: vi.fn() } })
+
+    const retry = screen.getByRole('button', { name: 'Retry' })
+    expect(retry.querySelector('kbd')).toBeNull()
+  })
+
+  it('drops the keycap once the screen that handles Z goes', () => {
+    const { rerender } = renderWith()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: vi.fn() } })
+    expect(undoButton().querySelector('kbd')).not.toBeNull()
+
+    rerender(
+      <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+        <NotifyProvider>
+          <Capture />
+          <Screen handlesZ={false} />
+        </NotifyProvider>
+      </PreferencesContext>,
+    )
+
+    expect(undoButton().querySelector('kbd')).toBeNull()
   })
 })

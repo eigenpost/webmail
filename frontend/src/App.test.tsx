@@ -12,11 +12,11 @@ import {
 } from 'react'
 import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { Link } from 'react-router'
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import App from '@/App'
 import type { AppSidebarProps } from '@/components/app-sidebar'
 import type { MessageListHandle, MessageListProps } from '@/components/message-list'
-import type { MessageViewProps } from '@/components/message-view'
+import type { MessageViewHandle, MessageViewProps } from '@/components/message-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
@@ -25,6 +25,9 @@ import type { SessionContextValue } from '@/context/session-context'
 import type { Folder, MessageSummary, SearchResult } from '@/lib/api-types'
 import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
+
+// The signed-in user's saved preferences (spec 020); a test sets them with `savePreferences`.
+const prefs = vi.hoisted(() => ({ saved: {} as Record<string, unknown> }))
 
 vi.mock('@/context/session-context', async () => {
   const actual = await vi.importActual<typeof import('@/context/session-context')>('@/context/session-context')
@@ -43,8 +46,8 @@ vi.mock('@/lib/api', async () => {
     listMessages: vi.fn(),
     listMessagesByUid: vi.fn(),
     saveDraft: vi.fn(),
-    // PreferencesProvider loads the signed-in user's preferences; none saved.
-    getPreferences: () => Promise.resolve({ preferences: {}, updatedAt: null }),
+    // PreferencesProvider loads the signed-in user's preferences: `prefs.saved`.
+    getPreferences: () => Promise.resolve({ preferences: prefs.saved, updatedAt: null }),
   }
 })
 
@@ -76,7 +79,7 @@ function FakeSidebar({ folders, onSelectFolder, onCompose }: AppSidebarProps) {
 }
 vi.mock('@/components/message-list', () => ({
   MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList(
-    { accountId, folder, onSelectMessage, onMessagesChanged, menuButton, onSelectionSizeChanged },
+    { accountId, folder, selectedKey, highlightKey, onSelectMessage, onMessagesChanged, menuButton, onSelectionSizeChanged },
     ref,
   ) {
     const [rows, setRows] = useState(messages)
@@ -115,8 +118,8 @@ vi.mock('@/components/message-list', () => ({
       reloadIfFailed: () => {
         failedListReloads += 1
       },
-      focusSearch: () => {},
-      rowAction: () => false,
+      focusSearch: () => listFocusSearch(),
+      rowAction: (action, target) => listRowAction(action, target),
       applyLive: {
         insert: () => {},
         previews: () => {},
@@ -130,7 +133,11 @@ vi.mock('@/components/message-list', () => ({
         {menuButton}
         <ul aria-label={`List ${folder}`}>
           {shown.map((row) => (
-            <li key={`${row.folder}:${row.message.uid}`}>
+            <li
+              key={`${row.folder}:${row.message.uid}`}
+              data-open={selectedKey === `${row.folder}:${row.message.uid}` || undefined}
+              data-highlight={highlightKey === `${row.folder}:${row.message.uid}` || undefined}
+            >
               <button type="button" onClick={() => onSelectMessage(row)}>
                 {results ? `Open ${row.folder} ${row.message.envelope.subject}` : `Open ${row.message.envelope.subject}`}
               </button>
@@ -140,7 +147,7 @@ vi.mock('@/components/message-list', () => ({
         <button
           type="button"
           onClick={() => {
-            closeUndo.current = notify({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: () => {} } })
+            closeUndo.current = notify({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: () => listUndo() } })
           }}
         >
           Archive
@@ -163,6 +170,8 @@ vi.mock('@/components/message-view', () => ({
 // Loads the body through `fetchBody` with no cancellation of its own, like a request
 // that is still in flight when the account changes. A rejected body is a 404.
 function FakeMessageView({
+  ref,
+  missing,
   accountId,
   folder,
   uid,
@@ -184,6 +193,8 @@ function FakeMessageView({
   listSelecting,
 }: MessageViewProps) {
   const [body, setBody] = useState<string | null>(null)
+  // The toolbar's actions for App's shortcuts.
+  useImperativeHandle(ref, () => viewHandle, [])
   // Like the real pane: its Undo is a bottom message that closes when the pane unmounts.
   const notify = useNotify()
   const lastNotice = useRef<(() => void) | null>(null)
@@ -203,6 +214,7 @@ function FakeMessageView({
       () => notFound(folder, uid),
     )
   }, [accountId, folder, uid])
+  if (missing !== undefined && (uid === null || folder === null)) return <p role="status">{missing}</p>
   if (uid === null || folder === null) return null
   if (gone) return <p>Gone</p>
   return (
@@ -316,6 +328,23 @@ let restoredRows: Parameters<MessageListHandle['restoreMessage']>[] = []
 // Calls of the fake list's `reloadIfFailed`.
 let failedListReloads = 0
 
+// The fake list's `focusSearch`, `rowAction` and its Undo's action; the pane's handle.
+let listFocusSearch = vi.fn()
+let listRowAction = vi.fn<MessageListHandle['rowAction']>(() => false)
+let listUndo = vi.fn()
+let viewHandle = makeViewHandle()
+
+function makeViewHandle(): { [K in keyof MessageViewHandle]: Mock<MessageViewHandle[K]> } {
+  return {
+    reply: vi.fn(),
+    replyAll: vi.fn(),
+    forward: vi.fn(),
+    archive: vi.fn(),
+    delete: vi.fn(),
+    markUnread: vi.fn(),
+  }
+}
+
 // The reading pane's Delete resolves when the test calls `pendingMove.resolve()`.
 let pendingMove = deferred()
 
@@ -383,6 +412,13 @@ beforeEach(() => {
   staleFolders = []
   restoredRows = []
   failedListReloads = 0
+  listFocusSearch = vi.fn()
+  listRowAction = vi.fn<MessageListHandle['rowAction']>(() => false)
+  listUndo = vi.fn()
+  viewHandle = makeViewHandle()
+  prefs.saved = {}
+  window.localStorage.removeItem('imapio-preferences')
+  window.localStorage.removeItem('imapio-last-folder')
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
     data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -1722,5 +1758,621 @@ describe('App review follow-up (spec 019 R12, R13, R15)', () => {
     expect(within(article).getByRole('button', { name: 'Header back' })).toBeInTheDocument()
     expect(screen.getAllByRole('button', { name: 'Menu' })).toHaveLength(1)
     expect(listPane()).toContainElement(screen.getByRole('button', { name: 'Menu' }))
+  })
+})
+
+/** Saves `preferences` for the signed-in user, on the server and in this device's copy,
+ * so they apply from the first render. */
+function savePreferences(preferences: Record<string, unknown>) {
+  prefs.saved = preferences
+  window.localStorage.setItem('imapio-preferences', JSON.stringify({ prefs: preferences, pending: {}, owner: 'user-1' }))
+}
+
+/** A key pressed with focus on the page (nothing focused). */
+function press(key: string, init: Partial<KeyboardEventInit> = {}) {
+  fireEvent.keyDown(document.body, { key, ...init })
+}
+
+describe('App shortcuts (spec 020 R13)', () => {
+  const openArticle = () => screen.queryByRole('article')
+
+  it('J with nothing open opens the first message and pushes its URL', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    const before = window.history.length
+
+    press('j')
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/1?v=7')
+    expect(window.history.length).toBe(before + 1)
+  })
+
+  it('K with nothing open does nothing', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    press('k')
+
+    expect(openArticle()).not.toBeInTheDocument()
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX')
+  })
+
+  it('J and K move to the next and previous message in place of the URL', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    const before = window.history.length
+
+    press('j')
+    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/2?v=7')
+    press('j')
+    expect(screen.getByRole('article', { name: 'Message 3' })).toBeInTheDocument()
+    // At the end J stays.
+    press('j')
+    expect(screen.getByRole('article', { name: 'Message 3' })).toBeInTheDocument()
+    press('k')
+    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+
+    expect(window.history.length).toBe(before)
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/2?v=7')
+  })
+
+  it('J held moves a highlight and opens once, after the key stops repeating', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    await screen.findByText('Body acct-1 1')
+    vi.useFakeTimers()
+    try {
+      press('j')
+      expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+      press('j', { repeat: true })
+      press('j', { repeat: true })
+
+      const highlighted = () =>
+        screen.getAllByRole('listitem').filter((item) => item.hasAttribute('data-highlight')).map((item) => item.textContent)
+      expect(highlighted()).toEqual(['Open message 3'])
+      expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+
+      act(() => {
+        vi.advanceTimersByTime(149)
+      })
+      expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+      act(() => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(screen.getByRole('article', { name: 'Message 3' })).toBeInTheDocument()
+      expect(highlighted()).toEqual([])
+      expect(currentUrl()).toBe('/mail/acct-1/INBOX/3?v=7')
+    } finally {
+      vi.useRealTimers()
+    }
+    // One body per opening: 1, 2, 3 — the held key loaded nothing in between.
+    await waitFor(() => expect(fetchBody.mock.calls.map((call) => call[2])).toEqual([1, 2, 3]))
+  })
+
+  it('C opens a new message with the cursor in To', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    press('c')
+
+    expect(screen.getByLabelText('To')).toHaveFocus()
+    expect(screen.getByLabelText('Subject')).toHaveValue('')
+  })
+
+  it('R A F act through the open message, and do nothing with none open', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    press('r')
+    press('a')
+    press('f')
+    expect(viewHandle.reply).not.toHaveBeenCalled()
+    expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+    press('r')
+    press('a')
+    press('f')
+
+    expect(viewHandle.reply).toHaveBeenCalledTimes(1)
+    expect(viewHandle.replyAll).toHaveBeenCalledTimes(1)
+    expect(viewHandle.forward).toHaveBeenCalledTimes(1)
+  })
+
+  it('E # U X act on the open message', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
+
+    press('e')
+    press('#')
+    press('u')
+    press('x')
+
+    expect(viewHandle.archive).toHaveBeenCalledTimes(1)
+    expect(viewHandle.delete).toHaveBeenCalledTimes(1)
+    // U goes through the row's toggle; a message not in the list is marked unread in the pane.
+    expect(listRowAction).toHaveBeenCalledWith('toggleRead', { folder: 'INBOX', uid: 2 })
+    expect(viewHandle.markUnread).toHaveBeenCalledTimes(1)
+    expect(listRowAction).toHaveBeenCalledWith('toggleSelect', { folder: 'INBOX', uid: 2 })
+  })
+
+  it('U on an open message the list shows toggles its row only', async () => {
+    listRowAction.mockReturnValue(true)
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
+
+    press('u')
+
+    expect(listRowAction).toHaveBeenCalledWith('toggleRead', { folder: 'INBOX', uid: 2 })
+    expect(viewHandle.markUnread).not.toHaveBeenCalled()
+  })
+
+  it('E # U X with nothing open act on the focused row', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    press('e')
+    press('#')
+    press('u')
+    press('x')
+
+    expect(listRowAction.mock.calls.map(([action]) => action)).toEqual(['archive', 'delete', 'toggleRead', 'toggleSelect'])
+    // No target: the list's focused row.
+    expect(listRowAction.mock.calls.every(([, target]) => target === undefined)).toBe(true)
+    expect(viewHandle.archive).not.toHaveBeenCalled()
+  })
+
+  it('/ focuses search; Shift + / opens the shortcuts list', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    press('/')
+    expect(listFocusSearch).toHaveBeenCalledTimes(1)
+
+    press('?', { code: 'Slash', shiftKey: true })
+    expect(await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })).toBeInTheDocument()
+    expect(listFocusSearch).toHaveBeenCalledTimes(1)
+  })
+
+  it('keys do nothing while the shortcuts list is open', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    press('?', { code: 'Slash', shiftKey: true })
+    await screen.findByRole('dialog', { name: 'Keyboard shortcuts' })
+
+    press('j')
+    press('c')
+
+    expect(openArticle()).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
+  })
+
+  it('keys typed in compose stay in compose', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    press('c')
+
+    fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'j' })
+    fireEvent.keyDown(screen.getByLabelText('Subject'), { key: 'e' })
+
+    expect(openArticle()).not.toBeInTheDocument()
+    expect(listRowAction).not.toHaveBeenCalled()
+  })
+
+  it('ignores keys with Ctrl, Meta or Alt', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    press('j', { ctrlKey: true })
+    press('c', { metaKey: true })
+    press('e', { altKey: true })
+
+    expect(openArticle()).not.toBeInTheDocument()
+    expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
+    expect(listRowAction).not.toHaveBeenCalled()
+  })
+
+  it('with shortcuts off single keys do nothing, and Esc still closes', async () => {
+    savePreferences({ shortcuts: false })
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+
+    for (const key of ['j', 'k', 'c', 'r', 'e', '#', 'u', 'x', 'z', '/']) press(key)
+    press('?', { code: 'Slash', shiftKey: true })
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+    expect(listRowAction).not.toHaveBeenCalled()
+    expect(listFocusSearch).not.toHaveBeenCalled()
+    expect(viewHandle.reply).not.toHaveBeenCalled()
+
+    press('Escape')
+    await waitFor(() => expect(openArticle()).not.toBeInTheDocument())
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX')
+  })
+
+  describe('Escape', () => {
+    it('closes the open message, back to the folder URL in its place', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      const length = window.history.length
+
+      press('Escape')
+
+      await waitFor(() => expect(openArticle()).not.toBeInTheDocument())
+      expect(currentUrl()).toBe('/mail/acct-1/INBOX')
+      expect(window.history.length).toBe(length)
+    })
+
+    it('closes an untouched compose before the open message', async () => {
+      await openReplyToFirstMessage()
+
+      press('Escape')
+
+      expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
+      expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    })
+
+    it('asks "Save draft?" for an edited compose, even while typing in it', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      press('c')
+      const body = screen.getByLabelText('Message')
+      fireEvent.change(body, { target: { value: 'typed text' } })
+
+      fireEvent.keyDown(body, { key: 'Escape' })
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+      await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
+    })
+
+    it('closes an open dialog first, leaving compose open', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      press('c')
+      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
+      fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' })
+      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
+
+      fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(screen.getByLabelText('Message')).toHaveValue('typed text')
+    })
+
+    it('does nothing in the search field (it clears itself)', async () => {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+      const field = document.createElement('input')
+      document.body.append(field)
+      try {
+        fireEvent.keyDown(field, { key: 'Escape' })
+        expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+      } finally {
+        field.remove()
+      }
+    })
+  })
+
+  describe('Z and Undo', () => {
+    it("Z runs the bottom message's Undo once", async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      press('z')
+      press('z')
+
+      expect(listUndo).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+    })
+
+    it('Z after clicking Undo does nothing more', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+      fireEvent.click(within(screen.getByRole('status')).getByRole('button', { name: 'Undo' }))
+
+      press('z')
+
+      expect(listUndo).toHaveBeenCalledTimes(1)
+    })
+
+    it('the Undo button shows the Z keycap on the mail screen', async () => {
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      const undo = within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })
+      expect(undo).toHaveAttribute('aria-keyshortcuts', 'z')
+      expect(undo.querySelector('kbd')).toHaveClass('pointer-coarse:hidden')
+    })
+
+    it('no keycap and no Z with shortcuts off', async () => {
+      savePreferences({ shortcuts: false })
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+      const undo = within(screen.getByRole('status')).getByRole('button', { name: 'Undo' })
+      expect(undo.querySelector('kbd')).toBeNull()
+      press('z')
+      expect(listUndo).not.toHaveBeenCalled()
+    })
+  })
+})
+
+describe('App URLs (spec 020 R9)', () => {
+  it('/ goes to the active account’s INBOX', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX')
+  })
+
+  it('a folder URL opens that folder, name decoded', async () => {
+    window.history.pushState({}, '', '/mail/acct-1/Lists%2FNews')
+    render(<App />)
+    expect(await screen.findByRole('list', { name: 'List Lists/News' })).toBeInTheDocument()
+  })
+
+  it('choosing a folder pushes its URL, encoded', async () => {
+    vi.mocked(useFolders).mockReturnValue({
+      ...vi.mocked(useFolders)(''),
+      data: [
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
+        { name: 'Lists/News', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+      ],
+    })
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    const before = window.history.length
+
+    fireEvent.click(screen.getByRole('button', { name: 'Folder Lists/News' }))
+
+    expect(await screen.findByRole('list', { name: 'List Lists/News' })).toBeInTheDocument()
+    expect(currentUrl()).toBe('/mail/acct-1/Lists%2FNews')
+    expect(window.history.length).toBe(before + 1)
+  })
+
+  it('a message URL opens the folder with that message', async () => {
+    vi.mocked(listMessagesByUid).mockReset().mockResolvedValue({ messages: [makeMessage(2)], uidValidity: 7 })
+    window.history.pushState({}, '', '/mail/acct-1/INBOX/2?v=7')
+    render(<App />)
+
+    expect(await screen.findByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+  })
+
+  it('a message URL for a message not listed is looked up by UID', async () => {
+    vi.mocked(listMessagesByUid).mockReset().mockResolvedValue({ messages: [makeMessage(40)], uidValidity: 7 })
+    window.history.pushState({}, '', '/mail/acct-1/INBOX/40?v=7')
+    render(<App />)
+
+    expect(await screen.findByRole('article', { name: 'Message 40' })).toBeInTheDocument()
+    expect(listMessagesByUid).toHaveBeenCalledWith('acct-1', 'INBOX', [40])
+  })
+
+  it.each([
+    ['another UIDVALIDITY', '/mail/acct-1/INBOX/40?v=99', { messages: [makeMessage(40)], uidValidity: 7 }],
+    ['a message gone', '/mail/acct-1/INBOX/40?v=7', { messages: [], uidValidity: 7 }],
+    ['no v', '/mail/acct-1/INBOX/40', { messages: [makeMessage(40)], uidValidity: 7 }],
+  ])('%s shows "Message not found" over the folder', async (_case, url, reply) => {
+    vi.mocked(listMessagesByUid).mockReset().mockResolvedValue(reply)
+    window.history.pushState({}, '', url)
+    render(<App />)
+
+    expect(await screen.findByText('Message not found')).toBeInTheDocument()
+    expect(screen.getByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    expect(screen.queryByRole('article')).not.toBeInTheDocument()
+  })
+
+  it('a search URL keeps its query while a message opens and closes', async () => {
+    window.history.pushState({}, '', '/mail/acct-1/INBOX?q=hello')
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/1?v=7&q=hello')
+
+    press('Escape')
+    await waitFor(() => expect(currentUrl()).toBe('/mail/acct-1/INBOX?q=hello'))
+  })
+
+  it("Back pops an opened message; the pane's Next replaced it", async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Next' }))
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/2?v=7')
+
+    act(() => window.history.back())
+
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX')
+  })
+
+  it('an unknown account goes to /', async () => {
+    window.history.pushState({}, '', '/mail/acct-9/INBOX')
+    render(<App />)
+    await waitFor(() => expect(currentUrl()).toBe('/mail/acct-1/INBOX'))
+  })
+})
+
+describe('App options (spec 020 R11)', () => {
+  function unreadInbox() {
+    vi.mocked(setMessageFlags).mockReset().mockResolvedValue(undefined)
+    messages.forEach((message) => {
+      message.flags = []
+    })
+  }
+
+  afterEach(() => {
+    vi.useRealTimers()
+    messages.forEach((message) => {
+      message.flags = ['\\Seen']
+    })
+  })
+
+  describe('mark as read', () => {
+    it('"open" (default) marks it read when the body loads', async () => {
+      unreadInbox()
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+      await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7))
+    })
+
+    it('"after 3 seconds" marks it read only after 3 s open', async () => {
+      unreadInbox()
+      savePreferences({ markRead: 'delay' })
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      vi.useFakeTimers()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      await act(async () => {})
+      act(() => {
+        vi.advanceTimersByTime(2_999)
+      })
+      expect(setMessageFlags).not.toHaveBeenCalled()
+
+      await act(async () => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7)
+    })
+
+    it('"after 3 seconds": moving on before then marks nothing (skimming)', async () => {
+      unreadInbox()
+      savePreferences({ markRead: 'delay' })
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      vi.useFakeTimers()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      await act(async () => {})
+      act(() => {
+        vi.advanceTimersByTime(2_000)
+      })
+      press('j')
+      await act(async () => {})
+      act(() => {
+        vi.advanceTimersByTime(2_000)
+      })
+      expect(setMessageFlags).not.toHaveBeenCalled()
+
+      await act(async () => {
+        vi.advanceTimersByTime(1_000)
+      })
+      expect(setMessageFlags).toHaveBeenCalledTimes(1)
+      expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 2, ['\\Seen'], [], 7)
+    })
+
+    it('"manually" never marks it read', async () => {
+      unreadInbox()
+      savePreferences({ markRead: 'manual' })
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      vi.useFakeTimers()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      await act(async () => {
+        vi.advanceTimersByTime(10_000)
+      })
+
+      expect(setMessageFlags).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('after archive or delete', () => {
+    async function archiveOpenMessage2() {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Archive message' }))
+      await act(async () => pendingMove.resolve())
+    }
+
+    it('"next" (default) opens the next message', async () => {
+      await archiveOpenMessage2()
+      expect(screen.getByRole('article', { name: 'Message 3' })).toBeInTheDocument()
+      expect(currentUrl()).toBe('/mail/acct-1/INBOX/3?v=7')
+    })
+
+    it('"previous" opens the one before', async () => {
+      savePreferences({ afterMove: 'previous' })
+      await archiveOpenMessage2()
+      expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+      expect(currentUrl()).toBe('/mail/acct-1/INBOX/1?v=7')
+    })
+
+    it('"back to the list" closes the message', async () => {
+      savePreferences({ afterMove: 'list' })
+      await archiveOpenMessage2()
+      await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+      expect(currentUrl()).toBe('/mail/acct-1/INBOX')
+    })
+  })
+
+  it('reading pane off shows one pane at a time on desktop, with Back', async () => {
+    savePreferences({ readingPane: 'off' })
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'List INBOX' })
+    expect(list.closest('section')).not.toHaveAttribute('inert')
+    expect(screen.queryByRole('separator', { name: 'Resize message list' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(list.closest('section')).toHaveAttribute('inert')
+    expect(list.closest('section')).toHaveClass('invisible')
+    fireEvent.click(screen.getByRole('button', { name: 'Header back' }))
+    await waitFor(() => expect(screen.queryByRole('article')).not.toBeInTheDocument())
+    expect(list.closest('section')).not.toHaveAttribute('inert')
+  })
+
+  it('reading pane right (default) shows both on desktop', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    expect(screen.getByRole('list', { name: 'List INBOX' }).closest('section')).not.toHaveAttribute('inert')
+    expect(screen.queryByRole('button', { name: 'Header back' })).not.toBeInTheDocument()
+  })
+
+  describe('start in', () => {
+    const remember = (folder: string) =>
+      window.localStorage.setItem('imapio-last-folder', JSON.stringify({ 'acct-1': folder }))
+
+    it('"last folder" opens the folder last opened on this device', async () => {
+      savePreferences({ startFolder: 'last' })
+      remember('Work')
+      render(<App />)
+
+      expect(await screen.findByRole('list', { name: 'List Work' })).toBeInTheDocument()
+      expect(currentUrl()).toBe('/mail/acct-1/Work')
+    })
+
+    it('"last folder" falls back to INBOX when that folder is gone', async () => {
+      savePreferences({ startFolder: 'last' })
+      remember('Old')
+      render(<App />)
+
+      expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    })
+
+    it('"Inbox" (default) ignores the remembered folder', async () => {
+      remember('Work')
+      render(<App />)
+      expect(await screen.findByRole('list', { name: 'List INBOX' })).toBeInTheDocument()
+    })
+
+    it('the folder opened is remembered on this device', async () => {
+      render(<App />)
+      fireEvent.click(await screen.findByRole('button', { name: 'Folder Work' }))
+      await screen.findByRole('list', { name: 'List Work' })
+
+      expect(JSON.parse(window.localStorage.getItem('imapio-last-folder') ?? '{}')).toEqual({ 'acct-1': 'Work' })
+    })
   })
 })

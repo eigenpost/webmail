@@ -3,6 +3,7 @@ import { describe, expect, it, vi } from 'vitest'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import { ApiError } from '@/lib/api'
+import { PreferencesContext } from '@/context/preferences-context'
 import type { Folder } from '@/lib/api-types'
 
 // FolderList's rows are SidebarMenuButtons, which require the sidebar context they
@@ -164,5 +165,30 @@ describe('FolderList', () => {
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument()
     expect(screen.queryByText(/^Server unreachable$/)).not.toBeInTheDocument()
     expect(screen.queryByText(/sign in again/i)).not.toBeInTheDocument()
+  })
+})
+
+describe('FolderList unread counts preference (spec 020 R11)', () => {
+  function renderWithCounts(unreadCounts: boolean) {
+    return render(
+      <PreferencesContext value={{ preferences: { unreadCounts }, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+        <SidebarProvider>
+          <FolderList folders={folders} loading={false} error={null} selectedFolder={null} onSelectFolder={vi.fn()} />
+        </SidebarProvider>
+      </PreferencesContext>,
+    )
+  }
+
+  it('off: no badge and no count in the name', () => {
+    renderWithCounts(false)
+
+    expect(screen.getByRole('button', { name: 'Inbox' })).toBeInTheDocument()
+    expect(screen.queryByText('3')).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: /unread/ })).not.toBeInTheDocument()
+  })
+
+  it('on: the count shows', () => {
+    renderWithCounts(true)
+    expect(screen.getByRole('button', { name: 'Inbox, 3 unread' })).toBeInTheDocument()
   })
 })

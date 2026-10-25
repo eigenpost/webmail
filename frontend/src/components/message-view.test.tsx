@@ -1,8 +1,10 @@
 import { render as rtlRender, screen, waitFor, fireEvent, within, type RenderOptions } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import type { ComponentProps, ReactElement, ReactNode } from 'react'
+import { act, createRef, type ComponentProps, type ReactElement, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MessageView } from '@/components/message-view'
+import { MessageView, type MessageViewHandle } from '@/components/message-view'
+import { PreferencesContext } from '@/context/preferences-context'
+import type { Preferences } from '@/lib/preferences'
 import { installMatchMedia } from '@/test-utils/match-media'
 import { NotifyProvider } from '@/components/notice-host'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
@@ -2405,5 +2407,148 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
       expect(screen.getByRole('button', { name: 'Back' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Menu' })).not.toBeInTheDocument()
     })
+  })
+})
+
+describe('MessageView preferences (spec 020 R11)', () => {
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    mockedMoveMessage.mockReset()
+    mockedListTrustedSenders.mockReset().mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.useRealTimers()
+    vi.unstubAllGlobals()
+    vi.restoreAllMocks()
+  })
+
+  function renderWith(preferences: Preferences, props: Partial<ComponentProps<typeof MessageView>> = {}) {
+    const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+    return render(
+      <MessageView
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        uidValidity={7}
+        specialFolders={bothSpecialFolders}
+        folders={allFolders}
+        {...props}
+      />,
+      {
+        wrapper: ({ children }) => (
+          <PreferencesContext value={value}>
+            <Providers>{children}</Providers>
+          </PreferencesContext>
+        ),
+      },
+    )
+  }
+
+  it('remote images "always" loads them for any sender, with no bar', async () => {
+    serve(htmlMessage('<p>News</p><img src="https://example.com/img/logo.png" alt="Example Weekly">'))
+
+    renderWith({ remoteImages: 'always' })
+
+    await waitFor(async () =>
+      expect((await frameDocument()).querySelector('img')?.getAttribute('src')).toBe('https://example.com/img/logo.png'),
+    )
+    expect(await srcDoc()).toContain('img-src data: https: http:')
+    expect(screen.queryByRole('button', { name: 'Load images' })).not.toBeInTheDocument()
+  })
+
+  it('remote images "ask" keeps them hidden behind Load images', async () => {
+    serve(htmlMessage('<p>News</p><img src="https://example.com/img/logo.png" alt="Example Weekly">'))
+
+    renderWith({ remoteImages: 'ask' })
+
+    expect(await screen.findByRole('button', { name: 'Load images' })).toBeInTheDocument()
+    expect(await srcDoc()).not.toMatch(/\ssrc="https:/)
+  })
+
+  it('plain-text font monospace sets plain text in mono', async () => {
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    renderWith({ plainTextFont: 'monospace' })
+    expect(await screen.findByText('Body.')).toHaveClass('font-mono')
+  })
+
+  it('plain-text font proportional (default) does not', async () => {
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    renderWith({})
+    expect(await screen.findByText('Body.')).not.toHaveClass('font-mono')
+  })
+
+  it('confirm delete "always" asks before Delete; Delete in the dialog moves to Trash', async () => {
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+    renderWith({ confirmDelete: 'always' })
+    await screen.findByText('Body.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete message?' })
+    expect(mockedMoveMessage).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
+    await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Trash', 7))
+  })
+
+  it('confirm delete "always": Cancel keeps the message', async () => {
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    renderWith({ confirmDelete: 'always' })
+    await screen.findByText('Body.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete message?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(mockedMoveMessage).not.toHaveBeenCalled()
+    expect(screen.getByText('Body.')).toBeInTheDocument()
+  })
+
+  it.each(['several', 'never'] as const)('confirm delete "%s" deletes one message at once', async (confirmDelete) => {
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+    renderWith({ confirmDelete })
+    await screen.findByText('Body.')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Trash', 7))
+    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+  })
+
+  it('# through the handle asks first with confirm delete "always"', async () => {
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    const ref = createRef<MessageViewHandle>()
+    renderWith({ confirmDelete: 'always' }, { ref })
+    await screen.findByText('Body.')
+
+    act(() => ref.current?.delete())
+
+    expect(await screen.findByRole('alertdialog', { name: 'Delete message?' })).toBeInTheDocument()
+    expect(mockedMoveMessage).not.toHaveBeenCalled()
+  })
+
+  it('undo time 20 s keeps Undo for 20 s', async () => {
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+    renderWith({ undoSeconds: 20 })
+    await screen.findByText('Body.')
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+    await screen.findByRole('button', { name: 'Undo' })
+    // The bottom message's timer starts in an effect.
+    await act(async () => {})
+
+    act(() => {
+      vi.advanceTimersByTime(19_000)
+    })
+    expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    act(() => {
+      vi.advanceTimersByTime(1_500)
+    })
+    expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
   })
 })
