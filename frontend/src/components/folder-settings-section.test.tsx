@@ -1,4 +1,5 @@
 import { render as rtlRender, screen, fireEvent, waitFor, within, type RenderOptions } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
@@ -395,5 +396,116 @@ describe('FolderSettingsSection', () => {
 
     expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-2')
     expect(screen.getByRole('button', { name: 'Add folder' })).toBeInTheDocument()
+  })
+})
+
+describe('FolderSettingsSection account picker and subscriptions (specs/020 R7)', () => {
+  beforeEach(() => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+    vi.mocked(useAccounts).mockReturnValue({
+      data: [
+        { id: 'acct-1', imapUsername: 'alice', address: 'alice@example.com', isPrimary: false, credentialStatus: 'ok' },
+        { id: 'acct-2', imapUsername: 'bob', address: 'bob@example.com', isPrimary: true, credentialStatus: 'ok' },
+        { id: 'acct-3', imapUsername: 'carol@example.net', isPrimary: false, credentialStatus: 'ok' },
+      ],
+      error: null,
+      loading: false,
+      refetch: vi.fn(),
+    })
+    mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it("starts on the shown mailbox's account", () => {
+    render(<FolderSettingsSection />)
+
+    expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-1')
+    expect(screen.getByRole('combobox', { name: 'Account' })).toHaveTextContent('alice@example.com')
+  })
+
+  it('switches account with the picker without changing the active account', async () => {
+    const setActiveAccountId = vi.fn()
+    mockedUseSession.mockReturnValue(makeSessionResult({ setActiveAccountId }))
+    const user = userEvent.setup()
+    render(<FolderSettingsSection />)
+
+    await user.click(screen.getByRole('combobox', { name: 'Account' }))
+    await user.click(await screen.findByRole('option', { name: 'bob@example.com' }))
+
+    await waitFor(() => expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-2'))
+    expect(screen.getByRole('combobox', { name: 'Account' })).toHaveTextContent('bob@example.com')
+    expect(setActiveAccountId).not.toHaveBeenCalled()
+  })
+
+  it('labels an account without an address by its login', async () => {
+    const user = userEvent.setup()
+    render(<FolderSettingsSection />)
+
+    await user.click(screen.getByRole('combobox', { name: 'Account' }))
+    expect(await screen.findByRole('option', { name: 'carol@example.net' })).toBeInTheDocument()
+  })
+
+  it('shows no subscription switches when the server does not report subscriptions', () => {
+    mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, subscriptionKnown: false }))
+
+    render(<FolderSettingsSection />)
+
+    expect(screen.getByText('Receipts')).toBeInTheDocument()
+    expect(screen.queryAllByRole('switch')).toHaveLength(0)
+    expect(screen.queryByText('Subscribed')).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Rename Receipts' })).toBeInTheDocument()
+  })
+
+  it('names each switch after its folder when subscriptions are known', () => {
+    mockedUseFolders.mockReturnValue(
+      makeFoldersResult({
+        data: [
+          ...folders,
+          { name: 'Old mail', delimiter: '/', attributes: ['\\Subscribed'], uidValidity: 1, exists: 0, unseen: 0 },
+        ],
+      }),
+    )
+
+    render(<FolderSettingsSection />)
+
+    expect(screen.getByRole('switch', { name: 'Inbox Subscribed' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Sent Subscribed' })).not.toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Receipts Subscribed' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Old mail Subscribed' })).toBeChecked()
+    expect(screen.queryByRole('switch', { name: 'Subscribed' })).not.toBeInTheDocument()
+  })
+
+  it('toggles a switch from its visible label', async () => {
+    vi.mocked(subscribeFolder).mockReset()
+    vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
+
+    render(<FolderSettingsSection />)
+    const sentRow = screen.getByText('Sent').closest('li')
+    if (sentRow === null) throw new Error('no Sent row')
+    fireEvent.click(within(sentRow).getByText('Subscribed'))
+
+    await waitFor(() => expect(subscribeFolder).toHaveBeenCalledWith('acct-1', 'Sent'))
+  })
+
+  it('shows folder display names and keeps the server name as the title', () => {
+    mockedUseFolders.mockReturnValue(
+      makeFoldersResult({
+        data: [
+          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Projects/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Gesendet', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 0, unseen: 0 },
+        ],
+      }),
+    )
+
+    render(<FolderSettingsSection />)
+
+    expect(screen.getByText('Inbox')).toHaveAttribute('title', 'INBOX')
+    expect(screen.getByText('2026')).toHaveAttribute('title', 'Projects/2026')
+    expect(screen.getByText('Sent')).toHaveAttribute('title', 'Gesendet')
+    expect(screen.getByRole('button', { name: 'Rename 2026' })).toBeInTheDocument()
   })
 })

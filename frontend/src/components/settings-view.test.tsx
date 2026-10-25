@@ -1,12 +1,18 @@
-import { act, render, screen, fireEvent } from '@testing-library/react'
+import { act, render, screen, fireEvent, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { NOTIFICATION_REASON_MS } from '@/components/notification-settings-section'
 import { SettingsView } from '@/components/settings-view'
 import type { SessionContextValue } from '@/context/session-context'
 
 vi.mock('@/components/appearance-settings-section', () => ({
   AppearanceSettingsSection: () => <div>Appearance section content</div>,
+}))
+vi.mock('@/components/reading-settings-section', () => ({
+  ReadingSettingsSection: () => <div>Reading section content</div>,
+}))
+vi.mock('@/components/actions-settings-section', () => ({
+  ActionsSettingsSection: () => <div>Actions section content</div>,
 }))
 vi.mock('@/components/account-settings-section', () => ({
   AccountSettingsSection: () => <div>Accounts section content</div>,
@@ -230,5 +236,109 @@ describe('SettingsView notifications', () => {
     } finally {
       if (saved) Object.defineProperty(window, 'Notification', saved)
     }
+  })
+})
+
+/** Shows where the router ended up. */
+function Location() {
+  const location = useLocation()
+  return <output data-testid="location">{location.pathname}</output>
+}
+
+/** SettingsView behind the app's settings routes, starting at `path`. */
+function renderAt(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/settings/:section" element={<SettingsView />} />
+        <Route path="/settings/accounts/:accountId" element={<SettingsView />} />
+      </Routes>
+      <Location />
+    </MemoryRouter>,
+  )
+}
+
+describe('SettingsView routes (specs/020 R9, contracts/ui.md "Routes")', () => {
+  beforeEach(() => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+  })
+
+  it('lists the sections in order, Recovery only for an administrator', () => {
+    renderAt('/settings/appearance')
+    const nav = screen.getByRole('navigation', { name: 'Settings sections' })
+    expect(within(nav).getAllByRole('link').map((link) => link.textContent)).toEqual([
+      'Appearance',
+      'Reading',
+      'Actions',
+      'Accounts',
+      'Folders',
+      'Notifications',
+      'Trusted senders',
+      'Security',
+    ])
+  })
+
+  it.each([
+    ['appearance', 'Appearance', 'Appearance section content'],
+    ['reading', 'Reading', 'Reading section content'],
+    ['actions', 'Actions', 'Actions section content'],
+    ['accounts', 'Accounts', 'Accounts section content'],
+    ['folders', 'Folders', 'Folders section content'],
+    ['trusted-senders', 'Trusted senders', 'Trusted senders section content'],
+    ['security', 'Security', 'Security section content'],
+  ])('/settings/%s shows that section', (section, label, content) => {
+    renderAt(`/settings/${section}`)
+
+    expect(screen.getByText(content)).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: label })).toHaveAttribute('aria-current', 'page')
+    expect(screen.getByRole('link', { name: label })).toHaveAttribute('href', `/settings/${section}`)
+    expect(screen.getByTestId('location')).toHaveTextContent(`/settings/${section}`)
+  })
+
+  it('moves to a section by its URL', () => {
+    renderAt('/settings/appearance')
+    fireEvent.click(screen.getByRole('link', { name: 'Reading' }))
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/reading')
+    expect(screen.getByText('Reading section content')).toBeInTheDocument()
+  })
+
+  it('redirects an unknown section to Appearance', () => {
+    renderAt('/settings/nonsense')
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/appearance')
+    expect(screen.getByText('Appearance section content')).toBeInTheDocument()
+  })
+
+  it('redirects Recovery to Appearance for a non-administrator', () => {
+    renderAt('/settings/recovery')
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/appearance')
+    expect(screen.queryByText('Recovery section content')).not.toBeInTheDocument()
+  })
+
+  it('shows Recovery at its URL for an administrator', () => {
+    mockedUseSession.mockReturnValue(
+      makeSessionResult({
+        session: { status: 'authenticated', userId: 'user-1', isAdministrator: true, twoFactorEnabled: false },
+      }),
+    )
+    renderAt('/settings/recovery')
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/recovery')
+    expect(screen.getByText('Recovery section content')).toBeInTheDocument()
+  })
+
+  it('shows Accounts for /settings/accounts/:accountId', () => {
+    renderAt('/settings/accounts/acct-2')
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/accounts/acct-2')
+    expect(screen.getByText('Accounts section content')).toBeInTheDocument()
+    expect(screen.getByRole('link', { name: 'Accounts' })).toHaveAttribute('aria-current', 'page')
+  })
+
+  it('titles the page Settings', () => {
+    renderAt('/settings/appearance')
+    expect(screen.getByRole('heading', { level: 1, name: 'Settings' })).toBeInTheDocument()
   })
 })

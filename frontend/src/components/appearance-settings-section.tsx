@@ -91,6 +91,7 @@ export function AppearanceSettingsSection() {
         renderChoice={(choice) => (
           <>
             {choice.label}
+            {/* For the accessible name "Automatic · 14:05"; flex drops the space on screen. */}{' '}
             <span className="tabular-nums">· {sampleTime(choice.value)}</span>
           </>
         )}

@@ -1,7 +1,7 @@
 import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { MemoryRouter, Route, Routes } from 'react-router'
+import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { NotifyProvider } from '@/components/notice-host'
 import { ApiError } from '@/lib/api'
@@ -236,5 +236,98 @@ describe('AccountSettingsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: /add account/i }))
 
     expect(screen.getByRole('heading', { name: 'Add account' })).toBeInTheDocument()
+  })
+})
+
+/** Shows where the router ended up. */
+function Location() {
+  return <output data-testid="location">{useLocation().pathname}</output>
+}
+
+function renderWithLocation(path: string) {
+  return render(
+    <MemoryRouter initialEntries={[path]}>
+      <Routes>
+        <Route path="/settings/:section" element={<AccountSettingsSection />} />
+        <Route path="/settings/accounts/:accountId" element={<AccountSettingsSection />} />
+      </Routes>
+      <Location />
+    </MemoryRouter>,
+  )
+}
+
+describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
+  beforeEach(() => {
+    vi.mocked(removeAccount).mockReset()
+    mockedUseAccounts.mockReturnValue(makeAccountsResult({ data: twoAccounts }))
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
+  })
+
+  it('shows every row collapsed with no account in the URL', () => {
+    renderWithLocation('/settings/accounts')
+
+    for (const row of screen.getAllByRole('button', { name: /alice@example/ })) {
+      expect(row).toHaveAttribute('aria-expanded', 'false')
+    }
+    expect(screen.queryByRole('button', { name: 'Update password' })).not.toBeInTheDocument()
+  })
+
+  it('expands a row at its URL and collapses it back', () => {
+    renderWithLocation('/settings/accounts')
+    const row = screen.getByRole('button', { name: /alice@example\.org/ })
+
+    fireEvent.click(row)
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/accounts/acct-2')
+    expect(row).toHaveAttribute('aria-expanded', 'true')
+    expect(row).toHaveAttribute('aria-controls', 'account-acct-2-actions')
+    expect(screen.getByRole('button', { name: 'Switch to' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Update password' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
+
+    fireEvent.click(row)
+    expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/)
+    expect(row).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('moves the expansion from one row to another', () => {
+    renderWithLocation('/settings/accounts/acct-1')
+
+    fireEvent.click(screen.getByRole('button', { name: /alice@example\.org/ }))
+
+    expect(screen.getByTestId('location')).toHaveTextContent('/settings/accounts/acct-2')
+    expect(screen.getByRole('button', { name: /alice@example\.com/ })).toHaveAttribute('aria-expanded', 'false')
+  })
+
+  it('expands nothing for an unknown account in the URL', () => {
+    renderWithLocation('/settings/accounts/acct-9')
+
+    for (const row of screen.getAllByRole('button', { name: /alice@example/ })) {
+      expect(row).toHaveAttribute('aria-expanded', 'false')
+    }
+  })
+
+  it('collapses after removing an account', async () => {
+    vi.mocked(removeAccount).mockResolvedValueOnce(undefined)
+    const refetch = vi.fn()
+    mockedUseAccounts.mockReturnValue(makeAccountsResult({ data: twoAccounts, refetch }))
+    renderWithLocation('/settings/accounts/acct-2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/))
+    expect(refetch).toHaveBeenCalled()
+  })
+
+  it('keeps the active account when removing another one', async () => {
+    vi.mocked(removeAccount).mockResolvedValueOnce(undefined)
+    const setActiveAccountId = vi.fn()
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1', setActiveAccountId }))
+    renderWithLocation('/settings/accounts/acct-2')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+
+    await waitFor(() => expect(removeAccount).toHaveBeenCalledWith('acct-2'))
+    await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/))
+    expect(setActiveAccountId).not.toHaveBeenCalled()
   })
 })

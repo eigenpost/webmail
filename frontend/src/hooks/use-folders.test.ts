@@ -283,3 +283,52 @@ describe('useFolders retry while the server is unreachable', () => {
     expect(listFolders).toHaveBeenCalledTimes(1)
   })
 })
+
+describe('useFolders subscriptionKnown (specs/020 contracts/preferences.md)', () => {
+  beforeEach(() => {
+    vi.mocked(listFolders).mockReset()
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  it.each([true, false])('passes the reply’s subscriptionKnown (%s) through', async (known) => {
+    vi.mocked(listFolders).mockResolvedValueOnce({ ...response, subscriptionKnown: known })
+
+    const { result } = renderHook(() => useFolders('test'))
+    expect(result.current.subscriptionKnown).toBe(false)
+
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.subscriptionKnown).toBe(known)
+  })
+
+  it('is false after a failed first load', async () => {
+    vi.mocked(listFolders).mockRejectedValueOnce(new Error('boom'))
+
+    const { result } = renderHook(() => useFolders('test'))
+
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.subscriptionKnown).toBe(false)
+  })
+
+  it('is false without an account', () => {
+    const { result } = renderHook(() => useFolders(''))
+    expect(result.current.subscriptionKnown).toBe(false)
+  })
+
+  it('follows the account it is for', async () => {
+    vi.mocked(listFolders).mockImplementation(async (accountId: string) => ({
+      ...response,
+      subscriptionKnown: accountId === 'known',
+    }))
+
+    const { result, rerender } = renderHook(({ id }) => useFolders(id), { initialProps: { id: 'known' } })
+    await waitFor(() => expect(result.current.subscriptionKnown).toBe(true))
+
+    rerender({ id: 'unknown' })
+    await waitFor(() => expect(listFolders).toHaveBeenLastCalledWith('unknown'))
+    await waitFor(() => expect(result.current.loading).toBe(false))
+    expect(result.current.subscriptionKnown).toBe(false)
+  })
+})

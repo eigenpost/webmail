@@ -5,7 +5,8 @@
 import { describe, expect, it } from 'vitest'
 import css from './index.css?raw'
 
-type Theme = 'light' | 'dark'
+/** `-high`: with `data-contrast="high"` on <html> (specs/020 R11). */
+type Theme = 'light' | 'dark' | 'light-high' | 'dark-high'
 
 /** The custom properties declared directly in the block opened by `selector {`. */
 function declarations(selector: string): Map<string, string> {
@@ -22,6 +23,12 @@ function declarations(selector: string): Map<string, string> {
 const themes: Record<Theme, Map<string, string>> = {
   light: declarations(':root'),
   dark: new Map([...declarations(':root'), ...declarations('.dark')]),
+  'light-high': new Map([...declarations(':root'), ...declarations(':root[data-contrast=high]')]),
+  'dark-high': new Map([
+    ...declarations(':root'),
+    ...declarations('.dark'),
+    ...declarations(':root.dark[data-contrast=high]'),
+  ]),
 }
 
 /** A token's value with `var(--x)` references followed. */
@@ -111,6 +118,57 @@ describe('theme contrast (specs/019 contracts/ui.md)', () => {
     ['dark', '--brand-foreground', '--brand', 14.22],
   ])('%s %s on %s measures %s:1', (theme, foreground, background, ratio) => {
     expect(contrast(theme, foreground, background)).toBeCloseTo(ratio, 1)
+  })
+})
+
+describe('high contrast (specs/020 contracts/ui.md "High contrast")', () => {
+  it('raises only the muted text and border tokens', () => {
+    expect(resolve('light-high', '--muted-foreground')).toBe('oklch(0.42 0 0)')
+    expect(resolve('dark-high', '--muted-foreground')).toBe('oklch(0.8 0 0)')
+    for (const token of ['--border', '--input', '--sidebar-border']) {
+      expect(resolve('light-high', token)).toBe('oklch(0.62 0 0)')
+      expect(resolve('dark-high', token)).toBe('oklch(0.56 0 0)')
+    }
+    for (const token of ['--background', '--muted', '--sidebar', '--foreground', '--ring']) {
+      expect(resolve('light-high', token)).toBe(resolve('light', token))
+      expect(resolve('dark-high', token)).toBe(resolve('dark', token))
+    }
+  })
+
+  // The table in contracts/ui.md (measured in T021).
+  it.each<[Theme, string, string, number]>([
+    ['light-high', '--muted-foreground', '--background', 8.46],
+    ['light-high', '--muted-foreground', '--muted', 7.76],
+    ['light-high', '--muted-foreground', '--sidebar', 8.1],
+    ['light-high', '--border', '--background', 3.64],
+    ['light-high', '--border', '--muted', 3.34],
+    ['light-high', '--border', '--sidebar', 3.49],
+    ['light-high', '--input', '--background', 3.64],
+    ['dark-high', '--muted-foreground', '--background', 10.59],
+    ['dark-high', '--muted-foreground', '--muted', 8.09],
+    ['dark-high', '--muted-foreground', '--sidebar', 9.59],
+    ['dark-high', '--border', '--background', 4.25],
+    ['dark-high', '--border', '--muted', 3.25],
+    ['dark-high', '--border', '--sidebar', 3.85],
+    ['dark-high', '--input', '--background', 4.25],
+  ])('%s %s on %s measures %s:1', (theme, foreground, background, ratio) => {
+    expect(contrast(theme, foreground, background)).toBeCloseTo(ratio, 1)
+  })
+
+  describe.each<Theme>(['light-high', 'dark-high'])('%s', (theme) => {
+    it.each(['--background', '--muted', '--sidebar'])('--muted-foreground on %s ≥ 4.5:1 and above standard', (surface) => {
+      const standard = theme === 'light-high' ? 'light' : 'dark'
+      expect(contrast(theme, '--muted-foreground', surface)).toBeGreaterThanOrEqual(4.5)
+      expect(contrast(theme, '--muted-foreground', surface)).toBeGreaterThan(
+        contrast(standard, '--muted-foreground', surface),
+      )
+    })
+
+    it.each(['--background', '--muted', '--sidebar'])('--border and --input on %s ≥ 3:1', (surface) => {
+      expect(contrast(theme, '--border', surface)).toBeGreaterThanOrEqual(3)
+      expect(contrast(theme, '--input', surface)).toBeGreaterThanOrEqual(3)
+      expect(contrast(theme, '--sidebar-border', surface)).toBeGreaterThanOrEqual(3)
+    })
   })
 })
 

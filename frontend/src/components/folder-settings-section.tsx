@@ -265,16 +265,20 @@ export function FolderSettingsSection() {
 
           {folders && !loading && (
             <ul className="flex max-w-lg flex-col gap-1">
-              {folders.map((folder) => {
+              {folders.map((folder, index) => {
                 const protectedFolder = isProtectedFolder(folder.name, specialFolders)
                 const isSubscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
                 const rowPending = actions.state.status === 'pending' && actions.state.folder === folder.name
-                const switchId = `${formId}-subscribed-${folder.name}`
+                // Ids from the row's index: a folder name may hold spaces, which would split
+                // the aria-labelledby list.
+                const switchId = `${formId}-subscribed-${index}`
+                const nameId = `${formId}-folder-${index}`
+                const subscribedLabelId = `${switchId}-label`
                 const label = displayName(folder)
 
                 return (
                   <li key={folder.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 text-sm sm:flex-nowrap">
-                    <span className="w-full min-w-0 truncate sm:w-auto sm:flex-1" title={folder.name}>
+                    <span id={nameId} className="w-full min-w-0 truncate sm:w-auto sm:flex-1" title={folder.name}>
                       {label}
                     </span>
 
@@ -285,16 +289,13 @@ export function FolderSettingsSection() {
                           size="sm"
                           checked={isSubscribed}
                           disabled={rowPending}
-                          // Every row's switch would otherwise share the same accessible
-                          // name ("Subscribed") — a screen-reader user tabbing through
-                          // the list couldn't tell which folder a given switch is for.
-                          // The visible "Subscribed" text stays (sighted users already
-                          // have the folder name in the same row) but this aria-label
-                          // takes over as the announced name.
-                          aria-label={`${label} subscribed`}
+                          // Named "<folder> Subscribed": without this every row's switch is
+                          // just "Subscribed" (Base UI links the visible label by itself, and
+                          // that link overrides an aria-label). Clicking the label still toggles.
+                          aria-labelledby={`${nameId} ${subscribedLabelId}`}
                           onCheckedChange={(checked) => void handleSubscribedChange(folder.name, checked)}
                         />
-                        <Label htmlFor={switchId} className="font-normal text-muted-foreground">
+                        <Label id={subscribedLabelId} htmlFor={switchId} className="font-normal text-muted-foreground">
                           Subscribed
                         </Label>
                       </div>
