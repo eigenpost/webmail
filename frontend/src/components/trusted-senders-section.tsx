@@ -27,8 +27,11 @@ export function TrustedSendersSection() {
 
   return (
     <div className="flex flex-col gap-4">
-      <header>
+      <header className="flex flex-col gap-0.5">
         <h2 className="text-lg font-semibold">Trusted senders</h2>
+        <p className="text-xs text-muted-foreground">
+          Senders whose remote images always load. Add one from a message&apos;s &quot;Remote images hidden&quot; bar.
+        </p>
       </header>
 
       {state.status === 'loading' && (

@@ -198,7 +198,7 @@ describe('TwoFactorSettings', () => {
 
     await expectBottomMessage('alert', 'danger', 'enrolment unavailable')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
-    expect(screen.getByText('Two-factor authentication is currently off.')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: /enable two-factor authentication/i })).toBeInTheDocument()
   })
 
   it('falls back to "Could not start two-factor enrollment" without a server message', async () => {

@@ -18,6 +18,7 @@
  * `actions-settings-section.tsx`, spec 020) are the first tabs. The URL names the section: an unknown one, or Recovery for someone who
  * isn't an administrator, goes to Appearance.
  */
+import { useEffect, useRef } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
@@ -44,6 +45,7 @@ export function SettingsView() {
   const isAdministrator = session.status === 'authenticated' && session.isAdministrator
   const { section, accountId } = useParams()
   const requested = accountId !== undefined ? 'accounts' : section
+  const currentTabRef = useRef<HTMLAnchorElement>(null)
 
   const tabs: Array<{ id: SettingsTab; label: string }> = [
     { id: 'appearance', label: 'Appearance' },
@@ -57,6 +59,12 @@ export function SettingsView() {
     ...(isAdministrator ? [{ id: 'recovery' as const, label: 'Recovery' }] : []),
   ]
   const tab = tabs.find((t) => t.id === requested)?.id
+
+  // The open section's tab stays in view in the phone's sideways row.
+  useEffect(() => {
+    currentTabRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
+  }, [tab])
+
   if (tab === undefined) return <Navigate to="/settings/appearance" replace />
 
   return (
@@ -70,15 +78,20 @@ export function SettingsView() {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        <nav className="shrink-0 border-b p-2 md:w-48 md:border-r md:border-b-0 md:p-3" aria-label="Settings sections">
-          <ul className="flex flex-wrap gap-0.5 md:flex-col">
+        {/* Below 768 px the sections are one row that scrolls sideways (spec 020 R14). */}
+        <nav
+          className="shrink-0 overflow-x-auto border-b p-2 md:w-48 md:overflow-x-visible md:border-r md:border-b-0 md:p-3"
+          aria-label="Settings sections"
+        >
+          <ul className="flex gap-0.5 md:flex-col">
             {tabs.map((t) => (
-              <li key={t.id}>
+              <li key={t.id} className="shrink-0">
                 <Link
+                  ref={tab === t.id ? currentTabRef : undefined}
                   to={`/settings/${t.id}`}
                   aria-current={tab === t.id ? 'page' : undefined}
                   className={cn(
-                    'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm hover:bg-muted',
+                    'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm whitespace-nowrap hover:bg-muted',
                     tab === t.id && 'bg-muted font-medium text-foreground',
                   )}
                 >

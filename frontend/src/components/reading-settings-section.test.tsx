@@ -23,12 +23,12 @@ function choices(label: string) {
 
 describe('ReadingSettingsSection', () => {
   it.each([
-    ['Mark as read', "When an opened message counts as read. After 3 seconds: skimming past doesn't mark it"],
+    ['Mark as read', "When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."],
     ['After archive or delete', 'What opens after you move a message away.'],
-    ['Remote images', 'Load images from the web in every email, or ask each time. Trusted senders always load'],
+    ['Remote images', 'Load images from the web in every email, or ask each time. Trusted senders always load.'],
     ['Recipients', 'Show the full To and Cc list when a message opens.'],
     ['Plain-text font', 'Font for emails sent as plain text.'],
-    ['Start in', 'The folder Imapio opens when you sign in. Last folder is remembered on this device'],
+    ['Start in', 'The folder Imapio opens when you sign in. Last folder is remembered on this device.'],
     ['Unread counts', 'Show how many unread messages each folder has.'],
   ])('describes %s', (label, description) => {
     renderSection()

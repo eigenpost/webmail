@@ -1,11 +1,13 @@
 /**
  * The new-mail notification setting (spec 014 FR-008): off by default, per browser.
  * The browser is asked for permission only when the person turns it on; a refusal
- * leaves it off and shows the browser's answer for a moment.
+ * leaves it off and shows the browser's answer for a moment. Shown as an On · Off
+ * `ChoiceGroup` like every other option (spec 020 R14), though it lives in this browser,
+ * not in the preferences.
  */
 import { useEffect, useState } from 'react'
-import { Label } from '@/components/ui/label'
-import { Switch } from '@/components/ui/switch'
+import { ChoiceGroup } from '@/components/preference-choice-group'
+import { ON_OFF } from '@/lib/preference-choices'
 import {
   notificationsActive,
   notificationsSupported,
@@ -13,8 +15,6 @@ import {
 } from '@/lib/notification-setting'
 
 export const NOTIFICATION_REASON_MS = 5000
-
-const SWITCH_ID = 'new-mail-notifications'
 
 export function NotificationSettingsSection() {
   const supported = notificationsSupported()
@@ -61,17 +61,18 @@ export function NotificationSettingsSection() {
   }
 
   return (
-    <div className="flex flex-col gap-4">
+    <div className="flex max-w-xl flex-col gap-6">
       <h2 className="text-lg font-semibold">Notifications</h2>
-      <div className="flex items-center gap-3">
-        <Switch
-          id={SWITCH_ID}
-          checked={on}
-          disabled={!supported || busy}
-          onCheckedChange={(checked) => void handleChange(checked)}
-        />
-        <Label htmlFor={SWITCH_ID}>New mail notifications</Label>
-      </div>
+      <ChoiceGroup
+        label="New mail notifications"
+        description="Show a notification when new mail arrives."
+        choices={ON_OFF}
+        value={on}
+        disabled={!supported || busy}
+        onChange={(checked) => {
+          if (checked !== on) void handleChange(checked)
+        }}
+      />
       {!supported && <p className="text-sm text-muted-foreground">Not supported by this browser</p>}
       {reason && (
         <p role="status" className="text-sm text-muted-foreground">

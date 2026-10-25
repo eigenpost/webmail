@@ -22,7 +22,7 @@ const SWIPES: ReadonlyArray<{ value: SwipeAction; label: string }> = [
   { value: 'none', label: 'None' },
   { value: 'archive', label: 'Archive' },
   { value: 'delete', label: 'Delete' },
-  { value: 'read', label: 'Read' },
+  { value: 'read', label: 'Read or unread' },
   { value: 'flag', label: 'Flag' },
 ]
 
@@ -33,7 +33,7 @@ export function ActionsSettingsSection() {
       <PreferenceChoiceGroup
         field="confirmDelete"
         label="Confirm before deleting"
-        description="Ask before moving messages to Trash. Several messages: more than 20"
+        description="Ask before moving messages to Trash. Several messages: more than 20."
         choices={CONFIRM_DELETE}
       />
       <PreferenceChoiceGroup
@@ -45,13 +45,13 @@ export function ActionsSettingsSection() {
       <PreferenceChoiceGroup
         field="swipeLeft"
         label="Swipe left"
-        description="What a swipe on a message does on touch screens."
+        description="What swiping a message to the left does on touch screens."
         choices={SWIPES}
       />
       <PreferenceChoiceGroup
         field="swipeRight"
         label="Swipe right"
-        description="What a swipe on a message does on touch screens."
+        description="What swiping a message to the right does on touch screens."
         choices={SWIPES}
       />
       <PreferenceChoiceGroup

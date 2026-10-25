@@ -166,38 +166,42 @@ describe('SettingsView notifications', () => {
   function openNotifications() {
     renderSettingsView()
     fireEvent.click(screen.getByRole('link', { name: 'Notifications' }))
-    return screen.getByRole('switch', { name: 'New mail notifications' })
+    const group = screen.getByRole('group', { name: 'New mail notifications' })
+    return {
+      on: within(group).getByRole('button', { name: 'On' }),
+      off: within(group).getByRole('button', { name: 'Off' }),
+    }
   }
 
   it('is off by default and asks nothing', () => {
-    const toggle = openNotifications()
+    const { off } = openNotifications()
 
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(off).toHaveAttribute('aria-pressed', 'true')
     expect(requestPermission).not.toHaveBeenCalled()
   })
 
   it('asks for permission when turned on and stores it', async () => {
-    const toggle = openNotifications()
+    const { on } = openNotifications()
 
     await act(async () => {
-      fireEvent.click(toggle)
+      fireEvent.click(on)
     })
 
     expect(requestPermission).toHaveBeenCalledTimes(1)
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    expect(on).toHaveAttribute('aria-pressed', 'true')
     expect(window.localStorage.getItem('imapio.notifications')).toBe('on')
   })
 
   it('stays off with the reason when the browser refuses, briefly', async () => {
     answer = 'denied'
-    const toggle = openNotifications()
+    const { on, off } = openNotifications()
     vi.useFakeTimers()
 
     await act(async () => {
-      fireEvent.click(toggle)
+      fireEvent.click(on)
     })
 
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(off).toHaveAttribute('aria-pressed', 'true')
     expect(window.localStorage.getItem('imapio.notifications')).toBeNull()
     expect(screen.getByRole('status')).toHaveTextContent('Blocked by the browser')
     act(() => {
@@ -209,14 +213,14 @@ describe('SettingsView notifications', () => {
   it('turns off', async () => {
     permission = 'granted'
     window.localStorage.setItem('imapio.notifications', 'on')
-    const toggle = openNotifications()
-    expect(toggle).toHaveAttribute('aria-checked', 'true')
+    const { on, off } = openNotifications()
+    expect(on).toHaveAttribute('aria-pressed', 'true')
 
     await act(async () => {
-      fireEvent.click(toggle)
+      fireEvent.click(off)
     })
 
-    expect(toggle).toHaveAttribute('aria-checked', 'false')
+    expect(off).toHaveAttribute('aria-pressed', 'true')
     expect(window.localStorage.getItem('imapio.notifications')).toBeNull()
   })
 
@@ -224,7 +228,7 @@ describe('SettingsView notifications', () => {
     permission = 'denied'
     window.localStorage.setItem('imapio.notifications', 'on')
 
-    expect(openNotifications()).toHaveAttribute('aria-checked', 'false')
+    expect(openNotifications().off).toHaveAttribute('aria-pressed', 'true')
   })
 
   it('is disabled without the Notification API', () => {
@@ -232,7 +236,7 @@ describe('SettingsView notifications', () => {
     const saved = Object.getOwnPropertyDescriptor(window, 'Notification')
     Reflect.deleteProperty(window, 'Notification')
     try {
-      expect(openNotifications()).toHaveAttribute('aria-disabled', 'true')
+      expect(openNotifications().on).toBeDisabled()
     } finally {
       if (saved) Object.defineProperty(window, 'Notification', saved)
     }

@@ -45,7 +45,7 @@ export function ReadingSettingsSection() {
       <PreferenceChoiceGroup
         field="markRead"
         label="Mark as read"
-        description="When an opened message counts as read. After 3 seconds: skimming past doesn't mark it"
+        description="When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."
         choices={MARK_READ}
       />
       <PreferenceChoiceGroup
@@ -57,7 +57,7 @@ export function ReadingSettingsSection() {
       <PreferenceChoiceGroup
         field="remoteImages"
         label="Remote images"
-        description="Load images from the web in every email, or ask each time. Trusted senders always load"
+        description="Load images from the web in every email, or ask each time. Trusted senders always load."
         choices={REMOTE_IMAGES}
       />
       <PreferenceChoiceGroup
@@ -78,7 +78,7 @@ export function ReadingSettingsSection() {
       <PreferenceChoiceGroup
         field="startFolder"
         label="Start in"
-        description="The folder Imapio opens when you sign in. Last folder is remembered on this device"
+        description="The folder Imapio opens when you sign in. Last folder is remembered on this device."
         choices={START_FOLDERS}
       />
       <PreferenceChoiceGroup

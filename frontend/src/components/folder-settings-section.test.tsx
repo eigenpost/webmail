@@ -295,34 +295,19 @@ describe('FolderSettingsSection', () => {
       expect(document.querySelector('[data-slot="notice"]')).toBeNull()
     })
 
-    it('disables Rename and Delete for INBOX', () => {
+    it('shows System folder instead of Rename and Delete for INBOX and Sent', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const inboxRow = screen.getByText('Inbox').closest('li')!
-
-      expect(within(inboxRow).getByRole('button', { name: 'Rename Inbox' })).toBeDisabled()
-      expect(within(inboxRow).getByRole('button', { name: 'Delete Inbox' })).toBeDisabled()
-
-      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Rename Inbox' }))
-      fireEvent.click(within(inboxRow).getByRole('button', { name: 'Delete Inbox' }))
-      expect(renameFolder).not.toHaveBeenCalled()
-      expect(deleteFolder).not.toHaveBeenCalled()
+      for (const name of ['Inbox', 'Sent']) {
+        const row = screen.getByText(name).closest('li')!
+        expect(within(row).getByText('System folder')).toBeInTheDocument()
+        expect(within(row).queryByRole('button', { name: `Rename ${name}` })).not.toBeInTheDocument()
+        expect(within(row).queryByRole('button', { name: `Delete ${name}` })).not.toBeInTheDocument()
+      }
     })
 
-    it('explains why on focus, for a keyboard user who can\'t hover', async () => {
-      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
-
-      render(<FolderSettingsSection />)
-      const inboxRow = screen.getByText('Inbox').closest('li')!
-      // Reached with Tab: tooltips open on focus that a key moved (spec 020 R13).
-      fireEvent.keyDown(document.body, { key: 'Tab' })
-      fireEvent.focus(within(inboxRow).getByRole('button', { name: 'Delete Inbox' }))
-
-      expect(await screen.findByText("This is a protected folder and can't be deleted.")).toBeInTheDocument()
-    })
-
-    it('disables Rename and Delete for the special-use Trash folder', () => {
+    it('treats the special-use Trash folder as a system folder', () => {
       const foldersWithTrash: Folder[] = [
         ...folders,
         { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
@@ -334,8 +319,8 @@ describe('FolderSettingsSection', () => {
       render(<FolderSettingsSection />)
       const trashRow = screen.getByText('Trash').closest('li')!
 
-      expect(within(trashRow).getByRole('button', { name: 'Rename Trash' })).toBeDisabled()
-      expect(within(trashRow).getByRole('button', { name: 'Delete Trash' })).toBeDisabled()
+      expect(within(trashRow).getByText('System folder')).toBeInTheDocument()
+      expect(within(trashRow).queryByRole('button', { name: 'Delete Trash' })).not.toBeInTheDocument()
     })
   })
 
@@ -372,17 +357,17 @@ describe('FolderSettingsSection', () => {
     })
 
     it('shows the server error verbatim and keeps the confirmation open on failure', async () => {
-      vi.mocked(deleteFolder).mockRejectedValueOnce(folderApiError('protected_folder', 'Sent cannot be deleted'))
+      vi.mocked(deleteFolder).mockRejectedValueOnce(folderApiError('protected_folder', 'Receipts cannot be deleted'))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const sentRow = screen.getByText('Sent').closest('li')!
-      fireEvent.click(within(sentRow).getByRole('button', { name: 'Delete Sent' }))
+      const receiptsRow = screen.getByText('Receipts').closest('li')!
+      fireEvent.click(within(receiptsRow).getByRole('button', { name: 'Delete Receipts' }))
 
       await screen.findByRole('alertdialog')
       fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
-      expect(await screen.findByRole('alert')).toHaveTextContent('Sent cannot be deleted')
+      expect(await screen.findByRole('alert')).toHaveTextContent('Receipts cannot be deleted')
       expect(screen.getByRole('alertdialog')).toBeInTheDocument()
       expect(document.querySelector('[data-slot="notice"]')).toBeNull()
     })

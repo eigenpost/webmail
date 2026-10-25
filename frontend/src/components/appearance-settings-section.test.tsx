@@ -18,7 +18,7 @@ function renderSection(preferences: Preferences = {}) {
 describe('AppearanceSettingsSection', () => {
   it.each([
     ['Theme', 'Light, dark, or follow your device.'],
-    ['Density', 'How much space the message list uses. Compact hides the preview line'],
+    ['Density', 'How much space the message list uses.'],
     ['Clock', 'How times are shown everywhere.'],
     ['Text size', 'Size of text across Imapio. Emails keep their own sizes.'],
     ['Sender pictures', "Show the sender's initials beside each message."],

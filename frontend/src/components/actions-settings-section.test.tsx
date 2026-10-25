@@ -21,14 +21,14 @@ function choices(label: string) {
     .map((button) => [button.textContent, button.getAttribute('aria-pressed')])
 }
 
-const SWIPE_CHOICES = ['None', 'Archive', 'Delete', 'Read', 'Flag']
+const SWIPE_CHOICES = ['None', 'Archive', 'Delete', 'Read or unread', 'Flag']
 
 describe('ActionsSettingsSection', () => {
   it.each([
-    ['Confirm before deleting', 'Ask before moving messages to Trash. Several messages: more than 20'],
+    ['Confirm before deleting', 'Ask before moving messages to Trash. Several messages: more than 20.'],
     ['Undo time', 'How long you can undo a move or delete.'],
-    ['Swipe left', 'What a swipe on a message does on touch screens.'],
-    ['Swipe right', 'What a swipe on a message does on touch screens.'],
+    ['Swipe left', 'What swiping a message to the left does on touch screens.'],
+    ['Swipe right', 'What swiping a message to the right does on touch screens.'],
     ['Keyboard shortcuts', 'Single-key shortcuts like C and R. Shift + / lists them all.'],
   ])('describes %s', (label, description) => {
     renderSection()
@@ -48,7 +48,7 @@ describe('ActionsSettingsSection', () => {
       ['20 seconds', 'false'],
     ])
     expect(choices('Swipe left')).toEqual(SWIPE_CHOICES.map((label) => [label, String(label === 'Archive')]))
-    expect(choices('Swipe right')).toEqual(SWIPE_CHOICES.map((label) => [label, String(label === 'Read')]))
+    expect(choices('Swipe right')).toEqual(SWIPE_CHOICES.map((label) => [label, String(label === 'Read or unread')]))
     expect(choices('Keyboard shortcuts')).toEqual([
       ['On', 'true'],
       ['Off', 'false'],

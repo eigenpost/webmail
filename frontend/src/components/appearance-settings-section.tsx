@@ -1,7 +1,8 @@
 /**
- * Settings → Appearance (spec 020 US1, US2 AS3, research R7, R11): theme, density, clock,
- * text size, sender pictures, preview line, reading pane, contrast and motion, each a
- * `PreferenceChoiceGroup`, and "Reset layout" for the pane widths.
+ * Settings → Appearance (spec 020 US1, US2 AS3, research R7, R11, R14), each option a
+ * `PreferenceChoiceGroup`, under two sub-headings: "Theme and text" (theme, clock, text size,
+ * contrast, reduce motion) and "Message list" (density, sender pictures, preview line,
+ * reading pane, and "Reset layout" for the pane widths).
  */
 import { useId } from 'react'
 import { Button } from '@/components/ui/button'
@@ -69,85 +70,93 @@ export function AppearanceSettingsSection() {
   const layoutSet = preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined
 
   return (
-    <div className="flex max-w-xl flex-col gap-6">
+    <div className="flex max-w-xl flex-col gap-8">
       <h2 className="text-lg font-semibold">Appearance</h2>
-      <PreferenceChoiceGroup
-        field="theme"
-        label="Theme"
-        description="Light, dark, or follow your device."
-        choices={THEMES}
-      />
-      <PreferenceChoiceGroup
-        field="density"
-        label="Density"
-        description="How much space the message list uses. Compact hides the preview line"
-        choices={DENSITIES}
-      />
-      <PreferenceChoiceGroup
-        field="clock"
-        label="Clock"
-        description="How times are shown everywhere."
-        choices={CLOCKS}
-        renderChoice={(choice) => (
-          <>
-            {choice.label}
-            {/* For the accessible name "Automatic · 14:05"; flex drops the space on screen. */}{' '}
-            <span className="tabular-nums">· {sampleTime(choice.value)}</span>
-          </>
-        )}
-      />
-      <PreferenceChoiceGroup
-        field="textSize"
-        label="Text size"
-        description="Size of text across Imapio. Emails keep their own sizes."
-        choices={TEXT_SIZES}
-        renderChoice={(choice) => (
-          <>
-            <span aria-hidden="true" className={cn('leading-none', TEXT_SIZE_SAMPLE[choice.value])}>
-              Aa
-            </span>
-            {choice.label}
-          </>
-        )}
-      />
-      <PreferenceChoiceGroup
-        field="senderPictures"
-        label="Sender pictures"
-        description="Show the sender's initials beside each message."
-        choices={ON_OFF}
-      />
-      <PreferenceChoiceGroup
-        field="previewLine"
-        label="Preview line"
-        description="Show the first words of each message in the list."
-        choices={ON_OFF}
-      />
-      <PreferenceChoiceGroup
-        field="readingPane"
-        label="Reading pane"
-        description="Open messages next to the list, or on their own."
-        choices={READING_PANES}
-      />
-      <PreferenceChoiceGroup
-        field="contrast"
-        label="Contrast"
-        description="Darker secondary text and borders."
-        choices={CONTRASTS}
-      />
-      <PreferenceChoiceGroup
-        field="reduceMotion"
-        label="Reduce motion"
-        description="Turn off animations, even if your device allows them."
-        choices={MOTIONS}
-      />
-      <div className="flex flex-col items-start gap-2">
-        <Button variant="outline" disabled={!layoutSet} onClick={resetLayout} aria-describedby={resetId}>
-          Reset layout
-        </Button>
-        <p id={resetId} className="text-xs text-muted-foreground">
-          Return the folder and message list widths to their defaults.
-        </p>
-      </div>
+      <section className="flex flex-col gap-6">
+        <h3 className="text-sm font-semibold">Theme and text</h3>
+        <PreferenceChoiceGroup
+          field="theme"
+          label="Theme"
+          description="Light, dark, or follow your device."
+          choices={THEMES}
+        />
+        <PreferenceChoiceGroup
+          field="clock"
+          label="Clock"
+          description="How times are shown everywhere."
+          choices={CLOCKS}
+          choiceExtraEm={3.5}
+          renderChoice={(choice) => (
+            <>
+              {choice.label}
+              {/* For the accessible name "Automatic · 14:05"; flex drops the space on screen. */}{' '}
+              <span className="tabular-nums">· {sampleTime(choice.value)}</span>
+            </>
+          )}
+        />
+        <PreferenceChoiceGroup
+          field="textSize"
+          label="Text size"
+          description="Size of text across Imapio. Emails keep their own sizes."
+          choices={TEXT_SIZES}
+          choiceExtraEm={1.75}
+          renderChoice={(choice) => (
+            <>
+              <span aria-hidden="true" className={cn('leading-none', TEXT_SIZE_SAMPLE[choice.value])}>
+                Aa
+              </span>
+              {choice.label}
+            </>
+          )}
+        />
+        <PreferenceChoiceGroup
+          field="contrast"
+          label="Contrast"
+          description="Darker secondary text and borders."
+          choices={CONTRASTS}
+        />
+        <PreferenceChoiceGroup
+          field="reduceMotion"
+          label="Reduce motion"
+          description="Turn off animations, even if your device allows them."
+          choices={MOTIONS}
+        />
+      </section>
+      <section className="flex flex-col gap-6">
+        <h3 className="text-sm font-semibold">Message list</h3>
+        <PreferenceChoiceGroup
+          field="density"
+          label="Density"
+          description="How much space the message list uses."
+          choices={DENSITIES}
+        />
+        <PreferenceChoiceGroup
+          field="senderPictures"
+          label="Sender pictures"
+          description="Show the sender's initials beside each message."
+          choices={ON_OFF}
+        />
+        <PreferenceChoiceGroup
+          field="previewLine"
+          label="Preview line"
+          description="Show the first words of each message in the list."
+          choices={ON_OFF}
+        />
+        <PreferenceChoiceGroup
+          field="readingPane"
+          label="Reading pane"
+          description="Open messages next to the list, or on their own."
+          choices={READING_PANES}
+        />
+        <div className="flex flex-col items-start gap-2">
+          <Button variant="outline" disabled={!layoutSet} onClick={resetLayout} aria-describedby={resetId}>
+            Reset layout
+          </Button>
+          <p id={resetId} className="text-xs text-muted-foreground">
+            Return the folder and message list widths to their defaults.
+          </p>
+        </div>
+      </section>
     </div>
   )
 }
