@@ -440,6 +440,11 @@ async function loadBody(
   return { kind: 'html', html: text, cidImages, referenced: new Set(referenced) }
 }
 
+/** The bytes of a base64 `data:` URL (an embedded image already fetched for display). */
+function dataUrlBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (c) => c.charCodeAt(0))
+}
+
 /** Plain text of an HTML body, for quoting when the message has no text part (lists,
  * links and quotes kept as text, specs/021 R2). */
 function htmlToText(html: string): string {
@@ -1052,8 +1057,7 @@ export function MessageView({
       const dataUrl = body.cidImages.get(normalizeCid(part.contentId))
       if (dataUrl === undefined) continue
       try {
-        const blob = await (await fetch(dataUrl)).blob()
-        inlineFiles.push({ file: new File([blob], attachmentName(part), { type: part.type }), contentId: part.contentId })
+        inlineFiles.push({ file: new File([dataUrlBytes(dataUrl)], attachmentName(part), { type: part.type }), contentId: part.contentId })
       } catch (err) {
         console.warn(`quote: could not include embedded image ${part.path}`, err)
       }

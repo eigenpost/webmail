@@ -178,6 +178,7 @@ describe('defaults (data-model.md)', () => {
       swipeLeft: 'archive',
       swipeRight: 'read',
       shortcuts: true,
+      composeFormat: 'rich',
     })
   })
 

@@ -13,7 +13,9 @@ import {
 import { AppSidebar } from '@/components/app-sidebar'
 import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
-import { ComposeWindow, type WindowPosition } from '@/components/compose/compose-window'
+import { BAR_HEIGHT, BAR_WIDTH, ComposeWindow } from '@/components/compose/compose-window'
+import { useElementSize } from '@/hooks/use-element-size'
+import { dwindle, type Rect } from '@/lib/tiling'
 import { LoginScreen } from '@/components/login-screen'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import type { RowAction } from '@/components/message-list/types'
@@ -926,7 +928,6 @@ function MailboxView({
       initialValues,
       minimised: false,
       maximised: false,
-      position: null,
       z: top + 1,
     }
     if (singlePane) {
@@ -1142,6 +1143,40 @@ function MailboxView({
   const hasOpenMessage = urlUid !== null
   // Below 1024 px compose fills the content area; on desktop it floats in windows.
   const composeFillsPane = composing && singlePane
+  // Desktop: the open message and each open compose tile the pane (specs/021 R9, owner:
+  // "feels like Wayland"); minimised composes are bars along its bottom edge, and a
+  // maximised one takes the whole pane.
+  const [mainElement, setMainElement] = useState<HTMLElement | null>(null)
+  const mainSize = useElementSize(mainElement)
+  const tiling = composing && !singlePane
+  const openComposes = sessions.filter((session) => !session.minimised)
+  const maximisedCompose = openComposes.find((session) => session.maximised) ?? null
+  const barCount = sessions.length - openComposes.length
+  const tileArea: Rect = {
+    left: TILE_GAP,
+    top: TILE_GAP,
+    width: Math.max(mainSize.width - 2 * TILE_GAP, 0),
+    height: Math.max(mainSize.height - 2 * TILE_GAP - (barCount > 0 ? BAR_HEIGHT + TILE_GAP : 0), 0),
+  }
+  const tileOwners: Array<'message' | number> = maximisedCompose
+    ? [maximisedCompose.id]
+    : [...(hasOpenMessage || openComposes.length === 0 ? ['message' as const] : []), ...openComposes.map((s) => s.id)]
+  const tiles = tiling ? dwindle(tileOwners.length, tileArea, TILE_GAP) : []
+  const tileOf = (owner: 'message' | number): Rect | null => {
+    const at = tileOwners.indexOf(owner)
+    return at === -1 ? null : (tiles[at] ?? null)
+  }
+  const messageTile = tiling ? tileOf('message') : null
+  const barOf = (id: number): Rect | null => {
+    const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
+    if (at === -1) return null
+    return {
+      left: TILE_GAP + at * (BAR_WIDTH + TILE_GAP),
+      top: mainSize.height - TILE_GAP - BAR_HEIGHT,
+      width: BAR_WIDTH,
+      height: BAR_HEIGHT,
+    }
+  }
   // The one pane shown when single-pane; otherwise list and pane both show.
   const pane: 'list' | 'message' | 'compose' = composeFillsPane ? 'compose' : hasOpenMessage ? 'message' : 'list'
   const listShown = !singlePane || pane === 'list'
@@ -1284,15 +1319,24 @@ function MailboxView({
               )}
             </section>
             <main
+              ref={setMainElement}
               inert={!mainShown}
               className={cn(
-                // Positions the full-pane compose below 1024 px (specs/021 R9).
+                // Positions the tiles on desktop and the full-pane compose below 1024 px
+                // (specs/021 R9).
                 'relative flex min-h-0 min-w-0 flex-col',
                 singlePane && 'col-start-1 row-start-1',
                 !mainShown && 'invisible',
               )}
             >
-              <div className={cn('min-h-0 flex-1', composeFillsPane && 'hidden')}>
+              <div
+                style={messageTile ? { position: 'absolute', ...messageTile } : undefined}
+                className={cn(
+                  'min-h-0 flex-1',
+                  (composeFillsPane || (tiling && messageTile === null)) && 'hidden',
+                  messageTile && 'overflow-hidden rounded-lg border',
+                )}
+              >
                 <MessageView
                   ref={messageViewRef}
                   accountId={accountId}
@@ -1333,12 +1377,9 @@ function MailboxView({
               </div>
               {/* Every compose at one place in the tree, desktop window or full pane, so
                   a draft survives the width crossing 1024 px (specs/021 R9). */}
-              {sessions.map((session, index) => {
+              {sessions.map((session) => {
                 const summary = composeSummaries[session.id]
                 const title = summary?.title ?? 'New message'
-                const minimisedBefore = sessions
-                  .slice(0, index)
-                  .filter((other) => other.minimised && !singlePane).length
                 return (
                   <ComposeWindow
                     key={session.id}
@@ -1346,17 +1387,15 @@ function MailboxView({
                     hiddenInPane={singlePane && session.id !== frontCompose?.id}
                     title={title}
                     status={summary?.status}
-                    index={index}
-                    barIndex={minimisedBefore}
+                    tile={tileOf(session.id)}
+                    bar={barOf(session.id)}
                     minimised={session.minimised}
                     maximised={session.maximised}
-                    position={session.position}
                     zIndex={40 + session.z}
                     onFocusWindow={() => focusCompose(session.id)}
                     onMinimise={() => updateSession(session.id, { minimised: true })}
                     onRestore={() => focusCompose(session.id)}
                     onToggleMaximise={() => updateSession(session.id, { maximised: !session.maximised })}
-                    onMove={(position) => updateSession(session.id, { position })}
                     onClose={() => requestCloseSession(session.id)}
                   >
                     {(chrome) => (
@@ -1434,14 +1473,15 @@ function positionLabel(index: number, total: number | undefined, loaded: number)
 /** At most this many compose windows on desktop (specs/021 R9). */
 const MAX_COMPOSE = 3
 
+/** The gap between tiles in the reading pane. */
+const TILE_GAP = 8
+
 /** One open compose: its starting values and, on desktop, its window. */
 interface ComposeSession {
   id: number
   initialValues?: ComposeInitialValues
   minimised: boolean
   maximised: boolean
-  /** Null until moved: the default place. */
-  position: WindowPosition | null
   /** Stacking order; the highest is in front. */
   z: number
 }
