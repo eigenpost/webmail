@@ -19,6 +19,7 @@ import { useTileMotion } from '@/hooks/use-tile-motion'
 import {
   dropTile,
   layout,
+  removeTile,
   MIN_TILE,
   reconcile,
   setRatio,
@@ -1164,6 +1165,17 @@ function MailboxView({
   // While a split's handle is being dragged the tiles follow it at once, unanimated.
   const [resizingTiles, setResizingTiles] = useState(false)
   const messageTileRef = useRef<HTMLDivElement>(null)
+  // The compose being carried (dragged by its title bar): where it was grabbed, its size,
+  // and the pointer, in the pane's coordinates.
+  const [carry, setCarry] = useState<{
+    id: number
+    dx: number
+    dy: number
+    x: number
+    y: number
+    width: number
+    height: number
+  } | null>(null)
   // Where a dragged compose would land; the tiles show that layout while dragging.
   const [dropTarget, setDropTarget] = useState<{ dragged: number; owner: TileOwner; zone: DropZone } | null>(
     null,
@@ -1186,24 +1198,37 @@ function MailboxView({
     ...openComposes.map((session) => session.id),
   ]
   const tree = tiling ? reconcile(tileTree, treeTiles, tileArea, TILE_GAP) : null
-  // While a compose is dragged the tiles hold still (hit-testing uses them too) and a ghost
-  // of the layout the drop would make shows on top; letting go moves the tiles there.
+  // A carried compose leaves the layout: the others re-tile without it (and are what the
+  // pointer is tested against), and over a drop zone they show the drop's layout, with a
+  // dashed slot where the carried one would land. It follows the pointer as a ghost.
   const settled = maximisedCompose
     ? { tiles: new Map<TileOwner, Rect>([[maximisedCompose.id, tileArea]]), splits: [] }
     : layout(tree, tileArea, TILE_GAP)
+  const carrying = carry !== null && tree !== null && maximisedCompose === null
+  const withoutCarried = carrying ? layout(removeTile(tree, carry.id), tileArea, TILE_GAP) : settled
   const previewTree =
-    tree !== null && dropTarget !== null ? dropTile(tree, dropTarget.dragged, dropTarget.owner, dropTarget.zone) : tree
-  const laid = settled
-  const preview = maximisedCompose || previewTree === tree ? null : layout(previewTree, tileArea, TILE_GAP)
+    carrying && dropTarget !== null ? dropTile(tree, carry.id, dropTarget.owner, dropTarget.zone) : null
+  const laid = previewTree !== null ? layout(previewTree, tileArea, TILE_GAP) : withoutCarried
+  const carrySlot = carrying && previewTree !== null ? (laid.tiles.get(carry.id) ?? null) : null
   const tileOf = (owner: TileOwner): Rect | null => laid.tiles.get(owner) ?? null
+  const ghostRect: Rect | null =
+    carry === null
+      ? null
+      : { left: carry.x - carry.dx, top: carry.y - carry.dy, width: carry.width, height: carry.height }
+
+  /** (`clientX`, `clientY`) in the pane's own coordinates. */
+  function inPane(clientX: number, clientY: number): { x: number; y: number } | null {
+    if (mainElement === null) return null
+    const box = mainElement.getBoundingClientRect()
+    return { x: clientX - box.left, y: clientY - box.top }
+  }
 
   /** The tile under a pointer at (`clientX`, `clientY`) and the zone of it, if any. */
   function dropAt(clientX: number, clientY: number): { owner: TileOwner; zone: DropZone } | null {
-    if (mainElement === null || maximisedCompose) return null
-    const box = mainElement.getBoundingClientRect()
-    const x = clientX - box.left
-    const y = clientY - box.top
-    for (const [owner, t] of settled.tiles) {
+    const point = inPane(clientX, clientY)
+    if (point === null || maximisedCompose) return null
+    const { x, y } = point
+    for (const [owner, t] of withoutCarried.tiles) {
       if (x >= t.left && x <= t.left + t.width && y >= t.top && y <= t.top + t.height) {
         return { owner, zone: zoneAt(t, x, y) }
       }
@@ -1449,7 +1474,7 @@ function MailboxView({
                   listSelecting={listSelecting}
                 />
               </div>
-              {laid.splits.map((split) => {
+              {(carry === null ? laid.splits : []).map((split) => {
                 const across = split.axis === 'y'
                 const edge = across ? split.region.top + split.size : split.region.left + split.size
                 const resize = (px: number, done: boolean) => {
@@ -1476,28 +1501,12 @@ function MailboxView({
                   />
                 )
               })}
-              {preview !== null && dropTarget !== null && (
-                <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ zIndex: 1000 }}>
-                  {[...preview.tiles].map(([owner, rect]) => {
-                    const moving = owner === dropTarget.dragged
-                    return (
-                      <div
-                        key={String(owner)}
-                        style={rect}
-                        className={cn(
-                          'absolute flex rounded-lg border-2 p-2 font-medium',
-                          moving
-                            ? 'items-center justify-center border-ring bg-muted text-sm text-foreground shadow-lg'
-                            : 'items-start border-dashed border-muted-foreground bg-background/80 text-xs text-muted-foreground',
-                        )}
-                      >
-                        {owner === 'message'
-                          ? 'Message'
-                          : (composeSummaries[owner]?.title ?? 'New message')}
-                      </div>
-                    )
-                  })}
-                </div>
+              {carrySlot !== null && (
+                <div
+                  aria-hidden="true"
+                  style={carrySlot}
+                  className="pointer-events-none absolute rounded-lg border-2 border-dashed border-ring bg-muted/40"
+                />
               )}
               {/* Every compose at one place in the tree, desktop window or full pane, so
                   a draft survives the width crossing 1024 px (specs/021 R9). */}
@@ -1511,18 +1520,35 @@ function MailboxView({
                     hiddenInPane={singlePane && session.id !== frontCompose?.id}
                     title={title}
                     status={summary?.status}
-                    tile={tileOf(session.id)}
+                    tile={carry?.id === session.id ? ghostRect : tileOf(session.id)}
+                    ghost={carry?.id === session.id}
                     bar={barOf(session.id)}
                     minimised={session.minimised}
                     maximised={session.maximised}
-                    animate={!resizingTiles}
-                    zIndex={40 + session.z}
+                    animate={!resizingTiles && carry?.id !== session.id}
+                    zIndex={carry?.id === session.id ? 2000 : 40 + session.z}
                     onFocusWindow={() => focusCompose(session.id)}
                     onMinimise={() => updateSession(session.id, { minimised: true })}
                     onRestore={() => focusCompose(session.id)}
                     onToggleMaximise={() => updateSession(session.id, { maximised: !session.maximised })}
                     onClose={() => requestCloseSession(session.id)}
+                    onDragStart={(startX, startY) => {
+                      const tile = settled.tiles.get(session.id)
+                      const start = inPane(startX, startY)
+                      if (tile === undefined || start === null) return
+                      setCarry({
+                        id: session.id,
+                        dx: start.x - tile.left,
+                        dy: start.y - tile.top,
+                        x: start.x,
+                        y: start.y,
+                        width: tile.width,
+                        height: tile.height,
+                      })
+                    }}
                     onDragMove={(x, y) => {
+                      const point = inPane(x, y)
+                      if (point !== null) setCarry((prev) => (prev === null ? prev : { ...prev, ...point }))
                       const target = dropAt(x, y)
                       setDropTarget((prev) => {
                         const next = target === null || target.owner === session.id ? null : { dragged: session.id, ...target }
@@ -1533,7 +1559,8 @@ function MailboxView({
                     onDragEnd={(x, y) => {
                       const target = dropAt(x, y)
                       setDropTarget(null)
-                      if (target !== null) moveTile(session.id, target.owner, target.zone)
+                      setCarry(null)
+                      if (target !== null && target.owner !== session.id) moveTile(session.id, target.owner, target.zone)
                     }}
                     onSwapToward={(direction) => {
                       const target = tileToward(session.id, direction)

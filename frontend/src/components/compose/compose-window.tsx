@@ -5,14 +5,16 @@
  * open message by `lib/tiling.ts` (App gives each its `tile`): nothing floats or is
  * dragged. Minimise (or a click on the title bar) takes it out of the tiling into a bar
  * along the pane's bottom edge (`bar`); Maximise gives it the whole pane. Esc minimises.
- * Dragging the title bar onto another tile swaps the two (App outlines the target), and
- * Ctrl + Alt + an arrow swaps with the neighbouring tile that way.
+ * Dragging the title bar carries it out of the layout as a ghost that follows the pointer
+ * (App re-tiles the rest and shows where it would land); letting go drops it there. Ctrl +
+ * Alt + an arrow swaps with the neighbouring tile that way.
  * `role="dialog"` with `aria-modal="false"`: the mail beside it stays usable.
  *
  * Below 1024 px (`mode: 'pane'`) the same element fills the content area, so compose
  * keeps its state when the width crosses the breakpoint.
  */
 import { useRef, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
 import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
@@ -39,14 +41,18 @@ export interface ComposeWindowProps {
   bar: Rect | null
   minimised: boolean
   maximised: boolean
-  /** Glide into a new tile (off while a split is being resized). */
+  /** Glide into a new tile (off while a split is being resized or it is carried). */
   animate: boolean
+  /** Being carried: drawn as a translucent ghost following the pointer. */
+  ghost?: boolean
   zIndex: number
   onFocusWindow: () => void
   onMinimise: () => void
   onRestore: () => void
   onToggleMaximise: () => void
   onClose: () => void
+  /** A title-bar drag began at (x, y), where the button went down, in viewport coordinates. */
+  onDragStart: (x: number, y: number) => void
   /** A title-bar drag is under the pointer at (x, y), in viewport coordinates. */
   onDragMove: (x: number, y: number) => void
   /** The drag ended at (x, y): swap with the tile there. */
@@ -79,12 +85,14 @@ export function ComposeWindow({
   minimised,
   maximised,
   animate,
+  ghost = false,
   zIndex,
   onFocusWindow,
   onMinimise,
   onRestore,
   onToggleMaximise,
   onClose,
+  onDragStart,
   onDragMove,
   onDragEnd,
   onSwapToward,
@@ -109,6 +117,7 @@ export function ComposeWindow({
       if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_THRESHOLD) return
       if (!start.moved) {
         start.moved = true
+        onDragStart(start.x, start.y)
         // The open HTML mail's frame would swallow the pointer once it is crossed.
         document.body.classList.add('[&_iframe]:pointer-events-none')
       }
@@ -209,7 +218,10 @@ export function ComposeWindow({
         }}
         className={
           isWindow
-            ? 'absolute flex flex-col overflow-hidden rounded-lg border bg-background outline-none'
+            ? cn(
+                'absolute flex flex-col overflow-hidden rounded-lg border bg-background outline-none',
+                ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
+              )
             : 'absolute inset-0 flex flex-col bg-background'
         }
       >
