@@ -87,7 +87,7 @@ import {
 } from '@/lib/reply'
 import { linkify } from '@/lib/linkify'
 import { quoteBlocks, type QuoteBlock } from '@/lib/quote-blocks'
-import { foldQuotedHtml, parseAttribution, type Attribution } from '@/lib/quote-collapse'
+import { foldQuotedHtml } from '@/lib/quote-collapse'
 import { QuoteFold } from '@/components/quote-fold'
 import {
   AlertDialog,
@@ -456,7 +456,7 @@ function htmlToText(html: string): string {
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
 function PlainTextBody({ text }: { text: string }) {
-  const { shown, folded, label } = useMemo(() => splitTrailingQuote(quoteBlocks(text)), [text])
+  const { shown, folded } = useMemo(() => splitTrailingQuote(quoteBlocks(text)), [text])
   const [open, setOpen] = useState(false)
   const font = usePreference('plainTextFont')
   return (
@@ -473,7 +473,7 @@ function PlainTextBody({ text }: { text: string }) {
       {folded.length > 0 && (
         <>
           <div className="my-2">
-            <QuoteFold label={label} open={open} onToggle={() => setOpen((was) => !was)} />
+            <QuoteFold open={open} onToggle={() => setOpen((was) => !was)} />
           </div>
           {open &&
             folded.map((block, index) => <QuotedRun key={`q${index}`} depth={block.depth} text={block.text} />)}
@@ -483,82 +483,27 @@ function PlainTextBody({ text }: { text: string }) {
   )
 }
 
-/** `blocks` split where the trailing quoted history starts (with the "wrote:" line just
- * above it): `folded` is what hides behind "•••". Nothing folds when an answer follows a
- * quote (inline replies). */
-function splitTrailingQuote(blocks: QuoteBlock[]): {
-  shown: QuoteBlock[]
-  folded: QuoteBlock[]
-  /** Who wrote the folded message and when, from its "wrote:" line (which leaves it). */
-  label: Attribution | null
-} {
+/** `blocks` split where the trailing quoted history starts: `folded` is what hides behind
+ * "Quoted text". Nothing folds when an answer follows a quote (inline replies). The
+ * "wrote:" line above stays visible, as written. */
+function splitTrailingQuote(blocks: QuoteBlock[]): { shown: QuoteBlock[]; folded: QuoteBlock[] } {
   const first = blocks.findIndex(
     (block, index) =>
       block.depth > 0 && blocks.slice(index + 1).every((later) => later.depth > 0 || later.text.trim() === ''),
   )
-  if (first === -1) return { shown: blocks, folded: [], label: null }
-  const shown = blocks.slice(0, first)
-  const folded = blocks.slice(first)
-  const before = shown[shown.length - 1]
-  if (before !== undefined && before.depth === 0) {
-    const lines = before.text.replace(/\n+$/, '').split('\n')
-    const last = lines[lines.length - 1]
-    const label = parseAttribution(last)
-    if (label !== null) {
-      const rest = lines.slice(0, -1).join('\n').replace(/\n+$/, '')
-      shown[shown.length - 1] = { depth: 0, text: rest }
-      return { shown, folded, label }
-    }
-  }
-  return { shown, folded, label: null }
+  if (first === -1) return { shown: blocks, folded: [] }
+  return { shown: blocks.slice(0, first), folded: blocks.slice(first) }
 }
 
-/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links
- * live, and "On …, Bob wrote:" lines read as a compact "Bob · date" header. */
+/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links live. */
 function QuotedRun({ depth, text }: { depth: number; text: string }) {
-  const parts = useMemo(() => attributionParts(text), [text])
-  let content: ReactNode = (
-    <>
-      {parts.map((part, index) =>
-        part.kind === 'attribution' ? (
-          <span key={index} className="block font-sans text-xs text-muted-foreground">
-            <span className="font-semibold text-foreground">{part.name}</span> · {part.date}
-          </span>
-        ) : (
-          <LinkedText key={index} pieces={linkify(part.text)} />
-        ),
-      )}
-    </>
-  )
+  const pieces = useMemo(() => linkify(text), [text])
+  let content: ReactNode = <LinkedText pieces={pieces} />
   for (let level = 0; level < depth; level++) {
     content = <div className="border-l-2 border-border pl-3 text-muted-foreground">{content}</div>
   }
   // Unquoted text flows in the body itself; quoted runs are blocks of their own.
   return content
-}
-
-type RunPart = { kind: 'text'; text: string } | ({ kind: 'attribution' } & Attribution)
-
-/** `text` split into plain text and attribution lines. */
-function attributionParts(text: string): RunPart[] {
-  const parts: RunPart[] = []
-  let pending: string[] = []
-  const flush = () => {
-    const joined = pending.join('\n').replace(/^\n+|\n+$/g, '')
-    if (joined !== '') parts.push({ kind: 'text', text: joined })
-    pending = []
-  }
-  for (const line of text.split('\n')) {
-    const attribution = parseAttribution(line)
-    if (attribution === null) {
-      pending.push(line)
-      continue
-    }
-    flush()
-    parts.push({ kind: 'attribution', ...attribution })
-  }
-  flush()
-  return parts
 }
 
 function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {

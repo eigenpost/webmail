@@ -66,9 +66,6 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
     return (
       <NodeViewWrapper contentEditable={false} data-selected={selected || undefined} className="my-3 flex items-center gap-1">
         <QuoteFold
-          // The "On …, Bob wrote:" line right above is part of the message, so the row
-          // doesn't repeat it.
-          label={null}
           open={false}
           onToggle={() => setOpen(true)}
           className="in-data-[selected]:ring-3 in-data-[selected]:ring-ring"
