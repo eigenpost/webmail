@@ -92,6 +92,19 @@ describe('TwoFactorSettings', () => {
     expect(screen.getByRole('button', { name: /enable two-factor authentication/i })).toBeInTheDocument()
   })
 
+  // R14: the heading is the tab's name, and the copy says "sign in".
+  it('is headed Security, with two-factor authentication under it', () => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+
+    render(<TwoFactorSettings />)
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Security' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Two-factor authentication' })).toBeInTheDocument()
+    expect(screen.getByText('A second step when you sign in, from an authenticator app.')).toBeInTheDocument()
+    expect(screen.queryByText(/login|log in/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Two-factor authentication is currently off.')).not.toBeInTheDocument()
+  })
+
   it('renders the QR code and text fallback after starting enrollment', async () => {
     const provisioningUri = 'otpauth://totp/Imapio:alice@example.com?secret=ABC&issuer=Imapio'
     vi.mocked(enrollTwoFactor).mockResolvedValueOnce({ provisioningUri })

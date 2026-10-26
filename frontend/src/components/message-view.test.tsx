@@ -7,6 +7,7 @@ import { PreferencesContext } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
 import { installMatchMedia } from '@/test-utils/match-media'
 import { NotifyProvider } from '@/components/notice-host'
+import { useUndoKey, type UndoKey } from '@/context/notify-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import type { MessagePart, MessageStructureHeaders, SpecialFolders } from '@/lib/api-types'
 import type { ComposeInitialValues } from '@/components/compose-view'
@@ -1241,6 +1242,156 @@ describe('MessageView', () => {
       })
       expect(within(gone).queryByRole('button', { name: 'Retry' })).not.toBeInTheDocument()
       expect(onMessageRestored).not.toHaveBeenCalled()
+    })
+
+    describe('Z while the move is in flight (R14)', () => {
+      let undoKey: UndoKey | null = null
+      function UndoKeyCapture() {
+        undoKey = useUndoKey()
+        return null
+      }
+
+      function deferred<T>() {
+        let resolve!: (value: T) => void
+        let reject!: (reason: unknown) => void
+        const promise = new Promise<T>((res, rej) => {
+          resolve = res
+          reject = rej
+        })
+        return { promise, resolve, reject }
+      }
+
+      async function openWithKey(props: Partial<ComponentProps<typeof MessageView>> = {}) {
+        serve(textMessage('Body.', { subject: 'Hi' }))
+        render(
+          <>
+            <UndoKeyCapture />
+            <MessageView
+              accountId="test"
+              folder="INBOX"
+              uid={42}
+              uidValidity={7}
+              specialFolders={bothSpecialFolders}
+              {...props}
+            />
+          </>,
+        )
+        await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      }
+
+      function pressZ(): boolean {
+        let handled = false
+        act(() => {
+          handled = undoKey?.undoCurrent() ?? false
+        })
+        return handled
+      }
+
+      it('undoes once the reply arrives, and the message stays busy until the undo succeeds', async () => {
+        const move = deferred<{ newUid: number; uidValidity: number }>()
+        const undo = deferred<{ newUid: number; uidValidity: number }>()
+        mockedMoveMessage.mockReturnValueOnce(move.promise).mockReturnValueOnce(undo.promise)
+        const onMessageRestored = vi.fn()
+        await openWithKey({ onMessageRestored })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+        await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(1))
+        expect(pressZ()).toBe(true)
+        expect(mockedMoveMessage).toHaveBeenCalledTimes(1)
+
+        await act(async () => {
+          move.resolve({ newUid: 501, uidValidity: 9 })
+        })
+
+        await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(2))
+        expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9)
+        const message = bottomMessage('status')
+        expect(message).toHaveTextContent(/^Archived/)
+        const button = within(message).getByRole('button', { name: 'Undo' })
+        expect(button).toBeDisabled()
+        expect(button).toHaveAttribute('aria-busy', 'true')
+        // Z again while the undo runs does nothing more.
+        expect(pressZ()).toBe(false)
+
+        await act(async () => {
+          undo.resolve({ newUid: 77, uidValidity: 7 })
+        })
+
+        await waitFor(() => expect(screen.queryByText('Archived')).not.toBeInTheDocument())
+        expect(onMessageRestored).toHaveBeenCalledWith('INBOX', 42, 77, 7)
+        expect(mockedMoveMessage).toHaveBeenCalledTimes(2)
+      })
+
+      it('shows a failed undo as danger with Retry, which also waits for its reply', async () => {
+        const { ApiError } = await import('@/lib/api')
+        const move = deferred<{ newUid: number; uidValidity: number }>()
+        const retry = deferred<{ newUid: number; uidValidity: number }>()
+        mockedMoveMessage
+          .mockReturnValueOnce(move.promise)
+          .mockRejectedValueOnce(new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }))
+          .mockReturnValueOnce(retry.promise)
+        const onMessageRestored = vi.fn()
+        await openWithKey({ onMessageRestored })
+
+        fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+        await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(1))
+        expect(pressZ()).toBe(true)
+        await act(async () => {
+          move.resolve({ newUid: 501, uidValidity: 9 })
+        })
+
+        const failed = await findBottomMessage('alert')
+        expect(failed).toHaveAttribute('data-tone', 'danger')
+        expect(failed).toHaveTextContent(/^Server unreachable/)
+        expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+
+        fireEvent.click(within(failed).getByRole('button', { name: 'Retry' }))
+        await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(3))
+        expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9)
+        const waiting = bottomMessage('alert')
+        expect(waiting).toHaveTextContent(/^Server unreachable/)
+        expect(within(waiting).getByRole('button', { name: 'Retry' })).toBeDisabled()
+        expect(within(waiting).getByRole('button', { name: 'Retry' })).toHaveAttribute('aria-busy', 'true')
+        expect(onMessageRestored).not.toHaveBeenCalled()
+
+        await act(async () => {
+          retry.resolve({ newUid: 78, uidValidity: 7 })
+        })
+
+        await waitFor(() => expect(screen.queryByText(/^Server unreachable/)).not.toBeInTheDocument())
+        expect(onMessageRestored).toHaveBeenCalledWith('INBOX', 42, 78, 7)
+      })
+
+      it('a Z pressed after the reply runs the shown Undo as before', async () => {
+        mockedMoveMessage
+          .mockResolvedValueOnce({ newUid: 501, uidValidity: 9 })
+          .mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+        await openWithKey()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+        await findBottomMessage('status')
+        expect(pressZ()).toBe(true)
+
+        await waitFor(() => expect(mockedMoveMessage).toHaveBeenLastCalledWith('test', 'Archive', 501, 'INBOX', 9))
+      })
+
+      it('a Z for a move that failed does nothing more', async () => {
+        const { ApiError } = await import('@/lib/api')
+        const move = deferred<{ newUid: number; uidValidity: number }>()
+        mockedMoveMessage.mockReturnValueOnce(move.promise)
+        await openWithKey()
+
+        fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+        await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledTimes(1))
+        expect(pressZ()).toBe(true)
+        await act(async () => {
+          move.reject(new ApiError({ status: 502, code: 'imap_unavailable', message: 'x' }))
+        })
+
+        expect(await findBottomMessage('alert')).toHaveTextContent(/^Server unreachable/)
+        expect(mockedMoveMessage).toHaveBeenCalledTimes(1)
+        expect(pressZ()).toBe(false)
+      })
     })
 
     it('a failed archive, delete or mark unread is a danger bottom message, not inline', async () => {

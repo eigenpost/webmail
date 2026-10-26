@@ -151,6 +151,61 @@ describe('FolderSettingsSection', () => {
     expect(screen.getByRole('status')).toBeInTheDocument()
   })
 
+  describe('loading skeleton (R14)', () => {
+    function withAccount(id: string) {
+      mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: id }))
+      vi.mocked(useAccounts).mockReturnValue({
+        data: [{ id, imapUsername: 'alice', address: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
+        error: null,
+        loading: false,
+        refetch: vi.fn(),
+      })
+    }
+
+    const skeletonRows = () => screen.getByRole('status').querySelectorAll('[data-slot="skeleton"]')
+
+    it('shows six rows for an account not seen yet', () => {
+      withAccount('acct-skeleton-new')
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
+
+      render(<FolderSettingsSection />)
+
+      expect(skeletonRows()).toHaveLength(6)
+    })
+
+    it('shows as many rows as the account had last time', () => {
+      withAccount('acct-skeleton-seen')
+      const many: Folder[] = ['A', 'B', 'C', 'D', 'E', 'F', 'G', 'H', 'I'].map((name) => ({
+        name,
+        delimiter: '/',
+        attributes: [],
+        uidValidity: 1,
+        exists: 0,
+        unseen: 0,
+      }))
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: many }))
+      const { unmount } = render(<FolderSettingsSection />)
+      unmount()
+
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
+      render(<FolderSettingsSection />)
+
+      expect(skeletonRows()).toHaveLength(9)
+    })
+
+    it('falls back to six when the account had no folders', () => {
+      withAccount('acct-skeleton-empty')
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: [] }))
+      const { unmount } = render(<FolderSettingsSection />)
+      unmount()
+
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data: null, loading: true }))
+      render(<FolderSettingsSection />)
+
+      expect(skeletonRows()).toHaveLength(6)
+    })
+  })
+
   it('shows the fetch error', () => {
     mockedUseFolders.mockReturnValue(
       makeFoldersResult({ data: null, error: new Error('Could not reach the mail server') }),
@@ -321,6 +376,64 @@ describe('FolderSettingsSection', () => {
 
       expect(within(trashRow).getByText('System folder')).toBeInTheDocument()
       expect(within(trashRow).queryByRole('button', { name: 'Delete Trash' })).not.toBeInTheDocument()
+    })
+
+    // R14: every special-use folder, by attribute or by name, is a system folder.
+    it.each<[string, Folder[]]>([
+      [
+        'by attribute',
+        [
+          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Unsent', delimiter: '/', attributes: ['\\Drafts'], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Bin2', delimiter: '/', attributes: ['\\Trash'], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Kept', delimiter: '/', attributes: ['\\Archive'], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+        ],
+      ],
+      [
+        'by name',
+        [
+          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Sent Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Drafts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Spam', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+        ],
+      ],
+    ])('marks Inbox, Sent, Drafts, Trash, Junk and Archive as system folders (%s)', (_, data) => {
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data }))
+
+      render(<FolderSettingsSection />)
+
+      for (const name of ['Inbox', 'Sent', 'Drafts', 'Trash', 'Junk', 'Archive']) {
+        const row = screen.getByText(name).closest('li')!
+        expect(within(row).getByText('System folder')).toBeInTheDocument()
+        expect(within(row).queryByRole('button', { name: `Rename ${name}` })).not.toBeInTheDocument()
+        expect(within(row).queryByRole('button', { name: `Delete ${name}` })).not.toBeInTheDocument()
+      }
+      const own = screen.getByText('Receipts').closest('li')!
+      expect(within(own).queryByText('System folder')).not.toBeInTheDocument()
+      expect(within(own).getByRole('button', { name: 'Rename Receipts' })).toBeEnabled()
+      expect(within(own).getByRole('button', { name: 'Delete Receipts' })).toBeEnabled()
+      expect(screen.getAllByText('System folder')).toHaveLength(6)
+    })
+
+    it("treats the account's archive folder as a system folder whatever its name", () => {
+      const data: Folder[] = [
+        ...folders,
+        { name: 'Kept', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+      ]
+      mockedUseFolders.mockReturnValue(makeFoldersResult({ data, specialFolders: { trash: null, archive: 'Kept' } }))
+
+      render(<FolderSettingsSection />)
+      const row = screen.getByText('Kept').closest('li')!
+
+      expect(within(row).getByText('System folder')).toBeInTheDocument()
+      expect(within(row).queryByRole('button', { name: 'Rename Kept' })).not.toBeInTheDocument()
     })
   })
 

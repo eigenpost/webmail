@@ -405,3 +405,145 @@ describe('Z and the Undo button (spec 020 R13)', () => {
     expect(undoButton().querySelector('kbd')).toBeNull()
   })
 })
+
+describe('Undo that waits (spec 020 R14)', () => {
+  let undoKey: UndoKey | null
+
+  function Screen() {
+    undoKey = useUndoKey()
+    return null
+  }
+
+  function renderWithKey() {
+    return render(
+      <NotifyProvider>
+        <Capture />
+        <Screen />
+      </NotifyProvider>,
+    )
+  }
+
+  function deferred() {
+    let resolve!: () => void
+    let reject!: (reason: unknown) => void
+    const promise = new Promise<void>((res, rej) => {
+      resolve = res
+      reject = rej
+    })
+    return { promise, resolve, reject }
+  }
+
+  function pressZ(): boolean {
+    let handled = false
+    act(() => {
+      handled = undoKey?.undoCurrent() ?? false
+    })
+    return handled
+  }
+
+  it('Z during a move marks it, and its message runs Undo as soon as it shows (runNow)', () => {
+    renderWithKey()
+    const move = undoKey!.startUndoable()
+    expect(move.undoRequested).toBe(false)
+
+    expect(pressZ()).toBe(true)
+    expect(move.undoRequested).toBe(true)
+
+    const onAction = vi.fn()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction }, runNow: move.undoRequested })
+    act(() => move.done())
+
+    expect(onAction).toHaveBeenCalledTimes(1)
+    // A synchronous action closes its message at once.
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+    expect(pressZ()).toBe(false)
+  })
+
+  it('Z marks the latest move still unmarked, then the one before', () => {
+    renderWithKey()
+    const first = undoKey!.startUndoable()
+    const second = undoKey!.startUndoable()
+
+    expect(pressZ()).toBe(true)
+    expect([first.undoRequested, second.undoRequested]).toEqual([false, true])
+    expect(pressZ()).toBe(true)
+    expect([first.undoRequested, second.undoRequested]).toEqual([true, true])
+    expect(pressZ()).toBe(false)
+  })
+
+  it('Z after the move is done runs the shown Undo instead', () => {
+    renderWithKey()
+    const move = undoKey!.startUndoable()
+    const onAction = vi.fn()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction } })
+    act(() => move.done())
+
+    expect(pressZ()).toBe(true)
+
+    expect(move.undoRequested).toBe(false)
+    expect(onAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('keeps the message, its button busy and its timer paused until the action settles', async () => {
+    renderWithKey()
+    const undo = deferred()
+    const onAction = vi.fn(() => undo.promise)
+    show({ tone: 'neutral', text: 'Archived', duration: 1000, action: { label: 'Undo', onAction } })
+
+    fireEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+    const button = screen.getByRole('button', { name: /^Undo/ })
+    expect(button).toBeDisabled()
+    expect(button).toHaveAttribute('aria-busy', 'true')
+    advance(10_000)
+    expect(screen.getByText('Archived')).toBeInTheDocument()
+    expect(pressZ()).toBe(false)
+    expect(onAction).toHaveBeenCalledTimes(1)
+
+    await act(async () => {
+      undo.resolve()
+    })
+
+    expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+  })
+
+  it('lets the button work again when the action rejects', async () => {
+    const consoleError = vi.spyOn(console, 'error').mockImplementation(() => {})
+    try {
+      renderWithKey()
+      const first = deferred()
+      const onAction = vi.fn().mockReturnValueOnce(first.promise).mockReturnValueOnce(undefined)
+      show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction } })
+
+      fireEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+      await act(async () => {
+        first.reject(new Error('lost'))
+      })
+
+      const button = screen.getByRole('button', { name: /^Undo/ })
+      expect(button).toBeEnabled()
+      expect(button).not.toHaveAttribute('aria-busy')
+      expect(consoleError).toHaveBeenCalledWith('Notice action failed', expect.any(Error))
+
+      fireEvent.click(button)
+      expect(onAction).toHaveBeenCalledTimes(2)
+      expect(screen.queryByText('Archived')).not.toBeInTheDocument()
+    } finally {
+      consoleError.mockRestore()
+    }
+  })
+
+  it('a message replaced while its action runs is not closed by it settling', async () => {
+    renderWithKey()
+    const undo = deferred()
+    show({ tone: 'neutral', text: 'Archived', action: { label: 'Undo', onAction: () => undo.promise } })
+
+    fireEvent.click(screen.getByRole('button', { name: /^Undo/ }))
+    show({ tone: 'danger', text: 'Server unreachable', action: { label: 'Retry', onAction: vi.fn() } })
+    await act(async () => {
+      undo.resolve()
+    })
+
+    expect(screen.getByRole('alert')).toHaveTextContent(/^Server unreachable/)
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled()
+  })
+})

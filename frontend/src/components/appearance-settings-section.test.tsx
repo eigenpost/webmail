@@ -1,6 +1,6 @@
 /** Settings → Appearance (specs/020 R7, R11; contracts/ui.md "Settings copy"). */
 import { fireEvent, render, screen, within } from '@testing-library/react'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
@@ -115,5 +115,62 @@ describe('AppearanceSettingsSection', () => {
 
     fireEvent.click(reset)
     expect(value.resetLayout).toHaveBeenCalledTimes(1)
+  })
+
+  describe('grouping (R14)', () => {
+    afterEach(() => {
+      vi.restoreAllMocks()
+    })
+
+    function optionsUnder(heading: string) {
+      const section = screen.getByRole('heading', { level: 3, name: heading }).closest('section')!
+      return [
+        ...within(section)
+          .getAllByRole('group')
+          .map((group) => group.getAttribute('aria-labelledby'))
+          .map((id) => document.getElementById(id!)!.textContent),
+        ...within(section)
+          .queryAllByRole('button', { name: 'Reset layout' })
+          .map((button) => button.textContent),
+      ]
+    }
+
+    it('has the two sub-headings in order under Appearance', () => {
+      renderSection()
+
+      expect(screen.getAllByRole('heading').map((heading) => [heading.tagName, heading.textContent])).toEqual([
+        ['H2', 'Appearance'],
+        ['H3', 'Theme and text'],
+        ['H3', 'Message list'],
+      ])
+    })
+
+    it('puts each option under its sub-heading, in order', () => {
+      renderSection()
+
+      expect(optionsUnder('Theme and text')).toEqual(['Theme', 'Clock', 'Text size', 'Contrast', 'Reduce motion'])
+      expect(optionsUnder('Message list')).toEqual([
+        'Density',
+        'Sender pictures',
+        'Preview line',
+        'Reading pane',
+        'Reset layout',
+      ])
+    })
+
+    it('scrolls the pressed text size back into view', () => {
+      vi.spyOn(window, 'requestAnimationFrame').mockImplementation((callback) => {
+        callback(0)
+        return 0
+      })
+      const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+      const value = renderSection()
+
+      const large = within(screen.getByRole('group', { name: 'Text size' })).getByRole('button', { name: 'Large' })
+      fireEvent.click(large)
+
+      expect(value.setPreference).toHaveBeenCalledWith('textSize', 'large')
+      expect(scrollIntoView.mock.contexts).toEqual([large])
+    })
   })
 })

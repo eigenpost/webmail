@@ -241,6 +241,65 @@ describe('SettingsView notifications', () => {
       if (saved) Object.defineProperty(window, 'Notification', saved)
     }
   })
+  // R14: an On · Off group with a description, like every other option.
+  it('is an On and Off group with its description', () => {
+    openNotifications()
+
+    expect(screen.getByRole('group', { name: 'New mail notifications' })).toHaveAccessibleDescription(
+      'Show a notification when new mail arrives.',
+    )
+  })
+
+  it('asks nothing when the pressed choice is pressed again', async () => {
+    permission = 'granted'
+    window.localStorage.setItem('imapio.notifications', 'on')
+    const { on, off } = openNotifications()
+
+    await act(async () => {
+      fireEvent.click(on)
+    })
+
+    expect(requestPermission).not.toHaveBeenCalled()
+    expect(on).toHaveAttribute('aria-pressed', 'true')
+    expect(off).toHaveAttribute('aria-pressed', 'false')
+    expect(window.localStorage.getItem('imapio.notifications')).toBe('on')
+  })
+})
+
+describe('SettingsView section tabs below 768 px (R14)', () => {
+  beforeEach(() => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+  })
+
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  // jsdom has no layout: these pin the classes that make the tabs one sideways-scrolling
+  // row on phones and a column from md up.
+  it('is one row that scrolls sideways, a column from md', () => {
+    renderSettingsView()
+
+    const nav = screen.getByRole('navigation', { name: 'Settings sections' })
+    expect(nav).toHaveClass('overflow-x-auto', 'md:overflow-x-visible')
+    const list = within(nav).getByRole('list')
+    expect(list).toHaveClass('flex', 'md:flex-col')
+    expect(list.className).not.toMatch(/(^|\s)flex-wrap(\s|$)/)
+    for (const item of within(list).getAllByRole('listitem')) expect(item).toHaveClass('shrink-0')
+    for (const link of within(list).getAllByRole('link')) expect(link).toHaveClass('whitespace-nowrap')
+  })
+
+  it("scrolls the open section's tab into view", () => {
+    const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
+    renderSettingsView()
+
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('link', { name: 'Appearance' }))
+
+    fireEvent.click(screen.getByRole('link', { name: 'Trusted senders' }))
+
+    expect(scrollIntoView.mock.contexts.at(-1)).toBe(screen.getByRole('link', { name: 'Trusted senders' }))
+    expect(scrollIntoView).toHaveBeenLastCalledWith({ block: 'nearest', inline: 'nearest' })
+  })
 })
 
 /** Shows where the router ended up. */

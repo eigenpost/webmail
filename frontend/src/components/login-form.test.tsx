@@ -3,6 +3,7 @@ import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { LoginForm } from '@/components/login-form'
 import { ApiError } from '@/lib/api'
+import { brand } from '@/lib/brand'
 import type { SessionContextValue } from '@/context/session-context'
 
 vi.mock('@/hooks/use-session', () => ({
@@ -68,6 +69,30 @@ describe('LoginForm', () => {
   beforeEach(() => {
     mockedLogin.mockReset()
     mockedGetSession.mockReset()
+  })
+
+  // R14: the client's brand above the card, and the theme toggle says what it is.
+  it("shows the brand's name and a labelled theme toggle", () => {
+    stubSession()
+    renderAt('/login')
+
+    expect(screen.getByText(brand.name)).toBeInTheDocument()
+    const toggle = screen.getByRole('button', { name: /^Theme: / })
+    expect(toggle).toHaveTextContent(/^Theme$/)
+  })
+
+  it("shows the brand's logo when one is set", () => {
+    const saved = brand.logoUrl
+    brand.logoUrl = 'https://example.com/logo.svg'
+    try {
+      stubSession()
+      renderAt('/login')
+
+      expect(screen.getByRole('img', { name: brand.name })).toHaveAttribute('src', 'https://example.com/logo.svg')
+    } finally {
+      if (saved === undefined) delete brand.logoUrl
+      else brand.logoUrl = saved
+    }
   })
 
   it('has exactly two fields, Email and Password, and no server fields', () => {
