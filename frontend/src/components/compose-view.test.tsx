@@ -638,7 +638,7 @@ describe('ComposeView', () => {
 
     it('Save draft keeps the thread headers and the attached original but not the origin', async () => {
       mockedUseSendMessage.mockReturnValue(makeResult({}))
-      vi.mocked(saveDraft).mockResolvedValue({ uid: 3, folder: 'Drafts' })
+      vi.mocked(saveDraft).mockResolvedValue({ uid: 3, folder: 'Drafts', attachments: [] })
       const ref2 = createRef<ComposeHandle>()
       renderCompose({ initialValues: forwardAsAttachment, ref: ref2 })
 

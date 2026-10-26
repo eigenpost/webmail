@@ -420,7 +420,7 @@ let media: MatchMediaControl
 
 beforeEach(() => {
   media = installMatchMedia(1280)
-  vi.mocked(saveDraft).mockReset().mockResolvedValue({ uid: 1, folder: 'Drafts' })
+  vi.mocked(saveDraft).mockReset().mockResolvedValue({ uid: 1, folder: 'Drafts', attachments: [] })
   window.history.pushState({}, '', '/')
   pendingMove = deferred()
   fetchBody = vi.fn((accountId: string, _folder: string, uid: number) => Promise.resolve(`Body ${accountId} ${uid}`))

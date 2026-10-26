@@ -21,6 +21,8 @@ export type StartFolder = 'inbox' | 'last'
 export type ConfirmDelete = 'always' | 'several' | 'never'
 export type UndoSeconds = 5 | 10 | 20
 export type SwipeAction = 'none' | 'archive' | 'delete' | 'read' | 'flag'
+/** How compose writes (specs/021 R10): formatted, or plain text as before. */
+export type ComposeFormat = 'rich' | 'plain'
 
 export interface KnownPreferences {
   theme?: Theme
@@ -48,6 +50,7 @@ export interface KnownPreferences {
   swipeLeft?: SwipeAction
   swipeRight?: SwipeAction
   shortcuts?: boolean
+  composeFormat?: ComposeFormat
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -88,6 +91,7 @@ export const DEFAULT_PREFERENCES = {
   swipeLeft: 'archive',
   swipeRight: 'read',
   shortcuts: true,
+  composeFormat: 'rich',
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
@@ -119,6 +123,7 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   swipeLeft: SWIPE_ACTIONS,
   swipeRight: SWIPE_ACTIONS,
   shortcuts: 'boolean',
+  composeFormat: ['rich', 'plain'],
 }
 
 function isKnownField(key: string): key is PreferenceField {
