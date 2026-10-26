@@ -86,9 +86,7 @@ import {
   type ReplyOriginal,
 } from '@/lib/reply'
 import { linkify } from '@/lib/linkify'
-import { quoteBlocks, type QuoteBlock } from '@/lib/quote-blocks'
-import { foldQuotedHtml } from '@/lib/quote-collapse'
-import { QuoteFold } from '@/components/quote-fold'
+import { quoteBlocks } from '@/lib/quote-blocks'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -456,8 +454,7 @@ function htmlToText(html: string): string {
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
 function PlainTextBody({ text }: { text: string }) {
-  const { shown, folded } = useMemo(() => splitTrailingQuote(quoteBlocks(text)), [text])
-  const [open, setOpen] = useState(false)
+  const blocks = useMemo(() => quoteBlocks(text), [text])
   const font = usePreference('plainTextFont')
   return (
     // 15 px in rem so the text size preference scales it (spec 020 R11).
@@ -467,32 +464,11 @@ function PlainTextBody({ text }: { text: string }) {
         font === 'monospace' && 'font-mono',
       )}
     >
-      {shown.map((block, index) => (
+      {blocks.map((block, index) => (
         <QuotedRun key={index} depth={block.depth} text={block.text} />
       ))}
-      {folded.length > 0 && (
-        <>
-          <div className="my-2">
-            <QuoteFold open={open} onToggle={() => setOpen((was) => !was)} />
-          </div>
-          {open &&
-            folded.map((block, index) => <QuotedRun key={`q${index}`} depth={block.depth} text={block.text} />)}
-        </>
-      )}
     </div>
   )
-}
-
-/** `blocks` split where the trailing quoted history starts: `folded` is what hides behind
- * "Quoted text". Nothing folds when an answer follows a quote (inline replies). The
- * "wrote:" line above stays visible, as written. */
-function splitTrailingQuote(blocks: QuoteBlock[]): { shown: QuoteBlock[]; folded: QuoteBlock[] } {
-  const first = blocks.findIndex(
-    (block, index) =>
-      block.depth > 0 && blocks.slice(index + 1).every((later) => later.depth > 0 || later.text.trim() === ''),
-  )
-  if (first === -1) return { shown: blocks, folded: [] }
-  return { shown: blocks.slice(0, first), folded: blocks.slice(first) }
 }
 
 /** One run of lines at `depth`: inside one bar per quote level (specs/021), its links live. */
@@ -750,9 +726,7 @@ export function MessageView({
   const sanitized = useMemo(() => {
     if (htmlBody === null) return null
     const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
-    // Trailing quoted history folds behind "•••" (owner 2026-10-26).
-    const html = foldQuotedHtml(result.html)
-    return { blockedCount: result.blockedCount, document: buildMailDocument(html, { remote: allowRemote }) }
+    return { blockedCount: result.blockedCount, document: buildMailDocument(result.html, { remote: allowRemote }) }
   }, [htmlBody, allowRemote])
 
   // Here, above the early returns, as hooks must be. `ready` is exactly the render that
