@@ -589,13 +589,15 @@ function MailboxView({
 
   // A draft opened from Drafts opens compose instead of the reading pane (specs/021 R6).
   // Its UID changes with every save, so the URL goes back to the folder.
-  const draftRow =
-    selectedMessage !== null &&
-    selectedMessage.message.flags.includes('\\Draft') &&
-    folderRole(selectedMessage.folder, folders?.find((f) => f.name === selectedMessage.folder)?.attributes ?? []) ===
-      'drafts'
-      ? selectedMessage
-      : null
+  /** Whether `row` is a draft in the Drafts folder, which opens in compose. */
+  function isDraftRow(row: ListRow): boolean {
+    return (
+      row.message.flags.includes('\\Draft') &&
+      folderRole(row.folder, folders?.find((f) => f.name === row.folder)?.attributes ?? []) === 'drafts'
+    )
+  }
+  // A draft's URL (a link, Back) still lands here; a click goes to compose directly.
+  const draftRow = selectedMessage !== null && isDraftRow(selectedMessage) ? selectedMessage : null
   const openDraftRef = useRef<((row: ListRow) => void) | null>(null)
   useEffect(() => {
     openDraftRef.current = openDraft
@@ -753,6 +755,11 @@ function MailboxView({
   /** Opens `row`, whose message lives in `row.folder` (a search result's own folder,
    * else the open one). Previous/Next pass `replace`: they move within the list. */
   function handleSelectMessage(row: ListRow, replace = false) {
+    // A draft opens straight in compose, never in the reading pane first.
+    if (isDraftRow(row)) {
+      openDraft(row)
+      return
+    }
     // Re-selecting the open message is not navigation: compose stays as it is.
     if (selectedKey === keyOf(row)) {
       showMessage(row, true)
@@ -1152,7 +1159,8 @@ function MailboxView({
   // readable underneath. With nothing open there's no message to stay visible next
   // to, so compose falls back to filling the whole pane as before.
   // The URL names a message: the pane shows it, or why it can't.
-  const hasOpenMessage = urlUid !== null
+  // A draft's URL never shows the draft in the reading pane: it opens in compose.
+  const hasOpenMessage = urlUid !== null && draftRow === null
   // Below 1024 px compose fills the content area; on desktop it floats in windows.
   const composeFillsPane = composing && singlePane
   // Desktop: the open message and each open compose tile the pane (specs/021 R9, owner:
@@ -1439,8 +1447,8 @@ function MailboxView({
                 <MessageView
                   ref={messageViewRef}
                   accountId={accountId}
-                  folder={selectedMessage?.folder ?? null}
-                  uid={selectedMessage?.message.uid ?? null}
+                  folder={draftRow === null ? (selectedMessage?.folder ?? null) : null}
+                  uid={draftRow === null ? (selectedMessage?.message.uid ?? null) : null}
                   uidValidity={selectedMessage?.uidValidity}
                   envelope={selectedMessage?.message.envelope}
                   specialFolders={specialFolders}
