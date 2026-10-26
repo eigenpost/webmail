@@ -1186,14 +1186,15 @@ function MailboxView({
     ...openComposes.map((session) => session.id),
   ]
   const tree = tiling ? reconcile(tileTree, treeTiles, tileArea, TILE_GAP) : null
-  // Hit-testing uses the layout from before the drag, so the target holds still while the
-  // tiles below show where the drop would put them.
+  // While a compose is dragged the tiles hold still (hit-testing uses them too) and a ghost
+  // of the layout the drop would make shows on top; letting go moves the tiles there.
   const settled = maximisedCompose
     ? { tiles: new Map<TileOwner, Rect>([[maximisedCompose.id, tileArea]]), splits: [] }
     : layout(tree, tileArea, TILE_GAP)
   const previewTree =
     tree !== null && dropTarget !== null ? dropTile(tree, dropTarget.dragged, dropTarget.owner, dropTarget.zone) : tree
-  const laid = maximisedCompose || previewTree === tree ? settled : layout(previewTree, tileArea, TILE_GAP)
+  const laid = settled
+  const preview = maximisedCompose || previewTree === tree ? null : layout(previewTree, tileArea, TILE_GAP)
   const tileOf = (owner: TileOwner): Rect | null => laid.tiles.get(owner) ?? null
 
   /** The tile under a pointer at (`clientX`, `clientY`) and the zone of it, if any. */
@@ -1475,6 +1476,29 @@ function MailboxView({
                   />
                 )
               })}
+              {preview !== null && dropTarget !== null && (
+                <div aria-hidden="true" className="pointer-events-none absolute inset-0" style={{ zIndex: 1000 }}>
+                  {[...preview.tiles].map(([owner, rect]) => {
+                    const moving = owner === dropTarget.dragged
+                    return (
+                      <div
+                        key={String(owner)}
+                        style={rect}
+                        className={cn(
+                          'absolute flex rounded-lg border-2 p-2 font-medium',
+                          moving
+                            ? 'items-center justify-center border-ring bg-muted text-sm text-foreground shadow-lg'
+                            : 'items-start border-dashed border-muted-foreground bg-background/80 text-xs text-muted-foreground',
+                        )}
+                      >
+                        {owner === 'message'
+                          ? 'Message'
+                          : (composeSummaries[owner]?.title ?? 'New message')}
+                      </div>
+                    )
+                  })}
+                </div>
+              )}
               {/* Every compose at one place in the tree, desktop window or full pane, so
                   a draft survives the width crossing 1024 px (specs/021 R9). */}
               {sessions.map((session) => {
