@@ -1,7 +1,7 @@
 /**
  * Moves a tile into its new place smoothly when the layout changes (owner, 2026-10-26:
- * "can we animate it a bit?"; this overrides 019's "never animate size or position" for
- * the reading-pane tiles). The tile takes its new place and size at once, laid out at
+ * "can we animate it a bit?"). Only transform and clip-path animate, never a layout
+ * property (019's motion rule). The tile takes its new place and size at once, laid out at
  * that size, so its content is never stretched or squished; a translate carries it from
  * where it was, and a tile that grew opens from its old size with a clip (FLIP without
  * scale). Less-motion settings stop it with every other transition (`index.css`).
