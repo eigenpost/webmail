@@ -86,6 +86,7 @@ import {
   type ReplyOriginal,
 } from '@/lib/reply'
 import { linkify } from '@/lib/linkify'
+import { quoteBlocks } from '@/lib/quote-blocks'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -453,7 +454,7 @@ function htmlToText(html: string): string {
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
 function PlainTextBody({ text }: { text: string }) {
-  const pieces = useMemo(() => linkify(text), [text])
+  const blocks = useMemo(() => quoteBlocks(text), [text])
   const font = usePreference('plainTextFont')
   return (
     // 15 px in rem so the text size preference scales it (spec 020 R11).
@@ -463,6 +464,26 @@ function PlainTextBody({ text }: { text: string }) {
         font === 'monospace' && 'font-mono',
       )}
     >
+      {blocks.map((block, index) => (
+        <QuotedRun key={index} depth={block.depth} text={block.text} />
+      ))}
+    </div>
+  )
+}
+
+/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links live. */
+function QuotedRun({ depth, text }: { depth: number; text: string }) {
+  const pieces = useMemo(() => linkify(text), [text])
+  let content: ReactNode = <LinkedText pieces={pieces} />
+  for (let level = 0; level < depth; level++) {
+    content = <div className="border-l-2 border-border pl-3 text-muted-foreground">{content}</div>
+  }
+  return depth === 0 ? <div>{content}</div> : content
+}
+
+function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {
+  return (
+    <>
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           <Fragment key={index}>{piece.text}</Fragment>
@@ -478,7 +499,7 @@ function PlainTextBody({ text }: { text: string }) {
           </a>
         ),
       )}
-    </div>
+    </>
   )
 }
 
