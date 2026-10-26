@@ -15,6 +15,7 @@ import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
 import { BAR_HEIGHT, BAR_WIDTH, ComposeWindow } from '@/components/compose/compose-window'
 import { useElementSize } from '@/hooks/use-element-size'
+import { useTileMotion } from '@/hooks/use-tile-motion'
 import {
   dropTile,
   layout,
@@ -1160,6 +1161,9 @@ function MailboxView({
   // The person's arrangement of tiles (splits, their shares), reconciled each render with
   // the tiles there are.
   const [tileTree, setTileTree] = useState<TileNode<TileOwner> | null>(null)
+  // While a split's handle is being dragged the tiles follow it at once, unanimated.
+  const [resizingTiles, setResizingTiles] = useState(false)
+  const messageTileRef = useRef<HTMLDivElement>(null)
   // Where a dragged compose would land; the tiles show that layout while dragging.
   const [dropTarget, setDropTarget] = useState<{ dragged: number; owner: TileOwner; zone: DropZone } | null>(
     null,
@@ -1234,6 +1238,7 @@ function MailboxView({
     setTileTree(dropTile(tree, dragged, target, zone))
   }
   const messageTile = tiling ? tileOf('message') : null
+  useTileMotion(messageTileRef, messageTile, !resizingTiles)
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
@@ -1397,6 +1402,7 @@ function MailboxView({
               )}
             >
               <div
+                ref={messageTileRef}
                 style={messageTile ? { position: 'absolute', ...messageTile } : undefined}
                 className={cn(
                   'min-h-0 flex-1',
@@ -1445,7 +1451,8 @@ function MailboxView({
               {laid.splits.map((split) => {
                 const across = split.axis === 'y'
                 const edge = across ? split.region.top + split.size : split.region.left + split.size
-                const resize = (px: number) => {
+                const resize = (px: number, done: boolean) => {
+                  setResizingTiles(!done)
                   if (tree !== null && split.available > 0) setTileTree(setRatio(tree, split.path, px / split.available))
                 }
                 return (
@@ -1457,8 +1464,8 @@ function MailboxView({
                     min={Math.min(MIN_TILE, split.available / 2)}
                     max={Math.max(split.available - MIN_TILE, split.available / 2)}
                     defaultValue={Math.round(split.available / 2)}
-                    onChange={resize}
-                    onCommit={resize}
+                    onChange={(px) => resize(px, false)}
+                    onCommit={(px) => resize(px, true)}
                     style={
                       across
                         ? { top: edge + TILE_GAP / 2, left: split.region.left, width: split.region.width, zIndex: 900 }
@@ -1484,6 +1491,7 @@ function MailboxView({
                     bar={barOf(session.id)}
                     minimised={session.minimised}
                     maximised={session.maximised}
+                    animate={!resizingTiles}
                     zIndex={40 + session.z}
                     onFocusWindow={() => focusCompose(session.id)}
                     onMinimise={() => updateSession(session.id, { minimised: true })}

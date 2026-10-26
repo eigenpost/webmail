@@ -13,6 +13,7 @@
  * keeps its state when the width crosses the breakpoint.
  */
 import { useRef, type ReactNode } from 'react'
+import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
 import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -38,6 +39,8 @@ export interface ComposeWindowProps {
   bar: Rect | null
   minimised: boolean
   maximised: boolean
+  /** Glide into a new tile (off while a split is being resized). */
+  animate: boolean
   zIndex: number
   onFocusWindow: () => void
   onMinimise: () => void
@@ -75,6 +78,7 @@ export function ComposeWindow({
   bar,
   minimised,
   maximised,
+  animate,
   zIndex,
   onFocusWindow,
   onMinimise,
@@ -87,6 +91,8 @@ export function ComposeWindow({
   children,
 }: ComposeWindowProps) {
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  useTileMotion(root, mode === 'window' && !minimised ? tile : null, animate)
   // A drag ends in a click on the title bar; that click doesn't minimise.
   const dragged = useRef(false)
 
@@ -170,6 +176,7 @@ export function ComposeWindow({
   return (
     <>
       <div
+        ref={root}
         role={isWindow ? 'dialog' : undefined}
         aria-modal={isWindow ? 'false' : undefined}
         aria-label={isWindow ? title : undefined}
