@@ -18,6 +18,7 @@ vi.mock('@/lib/api', async () => {
 
 import { useSendMessage } from '@/hooks/use-send-message'
 import { saveDraft } from '@/lib/api'
+import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 
 const mockedUseSendMessage = vi.mocked(useSendMessage)
 
@@ -32,11 +33,21 @@ function makeResult(overrides: Partial<UseSendMessageResult>): UseSendMessageRes
   }
 }
 
+/** These tests pin plain-text compose (spec 021 keeps it exactly as before); the
+ * formatted editor's tests come after the owner's approval (tasks T019). */
+const PLAIN_COMPOSE: PreferencesValue = {
+  preferences: { composeFormat: 'plain' },
+  setPreference: () => {},
+  resetLayout: () => {},
+}
+
 /** Every render sits inside the app-level router and provider, as in the app. */
 function AppProviders({ children }: { children: ReactNode }) {
   return (
     <MemoryRouter initialEntries={['/']}>
-      <NotifyProvider>{children}</NotifyProvider>
+      <PreferencesContext.Provider value={PLAIN_COMPOSE}>
+        <NotifyProvider>{children}</NotifyProvider>
+      </PreferencesContext.Provider>
     </MemoryRouter>
   )
 }

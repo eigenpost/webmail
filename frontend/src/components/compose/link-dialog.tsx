@@ -1,0 +1,95 @@
+import { useId, useState } from 'react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { normalizeLink } from '@/lib/compose-link'
+
+export interface LinkDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  /** The link under the cursor, if any. */
+  initialHref: string
+  /** Whether text is selected: the Text field shows only when it isn't. */
+  hasSelection: boolean
+  onApply: (href: string, text: string) => void
+  onRemove: () => void
+}
+
+/** Adds, changes or removes a link (specs/021 contracts/ui.md). */
+export function LinkDialog({ open, onOpenChange, initialHref, hasSelection, onApply, onRemove }: LinkDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent className="sm:max-w-sm">
+        {open && (
+          <LinkForm
+            initialHref={initialHref}
+            hasSelection={hasSelection}
+            onApply={onApply}
+            onRemove={onRemove}
+          />
+        )}
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+function LinkForm({ initialHref, hasSelection, onApply, onRemove }: Omit<LinkDialogProps, 'open' | 'onOpenChange'>) {
+  const id = useId()
+  const [href, setHref] = useState(initialHref)
+  const [text, setText] = useState('')
+  const [invalid, setInvalid] = useState(false)
+
+  function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    // The dialog's form sits inside compose's form in the tree; keep Send out of it.
+    event.stopPropagation()
+    const link = normalizeLink(href)
+    if (link === null) {
+      setInvalid(true)
+      return
+    }
+    onApply(link, text.trim())
+  }
+
+  return (
+    <form onSubmit={handleSubmit} className="flex flex-col gap-4">
+      <DialogHeader>
+        <DialogTitle>Link</DialogTitle>
+      </DialogHeader>
+      <div className="flex flex-col gap-2">
+        <Label htmlFor={`${id}-href`}>Link</Label>
+        <Input
+          id={`${id}-href`}
+          value={href}
+          autoFocus
+          aria-invalid={invalid || undefined}
+          aria-describedby={invalid ? `${id}-error` : undefined}
+          onChange={(event) => {
+            setHref(event.target.value)
+            setInvalid(false)
+          }}
+        />
+        {invalid && (
+          <p id={`${id}-error`} className="text-sm text-destructive">
+            Invalid link
+          </p>
+        )}
+      </div>
+      {!hasSelection && (
+        <div className="flex flex-col gap-2">
+          <Label htmlFor={`${id}-text`}>Text</Label>
+          <Input id={`${id}-text`} value={text} onChange={(event) => setText(event.target.value)} />
+        </div>
+      )}
+      <DialogFooter>
+        {initialHref !== '' && (
+          <Button type="button" variant="ghost" onClick={onRemove}>
+            Remove link
+          </Button>
+        )}
+        <Button type="submit">Apply</Button>
+      </DialogFooter>
+    </form>
+  )
+}

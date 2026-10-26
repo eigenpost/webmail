@@ -1,7 +1,7 @@
 /**
- * `ComposeView` is a plain-text-only compose form (per plan.md's Frontend Slice
- * amendment: no rich-text/HTML body, no drafts/autosave, no address-book/autocomplete)
- * rendered as a full pane in the mailbox's main content area — the same slot
+ * `ComposeView` is the compose form: formatted (specs/021, the lazily loaded
+ * `compose/rich-editor`, sending HTML plus its `html-to-text` alternative) or plain text
+ * when the person chose that (`composeFormat`), rendered as a full pane in the mailbox's main content area — the same slot
  * `MessageView` occupies when a message is open — rather than a modal dialog, so
  * composing feels like reading: one page, not a popup on top of one. Submitting calls
  * `useSendMessage`'s `send()`. Outcomes (spec 014, contracts/notices.md): sent and
@@ -19,7 +19,8 @@
  * App can ask before navigating away from it. The header's Close asks "Save draft?"
  * through App (spec 015), whose Save calls this instance's `saveDraft` handle.
  */
-import { useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { lazy, Suspense, useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
 import {
   FileArchiveIcon,
@@ -39,9 +40,14 @@ import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
+import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { saveDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
 import type { MessageOrigin, MessageRef } from '@/lib/api-types'
+import { htmlToText } from '@/lib/html-to-text'
+import { plainToHtml } from '@/lib/plain-to-html'
+
+const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 
 /** Reply/Reply-All/Forward pre-fill seed (specs/008-message-actions-frontend) —
  * `message-view.tsx` builds this from the open message's envelope/decoded text
@@ -180,6 +186,9 @@ export function ComposeView({
 }: ComposeViewProps) {
   const { status, result, error, send, reset } = useSendMessage(accountId)
   const notify = useNotify()
+  // Chosen once per compose: changing the setting mid-message doesn't swap the editor.
+  const composeFormat = usePreference('composeFormat')
+  const [rich] = useState(() => composeFormat === 'rich')
   const navigate = useNavigate()
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
@@ -193,8 +202,14 @@ export function ComposeView({
       // Where the cursor starts (spec 020 R13): a reply's body, above the quote; else
       // To while it is empty (new, forward, a draft without recipients), else the body.
       focus: initialValues?.origin?.action === 'reply' || form.to.trim() !== '' ? ('body' as const) : ('to' as const),
+      html: plainToHtml(form.body),
     }
   })
+  // Formatted body: the editor's HTML, and whether the person changed it.
+  const [bodyHtml, setBodyHtml] = useState(initial.html)
+  const [bodyEdited, setBodyEdited] = useState(false)
+  const editorRef = useRef<Editor | null>(null)
+  const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
   const toRef = useRef<HTMLInputElement>(null)
   const bodyRef = useRef<HTMLTextAreaElement>(null)
   // Once, on opening; without scrolling the page.
@@ -203,12 +218,14 @@ export function ComposeView({
       toRef.current?.focus({ preventScroll: true })
       return
     }
+    // The formatted editor focuses itself once it has loaded (`autoFocus`).
+    if (rich) return
     const body = bodyRef.current
     if (!body) return
     body.focus({ preventScroll: true })
     body.setSelectionRange(0, 0)
     body.scrollTop = 0
-  }, [initial])
+  }, [initial, rich])
   const [form, setForm] = useState(initial.form)
   const [attachments, setAttachments] = useState<File[]>(initial.attachments)
   const [original, setOriginal] = useState<OriginalAttachment | null>(initialValues?.attachOriginal ?? null)
@@ -227,7 +244,7 @@ export function ComposeView({
     form.cc !== initial.form.cc ||
     form.bcc !== initial.form.bcc ||
     form.subject !== initial.form.subject ||
-    form.body !== initial.form.body ||
+    (rich ? bodyEdited : form.body !== initial.form.body) ||
     attachments.length !== initial.attachments.length ||
     attachments.some((file, index) => file !== initial.attachments[index]) ||
     original !== (initialValues?.attachOriginal ?? null)
@@ -290,7 +307,7 @@ export function ComposeView({
       cc: parseAddressList(form.cc),
       bcc: parseAddressList(form.bcc),
       subject: form.subject,
-      textBody: form.body,
+      ...(rich ? { htmlBody: bodyHtml, textBody: htmlToText(bodyHtml) } : { textBody: form.body }),
       attachments: attachments.map((file) => ({
         filename: file.name,
         mimeType: file.type || 'application/octet-stream',
@@ -380,7 +397,18 @@ export function ComposeView({
             Close
           </Button>
         ) : (
-          <form id={formId} className="flex h-full flex-col gap-2" onSubmit={handleSubmit}>
+          <form
+            id={formId}
+            className="flex h-full flex-col gap-2"
+            onSubmit={handleSubmit}
+            onKeyDown={(event) => {
+              // Ctrl/⌘ + Enter sends from any field (specs/021 contracts/ui.md).
+              if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !sending) {
+                event.preventDefault()
+                event.currentTarget.requestSubmit()
+              }
+            }}
+          >
             <div className="flex items-center gap-3">
               <Label htmlFor={`${formId}-from`} className="w-12 shrink-0 text-xs text-muted-foreground">
                 From
@@ -482,15 +510,33 @@ export function ComposeView({
               />
             </div>
             <div className="min-h-0 flex-1 pt-1">
-              <Textarea
-                ref={bodyRef}
-                id={`${formId}-body`}
-                aria-label="Message"
-                value={form.body}
-                onChange={(event) => setForm((prev) => ({ ...prev, body: event.target.value }))}
-                disabled={sending}
-                className="h-full min-h-48 resize-none"
-              />
+              {rich ? (
+                <Suspense fallback={<div className="min-h-48" />}>
+                  <RichEditor
+                    initialHtml={initial.html}
+                    onChange={(html) => {
+                      setBodyHtml(html)
+                      setBodyEdited(true)
+                    }}
+                    autoFocus={initial.focus === 'body'}
+                    editable={!sending}
+                    toolbarHost={toolbarHost}
+                    onReady={(editor) => {
+                      editorRef.current = editor
+                    }}
+                  />
+                </Suspense>
+              ) : (
+                <Textarea
+                  ref={bodyRef}
+                  id={`${formId}-body`}
+                  aria-label="Message"
+                  value={form.body}
+                  onChange={(event) => setForm((prev) => ({ ...prev, body: event.target.value }))}
+                  disabled={sending}
+                  className="h-full min-h-48 resize-none"
+                />
+              )}
             </div>
 
             {(attachments.length > 0 || original !== null) && (
@@ -563,7 +609,8 @@ export function ComposeView({
       {/* Bottom toolbar: attachment and other message-actions, kept separate from the
           header's send/discard so it reads as a mail client's compose toolbar. */}
       {!fullySent && (
-        <div className="flex items-center gap-1 border-t bg-muted/20 p-2">
+        <div className="@container flex items-center gap-1 border-t bg-muted/20 p-2">
+          {rich && <div ref={setToolbarHost} className="flex min-w-0 items-center" />}
           <div className="flex items-center gap-0.5 rounded-full border bg-background p-0.5">
             <Button
               type="button"

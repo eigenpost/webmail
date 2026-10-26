@@ -1,0 +1,246 @@
+/**
+ * The formatted message editor (specs/021 research R1, contracts/ui.md "Editor"). Loaded
+ * lazily with compose, so TipTap stays out of the main bundle. The schema is the safety
+ * boundary: paste and drafts are parsed into paragraphs, line breaks, bold, italic,
+ * underline, lists, quotes and http/https/mailto links, and nothing else survives. The
+ * toolbar is portalled into the compose footer (`toolbarHost`) so it stays put while the
+ * message scrolls.
+ */
+import { useState } from 'react'
+import { createPortal } from 'react-dom'
+import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import StarterKit from '@tiptap/starter-kit'
+import {
+  BoldIcon,
+  ItalicIcon,
+  LinkIcon,
+  ListIcon,
+  ListOrderedIcon,
+  MoreHorizontalIcon,
+  QuoteIcon,
+  RemoveFormattingIcon,
+  UnderlineIcon,
+} from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Toggle } from '@/components/ui/toggle'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { isAllowedLink } from '@/lib/compose-link'
+import { LinkDialog } from './link-dialog'
+
+export interface RichEditorProps {
+  /** The starting document (HTML); read once. */
+  initialHtml: string
+  /** Called with the document's HTML after every change. */
+  onChange: (html: string) => void
+  /** Puts the cursor at the start once mounted. */
+  autoFocus?: boolean
+  editable: boolean
+  /** Where the toolbar renders (the compose footer); none until it exists. */
+  toolbarHost: HTMLElement | null
+  /** Called with the editor once it exists, so compose can focus it. */
+  onReady?: (editor: Editor) => void
+}
+
+const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
+const MOD = IS_MAC ? '⌘' : 'Ctrl+'
+
+export default function RichEditor({ initialHtml, onChange, autoFocus, editable, toolbarHost, onReady }: RichEditorProps) {
+  const [linkOpen, setLinkOpen] = useState(false)
+  const editor = useEditor({
+    extensions: [
+      StarterKit.configure({
+        code: false,
+        codeBlock: false,
+        heading: false,
+        horizontalRule: false,
+        strike: false,
+        trailingNode: false,
+        link: {
+          openOnClick: false,
+          autolink: true,
+          linkOnPaste: true,
+          defaultProtocol: 'https',
+          isAllowedUri: (url) => isAllowedLink(url),
+          HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' },
+        },
+      }),
+    ],
+    content: initialHtml,
+    editable,
+    autofocus: autoFocus ? 'start' : false,
+    editorProps: {
+      attributes: {
+        role: 'textbox',
+        'aria-multiline': 'true',
+        'aria-label': 'Message',
+        class:
+          'min-h-48 text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-primary [&_a]:underline',
+      },
+      handleKeyDown: (_view, event) => {
+        if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
+          event.preventDefault()
+          setLinkOpen(true)
+          return true
+        }
+        return false
+      },
+    },
+    onCreate: ({ editor }) => onReady?.(editor),
+    onUpdate: ({ editor }) => onChange(editor.getHTML()),
+  })
+
+  if (editor && editor.isEditable !== editable) editor.setEditable(editable, false)
+
+  const linkHref = editor?.getAttributes('link').href ?? ''
+  const hasSelection = editor ? !editor.state.selection.empty : false
+
+  return (
+    <>
+      <EditorContent editor={editor} className="h-full" />
+      {editor && toolbarHost && createPortal(<Toolbar editor={editor} onLink={() => setLinkOpen(true)} />, toolbarHost)}
+      {editor && (
+        <LinkDialog
+          open={linkOpen}
+          onOpenChange={(open) => {
+            setLinkOpen(open)
+            if (!open) editor.commands.focus()
+          }}
+          initialHref={typeof linkHref === 'string' ? linkHref : ''}
+          hasSelection={hasSelection}
+          onApply={(href, text) => {
+            setLinkOpen(false)
+            const chain = editor.chain().focus().extendMarkRange('link')
+            if (!hasSelection && text) {
+              chain.insertContent({ type: 'text', text, marks: [{ type: 'link', attrs: { href } }] }).run()
+            } else if (!hasSelection && !linkHref) {
+              chain.insertContent({ type: 'text', text: href, marks: [{ type: 'link', attrs: { href } }] }).run()
+            } else {
+              chain.setLink({ href }).run()
+            }
+          }}
+          onRemove={() => {
+            setLinkOpen(false)
+            editor.chain().focus().extendMarkRange('link').unsetLink().run()
+          }}
+        />
+      )}
+    </>
+  )
+}
+
+interface ToolbarProps {
+  editor: Editor
+  onLink: () => void
+}
+
+/** Bold, italic and underline always; lists, quote, link and clear fold into More when
+ * the compose is narrow (its own width, `@container`, 015). */
+function Toolbar({ editor, onLink }: ToolbarProps) {
+  const state = useEditorState({
+    editor,
+    selector: ({ editor: e }) => ({
+      bold: e.isActive('bold'),
+      italic: e.isActive('italic'),
+      underline: e.isActive('underline'),
+      bulletList: e.isActive('bulletList'),
+      orderedList: e.isActive('orderedList'),
+      blockquote: e.isActive('blockquote'),
+      link: e.isActive('link'),
+      editable: e.isEditable,
+    }),
+  })
+  const run = (fn: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => fn(editor.chain().focus()).run()
+  const disabled = !state.editable
+
+  return (
+    <div role="toolbar" aria-label="Formatting" className="flex items-center gap-0.5">
+      <ToolbarToggle label="Bold" keys={`${MOD}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
+        <BoldIcon />
+      </ToolbarToggle>
+      <ToolbarToggle label="Italic" keys={`${MOD}I`} pressed={state.italic} disabled={disabled} onPressedChange={() => run((c) => c.toggleItalic())}>
+        <ItalicIcon />
+      </ToolbarToggle>
+      <ToolbarToggle label="Underline" keys={`${MOD}U`} pressed={state.underline} disabled={disabled} onPressedChange={() => run((c) => c.toggleUnderline())}>
+        <UnderlineIcon />
+      </ToolbarToggle>
+      <div className="hidden items-center gap-0.5 @sm:flex">
+        <ToolbarToggle label="Bulleted list" keys={`${MOD}Shift+8`} pressed={state.bulletList} disabled={disabled} onPressedChange={() => run((c) => c.toggleBulletList())}>
+          <ListIcon />
+        </ToolbarToggle>
+        <ToolbarToggle label="Numbered list" keys={`${MOD}Shift+7`} pressed={state.orderedList} disabled={disabled} onPressedChange={() => run((c) => c.toggleOrderedList())}>
+          <ListOrderedIcon />
+        </ToolbarToggle>
+        <ToolbarToggle label="Quote" pressed={state.blockquote} disabled={disabled} onPressedChange={() => run((c) => c.toggleBlockquote())}>
+          <QuoteIcon />
+        </ToolbarToggle>
+        <ToolbarToggle label="Link" keys={`${MOD}K`} pressed={state.link} disabled={disabled} onPressedChange={onLink}>
+          <LinkIcon />
+        </ToolbarToggle>
+        <ToolbarToggle label="Clear formatting" pressed={false} disabled={disabled} onPressedChange={() => run((c) => c.unsetAllMarks().clearNodes())}>
+          <RemoveFormattingIcon />
+        </ToolbarToggle>
+      </div>
+      <DropdownMenu>
+        <DropdownMenuTrigger
+          render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More formatting" disabled={disabled} className="text-muted-foreground @sm:hidden" />}
+        >
+          <MoreHorizontalIcon />
+        </DropdownMenuTrigger>
+        <DropdownMenuContent align="start">
+          <DropdownMenuItem onClick={() => run((c) => c.toggleBulletList())}>
+            <ListIcon /> Bulleted list
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => run((c) => c.toggleOrderedList())}>
+            <ListOrderedIcon /> Numbered list
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => run((c) => c.toggleBlockquote())}>
+            <QuoteIcon /> Quote
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={onLink}>
+            <LinkIcon /> Link
+          </DropdownMenuItem>
+          <DropdownMenuItem onClick={() => run((c) => c.unsetAllMarks().clearNodes())}>
+            <RemoveFormattingIcon /> Clear formatting
+          </DropdownMenuItem>
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </div>
+  )
+}
+
+interface ToolbarToggleProps {
+  label: string
+  keys?: string
+  pressed: boolean
+  disabled: boolean
+  onPressedChange: () => void
+  children: React.ReactNode
+}
+
+function ToolbarToggle({ label, keys, pressed, disabled, onPressedChange, children }: ToolbarToggleProps) {
+  return (
+    <Tooltip>
+      <TooltipTrigger
+        render={
+          <Toggle
+            aria-label={label}
+            pressed={pressed}
+            disabled={disabled}
+            // Keep the selection: a mouse press would otherwise blur the editor first.
+            onMouseDown={(event) => event.preventDefault()}
+            onPressedChange={onPressedChange}
+          />
+        }
+      >
+        {children}
+      </TooltipTrigger>
+      <TooltipContent>{keys ? `${label} (${keys})` : label}</TooltipContent>
+    </Tooltip>
+  )
+}

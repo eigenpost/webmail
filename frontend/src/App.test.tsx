@@ -435,7 +435,8 @@ beforeEach(() => {
   listRowAction = vi.fn<MessageListHandle['rowAction']>(() => false)
   listUndo = vi.fn()
   viewHandle = makeViewHandle()
-  prefs.saved = {}
+  // Plain-text compose, as before spec 021; formatted compose is tested after approval (T019).
+  prefs.saved = { composeFormat: 'plain' }
   window.localStorage.removeItem('imapio-preferences')
   window.localStorage.removeItem('imapio-last-folder')
   window.sessionStorage.removeItem('imapio-last-mail-url')
