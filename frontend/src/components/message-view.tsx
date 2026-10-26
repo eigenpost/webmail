@@ -478,7 +478,8 @@ function QuotedRun({ depth, text }: { depth: number; text: string }) {
   for (let level = 0; level < depth; level++) {
     content = <div className="border-l-2 border-border pl-3 text-muted-foreground">{content}</div>
   }
-  return depth === 0 ? <div>{content}</div> : content
+  // Unquoted text flows in the body itself; quoted runs are blocks of their own.
+  return content
 }
 
 function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {
