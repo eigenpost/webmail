@@ -295,6 +295,8 @@ export interface MessageListHeaderProps {
   searchQuery: string
   setSearchQuery: (value: string) => void
   searchInputRef?: Ref<HTMLInputElement>
+  /** Escape in the search field (spec 020 R14). */
+  onSearchEscape?: () => void
   trimmedSearchQuery: string
   searchScope: SearchScope
   setSearchScope: (scope: SearchScope) => void
@@ -310,6 +312,7 @@ export function MessageListHeader({
   searchQuery,
   setSearchQuery,
   searchInputRef,
+  onSearchEscape,
   trimmedSearchQuery,
   searchScope,
   setSearchScope,
@@ -357,6 +360,12 @@ export function MessageListHeader({
           placeholder="Search mail"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
+            // Instead of the browser's own clearing of a search field.
+            event.preventDefault()
+            onSearchEscape()
+          }}
           // Only our clear button: hide the browser's own.
           className="pr-8 pl-8 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:appearance-none"
           aria-label="Search mail"

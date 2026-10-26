@@ -42,7 +42,7 @@ import {
 import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useMessageSearch } from '@/hooks/use-message-search'
 import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchScope } from '@/lib/api-types'
-import { useNotify, type NotifyInput } from '@/context/notify-context'
+import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
 import { ConfirmDeleteDialog, EmptyTrashDialog, LargeBulkActionDialog } from './bulk-actions'
 import { folderIgnoresReadState } from '@/lib/folder-role'
@@ -179,6 +179,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // action, so a replaced, dismissed or timed-out message takes its Undo with it.
   // `closeNotice` closes this list's last message, if it still shows.
   const notify = useNotify()
+  // Z pressed while a move is in flight undoes it once its reply arrives (R14).
+  const undoKey = useUndoKey()
   const lastNotice = useRef<(() => void) | null>(null)
   // Rows the reading pane moved away (`removeMessage`), kept for its Undo
   // (`restoreMessage`): the row, and whether (and in which search) it was a result.
@@ -305,9 +307,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // Mirrors the order shown out to `App.tsx`, each row with its folder, so
   // `message-view.tsx`'s Previous/Next step through it and open each neighbour in its
   // own folder (012 US1).
+  // `loading`: the shown list's first rows haven't arrived (a folder just opened).
+  const orderLoading = isShowingSearchResults
+    ? searchLoading && search.rows.length === 0
+    : folder !== null &&
+      (list.folder !== folder || (list.rows.length === 0 && list.pages.loading && list.pages.error === null))
   useEffect(() => {
-    onMessagesChanged?.(orderShown, isShowingSearchResults)
-  }, [orderShown, isShowingSearchResults, onMessagesChanged])
+    onMessagesChanged?.(orderShown, isShowingSearchResults, orderLoading)
+  }, [orderShown, isShowingSearchResults, orderLoading, onMessagesChanged])
 
   // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
   // page (a new folder, or a reload) starts a fresh list. A failed page keeps the
@@ -434,22 +441,25 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }
 
   /** Reports a move; its Undo works while the message shows. No Undo without a
-   * destination UID (the server lacks UIDPLUS). */
-  function reportMoved(undo: PendingUndo | PendingBulkUndo, startedAt: number) {
+   * destination UID (the server lacks UIDPLUS). `undoNow`: Z was pressed while the
+   * move was in flight. */
+  function reportMoved(undo: PendingUndo | PendingBulkUndo, startedAt: number, undoNow: boolean) {
     report({
       tone: 'neutral',
       text: describeUndo(undo),
       startedAt,
       action: undoAction(undo),
       duration: undoSeconds * 1000,
+      runNow: undoNow,
     })
   }
 
+  /** The message stays, its Undo busy, until the move back settles. */
   function undoAction(undo: PendingUndo | PendingBulkUndo): NotifyInput['action'] {
     if (undo.type === 'single') {
-      return undo.uidInDestFolder === null ? undefined : { label: 'Undo', onAction: () => void handleUndo(undo) }
+      return undo.uidInDestFolder === null ? undefined : { label: 'Undo', onAction: () => handleUndo(undo) }
     }
-    return undo.items.length === 0 ? undefined : { label: 'Undo', onAction: () => void handleUndoBulk(undo) }
+    return undo.items.length === 0 ? undefined : { label: 'Undo', onAction: () => handleUndoBulk(undo) }
   }
 
   /** The UIDVALIDITY to send with an action on `rowFolder:uid`: the row's own, else (a
@@ -517,16 +527,17 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       }
       return removeEverywhere(isShowingSearchResults ? search : list, key)
     },
-    restoreMessage: (rowFolder, uid, newUid, rowUidValidity) => {
+    restoreMessage: (rowFolder, uid, newUid, rowUidValidity, opened) => {
       const key = rowKey(rowFolder, uid)
       const removed = paneRemoved.current.get(key)
       paneRemoved.current.delete(key)
-      if (!removed) return
+      const original = removed?.row.message ?? opened
+      if (!original) return
       // The restored message has a new UID in `rowFolder` (moving back is a move).
-      const message = newUid !== null ? { ...removed.row.message, uid: newUid } : removed.row.message
+      const message = newUid !== null ? { ...original, uid: newUid } : original
       const rows: ListRow[] = [{ folder: rowFolder, message, uidValidity: rowUidValidity }]
       if (rowFolder === folder) listDispatch({ type: 'liveNew', generation: listGeneration.current, rows })
-      if (removed.inSearch) searchDispatch({ type: 'liveNew', generation: removed.searchGeneration, rows })
+      if (removed?.inSearch) searchDispatch({ type: 'liveNew', generation: removed.searchGeneration, rows })
     },
     markRead: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), ['\\Seen'], []),
     markUnread: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), [], ['\\Seen']),
@@ -543,6 +554,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       reloadList()
     },
     focusSearch: () => searchInputRef.current?.focus(),
+    focusList,
     rowAction: (action, target) => {
       const key = target ? rowKey(target.folder, target.uid) : focusedRowKey()
       const row = key === null ? undefined : visibleRows.find((candidate) => keyOf(candidate) === key)
@@ -651,6 +663,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
     const gens = currentGenerations()
     const startedAt = Date.now()
+    const undoable = undoKey?.startUndoable()
     try {
       const moved = await moveMessage(accountId, messageFolder, message.uid, destFolder, uidValidity)
       const key = rowKey(messageFolder, message.uid)
@@ -673,10 +686,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           fromSearch: isSearchRow,
         },
         startedAt,
+        undoable?.undoRequested ?? false,
       )
       onFoldersChanged?.()
     } catch (err) {
       handleActionError(err, gens, isSearchRow, messageFolder, startedAt)
+    } finally {
+      undoable?.done()
     }
   }
 
@@ -726,7 +742,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   /** Moves `undo`'s message back. Runs from its message's Undo (or a failed Undo's
    * Retry), so it can only run while that message shows. */
-  async function handleUndo(undo: PendingUndo) {
+  async function handleUndo(undo: PendingUndo): Promise<void> {
     // uidInDestFolder is required: without a UID the server actually confirmed for
     // this message in destFolder, there is no reliable target to move back — moving
     // undo.message.uid would address whatever message now holds that UID number.
@@ -761,7 +777,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       onFoldersChanged?.()
     } catch (err) {
       // Retry only while the message can still be at `uidInDestFolder`.
-      const retry = isUndoTargetGone(err) ? undefined : () => void handleUndo(undo)
+      const retry = isUndoTargetGone(err) ? undefined : () => handleUndo(undo)
       handleActionError(err, gens, undo.fromSearch, undo.destFolder, startedAt, retry)
     }
   }
@@ -771,7 +787,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * list(s) it was removed from, at its sorted position. Restores as many items as it
    * can rather than all-or-nothing: one failed move shouldn't strand every other
    * message that undid successfully back in the wrong folder. */
-  async function handleUndoBulk(bulkUndo: PendingBulkUndo) {
+  async function handleUndoBulk(bulkUndo: PendingBulkUndo): Promise<void> {
     const generations = currentGenerations()
     const startedAt = Date.now()
     const outcomes = await Promise.allSettled(
@@ -831,7 +847,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         tone: 'danger',
         text: `${failedCount} not restored`,
         startedAt,
-        action: retry.length === 0 ? undefined : { label: 'Retry', onAction: () => void handleUndoBulk(again) },
+        action: retry.length === 0 ? undefined : { label: 'Retry', onAction: () => handleUndoBulk(again) },
       })
     }
     onFoldersChanged?.()
@@ -902,6 +918,27 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       shownDispatch({ type: 'selected', targets: [{ folder: rowFolder, uid }], checked: !selection.has(key) })
     }
     setLastToggledKey(key)
+  }
+
+  /** Focuses the open row, else the row that last had focus, else the first one;
+   * false when no row is shown. */
+  function focusList(): boolean {
+    const keys = new Set(visibleKeys)
+    const key = [selectedKey, activeRowKey, visibleKeys[0]].find((candidate) => candidate != null && keys.has(candidate))
+    if (key == null) return false
+    const button = rootRef.current?.querySelector<HTMLElement>(`[data-row-key="${CSS.escape(key)}"] [data-row-open]`)
+    if (!button) return false
+    button.focus()
+    return true
+  }
+
+  /** Escape in the search field: clears the query, else leaves the field for the list. */
+  function handleSearchEscape() {
+    if (searchQuery !== '') {
+      changeSearchQuery('')
+      return
+    }
+    if (!focusList()) searchInputRef.current?.blur()
   }
 
   /** The row whose open button has focus in this list, if any. */
@@ -1060,6 +1097,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setBulkPending(true)
     const gens = currentGenerations()
     const fromSearch = isShowingSearchResults
+    const undoable = kind === 'move' || kind === 'delete' ? undoKey?.startUndoable() : undefined
     try {
       const request = buildBulkRequest(kind, targets, destFolder)
       const { results } = await bulkMessageAction(accountId, request)
@@ -1079,15 +1117,17 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       const undoDestFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : destFolder
       const bulkUndo = applyBulkSuccess(kind, succeeded, undoDestFolder)
       // One message: the failures (with the Undo for what did move), else the move.
+      const undoNow = undoable?.undoRequested ?? false
       if (failed.length > 0) {
         report({
           tone: 'danger',
           text: describeBulkFailures(kind, failed.length),
           startedAt,
           action: bulkUndo ? undoAction(bulkUndo) : undefined,
+          runNow: undoNow,
         })
       } else if (bulkUndo) {
-        reportMoved(bulkUndo, startedAt)
+        reportMoved(bulkUndo, startedAt, undoNow)
       }
       if (failed.length === 0) {
         clearSelections()
@@ -1105,6 +1145,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         )
       }
     } finally {
+      undoable?.done()
       setBulkPending(false)
     }
   }
@@ -1200,6 +1241,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           searchQuery={searchQuery}
           setSearchQuery={changeSearchQuery}
           searchInputRef={searchInputRef}
+          onSearchEscape={handleSearchEscape}
           trimmedSearchQuery={trimmedSearchQuery}
           searchScope={searchScope}
           setSearchScope={changeSearchScope}

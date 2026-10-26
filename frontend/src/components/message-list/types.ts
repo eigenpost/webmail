@@ -35,7 +35,7 @@ export interface MessageListProps {
    * results while a search is shown), each with the folder it lives in — so
    * `message-view.tsx`'s Previous/Next can step through the same order and open each
    * neighbour in its own folder. `showingSearch` says the rows are search results. */
-  onMessagesChanged?: (rows: ListRow[], showingSearch: boolean) => void
+  onMessagesChanged?: (rows: ListRow[], showingSearch: boolean, loading: boolean) => void
   /** Fired after this component's own row-level read/unread toggle succeeds, with the
    * message's new read state — `App.tsx` uses this (alongside `message-view.tsx`'s
    * "Mark unread" button) to keep its explicit-unread protection set in sync, so
@@ -75,14 +75,25 @@ export interface MessageListHandle {
   uidValidityChanged: (folder?: string) => void
   /** The reading pane's Undo moved `folder:uid` back after `removeMessage` dropped it;
    * it is now `newUid` (the old one when `null`) in `folder`. Puts the row back where
-   * it was removed from, while the list shows that folder (or the same search). */
-  restoreMessage: (folder: string, uid: number, newUid: number | null, uidValidity?: number) => void
+   * it was removed from, while the list shows that folder (or the same search).
+   * `opened` is the message as the pane opened it, for a row a live removal dropped
+   * before `removeMessage` could keep it. */
+  restoreMessage: (
+    folder: string,
+    uid: number,
+    newUid: number | null,
+    uidValidity?: number,
+    opened?: MessageSummary,
+  ) => void
   /** Reloads the folder from its first page if that page failed and no rows are
    * shown (the mail server came back, spec 013); otherwise does nothing. */
   reloadIfFailed: () => void
   /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
    * is shown. */
   focusSearch: () => void
+  /** Focuses the open row, else the last focused one, else the first; false when the
+   * list shows no rows. */
+  focusList: () => boolean
   /** The E # U X shortcuts (spec 020 R13) on `target`'s row, else the row that has
    * focus, through the row's own handlers (confirm delete and Undo apply). False when
    * there is no such row shown. */

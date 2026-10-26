@@ -351,6 +351,7 @@ export function MessageRow({
           // Home/End move both `activeRowKey` and real focus together, see
           // `handleRowKeyDown` in `list.tsx`.
           tabIndex={isActive ? 0 : -1}
+          data-row-open=""
           onFocus={() => onFocusRow(rowKey)}
           onKeyDown={onKeyDown}
           onPointerDown={handlePointerDown}
@@ -421,10 +422,10 @@ export function MessageRow({
             {!previewLine ? null : message.previewPending ? (
               // The preview is on its way (deferred previews, specs/010): hold its
               // line so the row does not grow when it arrives.
-              <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted compact:hidden" />
+              <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
             ) : (
               message.snippet && (
-                <span className="w-full min-w-0 truncate text-xs text-muted-foreground compact:hidden">{message.snippet}</span>
+                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
               )
             )}
           </span>

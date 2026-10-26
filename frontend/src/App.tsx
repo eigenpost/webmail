@@ -1,6 +1,15 @@
 import { useCallback, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { PenSquareIcon } from 'lucide-react'
-import { BrowserRouter, Navigate, Route, Routes, useLocation, useNavigate, useParams } from 'react-router'
+import {
+  BrowserRouter,
+  Navigate,
+  Route,
+  Routes,
+  useLocation,
+  useNavigate,
+  useParams,
+  useSearchParams,
+} from 'react-router'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
@@ -52,6 +61,7 @@ import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
 import { accountAddress } from '@/lib/account-address'
 import { readLastFolder, storeLastFolder } from '@/lib/last-folder'
+import { readLastMailUrl, storeLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
@@ -110,9 +120,15 @@ function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
  * folder list says it still exists.
  */
 function MailRedirect() {
-  const { activeAccountId } = useSession()
+  const { activeAccountId, session } = useSession()
   const { accountId: routeAccountId } = useParams()
   const { data: accounts, loading, error } = useAccounts()
+  // `/` (Back to Mail) returns to the mail URL last shown in this tab, if its account
+  // is still there (R14).
+  const lastUrl =
+    routeAccountId === undefined && session.status === 'authenticated' ? readLastMailUrl(session.userId) : null
+  const lastAccountId = lastUrl === null ? null : (parseMailRoute(lastUrl.split('?')[0], '')?.accountId ?? null)
+  const returnTo = lastUrl !== null && accounts?.some((account) => account.id === lastAccountId) ? lastUrl : null
   const startFolder = usePreference('startFolder')
   const target =
     accounts?.find((account) => account.id === (routeAccountId ?? activeAccountId)) ??
@@ -121,7 +137,11 @@ function MailRedirect() {
   const lastFolder = startFolder === 'last' && target ? readLastFolder(target.id) : null
   const remembered = lastFolder !== null && lastFolder.toUpperCase() !== 'INBOX' ? lastFolder : null
   // No request unless a remembered folder needs checking.
-  const { data: folders, error: foldersError } = useFolders(remembered !== null && target ? target.id : '')
+  const { data: folders, error: foldersError } = useFolders(
+    returnTo === null && remembered !== null && target ? target.id : '',
+  )
+
+  if (returnTo !== null) return <Navigate to={returnTo} replace />
 
   if (target && remembered !== null && folders === null && foldersError === null) {
     return (
@@ -173,9 +193,15 @@ function Mailbox() {
   const location = useLocation()
   const route = parseMailRoute(location.pathname, location.search)
   const routeAccountId = route?.accountId ?? null
-  const { activeAccountId, setActiveAccountId } = useSession()
+  const { activeAccountId, setActiveAccountId, session } = useSession()
   const { data: accounts } = useAccounts()
   const known = routeAccountId !== null && (accounts?.some((account) => account.id === routeAccountId) ?? false)
+  const userId = session.status === 'authenticated' ? session.userId : null
+
+  // Back to Mail returns here (R14).
+  useEffect(() => {
+    if (known && userId !== null) storeLastMailUrl(userId, location.pathname + location.search)
+  }, [known, userId, location.pathname, location.search])
 
   useEffect(() => {
     if (known && routeAccountId !== null && activeAccountId !== routeAccountId) setActiveAccountId(routeAccountId)
@@ -258,9 +284,12 @@ function MailboxView({
   const [messageOrder, setMessageOrder] = useState<ListRow[]>([])
   // Whether `messageOrder` holds search results (019 R19: their count is the total).
   const [orderIsSearch, setOrderIsSearch] = useState(false)
-  const handleMessagesChanged = useCallback((rows: ListRow[], showingSearch: boolean) => {
+  // The shown list's first rows haven't arrived yet (a folder just opened).
+  const [orderLoading, setOrderLoading] = useState(false)
+  const handleMessagesChanged = useCallback((rows: ListRow[], showingSearch: boolean, loading = false) => {
     setMessageOrder(rows)
     setOrderIsSearch(showingSearch)
+    setOrderLoading(loading)
   }, [])
   // Row keys (`folder:uid`) explicitly marked unread by the person, tracked
   // independently of any message's own `flags` (a snapshot that can go stale).
@@ -304,8 +333,12 @@ function MailboxView({
     selectedRef.current = selectedMessage
     orderRef.current = messageOrder
   }, [selectedMessage, messageOrder])
+  // J/K pressed while a folder was still loading (`stepMessage`).
+  const pendingStep = useRef<{ folder: string; direction: 1 | -1 } | null>(null)
   // The list order when each in-flight reading-pane move started, by row key.
   const moveStartOrders = useRef(new Map<string, ListRow[]>())
+  // The open message as each reading-pane move started, by row key, for its Undo.
+  const movedRows = useRef(new Map<string, ListRow>())
 
   // The message the URL names. One opened here (a row, Previous/Next) is already the
   // open one; any other (Back, Forward, a reload, a link) is looked up in the rows
@@ -635,6 +668,7 @@ function MailboxView({
     setFolderNotice(null)
     setProtectedUnreadKeys(new Set())
     closeCompose()
+    pendingStep.current = null
     go(mailPath(accountId, folderName), false)
   }
 
@@ -735,10 +769,35 @@ function MailboxView({
     setComposeFullScreen(false)
   }
 
-  /** Closes compose and its history entry (Send, Close, or "Save draft?"). */
+  /** Closes compose and its history entry (Send, Close, Escape, or "Save draft?");
+   * focus then goes back to where it was before compose opened. */
   function closeComposeAndPop() {
     closeCompose()
     popComposeEntry()
+    restoreFocusAfterCompose.current = true
+  }
+
+  // Where focus was as compose opened, for when it closes (R14).
+  const composeReturnFocus = useRef<HTMLElement | null>(null)
+  const restoreFocusAfterCompose = useRef(false)
+  // Compose closed itself and focus went back: "Save draft?" closing after it does the same.
+  const focusRestored = useRef(false)
+  useEffect(() => {
+    if (composing || !restoreFocusAfterCompose.current) return
+    restoreFocusAfterCompose.current = false
+    focusRestored.current = true
+    restoreComposeFocus()
+  }, [composing])
+
+  /** Focuses the element focused before compose opened, if it is still usable, else
+   * the open row (else the list's first). */
+  function restoreComposeFocus() {
+    const before = composeReturnFocus.current
+    if (before !== null && before !== document.body && before.isConnected && before.closest('[inert]') === null) {
+      before.focus()
+      return
+    }
+    messageListRef.current?.focusList()
   }
 
   /** Compose's Close: closes, after "Save draft?" when the draft was edited. */
@@ -747,6 +806,13 @@ function MailboxView({
   }
 
   function openCompose(initialValues: ComposeInitialValues | undefined) {
+    // Kept from the first compose only: a reply replacing an open draft returns to the
+    // same place.
+    if (!composing) {
+      composeReturnFocus.current = document.activeElement instanceof HTMLElement ? document.activeElement : null
+    }
+    restoreFocusAfterCompose.current = false
+    focusRestored.current = false
     setComposeInitialValues(initialValues)
     setComposeKey((key) => key + 1)
     setComposeDirty(false)
@@ -875,10 +941,25 @@ function MailboxView({
     [],
   )
 
+  // J/K pressed before the folder's rows arrived (R14): taken once they do, in that
+  // folder. The rows shown are another folder's until the new ones load.
+  const orderStale = orderLoading || (!orderIsSearch && messageOrder.some((row) => row.folder !== selectedFolder))
+  useEffect(() => {
+    const pending = pendingStep.current
+    if (pending === null || orderStale || pending.folder !== selectedFolder) return
+    pendingStep.current = null
+    stepMessage(pending.direction, false)
+  })
+
   /** J (`direction` 1) or K (-1): the next or previous row from the highlight, else the
    * open message; with nothing open J starts at the first row. A single press opens it
-   * at once; `held` (the key repeating) only moves the highlight. */
+   * at once; `held` (the key repeating) only moves the highlight. Pressed while a folder's
+   * rows are still loading, it waits for them. */
   function stepMessage(direction: 1 | -1, held: boolean) {
+    if (orderStale) {
+      if (!held) pendingStep.current = { folder: selectedFolder, direction }
+      return
+    }
     const fromKey = highlightKey ?? selectedKey
     const index = fromKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === fromKey)
     const target = index === -1 ? (direction === 1 ? messageOrder[0] : undefined) : messageOrder[index + direction]
@@ -973,7 +1054,18 @@ function MailboxView({
   }
 
   function handleMoveStart(folder: string, uid: number) {
-    moveStartOrders.current.set(rowKey(folder, uid), orderRef.current)
+    const key = rowKey(folder, uid)
+    moveStartOrders.current.set(key, orderRef.current)
+    const open = selectedRef.current
+    if (open !== null && keyOf(open) === key) movedRows.current.set(key, open)
+  }
+
+  /** The pane's Undo moved `folder:uid` back as `newUid`: the list puts its row back. */
+  function handleMessageRestored(folder: string, uid: number, newUid: number | null, uidValidity?: number) {
+    const key = rowKey(folder, uid)
+    const opened = movedRows.current.get(key)?.message
+    movedRows.current.delete(key)
+    messageListRef.current?.restoreMessage(folder, uid, newUid, uidValidity, opened)
   }
 
   // The active account's address is compose's From; every connected mailbox's
@@ -1156,9 +1248,7 @@ function MailboxView({
                   ownAddresses={ownAddresses}
                   onReply={handleReply}
                   onMessageMoved={handleMessageMovedFromView}
-                  onMessageRestored={(folder, uid, newUid, uidValidity) =>
-                    messageListRef.current?.restoreMessage(folder, uid, newUid, uidValidity)
-                  }
+                  onMessageRestored={handleMessageRestored}
                   onMoveStart={handleMoveStart}
                   onMarkedUnread={(folder, uid) => {
                     protectUnread(rowKey(folder, uid))
@@ -1255,7 +1345,15 @@ function MailboxView({
             if (!open && !savingDraft) setPendingDiscard(null)
           }}
         >
-          <AlertDialogContent size="sm">
+          <AlertDialogContent
+            size="sm"
+            // Compose closed (Save or Delete): focus goes where it was before compose.
+            finalFocus={() => {
+              if (historyRef.current.composing || !focusRestored.current) return true
+              restoreComposeFocus()
+              return false
+            }}
+          >
             <AlertDialogHeader>
               <AlertDialogTitle>Save draft?</AlertDialogTitle>
             </AlertDialogHeader>
@@ -1334,6 +1432,19 @@ function nextStillListed(
   return next ? (current.get(keyOf(next)) ?? null) : null
 }
 
+/** `/login`: the sign-in screen, or while signed in the mail screen (`returnTo` when it
+ * is a path here) (R14). */
+function LoginRoute() {
+  const { session } = useSession()
+  const [searchParams] = useSearchParams()
+  if (session.status === 'authenticated') {
+    const returnTo = searchParams.get('returnTo')
+    const to = returnTo !== null && returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/'
+    return <Navigate to={to} replace />
+  }
+  return <LoginScreen />
+}
+
 /** `/accounts/:accountId` (before spec 020): the account's row in Settings. */
 function AccountRedirect() {
   const { accountId = '' } = useParams()
@@ -1353,12 +1464,16 @@ function App() {
       <ConnectionProvider>
         <PreferencesProvider>
           <ConnectionBanner />
-          <BrowserRouter>
+          {/* URL changes render at once, not in a transition: the search field is controlled
+              by the URL (`q`), and a transition dropped keys typed faster than it settled;
+              keys pressed right after a folder click acted on the old folder (R14). */}
+          <BrowserRouter useTransitions={false}>
             <NotifyProvider>
               <UserTrustedSenders>
                 <ShortcutsProvider>
                   <Routes>
-                    <Route path="/login" element={<LoginScreen />} />
+                    <Route path="/login" element={<LoginRoute />} />
+                    <Route path="/mail" element={<Navigate to="/" replace />} />
                     <Route path="/settings" element={<Navigate to="/settings/appearance" replace />} />
                     <Route
                       path="/settings/:section"

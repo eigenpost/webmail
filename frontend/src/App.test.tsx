@@ -96,7 +96,7 @@ vi.mock('@/components/message-list', () => ({
       () => results ?? rows.map((message) => ({ folder: folder ?? '', message, uidValidity: 7 })),
       [results, rows, folder],
     )
-    useEffect(() => onMessagesChanged?.(shown, results !== null), [shown, results, onMessagesChanged])
+    useEffect(() => onMessagesChanged?.(shown, results !== null, false), [shown, results, onMessagesChanged])
     useImperativeHandle(ref, () => ({
       removeMessage: (rowFolder, uid) => {
         const index = shown.findIndex((row) => row.folder === rowFolder && row.message.uid === uid)
@@ -119,6 +119,7 @@ vi.mock('@/components/message-list', () => ({
         failedListReloads += 1
       },
       focusSearch: () => listFocusSearch(),
+      focusList: () => false,
       rowAction: (action, target) => listRowAction(action, target),
       applyLive: {
         insert: () => {},
@@ -419,6 +420,7 @@ beforeEach(() => {
   prefs.saved = {}
   window.localStorage.removeItem('imapio-preferences')
   window.localStorage.removeItem('imapio-last-folder')
+  window.sessionStorage.removeItem('imapio-last-mail-url')
   vi.mocked(useSession).mockReturnValue(makeSession())
   vi.mocked(useAccounts).mockReturnValue({
     data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -468,6 +470,8 @@ describe('App connection banner', () => {
   it('keeps "Server not responding" for Imapio after leaving the mailbox', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Mark Imapio down' }))
+    // Signed out: `/login` while signed in goes back to the mail screen (R14).
+    vi.mocked(useSession).mockReturnValue({ ...makeSession(), session: { status: 'unauthenticated' } })
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
 
     expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
@@ -606,6 +610,8 @@ describe('App connection banner', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1)
     expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
 
+    // Signed out: `/login` while signed in goes back to the mail screen (R14).
+    vi.mocked(useSession).mockReturnValue({ ...makeSession(), session: { status: 'unauthenticated' } })
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
 
     expect(await screen.findByLabelText(/password/i)).toBeInTheDocument()
@@ -1242,7 +1248,7 @@ describe('App sends the open message\'s uidValidity (012 US4)', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Undone' }))
 
-    expect(restoredRows).toEqual([['Archive', 17, 900, 7]])
+    expect(restoredRows).toEqual([['Archive', 17, 900, 7, undefined]])
   })
 })
 

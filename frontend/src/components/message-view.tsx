@@ -128,7 +128,7 @@ import { rowKey } from '@/components/message-list/list-state'
 import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
-import { useNotify, type NotifyInput } from '@/context/notify-context'
+import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
 import { senderAddress } from '@/lib/sender-address'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
@@ -627,6 +627,8 @@ export function MessageView({
   // Results go to the bottom message (spec 014). The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
   const notify = useNotify()
+  // Z pressed while a move is in flight undoes it once its reply arrives (R14).
+  const undoKey = useUndoKey()
   const lastNotice = useRef<(() => void) | null>(null)
   function report(input: NotifyInput) {
     lastNotice.current = notify(input)
@@ -818,6 +820,7 @@ export function MessageView({
     beginMove()
     setActionPending(true)
     const startedAt = Date.now()
+    const undoable = undoKey?.startUndoable()
     try {
       const moved = await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
       onMessageMoved?.(currentFolder, currentUid)
@@ -833,29 +836,33 @@ export function MessageView({
           destUidValidity: moved.uidValidity,
         },
         startedAt,
+        undoable?.undoRequested ?? false,
       )
     } catch (err) {
       showActionError(err, startedAt)
     } finally {
+      undoable?.done()
       setActionPending(false)
       endMove()
     }
   }
 
-  /** No Undo without a destination UID (the server lacks UIDPLUS). */
-  function reportMoved(move: PaneMove, startedAt: number) {
+  /** No Undo without a destination UID (the server lacks UIDPLUS). `undoNow`: Z was
+   * pressed while the move was in flight. */
+  function reportMoved(move: PaneMove, startedAt: number, undoNow: boolean) {
     report({
       tone: 'neutral',
       text: describeMove(move.kind, move.destFolder),
       startedAt,
-      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => void undoMove(move) },
+      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) },
       duration: undoSeconds * 1000,
+      runNow: undoNow,
     })
   }
 
   /** Moves `move`'s message back. Runs from its message's Undo (or a failed Undo's
-   * Retry), so only while that message shows. */
-  async function undoMove(move: PaneMove) {
+   * Retry), so only while that message shows; the message stays until it settles. */
+  async function undoMove(move: PaneMove): Promise<void> {
     if (move.newUid === null) return
     const startedAt = Date.now()
     try {
@@ -870,7 +877,7 @@ export function MessageView({
       onFoldersChanged?.()
     } catch (err) {
       // Retry only while the message can still be at `newUid`.
-      const retry = isUndoTargetGone(err) ? undefined : () => void undoMove(move)
+      const retry = isUndoTargetGone(err) ? undefined : () => undoMove(move)
       report({
         tone: 'danger',
         text: describeActionError(err),
