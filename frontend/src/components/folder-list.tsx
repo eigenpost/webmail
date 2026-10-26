@@ -132,7 +132,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
         const label = folderDisplayName(folder.name, role)
         const count = unread > 99 ? '99+' : String(unread)
         return (
-          <SidebarMenuItem key={folder.name} className={cn(iconOnly && 'flex flex-col items-center')}>
+          <SidebarMenuItem key={folder.name} className={cn(iconOnly && 'relative flex flex-col items-center')}>
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
@@ -165,8 +165,9 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
             {iconOnly && unread > 0 && (
               <span
                 aria-hidden="true"
+                // On the icon's top-right corner, cut out from it by a ring in the rail's colour.
                 className={cn(
-                  'pointer-events-none mt-0.5 mb-1 flex h-4 min-w-5 items-center justify-center rounded-full px-1 text-xs leading-none tabular-nums',
+                  'pointer-events-none absolute -top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums ring-2 ring-sidebar',
                   drafts ? 'bg-muted text-muted-foreground' : 'bg-primary font-semibold text-primary-foreground',
                 )}
               >

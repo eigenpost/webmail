@@ -109,6 +109,8 @@ function withQuote(html: string, quote: ComposeQuote): string | null {
   const blockquote = doc.createElement('blockquote')
   blockquote.setAttribute('type', 'cite')
   blockquote.className = QUOTE_CLASS
+  // The bar other mail apps draw for a quote, inline so every reader shows it.
+  blockquote.setAttribute('style', 'margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex')
   blockquote.innerHTML = quoteForSending(quote.html)
   placeholder.replaceWith(blockquote)
   return doc.body.innerHTML

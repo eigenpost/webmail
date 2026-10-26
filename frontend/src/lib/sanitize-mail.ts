@@ -367,6 +367,11 @@ const BASE_STYLE =
   ':where(html){scrollbar-color:rgb(128 128 128/.5) transparent;scrollbar-width:thin}' +
   'body{overflow:visible!important}' +
   ':where(body){margin:0;padding:8px;overflow-wrap:anywhere;word-break:break-word}' +
+  // Mail that sets no font reads in a sans-serif, as in other mail apps, not the
+  // browser's Times; the mail's own fonts still win (zero specificity).
+  ':where(body){font-family:Arial,Helvetica,sans-serif}' +
+  // A quote from Imapio, Apple Mail and others (`type=cite`) gets the usual bar.
+  ':where(blockquote[type=cite]){margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex}' +
   ':where(body:not([bgcolor])){background-color:#fff}' +
   ':where(body:not([text])){color:#000}' +
   'img,video{max-width:100%!important}' +
