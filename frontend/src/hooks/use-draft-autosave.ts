@@ -9,7 +9,14 @@
  */
 import { useCallback, useContext, useEffect, useRef, useState } from 'react'
 import { AppConnectionContext, bannerText } from '@/context/connection-context'
-import { ApiError, replaceDraft, saveDraft, type OutgoingComposeMessage } from '@/lib/api'
+import {
+  ApiError,
+  deleteDraft,
+  fetchMessagePart,
+  replaceDraft,
+  saveDraft,
+  type OutgoingComposeMessage,
+} from '@/lib/api'
 import type { DraftAttachment } from '@/lib/api-types'
 
 export type DraftSaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'failed'
@@ -36,8 +43,9 @@ export interface DraftAutosaveOptions {
   items: () => DraftAttachmentItem[]
   /** False while sending or after a send: nothing saves. */
   enabled: boolean
-  /** The draft this compose was opened from (specs/021 R6). */
+  /** The draft this compose was opened from (specs/021 R6), and its folder. */
   initialDraftUid?: number
+  initialDraftFolder?: string
 }
 
 export interface DraftAutosave {
@@ -50,6 +58,8 @@ export interface DraftAutosave {
   pending: () => Promise<boolean> | null
   /** The saved draft's UID, if any. */
   draftUid: () => number | undefined
+  /** The account the saved draft is in: a send from another one saves there first. */
+  draftAccount: () => string | undefined
   /** How a send names the attachments: kept part paths, and the items to upload. */
   attachmentsForSend: () => { keepAttachments: string[]; uploads: DraftAttachmentItem[] }
 }
@@ -70,10 +80,20 @@ function matchPaths(sent: DraftAttachmentItem[], saved: DraftAttachment[]): Map<
   return paths
 }
 
-export function useDraftAutosave({ accountId, content, items, enabled, initialDraftUid }: DraftAutosaveOptions): DraftAutosave {
+export function useDraftAutosave({
+  accountId,
+  content,
+  items,
+  enabled,
+  initialDraftUid,
+  initialDraftFolder,
+}: DraftAutosaveOptions): DraftAutosave {
   const [state, setState] = useState<DraftSaveState>(initialDraftUid === undefined ? 'clean' : 'saved')
   const stateRef = useRef(state)
   const uid = useRef(initialDraftUid)
+  // Where the saved draft is: its account and folder (From can change, specs/021).
+  const uidAccount = useRef<string | undefined>(initialDraftUid === undefined ? undefined : accountId)
+  const uidFolder = useRef<string | undefined>(initialDraftFolder)
   // Item → its part path in the draft `uid` names.
   const paths = useRef(new Map<DraftAttachmentItem, string>())
   const seeded = useRef(false)
@@ -133,10 +153,32 @@ export function useDraftAutosave({ accountId, content, items, enabled, initialDr
           ? await saveDraft(account, { ...message, keepAttachments: undefined })
           : await replaceDraft(account, uid.current, message)
       uid.current = saved.uid
+      uidAccount.current = account
+      uidFolder.current = saved.folder
       paths.current = matchPaths([...uploads, ...keep], saved.attachments)
+    }
+    /** From changed: the draft moves to `account`. Attachments only in the old draft are
+     * fetched first, so they go with it; then the old draft is removed. */
+    const move = async () => {
+      const oldAccount = uidAccount.current
+      const oldUid = uid.current
+      const oldFolder = uidFolder.current
+      if (oldAccount === undefined || oldUid === undefined || oldAccount === account) return
+      for (const item of all) {
+        const path = paths.current.get(item)
+        if (item.file || path === undefined || oldFolder === undefined) continue
+        const { bytes } = await fetchMessagePart(oldAccount, oldFolder, oldUid, path)
+        item.file = new File([bytes], item.filename, { type: item.mimeType })
+      }
+      uid.current = undefined
+      paths.current = new Map()
+      deleteDraft(oldAccount, oldUid).catch((err: unknown) => {
+        console.warn('autosave: the draft in the previous account was not removed', err)
+      })
     }
     const run = (async () => {
       try {
+        await move()
         try {
           await attempt(false)
         } catch (err) {
@@ -218,5 +260,5 @@ export function useDraftAutosave({ accountId, content, items, enabled, initialDr
 
   const pending = useCallback(() => inFlight.current, [])
 
-  return { state, changed, flush, pending, draftUid: () => uid.current, attachmentsForSend }
+  return { state, changed, flush, pending, draftAccount: () => uidAccount.current, draftUid: () => uid.current, attachmentsForSend }
 }

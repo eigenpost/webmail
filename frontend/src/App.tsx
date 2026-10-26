@@ -1185,6 +1185,16 @@ function MailboxView({
   // address is "me" for replies (specs/018 R3).
   const activeAccount = accounts?.find((account) => account.id === accountId)
   const fromAddress = activeAccount ? accountAddress(activeAccount) : ''
+  // Every account compose can send from (the From picker, specs/021).
+  const fromAccounts = useMemo(
+    () =>
+      (accounts ?? []).map((account) => ({
+        id: account.id,
+        address: accountAddress(account),
+        signatureHtml: account.signatureHtml,
+      })),
+    [accounts],
+  )
   const ownAddresses = useMemo(
     () => (accounts ?? []).map((account) => accountAddress(account).trim().toLowerCase()),
     [accounts],
@@ -1619,6 +1629,7 @@ function MailboxView({
                         accountId={accountId}
                         fromAddress={fromAddress}
                         signatureHtml={activeAccount?.signatureHtml}
+                        fromAccounts={fromAccounts}
                         onClose={() => closeSession(session.id)}
                         onRequestClose={() => requestCloseSession(session.id)}
                         initialValues={session.initialValues}

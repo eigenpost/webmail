@@ -36,6 +36,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
@@ -89,7 +90,7 @@ export interface ComposeInitialValues {
   /** A reopened draft's formatted body, with the quote placeholder where its quote was. */
   html?: string
   /** The draft this compose reopens: saves replace it, and its attachments stay by path. */
-  draft?: { uid: number; kept: DraftAttachmentItem[] }
+  draft?: { uid: number; folder: string; kept: DraftAttachmentItem[] }
 }
 
 /** An HTML reply's or forward's original: shown framed, sent as `blockquote.imapio-quote`. */
@@ -121,12 +122,22 @@ export interface OriginalAttachment extends MessageRef {
   filename: string
 }
 
-export interface ComposeViewProps {
-  accountId: string
-  /** The active account's address: shown read-only and sent as From. */
-  fromAddress: string
-  /** The account's signature (specs/021 R7), added to new messages, replies and forwards. */
+/** An account compose can send from (specs/021: the From picker). */
+export interface FromAccount {
+  id: string
+  address: string
   signatureHtml?: string | null
+}
+
+export interface ComposeViewProps {
+  /** The account compose starts from (the open mailbox's). */
+  accountId: string
+  /** That account's address, sent as From. */
+  fromAddress: string
+  /** That account's signature (specs/021 R7), added to new messages, replies and forwards. */
+  signatureHtml?: string | null
+  /** Every account; with more than one, From is a picker (specs/021). */
+  fromAccounts?: FromAccount[]
   onClose: () => void
   initialValues?: ComposeInitialValues
   /** In a desktop compose window (specs/021 R9): the header is its title bar, with the
@@ -224,6 +235,16 @@ function initialHtml(initialValues: ComposeInitialValues | undefined, body: stri
   return body.trim() === '' ? `<p></p>${sig}` : `<p></p>${sig}${plainToHtml(body)}`
 }
 
+/** `body` with the plain-text signature `before` swapped for `after`, when it is there as
+ * inserted (unedited). */
+function swapPlainSignature(body: string, before: string, after: string): string {
+  const text = (html: string) => (html ? htmlToText(`<div class="${SIGNATURE_CLASS}">${html}</div>`) : '')
+  const old = text(before)
+  if (old && body.includes(old)) return body.replace(old, text(after))
+  if (!old && after) return `\n\n${text(after)}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
+  return body
+}
+
 /** The starting plain-text body: the signature after `-- `, above the quote. */
 function initialPlainBody(initialValues: ComposeInitialValues | undefined, signature: string): string {
   const body = initialValues?.body ?? ''
@@ -247,6 +268,7 @@ export function ComposeView({
   accountId,
   fromAddress,
   signatureHtml,
+  fromAccounts = [],
   onClose,
   initialValues,
   chrome,
@@ -255,13 +277,17 @@ export function ComposeView({
   onRequestClose,
   ref,
 }: ComposeViewProps) {
-  const { status, result, error, send, reset } = useSendMessage(accountId)
+  // The sending account: From's choice. The draft, signature and suggestions follow it.
+  const [sender, setSender] = useState(accountId)
+  const senderAccount = fromAccounts.find((account) => account.id === sender)
+  const senderAddress = senderAccount?.address ?? fromAddress
+  const { status, result, error, send, reset } = useSendMessage(sender)
   const notify = useNotify()
   // Chosen once per compose: changing the setting mid-message doesn't swap the editor.
   const composeFormat = usePreference('composeFormat')
   const [rich] = useState(() => composeFormat === 'rich')
   const navigate = useNavigate()
-  const correspondents = useCorrespondents(accountId)
+  const correspondents = useCorrespondents(sender)
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
   // The values this instance started from, kept to tell an edited draft from an
@@ -336,11 +362,12 @@ export function ComposeView({
   }
 
   const autosave = useDraftAutosave({
-    accountId,
+    accountId: sender,
     content: draftContent,
     items: attachmentItems,
     enabled: !sending && status !== 'sent',
     initialDraftUid: initialValues?.draft?.uid,
+    initialDraftFolder: initialValues?.draft?.folder,
   })
 
   // Every edit after the first render starts the autosave timer; an untouched compose
@@ -401,11 +428,52 @@ export function ComposeView({
       if (text === null) return
       const action =
         error.code === 'smtp_not_configured'
-          ? { label: 'Settings', onAction: () => navigate(`/settings/accounts/${encodeURIComponent(accountId)}`) }
+          ? { label: 'Settings', onAction: () => navigate(`/settings/accounts/${encodeURIComponent(sender)}`) }
           : undefined
       notify({ tone: 'danger', text, action, startedAt })
     }
-  }, [status, result, error, notify, onClose, navigate, accountId])
+  }, [status, result, error, notify, onClose, navigate, sender])
+
+  /** From changed: the new account's signature replaces the old one if it wasn't edited,
+   * and the draft saves to the new account (the autosave moves it). */
+  function changeSender(next: string) {
+    if (next === sender) return
+    const before = signatureFor(sender)
+    const after = signatureFor(next)
+    setSender(next)
+    if (rich) swapRichSignature(before, after)
+    else setForm((prev) => ({ ...prev, body: swapPlainSignature(prev.body, before, after) }))
+    autosave.changed()
+  }
+
+  function signatureFor(id: string): string {
+    if (initialValues?.draft) return ''
+    return (id === accountId ? signatureHtml : fromAccounts.find((account) => account.id === id)?.signatureHtml) ?? ''
+  }
+
+  /** Replaces the editor's signature block when it still reads as `before`. */
+  function swapRichSignature(before: string, after: string) {
+    const editor = editorRef.current
+    if (editor === null) return
+    const hit: { found?: { from: number; to: number; text: string } } = {}
+    editor.state.doc.descendants((node, pos) => {
+      if (hit.found !== undefined) return false
+      if (node.type.name !== 'signature') return true
+      hit.found = { from: pos, to: pos + node.nodeSize, text: node.textContent }
+      return false
+    })
+    const found = hit.found ?? null
+    const next = after ? `<div class="${SIGNATURE_CLASS}">${after}</div>` : ''
+    const plain = (html: string) => (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/\s+/g, '')
+    if (found === null) {
+      // No signature yet: the new one goes after the first line, where it would have started.
+      if (after && before === '') editor.commands.insertContentAt(editor.state.doc.firstChild?.nodeSize ?? 0, next)
+      return
+    }
+    const { from, to, text } = found
+    if (text.replace(/\s+/g, '') !== plain(before)) return
+    editor.chain().insertContentAt({ from, to }, next || '<p></p>').run()
+  }
 
   /** Closes compose once it is done with (sent, or nothing to keep). */
   function handleClosed() {
@@ -421,9 +489,10 @@ export function ComposeView({
     const saving = autosave.pending()
     if (saving) await saving
     const uid = autosave.draftUid()
+    const draftAccount = autosave.draftAccount() ?? sender
     if (uid !== undefined) {
       try {
-        await deleteDraft(accountId, uid)
+        await deleteDraft(draftAccount, uid)
       } catch (err) {
         console.warn('discard: draft not deleted', err)
       }
@@ -434,9 +503,12 @@ export function ComposeView({
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     sendStartedAt.current = Date.now()
-    // A save in flight finishes first, so the send names the draft it removes.
+    // A save in flight finishes first, so the send names the draft it removes; a draft
+    // still in the previous From's account moves to this one first.
     const saving = autosave.pending()
     if (saving) await saving
+    const draftAccount = autosave.draftAccount()
+    if (draftAccount !== undefined && draftAccount !== sender && !(await autosave.flush())) return
     const { keepAttachments, uploads } = autosave.attachmentsForSend()
     const draftUid = autosave.draftUid()
     await send({
@@ -449,7 +521,8 @@ export function ComposeView({
       })),
       keepAttachments: draftUid === undefined ? undefined : keepAttachments,
       draftUid,
-      origin: initialValues?.origin,
+      // The original is in the account it was opened from; only that account marks it.
+      origin: sender === accountId ? initialValues?.origin : undefined,
     })
   }
 
@@ -464,7 +537,7 @@ export function ComposeView({
   function draftContent(): DraftContent {
     const { html } = outgoingHtml()
     return {
-      from: fromAddress,
+      from: senderAddress,
       to: parseAddressList(form.to),
       cc: parseAddressList(form.cc),
       bcc: parseAddressList(form.bcc),
@@ -581,12 +654,34 @@ export function ComposeView({
               <Label htmlFor={`${formId}-from`} className="w-12 shrink-0 text-xs text-muted-foreground">
                 From
               </Label>
-              <Input
-                id={`${formId}-from`}
-                readOnly
-                value={fromAddress}
-                className="h-auto border-transparent bg-transparent px-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
-              />
+              {fromAccounts.length > 1 ? (
+                <Select
+                  value={sender}
+                  onValueChange={(next) => {
+                    if (typeof next === 'string') changeSender(next)
+                  }}
+                  // A forward-as-attachment's original lives in this account.
+                  disabled={sending || original !== null}
+                >
+                  <SelectTrigger id={`${formId}-from`} size="sm" className="h-auto min-w-0 border-transparent px-0 shadow-none">
+                    <SelectValue>{() => senderAddress}</SelectValue>
+                  </SelectTrigger>
+                  <SelectContent className="w-auto min-w-64">
+                    {fromAccounts.map((account) => (
+                      <SelectItem key={account.id} value={account.id}>
+                        {account.address}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              ) : (
+                <Input
+                  id={`${formId}-from`}
+                  readOnly
+                  value={senderAddress}
+                  className="h-auto border-transparent bg-transparent px-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+                />
+              )}
             </div>
             <div className="flex items-center gap-3">
               <Label htmlFor={`${formId}-to`} className="w-12 shrink-0 text-xs text-muted-foreground">

@@ -78,7 +78,7 @@ export async function loadDraft(
     subject: headers.subject ?? '',
     inReplyTo: headers.inReplyTo || undefined,
     references: headers.references ? headers.references.split(/\s+/).filter(Boolean) : undefined,
-    draft: { uid, kept },
+    draft: { uid, folder, kept },
   }
 
   if (structure.html === undefined) {

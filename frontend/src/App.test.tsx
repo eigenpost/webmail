@@ -692,7 +692,8 @@ describe('App account addresses (018 T010)', () => {
     vi.mocked(useSendMessage).mockReturnValue({ status: 'idle', result: null, error: null, send, reset: vi.fn() })
     await openReplyToFirstMessage()
 
-    expect(screen.getByLabelText('From')).toHaveValue('Test@Example.com')
+    // Two accounts: From is a picker showing the open account (spec 021).
+    expect(screen.getByLabelText('From')).toHaveTextContent('Test@Example.com')
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Body text' } })
     fireEvent.click(screen.getByRole('button', { name: /send/i }))
 
