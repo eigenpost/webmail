@@ -26,6 +26,6 @@ describe('usePreference', () => {
 
   it('gives the default for a field the document lacks', () => {
     const wrapper = withPreferences({ theme: 'dark' })
-    expect(renderHook(() => usePreference('markRead'), { wrapper }).result.current).toBe('open')
+    expect(renderHook(() => usePreference('markRead'), { wrapper }).result.current).toBe('delay')
   })
 })

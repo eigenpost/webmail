@@ -827,6 +827,7 @@ describe('App auto-mark-read on open', () => {
   }
 
   beforeEach(() => {
+    savePreferences({ markRead: 'open' })
     vi.mocked(setMessageFlags).mockReset()
     vi.mocked(setMessageFlags).mockResolvedValue(undefined)
     vi.mocked(useFolders).mockReturnValue({
@@ -1097,6 +1098,7 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
   }
 
   beforeEach(() => {
+    savePreferences({ markRead: 'open' })
     vi.mocked(setMessageFlags).mockReset()
     vi.mocked(setMessageFlags).mockResolvedValue(undefined)
     vi.mocked(useFolders).mockReturnValue({
@@ -1203,6 +1205,7 @@ describe('App sends the open message\'s uidValidity (012 US4)', () => {
   }
 
   beforeEach(() => {
+    savePreferences({ markRead: 'open' })
     vi.mocked(setMessageFlags).mockReset()
     vi.mocked(setMessageFlags).mockResolvedValue(undefined)
     searchResults = [
@@ -2242,16 +2245,16 @@ describe('App options (spec 020 R11)', () => {
   })
 
   describe('mark as read', () => {
-    it('"open" (default) marks it read when the body loads', async () => {
+    it('"open" marks it read when the body loads', async () => {
       unreadInbox()
+      savePreferences({ markRead: 'open' })
       render(<App />)
       fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
       await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7))
     })
 
-    it('"after 3 seconds" marks it read only after 3 s open', async () => {
+    it('"after 3 seconds" (default) marks it read only after 3 s open', async () => {
       unreadInbox()
-      savePreferences({ markRead: 'delay' })
       render(<App />)
       await screen.findByRole('list', { name: 'List INBOX' })
       vi.useFakeTimers()

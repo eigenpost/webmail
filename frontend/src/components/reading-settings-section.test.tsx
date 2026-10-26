@@ -39,8 +39,8 @@ describe('ReadingSettingsSection', () => {
   it('shows each choice with the defaults pressed', () => {
     renderSection()
     expect(choices('Mark as read')).toEqual([
-      ['When opened', 'true'],
-      ['After 3 seconds', 'false'],
+      ['When opened', 'false'],
+      ['After 3 seconds', 'true'],
       ['Manually', 'false'],
     ])
     expect(choices('After archive or delete')).toEqual([
@@ -77,8 +77,8 @@ describe('ReadingSettingsSection', () => {
   })
 
   it('presses stored values and sets a choice', () => {
-    const value = renderSection({ markRead: 'delay', recipientsExpanded: true })
-    expect(screen.getByRole('button', { name: 'After 3 seconds' })).toHaveAttribute('aria-pressed', 'true')
+    const value = renderSection({ markRead: 'open', recipientsExpanded: true })
+    expect(screen.getByRole('button', { name: 'When opened' })).toHaveAttribute('aria-pressed', 'true')
     expect(screen.getByRole('button', { name: 'Expanded' })).toHaveAttribute('aria-pressed', 'true')
 
     fireEvent.click(screen.getByRole('button', { name: 'Manually' }))
