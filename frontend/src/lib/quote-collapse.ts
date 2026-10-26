@@ -36,6 +36,16 @@ function escapeHtml(text: string): string {
   return text.replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/>/g, '&gt;')
 }
 
+/** The fold's label: who wrote the hidden message and when, or "Quoted text", and a
+ * chevron that turns when open. */
+function summaryHtml(label: Attribution | null): string {
+  const text =
+    label === null
+      ? '<span class="imapio-who">Quoted text</span>'
+      : `<span class="imapio-who">${escapeHtml(label.name)}</span><span class="imapio-when">${escapeHtml(label.date)}</span>`
+  return `${text}<span class="imapio-chevron" aria-hidden="true"></span>`
+}
+
 /** The compact header's HTML for an attribution. */
 function attributionHtml({ name, date }: Attribution): string {
   return `<span class="imapio-attr"><b>${escapeHtml(name)}</b> · ${escapeHtml(date)}</span>`
@@ -89,25 +99,28 @@ export function foldQuotedHtml(html: string): string {
   const quote = findQuote(doc)
   if (quote === null) return html
 
-  // Fold from the attribution line just before the quote, when there is one.
-  let start: Element = quote
+  // The attribution line just before the quote labels the fold and leaves the content.
   const previous = quote.previousElementSibling
-  if (previous !== null && parseAttribution(previous.textContent ?? '') !== null) start = previous
+  const attribution = previous === null ? null : parseAttribution(previous.textContent ?? '')
+  // Gmail's attribution sits inside its quote, first.
+  const inner = quote.querySelector(':scope > div.gmail_attr')
+  const innerAttribution = attribution === null && inner !== null ? parseAttribution(inner.textContent ?? '') : null
+  const label = attribution ?? innerAttribution
 
   const details = doc.createElement('details')
   details.className = 'imapio-quoted'
   const summary = doc.createElement('summary')
-  summary.setAttribute('aria-label', 'Show quoted text')
-  summary.setAttribute('title', 'Show quoted text')
-  summary.textContent = '•••'
+  summary.innerHTML = summaryHtml(label)
   details.append(summary)
-  start.before(details)
-  // The start and every later sibling (Outlook's history runs to the end).
-  for (let node: ChildNode | null = start; node !== null; ) {
+  quote.before(details)
+  // The quote and every later sibling (Outlook's history runs to the end).
+  for (let node: ChildNode | null = quote; node !== null; ) {
     const next: ChildNode | null = node.nextSibling
     details.append(node)
     node = next
   }
+  if (attribution !== null) previous?.remove()
+  if (innerAttribution !== null) inner?.remove()
   compactAttributions(details)
   return '<!doctype html>' + doc.documentElement.outerHTML
 }

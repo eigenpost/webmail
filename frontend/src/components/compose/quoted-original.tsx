@@ -11,6 +11,7 @@ import { Node, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps }
 import { XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { buildMailDocument, sanitizeMail } from '@/lib/sanitize-mail'
+import { QuoteFold } from '@/components/quote-fold'
 import { QUOTE_PLACEHOLDER_ATTR, QuoteContext } from './quote-context'
 
 export const QuotedOriginalNode = Node.create({
@@ -64,17 +65,14 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
   if (!open) {
     return (
       <NodeViewWrapper contentEditable={false} data-selected={selected || undefined} className="my-3 flex items-center gap-1">
-        <Button
-          type="button"
-          variant="secondary"
-          size="xs"
-          aria-label="Show quoted text"
-          aria-expanded={false}
-          onClick={() => setOpen(true)}
-          className="h-4 rounded-full px-2 tracking-widest pointer-coarse:h-11 in-data-[selected]:ring-3 in-data-[selected]:ring-ring"
-        >
-          •••
-        </Button>
+        <QuoteFold
+          // The "On …, Bob wrote:" line right above is part of the message, so the row
+          // doesn't repeat it.
+          label={null}
+          open={false}
+          onToggle={() => setOpen(true)}
+          className="in-data-[selected]:ring-3 in-data-[selected]:ring-ring"
+        />
         <Button
           type="button"
           variant="ghost"

@@ -13,6 +13,8 @@ export interface QuotedOriginal {
   allowRemote: boolean
   /** Normalized Content-ID → `data:` URL, to show its embedded pictures. */
   cidImages: ReadonlyMap<string, string>
+  /** The attribution line above it ("On …, Bob wrote:"), which labels the fold. */
+  header?: string
 }
 
 /** The placeholder attribute the editor writes where the quote goes. */

@@ -373,12 +373,19 @@ const BASE_STYLE =
   // Folded quoted history (lib/quote-collapse.ts): a small "•••" pill, and the compact
   // "Name · date" header in place of "On …, Name wrote:".
   'details.imapio-quoted{margin:12px 0 0}' +
-  'details.imapio-quoted>summary{list-style:none;display:inline-flex;align-items:center;justify-content:center;' +
-  'min-width:28px;height:16px;padding:0 6px;border-radius:8px;background:#e8e8e8;color:#555;font:12px/1 Arial,sans-serif;' +
-  'letter-spacing:1px;cursor:pointer;user-select:none}' +
+  'details.imapio-quoted>summary{list-style:none;display:inline-flex;align-items:center;gap:6px;max-width:100%;' +
+  'padding:5px 10px;border:1px solid #e2e2e2;border-radius:8px;background:#f6f6f6;color:#555;' +
+  'font:12px/1.3 Arial,sans-serif;cursor:pointer;user-select:none}' +
   'details.imapio-quoted>summary::-webkit-details-marker{display:none}' +
-  'details.imapio-quoted>summary:hover{background:#dcdcdc}' +
+  'details.imapio-quoted>summary:hover{background:#efefef}' +
   'details.imapio-quoted>summary:focus-visible{outline:2px solid #2563eb;outline-offset:2px}' +
+  'details.imapio-quoted .imapio-who{color:#333;font-weight:600;white-space:nowrap;overflow:hidden;text-overflow:ellipsis}' +
+  'details.imapio-quoted .imapio-when{white-space:nowrap}' +
+  'details.imapio-quoted .imapio-when::before{content:"·";margin-right:6px}' +
+  // A chevron drawn with borders (no font needed): down when folded, up when open.
+  'details.imapio-quoted .imapio-chevron{width:6px;height:6px;margin-left:2px;border:solid #777;' +
+  'border-width:0 1.5px 1.5px 0;transform:translateY(-2px) rotate(45deg);transition:transform .2s}' +
+  'details.imapio-quoted[open] .imapio-chevron{transform:translateY(1px) rotate(-135deg)}' +
   'details.imapio-quoted[open]>summary{margin-bottom:8px}' +
   '.imapio-attr{display:block;margin:4px 0;color:#666;font:12px/1.4 Arial,sans-serif}' +
   '.imapio-attr b{color:#333;font-weight:600}' +

@@ -88,6 +88,7 @@ import {
 import { linkify } from '@/lib/linkify'
 import { quoteBlocks, type QuoteBlock } from '@/lib/quote-blocks'
 import { foldQuotedHtml, parseAttribution, type Attribution } from '@/lib/quote-collapse'
+import { QuoteFold } from '@/components/quote-fold'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -455,7 +456,7 @@ function htmlToText(html: string): string {
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
 function PlainTextBody({ text }: { text: string }) {
-  const { shown, folded } = useMemo(() => splitTrailingQuote(quoteBlocks(text)), [text])
+  const { shown, folded, label } = useMemo(() => splitTrailingQuote(quoteBlocks(text)), [text])
   const [open, setOpen] = useState(false)
   const font = usePreference('plainTextFont')
   return (
@@ -471,17 +472,9 @@ function PlainTextBody({ text }: { text: string }) {
       ))}
       {folded.length > 0 && (
         <>
-          <Button
-            type="button"
-            variant="secondary"
-            size="xs"
-            aria-label={open ? 'Hide quoted text' : 'Show quoted text'}
-            aria-expanded={open}
-            onClick={() => setOpen((was) => !was)}
-            className="my-2 block h-4 rounded-full px-2 font-sans tracking-widest pointer-coarse:h-11"
-          >
-            •••
-          </Button>
+          <div className="my-2">
+            <QuoteFold label={label} open={open} onToggle={() => setOpen((was) => !was)} />
+          </div>
           {open &&
             folded.map((block, index) => <QuotedRun key={`q${index}`} depth={block.depth} text={block.text} />)}
         </>
@@ -493,25 +486,31 @@ function PlainTextBody({ text }: { text: string }) {
 /** `blocks` split where the trailing quoted history starts (with the "wrote:" line just
  * above it): `folded` is what hides behind "•••". Nothing folds when an answer follows a
  * quote (inline replies). */
-function splitTrailingQuote(blocks: QuoteBlock[]): { shown: QuoteBlock[]; folded: QuoteBlock[] } {
+function splitTrailingQuote(blocks: QuoteBlock[]): {
+  shown: QuoteBlock[]
+  folded: QuoteBlock[]
+  /** Who wrote the folded message and when, from its "wrote:" line (which leaves it). */
+  label: Attribution | null
+} {
   const first = blocks.findIndex(
     (block, index) =>
       block.depth > 0 && blocks.slice(index + 1).every((later) => later.depth > 0 || later.text.trim() === ''),
   )
-  if (first === -1) return { shown: blocks, folded: [] }
+  if (first === -1) return { shown: blocks, folded: [], label: null }
   const shown = blocks.slice(0, first)
   const folded = blocks.slice(first)
   const before = shown[shown.length - 1]
   if (before !== undefined && before.depth === 0) {
     const lines = before.text.replace(/\n+$/, '').split('\n')
     const last = lines[lines.length - 1]
-    if (parseAttribution(last) !== null) {
+    const label = parseAttribution(last)
+    if (label !== null) {
       const rest = lines.slice(0, -1).join('\n').replace(/\n+$/, '')
       shown[shown.length - 1] = { depth: 0, text: rest }
-      folded.unshift({ depth: 0, text: last })
+      return { shown, folded, label }
     }
   }
-  return { shown, folded }
+  return { shown, folded, label: null }
 }
 
 /** One run of lines at `depth`: inside one bar per quote level (specs/021), its links
