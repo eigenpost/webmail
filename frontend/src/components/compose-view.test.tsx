@@ -732,7 +732,7 @@ describe('ComposeView focus on opening (spec 020 R13)', () => {
     const subject = screen.getByLabelText('Subject')
     subject.focus()
 
-    rerender(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} isFullScreen={false} />)
+    rerender(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
 
     expect(subject).toHaveFocus()
   })

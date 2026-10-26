@@ -38,9 +38,13 @@ export interface GlobalShortcutHandlers {
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'
 // Only overlays that are open: one animating closed (`data-closed`, `data-ending-style`)
 // or kept mounted while hidden no longer takes keys.
+// A desktop compose window (`aria-modal="false"`, specs/021) is not one: the mail behind
+// it keeps its keys.
 const OPEN_OVERLAY = ['dialog', 'alertdialog', 'menu', 'listbox']
-  .map((role) => `[role="${role}"]:not([data-closed]):not([data-ending-style]):not([hidden])`)
+  .map((role) => `[role="${role}"]:not([aria-modal="false"]):not([data-closed]):not([data-ending-style]):not([hidden])`)
   .join(', ')
+/** Single keys pressed inside a compose window are the window's (its buttons, toolbar). */
+const COMPOSE_WINDOW = '[data-compose-window]'
 /** Where Escape still closes while typing. */
 const COMPOSE = '[data-compose]'
 
@@ -55,6 +59,7 @@ function ignored(event: KeyboardEvent, overlayOpen: boolean): boolean {
   if (event.defaultPrevented || event.isComposing) return true
   if (event.ctrlKey || event.metaKey || event.altKey) return true
   if (isTyping(event.target)) return true
+  if (event.target instanceof HTMLElement && event.target.closest(COMPOSE_WINDOW) !== null) return true
   return overlayOpen
 }
 

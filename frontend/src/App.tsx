@@ -13,6 +13,7 @@ import {
 import { AppSidebar } from '@/components/app-sidebar'
 import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
+import { ComposeWindow, type WindowPosition } from '@/components/compose/compose-window'
 import { LoginScreen } from '@/components/login-screen'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import type { RowAction } from '@/components/message-list/types'
@@ -250,23 +251,19 @@ function MailboxView({
   const selectedKey = selectedMessage ? keyOf(selectedMessage) : null
   // The message the URL names couldn't be opened: what the pane says instead.
   const [missingMessage, setMissingMessage] = useState<string | null>(null)
-  const [composing, setComposing] = useState(false)
-  // Saves the open draft before compose closes (specs/021: autosave, no "Save draft?").
-  const composeRef = useRef<ComposeHandle>(null)
-  const [composeInitialValues, setComposeInitialValues] = useState<ComposeInitialValues | undefined>(undefined)
-  // A new id per New message / Reply / Forward remounts ComposeView with that
-  // action's initial values (F6).
-  const [composeKey, setComposeKey] = useState(0)
-  // Reported by ComposeView: the draft has changes not yet saved to Drafts.
-  const [composeDirty, setComposeDirty] = useState(false)
+  // Open composes (specs/021 R9): windows on desktop (at most MAX_COMPOSE), the one
+  // in front filling the content area below 1024 px. Each keeps its place in this
+  // array while open, so its editor never remounts; `z` orders the windows.
+  const [sessions, setSessions] = useState<ComposeSession[]>([])
+  const nextComposeId = useRef(1)
+  const composeHandles = useRef(new Map<number, ComposeHandle>())
+  // Reported by each ComposeView: its draft has changes not yet saved to Drafts.
+  const [dirtyCompose, setDirtyCompose] = useState<ReadonlySet<number>>(() => new Set())
+  const [composeSummaries, setComposeSummaries] = useState<Record<number, ComposeSummary>>({})
+  const frontCompose = sessions.reduce<ComposeSession | null>((front, s) => (front === null || s.z > front.z ? s : front), null)
+  const composing = sessions.length > 0
+  const composeDirty = frontCompose !== null && dirtyCompose.has(frontCompose.id)
   const notify = useNotify()
-  // The docked composer's height is a resizable split of `MessageView`'s pane (drag
-  // handle below), not a fixed size — `composeFullScreen` overrides that split by
-  // having the composer grow to fill all of `<main>` instead of its fixed slice,
-  // with `MessageView` hidden (not unmounted, so reopening doesn't re-fetch) rather
-  // than a viewport-covering overlay: the icon rail and message list stay visible.
-  const [composeDockHeight, setComposeDockHeight] = useState(384)
-  const [composeFullScreen, setComposeFullScreen] = useState(false)
   // Mirrors the order `MessageList` shows (its folder rows or search results, each
   // with its folder, via `onMessagesChanged`) so `message-view.tsx`'s Previous/Next
   // step through it.
@@ -525,12 +522,22 @@ function MailboxView({
     }
   }, [location.state, navigate])
 
-  // Crossing below 1024 px with compose open shows it on its own, with its entry.
+  // Crossing below 1024 px with compose open shows the one in front on its own, with
+  // its entry; the others are saved and close (they are in Drafts).
   const wasSinglePane = useRef(singlePane)
   useEffect(() => {
     const crossedDown = singlePane && !wasSinglePane.current
     wasSinglePane.current = singlePane
     if (!crossedDown) return
+    for (const session of sessions) {
+      if (session.id === frontCompose?.id) continue
+      const handle = composeHandles.current.get(session.id)
+      const saving = handle && dirtyCompose.has(session.id) ? handle.flush() : Promise.resolve(true)
+      void saving.then((saved) => {
+        if (saved) closeSession(session.id)
+        else notify({ tone: 'danger', text: 'Draft not saved' })
+      })
+    }
     if (historyRef.current.composing) pushComposeEntry()
   })
 
@@ -586,7 +593,12 @@ function MailboxView({
   /** Opens `row`'s draft in compose, unless compose already has it open. */
   function openDraft(row: ListRow) {
     go(listPath(), true)
-    if (composing && composeRef.current?.draftUid() === row.message.uid) return
+    for (const [id, handle] of composeHandles.current) {
+      if (handle.draftUid() === row.message.uid) {
+        focusCompose(id)
+        return
+      }
+    }
     guardDraft(() => {
       loadDraft(accountId, row.folder, row.message.uid, row.uidValidity)
         .then((values) => openCompose(values))
@@ -659,16 +671,17 @@ function MailboxView({
   function openMessageFromOutside(folder: string, uid: number, uidValidity: number) {
     guardDraft(() => {
       setFolderNotice(null)
-      closeCompose()
+      leavePaneCompose()
       go(mailPath(accountId, folder, { uid, uidValidity }), false, { listBelow: !historyRef.current.hasMessage })
     })
   }
 
-  /** Runs `action` (which closes compose) now, or once the open draft's unsaved
-   * changes are in Drafts (specs/021). If saving fails, compose stays open. */
+  /** Runs `action` (which closes compose below 1024 px) now, or there once the open
+   * draft's unsaved changes are in Drafts (specs/021). If saving fails, compose stays
+   * open. Desktop compose windows stay open, so nothing waits there. */
   function guardDraft(action: () => void) {
-    const compose = composeRef.current
-    if (!composing || !composeDirty || compose === null) {
+    const compose = frontCompose === null ? undefined : composeHandles.current.get(frontCompose.id)
+    if (!singlePane || !composing || !composeDirty || compose === undefined) {
       action()
       return
     }
@@ -678,14 +691,37 @@ function MailboxView({
     })
   }
 
-  /** The account switcher's request: saves the draft first like any other
-   * navigation, then opens the other account's inbox (which remounts this view). */
+  /** Saves every open compose's unsaved changes; resolves true once all are in Drafts. */
+  async function flushAllCompose(): Promise<boolean> {
+    const pending = sessions
+      .filter((session) => dirtyCompose.has(session.id))
+      .map((session) => composeHandles.current.get(session.id)?.flush() ?? Promise.resolve(true))
+    return (await Promise.all(pending)).every(Boolean)
+  }
+
+  /** The account switcher's request: saves every open draft first, then opens the other
+   * account's inbox (which remounts this view, closing its composes). */
   function requestAccountSwitch(id: string) {
     if (id === accountId) return
-    guardDraft(() => {
+    if (!sessions.some((session) => dirtyCompose.has(session.id))) {
+      closeCompose()
+      go(mailPath(id, 'INBOX'), false)
+      return
+    }
+    void flushAllCompose().then((saved) => {
+      if (!saved) {
+        notify({ tone: 'danger', text: 'Draft not saved' })
+        return
+      }
       closeCompose()
       go(mailPath(id, 'INBOX'), false)
     })
+  }
+
+  /** Below 1024 px compose fills the pane, so going elsewhere closes it; desktop
+   * windows stay open. */
+  function leavePaneCompose() {
+    if (singlePane) closeCompose()
   }
 
   function handleSelectFolder(folderName: string) {
@@ -695,7 +731,7 @@ function MailboxView({
   function selectFolder(folderName: string) {
     setFolderNotice(null)
     setProtectedUnreadKeys(new Set())
-    closeCompose()
+    leavePaneCompose()
     pendingStep.current = null
     go(mailPath(accountId, folderName), false)
   }
@@ -710,7 +746,7 @@ function MailboxView({
     }
     guardDraft(() => {
       showMessage(row, replace)
-      closeCompose()
+      leavePaneCompose()
     })
   }
 
@@ -790,19 +826,62 @@ function MailboxView({
     setOpenMessageGone(true)
   }
 
+  /** Closes every compose (an account switch, Back over compose below 1024 px). */
   function closeCompose() {
-    setComposing(false)
-    setComposeDirty(false)
-    setComposeInitialValues(undefined)
-    setComposeFullScreen(false)
+    setSessions([])
+    composeHandles.current.clear()
+    setDirtyCompose(new Set())
+    setComposeSummaries({})
   }
 
-  /** Closes compose and its history entry (Send, Close, Escape, Discard);
-   * focus then goes back to where it was before compose opened. */
-  function closeComposeAndPop() {
-    closeCompose()
+  /** Closes compose `id` (Send, Close, Escape below 1024 px, Discard) and, below 1024
+   * px, its history entry; with none left, focus goes back to where it was before. */
+  function closeSession(id: number) {
+    if (sessions.length === 1 && sessions[0].id === id) restoreFocusAfterCompose.current = true
+    setSessions((prev) => prev.filter((session) => session.id !== id))
+    composeHandles.current.delete(id)
+    setDirtyCompose((prev) => {
+      if (!prev.has(id)) return prev
+      const next = new Set(prev)
+      next.delete(id)
+      return next
+    })
+    setComposeSummaries((prev) => {
+      const next = { ...prev }
+      delete next[id]
+      return next
+    })
     popComposeEntry()
-    restoreFocusAfterCompose.current = true
+  }
+
+  /** Closes the compose in front and its history entry. */
+  function closeComposeAndPop() {
+    if (frontCompose !== null) closeSession(frontCompose.id)
+  }
+
+  function updateSession(id: number, patch: Partial<Omit<ComposeSession, 'id'>>) {
+    setSessions((prev) => prev.map((session) => (session.id === id ? { ...session, ...patch } : session)))
+  }
+
+  /** Brings compose `id` to the front, restored if minimised. */
+  function focusCompose(id: number) {
+    const top = sessions.reduce((max, session) => Math.max(max, session.z), 0)
+    const session = sessions.find((candidate) => candidate.id === id)
+    if (session === undefined || (session.z === top && !session.minimised)) return
+    updateSession(id, { z: top + 1, minimised: false })
+  }
+
+  /** Close on compose `id`: closes once its unsaved changes are in Drafts. */
+  function requestCloseSession(id: number) {
+    const handle = composeHandles.current.get(id)
+    if (handle === undefined || !dirtyCompose.has(id)) {
+      closeSession(id)
+      return
+    }
+    void handle.flush().then((saved) => {
+      if (saved) closeSession(id)
+      else notify({ tone: 'danger', text: 'Draft not saved' })
+    })
   }
 
   // Where focus was as compose opened, for when it closes (R14).
@@ -828,9 +907,9 @@ function MailboxView({
     messageListRef.current?.focusList()
   }
 
-  /** Compose's Close: closes once unsaved changes are in Drafts. */
+  /** Close (or Escape below 1024 px) on the compose in front. */
   function requestCloseCompose() {
-    guardDraft(closeComposeAndPop)
+    if (frontCompose !== null) requestCloseSession(frontCompose.id)
   }
 
   function openCompose(initialValues: ComposeInitialValues | undefined) {
@@ -841,12 +920,29 @@ function MailboxView({
     }
     restoreFocusAfterCompose.current = false
     focusRestored.current = false
-    setComposeInitialValues(initialValues)
-    setComposeKey((key) => key + 1)
-    setComposeDirty(false)
-    setComposeFullScreen(false)
-    setComposing(true)
-    pushComposeEntry()
+    const top = sessions.reduce((max, session) => Math.max(max, session.z), 0)
+    const session: ComposeSession = {
+      id: nextComposeId.current++,
+      initialValues,
+      minimised: false,
+      maximised: false,
+      position: null,
+      z: top + 1,
+    }
+    if (singlePane) {
+      // One compose at a time below 1024 px: the new one replaces it (already saved).
+      composeHandles.current.clear()
+      setDirtyCompose(new Set())
+      setComposeSummaries({})
+      setSessions([session])
+      pushComposeEntry()
+      return
+    }
+    if (sessions.length >= MAX_COMPOSE) {
+      notify({ tone: 'neutral', text: 'Close a draft to open another' })
+      return
+    }
+    setSessions((prev) => [...prev, session])
   }
 
   function handleCompose() {
@@ -855,47 +951,6 @@ function MailboxView({
 
   function handleReply(initialValues: ComposeInitialValues) {
     guardDraft(() => openCompose(initialValues))
-  }
-
-  const MIN_DOCK_HEIGHT = 220
-  const MAX_DOCK_HEIGHT = 760
-
-  /** Drag-to-resize for the split between `MessageView` and the docked composer —
-   * tracked via raw `window` mouse listeners (not React state per move) so dragging
-   * stays smooth without re-rendering on every pixel through React's event system. */
-  function handleDockResizeStart(event: React.MouseEvent) {
-    event.preventDefault()
-    const startY = event.clientY
-    const startHeight = composeDockHeight
-
-    // The open HTML email's frame would swallow the mouse once the cursor crosses it.
-    document.body.classList.add('[&_iframe]:pointer-events-none')
-
-    function onMove(moveEvent: MouseEvent) {
-      const next = startHeight + (startY - moveEvent.clientY)
-      setComposeDockHeight(Math.min(MAX_DOCK_HEIGHT, Math.max(MIN_DOCK_HEIGHT, next)))
-    }
-    function onUp() {
-      document.body.classList.remove('[&_iframe]:pointer-events-none')
-      window.removeEventListener('mousemove', onMove)
-      window.removeEventListener('mouseup', onUp)
-    }
-    window.addEventListener('mousemove', onMove)
-    window.addEventListener('mouseup', onUp)
-  }
-
-  /** Keyboard resize for the same split: ArrowUp grows the composer (the handle moves
-   * up), ArrowDown shrinks it, Home/End jump to the limits. */
-  function handleDockResizeKeyDown(event: React.KeyboardEvent) {
-    const STEP = 24
-    let next: number
-    if (event.key === 'ArrowUp') next = composeDockHeight + STEP
-    else if (event.key === 'ArrowDown') next = composeDockHeight - STEP
-    else if (event.key === 'Home') next = MIN_DOCK_HEIGHT
-    else if (event.key === 'End') next = MAX_DOCK_HEIGHT
-    else return
-    event.preventDefault()
-    setComposeDockHeight(Math.min(MAX_DOCK_HEIGHT, Math.max(MIN_DOCK_HEIGHT, next)))
   }
 
   const currentMessageIndex = selectedKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === selectedKey)
@@ -1013,7 +1068,8 @@ function MailboxView({
   /** Escape (spec 020 R13): closes compose (saving the draft first), else the
    * open message. Open dialogs and menus close themselves first. */
   function handleEscape() {
-    if (composing) {
+    // Desktop compose windows minimise themselves on Escape.
+    if (composing && singlePane) {
       requestCloseCompose()
       return
     }
@@ -1084,11 +1140,10 @@ function MailboxView({
   // to, so compose falls back to filling the whole pane as before.
   // The URL names a message: the pane shows it, or why it can't.
   const hasOpenMessage = urlUid !== null
-  const dockedCompose = composing && hasOpenMessage
-  // Below 1024 px compose always fills the content area, without a docked split.
-  const composeDocked = dockedCompose && !composeFullScreen && !singlePane
+  // Below 1024 px compose fills the content area; on desktop it floats in windows.
+  const composeFillsPane = composing && singlePane
   // The one pane shown when single-pane; otherwise list and pane both show.
-  const pane: 'list' | 'message' | 'compose' = composing ? 'compose' : hasOpenMessage ? 'message' : 'list'
+  const pane: 'list' | 'message' | 'compose' = composeFillsPane ? 'compose' : hasOpenMessage ? 'message' : 'list'
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
   // The list's Menu (phones); the message view has Back instead (019 R15).
@@ -1100,7 +1155,7 @@ function MailboxView({
   // `ShortcutsProvider` so the user menu opens the same one.
   const showShortcuts = useShowShortcuts()
   // The reading pane's reply group is reachable while its toolbar is on screen.
-  const messageShown = selectedMessage !== null && mainShown && (!composing || composeDocked)
+  const messageShown = selectedMessage !== null && mainShown && !composeFillsPane
   // Z runs the bottom message's Undo; registered so Undo buttons show the key.
   const undoKey = useUndoKey()
   useEffect(() => undoKey?.registerUndoKey(), [undoKey])
@@ -1231,12 +1286,13 @@ function MailboxView({
             <main
               inert={!mainShown}
               className={cn(
-                'flex min-h-0 min-w-0 flex-col',
+                // Positions the full-pane compose below 1024 px (specs/021 R9).
+                'relative flex min-h-0 min-w-0 flex-col',
                 singlePane && 'col-start-1 row-start-1',
                 !mainShown && 'invisible',
               )}
             >
-              <div className={cn('min-h-0 flex-1', composing && !composeDocked && 'hidden')}>
+              <div className={cn('min-h-0 flex-1', composeFillsPane && 'hidden')}>
                 <MessageView
                   ref={messageViewRef}
                   accountId={accountId}
@@ -1275,50 +1331,67 @@ function MailboxView({
                   listSelecting={listSelecting}
                 />
               </div>
-              {composeDocked && (
-                <div
-                  role="separator"
-                  aria-orientation="horizontal"
-                  aria-label="Resize compose panel"
-                  aria-valuenow={composeDockHeight}
-                  aria-valuemin={MIN_DOCK_HEIGHT}
-                  aria-valuemax={MAX_DOCK_HEIGHT}
-                  tabIndex={0}
-                  onMouseDown={handleDockResizeStart}
-                  onKeyDown={handleDockResizeKeyDown}
-                  className="h-1.5 shrink-0 cursor-row-resize bg-border outline-none transition-colors hover:bg-primary/50 focus-visible:bg-primary/50 focus-visible:ring-3 focus-visible:ring-ring"
-                />
-              )}
-              {/* One ComposeView at one place in the tree whether docked or filling the
-                  pane, so the draft survives the switch when the open message goes away. */}
-              {composing && (
-                <div
-                  // Escape closes compose even from its fields (useGlobalShortcuts).
-                  data-compose=""
-                  style={composeDocked ? { height: composeDockHeight } : undefined}
-                  className={cn(
-                    'flex flex-col',
-                    composeDocked ? 'shrink-0 border-t' : 'min-h-0 flex-1',
-                    dockedCompose && composeFullScreen && !singlePane && 'border-t',
-                  )}
-                >
-                  <ComposeView
-                    key={composeKey}
-                    ref={composeRef}
-                    accountId={accountId}
-                    fromAddress={fromAddress}
-                    signatureHtml={activeAccount?.signatureHtml}
-                    onClose={closeComposeAndPop}
-                    onRequestClose={requestCloseCompose}
-                    initialValues={composeInitialValues}
-                    isFullScreen={dockedCompose && !singlePane ? composeFullScreen : undefined}
-                    onToggleFullScreen={
-                      dockedCompose && !singlePane ? () => setComposeFullScreen((full) => !full) : undefined
-                    }
-                    onDirtyChange={setComposeDirty}
-                  />
-                </div>
-              )}
+              {/* Every compose at one place in the tree, desktop window or full pane, so
+                  a draft survives the width crossing 1024 px (specs/021 R9). */}
+              {sessions.map((session, index) => {
+                const summary = composeSummaries[session.id]
+                const title = summary?.title ?? 'New message'
+                const minimisedBefore = sessions
+                  .slice(0, index)
+                  .filter((other) => other.minimised && !singlePane).length
+                return (
+                  <ComposeWindow
+                    key={session.id}
+                    mode={singlePane ? 'pane' : 'window'}
+                    hiddenInPane={singlePane && session.id !== frontCompose?.id}
+                    title={title}
+                    status={summary?.status}
+                    index={index}
+                    barIndex={minimisedBefore}
+                    minimised={session.minimised}
+                    maximised={session.maximised}
+                    position={session.position}
+                    zIndex={40 + session.z}
+                    onFocusWindow={() => focusCompose(session.id)}
+                    onMinimise={() => updateSession(session.id, { minimised: true })}
+                    onRestore={() => focusCompose(session.id)}
+                    onToggleMaximise={() => updateSession(session.id, { maximised: !session.maximised })}
+                    onMove={(position) => updateSession(session.id, { position })}
+                    onClose={() => requestCloseSession(session.id)}
+                  >
+                    {(chrome) => (
+                      <ComposeView
+                        ref={(handle) => {
+                          if (handle) composeHandles.current.set(session.id, handle)
+                        }}
+                        accountId={accountId}
+                        fromAddress={fromAddress}
+                        signatureHtml={activeAccount?.signatureHtml}
+                        onClose={() => closeSession(session.id)}
+                        onRequestClose={() => requestCloseSession(session.id)}
+                        initialValues={session.initialValues}
+                        chrome={chrome}
+                        onSummaryChange={(next) =>
+                          setComposeSummaries((prev) => {
+                            const old = prev[session.id]
+                            if (old && old.title === next.title && old.status === next.status) return prev
+                            return { ...prev, [session.id]: next }
+                          })
+                        }
+                        onDirtyChange={(dirty) =>
+                          setDirtyCompose((prev) => {
+                            if (prev.has(session.id) === dirty) return prev
+                            const next = new Set(prev)
+                            if (dirty) next.add(session.id)
+                            else next.delete(session.id)
+                            return next
+                          })
+                        }
+                      />
+                    )}
+                  </ComposeWindow>
+                )
+              })}
             </main>
           </div>
           {floatingCompose && (
@@ -1357,6 +1430,27 @@ function positionLabel(index: number, total: number | undefined, loaded: number)
   return total === undefined ? `${n}` : `${n} of ${Math.max(total, loaded)}`
 }
 
+
+/** At most this many compose windows on desktop (specs/021 R9). */
+const MAX_COMPOSE = 3
+
+/** One open compose: its starting values and, on desktop, its window. */
+interface ComposeSession {
+  id: number
+  initialValues?: ComposeInitialValues
+  minimised: boolean
+  maximised: boolean
+  /** Null until moved: the default place. */
+  position: WindowPosition | null
+  /** Stacking order; the highest is in front. */
+  z: number
+}
+
+/** What a compose reports for its window title and minimised bar. */
+interface ComposeSummary {
+  title: string
+  status?: string
+}
 
 /** What a history entry carries besides its URL (spec 015, 020 R9): shown compose below
  * 1024 px (`pane`), and whether the entry below is the list this message was opened

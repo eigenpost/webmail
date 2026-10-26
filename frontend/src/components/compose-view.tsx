@@ -28,14 +28,13 @@ import {
   FileTextIcon,
   ImageIcon,
   MailIcon,
-  Maximize2Icon,
-  Minimize2Icon,
   PaperclipIcon,
   SendIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
@@ -45,6 +44,7 @@ import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useCorrespondents } from '@/hooks/use-correspondents'
 import { AddressField } from '@/components/compose/address-field'
+import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { deleteDraft, type ApiError } from '@/lib/api'
 import type { MessageOrigin, MessageRef } from '@/lib/api-types'
@@ -127,12 +127,11 @@ export interface ComposeViewProps {
   signatureHtml?: string | null
   onClose: () => void
   initialValues?: ComposeInitialValues
-  /** Whether this instance is currently expanded to fill the whole window — only
-   * meaningful when `onToggleFullScreen` is also passed. `App.tsx`'s docked (split
-   * below `MessageView`) composer passes both; the full-pane compose (no message
-   * open) passes neither, since it has nothing smaller to expand from. */
-  isFullScreen?: boolean
-  onToggleFullScreen?: () => void
+  /** In a desktop compose window (specs/021 R9): the header is its title bar, with the
+   * window's controls in place of Close. */
+  chrome?: ComposeChrome
+  /** Called with the title (subject, else "New message") and the save status. */
+  onSummaryChange?: (summary: { title: string; status?: string }) => void
   /** Called with whether the draft has changes not yet saved to Drafts (specs/021). */
   onDirtyChange?: (dirty: boolean) => void
   /** Close in the header; App saves the draft first (specs/021). Without it, Close
@@ -248,8 +247,8 @@ export function ComposeView({
   signatureHtml,
   onClose,
   initialValues,
-  isFullScreen,
-  onToggleFullScreen,
+  chrome,
+  onSummaryChange,
   onDirtyChange,
   onRequestClose,
   ref,
@@ -354,11 +353,23 @@ export function ComposeView({
     if (edited) markChanged()
   }, [form, bodyHtml, attachments, kept, original, edited, markChanged])
 
+  const title = form.subject.trim() || 'New message'
+  const saveStatus = SAVE_STATUS[autosave.state]
+  // The latest report callbacks: App passes new ones each render, and a report is due
+  // only when what it says changes.
+  const reports = useRef({ onSummaryChange, onDirtyChange })
+  useEffect(() => {
+    reports.current = { onSummaryChange, onDirtyChange }
+  })
+  useEffect(() => {
+    reports.current.onSummaryChange?.({ title, status: saveStatus })
+  }, [title, saveStatus])
+
   const dirty = status !== 'sent' && (autosave.state === 'dirty' || autosave.state === 'saving' || autosave.state === 'failed')
 
   useEffect(() => {
-    onDirtyChange?.(dirty)
-  }, [dirty, onDirtyChange])
+    reports.current.onDirtyChange?.(dirty)
+  }, [dirty])
 
   // Each outcome is reported once: `result`/`error` are new objects per send, and
   // `reported` keeps a new `onClose` identity from reporting the same one again.
@@ -502,35 +513,31 @@ export function ComposeView({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Header toolbar: the pane's primary actions, mirroring where a mail client
           puts send/discard when a message occupies the whole reading pane. */}
-      <div className="flex items-center justify-between gap-2 border-b bg-muted/30 p-3">
-        <h1 className="text-sm font-semibold">New message</h1>
-        <div className="flex items-center gap-2">
-          {SAVE_STATUS[autosave.state] && (
-            <span role="status" className="text-xs text-muted-foreground">
-              {SAVE_STATUS[autosave.state]}
+      <div
+        {...chrome?.titleBarProps}
+        className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
+      >
+        <h1 className="min-w-0 truncate text-sm font-semibold">{title}</h1>
+        <div className="flex shrink-0 items-center gap-1">
+          {saveStatus && (
+            <span role="status" className="mr-1 text-xs text-muted-foreground">
+              {saveStatus}
             </span>
           )}
-          {onToggleFullScreen && (
+          {chrome ? (
+            chrome.controls
+          ) : (
             <Button
               type="button"
               variant="ghost"
               size="icon-sm"
-              onClick={onToggleFullScreen}
-              aria-label={isFullScreen ? 'Exit full screen' : 'Full screen'}
+              onClick={onRequestClose ?? handleClosed}
+              aria-label="Close"
+              className="text-muted-foreground hover:text-foreground"
             >
-              {isFullScreen ? <Minimize2Icon /> : <Maximize2Icon />}
+              <XIcon />
             </Button>
           )}
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onRequestClose ?? handleClosed}
-            aria-label="Close"
-            className="text-muted-foreground hover:text-foreground"
-          >
-            <XIcon />
-          </Button>
           <Button
             type="submit"
             form={formId}

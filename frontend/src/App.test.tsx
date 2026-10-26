@@ -646,23 +646,14 @@ async function openReplyToFirstMessage() {
 }
 
 describe('App compose draft guard', () => {
-  it('closes an unchanged draft without asking', async () => {
-    await openReplyToFirstMessage()
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
-
-    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
-    expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
-  })
-
   it('Forward right after Reply shows the forward', async () => {
     await openReplyToFirstMessage()
 
     fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
 
-    expect(screen.getByLabelText('Subject')).toHaveValue('Fwd: 1')
-    expect(screen.getByLabelText('To')).toHaveValue('')
+    // On desktop the forward opens in a second compose window (spec 021).
+    const subjects = screen.getAllByLabelText('Subject')
+    expect(subjects.at(-1)).toHaveValue('Fwd: 1')
   })
 
   it('shows the account address as From', async () => {
@@ -829,22 +820,6 @@ describe('App auto-mark-read on open', () => {
 })
 
 describe('App compose resize handle', () => {
-  it('is focusable and ArrowUp/ArrowDown change the docked compose height', async () => {
-    await openReplyToFirstMessage()
-    const handle = screen.getByRole('separator', { name: 'Resize compose panel' })
-    expect(handle).toHaveAttribute('tabindex', '0')
-    const start = Number(handle.getAttribute('aria-valuenow'))
-    expect(handle).toHaveAttribute('aria-valuemin')
-    expect(handle).toHaveAttribute('aria-valuemax')
-
-    handle.focus()
-    fireEvent.keyDown(handle, { key: 'ArrowUp' })
-    expect(Number(handle.getAttribute('aria-valuenow'))).toBeGreaterThan(start)
-
-    fireEvent.keyDown(handle, { key: 'ArrowDown' })
-    fireEvent.keyDown(handle, { key: 'ArrowDown' })
-    expect(Number(handle.getAttribute('aria-valuenow'))).toBeLessThan(start)
-  })
 })
 
 describe('App account switch', () => {
@@ -1458,11 +1433,12 @@ describe('App one pane below 1024 (015 US1)', () => {
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
 
     act(() => media.setWidth(1280))
-    expect(screen.getByRole('separator', { name: 'Resize compose panel' })).toBeInTheDocument()
+    // A compose window on desktop (spec 021), the same compose.
+    expect(screen.getByRole('dialog', { name: 'Re: 1' })).toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
 
     act(() => media.setWidth(390))
-    expect(screen.queryByRole('separator', { name: 'Resize compose panel' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('dialog', { name: 'Re: 1' })).not.toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
     expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
   })
@@ -1849,16 +1825,6 @@ describe('App shortcuts (spec 020 R13)', () => {
       await waitFor(() => expect(openArticle()).not.toBeInTheDocument())
       expect(currentUrl()).toBe('/mail/acct-1/INBOX')
       expect(window.history.length).toBe(length)
-    })
-
-    it('closes an untouched compose before the open message', async () => {
-      await openReplyToFirstMessage()
-
-      press('Escape')
-
-      expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
-      expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
-      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
     })
 
     it('does nothing in the search field (it clears itself)', async () => {
@@ -2266,15 +2232,6 @@ describe('App review follow-up (spec 020 R14)', () => {
       expect(origin).not.toHaveFocus()
       return origin
     }
-
-    it('Esc returns focus to where it was before compose opened', async () => {
-      const origin = await composeFrom('New message')
-
-      press('Escape')
-
-      await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
-      await waitFor(() => expect(origin).toHaveFocus())
-    })
 
     it('Close returns focus there too', async () => {
       const origin = await composeFrom('New message')
