@@ -32,6 +32,7 @@ import {
   Minimize2Icon,
   PaperclipIcon,
   SendIcon,
+  Trash2Icon,
   XIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
@@ -42,7 +43,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
-import { saveDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
+import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
+import { deleteDraft, type ApiError } from '@/lib/api'
 import type { MessageOrigin, MessageRef } from '@/lib/api-types'
 import { htmlToText } from '@/lib/html-to-text'
 import { plainToHtml } from '@/lib/plain-to-html'
@@ -121,19 +123,21 @@ export interface ComposeViewProps {
    * open) passes neither, since it has nothing smaller to expand from. */
   isFullScreen?: boolean
   onToggleFullScreen?: () => void
-  /** Called with whether the unsent draft differs from its initial values. */
+  /** Called with whether the draft has changes not yet saved to Drafts (specs/021). */
   onDirtyChange?: (dirty: boolean) => void
-  /** Close in the header; App asks "Save draft?" when the draft was edited. Without
-   * it, Close discards. */
+  /** Close in the header; App saves the draft first (specs/021). Without it, Close
+   * closes. */
   onRequestClose?: () => void
   ref?: Ref<ComposeHandle>
 }
 
 /** What App can ask of the open compose. */
 export interface ComposeHandle {
-  /** Saves the draft as it stands to the account's Drafts folder; throws on failure. */
-  saveDraft: () => Promise<void>
+  /** Saves unsaved changes to Drafts now; resolves false when that failed. */
+  flush: () => Promise<boolean>
 }
+
+const SAVE_STATUS: Partial<Record<string, string>> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved' }
 
 /** Splits a comma-or-newline-separated address field into a trimmed, non-empty list. */
 function parseAddressList(value: string): string[] {
@@ -282,7 +286,37 @@ export function ComposeView({
     attachments.length !== initial.attachments.length ||
     attachments.some((file, index) => file !== initial.attachments[index]) ||
     original !== (initialValues?.attachOriginal ?? null)
-  const dirty = status !== 'sent' && edited
+  // Each attached file as one stable autosave item (the hook keys part paths by it).
+  const fileItems = useRef(new WeakMap<File, DraftAttachmentItem>())
+  function itemFor(file: File, contentId?: string): DraftAttachmentItem {
+    let item = fileItems.current.get(file)
+    if (item === undefined) {
+      item = { filename: file.name, mimeType: file.type || 'application/octet-stream', file, contentId }
+      fileItems.current.set(file, item)
+    }
+    return item
+  }
+
+  const autosave = useDraftAutosave({
+    accountId,
+    content: draftContent,
+    items: attachmentItems,
+    enabled: !sending && status !== 'sent',
+  })
+
+  // Every edit after the first render starts the autosave timer; an untouched compose
+  // never saves.
+  const firstRender = useRef(true)
+  const markChanged = autosave.changed
+  useEffect(() => {
+    if (firstRender.current) {
+      firstRender.current = false
+      return
+    }
+    if (edited) markChanged()
+  }, [form, bodyHtml, attachments, original, edited, markChanged])
+
+  const dirty = status !== 'sent' && (autosave.state === 'dirty' || autosave.state === 'saving' || autosave.state === 'failed')
 
   useEffect(() => {
     onDirtyChange?.(dirty)
@@ -304,6 +338,9 @@ export function ComposeView({
       }
       if (result.sentCopy === 'failed' || result.sentCopyError !== undefined) {
         notify({ tone: 'warning', text: 'Sent, but not saved to Sent', startedAt })
+      } else if (result.draftRemoved === false) {
+        // specs/021: the send carried the saved draft, which is still in Drafts.
+        notify({ tone: 'warning', text: 'Sent, but the draft is still in Drafts', startedAt })
       } else {
         notify({ tone: 'success', text: 'Sent', startedAt })
       }
@@ -319,7 +356,8 @@ export function ComposeView({
     }
   }, [status, result, error, notify, onClose, navigate, accountId])
 
-  function handleDiscard() {
+  /** Closes compose once it is done with (sent, or nothing to keep). */
+  function handleClosed() {
     reset()
     setForm(initialFormState)
     setAttachments([])
@@ -327,18 +365,53 @@ export function ComposeView({
     onClose()
   }
 
+  /** Discard: deletes the saved draft, if any, and closes (specs/021 US3-3). */
+  async function handleDiscard() {
+    const saving = autosave.pending()
+    if (saving) await saving
+    const uid = autosave.draftUid()
+    if (uid !== undefined) {
+      try {
+        await deleteDraft(accountId, uid)
+      } catch (err) {
+        console.warn('discard: draft not deleted', err)
+      }
+    }
+    handleClosed()
+  }
+
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     sendStartedAt.current = Date.now()
-    await send({ ...currentMessage(), origin: initialValues?.origin })
+    // A save in flight finishes first, so the send names the draft it removes.
+    const saving = autosave.pending()
+    if (saving) await saving
+    const { keepAttachments, uploads } = autosave.attachmentsForSend()
+    const draftUid = autosave.draftUid()
+    await send({
+      ...draftContent(),
+      attachments: uploads.map((item) => ({
+        filename: item.filename,
+        mimeType: item.mimeType,
+        content: item.file as File,
+        contentId: item.contentId,
+      })),
+      keepAttachments: draftUid === undefined ? undefined : keepAttachments,
+      draftUid,
+      origin: initialValues?.origin,
+    })
   }
 
-  /** The draft as it stands; Send adds `origin`, Save draft never does. */
-  function currentMessage(): OutgoingComposeMessage {
+  /** The formatted body as it is sent: the quote put back, unless removed. */
+  function outgoingHtml(): { html: string; quoted: boolean } {
     const quote = rich ? initialValues?.quote : undefined
     const quoted = quote ? withQuote(bodyHtml, quote) : null
-    const html = quoted ?? bodyHtml
-    const inline = quoted !== null && quote ? quote.inlineFiles : []
+    return { html: quoted ?? bodyHtml, quoted: quoted !== null }
+  }
+
+  /** The compose as it stands, without attachments (drafts and send add those). */
+  function draftContent(): DraftContent {
+    const { html } = outgoingHtml()
     return {
       from: fromAddress,
       to: parseAddressList(form.to),
@@ -346,19 +419,6 @@ export function ComposeView({
       bcc: parseAddressList(form.bcc),
       subject: form.subject,
       ...(rich ? { htmlBody: html, textBody: htmlToText(html) } : { textBody: form.body }),
-      attachments: [
-        ...attachments.map((file) => ({
-          filename: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          content: file,
-        })),
-        ...inline.map(({ file, contentId }) => ({
-          filename: file.name,
-          mimeType: file.type || 'application/octet-stream',
-          content: file,
-          contentId,
-        })),
-      ],
       inReplyTo: initialValues?.inReplyTo,
       references: initialValues?.references,
       attachOriginal:
@@ -366,11 +426,17 @@ export function ComposeView({
     }
   }
 
-  useImperativeHandle(ref, () => ({
-    saveDraft: async () => {
-      await saveDraft(accountId, currentMessage())
-    },
-  }))
+  /** Every attachment as an autosave item: the files, and the quote's inline pictures
+   * while the quote stays. */
+  function attachmentItems(): DraftAttachmentItem[] {
+    const inline = outgoingHtml().quoted ? (initialValues?.quote?.inlineFiles ?? []) : []
+    return [
+      ...attachments.map((file) => itemFor(file)),
+      ...inline.map(({ file, contentId }) => itemFor(file, contentId)),
+    ]
+  }
+
+  useImperativeHandle(ref, () => ({ flush: autosave.flush }))
 
   function handleAttachClick() {
     fileInputRef.current?.click()
@@ -397,6 +463,11 @@ export function ComposeView({
       <div className="flex items-center justify-between gap-2 border-b bg-muted/30 p-3">
         <h1 className="text-sm font-semibold">New message</h1>
         <div className="flex items-center gap-2">
+          {SAVE_STATUS[autosave.state] && (
+            <span role="status" className="text-xs text-muted-foreground">
+              {SAVE_STATUS[autosave.state]}
+            </span>
+          )}
           {onToggleFullScreen && (
             <Button
               type="button"
@@ -412,7 +483,7 @@ export function ComposeView({
             type="button"
             variant="ghost"
             size="icon-sm"
-            onClick={onRequestClose ?? handleDiscard}
+            onClick={onRequestClose ?? handleClosed}
             aria-label="Close"
             className="text-muted-foreground hover:text-foreground"
           >
@@ -439,7 +510,7 @@ export function ComposeView({
         )}
 
         {fullySent ? (
-          <Button type="button" onClick={handleDiscard}>
+          <Button type="button" onClick={handleClosed}>
             Close
           </Button>
         ) : (
@@ -672,6 +743,17 @@ export function ComposeView({
               <PaperclipIcon />
             </Button>
           </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => void handleDiscard()}
+            disabled={sending}
+            className="ml-auto text-muted-foreground hover:text-foreground"
+          >
+            <Trash2Icon />
+            Discard
+          </Button>
         </div>
       )}
     </div>

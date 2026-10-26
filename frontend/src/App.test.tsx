@@ -646,48 +646,6 @@ async function openReplyToFirstMessage() {
 }
 
 describe('App compose draft guard', () => {
-  it('asks "Save draft?" before opening another message over a typed draft; Cancel keeps it', async () => {
-    await openReplyToFirstMessage()
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
-
-    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
-    expect(screen.queryByRole('article', { name: 'Message 2' })).not.toBeInTheDocument()
-  })
-
-  it('Delete drops the draft and opens the other message', async () => {
-    await openReplyToFirstMessage()
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
-    expect(saveDraft).not.toHaveBeenCalled()
-  })
-
-  it('asks before opening another folder over a typed draft', async () => {
-    await openReplyToFirstMessage()
-    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'carol@example.com' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Folder Work' }))
-
-    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
-
-    expect(await screen.findByRole('list', { name: 'List Work' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('To')).not.toBeInTheDocument()
-  })
-
   it('closes an unchanged draft without asking', async () => {
     await openReplyToFirstMessage()
 
@@ -1001,29 +959,6 @@ describe('App account switch', () => {
     expect(screen.getAllByRole('button', { name: /^Open message/ })).toHaveLength(3)
     expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.queryByText('Gone')).not.toBeInTheDocument()
-  })
-
-  it('asks "Save draft?" before switching over a typed draft', async () => {
-    render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
-    const first = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(setActiveAccountId).not.toHaveBeenCalled()
-    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-    expect(screen.getByLabelText('From')).toHaveValue('alice@example.com')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Switch to acct-2' }))
-    const second = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(second).getByRole('button', { name: 'Delete' }))
-
-    await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-2'))
-    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
-    expect(listAccountIds.at(-1)).toBe('acct-2')
   })
 
   it("clears A's mail-down banner on switching to B", async () => {
@@ -1348,22 +1283,6 @@ describe('App new mail (014 US3)', () => {
     expect(listMessagesByUid).toHaveBeenCalledWith('acct-1', 'INBOX', [17])
   })
 
-  it('asks "Save draft?" before opening over a typed draft', async () => {
-    render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    await deliverOne()
-    act(() => shown[0].onclick?.())
-
-    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    expect(listMessagesByUid).not.toHaveBeenCalled()
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
-
-    expect(await screen.findByRole('article', { name: 'Message 17' })).toBeInTheDocument()
-    expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
-  })
-
   it('below 1024 a notification click opens the message view with its history entry', async () => {
     media.setWidth(390)
     render(<App />)
@@ -1558,109 +1477,6 @@ describe('App one pane below 1024 (015 US1)', () => {
     expect(screen.queryByLabelText('Message')).not.toBeInTheDocument()
   })
 
-  it('Close on an edited draft asks "Save draft?": Cancel keeps it, Delete drops it', async () => {
-    render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    const first = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    const second = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(second).getByRole('button', { name: 'Delete' }))
-
-    await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
-    expect(saveDraft).not.toHaveBeenCalled()
-  })
-
-  it('Save saves the draft to Drafts, says "Saved to Drafts" and closes compose', async () => {
-    await openReplyToFirstMessage()
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-
-    await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
-    expect(saveDraft).toHaveBeenCalledTimes(1)
-    expect(saveDraft).toHaveBeenCalledWith(
-      'acct-1',
-      expect.objectContaining({
-        from: 'alice@example.com',
-        to: ['bob@example.com'],
-        subject: 'Re: 1',
-        textBody: 'typed text',
-      }),
-    )
-    const notice = screen.getByText('Saved to Drafts').closest('[data-slot="notice"]')
-    expect(notice).toHaveAttribute('data-tone', 'success')
-    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
-  })
-
-  it('a failed Save keeps compose open with its draft and a danger message', async () => {
-    vi.mocked(saveDraft).mockRejectedValue(new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }))
-    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
-    try {
-      render(<App />)
-      fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Save' }))
-
-      const notice = (await screen.findByText('Server unreachable')).closest('[data-slot="notice"]')
-      expect(notice).toHaveAttribute('data-tone', 'danger')
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-      expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-      expect(saveDraft).toHaveBeenCalledTimes(1)
-    } finally {
-      warn.mockRestore()
-    }
-  })
-
-  it('Forward over an edited reply asks "Save draft?" too', async () => {
-    await openReplyToFirstMessage()
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
-    const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(screen.getByLabelText('Subject')).toHaveValue('Re: 1')
-    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-  })
-
-  it("the browser's back over an edited draft below 1024 asks, with the compose entry put back", async () => {
-    media.setWidth(390)
-    render(<App />)
-    fireEvent.click(await screen.findByRole('button', { name: 'New message' }))
-    expect(paneState()).toEqual({ pane: 'compose' })
-    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-    act(() => window.history.back())
-    const first = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    expect(paneState()).toEqual({ pane: 'compose' })
-    fireEvent.click(within(first).getByRole('button', { name: 'Cancel' }))
-
-    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-    expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-    expect(paneState()).toEqual({ pane: 'compose' })
-
-    act(() => window.history.back())
-    const second = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-    fireEvent.click(within(second).getByRole('button', { name: 'Delete' }))
-
-    await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
-    await waitFor(() => expect(paneState()).toBeNull())
-    expect(listPane()).not.toHaveAttribute('inert')
-  })
 })
 
 describe('App tablet, 768 to 1023 (015 US3)', () => {
@@ -2043,34 +1859,6 @@ describe('App shortcuts (spec 020 R13)', () => {
       expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
       expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
-    })
-
-    it('asks "Save draft?" for an edited compose, even while typing in it', async () => {
-      render(<App />)
-      await screen.findByRole('list', { name: 'List INBOX' })
-      press('c')
-      const body = screen.getByLabelText('Message')
-      fireEvent.change(body, { target: { value: 'typed text' } })
-
-      fireEvent.keyDown(body, { key: 'Escape' })
-
-      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete' }))
-      await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
-    })
-
-    it('closes an open dialog first, leaving compose open', async () => {
-      render(<App />)
-      await screen.findByRole('list', { name: 'List INBOX' })
-      press('c')
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-      fireEvent.keyDown(screen.getByLabelText('Message'), { key: 'Escape' })
-      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-
-      fireEvent.keyDown(within(dialog).getByRole('button', { name: 'Cancel' }), { key: 'Escape' })
-
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-      expect(screen.getByLabelText('Message')).toHaveValue('typed text')
     })
 
     it('does nothing in the search field (it clears itself)', async () => {
@@ -2523,31 +2311,6 @@ describe('App review follow-up (spec 020 R14)', () => {
       await waitFor(() => expect(origin).toHaveFocus())
     })
 
-    it.each(['Save', 'Delete'])('"Save draft?" %s returns focus there too', async (choice) => {
-      const origin = await composeFrom('Reply')
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-      fireEvent.click(within(dialog).getByRole('button', { name: choice }))
-
-      await waitFor(() => expect(screen.queryByLabelText('Message')).not.toBeInTheDocument())
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-      await waitFor(() => expect(origin).toHaveFocus())
-    })
-
-    it('"Save draft?" Cancel keeps compose open and focus in it', async () => {
-      const origin = await composeFrom('New message')
-      fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
-
-      fireEvent.click(screen.getByRole('button', { name: 'Close' }))
-      const dialog = await screen.findByRole('alertdialog', { name: 'Save draft?' })
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
-
-      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-      expect(screen.getByLabelText('Message')).toHaveValue('typed text')
-      expect(origin).not.toHaveFocus()
-    })
   })
 
   describe('Back to Mail returns to the last mail URL', () => {

@@ -22,15 +22,6 @@ import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-handle'
@@ -259,17 +250,14 @@ function MailboxView({
   // The message the URL names couldn't be opened: what the pane says instead.
   const [missingMessage, setMissingMessage] = useState<string | null>(null)
   const [composing, setComposing] = useState(false)
-  // Saves the open draft for "Save draft?" (spec 015).
+  // Saves the open draft before compose closes (specs/021: autosave, no "Save draft?").
   const composeRef = useRef<ComposeHandle>(null)
   const [composeInitialValues, setComposeInitialValues] = useState<ComposeInitialValues | undefined>(undefined)
   // A new id per New message / Reply / Forward remounts ComposeView with that
   // action's initial values (F6).
   const [composeKey, setComposeKey] = useState(0)
-  // Reported by ComposeView: the draft differs from its initial values.
+  // Reported by ComposeView: the draft has changes not yet saved to Drafts.
   const [composeDirty, setComposeDirty] = useState(false)
-  // What waits on "Save draft?" (Save or Delete), until the person answers.
-  const [pendingDiscard, setPendingDiscard] = useState<(() => void) | null>(null)
-  const [savingDraft, setSavingDraft] = useState(false)
   const notify = useNotify()
   // The docked composer's height is a resizable split of `MessageView`'s pane (drag
   // handle below), not a fixed size — `composeFullScreen` overrides that split by
@@ -392,7 +380,7 @@ function MailboxView({
   // Below 1024 px, or with the reading pane off (spec 020 R11), one pane fills the
   // content area: the list, the open message or compose (spec 015). The open message is its URL (spec 020 R9), so Back and the
   // browser's back pop it; opening compose pushes `{ pane: 'compose' }` on the same URL,
-  // so Back closes compose, after "Save draft?" when the draft was edited.
+  // so Back closes compose, once an edited draft is saved (specs/021).
   const layoutMode = useLayoutMode()
   const singlePane = useSinglePane()
 
@@ -502,12 +490,14 @@ function MailboxView({
   }
 
   // The current entry changed (Back, the browser's back or Forward, our own pushes).
-  // Leaving a compose entry closes compose, or asks "Save draft?" with the entry put
-  // back so Cancel keeps compose open. A compose entry found without compose (a
+  // Leaving a compose entry closes compose; with unsaved changes the entry is put back
+  // until they are in Drafts, so a failed save keeps compose open. A compose entry found without compose (a
   // reload, a remount after an account switch, Forward) is replaced.
   const closeComposeAndPopRef = useRef<(() => void) | null>(null)
+  const saveDraftThenRef = useRef<((action: () => void) => void) | null>(null)
   useEffect(() => {
     closeComposeAndPopRef.current = closeComposeAndPop
+    saveDraftThenRef.current = guardDraft
   })
   const previousCompose = useRef<boolean | undefined>(undefined)
   useEffect(() => {
@@ -518,10 +508,11 @@ function MailboxView({
     if (was === now) return
     if (was && historyRef.current.composing) {
       if (historyRef.current.composeDirty) {
+        // Put the entry back while the draft saves; it closes once saved.
         const restored: HistoryEntry = entry?.listBelow ? { pane: 'compose', listBelow: true } : { pane: 'compose' }
         historyRef.current.entry = restored
         navigate(historyRef.current.path, { state: restored })
-        setPendingDiscard(() => () => closeComposeAndPopRef.current?.())
+        saveDraftThenRef.current?.(() => closeComposeAndPopRef.current?.())
         return
       }
       closeCompose()
@@ -624,13 +615,13 @@ function MailboxView({
     },
   })
 
-  /** Opens `folder` (from a notification, 014 FR-008) after "Save draft?". */
+  /** Opens `folder` (from a notification, 014 FR-008) once the draft is saved. */
   function openFolderFromOutside(folder: string) {
     guardDraft(() => selectFolder(folder))
   }
 
   /** Opens `folder` and its message `uid` (from a notification, 014 FR-008) after
-   * "Save draft?", through its URL: the message opens if the folder still has
+   * the draft is saved, through its URL: the message opens if the folder still has
    * `uidValidity`, else the pane says it wasn't found. */
   function openMessageFromOutside(folder: string, uid: number, uidValidity: number) {
     guardDraft(() => {
@@ -640,17 +631,21 @@ function MailboxView({
     })
   }
 
-  /** Runs `action` (which closes compose) now, or after "Save draft?" (Save or
-   * Delete) when the open draft has been edited. */
+  /** Runs `action` (which closes compose) now, or once the open draft's unsaved
+   * changes are in Drafts (specs/021). If saving fails, compose stays open. */
   function guardDraft(action: () => void) {
-    if (composing && composeDirty) {
-      setPendingDiscard(() => action)
-    } else {
+    const compose = composeRef.current
+    if (!composing || !composeDirty || compose === null) {
       action()
+      return
     }
+    void compose.flush().then((saved) => {
+      if (saved) action()
+      else notify({ tone: 'danger', text: 'Draft not saved' })
+    })
   }
 
-  /** The account switcher's request: asks "Save draft?" first like any other
+  /** The account switcher's request: saves the draft first like any other
    * navigation, then opens the other account's inbox (which remounts this view). */
   function requestAccountSwitch(id: string) {
     if (id === accountId) return
@@ -769,7 +764,7 @@ function MailboxView({
     setComposeFullScreen(false)
   }
 
-  /** Closes compose and its history entry (Send, Close, Escape, or "Save draft?");
+  /** Closes compose and its history entry (Send, Close, Escape, Discard);
    * focus then goes back to where it was before compose opened. */
   function closeComposeAndPop() {
     closeCompose()
@@ -780,7 +775,7 @@ function MailboxView({
   // Where focus was as compose opened, for when it closes (R14).
   const composeReturnFocus = useRef<HTMLElement | null>(null)
   const restoreFocusAfterCompose = useRef(false)
-  // Compose closed itself and focus went back: "Save draft?" closing after it does the same.
+  // Compose closed itself and focus went back.
   const focusRestored = useRef(false)
   useEffect(() => {
     if (composing || !restoreFocusAfterCompose.current) return
@@ -800,7 +795,7 @@ function MailboxView({
     messageListRef.current?.focusList()
   }
 
-  /** Compose's Close: closes, after "Save draft?" when the draft was edited. */
+  /** Compose's Close: closes once unsaved changes are in Drafts. */
   function requestCloseCompose() {
     guardDraft(closeComposeAndPop)
   }
@@ -827,33 +822,6 @@ function MailboxView({
 
   function handleReply(initialValues: ComposeInitialValues) {
     guardDraft(() => openCompose(initialValues))
-  }
-
-  /** "Save draft?" → Delete: drops the draft and carries on. */
-  function handleDeleteDraft() {
-    const action = pendingDiscard
-    setPendingDiscard(null)
-    action?.()
-  }
-
-  /** "Save draft?" → Save: saves to Drafts, then carries on; on failure compose stays
-   * open with its draft. */
-  async function handleSaveDraft() {
-    const action = pendingDiscard
-    if (savingDraft || !composeRef.current) return
-    setSavingDraft(true)
-    try {
-      await composeRef.current.saveDraft()
-      setPendingDiscard(null)
-      notify({ tone: 'success', text: 'Saved to Drafts' })
-      action?.()
-    } catch (err) {
-      setPendingDiscard(null)
-      console.warn('Saving the draft failed', err)
-      notify({ tone: 'danger', text: draftErrorText(err) })
-    } finally {
-      setSavingDraft(false)
-    }
   }
 
   const MIN_DOCK_HEIGHT = 220
@@ -1009,7 +977,7 @@ function MailboxView({
     if (listShown) messageListRef.current?.rowAction(action)
   }
 
-  /** Escape (spec 020 R13): closes compose (asking "Save draft?" when edited), else the
+  /** Escape (spec 020 R13): closes compose (saving the draft first), else the
    * open message. Open dialogs and menus close themselves first. */
   function handleEscape() {
     if (composing) {
@@ -1339,42 +1307,12 @@ function MailboxView({
           )}
           <NoticeSlot />
         </SidebarInset>
-        <AlertDialog
-          open={pendingDiscard !== null}
-          onOpenChange={(open) => {
-            if (!open && !savingDraft) setPendingDiscard(null)
-          }}
-        >
-          <AlertDialogContent
-            size="sm"
-            // Compose closed (Save or Delete): focus goes where it was before compose.
-            finalFocus={() => {
-              if (historyRef.current.composing || !focusRestored.current) return true
-              restoreComposeFocus()
-              return false
-            }}
-          >
-            <AlertDialogHeader>
-              <AlertDialogTitle>Save draft?</AlertDialogTitle>
-            </AlertDialogHeader>
-            <AlertDialogFooter className="group-data-[size=sm]/alert-dialog-content:grid-cols-3">
-              <AlertDialogCancel disabled={savingDraft}>Cancel</AlertDialogCancel>
-              <AlertDialogAction variant="destructive" onClick={handleDeleteDraft} disabled={savingDraft}>
-                Delete
-              </AlertDialogAction>
-              <AlertDialogAction onClick={() => void handleSaveDraft()} disabled={savingDraft}>
-                Save
-              </AlertDialogAction>
-            </AlertDialogFooter>
-          </AlertDialogContent>
-        </AlertDialog>
       </SidebarProvider>
       </OpenMessageContext>
     </AccountSwitchContext>
   )
 }
 
-/** The bottom message for a failed "Save draft?" → Save. */
 /** The header's position readout (019 R19): "4 of 300" with the folder's message count
  * (or the search's result count), just "4" while that count is unknown. `index` is the
  * open message's place in the loaded order; a total behind the loaded rows (a count not
@@ -1385,11 +1323,6 @@ function positionLabel(index: number, total: number | undefined, loaded: number)
   return total === undefined ? `${n}` : `${n} of ${Math.max(total, loaded)}`
 }
 
-function draftErrorText(err: unknown): string {
-  if (err instanceof ApiError && err.code === 'imap_unavailable') return 'Server unreachable'
-  if (err instanceof ApiError && err.code === 'reauth_required') return 'Sign in again'
-  return 'Draft not saved'
-}
 
 /** What a history entry carries besides its URL (spec 015, 020 R9): shown compose below
  * 1024 px (`pane`), and whether the entry below is the list this message was opened

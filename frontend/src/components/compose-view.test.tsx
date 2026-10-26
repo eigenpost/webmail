@@ -1,8 +1,8 @@
 import { render as rtlRender, screen, fireEvent, within, type RenderOptions } from '@testing-library/react'
-import { createRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ComposeView, type ComposeHandle, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
+import { ComposeView, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
 import { NotifyProvider } from '@/components/notice-host'
 import { ApiError } from '@/lib/api'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
@@ -17,7 +17,6 @@ vi.mock('@/lib/api', async () => {
 })
 
 import { useSendMessage } from '@/hooks/use-send-message'
-import { saveDraft } from '@/lib/api'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 
 const mockedUseSendMessage = vi.mocked(useSendMessage)
@@ -471,28 +470,6 @@ describe('ComposeView', () => {
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ from: 'alice@example.com' }))
   })
 
-  it('reports the draft dirty once it differs from its initial values', () => {
-    mockedUseSendMessage.mockReturnValue(makeResult({}))
-    const onDirtyChange = vi.fn()
-
-    render(
-      <ComposeView
-        accountId="test"
-        fromAddress="alice@example.com"
-        onClose={vi.fn()}
-        initialValues={{ to: 'bob@example.com', subject: 'Re: Hello' }}
-        onDirtyChange={onDirtyChange}
-      />,
-    )
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
-
-    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Re: Hello!' } })
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-
-    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Re: Hello' } })
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
-  })
-
   it('shows the new initial values when remounted with a new key (Forward after Reply)', () => {
     mockedUseSendMessage.mockReturnValue(makeResult({}))
 
@@ -645,25 +622,6 @@ describe('ComposeView', () => {
           attachOriginal: undefined,
         }),
       )
-    })
-
-    it('Save draft keeps the thread headers and the attached original but not the origin', async () => {
-      mockedUseSendMessage.mockReturnValue(makeResult({}))
-      vi.mocked(saveDraft).mockResolvedValue({ uid: 3, folder: 'Drafts', attachments: [] })
-      const ref2 = createRef<ComposeHandle>()
-      renderCompose({ initialValues: forwardAsAttachment, ref: ref2 })
-
-      await ref2.current?.saveDraft()
-
-      expect(saveDraft).toHaveBeenCalledTimes(1)
-      const draft = vi.mocked(saveDraft).mock.calls[0][1]
-      expect(draft).toMatchObject({
-        subject: 'Fwd: Lunch',
-        inReplyTo: '<a@example.net>',
-        references: ['<a@example.net>'],
-        attachOriginal: ref,
-      })
-      expect(draft.origin).toBeUndefined()
     })
 
     it('shows the original as an attachment chip and sends it as attachOriginal', () => {
