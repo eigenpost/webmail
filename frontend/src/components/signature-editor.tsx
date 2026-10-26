@@ -1,87 +1,126 @@
 /**
- * An account's signature in Settings → Accounts (specs/021 US4, research R7): the
- * compose editor's formatting, saved with Save or when the editor loses focus. Up to
- * 10,000 characters (code points, as the backend counts them).
+ * One signature in Settings → Signatures (specs/021 US4, research R7): a name and the
+ * compose editor's formatting plus pictures, saved with Save. At most 512 KiB of HTML,
+ * pictures included (bytes, as the backend counts them).
  */
-import { lazy, Suspense, useState } from 'react'
+import { lazy, Suspense, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
 import { useNotify } from '@/context/notify-context'
-import { ApiError, setSignature } from '@/lib/api'
-import type { AccountListItem } from '@/lib/api-types'
+import { ApiError, createSignature, deleteSignature, updateSignature } from '@/lib/api'
+import type { Signature } from '@/lib/api-types'
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 
-const MAX_SIGNATURE = 10_000
+const MAX_SIGNATURE_BYTES = 512 * 1024
+const MAX_NAME = 64
 
-/** An empty editor's HTML, stored as no signature. */
-function isEmpty(html: string): boolean {
-  return new DOMParser().parseFromString(html, 'text/html').body.textContent?.trim() === ''
+export interface SignatureEditorProps {
+  /** The saved signature; none for a new one. */
+  signature?: Signature
+  onSaved: (signature: Signature) => void
+  /** After Delete (a saved signature) or when a new one is dropped. */
+  onRemoved: () => void
 }
 
-export function SignatureEditor({ account, onSaved }: { account: AccountListItem; onSaved: () => void }) {
+export function SignatureEditor({ signature, onSaved, onRemoved }: SignatureEditorProps) {
   const notify = useNotify()
-  const [saved, setSaved] = useState(account.signatureHtml ?? '')
-  const [html, setHtml] = useState(saved)
-  const [tooLong, setTooLong] = useState(false)
-  const [saving, setSaving] = useState(false)
+  const id = useId()
+  const [saved, setSaved] = useState({ name: signature?.name ?? '', html: signature?.html ?? '' })
+  const [name, setName] = useState(saved.name)
+  const [html, setHtml] = useState(saved.html)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
   const [toolbarHost, setToolbarHost] = useState<HTMLDivElement | null>(null)
-  const changed = html !== saved
+  const trimmed = name.trim()
+  const changed = signature === undefined || trimmed !== saved.name || html !== saved.html
 
   async function save() {
-    if (!changed || saving) return
-    if ([...html].length > MAX_SIGNATURE) {
-      setTooLong(true)
+    if (!changed || busy || trimmed === '') return
+    if (new TextEncoder().encode(html).length > MAX_SIGNATURE_BYTES) {
+      setError('Signature is too long')
       return
     }
-    setSaving(true)
+    setBusy(true)
     try {
-      const value = isEmpty(html) ? null : html
-      await setSignature(account.id, value)
-      setSaved(html)
-      onSaved()
+      const next = { name: trimmed, html }
+      const result = signature === undefined ? await createSignature(next) : await updateSignature(signature.id, next)
+      setSaved({ name: result.name, html: result.html })
+      setName(result.name)
+      onSaved(result)
     } catch (err) {
-      if (err instanceof ApiError && err.status === 422) setTooLong(true)
-      else notify({ tone: 'danger', text: 'Signature not saved' })
+      if (err instanceof ApiError && (err.status === 400 || err.status === 413)) setError('Signature is too long')
+      else {
+        console.warn('signature not saved', err)
+        notify({ tone: 'danger', text: 'Signature not saved' })
+      }
     } finally {
-      setSaving(false)
+      setBusy(false)
+    }
+  }
+
+  async function remove() {
+    if (signature === undefined) {
+      onRemoved()
+      return
+    }
+    setBusy(true)
+    try {
+      await deleteSignature(signature.id)
+      onRemoved()
+    } catch (err) {
+      console.warn('signature not deleted', err)
+      notify({ tone: 'danger', text: 'Signature not deleted' })
+      setBusy(false)
     }
   }
 
   return (
-    <div className="flex w-full flex-col gap-2">
-      <div>
-        <p className="text-sm font-medium">
-          Signature
-        </p>
-        <p className="text-sm text-muted-foreground">Added to new messages, replies and forwards.</p>
+    <div className="flex w-full flex-col gap-2 rounded-lg border p-3">
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-name`}>Name</Label>
+        <Input
+          id={`${id}-name`}
+          value={name}
+          maxLength={MAX_NAME}
+          disabled={busy}
+          onChange={(event) => setName(event.target.value)}
+          className="max-w-64"
+        />
       </div>
       <div className="rounded-lg border focus-within:border-ring focus-within:ring-3 focus-within:ring-ring">
-        <div className="max-h-48 overflow-y-auto p-3">
+        <div className="max-h-72 overflow-y-auto p-3">
           <Suspense fallback={<div className="min-h-16" />}>
             <RichEditor
-              label="Signature"
+              label={trimmed ? `Signature ${trimmed}` : 'Signature'}
               minHeight="small"
-              initialHtml={saved}
+              initialHtml={saved.html}
               onChange={(next) => {
                 setHtml(next)
-                setTooLong(false)
+                setError(null)
               }}
-              onBlur={() => void save()}
-              editable={!saving}
+              editable={!busy}
               toolbarHost={toolbarHost}
+              pictures={{ onError: setError }}
             />
           </Suspense>
         </div>
         <div className="@container flex items-center gap-1 border-t p-1.5">
           <div ref={setToolbarHost} className="flex min-w-0 items-center" />
-          <Button type="button" size="sm" className="ml-auto" disabled={!changed || saving} onClick={() => void save()}>
-            Save
-          </Button>
+          <div className="ml-auto flex items-center gap-1">
+            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void remove()}>
+              Delete
+            </Button>
+            <Button type="button" size="sm" disabled={!changed || busy || trimmed === ''} onClick={() => void save()}>
+              Save
+            </Button>
+          </div>
         </div>
       </div>
-      {tooLong && (
+      {error && (
         <p role="alert" className="text-sm text-destructive">
-          Signature is too long
+          {error}
         </p>
       )}
     </div>

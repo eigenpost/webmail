@@ -61,6 +61,7 @@ import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
+import { useSignatures } from '@/hooks/use-signatures'
 import { ApiError, isUidValidityChanged, listMessagesByUid, setConnectionReporter, setMessageFlags } from '@/lib/api'
 import { folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadDraft } from '@/lib/draft-loader'
@@ -1185,13 +1186,16 @@ function MailboxView({
   // address is "me" for replies (specs/018 R3).
   const activeAccount = accounts?.find((account) => account.id === accountId)
   const fromAddress = activeAccount ? accountAddress(activeAccount) : ''
+  // The person's signatures; each account's defaults are on `fromAccounts` (specs/021 R7).
+  const { data: signatures } = useSignatures()
   // Every account compose can send from (the From picker, specs/021).
   const fromAccounts = useMemo(
     () =>
       (accounts ?? []).map((account) => ({
         id: account.id,
         address: accountAddress(account),
-        signatureHtml: account.signatureHtml,
+        newSignatureId: account.newSignatureId,
+        replySignatureId: account.replySignatureId,
       })),
     [accounts],
   )
@@ -1628,7 +1632,7 @@ function MailboxView({
                         }}
                         accountId={accountId}
                         fromAddress={fromAddress}
-                        signatureHtml={activeAccount?.signatureHtml}
+                        signatures={signatures}
                         fromAccounts={fromAccounts}
                         onClose={() => closeSession(session.id)}
                         onRequestClose={() => requestCloseSession(session.id)}

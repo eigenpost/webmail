@@ -19,7 +19,7 @@
  * App can ask before navigating away from it. The header's Close asks "Save draft?"
  * through App (spec 015), whose Save calls this instance's `saveDraft` handle.
  */
-import { lazy, Suspense, useEffect, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { lazy, Suspense, useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
 import {
@@ -30,10 +30,18 @@ import {
   MailIcon,
   PaperclipIcon,
   SendIcon,
+  SignatureIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuRadioGroup,
+  DropdownMenuRadioItem,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
 import { cn } from '@/lib/utils'
 import { Input } from '@/components/ui/input'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
@@ -48,8 +56,9 @@ import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { deleteDraft, type ApiError } from '@/lib/api'
-import type { MessageOrigin, MessageRef } from '@/lib/api-types'
+import type { MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
+import { dataUrlBytes } from '@/lib/mime'
 import { plainToHtml } from '@/lib/plain-to-html'
 import { quoteForSending } from '@/lib/sanitize-mail'
 import {
@@ -126,7 +135,22 @@ export interface OriginalAttachment extends MessageRef {
 export interface FromAccount {
   id: string
   address: string
-  signatureHtml?: string | null
+  /** Its default signatures (specs/021 R7), `null` for none. */
+  newSignatureId?: string | null
+  replySignatureId?: string | null
+}
+
+/** Value of the None choice in the signature picker. */
+const NO_SIGNATURE = 'none'
+
+/** FNV-1a of `text` as 8 hex digits: a picture's Content-ID, the same for the same picture. */
+function hashText(text: string): string {
+  let hash = 0x811c9dc5
+  for (let i = 0; i < text.length; i++) {
+    hash ^= text.charCodeAt(i)
+    hash = Math.imul(hash, 0x01000193)
+  }
+  return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
 export interface ComposeViewProps {
@@ -134,8 +158,9 @@ export interface ComposeViewProps {
   accountId: string
   /** That account's address, sent as From. */
   fromAddress: string
-  /** That account's signature (specs/021 R7), added to new messages, replies and forwards. */
-  signatureHtml?: string | null
+  /** The person's signatures (specs/021 R7); `null` while they load. Each account's
+   * defaults are on `fromAccounts`. */
+  signatures?: Signature[] | null
   /** Every account; with more than one, From is a picker (specs/021). */
   fromAccounts?: FromAccount[]
   onClose: () => void
@@ -236,12 +261,12 @@ function initialHtml(initialValues: ComposeInitialValues | undefined, body: stri
 }
 
 /** `body` with the plain-text signature `before` swapped for `after`, when it is there as
- * inserted (unedited). */
-function swapPlainSignature(body: string, before: string, after: string): string {
+ * inserted (unedited); `force` adds `after` at the top when `before` isn't found. */
+function swapPlainSignature(body: string, before: string, after: string, force = false): string {
   const text = (html: string) => (html ? htmlToText(`<div class="${SIGNATURE_CLASS}">${html}</div>`) : '')
   const old = text(before)
   if (old && body.includes(old)) return body.replace(old, text(after))
-  if (!old && after) return `\n\n${text(after)}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
+  if ((!old || force) && text(after)) return `\n\n${text(after)}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
   return body
 }
 
@@ -267,7 +292,7 @@ function initialForm(initialValues: ComposeInitialValues | undefined) {
 export function ComposeView({
   accountId,
   fromAddress,
-  signatureHtml,
+  signatures = null,
   fromAccounts = [],
   onClose,
   initialValues,
@@ -290,10 +315,17 @@ export function ComposeView({
   const correspondents = useCorrespondents(sender)
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
+  // The signature in the message (specs/021 R7): the From account's default for this kind
+  // of message until the person picks one. A reopened draft keeps what it has.
+  const kind = initialValues?.origin ? 'reply' : 'new'
+  const [signatureId, setSignatureId] = useState<string | null>(() =>
+    initialValues?.draft || signatures === null ? null : defaultSignatureFor(accountId),
+  )
+  const signaturePicked = useRef(initialValues?.draft !== undefined)
   // The values this instance started from, kept to tell an edited draft from an
   // untouched one (a new key, not a prop change, starts a new draft).
   const [initial] = useState(() => {
-    const signature = initialValues?.draft ? '' : (signatureHtml ?? '')
+    const signature = signatureHtmlOf(signatureId)
     const form = { ...initialForm(initialValues), body: rich ? (initialValues?.body ?? '') : initialPlainBody(initialValues, signature) }
     return {
       form,
@@ -352,6 +384,8 @@ export function ComposeView({
     original !== (initialValues?.attachOriginal ?? null)
   // Each attached file as one stable autosave item (the hook keys part paths by it).
   const fileItems = useRef(new WeakMap<File, DraftAttachmentItem>())
+  // Each embedded picture as one file and Content-ID, reused while it stays in the body.
+  const pictureParts = useRef(new Map<string, { file: File; contentId: string }>())
   function itemFor(file: File, contentId?: string): DraftAttachmentItem {
     let item = fileItems.current.get(file)
     if (item === undefined) {
@@ -434,27 +468,63 @@ export function ComposeView({
     }
   }, [status, result, error, notify, onClose, navigate, sender])
 
-  /** From changed: the new account's signature replaces the old one if it wasn't edited,
-   * and the draft saves to the new account (the autosave moves it). */
+  /** `account`'s default signature for this kind of message, if it still exists. */
+  function defaultSignatureFor(account: string): string | null {
+    const from = fromAccounts.find((candidate) => candidate.id === account)
+    const id = (kind === 'reply' ? from?.replySignatureId : from?.newSignatureId) ?? null
+    return id !== null && signatures?.some((signature) => signature.id === id) ? id : null
+  }
+
+  function signatureHtmlOf(id: string | null): string {
+    return signatures?.find((signature) => signature.id === id)?.html ?? ''
+  }
+
+  // Signatures that arrive after compose opened (or before its editor loaded): the default
+  // goes in, as it would have.
+  const signaturesLoaded = signatures !== null
+  const [editorReady, setEditorReady] = useState(false)
+  const insertLateDefault = useEffectEvent(() => {
+    if (!signaturesLoaded || signaturePicked.current || signatureId !== null) return
+    const next = defaultSignatureFor(sender)
+    if (next !== null && swapSignature('', signatureHtmlOf(next), false)) setSignatureId(next)
+  })
+  useEffect(() => {
+    if (signaturesLoaded && (editorReady || !rich)) insertLateDefault()
+  }, [signaturesLoaded, editorReady, rich])
+
+  /** From changed: the new account's default replaces the signature unless the person
+   * picked or edited it, and the draft saves to the new account (the autosave moves it). */
   function changeSender(next: string) {
     if (next === sender) return
-    const before = signatureFor(sender)
-    const after = signatureFor(next)
     setSender(next)
-    if (rich) swapRichSignature(before, after)
-    else setForm((prev) => ({ ...prev, body: swapPlainSignature(prev.body, before, after) }))
+    if (!signaturePicked.current) {
+      const after = defaultSignatureFor(next)
+      if (swapSignature(signatureHtmlOf(signatureId), signatureHtmlOf(after), false)) setSignatureId(after)
+    }
     autosave.changed()
   }
 
-  function signatureFor(id: string): string {
-    if (initialValues?.draft) return ''
-    return (id === accountId ? signatureHtml : fromAccounts.find((account) => account.id === id)?.signatureHtml) ?? ''
+  /** The picker: `id`'s signature (or none) replaces the one in the message, edited or not. */
+  function pickSignature(id: string | null) {
+    signaturePicked.current = true
+    if (id === signatureId) return
+    swapSignature(signatureHtmlOf(signatureId), signatureHtmlOf(id), true)
+    setSignatureId(id)
   }
 
-  /** Replaces the editor's signature block when it still reads as `before`. */
-  function swapRichSignature(before: string, after: string) {
+  /** Puts `after` where the signature `before` is; `force` replaces it even when edited.
+   * Whether the message now has `after`. */
+  function swapSignature(before: string, after: string, force: boolean): boolean {
+    if (rich) return swapRichSignature(before, after, force)
+    const body = swapPlainSignature(form.body, before, after, force)
+    setForm((prev) => ({ ...prev, body: swapPlainSignature(prev.body, before, after, force) }))
+    return body !== form.body || before === after || force
+  }
+
+  /** Replaces the editor's signature block when it still reads as `before` (or `force`). */
+  function swapRichSignature(before: string, after: string, force: boolean): boolean {
     const editor = editorRef.current
-    if (editor === null) return
+    if (editor === null) return false
     const hit: { found?: { from: number; to: number; text: string } } = {}
     editor.state.doc.descendants((node, pos) => {
       if (hit.found !== undefined) return false
@@ -467,13 +537,15 @@ export function ComposeView({
     const plain = (html: string) => (new DOMParser().parseFromString(html, 'text/html').body.textContent ?? '').replace(/\s+/g, '')
     if (found === null) {
       // No signature yet: the new one goes after the first line, where it would have started.
-      if (after && before === '') editor.commands.insertContentAt(editor.state.doc.firstChild?.nodeSize ?? 0, next)
-      return
+      if (!after || (before !== '' && !force)) return after === ''
+      editor.commands.insertContentAt(editor.state.doc.firstChild?.nodeSize ?? 0, next)
+      return true
     }
     const { from, to, text } = found
-    if (text.replace(/\s+/g, '') !== plain(before)) return
+    if (!force && text.replace(/\s+/g, '') !== plain(before)) return false
     if (next) editor.chain().insertContentAt({ from, to }, next).run()
     else editor.chain().deleteRange({ from, to }).run()
+    return true
   }
 
   /** Closes compose once it is done with (sent, or nothing to keep). */
@@ -527,11 +599,44 @@ export function ComposeView({
     })
   }
 
-  /** The formatted body as it is sent: the quote put back, unless removed. */
-  function outgoingHtml(): { html: string; quoted: boolean } {
+  /** `html` with its `data:` pictures pointing at inline parts (`cid:`): a reopened
+   * draft's picture keeps its part, any other becomes a new one in `pictures`. */
+  function embedPictures(html: string): { html: string; pictures: { file: File; contentId: string }[] } {
+    if (!html.includes('<img')) return { html, pictures: [] }
+    const doc = new DOMParser().parseFromString(html, 'text/html')
+    const pictures: { file: File; contentId: string }[] = []
+    for (const img of Array.from(doc.body.querySelectorAll('img'))) {
+      const src = img.getAttribute('src') ?? ''
+      const keptCid = img.getAttribute('data-cid')
+      img.removeAttribute('data-cid')
+      if (keptCid !== null && kept.some((item) => item.contentId === keptCid)) {
+        img.setAttribute('src', `cid:${keptCid}`)
+        continue
+      }
+      const match = /^data:(image\/(png|jpeg|gif));base64,/.exec(src)
+      if (match === null) continue
+      let part = pictureParts.current.get(src)
+      if (part === undefined) {
+        const name = `picture-${hashText(src)}`
+        part = {
+          file: new File([dataUrlBytes(src)], `${name}.${match[2] === 'jpeg' ? 'jpg' : match[2]}`, { type: match[1] }),
+          contentId: `${name}@imapio`,
+        }
+        pictureParts.current.set(src, part)
+      }
+      img.setAttribute('src', `cid:${part.contentId}`)
+      if (!pictures.includes(part)) pictures.push(part)
+    }
+    return { html: doc.body.innerHTML, pictures }
+  }
+
+  /** The formatted body as it is sent: pictures as inline parts and the quote put back,
+   * unless removed. */
+  function outgoingHtml(): { html: string; quoted: boolean; pictures: { file: File; contentId: string }[] } {
     const quote = rich ? initialValues?.quote : undefined
-    const quoted = quote ? withQuote(bodyHtml, quote) : null
-    return { html: quoted ?? bodyHtml, quoted: quoted !== null }
+    const { html, pictures } = rich ? embedPictures(bodyHtml) : { html: bodyHtml, pictures: [] }
+    const quoted = quote ? withQuote(html, quote) : null
+    return { html: quoted ?? html, quoted: quoted !== null, pictures }
   }
 
   /** The compose as it stands, without attachments (drafts and send add those). */
@@ -554,7 +659,7 @@ export function ComposeView({
   /** Every attachment as an autosave item: the files, a reopened draft's kept parts,
    * and inline pictures only while the body still shows them (`cid:`). */
   function attachmentItems(): DraftAttachmentItem[] {
-    const { html, quoted } = outgoingHtml()
+    const { html, quoted, pictures } = outgoingHtml()
     const shows = (item: DraftAttachmentItem) =>
       item.contentId === undefined || (rich && html.includes(`cid:${item.contentId}`))
     const inline = quoted ? (initialValues?.quote?.inlineFiles ?? []) : []
@@ -562,6 +667,7 @@ export function ComposeView({
       ...attachments.map((file) => itemFor(file)),
       ...kept.filter(shows),
       ...inline.map(({ file, contentId }) => itemFor(file, contentId)),
+      ...pictures.map(({ file, contentId }) => itemFor(file, contentId)),
     ]
   }
 
@@ -790,6 +896,7 @@ export function ComposeView({
                       toolbarHost={toolbarHost}
                       onReady={(editor) => {
                         editorRef.current = editor
+                        setEditorReady(true)
                       }}
                     />
                   </QuoteContext.Provider>
@@ -919,6 +1026,39 @@ export function ComposeView({
             >
               <PaperclipIcon />
             </Button>
+            {signatures !== null && signatures.length > 0 && (
+              <DropdownMenu>
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      className="rounded-full"
+                      disabled={sending}
+                      aria-label="Signature"
+                    />
+                  }
+                >
+                  <SignatureIcon />
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="start" className="w-auto min-w-40">
+                  <DropdownMenuRadioGroup
+                    value={signatureId ?? NO_SIGNATURE}
+                    onValueChange={(next) => {
+                      if (typeof next === 'string') pickSignature(next === NO_SIGNATURE ? null : next)
+                    }}
+                  >
+                    {signatures.map((signature) => (
+                      <DropdownMenuRadioItem key={signature.id} value={signature.id}>
+                        {signature.name}
+                      </DropdownMenuRadioItem>
+                    ))}
+                    <DropdownMenuRadioItem value={NO_SIGNATURE}>None</DropdownMenuRadioItem>
+                  </DropdownMenuRadioGroup>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            )}
           </div>
           <Button
             type="button"

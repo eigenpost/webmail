@@ -36,6 +36,7 @@ import type {
   SavedDraftResponse,
   SessionResponse,
   SieveScript,
+  Signature,
   PreferencesResponse,
   TrustedSender,
   TwoFactorEnrollResponse,
@@ -1093,28 +1094,62 @@ export async function fetchCorrespondents(accountId: string, baseUrl: string = D
   return ((await response.json()) as { correspondents: Correspondent[] }).correspondents
 }
 
-/**
- * PUT /api/v1/accounts/{accountID}/signature (specs/021): `null` or `''` clears it.
- * Throws `ApiError{status: 422}` with field `html` when it is over 10,000 characters.
- */
-export async function setSignature(
-  accountId: string,
-  html: string | null,
-  baseUrl: string = DEFAULT_BASE_URL,
-): Promise<AccountListItem> {
+/** Sends `init` as JSON to `path` and returns the reply's JSON, or throws `ApiError`. */
+async function signatureRequest<T>(path: string, init: RequestInit, baseUrl: string): Promise<T> {
   const response = await authorizedFetch(
-    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/signature`,
-    {
-      method: 'PUT',
-      headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ html }),
-    },
+    `${baseUrl}${path}`,
+    { ...init, headers: init.body === undefined ? init.headers : { 'Content-Type': 'application/json' } },
     baseUrl,
   )
   if (!response.ok) {
     await throwApiError(response)
   }
-  return (await response.json()) as AccountListItem
+  return (response.status === 204 ? undefined : await response.json()) as T
+}
+
+/** GET /api/v1/signatures (specs/021): the person's signatures, oldest first. */
+export async function listSignatures(baseUrl: string = DEFAULT_BASE_URL): Promise<Signature[]> {
+  const reply = await signatureRequest<{ signatures: Signature[] }>('/api/v1/signatures', {}, baseUrl)
+  return reply.signatures
+}
+
+/** POST /api/v1/signatures. Throws `ApiError` 400 (field `name`/`html`) or 409 `too_many_signatures`. */
+export async function createSignature(
+  signature: { name: string; html: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Signature> {
+  return signatureRequest('/api/v1/signatures', { method: 'POST', body: JSON.stringify(signature) }, baseUrl)
+}
+
+/** PUT /api/v1/signatures/{id}. */
+export async function updateSignature(
+  id: string,
+  signature: { name: string; html: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Signature> {
+  return signatureRequest(
+    `/api/v1/signatures/${encodeURIComponent(id)}`,
+    { method: 'PUT', body: JSON.stringify(signature) },
+    baseUrl,
+  )
+}
+
+/** DELETE /api/v1/signatures/{id}; accounts using it fall back to none. */
+export async function deleteSignature(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await signatureRequest(`/api/v1/signatures/${encodeURIComponent(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** PUT /api/v1/accounts/{accountID}/signature-defaults (specs/021); `null` is none. */
+export async function setSignatureDefaults(
+  accountId: string,
+  defaults: { newSignatureId: string | null; replySignatureId: string | null },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AccountListItem> {
+  return signatureRequest(
+    `/api/v1/accounts/${encodeURIComponent(accountId)}/signature-defaults`,
+    { method: 'PUT', body: JSON.stringify(defaults) },
+    baseUrl,
+  )
 }
 
 export function fetchBodyPartUrl(

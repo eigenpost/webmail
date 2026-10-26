@@ -388,8 +388,19 @@ export interface AccountListItem {
   address?: string
   isPrimary: boolean
   credentialStatus: 'ok' | 'needs_update'
-  /** The account's signature, `null` when there is none (specs/021). */
-  signatureHtml?: string | null
+  /** The account's default signature for new messages, `null` for none (specs/021). */
+  newSignatureId?: string | null
+  /** The account's default signature for replies and forwards, `null` for none. */
+  replySignatureId?: string | null
+}
+
+/** One of the person's named signatures (specs/021 contracts/compose-api.md "Signatures").
+ * Pictures are `data:` URLs inside `html`. */
+export interface Signature {
+  id: string
+  name: string
+  html: string
+  updatedAt: string
 }
 
 /**

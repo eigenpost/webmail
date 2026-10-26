@@ -38,6 +38,7 @@ vi.mock('@/hooks/use-accounts', () => ({ useAccounts: vi.fn() }))
 vi.mock('@/hooks/use-folders', () => ({ useFolders: vi.fn() }))
 vi.mock('@/hooks/use-live-folder', () => ({ useLiveFolder: vi.fn() }))
 vi.mock('@/hooks/use-send-message', () => ({ useSendMessage: vi.fn() }))
+vi.mock('@/hooks/use-signatures', () => ({ useSignatures: () => ({ data: [], error: null, refetch: () => {} }) }))
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
   return {

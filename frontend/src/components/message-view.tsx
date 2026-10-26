@@ -56,7 +56,7 @@ import {
   permanentlyDeleteMessage,
   setMessageFlags,
 } from '@/lib/api'
-import { charsetOf, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
+import { charsetOf, dataUrlBytes, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
 import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail } from '@/lib/sanitize-mail'
 import {
   INLINE_CONCURRENCY,
@@ -439,11 +439,6 @@ async function loadBody(
     }
   })
   return { kind: 'html', html: text, cidImages, referenced: new Set(referenced) }
-}
-
-/** The bytes of a base64 `data:` URL (an embedded image already fetched for display). */
-function dataUrlBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
-  return Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1)), (c) => c.charCodeAt(0))
 }
 
 /** Plain text of an HTML body, for quoting when the message has no text part (lists,

@@ -334,6 +334,7 @@ describe('SettingsView routes (specs/020 R9, contracts/ui.md "Routes")', () => {
       'Reading',
       'Actions',
       'Accounts',
+      'Signatures',
       'Folders',
       'Notifications',
       'Trusted senders',

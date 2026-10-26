@@ -3,7 +3,8 @@
  * structure and only the parts it needs (never the whole message): the HTML or text body
  * and the `cid:` pictures it shows, as `data:` URLs for display. Attachments are not
  * downloaded: they are listed from the structure and kept by part path when the draft
- * saves again or sends. A quote Imapio wrote (`blockquote.imapio-quote`) becomes the
+ * saves again or sends. Pictures in the body (a signature's) show as `data:` URLs that
+ * remember their part (`data-cid`). A quote Imapio wrote (`blockquote.imapio-quote`) becomes the
  * framed quote again; HTML the editor can't keep (a draft from another mail app) is also
  * kept whole as `original.html`.
  */
@@ -33,11 +34,12 @@ async function bodyText(accountId: string, folder: string, uid: number, uidValid
   return decodePartText(fetched.bytes, part?.charset ?? charsetOf(fetched.contentType))
 }
 
-/** Whether `body` has content outside the editor schema (styles, tables, pictures…). */
+/** Whether `body` has content outside the editor schema (styles, tables, remote pictures…). */
 function loses(body: HTMLElement): boolean {
   for (const element of Array.from(body.querySelectorAll('*'))) {
     if (element.closest(`blockquote.${QUOTE_CLASS}`)) continue
     const tag = element.tagName.toLowerCase()
+    if (tag === 'img' && element.getAttribute('src')?.startsWith('data:')) continue
     if (!KEPT_TAGS.has(tag)) return true
     if (element.hasAttribute('style') && tag !== 'a') return true
   }
@@ -98,6 +100,14 @@ export async function loadDraft(
   })
 
   const doc = new DOMParser().parseFromString(html, 'text/html')
+  for (const img of Array.from(doc.body.querySelectorAll('img[src^="cid:"]'))) {
+    if (img.closest(`blockquote.${QUOTE_CLASS}`)) continue
+    const cid = img.getAttribute('src')?.slice(4) ?? ''
+    const dataUrl = cidImages.get(normalizeCid(cid))
+    if (dataUrl === undefined) continue
+    img.setAttribute('src', dataUrl)
+    img.setAttribute('data-cid', cid)
+  }
   if (loses(doc.body)) {
     values.attachments = [new File([html], 'original.html', { type: 'text/html' })]
   }
