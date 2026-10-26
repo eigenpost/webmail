@@ -67,6 +67,8 @@ const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 export interface ComposeInitialValues {
   to?: string
   cc?: string
+  /** A reopened draft's Bcc (specs/021 R6). */
+  bcc?: string
   subject?: string
   body?: string
   attachments?: File[]
@@ -82,6 +84,10 @@ export interface ComposeInitialValues {
   /** An HTML original to quote in formatted compose (specs/021 R3); `body` keeps the
    * plain-text quote for plain compose. */
   quote?: ComposeQuote
+  /** A reopened draft's formatted body, with the quote placeholder where its quote was. */
+  html?: string
+  /** The draft this compose reopens: saves replace it, and its attachments stay by path. */
+  draft?: { uid: number; kept: DraftAttachmentItem[] }
 }
 
 /** An HTML reply's or forward's original: shown framed, sent as `blockquote.imapio-quote`. */
@@ -135,6 +141,8 @@ export interface ComposeViewProps {
 export interface ComposeHandle {
   /** Saves unsaved changes to Drafts now; resolves false when that failed. */
   flush: () => Promise<boolean>
+  /** The UID of the draft this compose last saved, if any. */
+  draftUid: () => number | undefined
 }
 
 const SAVE_STATUS: Partial<Record<string, string>> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved' }
@@ -204,6 +212,7 @@ function initialForm(initialValues: ComposeInitialValues | undefined) {
     ...initialFormState,
     to: initialValues?.to ?? initialFormState.to,
     cc: initialValues?.cc ?? initialFormState.cc,
+    bcc: initialValues?.bcc ?? initialFormState.bcc,
     subject: initialValues?.subject ?? initialFormState.subject,
     body: initialValues?.body ?? initialFormState.body,
   }
@@ -238,9 +247,11 @@ export function ComposeView({
       // Where the cursor starts (spec 020 R13): a reply's body, above the quote; else
       // To while it is empty (new, forward, a draft without recipients), else the body.
       focus: initialValues?.origin?.action === 'reply' || form.to.trim() !== '' ? ('body' as const) : ('to' as const),
-      html: initialValues?.quote
-        ? `<p></p>${plainToHtml(initialValues.quote.header)}<div ${QUOTE_PLACEHOLDER_ATTR}></div>`
-        : plainToHtml(form.body),
+      html:
+        initialValues?.html ??
+        (initialValues?.quote
+          ? `<p></p>${plainToHtml(initialValues.quote.header)}<div ${QUOTE_PLACEHOLDER_ATTR}></div>`
+          : plainToHtml(form.body)),
     }
   })
   // Formatted body: the editor's HTML, and whether the person changed it.
@@ -266,11 +277,13 @@ export function ComposeView({
   }, [initial, rich])
   const [form, setForm] = useState(initial.form)
   const [attachments, setAttachments] = useState<File[]>(initial.attachments)
+  // A reopened draft's attachments, kept on the server by part path (specs/021 R6).
+  const [kept, setKept] = useState<DraftAttachmentItem[]>(() => initialValues?.draft?.kept ?? [])
   const [original, setOriginal] = useState<OriginalAttachment | null>(initialValues?.attachOriginal ?? null)
   // Reply-All pre-fills `cc`, so the field should already be visible rather than
   // hidden behind the manual "Cc" toggle the user would otherwise have to click.
   const [showCc, setShowCc] = useState(() => Boolean(initialValues?.cc))
-  const [showBcc, setShowBcc] = useState(false)
+  const [showBcc, setShowBcc] = useState(() => Boolean(initialValues?.bcc))
   const formId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
@@ -285,6 +298,7 @@ export function ComposeView({
     (rich ? bodyEdited : form.body !== initial.form.body) ||
     attachments.length !== initial.attachments.length ||
     attachments.some((file, index) => file !== initial.attachments[index]) ||
+    kept.length !== (initialValues?.draft?.kept.length ?? 0) ||
     original !== (initialValues?.attachOriginal ?? null)
   // Each attached file as one stable autosave item (the hook keys part paths by it).
   const fileItems = useRef(new WeakMap<File, DraftAttachmentItem>())
@@ -302,6 +316,7 @@ export function ComposeView({
     content: draftContent,
     items: attachmentItems,
     enabled: !sending && status !== 'sent',
+    initialDraftUid: initialValues?.draft?.uid,
   })
 
   // Every edit after the first render starts the autosave timer; an untouched compose
@@ -314,7 +329,7 @@ export function ComposeView({
       return
     }
     if (edited) markChanged()
-  }, [form, bodyHtml, attachments, original, edited, markChanged])
+  }, [form, bodyHtml, attachments, kept, original, edited, markChanged])
 
   const dirty = status !== 'sent' && (autosave.state === 'dirty' || autosave.state === 'saving' || autosave.state === 'failed')
 
@@ -426,17 +441,21 @@ export function ComposeView({
     }
   }
 
-  /** Every attachment as an autosave item: the files, and the quote's inline pictures
-   * while the quote stays. */
+  /** Every attachment as an autosave item: the files, a reopened draft's kept parts,
+   * and inline pictures only while the body still shows them (`cid:`). */
   function attachmentItems(): DraftAttachmentItem[] {
-    const inline = outgoingHtml().quoted ? (initialValues?.quote?.inlineFiles ?? []) : []
+    const { html, quoted } = outgoingHtml()
+    const shows = (item: DraftAttachmentItem) =>
+      item.contentId === undefined || (rich && html.includes(`cid:${item.contentId}`))
+    const inline = quoted ? (initialValues?.quote?.inlineFiles ?? []) : []
     return [
       ...attachments.map((file) => itemFor(file)),
+      ...kept.filter(shows),
       ...inline.map(({ file, contentId }) => itemFor(file, contentId)),
     ]
   }
 
-  useImperativeHandle(ref, () => ({ flush: autosave.flush }))
+  useImperativeHandle(ref, () => ({ flush: autosave.flush, draftUid: autosave.draftUid }))
 
   function handleAttachClick() {
     fileInputRef.current?.click()
@@ -658,7 +677,7 @@ export function ComposeView({
               )}
             </div>
 
-            {(attachments.length > 0 || original !== null) && (
+            {(attachments.length > 0 || original !== null || kept.some((item) => item.contentId === undefined)) && (
               <ul className="flex flex-wrap gap-2 pt-1" aria-label="Attachments">
                 {original !== null && (
                   <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5">
@@ -681,6 +700,34 @@ export function ComposeView({
                     </Button>
                   </li>
                 )}
+                {kept
+                  .filter((item) => item.contentId === undefined)
+                  .map((item) => (
+                    <li
+                      key={`kept-${item.kept?.path}`}
+                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
+                    >
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                        <FileIcon className="size-4" aria-hidden="true" />
+                      </span>
+                      <span className="flex flex-col leading-tight">
+                        <span className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
+                        {item.kept && (
+                          <span className="text-[11px] text-muted-foreground">{formatFileSize(item.kept.size)}</span>
+                        )}
+                      </span>
+                      <Button
+                        type="button"
+                        variant="ghost"
+                        size="icon-xs"
+                        onClick={() => setKept((prev) => prev.filter((other) => other !== item))}
+                        aria-label={`Remove ${item.filename}`}
+                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                      >
+                        <XIcon />
+                      </Button>
+                    </li>
+                  ))}
                 {attachments.map((file, index) => {
                   const Icon = fileIcon(file)
                   return (

@@ -47,7 +47,8 @@ import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
 import { ApiError, isUidValidityChanged, listMessagesByUid, setConnectionReporter, setMessageFlags } from '@/lib/api'
-import { folderIgnoresReadState } from '@/lib/folder-role'
+import { folderIgnoresReadState, folderRole } from '@/lib/folder-role'
+import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
 import { accountAddress } from '@/lib/account-address'
@@ -564,6 +565,38 @@ function MailboxView({
   const inboxFolder = folders?.find((f) => f.name.toLowerCase() === 'inbox')
   // "(N) Imapio" while INBOX has unread mail (014 FR-007).
   useUnreadTitle(inboxFolder?.unseen ?? 0)
+
+  // A draft opened from Drafts opens compose instead of the reading pane (specs/021 R6).
+  // Its UID changes with every save, so the URL goes back to the folder.
+  const draftRow =
+    selectedMessage !== null &&
+    selectedMessage.message.flags.includes('\\Draft') &&
+    folderRole(selectedMessage.folder, folders?.find((f) => f.name === selectedMessage.folder)?.attributes ?? []) ===
+      'drafts'
+      ? selectedMessage
+      : null
+  const openDraftRef = useRef<((row: ListRow) => void) | null>(null)
+  useEffect(() => {
+    openDraftRef.current = openDraft
+  })
+  useEffect(() => {
+    if (draftRow !== null) openDraftRef.current?.(draftRow)
+  }, [draftRow])
+
+  /** Opens `row`'s draft in compose, unless compose already has it open. */
+  function openDraft(row: ListRow) {
+    go(listPath(), true)
+    if (composing && composeRef.current?.draftUid() === row.message.uid) return
+    guardDraft(() => {
+      loadDraft(accountId, row.folder, row.message.uid, row.uidValidity)
+        .then((values) => openCompose(values))
+        .catch((err: unknown) => {
+          console.warn('Opening the draft failed', err)
+          notify({ tone: 'danger', text: "Couldn't open the draft" })
+        })
+    })
+  }
+
 
   // The mail server came back (013): folder counts are stale, and a first page that
   // failed during the outage shows no rows. Folders still missing are already being

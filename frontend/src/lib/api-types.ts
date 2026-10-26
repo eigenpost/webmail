@@ -461,6 +461,8 @@ export interface MessageStructureHeaders {
   inReplyTo?: string
   references?: string
   replyTo?: string
+  /** Only on stored copies (drafts, Sent): a reopened draft keeps its Bcc (specs/021). */
+  bcc?: string
 }
 
 /** `text`/`html`: the body to show; `inline`: an embedded image; `attachment`: the rest. */

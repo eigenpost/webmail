@@ -41,6 +41,9 @@ type MessageHeaders struct {
 	InReplyTo  string
 	References string
 	ReplyTo    string
+	// Bcc is only ever present on stored copies (drafts, Sent), never on
+	// delivered mail; a reopened draft needs it (specs/021 R6).
+	Bcc string
 }
 
 // MessagePart is one non-container MIME part.
@@ -515,5 +518,6 @@ func parseMessageHeaders(raw []byte) MessageHeaders {
 		InReplyTo:  get("in-reply-to"),
 		References: get("references"),
 		ReplyTo:    get("reply-to"),
+		Bcc:        get("bcc"),
 	}
 }
