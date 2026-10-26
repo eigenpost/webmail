@@ -3,7 +3,8 @@ package main
 // Test mail for specs/018-reply-forward: a Reply-To with two addresses, a
 // message of ours in Sent (Reply All must drop our own address), a long
 // References chain, a message without a Message-ID, and subjects with the
-// "AW:" and "Re[2]:" prefixes.
+// "AW:" and "Re[2]:" prefixes. The replies quote what they answer, as mail apps
+// write them, so they read like real conversations.
 
 import (
 	"bytes"
@@ -82,7 +83,12 @@ func longThreadHeaders(now time.Time) []header {
 
 func msgLongThread(now time.Time) []byte {
 	return plainMessage(longThreadHeaders(now),
-		"One more reply in a long conversation.\n\nBob\n")
+		"One more reply in a long conversation.\n\nBob\n\n"+
+			"On "+now.Add(-40*time.Minute).Format("Jan 2, 2006, 15:04")+", test@example.com wrote:\n"+
+			"> Agreed, let's keep it short this time.\n"+
+			">\n"+
+			"> On "+now.Add(-55*time.Minute).Format("Jan 2, 2006, 15:04")+", Bob Example <bob@example.net> wrote:\n"+
+			">> Can we wrap this up by Thursday?\n")
 }
 
 func noMessageIDHeaders(now time.Time) []header {
@@ -111,7 +117,9 @@ func quarterlyFiguresHeaders(now time.Time) []header {
 
 func msgQuarterlyFigures(now time.Time) []byte {
 	return plainMessage(quarterlyFiguresHeaders(now),
-		"The figures look right to me.\n\nAlice\n")
+		"The figures look right to me.\n\nAlice\n\n"+
+			"Am "+now.Add(-30*time.Minute).Format("02.01.2006 um 15:04")+" schrieb test@example.com:\n"+
+			"> Here are the quarterly figures. Can you check the totals?\n")
 }
 
 func venueHeaders(now time.Time) []header {
@@ -126,7 +134,12 @@ func venueHeaders(now time.Time) []header {
 
 func msgVenue(now time.Time) []byte {
 	return plainMessage(venueHeaders(now),
-		"The second room works too.\n\nBob\n")
+		"The second room works too.\n\nBob\n\n"+
+			"On "+now.Add(-20*time.Minute).Format("Jan 2, 2006, 15:04")+", test@example.com wrote:\n"+
+			"> The big room is booked. Would the second one do?\n"+
+			">\n"+
+			"> On "+now.Add(-35*time.Minute).Format("Jan 2, 2006, 15:04")+", Bob Example <bob@example.net> wrote:\n"+
+			">> Which room did we get for Friday?\n")
 }
 
 func projectPlanHeaders(now time.Time) []header {
