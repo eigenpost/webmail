@@ -1,0 +1,183 @@
+/**
+ * To, Cc or Bcc as chips with suggestions (specs/021 US5, research R8, contracts/ui.md):
+ * base-ui's Combobox in multiple mode. From two typed characters, up to 8 people from the
+ * account's recent mail are suggested; ↑/↓ move, Enter or Tab picks, Esc closes. A typed
+ * or pasted address becomes a chip at a comma, semicolon, Enter or on leaving the field;
+ * Backspace in an empty field removes the last chip. The field reports its value as one
+ * address list (chips, then any text not yet a chip), as compose sends it.
+ */
+import { useMemo, useRef, useState, type Ref } from 'react'
+import { Combobox } from '@base-ui/react/combobox'
+import { XIcon } from 'lucide-react'
+import type { Correspondent } from '@/lib/api-types'
+import { formatAddress, formatAddressList, parseAddressList, type Address } from '@/lib/reply'
+import { suggest } from '@/hooks/use-correspondents'
+import { cn } from '@/lib/utils'
+
+export interface AddressFieldProps {
+  id: string
+  /** The starting address list; read once. */
+  defaultValue: string
+  onChange: (value: string) => void
+  correspondents: Correspondent[]
+  disabled?: boolean
+  inputRef?: Ref<HTMLInputElement>
+  className?: string
+}
+
+const sameAddress = (a: Address, b: Address) => a.email.toLowerCase() === b.email.toLowerCase()
+
+/** The addresses in `text`; empty when it holds none. */
+function addressesIn(text: string): Address[] {
+  return parseAddressList(text).filter((address) => address.email.includes('@'))
+}
+
+export function AddressField({ id, defaultValue, onChange, correspondents, disabled, inputRef, className }: AddressFieldProps) {
+  const [chips, setChips] = useState<Address[]>(() => addressesIn(defaultValue))
+  const [pending, setPending] = useState('')
+  const [open, setOpen] = useState(false)
+  const highlighted = useRef<Address | undefined>(undefined)
+
+  const items = useMemo<Address[]>(() => {
+    const chosen = new Set(chips.map((chip) => chip.email.toLowerCase()))
+    return suggest(correspondents, pending, chosen).map((person) => ({ name: person.name, email: person.address }))
+  }, [correspondents, pending, chips])
+
+  function report(nextChips: Address[], nextPending: string) {
+    const list = formatAddressList(nextChips)
+    const text = nextPending.trim()
+    onChange(list && text ? `${list}, ${text}` : list || text)
+  }
+
+  function update(nextChips: Address[], nextPending: string) {
+    setChips(nextChips)
+    setPending(nextPending)
+    report(nextChips, nextPending)
+  }
+
+  /** Turns the typed text into chips when it holds addresses; leaves it otherwise. */
+  function commitPending(text = pending): boolean {
+    const found = addressesIn(text)
+    if (found.length === 0) return false
+    const added = found.filter((address) => !chips.some((chip) => sameAddress(chip, address)))
+    update([...chips, ...added], '')
+    setOpen(false)
+    return true
+  }
+
+  function pick(address: Address) {
+    update(chips.some((chip) => sameAddress(chip, address)) ? chips : [...chips, address], '')
+    setOpen(false)
+  }
+
+  function handleKeyDown(event: React.KeyboardEvent<HTMLInputElement>) {
+    if (event.ctrlKey || event.metaKey || event.altKey) return
+    if (event.key === ',' || event.key === ';') {
+      if (commitPending()) event.preventDefault()
+      return
+    }
+    if (event.key === 'Tab' && open && highlighted.current) {
+      event.preventDefault()
+      pick(highlighted.current)
+      return
+    }
+    if (event.key === 'Enter' && !(open && highlighted.current)) {
+      // Enter in an address field never sends; it makes the typed address a chip.
+      event.preventDefault()
+      commitPending()
+      return
+    }
+    if (event.key === 'Backspace' && pending === '' && chips.length > 0) {
+      event.preventDefault()
+      update(chips.slice(0, -1), '')
+    }
+  }
+
+  function handlePaste(event: React.ClipboardEvent<HTMLInputElement>) {
+    const text = event.clipboardData.getData('text')
+    if (!/[,;\n]/.test(text)) return
+    event.preventDefault()
+    if (!commitPending(`${pending}${text}`)) {
+      setPending(`${pending}${text}`)
+      report(chips, `${pending}${text}`)
+    }
+  }
+
+  return (
+    <Combobox.Root<Address, true>
+      multiple
+      items={items}
+      filter={null}
+      value={chips}
+      onValueChange={(next) => update(next, '')}
+      inputValue={pending}
+      onInputValueChange={(next) => {
+        setPending(next)
+        report(chips, next)
+        setOpen(next.trim().length >= 2)
+      }}
+      open={open && items.length > 0}
+      // Typing opens it (two characters); base-ui only closes it (Esc, a pick, leaving).
+      onOpenChange={(next) => {
+        if (!next) setOpen(false)
+      }}
+      onItemHighlighted={(item) => {
+        highlighted.current = item
+      }}
+      itemToStringLabel={formatAddress}
+      itemToStringValue={(address) => address.email}
+      isItemEqualToValue={sameAddress}
+      autoHighlight
+      disabled={disabled}
+    >
+      <Combobox.Chips
+        className={cn(
+          'flex min-h-8 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring dark:bg-input/30 pointer-coarse:min-h-11',
+          className,
+        )}
+      >
+        {chips.map((chip) => (
+          <Combobox.Chip
+            key={chip.email.toLowerCase()}
+            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pr-0.5 pl-2 text-xs"
+            title={chip.email}
+          >
+            <span className="truncate">{chip.name || chip.email}</span>
+            <Combobox.ChipRemove
+              aria-label={`Remove ${chip.email}`}
+              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:size-11"
+            >
+              <XIcon className="size-3" />
+            </Combobox.ChipRemove>
+          </Combobox.Chip>
+        ))}
+        <Combobox.Input
+          id={id}
+          ref={inputRef}
+          onKeyDown={handleKeyDown}
+          onPaste={handlePaste}
+          onBlur={() => commitPending()}
+          className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none"
+        />
+      </Combobox.Chips>
+      <Combobox.Portal>
+        <Combobox.Positioner sideOffset={4} align="start" className="z-50">
+          <Combobox.Popup className="max-h-72 min-w-64 overflow-y-auto rounded-lg border bg-popover p-1 text-popover-foreground shadow-md">
+            <Combobox.List>
+              {(item: Address) => (
+                <Combobox.Item
+                  key={item.email}
+                  value={item}
+                  className="flex cursor-default flex-col rounded-md px-2 py-1.5 text-sm outline-none select-none data-[highlighted]:bg-muted pointer-coarse:min-h-11"
+                >
+                  <span className="truncate font-medium">{item.name || item.email}</span>
+                  {item.name && <span className="truncate text-xs text-muted-foreground">{item.email}</span>}
+                </Combobox.Item>
+              )}
+            </Combobox.List>
+          </Combobox.Popup>
+        </Combobox.Positioner>
+      </Combobox.Portal>
+    </Combobox.Root>
+  )
+}

@@ -43,6 +43,8 @@ import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
+import { useCorrespondents } from '@/hooks/use-correspondents'
+import { AddressField } from '@/components/compose/address-field'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { deleteDraft, type ApiError } from '@/lib/api'
 import type { MessageOrigin, MessageRef } from '@/lib/api-types'
@@ -258,6 +260,7 @@ export function ComposeView({
   const composeFormat = usePreference('composeFormat')
   const [rich] = useState(() => composeFormat === 'rich')
   const navigate = useNavigate()
+  const correspondents = useCorrespondents(accountId)
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
   // The values this instance started from, kept to tell an edited draft from an
@@ -580,13 +583,13 @@ export function ComposeView({
               <Label htmlFor={`${formId}-to`} className="w-12 shrink-0 text-xs text-muted-foreground">
                 To
               </Label>
-              <Input
-                ref={toRef}
+              <AddressField
+                inputRef={toRef}
                 id={`${formId}-to`}
-                value={form.to}
-                onChange={(event) => setForm((prev) => ({ ...prev, to: event.target.value }))}
+                defaultValue={initial.form.to}
+                onChange={(to) => setForm((prev) => ({ ...prev, to }))}
+                correspondents={correspondents}
                 disabled={sending}
-                className="flex-1"
               />
               <div className="flex shrink-0 gap-0.5">
                 {!showCc && (
@@ -618,10 +621,11 @@ export function ComposeView({
                 <Label htmlFor={`${formId}-cc`} className="w-12 shrink-0 text-xs text-muted-foreground">
                   Cc
                 </Label>
-                <Input
+                <AddressField
                   id={`${formId}-cc`}
-                  value={form.cc}
-                  onChange={(event) => setForm((prev) => ({ ...prev, cc: event.target.value }))}
+                  defaultValue={initial.form.cc}
+                  onChange={(cc) => setForm((prev) => ({ ...prev, cc }))}
+                  correspondents={correspondents}
                   disabled={sending}
                 />
               </div>
@@ -631,10 +635,11 @@ export function ComposeView({
                 <Label htmlFor={`${formId}-bcc`} className="w-12 shrink-0 text-xs text-muted-foreground">
                   Bcc
                 </Label>
-                <Input
+                <AddressField
                   id={`${formId}-bcc`}
-                  value={form.bcc}
-                  onChange={(event) => setForm((prev) => ({ ...prev, bcc: event.target.value }))}
+                  defaultValue={initial.form.bcc}
+                  onChange={(bcc) => setForm((prev) => ({ ...prev, bcc }))}
+                  correspondents={correspondents}
                   disabled={sending}
                 />
               </div>

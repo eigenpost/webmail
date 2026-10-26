@@ -94,7 +94,7 @@ describe('ComposeView', () => {
     render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
 
     fillRequiredFields()
-    fireEvent.click(screen.getByRole('button', { name: /send/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
     expect(send).toHaveBeenCalledWith({
       from: 'alice@example.com',
@@ -134,7 +134,7 @@ describe('ComposeView', () => {
 
     expect(screen.getByText('greeting.txt')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /send/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
     expect(send).toHaveBeenCalledTimes(1)
     const message = send.mock.calls[0][0]
@@ -328,7 +328,8 @@ describe('ComposeView', () => {
     renderCompose({ initialValues: { to: 'bob@example.com', subject: 'Hello', body: 'Body text' } })
 
     expectBottomMessage('alert', 'danger', 'Server unreachable')
-    expect(screen.getByLabelText('To')).toHaveValue('bob@example.com')
+    // Addresses are chips since spec 021.
+    expect(screen.getByRole('button', { name: 'Remove bob@example.com' })).toBeInTheDocument()
     expect(screen.getByLabelText('Subject')).toHaveValue('Hello')
     expect(screen.getByLabelText('Message')).toHaveValue('Body text')
   })
@@ -465,7 +466,7 @@ describe('ComposeView', () => {
     expect(from).toHaveValue('alice@example.com')
     expect(from).toHaveAttribute('readonly')
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'bob@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /send/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ from: 'alice@example.com' }))
   })
@@ -515,7 +516,7 @@ describe('ComposeView', () => {
         />,
       )
 
-      expect(screen.getByLabelText('To')).toHaveValue('sender@example.com')
+      expect(screen.getByRole('button', { name: 'Remove sender@example.com' })).toBeInTheDocument()
       expect(screen.getByLabelText('Subject')).toHaveValue('Re: Hello')
       expect(screen.getByLabelText('Message')).toHaveValue('On 1/1, sender@example.com wrote:\n> Hi')
     })
@@ -532,7 +533,9 @@ describe('ComposeView', () => {
         />,
       )
 
-      expect(screen.getByLabelText('Cc')).toHaveValue('bob@example.com, carol@example.com')
+      expect(screen.getByLabelText('Cc')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Remove bob@example.com' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Remove carol@example.com' })).toBeInTheDocument()
     })
 
     it('seeds attachments from initialValues.attachments (Forward)', () => {
@@ -574,7 +577,7 @@ describe('ComposeView', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
       expect(send).toHaveBeenCalledWith({
         from: 'alice@example.com',
@@ -612,7 +615,7 @@ describe('ComposeView', () => {
       mockedUseSendMessage.mockReturnValue(makeResult({ send }))
       renderCompose({ initialValues: reply })
 
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -632,7 +635,7 @@ describe('ComposeView', () => {
       const list = screen.getByRole('list', { name: 'Attachments' })
       expect(within(list).getByText('Lunch.eml')).toBeInTheDocument()
       fireEvent.change(screen.getByLabelText('To'), { target: { value: 'carol@example.org' } })
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -656,7 +659,7 @@ describe('ComposeView', () => {
 
       expect(screen.queryByText('Lunch.eml')).not.toBeInTheDocument()
       expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
       expect(send.mock.calls[0][0].attachOriginal).toBeUndefined()
     })
   })
