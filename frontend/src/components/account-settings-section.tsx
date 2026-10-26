@@ -3,7 +3,7 @@
  * every account with its primary/active/needs-update badges (FR-009), and Add account.
  * A row expands in place at `/settings/accounts/:accountId` (spec 020 R10; the sidebar's
  * account card links there, and the old `/accounts/:id` redirects there) to Switch to,
- * Update password and Remove.
+ * Update password, Remove and the account's signature (spec 021).
  *
  * Removal: never for the primary account (FR-012; the backend also refuses with
  * `primary_account_immutable`), and removing the active account switches to the
@@ -14,6 +14,7 @@ import { useNavigate, useParams } from 'react-router'
 import { ChevronDownIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
+import { SignatureEditor } from '@/components/signature-editor'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNotify } from '@/context/notify-context'
@@ -173,6 +174,9 @@ function AccountRow({ account, accounts, isActive, expanded, onToggle, onSwitch,
               {removing ? 'Removing…' : 'Remove'}
             </Button>
           )}
+          <div className="mt-2 w-full">
+            <SignatureEditor account={account} onSaved={onUpdated} />
+          </div>
         </div>
       )}
 

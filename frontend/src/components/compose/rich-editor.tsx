@@ -8,7 +8,7 @@
  */
 import { useState } from 'react'
 import { createPortal } from 'react-dom'
-import { EditorContent, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { EditorContent, Node, useEditor, useEditorState, type Editor } from '@tiptap/react'
 import StarterKit from '@tiptap/starter-kit'
 import {
   BoldIcon,
@@ -31,10 +31,28 @@ import {
 import { Toggle } from '@/components/ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isAllowedLink } from '@/lib/compose-link'
+import { SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { LinkDialog } from './link-dialog'
 import { QuotedOriginalNode } from './quoted-original'
 
+/** The account's signature as one block (specs/021 R7): editable like any text, and
+ * written as `div.imapio-signature` so the plain-text part puts `-- ` above it. */
+const SignatureNode = Node.create({
+  name: 'signature',
+  group: 'block',
+  content: 'block+',
+  defining: true,
+  parseHTML() {
+    return [{ tag: `div.${SIGNATURE_CLASS}` }]
+  },
+  renderHTML() {
+    return ['div', { class: SIGNATURE_CLASS }, 0]
+  },
+})
+
 export interface RichEditorProps {
+  /** The editor's accessible name; "Message" by default. */
+  label?: string
   /** The starting document (HTML); read once. */
   initialHtml: string
   /** Called with the document's HTML after every change. */
@@ -46,12 +64,26 @@ export interface RichEditorProps {
   toolbarHost: HTMLElement | null
   /** Called with the editor once it exists, so compose can focus it. */
   onReady?: (editor: Editor) => void
+  /** Called when the editor loses focus. */
+  onBlur?: () => void
+  /** The editing area's minimum height; compose's by default. */
+  minHeight?: 'compose' | 'small'
 }
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
 const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 
-export default function RichEditor({ initialHtml, onChange, autoFocus, editable, toolbarHost, onReady }: RichEditorProps) {
+export default function RichEditor({
+  label = 'Message',
+  initialHtml,
+  onChange,
+  autoFocus,
+  editable,
+  toolbarHost,
+  onReady,
+  onBlur,
+  minHeight = 'compose',
+}: RichEditorProps) {
   const [linkOpen, setLinkOpen] = useState(false)
   const editor = useEditor({
     extensions: [
@@ -72,6 +104,7 @@ export default function RichEditor({ initialHtml, onChange, autoFocus, editable,
         },
       }),
       QuotedOriginalNode,
+      SignatureNode,
     ],
     content: initialHtml,
     editable,
@@ -80,9 +113,9 @@ export default function RichEditor({ initialHtml, onChange, autoFocus, editable,
       attributes: {
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': 'Message',
+        'aria-label': label,
         class:
-          'min-h-48 text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-primary [&_a]:underline',
+          `${minHeight === 'small' ? 'min-h-16' : 'min-h-48'} text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-primary [&_a]:underline`,
       },
       handleKeyDown: (_view, event) => {
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {
@@ -95,6 +128,7 @@ export default function RichEditor({ initialHtml, onChange, autoFocus, editable,
     },
     onCreate: ({ editor }) => onReady?.(editor),
     onUpdate: ({ editor }) => onChange(editor.getHTML()),
+    onBlur: () => onBlur?.(),
   })
 
   if (editor && editor.isEditable !== editable) editor.setEditable(editable, false)

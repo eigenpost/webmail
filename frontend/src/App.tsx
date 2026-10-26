@@ -1307,6 +1307,7 @@ function MailboxView({
                     ref={composeRef}
                     accountId={accountId}
                     fromAddress={fromAddress}
+                    signatureHtml={activeAccount?.signatureHtml}
                     onClose={closeComposeAndPop}
                     onRequestClose={requestCloseCompose}
                     initialValues={composeInitialValues}

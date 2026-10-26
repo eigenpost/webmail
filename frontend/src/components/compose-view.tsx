@@ -46,7 +46,7 @@ import { useSendMessage } from '@/hooks/use-send-message'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
 import { deleteDraft, type ApiError } from '@/lib/api'
 import type { MessageOrigin, MessageRef } from '@/lib/api-types'
-import { htmlToText } from '@/lib/html-to-text'
+import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { plainToHtml } from '@/lib/plain-to-html'
 import { quoteForSending } from '@/lib/sanitize-mail'
 import {
@@ -121,6 +121,8 @@ export interface ComposeViewProps {
   accountId: string
   /** The active account's address: shown read-only and sent as From. */
   fromAddress: string
+  /** The account's signature (specs/021 R7), added to new messages, replies and forwards. */
+  signatureHtml?: string | null
   onClose: () => void
   initialValues?: ComposeInitialValues
   /** Whether this instance is currently expanded to fill the whole window — only
@@ -207,6 +209,26 @@ function sendErrorText(error: ApiError): string | null {
   }
 }
 
+/** The starting formatted body: an empty line, the signature, then the quote (or the
+ * reply's plain-text quote); a reopened draft starts from its own body. */
+function initialHtml(initialValues: ComposeInitialValues | undefined, body: string, signature: string): string {
+  if (initialValues?.html !== undefined) return initialValues.html
+  const sig = signature ? `<div class="${SIGNATURE_CLASS}">${signature}</div>` : ''
+  if (initialValues?.quote) {
+    return `<p></p>${sig}${plainToHtml(initialValues.quote.header)}<div ${QUOTE_PLACEHOLDER_ATTR}></div>`
+  }
+  if (!sig) return plainToHtml(body)
+  return body.trim() === '' ? `<p></p>${sig}` : `<p></p>${sig}${plainToHtml(body)}`
+}
+
+/** The starting plain-text body: the signature after `-- `, above the quote. */
+function initialPlainBody(initialValues: ComposeInitialValues | undefined, signature: string): string {
+  const body = initialValues?.body ?? ''
+  if (!signature || initialValues?.draft) return body
+  const text = htmlToText(`<div class="${SIGNATURE_CLASS}">${signature}</div>`)
+  return `\n\n${text}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
+}
+
 function initialForm(initialValues: ComposeInitialValues | undefined) {
   return {
     ...initialFormState,
@@ -221,6 +243,7 @@ function initialForm(initialValues: ComposeInitialValues | undefined) {
 export function ComposeView({
   accountId,
   fromAddress,
+  signatureHtml,
   onClose,
   initialValues,
   isFullScreen,
@@ -240,18 +263,15 @@ export function ComposeView({
   // The values this instance started from, kept to tell an edited draft from an
   // untouched one (a new key, not a prop change, starts a new draft).
   const [initial] = useState(() => {
-    const form = initialForm(initialValues)
+    const signature = initialValues?.draft ? '' : (signatureHtml ?? '')
+    const form = { ...initialForm(initialValues), body: rich ? (initialValues?.body ?? '') : initialPlainBody(initialValues, signature) }
     return {
       form,
       attachments: initialValues?.attachments ?? [],
       // Where the cursor starts (spec 020 R13): a reply's body, above the quote; else
       // To while it is empty (new, forward, a draft without recipients), else the body.
       focus: initialValues?.origin?.action === 'reply' || form.to.trim() !== '' ? ('body' as const) : ('to' as const),
-      html:
-        initialValues?.html ??
-        (initialValues?.quote
-          ? `<p></p>${plainToHtml(initialValues.quote.header)}<div ${QUOTE_PLACEHOLDER_ATTR}></div>`
-          : plainToHtml(form.body)),
+      html: initialHtml(initialValues, form.body, signature),
     }
   })
   // Formatted body: the editor's HTML, and whether the person changed it.
