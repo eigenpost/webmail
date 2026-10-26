@@ -32,6 +32,7 @@ import { Toggle } from '@/components/ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isAllowedLink } from '@/lib/compose-link'
 import { LinkDialog } from './link-dialog'
+import { QuotedOriginalNode } from './quoted-original'
 
 export interface RichEditorProps {
   /** The starting document (HTML); read once. */
@@ -70,6 +71,7 @@ export default function RichEditor({ initialHtml, onChange, autoFocus, editable,
           HTMLAttributes: { rel: 'noopener noreferrer', target: '_blank' },
         },
       }),
+      QuotedOriginalNode,
     ],
     content: initialHtml,
     editable,

@@ -46,6 +46,13 @@ import { saveDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api
 import type { MessageOrigin, MessageRef } from '@/lib/api-types'
 import { htmlToText } from '@/lib/html-to-text'
 import { plainToHtml } from '@/lib/plain-to-html'
+import { quoteForSending } from '@/lib/sanitize-mail'
+import {
+  QUOTE_CLASS,
+  QUOTE_PLACEHOLDER_ATTR,
+  QuoteContext,
+  type QuotedOriginal,
+} from '@/components/compose/quote-context'
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 
@@ -70,6 +77,31 @@ export interface ComposeInitialValues {
   /** Forward as attachment: the original, attached server-side (never downloaded).
    * Shown as a chip named `filename`; removing the chip drops it. */
   attachOriginal?: OriginalAttachment
+  /** An HTML original to quote in formatted compose (specs/021 R3); `body` keeps the
+   * plain-text quote for plain compose. */
+  quote?: ComposeQuote
+}
+
+/** An HTML reply's or forward's original: shown framed, sent as `blockquote.imapio-quote`. */
+export interface ComposeQuote extends QuotedOriginal {
+  /** The attribution line (reply) or forward header block, written above the quote. */
+  header: string
+  /** The original's embedded pictures the quote references, sent as inline parts. */
+  inlineFiles: { file: File; contentId: string }[]
+}
+
+/** `html` with the editor's quote placeholder replaced by the original as it is sent;
+ * null when the person removed the quote. */
+function withQuote(html: string, quote: ComposeQuote): string | null {
+  const doc = new DOMParser().parseFromString(html, 'text/html')
+  const placeholder = doc.body.querySelector(`[${QUOTE_PLACEHOLDER_ATTR}]`)
+  if (placeholder === null) return null
+  const blockquote = doc.createElement('blockquote')
+  blockquote.setAttribute('type', 'cite')
+  blockquote.className = QUOTE_CLASS
+  blockquote.innerHTML = quoteForSending(quote.html)
+  placeholder.replaceWith(blockquote)
+  return doc.body.innerHTML
 }
 
 /** The original attached whole, as compose shows it. */
@@ -202,7 +234,9 @@ export function ComposeView({
       // Where the cursor starts (spec 020 R13): a reply's body, above the quote; else
       // To while it is empty (new, forward, a draft without recipients), else the body.
       focus: initialValues?.origin?.action === 'reply' || form.to.trim() !== '' ? ('body' as const) : ('to' as const),
-      html: plainToHtml(form.body),
+      html: initialValues?.quote
+        ? `<p></p>${plainToHtml(initialValues.quote.header)}<div ${QUOTE_PLACEHOLDER_ATTR}></div>`
+        : plainToHtml(form.body),
     }
   })
   // Formatted body: the editor's HTML, and whether the person changed it.
@@ -301,18 +335,30 @@ export function ComposeView({
 
   /** The draft as it stands; Send adds `origin`, Save draft never does. */
   function currentMessage(): OutgoingComposeMessage {
+    const quote = rich ? initialValues?.quote : undefined
+    const quoted = quote ? withQuote(bodyHtml, quote) : null
+    const html = quoted ?? bodyHtml
+    const inline = quoted !== null && quote ? quote.inlineFiles : []
     return {
       from: fromAddress,
       to: parseAddressList(form.to),
       cc: parseAddressList(form.cc),
       bcc: parseAddressList(form.bcc),
       subject: form.subject,
-      ...(rich ? { htmlBody: bodyHtml, textBody: htmlToText(bodyHtml) } : { textBody: form.body }),
-      attachments: attachments.map((file) => ({
-        filename: file.name,
-        mimeType: file.type || 'application/octet-stream',
-        content: file,
-      })),
+      ...(rich ? { htmlBody: html, textBody: htmlToText(html) } : { textBody: form.body }),
+      attachments: [
+        ...attachments.map((file) => ({
+          filename: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          content: file,
+        })),
+        ...inline.map(({ file, contentId }) => ({
+          filename: file.name,
+          mimeType: file.type || 'application/octet-stream',
+          content: file,
+          contentId,
+        })),
+      ],
       inReplyTo: initialValues?.inReplyTo,
       references: initialValues?.references,
       attachOriginal:
@@ -512,19 +558,21 @@ export function ComposeView({
             <div className="min-h-0 flex-1 pt-1">
               {rich ? (
                 <Suspense fallback={<div className="min-h-48" />}>
-                  <RichEditor
-                    initialHtml={initial.html}
-                    onChange={(html) => {
-                      setBodyHtml(html)
-                      setBodyEdited(true)
-                    }}
-                    autoFocus={initial.focus === 'body'}
-                    editable={!sending}
-                    toolbarHost={toolbarHost}
-                    onReady={(editor) => {
-                      editorRef.current = editor
-                    }}
-                  />
+                  <QuoteContext.Provider value={initialValues?.quote ?? null}>
+                    <RichEditor
+                      initialHtml={initial.html}
+                      onChange={(html) => {
+                        setBodyHtml(html)
+                        setBodyEdited(true)
+                      }}
+                      autoFocus={initial.focus === 'body'}
+                      editable={!sending}
+                      toolbarHost={toolbarHost}
+                      onReady={(editor) => {
+                        editorRef.current = editor
+                      }}
+                    />
+                  </QuoteContext.Provider>
                 </Suspense>
               ) : (
                 <Textarea

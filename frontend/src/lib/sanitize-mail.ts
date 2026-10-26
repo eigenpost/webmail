@@ -16,6 +16,8 @@ export interface SanitizeOptions {
   allowRemote?: boolean
   /** Lower-cased Content-ID → `data:` URL for the embedded images that were fetched. */
   cidImages?: ReadonlyMap<string, string>
+  /** Keep `cid:` references as they are (a quote being sent with its inline parts). */
+  keepCid?: boolean
 }
 
 export interface SanitizedMail {
@@ -69,9 +71,10 @@ const LINK_SCHEMES = /^(?:https?:|mailto:|tel:)/i
 
 const REMOTE = /^(?:https?:)?\/\//i
 
-let active: { allowRemote: boolean; cidImages: ReadonlyMap<string, string>; blocked: number } = {
+let active: { allowRemote: boolean; cidImages: ReadonlyMap<string, string>; keepCid: boolean; blocked: number } = {
   allowRemote: false,
   cidImages: new Map(),
+  keepCid: false,
   blocked: 0,
 }
 
@@ -81,7 +84,7 @@ type Reference = { kind: 'remote' } | { kind: 'data' } | { kind: 'cid'; dataUrl:
 function classify(rawUrl: string): Reference {
   const url = rawUrl.trim()
   if (REMOTE.test(url)) return { kind: 'remote' }
-  if (/^data:/i.test(url)) return { kind: 'data' }
+  if (/^data:/i.test(url) || (active.keepCid && /^cid:/i.test(url))) return { kind: 'data' }
   if (/^cid:/i.test(url)) return { kind: 'cid', dataUrl: active.cidImages.get(normalizeCid(url.slice(4))) ?? null }
   return { kind: 'drop' }
 }
@@ -324,7 +327,12 @@ purify.addHook('afterSanitizeAttributes', hardenElement)
 
 /** Sanitizes a mail's HTML (see the module comment). */
 export function sanitizeMail(html: string, options: SanitizeOptions = {}): SanitizedMail {
-  active = { allowRemote: options.allowRemote ?? false, cidImages: options.cidImages ?? new Map(), blocked: 0 }
+  active = {
+    allowRemote: options.allowRemote ?? false,
+    cidImages: options.cidImages ?? new Map(),
+    keepCid: options.keepCid ?? false,
+    blocked: 0,
+  }
   // WHOLE_DOCUMENT keeps <style> blocks, which fragment mode drops; the frame is a
   // document of its own anyway.
   const out = purify.sanitize(html, {
@@ -376,4 +384,19 @@ export function buildMailDocument(sanitizedHtml: string, { remote }: { remote: b
   if (match === null) return `<head>${head}</head>${sanitizedHtml}`
   const at = match.index + match[0].length
   return sanitizedHtml.slice(0, at) + head + sanitizedHtml.slice(at)
+}
+
+/**
+ * A quoted original as it goes into a sent reply or forward (specs/021 research R3,
+ * contracts/ui.md "Outgoing quote vectors"): sanitized like any mail, but with remote
+ * and `cid:` references kept, so the recipient sees what the sender sent, and only the
+ * body's content: `<head>`, `<style>` and `<link>` are dropped so the original's CSS
+ * can't restyle the reply around it. Inline `style` attributes stay.
+ */
+export function quoteForSending(html: string): string {
+  const { html: sanitized } = sanitizeMail(html, { allowRemote: true, keepCid: true })
+  const doc = new DOMParser().parseFromString(sanitized, 'text/html')
+  doc.body.querySelectorAll('style, link').forEach((node) => node.remove())
+  doc.body.querySelectorAll(`[${MISSING}]`).forEach((node) => node.removeAttribute(MISSING))
+  return doc.body.innerHTML.trim()
 }

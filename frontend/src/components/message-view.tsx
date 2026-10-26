@@ -112,7 +112,8 @@ import {
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { ComposeInitialValues } from '@/components/compose-view'
+import type { ComposeInitialValues, ComposeQuote } from '@/components/compose-view'
+import { htmlToText as formattedText } from '@/lib/html-to-text'
 import type {
   ApiErrorCode,
   Envelope,
@@ -439,10 +440,10 @@ async function loadBody(
   return { kind: 'html', html: text, cidImages, referenced: new Set(referenced) }
 }
 
-/** Plain text of an HTML body, for quoting when the message has no text part. */
+/** Plain text of an HTML body, for quoting when the message has no text part (lists,
+ * links and quotes kept as text, specs/021 R2). */
 function htmlToText(html: string): string {
-  const doc = new DOMParser().parseFromString(sanitizeMail(html).html, 'text/html')
-  return (doc.body.textContent ?? '').replace(/\n\s*\n\s*\n+/g, '\n\n').trim()
+  return formattedText(sanitizeMail(html).html)
 }
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
@@ -1040,24 +1041,47 @@ export function MessageView({
     }
   }
 
+  /** The HTML original for formatted compose to quote (specs/021 R3) with `header` above
+   * it, and its shown embedded pictures as files to send inline; null for a text body. */
+  async function htmlQuote(header: string): Promise<ComposeQuote | null> {
+    if (state.status !== 'done' || state.body.kind !== 'html') return null
+    const { body, structure } = state
+    const inlineFiles: ComposeQuote['inlineFiles'] = []
+    for (const part of structure.parts) {
+      if (part.role !== 'inline' || !part.contentId) continue
+      const dataUrl = body.cidImages.get(normalizeCid(part.contentId))
+      if (dataUrl === undefined) continue
+      try {
+        const blob = await (await fetch(dataUrl)).blob()
+        inlineFiles.push({ file: new File([blob], attachmentName(part), { type: part.type }), contentId: part.contentId })
+      } catch (err) {
+        console.warn(`quote: could not include embedded image ${part.path}`, err)
+      }
+    }
+    return { html: body.html, allowRemote, cidImages: body.cidImages, header, inlineFiles }
+  }
+
   /** Reply and Reply all (specs/018 R3/R4): recipients from `lib/reply.ts`, the
    * attribution line in the browser's locale and time zone, the text quoted. */
   async function handleReply(mode: ReplyMode) {
     const original = replyOriginal()
     const { to: replyTo, cc } = replyRecipients(original, mode, ownAddresses)
     const text = await originalText()
+    const attribution = attributionLine(original.date, original.from, undefined, undefined, clock)
     const quoted =
       text === null
         ? ''
-        : `\n\n${attributionLine(original.date, original.from, undefined, undefined, clock)}\n${text
+        : `\n\n${attribution}\n${text
             .split(/\r?\n/)
             .map((line) => `> ${line}`)
             .join('\n')}`
+    const quote = await htmlQuote(attribution)
     onReply?.({
       to: formatAddressList(replyTo),
       cc: cc.length > 0 ? formatAddressList(cc) : undefined,
       subject: replySubject(original.subject),
       body: quoted,
+      ...(quote ? { quote } : {}),
       ...threadValues(original, 'reply'),
     })
   }
@@ -1072,7 +1096,9 @@ export function MessageView({
     const original = replyOriginal()
     const startedAt = Date.now()
     const originalBody = (await originalText()) ?? ''
-    const body = `\n\n${forwardHeaderBlock(original)}\n\n${originalBody}`
+    const header = forwardHeaderBlock(original)
+    const body = `\n\n${header}\n\n${originalBody}`
+    const quote = await htmlQuote(header)
 
     const files: File[] = []
     const missing: string[] = []
@@ -1091,6 +1117,7 @@ export function MessageView({
       subject: forwardSubject(original.subject),
       body,
       attachments: files,
+      ...(quote ? { quote } : {}),
       ...threadValues(original, 'forward'),
     })
     if (missing.length > 0) {
