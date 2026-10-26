@@ -22,7 +22,6 @@ import {
   reconcile,
   setRatio,
   zoneAt,
-  zoneRect,
   type DropZone,
   type Rect,
   type TileNode,
@@ -1161,8 +1160,10 @@ function MailboxView({
   // The person's arrangement of tiles (splits, their shares), reconciled each render with
   // the tiles there are.
   const [tileTree, setTileTree] = useState<TileNode<TileOwner> | null>(null)
-  // Where a dragged compose would land, outlined while dragging.
-  const [dropTarget, setDropTarget] = useState<{ owner: TileOwner; zone: DropZone } | null>(null)
+  // Where a dragged compose would land; the tiles show that layout while dragging.
+  const [dropTarget, setDropTarget] = useState<{ dragged: number; owner: TileOwner; zone: DropZone } | null>(
+    null,
+  )
   const mainSize = useElementSize(mainElement)
   const tiling = composing && !singlePane
   const openComposes = sessions.filter((session) => !session.minimised)
@@ -1181,9 +1182,14 @@ function MailboxView({
     ...openComposes.map((session) => session.id),
   ]
   const tree = tiling ? reconcile(tileTree, treeTiles, tileArea, TILE_GAP) : null
-  const laid = maximisedCompose
+  // Hit-testing uses the layout from before the drag, so the target holds still while the
+  // tiles below show where the drop would put them.
+  const settled = maximisedCompose
     ? { tiles: new Map<TileOwner, Rect>([[maximisedCompose.id, tileArea]]), splits: [] }
     : layout(tree, tileArea, TILE_GAP)
+  const previewTree =
+    tree !== null && dropTarget !== null ? dropTile(tree, dropTarget.dragged, dropTarget.owner, dropTarget.zone) : tree
+  const laid = maximisedCompose || previewTree === tree ? settled : layout(previewTree, tileArea, TILE_GAP)
   const tileOf = (owner: TileOwner): Rect | null => laid.tiles.get(owner) ?? null
 
   /** The tile under a pointer at (`clientX`, `clientY`) and the zone of it, if any. */
@@ -1192,7 +1198,7 @@ function MailboxView({
     const box = mainElement.getBoundingClientRect()
     const x = clientX - box.left
     const y = clientY - box.top
-    for (const [owner, t] of laid.tiles) {
+    for (const [owner, t] of settled.tiles) {
       if (x >= t.left && x <= t.left + t.width && y >= t.top && y <= t.top + t.height) {
         return { owner, zone: zoneAt(t, x, y) }
       }
@@ -1228,8 +1234,6 @@ function MailboxView({
     setTileTree(dropTile(tree, dragged, target, zone))
   }
   const messageTile = tiling ? tileOf('message') : null
-  const dropTargetTile = dropTarget === null ? null : tileOf(dropTarget.owner)
-  const dropRect = dropTarget === null || dropTargetTile === null ? null : zoneRect(dropTargetTile, dropTarget.zone)
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
@@ -1464,13 +1468,6 @@ function MailboxView({
                   />
                 )
               })}
-              {dropRect !== null && (
-                <div
-                  aria-hidden="true"
-                  style={{ ...dropRect, zIndex: 1000 }}
-                  className="pointer-events-none absolute rounded-lg bg-primary/10 ring-3 ring-ring"
-                />
-              )}
               {/* Every compose at one place in the tree, desktop window or full pane, so
                   a draft survives the width crossing 1024 px (specs/021 R9). */}
               {sessions.map((session) => {
@@ -1495,7 +1492,11 @@ function MailboxView({
                     onClose={() => requestCloseSession(session.id)}
                     onDragMove={(x, y) => {
                       const target = dropAt(x, y)
-                      setDropTarget(target === null || target.owner === session.id ? null : target)
+                      setDropTarget((prev) => {
+                        const next = target === null || target.owner === session.id ? null : { dragged: session.id, ...target }
+                        if (prev?.owner === next?.owner && prev?.zone === next?.zone) return prev
+                        return next
+                      })
                     }}
                     onDragEnd={(x, y) => {
                       const target = dropAt(x, y)
