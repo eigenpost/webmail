@@ -9,6 +9,7 @@ import (
 	"strings"
 	"sync"
 	"time"
+	"unicode/utf8"
 
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/discovery"
@@ -48,6 +49,7 @@ type AccountSummary struct {
 	IMAPUsername     string
 	IsPrimary        bool
 	CredentialStatus string // "ok" | "needs_update"
+	SignatureHTML    *string
 }
 
 // IMAPConnectionConfig mirrors imap.SessionConfig's connection-detail
@@ -149,6 +151,11 @@ type Service interface {
 	// ListAccounts returns every Mail Account owned by userID (research.md
 	// §7 -- scoped by owner at the query level, not filtered after fetch).
 	ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error)
+
+	// SetAccountSignature sets accountID's signature (specs/021); nil or ""
+	// clears it. Over MaxSignatureRunes is ErrSignatureTooLong; an account
+	// userID doesn't own is ErrMailAccountNotFound.
+	SetAccountSignature(ctx context.Context, userID string, accountID string, html *string) (AccountSummary, error)
 
 	// GetUser returns the stored User identified by userID, for handlers
 	// whose context User was built from access-token claims and so lacks
@@ -1077,7 +1084,33 @@ func toAccountSummary(a MailAccount) AccountSummary {
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
+		SignatureHTML:    a.SignatureHTML,
 	}
+}
+
+// MaxSignatureRunes bounds an account signature (specs/021
+// contracts/compose-api.md): Unicode code points, never bytes.
+const MaxSignatureRunes = 10000
+
+// SetAccountSignature implements Service.SetAccountSignature.
+func (s *service) SetAccountSignature(ctx context.Context, userID string, accountID string, html *string) (AccountSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return AccountSummary{}, err
+	}
+	if html != nil && *html == "" {
+		html = nil
+	}
+	if html != nil && utf8.RuneCountInString(*html) > MaxSignatureRunes {
+		return AccountSummary{}, ErrSignatureTooLong
+	}
+	if err := s.store.SetMailAccountSignature(ctx, userID, accountID, html); err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: set account signature: %w", err)
+	}
+	account, err := s.store.GetMailAccount(ctx, userID, accountID)
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: set account signature: %w", err)
+	}
+	return toAccountSummary(account), nil
 }
 
 // GetUser implements Service.GetUser.

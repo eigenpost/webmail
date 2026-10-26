@@ -170,11 +170,13 @@ func main() {
 		// UpdateCredentials is itself scoped to (userID, accountID)
 		// (contracts/auth-engine.go.md), exactly like AddAccount/
 		// RemoveAccount above.
-		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountsHandlers(authService))
+		correspondentsCache := api.NewCorrespondentsCache()
+		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountsHandlers(authService, api.WithAccountChanged(correspondentsCache.Forget)))
 		mux.Handle("GET /api/v1/accounts", accountsHandler)
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/credentials", accountsHandler)
+		mux.Handle("PUT /api/v1/accounts/{accountID}/signature", accountsHandler)
 
 		// --- Administrator recovery wiring (tasks.md T045) ---
 		//
@@ -326,6 +328,9 @@ func main() {
 		mux.Handle("POST /api/v1/accounts/{accountID}/drafts", draftsHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/drafts/{uid}", draftsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}/drafts/{uid}", draftsHandler)
+
+		// specs/021: address suggestions from recent Sent and INBOX mail.
+		mux.Handle("GET /api/v1/accounts/{accountID}/correspondents", requireAuth(api.NewCorrespondentsHandlers(authService, resolveIMAPEngine, correspondentsCache)))
 
 		resolveSMTPConfig := smtpConfigResolver(encryptor, dialFor)
 		sender := &smtp.Client{Logger: logger}

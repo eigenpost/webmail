@@ -110,7 +110,8 @@ type fakeEngine struct {
 	SubscriptionKnown bool
 
 	// specs/017-safe-html-mail.
-	FetchStructureFunc func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error)
+	RecentEnvelopesFunc func(folder string, limit int) ([]imap.EnvelopeAddresses, error)
+	FetchStructureFunc  func(folder string, uid, uidValidity uint32) (imap.MessageStructure, error)
 
 	// specs/018-reply-forward.
 	PermanentFlagsFunc func(folder string) ([]string, error)
@@ -195,13 +196,16 @@ func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid, uidV
 }
 
 func (f *fakeEngine) FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (imap.MessageStructure, error) {
+	if f.FetchStructureFunc == nil {
+		// Draft saves read the new draft's attachments back (specs/021);
+		// a fake that sets nothing has a message with none, and the read
+		// isn't recorded over the call a test checks.
+		return imap.MessageStructure{}, nil
+	}
 	f.gotFolder = folder
 	f.gotUID = uid
 	f.gotUIDValidity = uidValidity
-	if f.FetchStructureFunc != nil {
-		return f.FetchStructureFunc(folder, uid, uidValidity)
-	}
-	panic("fakeEngine: FetchStructureFunc not set")
+	return f.FetchStructureFunc(folder, uid, uidValidity)
 }
 
 func (f *fakeEngine) Capabilities(ctx context.Context) (map[string]bool, error) {
@@ -221,6 +225,13 @@ func (f *fakeEngine) SetFlags(ctx context.Context, folder string, uid, uidValidi
 		return f.SetFlagsFunc(folder, uid, add, remove)
 	}
 	panic("fakeEngine: SetFlagsFunc not set")
+}
+
+func (f *fakeEngine) RecentEnvelopes(ctx context.Context, folder string, limit int) ([]imap.EnvelopeAddresses, error) {
+	if f.RecentEnvelopesFunc != nil {
+		return f.RecentEnvelopesFunc(folder, limit)
+	}
+	panic("fakeEngine: RecentEnvelopesFunc not set")
 }
 
 func (f *fakeEngine) PermanentFlags(ctx context.Context, folder string) ([]string, error) {

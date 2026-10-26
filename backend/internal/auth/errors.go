@@ -31,6 +31,14 @@ func (e *ErrTwoFactorRequired) Error() string {
 // force/override path.
 var ErrPrimaryAccountImmutable = fmt.Errorf("auth: primary mail account cannot be removed")
 
+// ErrMailAccountNotFound means the account doesn't exist or isn't the
+// caller's (the API answers 404 for both, research.md §9).
+var ErrMailAccountNotFound = fmt.Errorf("auth: mail account not found")
+
+// ErrSignatureTooLong means a signature is over MaxSignatureRunes
+// (specs/021 contracts/compose-api.md).
+var ErrSignatureTooLong = fmt.Errorf("auth: signature is over %d characters", MaxSignatureRunes)
+
 // ErrNotAdministrator is returned by AdminDisableTwoFactor/
 // ListRecoveryActions when the calling User does not have the
 // administrator role (FR-019).

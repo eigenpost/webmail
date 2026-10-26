@@ -82,6 +82,10 @@ type MailAccount struct {
 	// below rather than string literals.
 	CredentialStatus string
 
+	// SignatureHTML is the account's signature (specs/021 R7), nil when
+	// there is none.
+	SignatureHTML *string
+
 	CreatedAt time.Time
 	UpdatedAt time.Time
 }
@@ -228,6 +232,11 @@ type Store interface {
 	// otherwise. The IMAP secret, Sieve settings and CredentialStatus never
 	// change here.
 	UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
+
+	// SetMailAccountSignature replaces accountID's (scoped to ownerUserID)
+	// signature; nil clears it (specs/021). An account the user doesn't
+	// own is ErrMailAccountNotFound.
+	SetMailAccountSignature(ctx context.Context, ownerUserID string, accountID string, html *string) error
 
 	// SetMailAccountCredentialStatus updates only CredentialStatus for
 	// accountID, scoped to ownerUserID (used when a live connect attempt

@@ -77,6 +77,10 @@ func (f *fakeAuthService) GetUser(ctx context.Context, userID string) (auth.User
 	panic("fakeAuthService: GetUserFunc not set")
 }
 
+func (f *fakeAuthService) SetAccountSignature(ctx context.Context, userID string, accountID string, html *string) (auth.AccountSummary, error) {
+	return auth.AccountSummary{}, errors.New("fakeAuthService: SetAccountSignature not set")
+}
+
 func (f *fakeAuthService) ListAccounts(ctx context.Context, userID string) ([]auth.AccountSummary, error) {
 	if f.ListAccountsFunc != nil {
 		return f.ListAccountsFunc(userID)

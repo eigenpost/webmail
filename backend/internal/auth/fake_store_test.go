@@ -294,6 +294,18 @@ func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID st
 	return nil
 }
 
+func (f *fakeStore) SetMailAccountSignature(ctx context.Context, ownerUserID string, accountID string, html *string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return ErrMailAccountNotFound
+	}
+	existing.SignatureHTML = html
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
 func (f *fakeStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error {
 	if err := ctx.Err(); err != nil {
 		return err

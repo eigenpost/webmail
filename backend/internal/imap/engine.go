@@ -53,6 +53,10 @@ type Engine interface {
 	// ErrNotFound.
 	FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (MessageStructure, error)
 
+	// RecentEnvelopes returns the ENVELOPE addresses of the newest limit
+	// messages in folder, newest first (specs/021 address suggestions).
+	RecentEnvelopes(ctx context.Context, folder string, limit int) ([]EnvelopeAddresses, error)
+
 	// Capabilities returns the cached capability set from the last connect,
 	// for API-layer diagnostics / feature-gating decisions (Research §6).
 	Capabilities(ctx context.Context) (map[string]bool, error)

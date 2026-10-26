@@ -72,6 +72,7 @@ var preferenceRules = map[string]preferenceRule{
 	"swipeLeft":          oneOf(swipeActions...),
 	"swipeRight":         oneOf(swipeActions...),
 	"shortcuts":          jsonBoolean(),
+	"composeFormat":      oneOf("rich", "plain"),
 }
 
 // swipeActions are the values of swipeLeft and swipeRight.

@@ -8,6 +8,7 @@ import (
 	"sync/atomic"
 	"time"
 
+	"github.com/emersion/go-message"
 	"github.com/emersion/go-message/mail"
 )
 
@@ -234,6 +235,9 @@ func GenerateMessageID() string {
 // writeMessage streams msg's body (per hasAttachments/hasBoth combination)
 // into w using header as the top-level RFC 5322 header.
 func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) error {
+	if inline, regular := splitInline(msg); len(inline) > 0 {
+		return writeRelatedMessage(w, header, msg, inline, regular)
+	}
 	hasAttachments := len(msg.Attachments) > 0
 	hasBoth := msg.TextBody != "" && msg.HTMLBody != ""
 
@@ -278,7 +282,7 @@ func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) err
 	}
 
 	for _, att := range msg.Attachments {
-		if err := writeAttachment(w, mw, att); err != nil {
+		if err := writeAttachment(w, mw.CreateAttachment, att); err != nil {
 			return err
 		}
 	}
@@ -374,7 +378,7 @@ func writeSingleInlinePart(mw *mail.Writer, msg OutgoingMessage) error {
 // writes to: a Raw attachment's header is written as 7bit and relabelled
 // there once the content turns out to hold 8-bit octets, so the content is
 // read once and never held apart from the composed message.
-func writeAttachment(out *boundedBuffer, mw *mail.Writer, att Attachment) error {
+func writeAttachment(out *boundedBuffer, create func(mail.AttachmentHeader) (io.WriteCloser, error), att Attachment) error {
 	var ah mail.AttachmentHeader
 	ah.SetFilename(att.Filename)
 	if att.MIMEType != "" {
@@ -390,7 +394,7 @@ func writeAttachment(out *boundedBuffer, mw *mail.Writer, att Attachment) error 
 	}
 
 	start := out.buf.Len()
-	pw, err := mw.CreateAttachment(ah)
+	pw, err := create(ah)
 	if err != nil {
 		return err
 	}
@@ -430,4 +434,151 @@ func (s *eightBitScanner) Read(p []byte) (int, error) {
 		}
 	}
 	return n, err
+}
+
+// splitInline separates msg's inline attachments (those with a ContentID)
+// from the rest. Inline parts only exist next to an HTML body; without one
+// every attachment is ordinary (specs/021 contracts/compose-api.md).
+func splitInline(msg OutgoingMessage) (inline, regular []Attachment) {
+	if msg.HTMLBody == "" {
+		return nil, msg.Attachments
+	}
+	for _, att := range msg.Attachments {
+		if att.ContentID != "" {
+			inline = append(inline, att)
+		} else {
+			regular = append(regular, att)
+		}
+	}
+	return inline, regular
+}
+
+// writeRelatedMessage writes a message whose HTML body references inline
+// parts (RFC 2387): multipart/related holding the body (the alternative,
+// or the HTML alone) and then the inline parts, itself inside
+// multipart/mixed when there are ordinary attachments too.
+func writeRelatedMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage, inline, regular []Attachment) error {
+	if len(regular) == 0 {
+		h := header.Copy()
+		setRelatedType(&h.Header, msg)
+		rel, err := message.CreateWriter(w, h.Header)
+		if err != nil {
+			return err
+		}
+		if err := writeRelatedParts(w, rel, msg, inline); err != nil {
+			return err
+		}
+		return rel.Close()
+	}
+
+	h := header.Copy()
+	h.Set("Content-Type", "multipart/mixed")
+	mixed, err := message.CreateWriter(w, h.Header)
+	if err != nil {
+		return err
+	}
+	var rh message.Header
+	setRelatedType(&rh, msg)
+	rel, err := mixed.CreatePart(rh)
+	if err != nil {
+		return err
+	}
+	if err := writeRelatedParts(w, rel, msg, inline); err != nil {
+		return err
+	}
+	if err := rel.Close(); err != nil {
+		return err
+	}
+	createAttachment := func(ah mail.AttachmentHeader) (io.WriteCloser, error) {
+		ah = mail.AttachmentHeader{Header: ah.Header.Copy()}
+		ah.Set("Content-Disposition", mimeDisposition("attachment", ah.Header))
+		if !ah.Has("Content-Transfer-Encoding") {
+			ah.Set("Content-Transfer-Encoding", "base64")
+		}
+		return mixed.CreatePart(ah.Header)
+	}
+	for _, att := range regular {
+		if err := writeAttachment(w, createAttachment, att); err != nil {
+			return err
+		}
+	}
+	return mixed.Close()
+}
+
+// setRelatedType gives h the multipart/related Content-Type, naming the
+// root part's type as RFC 2387 §3.1 requires.
+func setRelatedType(h *message.Header, msg OutgoingMessage) {
+	root := "text/html"
+	if msg.TextBody != "" {
+		root = "multipart/alternative"
+	}
+	h.SetContentType("multipart/related", map[string]string{"type": root})
+}
+
+// mimeDisposition keeps the filename parameter the attachment header
+// already carries while setting the disposition type.
+func mimeDisposition(disposition string, h message.Header) string {
+	_, params, _ := h.ContentDisposition()
+	var d message.Header
+	d.SetContentDisposition(disposition, params)
+	return d.Get("Content-Disposition")
+}
+
+// writeRelatedParts writes the related body's root (the alternative, or
+// the HTML part alone) and then each inline part.
+func writeRelatedParts(out *boundedBuffer, rel *message.Writer, msg OutgoingMessage, inline []Attachment) error {
+	if msg.TextBody != "" {
+		var ah message.Header
+		ah.Set("Content-Type", "multipart/alternative")
+		alt, err := rel.CreatePart(ah)
+		if err != nil {
+			return err
+		}
+		if err := writeTextPart(alt, "text/plain; charset=utf-8", msg.TextBody); err != nil {
+			return err
+		}
+		if err := writeTextPart(alt, "text/html; charset=utf-8", msg.HTMLBody); err != nil {
+			return err
+		}
+		if err := alt.Close(); err != nil {
+			return err
+		}
+	} else if err := writeTextPart(rel, "text/html; charset=utf-8", msg.HTMLBody); err != nil {
+		return err
+	}
+
+	createInline := func(cid string) func(mail.AttachmentHeader) (io.WriteCloser, error) {
+		return func(ah mail.AttachmentHeader) (io.WriteCloser, error) {
+			ah = mail.AttachmentHeader{Header: ah.Header.Copy()}
+			ah.Set("Content-Disposition", mimeDisposition("inline", ah.Header))
+			ah.Set("Content-Id", "<"+cid+">")
+			if !ah.Has("Content-Transfer-Encoding") {
+				ah.Set("Content-Transfer-Encoding", "base64")
+			}
+			return rel.CreatePart(ah.Header)
+		}
+	}
+	for _, att := range inline {
+		if err := writeAttachment(out, createInline(att.ContentID), att); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeTextPart writes one quoted-printable inline text part of mw.
+func writeTextPart(mw *message.Writer, contentType, body string) error {
+	var h message.Header
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", "inline")
+	h.Set("Content-Transfer-Encoding", "quoted-printable")
+	pw, err := mw.CreatePart(h)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(pw, body); err != nil {
+		pw.Close()
+		return err
+	}
+	return pw.Close()
 }

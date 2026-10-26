@@ -254,6 +254,17 @@ func (l *Lease) SetFlags(ctx context.Context, folder string, uid, uidValidity ui
 	return err
 }
 
+func (l *Lease) RecentEnvelopes(ctx context.Context, folder string, limit int) ([]imap.EnvelopeAddresses, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.RecentEnvelopes(c.ctx, folder, limit)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
 func (l *Lease) PermanentFlags(ctx context.Context, folder string) ([]string, error) {
 	c, err := l.begin(ctx)
 	if err != nil {

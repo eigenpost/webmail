@@ -165,7 +165,7 @@ const mailAccountColumns = `
 	imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
 	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
-	credential_status, created_at, updated_at`
+	credential_status, created_at, updated_at, signature_html`
 
 func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
 	rows, err := s.pool.Query(ctx,
@@ -202,7 +202,7 @@ func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
 		&m.IMAPHost, &m.IMAPPort, &imapTLS, &m.IMAPUsername, &m.IMAPSecretEncrypted,
 		&m.SMTPHost, &m.SMTPPort, &smtpTLS, &m.SMTPUsername, &m.SMTPSecretEncrypted,
 		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
-		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt,
+		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.SignatureHTML,
 	); err != nil {
 		return MailAccount{}, err
 	}
@@ -333,6 +333,20 @@ func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserI
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("auth: postgres: update mail account servers: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetMailAccountSignature(ctx context.Context, ownerUserID string, accountID string, html *string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET signature_html = $1, updated_at = now() WHERE owner_user_id = $2 AND id = $3`,
+		html, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set mail account signature: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set mail account signature: account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
 	}
 	return nil
 }
