@@ -86,7 +86,8 @@ import {
   type ReplyOriginal,
 } from '@/lib/reply'
 import { linkify } from '@/lib/linkify'
-import { quoteBlocks } from '@/lib/quote-blocks'
+import { quoteBlocks, type QuoteBlock } from '@/lib/quote-blocks'
+import { foldQuotedHtml, parseAttribution, type Attribution } from '@/lib/quote-collapse'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -454,7 +455,8 @@ function htmlToText(html: string): string {
 
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
 function PlainTextBody({ text }: { text: string }) {
-  const blocks = useMemo(() => quoteBlocks(text), [text])
+  const { shown, folded } = useMemo(() => splitTrailingQuote(quoteBlocks(text)), [text])
+  const [open, setOpen] = useState(false)
   const font = usePreference('plainTextFont')
   return (
     // 15 px in rem so the text size preference scales it (spec 020 R11).
@@ -464,22 +466,100 @@ function PlainTextBody({ text }: { text: string }) {
         font === 'monospace' && 'font-mono',
       )}
     >
-      {blocks.map((block, index) => (
+      {shown.map((block, index) => (
         <QuotedRun key={index} depth={block.depth} text={block.text} />
       ))}
+      {folded.length > 0 && (
+        <>
+          <Button
+            type="button"
+            variant="secondary"
+            size="xs"
+            aria-label={open ? 'Hide quoted text' : 'Show quoted text'}
+            aria-expanded={open}
+            onClick={() => setOpen((was) => !was)}
+            className="my-2 block h-4 rounded-full px-2 font-sans tracking-widest pointer-coarse:h-11"
+          >
+            •••
+          </Button>
+          {open &&
+            folded.map((block, index) => <QuotedRun key={`q${index}`} depth={block.depth} text={block.text} />)}
+        </>
+      )}
     </div>
   )
 }
 
-/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links live. */
+/** `blocks` split where the trailing quoted history starts (with the "wrote:" line just
+ * above it): `folded` is what hides behind "•••". Nothing folds when an answer follows a
+ * quote (inline replies). */
+function splitTrailingQuote(blocks: QuoteBlock[]): { shown: QuoteBlock[]; folded: QuoteBlock[] } {
+  const first = blocks.findIndex(
+    (block, index) =>
+      block.depth > 0 && blocks.slice(index + 1).every((later) => later.depth > 0 || later.text.trim() === ''),
+  )
+  if (first === -1) return { shown: blocks, folded: [] }
+  const shown = blocks.slice(0, first)
+  const folded = blocks.slice(first)
+  const before = shown[shown.length - 1]
+  if (before !== undefined && before.depth === 0) {
+    const lines = before.text.replace(/\n+$/, '').split('\n')
+    const last = lines[lines.length - 1]
+    if (parseAttribution(last) !== null) {
+      const rest = lines.slice(0, -1).join('\n').replace(/\n+$/, '')
+      shown[shown.length - 1] = { depth: 0, text: rest }
+      folded.unshift({ depth: 0, text: last })
+    }
+  }
+  return { shown, folded }
+}
+
+/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links
+ * live, and "On …, Bob wrote:" lines read as a compact "Bob · date" header. */
 function QuotedRun({ depth, text }: { depth: number; text: string }) {
-  const pieces = useMemo(() => linkify(text), [text])
-  let content: ReactNode = <LinkedText pieces={pieces} />
+  const parts = useMemo(() => attributionParts(text), [text])
+  let content: ReactNode = (
+    <>
+      {parts.map((part, index) =>
+        part.kind === 'attribution' ? (
+          <span key={index} className="block font-sans text-xs text-muted-foreground">
+            <span className="font-semibold text-foreground">{part.name}</span> · {part.date}
+          </span>
+        ) : (
+          <LinkedText key={index} pieces={linkify(part.text)} />
+        ),
+      )}
+    </>
+  )
   for (let level = 0; level < depth; level++) {
     content = <div className="border-l-2 border-border pl-3 text-muted-foreground">{content}</div>
   }
   // Unquoted text flows in the body itself; quoted runs are blocks of their own.
   return content
+}
+
+type RunPart = { kind: 'text'; text: string } | ({ kind: 'attribution' } & Attribution)
+
+/** `text` split into plain text and attribution lines. */
+function attributionParts(text: string): RunPart[] {
+  const parts: RunPart[] = []
+  let pending: string[] = []
+  const flush = () => {
+    const joined = pending.join('\n').replace(/^\n+|\n+$/g, '')
+    if (joined !== '') parts.push({ kind: 'text', text: joined })
+    pending = []
+  }
+  for (const line of text.split('\n')) {
+    const attribution = parseAttribution(line)
+    if (attribution === null) {
+      pending.push(line)
+      continue
+    }
+    flush()
+    parts.push({ kind: 'attribution', ...attribution })
+  }
+  flush()
+  return parts
 }
 
 function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {
@@ -726,7 +806,9 @@ export function MessageView({
   const sanitized = useMemo(() => {
     if (htmlBody === null) return null
     const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
-    return { blockedCount: result.blockedCount, document: buildMailDocument(result.html, { remote: allowRemote }) }
+    // Trailing quoted history folds behind "•••" (owner 2026-10-26).
+    const html = foldQuotedHtml(result.html)
+    return { blockedCount: result.blockedCount, document: buildMailDocument(html, { remote: allowRemote }) }
   }, [htmlBody, allowRemote])
 
   // Here, above the early returns, as hooks must be. `ready` is exactly the render that

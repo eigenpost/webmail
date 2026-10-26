@@ -370,6 +370,18 @@ const BASE_STYLE =
   // Mail that sets no font reads in a sans-serif, as in other mail apps, not the
   // browser's Times; the mail's own fonts still win (zero specificity).
   ':where(body){font-family:Arial,Helvetica,sans-serif}' +
+  // Folded quoted history (lib/quote-collapse.ts): a small "•••" pill, and the compact
+  // "Name · date" header in place of "On …, Name wrote:".
+  'details.imapio-quoted{margin:12px 0 0}' +
+  'details.imapio-quoted>summary{list-style:none;display:inline-flex;align-items:center;justify-content:center;' +
+  'min-width:28px;height:16px;padding:0 6px;border-radius:8px;background:#e8e8e8;color:#555;font:12px/1 Arial,sans-serif;' +
+  'letter-spacing:1px;cursor:pointer;user-select:none}' +
+  'details.imapio-quoted>summary::-webkit-details-marker{display:none}' +
+  'details.imapio-quoted>summary:hover{background:#dcdcdc}' +
+  'details.imapio-quoted>summary:focus-visible{outline:2px solid #2563eb;outline-offset:2px}' +
+  'details.imapio-quoted[open]>summary{margin-bottom:8px}' +
+  '.imapio-attr{display:block;margin:4px 0;color:#666;font:12px/1.4 Arial,sans-serif}' +
+  '.imapio-attr b{color:#333;font-weight:600}' +
   // A quote from Imapio, Apple Mail and others (`type=cite`) gets the usual bar.
   ':where(blockquote[type=cite]){margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex}' +
   ':where(body:not([bgcolor])){background-color:#fff}' +
