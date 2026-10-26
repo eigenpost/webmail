@@ -129,7 +129,7 @@ func TestEngine_Integration_FolderList(t *testing.T) {
 
 	s := connectIntegrationSession(ctx, t)
 
-	folders, err := s.ListFolders(ctx)
+	folders, _, err := s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() error = %v, want nil", err)
 	}

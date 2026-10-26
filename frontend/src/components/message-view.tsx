@@ -8,7 +8,17 @@
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
  */
-import { Fragment, useEffect, useEffectEvent, useMemo, useRef, useState, type ReactNode, type Ref } from 'react'
+import {
+  Fragment,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type ReactNode,
+  type Ref,
+} from 'react'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -18,6 +28,7 @@ import {
   CopyIcon,
   DownloadIcon,
   FileArchiveIcon,
+  FileCodeIcon,
   FileIcon,
   FileTextIcon,
   FlagIcon,
@@ -59,6 +70,8 @@ import {
 } from '@/lib/message-parts'
 import { formatAddressListWithEmail } from '@/lib/format-address'
 import { formatFullDate } from '@/lib/format-date'
+import { useClock } from '@/hooks/use-clock'
+import { usePreference } from '@/hooks/use-preference'
 import { MessageHeader, type HeaderAddress } from '@/components/message-header'
 import {
   attributionLine,
@@ -112,12 +125,13 @@ import type {
 } from '@/lib/api-types'
 import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
+import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
-import { useNotify, type NotifyInput } from '@/context/notify-context'
+import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
 import { senderAddress } from '@/lib/sender-address'
-import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 
 /** Icon-only header button + its tooltip, in one place — the toolbar below has seven
  * of these and every one needs the same label to double as both the tooltip text and
@@ -164,7 +178,22 @@ function ToolbarIconButton({
   )
 }
 
+/** The toolbar's actions for `App.tsx`'s keyboard shortcuts (spec 020 R6, R13): its
+ * own handlers, doing nothing while the toolbar has the action disabled or hidden. */
+export interface MessageViewHandle {
+  reply: () => void
+  replyAll: () => void
+  forward: () => void
+  /** E: Archive (Unarchive in Archive). */
+  archive: () => void
+  /** #: Delete, asking first when confirm delete says so. */
+  delete: () => void
+  /** U, when the message is read: Mark unread. */
+  markUnread: () => void
+}
+
 export interface MessageViewProps {
+  ref?: Ref<MessageViewHandle>
   accountId: string
   /** The folder the open message lives in (a search result's own folder, which may
    * differ from the folder open in the list). */
@@ -243,7 +272,10 @@ export interface MessageViewProps {
   /** The open message was deleted or moved elsewhere while it was shown (a live
    * update, specs/010 US5): show that instead of the message. */
   gone?: boolean
-  /** "Back to the list" in the `gone` state. */
+  /** The message a URL names couldn't be opened (not found, or the folder's numbering
+   * changed): this text shows instead, with "Back to the list" (spec 020 R9). */
+  missing?: string
+  /** "Back to the list" in the `gone` and `missing` states. */
   onBackToList?: () => void
   /** Steps to the previous/next message in `App.tsx`'s current list ordering —
    * `hasPrevious`/`hasNext` (rather than this component checking on its own) are
@@ -416,8 +448,15 @@ function htmlToText(html: string): string {
 /** A plain-text body with its URLs and addresses as links opening a new tab. */
 function PlainTextBody({ text }: { text: string }) {
   const pieces = useMemo(() => linkify(text), [text])
+  const font = usePreference('plainTextFont')
   return (
-    <div className="max-w-[72ch] text-[15px] leading-relaxed whitespace-pre-wrap wrap-break-word">
+    // 15 px in rem so the text size preference scales it (spec 020 R11).
+    <div
+      className={cn(
+        'max-w-[72ch] text-[0.9375rem] leading-relaxed whitespace-pre-wrap wrap-break-word',
+        font === 'monospace' && 'font-mono',
+      )}
+    >
       {pieces.map((piece, index) =>
         piece.kind === 'text' ? (
           <Fragment key={index}>{piece.text}</Fragment>
@@ -499,6 +538,7 @@ function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAc
 }
 
 export function MessageView({
+  ref,
   accountId,
   folder,
   uid,
@@ -524,6 +564,7 @@ export function MessageView({
   hasNext,
   positionLabel,
   gone = false,
+  missing,
   onBackToList,
   onBack,
   listSelecting = false,
@@ -547,21 +588,30 @@ export function MessageView({
   const trustedSenders = useTrustedSenders()
   const sender = state.status === 'done' ? senderAddress(state.structure.headers.from) : null
   const senderTrusted = isTrusted(trustedSenders.state, sender)
-  const allowRemote = (remoteFor !== null && remoteFor === openKey) || senderTrusted
+  // Remote images "always" (spec 020 R11) loads them for every sender, as "Load images" does.
+  const remoteImages = usePreference('remoteImages')
+  const confirmDelete = usePreference('confirmDelete')
+  const undoSeconds = usePreference('undoSeconds')
+  const allowRemote = remoteImages === 'always' || (remoteFor !== null && remoteFor === openKey) || senderTrusted
   // The message whose "Always from" is being saved.
   const [trustingFor, setTrustingFor] = useState<string | null>(null)
   const [actionPending, setActionPending] = useState(false)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
+  // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
   // The message whose archive/delete is in flight: its own move answers a live
   // "removed" for it, so `gone` is not shown meanwhile (F10).
   const [movingKey, setMovingKey] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
-  // Back is for the one-pane layout only (below 1024 px, spec 015).
+  // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
+  // off, spec 020 R11).
   const layoutMode = useLayoutMode()
-  const showBack = onBack !== undefined && layoutMode !== 'desktop'
+  const singlePane = useSinglePane()
+  const clock = useClock()
+  const showBack = onBack !== undefined && singlePane
   // Phones get the compact header (019 R15): the mail keeps most of the screen.
   const compact = layoutMode === 'phone'
   // The toolbar's folding buttons, and which of them the container query hid when
@@ -577,6 +627,8 @@ export function MessageView({
   // Results go to the bottom message (spec 014). The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
   const notify = useNotify()
+  // Z pressed while a move is in flight undoes it once its reply arrives (R14).
+  const undoKey = useUndoKey()
   const lastNotice = useRef<(() => void) | null>(null)
   function report(input: NotifyInput) {
     lastNotice.current = notify(input)
@@ -596,6 +648,7 @@ export function MessageView({
     setPermanentDeleteOpen(false)
     setPermanentDeletePending(false)
     setPermanentDeleteError(null)
+    setConfirmDeleteOpen(false)
 
     if (uid === null || folder === null) return
     const requestFolder = folder
@@ -648,10 +701,52 @@ export function MessageView({
     return { blockedCount: result.blockedCount, document: buildMailDocument(result.html, { remote: allowRemote }) }
   }, [htmlBody, allowRemote])
 
+  // Here, above the early returns, as hooks must be. `ready` is exactly the render that
+  // shows the toolbar with Reply enabled, so the handlers below never run for a render
+  // that returned early.
+  useImperativeHandle(ref, () => {
+    const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+    // The toolbar's message group: shown once a message is open and no rows are ticked.
+    const acts = openKey !== null && !(gone && movingKey !== openKey) && !listSelecting && !actionPending
+    return {
+      reply: () => {
+        if (ready) void handleReply('reply')
+      },
+      replyAll: () => {
+        if (ready) void handleReply('replyAll')
+      },
+      forward: () => {
+        if (ready) void handleForward()
+      },
+      archive: () => {
+        if (acts) void handleArchiveToggle()
+      },
+      delete: () => {
+        if (acts) requestDelete()
+      },
+      markUnread: () => {
+        if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
+      },
+    }
+  })
+
   if (gone && movingKey !== openKey) {
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
         <span>Message removed</span>
+        {onBackToList && (
+          <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
+            Back to the list
+          </Button>
+        )}
+      </div>
+    )
+  }
+
+  if (missing !== undefined && (uid === null || folder === null)) {
+    return (
+      <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
+        <span>{missing}</span>
         {onBackToList && (
           <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
             Back to the list
@@ -685,7 +780,7 @@ export function MessageView({
   const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
   const rawDate = envelope?.date ?? headers?.date ?? ''
   // formatFullDate returns unparseable input unchanged.
-  const dateLabel = rawDate ? formatFullDate(rawDate) : ''
+  const dateLabel = rawDate ? formatFullDate(rawDate, undefined, clock) : ''
   const headerFrom = envelope ? envelope.from.map(envelopeAddress) : headers ? parseAddressList(headers.from) : null
   const headerTo = envelope ? envelope.to.map(envelopeAddress) : parseAddressList(headers?.to)
   const headerCc = envelope ? (envelope.cc ?? []).map(envelopeAddress) : parseAddressList(headers?.cc)
@@ -725,6 +820,7 @@ export function MessageView({
     beginMove()
     setActionPending(true)
     const startedAt = Date.now()
+    const undoable = undoKey?.startUndoable()
     try {
       const moved = await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
       onMessageMoved?.(currentFolder, currentUid)
@@ -740,28 +836,33 @@ export function MessageView({
           destUidValidity: moved.uidValidity,
         },
         startedAt,
+        undoable?.undoRequested ?? false,
       )
     } catch (err) {
       showActionError(err, startedAt)
     } finally {
+      undoable?.done()
       setActionPending(false)
       endMove()
     }
   }
 
-  /** No Undo without a destination UID (the server lacks UIDPLUS). */
-  function reportMoved(move: PaneMove, startedAt: number) {
+  /** No Undo without a destination UID (the server lacks UIDPLUS). `undoNow`: Z was
+   * pressed while the move was in flight. */
+  function reportMoved(move: PaneMove, startedAt: number, undoNow: boolean) {
     report({
       tone: 'neutral',
       text: describeMove(move.kind, move.destFolder),
       startedAt,
-      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => void undoMove(move) },
+      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) },
+      duration: undoSeconds * 1000,
+      runNow: undoNow,
     })
   }
 
   /** Moves `move`'s message back. Runs from its message's Undo (or a failed Undo's
-   * Retry), so only while that message shows. */
-  async function undoMove(move: PaneMove) {
+   * Retry), so only while that message shows; the message stays until it settles. */
+  async function undoMove(move: PaneMove): Promise<void> {
     if (move.newUid === null) return
     const startedAt = Date.now()
     try {
@@ -776,7 +877,7 @@ export function MessageView({
       onFoldersChanged?.()
     } catch (err) {
       // Retry only while the message can still be at `newUid`.
-      const retry = isUndoTargetGone(err) ? undefined : () => void undoMove(move)
+      const retry = isUndoTargetGone(err) ? undefined : () => undoMove(move)
       report({
         tone: 'danger',
         text: describeActionError(err),
@@ -801,6 +902,16 @@ export function MessageView({
 
   function endMove() {
     setMovingKey((moving) => (moving === currentKey ? null : moving))
+  }
+
+  /** Delete (to Trash): asks first with confirm delete "always". */
+  function requestDelete() {
+    if (!specialFolders?.trash) return
+    if (confirmDelete === 'always') {
+      setConfirmDeleteOpen(true)
+      return
+    }
+    void handleDelete()
   }
 
   async function handleDelete() {
@@ -938,7 +1049,7 @@ export function MessageView({
     const quoted =
       text === null
         ? ''
-        : `\n\n${attributionLine(original.date, original.from, undefined, undefined)}\n${text
+        : `\n\n${attributionLine(original.date, original.from, undefined, undefined, clock)}\n${text
             .split(/\r?\n/)
             .map((line) => `> ${line}`)
             .join('\n')}`
@@ -1229,7 +1340,7 @@ export function MessageView({
         )
       : null,
     specialFolders?.trash
-      ? command('delete', 'Delete', <Trash2Icon />, () => void handleDelete(), {
+      ? command('delete', 'Delete', <Trash2Icon />, requestDelete, {
           disabled: actionPending,
           fold: 'delete',
           labelled: 'actions',
@@ -1244,9 +1355,10 @@ export function MessageView({
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
     : [replyGroup, messageGroup]
   const toolbarActions = toolbarGroups.flat()
-  // Always in More; Move first.
+  // Always in More; Move and Copy to folder first, side by side (spec 020 R13).
+  const copyAction = command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))
   const menuGroups: PaneAction[][] = [
-    ...(moveAction ? [[moveAction]] : []),
+    moveAction ? [moveAction, copyAction] : [copyAction],
     [
       command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, handleForwardAsAttachment, {
         disabled: !loaded || uidValidity === undefined,
@@ -1258,9 +1370,8 @@ export function MessageView({
     [
       command('download', 'Download', <DownloadIcon />, () => void handleDownload(), { disabled: !loaded }),
       command('print', 'Print', <PrinterIcon />, handlePrint, { disabled: !loaded }),
-      command('raw', 'View raw source', null, () => void handleViewRaw()),
+      command('raw', 'View raw source', <FileCodeIcon />, () => void handleViewRaw()),
     ],
-    [command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))],
     ...(isViewingTrash
       ? [
           [
@@ -1644,6 +1755,14 @@ export function MessageView({
         folders={folders}
       />
 
+      <ConfirmDeleteDialog
+        open={confirmDeleteOpen}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteOpen(false)
+          void handleDelete()
+        }}
+      />
       <AlertDialog open={permanentDeleteOpen} onOpenChange={handlePermanentDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>

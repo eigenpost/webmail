@@ -157,7 +157,7 @@ func TestListFolders_Mapping(t *testing.T) {
 			}
 			defer s.Close(context.Background())
 
-			got, err := s.ListFolders(ctx)
+			got, _, err := s.ListFolders(ctx)
 			if err != nil {
 				t.Fatalf("ListFolders() error = %v, want nil", err)
 			}
@@ -192,7 +192,7 @@ func TestListFolders_LiveRoundTripEveryCall(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	first, err := s.ListFolders(ctx)
+	first, _, err := s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() [1] error = %v, want nil", err)
 	}
@@ -208,7 +208,7 @@ func TestListFolders_LiveRoundTripEveryCall(t *testing.T) {
 		{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Exists: 99, Unseen: 5},
 	})
 
-	second, err := s.ListFolders(ctx)
+	second, _, err := s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() [2] error = %v, want nil", err)
 	}
@@ -443,7 +443,7 @@ func TestCreateFolder(t *testing.T) {
 				return
 			}
 
-			folders, err := s.ListFolders(ctx)
+			folders, _, err := s.ListFolders(ctx)
 			if err != nil {
 				t.Fatalf("ListFolders() error = %v, want nil", err)
 			}
@@ -543,7 +543,7 @@ func TestRenameFolder(t *testing.T) {
 			}
 
 			if tt.wantRenamed {
-				folders, err := s.ListFolders(ctx)
+				folders, _, err := s.ListFolders(ctx)
 				if err != nil {
 					t.Fatalf("ListFolders() error = %v, want nil", err)
 				}
@@ -649,7 +649,7 @@ func TestDeleteFolder(t *testing.T) {
 			}
 
 			if tt.wantDeleted {
-				folders, err := s.ListFolders(ctx)
+				folders, _, err := s.ListFolders(ctx)
 				if err != nil {
 					t.Fatalf("ListFolders() error = %v, want nil", err)
 				}
@@ -691,7 +691,7 @@ func TestSubscribeUnsubscribeFolder(t *testing.T) {
 	defer s.Close(context.Background())
 
 	// Not subscribed initially.
-	folders, err := s.ListFolders(ctx)
+	folders, _, err := s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() error = %v, want nil", err)
 	}
@@ -703,7 +703,7 @@ func TestSubscribeUnsubscribeFolder(t *testing.T) {
 		t.Fatalf("SubscribeFolder() error = %v, want nil", err)
 	}
 
-	folders, err = s.ListFolders(ctx)
+	folders, _, err = s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() error = %v, want nil", err)
 	}
@@ -715,7 +715,7 @@ func TestSubscribeUnsubscribeFolder(t *testing.T) {
 		t.Fatalf("UnsubscribeFolder() error = %v, want nil", err)
 	}
 
-	folders, err = s.ListFolders(ctx)
+	folders, _, err = s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() error = %v, want nil", err)
 	}
@@ -751,7 +751,7 @@ func TestListFolders_NoListExtended_OmitsSubscribedAttribute(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	folders, err := s.ListFolders(ctx)
+	folders, _, err := s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() error = %v, want nil (must not fail just because LIST-EXTENDED is unavailable)", err)
 	}
@@ -788,7 +788,7 @@ func TestListFolders_UsesListStatusWhenAvailable(t *testing.T) {
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
 
-	got, err := s.ListFolders(ctx)
+	got, _, err := s.ListFolders(ctx)
 	if err != nil {
 		t.Fatalf("ListFolders() error = %v", err)
 	}
@@ -866,5 +866,55 @@ func TestFolderMutations_NoStatusWithoutListStatus(t *testing.T) {
 	}
 	if !srv.HasFolder("Projects.2026") {
 		t.Errorf("folder Projects.2026 not created (commands: %v)", srv.Lines())
+	}
+}
+
+// TestListFolders_SubscriptionKnown pins specs/020 contracts/preferences.md
+// "Folders reply": ListFolders reports subscriptionKnown=true (and the
+// server's "\Subscribed") exactly when it asked LIST RETURN (SUBSCRIBED),
+// i.e. when the server advertises LIST-EXTENDED; otherwise false with no
+// "\Subscribed" anywhere (Greenmail's case).
+func TestListFolders_SubscriptionKnown(t *testing.T) {
+	tests := []struct {
+		name           string
+		extraCaps      []string
+		wantKnown      bool
+		wantSubscribed bool
+	}{
+		{name: "LIST-EXTENDED", extraCaps: []string{"LIST-EXTENDED"}, wantKnown: true, wantSubscribed: true},
+		{name: "no LIST-EXTENDED", wantKnown: false, wantSubscribed: false},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			initial := []fakeFolder{
+				{Name: "INBOX", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Subscribed: true},
+				{Name: "Newsletters", Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1},
+			}
+			caps := append(append([]string{}, defaultFakeCapabilities...), tt.extraCaps...)
+			srv := newFakeIMAPServer(t, withFolders(initial), withCapabilities(caps))
+			defer srv.Close()
+
+			s := &Session{}
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+			if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+				t.Fatalf("Connect() error = %v, want nil", err)
+			}
+			defer s.Close(context.Background())
+
+			folders, known, err := s.ListFolders(ctx)
+			if err != nil {
+				t.Fatalf("ListFolders() error = %v, want nil", err)
+			}
+			if known != tt.wantKnown {
+				t.Errorf("subscriptionKnown = %v, want %v", known, tt.wantKnown)
+			}
+			if got := folderHasAttr(folders, "INBOX", `\Subscribed`); got != tt.wantSubscribed {
+				t.Errorf("INBOX \\Subscribed = %v, want %v; got %+v", got, tt.wantSubscribed, folders)
+			}
+			if folderHasAttr(folders, "Newsletters", `\Subscribed`) {
+				t.Errorf("Newsletters unexpectedly \\Subscribed; got %+v", folders)
+			}
+		})
 	}
 }

@@ -1,7 +1,7 @@
 import { render as rtlRender, screen, fireEvent, within, type RenderOptions } from '@testing-library/react'
 import { createRef, useState, type ReactElement, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
 import { NotifyProvider } from '@/components/notice-host'
 import { ApiError } from '@/lib/api'
@@ -361,7 +361,7 @@ describe('ComposeView', () => {
     render(
       <Routes>
         <Route path="/" element={<ComposeView accountId="acct-1" fromAddress="alice@example.com" onClose={vi.fn()} />} />
-        <Route path="/accounts/acct-1" element={<p>Account acct-1 settings</p>} />
+        <Route path="/settings/accounts/acct-1" element={<p>Account acct-1 settings</p>} />
       </Routes>,
     )
 
@@ -690,5 +690,78 @@ describe('ComposeView', () => {
       fireEvent.click(screen.getByRole('button', { name: /send/i }))
       expect(send.mock.calls[0][0].attachOriginal).toBeUndefined()
     })
+  })
+})
+
+describe('ComposeView focus on opening (spec 020 R13)', () => {
+  const origin = (action: 'reply' | 'forward') => ({ folder: 'INBOX', uid: 7, uidValidity: 3, action })
+
+  beforeEach(() => {
+    mockedUseSendMessage.mockReturnValue(makeResult({}))
+  })
+
+  it('a new message starts in To', () => {
+    renderCompose()
+    expect(screen.getByLabelText('To')).toHaveFocus()
+  })
+
+  it('a reply starts in the body, above the quote', () => {
+    renderCompose({
+      initialValues: { to: 'bob@example.com', subject: 'Re: Hi', body: '\n\nOn Monday, Bob wrote:\n> hi', origin: origin('reply') },
+    })
+
+    const body = screen.getByLabelText('Message') as HTMLTextAreaElement
+    expect(body).toHaveFocus()
+    expect(body.selectionStart).toBe(0)
+    expect(body.selectionEnd).toBe(0)
+    expect(body.scrollTop).toBe(0)
+  })
+
+  it('a reply all starts in the body too', () => {
+    renderCompose({
+      initialValues: {
+        to: 'bob@example.com',
+        cc: 'carol@example.org',
+        subject: 'Re: Hi',
+        body: '\n\n> hi',
+        origin: origin('reply'),
+      },
+    })
+
+    const body = screen.getByLabelText('Message') as HTMLTextAreaElement
+    expect(body).toHaveFocus()
+    expect(body.selectionStart).toBe(0)
+  })
+
+  it('a reply to no one (own sent message) still starts in the body', () => {
+    renderCompose({ initialValues: { subject: 'Re: Hi', body: '\n\n> hi', origin: origin('reply') } })
+    expect(screen.getByLabelText('Message')).toHaveFocus()
+  })
+
+  it('a forward starts in To', () => {
+    renderCompose({ initialValues: { subject: 'Fwd: Hi', body: '\n\n---------- Forwarded message', origin: origin('forward') } })
+    expect(screen.getByLabelText('To')).toHaveFocus()
+  })
+
+  it('a draft without recipients starts in To', () => {
+    renderCompose({ initialValues: { subject: 'Plans', body: 'Half written' } })
+    expect(screen.getByLabelText('To')).toHaveFocus()
+  })
+
+  it('a draft with recipients starts in the body', () => {
+    renderCompose({ initialValues: { to: 'bob@example.com', subject: 'Plans', body: 'Half written' } })
+    const body = screen.getByLabelText('Message') as HTMLTextAreaElement
+    expect(body).toHaveFocus()
+    expect(body.selectionStart).toBe(0)
+  })
+
+  it('focuses once: a later render leaves focus where the person put it', () => {
+    const { rerender } = renderCompose()
+    const subject = screen.getByLabelText('Subject')
+    subject.focus()
+
+    rerender(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} isFullScreen={false} />)
+
+    expect(subject).toHaveFocus()
   })
 })

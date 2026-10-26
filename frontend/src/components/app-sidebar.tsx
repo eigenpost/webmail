@@ -37,6 +37,8 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   foldersLoading: FolderListProps['loading']
   foldersError: FolderListProps['error']
   selectedFolder: string | null
+  /** Each folder's URL: folders render as links to it (spec 020 R9). */
+  folderHref?: FolderListProps['folderHref']
   onSelectFolder: (folderName: string) => void
   onCompose: () => void
 }
@@ -47,6 +49,7 @@ export function AppSidebar({
   foldersLoading,
   foldersError,
   selectedFolder,
+  folderHref,
   onSelectFolder,
   onCompose,
   ...props
@@ -98,6 +101,7 @@ export function AppSidebar({
               loading={foldersLoading}
               error={foldersError}
               selectedFolder={selectedFolder}
+              folderHref={folderHref}
               onSelectFolder={(folderName) => {
                 setOpenMobile(false)
                 onSelectFolder(folderName)

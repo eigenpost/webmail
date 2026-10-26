@@ -4,6 +4,7 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
 	"sort"
 	"sync"
@@ -29,6 +30,12 @@ type fakeStore struct {
 	sessions      map[string]Session             // by token
 	recoveryLog   []RecoveryActionRecord
 	trusted       map[string]map[string]time.Time // user ID -> address -> created
+	prefs         map[string]fakePreferences      // by user ID
+}
+
+type fakePreferences struct {
+	doc     Preferences
+	updated time.Time
 }
 
 func newFakeStore() *fakeStore {
@@ -39,6 +46,7 @@ func newFakeStore() *fakeStore {
 		recoveryCodes: make(map[string][]RecoveryCode),
 		sessions:      make(map[string]Session),
 		trusted:       make(map[string]map[string]time.Time),
+		prefs:         make(map[string]fakePreferences),
 	}
 }
 
@@ -526,4 +534,51 @@ func (f *fakeStore) RemoveTrustedSender(ctx context.Context, userID string, addr
 
 	delete(f.trusted[userID], address)
 	return nil
+}
+
+func (f *fakeStore) GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	row, ok := f.prefs[userID]
+	if !ok {
+		return Preferences{}, nil, nil
+	}
+	updated := row.updated
+	return clonePreferences(row.doc), &updated, nil
+}
+
+// PatchPreferences holds the store's lock across read, merge and write,
+// matching the Postgres row lock.
+func (f *fakeStore) PatchPreferences(ctx context.Context, userID string, patch map[string]json.RawMessage) (Preferences, *time.Time, error) {
+	if len(patch) == 0 {
+		return f.GetPreferences(ctx, userID)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if _, ok := f.users[userID]; !ok {
+		return nil, nil, fmt.Errorf("fakeStore: patch preferences: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	merged, err := MergePreferences(f.prefs[userID].doc, patch)
+	if err != nil {
+		return nil, nil, err
+	}
+	updated := time.Now()
+	f.prefs[userID] = fakePreferences{doc: merged, updated: updated}
+	return clonePreferences(merged), &updated, nil
+}
+
+func clonePreferences(p Preferences) Preferences {
+	out := make(Preferences, len(p))
+	for k, v := range p {
+		out[k] = v
+	}
+	return out
 }

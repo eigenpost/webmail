@@ -8,7 +8,8 @@ import type { NoticeTone } from '@/components/ui/notice'
 
 export interface NoticeAction {
   label: string
-  onAction: () => void
+  /** A promise keeps the message, its button busy, until it settles; then it closes. */
+  onAction: () => void | Promise<void>
 }
 
 export interface NotifyInput {
@@ -19,6 +20,9 @@ export interface NotifyInput {
   duration?: number
   /** When the action behind this message began (ms since epoch). Default now. */
   startedAt?: number
+  /** Runs `action` as soon as the message shows: Z was pressed while the move it
+   * reports was still in flight (`UndoKey.startUndoable`). */
+  runNow?: boolean
 }
 
 /** Shows `input`; returns a function that closes this message if it is still shown
@@ -56,6 +60,35 @@ export const NotifyContext = createContext<Notify | null>(null)
 
 /** Where the mailbox wants the message drawn; `null` means the fixed fallback. */
 export const NoticeTargetContext = createContext<((element: HTMLElement | null) => void) | null>(null)
+
+/** A move whose reply hasn't arrived yet, as far as the Z shortcut is concerned. */
+export interface UndoableMove {
+  /** Z was pressed for this move while it was in flight: report it with `runNow`. */
+  readonly undoRequested: boolean
+  /** The reply arrived (or the move failed); Z no longer waits on this move. */
+  done: () => void
+}
+
+/** The Z shortcut (spec 020 R13, R14): undoes the latest move, waiting for its reply if
+ * it is still in flight, else runs the shown message's Undo. */
+export interface UndoKey {
+  /** Marks the latest move in flight for Undo, else runs the shown message's action
+   * when it is Undo, as its button would; false when there is neither. */
+  undoCurrent: () => boolean
+  /** Call as a move starts; call `done` once its reply is handled. */
+  startUndoable: () => UndoableMove
+  /** A screen that handles Z calls this while mounted, so Undo buttons show the key;
+   * returns the unregister function. */
+  registerUndoKey: () => () => void
+}
+
+/** Stable across renders. */
+export const UndoKeyContext = createContext<UndoKey | null>(null)
+
+/** The Z shortcut's handle, or `null` outside a `NotifyProvider`. */
+export function useUndoKey(): UndoKey | null {
+  return useContext(UndoKeyContext)
+}
 
 export function useNotify(): Notify {
   const notify = useContext(NotifyContext)

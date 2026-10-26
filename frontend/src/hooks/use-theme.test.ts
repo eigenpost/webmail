@@ -31,6 +31,11 @@ describe('useTheme with blocked storage (F26)', () => {
     expect(result.current.theme).toBe('light')
 
     act(() => result.current.setTheme('dark'))
-    expect(window.localStorage.getItem('imapio-theme')).toBe('dark')
+    expect(JSON.parse(window.localStorage.getItem('imapio-preferences') ?? '{}')).toEqual({
+      prefs: {},
+      pending: { theme: 'dark' },
+      owner: null,
+    })
+    expect(window.localStorage.getItem('imapio-theme')).toBeNull()
   })
 })

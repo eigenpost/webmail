@@ -1,4 +1,5 @@
 import { useSyncExternalStore } from 'react'
+import { usePreference } from '@/hooks/use-preference'
 
 /** What the mailbox renders at the current width (spec 015, contracts/layout.md):
  * `phone` < 768 px (sheet navigation, one pane), `tablet` 768–1023 px (icon rail, one
@@ -27,4 +28,12 @@ function subscribe(onChange: () => void): () => void {
 
 export function useLayoutMode(): LayoutMode {
   return useSyncExternalStore(subscribe, currentMode, () => 'desktop')
+}
+
+/** One pane at a time (list, message or compose, with Back): below 1024 px, and at
+ * every width when the reading pane is off (spec 020 R11). */
+export function useSinglePane(): boolean {
+  const layoutMode = useLayoutMode()
+  const readingPane = usePreference('readingPane')
+  return layoutMode !== 'desktop' || readingPane === 'off'
 }

@@ -11,6 +11,9 @@ export interface MessageListProps {
   /** The row opened: its `folder` is the one the message lives in (a search result's
    * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
   onSelectMessage: (row: ListRow) => void
+  /** The row a held J/K has reached (spec 020 R13): drawn as the open row and kept in
+   * view until it opens. */
+  highlightKey?: string | null
   specialFolders?: SpecialFolders | null
   /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
    * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
@@ -32,7 +35,7 @@ export interface MessageListProps {
    * results while a search is shown), each with the folder it lives in — so
    * `message-view.tsx`'s Previous/Next can step through the same order and open each
    * neighbour in its own folder. `showingSearch` says the rows are search results. */
-  onMessagesChanged?: (rows: ListRow[], showingSearch: boolean) => void
+  onMessagesChanged?: (rows: ListRow[], showingSearch: boolean, loading: boolean) => void
   /** Fired after this component's own row-level read/unread toggle succeeds, with the
    * message's new read state — `App.tsx` uses this (alongside `message-view.tsx`'s
    * "Mark unread" button) to keep its explicit-unread protection set in sync, so
@@ -72,11 +75,29 @@ export interface MessageListHandle {
   uidValidityChanged: (folder?: string) => void
   /** The reading pane's Undo moved `folder:uid` back after `removeMessage` dropped it;
    * it is now `newUid` (the old one when `null`) in `folder`. Puts the row back where
-   * it was removed from, while the list shows that folder (or the same search). */
-  restoreMessage: (folder: string, uid: number, newUid: number | null, uidValidity?: number) => void
+   * it was removed from, while the list shows that folder (or the same search).
+   * `opened` is the message as the pane opened it, for a row a live removal dropped
+   * before `removeMessage` could keep it. */
+  restoreMessage: (
+    folder: string,
+    uid: number,
+    newUid: number | null,
+    uidValidity?: number,
+    opened?: MessageSummary,
+  ) => void
   /** Reloads the folder from its first page if that page failed and no rows are
    * shown (the mail server came back, spec 013); otherwise does nothing. */
   reloadIfFailed: () => void
+  /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
+   * is shown. */
+  focusSearch: () => void
+  /** Focuses the open row, else the last focused one, else the first; false when the
+   * list shows no rows. */
+  focusList: () => boolean
+  /** The E # U X shortcuts (spec 020 R13) on `target`'s row, else the row that has
+   * focus, through the row's own handlers (confirm delete and Undo apply). False when
+   * there is no such row shown. */
+  rowAction: (action: RowAction, target?: { folder: string; uid: number }) => boolean
   /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */
@@ -124,6 +145,10 @@ export type MessageSelection = Map<string, BulkTarget>
  * can contain a mix of read and unread (or flagged/unflagged) messages with no single
  * "opposite" to toggle to. */
 export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete'
+
+/** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (or
+ * restores in Trash), U toggles read, X ticks. */
+export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect'
 
 /** The kind of a single-message move, which drives the bottom message's wording. */
 export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved'

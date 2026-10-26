@@ -89,7 +89,7 @@ describe('CredentialUpdateDialog', () => {
   it('reports "Credentials updated" in the bottom message once the dialog has closed', async () => {
     vi.mocked(updateAccountCredentials).mockResolvedValueOnce(undefined)
 
-    /** As account-detail-view.tsx mounts it: `onOpenChange` drives `open`. */
+    /** As account-settings-section.tsx mounts it: `onOpenChange` drives `open`. */
     function Host() {
       const [open, setOpen] = useState(true)
       return (

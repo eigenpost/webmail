@@ -2,8 +2,10 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/jackc/pgx/v5"
@@ -13,9 +15,10 @@ import (
 
 // PostgresStore is the pgx-backed Store implementation against the schema
 // created by backend/migrations/ (0001_account_management,
-// 0002_sign_in_address, 0003_trusted_senders). Every query touching a User-owned table is
-// parameterized by that owning User's ID as part of the SQL itself
-// (research.md §7) -- never fetched unscoped and filtered in Go.
+// 0002_sign_in_address, 0003_trusted_senders, 0004_user_preferences). Every
+// query touching a User-owned table is parameterized by that owning User's
+// ID as part of the SQL itself (research.md §7) -- never fetched unscoped
+// and filtered in Go.
 type PostgresStore struct {
 	pool *pgxpool.Pool
 }
@@ -589,4 +592,95 @@ func (s *PostgresStore) RemoveTrustedSender(ctx context.Context, userID string, 
 		return fmt.Errorf("auth: postgres: remove trusted sender: %w", err)
 	}
 	return nil
+}
+
+func (s *PostgresStore) GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error) {
+	var data []byte
+	var updated time.Time
+	err := s.pool.QueryRow(ctx,
+		`SELECT prefs, updated_at FROM user_preferences WHERE user_id = $1`,
+		userID,
+	).Scan(&data, &updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Preferences{}, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: get preferences: %w", err)
+	}
+	prefs, err := decodePreferences(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: get preferences: %w", err)
+	}
+	return prefs, &updated, nil
+}
+
+// sqlstateForeignKeyViolation is what inserting a user_preferences row for
+// a user_id that isn't in users raises.
+const sqlstateForeignKeyViolation = "23503"
+
+// PatchPreferences makes sure userID has a row, locks it (SELECT ... FOR
+// UPDATE), merges in Go with MergePreferences -- the same code the fake
+// store runs, so validation and the size limit are measured one way -- and
+// writes the result, all in one transaction. A concurrent patch waits for
+// the lock and then merges into this one's result, so patches to different
+// fields both survive. A refused patch rolls back, leaving no row behind.
+func (s *PostgresStore) PatchPreferences(ctx context.Context, userID string, patch map[string]json.RawMessage) (prefs Preferences, updatedAt *time.Time, err error) {
+	if len(patch) == 0 {
+		return s.GetPreferences(ctx, userID)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: begin: %w", err)
+	}
+	defer func() {
+		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("auth: postgres: patch preferences: rollback: %w", rbErr))
+		}
+	}()
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO user_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+		userID,
+	); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateForeignKeyViolation {
+			return nil, nil, fmt.Errorf("auth: postgres: patch preferences: user %q not found: %w", userID, ErrUserNotFound)
+		}
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: %w", err)
+	}
+
+	var data []byte
+	if err := tx.QueryRow(ctx,
+		`SELECT prefs FROM user_preferences WHERE user_id = $1 FOR UPDATE`,
+		userID,
+	).Scan(&data); err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: lock: %w", err)
+	}
+	stored, err := decodePreferences(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: %w", err)
+	}
+
+	merged, err := MergePreferences(stored, patch)
+	if err != nil {
+		return nil, nil, err
+	}
+	encoded, err := EncodePreferences(merged)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var updated time.Time
+	if err := tx.QueryRow(ctx,
+		`UPDATE user_preferences SET prefs = $2::jsonb, updated_at = now()
+		 WHERE user_id = $1 RETURNING updated_at`,
+		userID, string(encoded),
+	).Scan(&updated); err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: update: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: commit: %w", err)
+	}
+	return merged, &updated, nil
 }

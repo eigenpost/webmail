@@ -2,6 +2,7 @@ import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageHeader, type HeaderAddress, type MessageHeaderProps } from '@/components/message-header'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { PreferencesContext } from '@/context/preferences-context'
 
 const me: HeaderAddress = { name: '', email: 'me@example.com' }
 const alice: HeaderAddress = { name: 'Alice', email: 'alice@example.com' }
@@ -122,5 +123,35 @@ describe('MessageHeader (spec 019 R6)', () => {
     renderHeader({ from: null })
     expect(screen.queryByText('Alice')).not.toBeInTheDocument()
     expect(screen.queryByText('Unknown sender')).not.toBeInTheDocument()
+  })
+})
+
+describe('MessageHeader recipients preference (spec 020 R11)', () => {
+  function renderExpanded(recipientsExpanded: boolean) {
+    return render(
+      <PreferencesContext value={{ preferences: { recipientsExpanded }, setPreference: vi.fn(), resetLayout: vi.fn() }}>
+        <MessageHeader subject="Plans" from={[alice]} to={[me, bob]} cc={[carol]} date={SENT} ownAddresses={['me@example.com']} />
+      </PreferencesContext>,
+    )
+  }
+
+  it('expanded: the full To and Cc show when the message opens', () => {
+    renderExpanded(true)
+
+    const toggle = screen.getByRole('button', { expanded: true })
+    expect(toggle).toHaveAttribute('aria-controls')
+    expect(screen.getByText('bob@example.org', { exact: false })).toBeInTheDocument()
+    expect(screen.getByText('carol@example.net', { exact: false })).toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument()
+    expect(screen.queryByText('carol@example.net', { exact: false })).not.toBeInTheDocument()
+  })
+
+  it('collapsed (default): only the summary shows', () => {
+    renderExpanded(false)
+
+    expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument()
+    expect(screen.queryByText('carol@example.net', { exact: false })).not.toBeInTheDocument()
   })
 })

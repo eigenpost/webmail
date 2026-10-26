@@ -26,12 +26,14 @@ import {
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
+import type { MouseEvent } from 'react'
 import { ApiError } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { usePreference } from '@/hooks/use-preference'
 import { cn } from '@/lib/utils'
 
 export interface FolderListProps {
@@ -39,6 +41,9 @@ export interface FolderListProps {
   loading: boolean
   error: ApiError | Error | null
   selectedFolder: string | null
+  /** Each folder's URL: with it, folders are links (a plain click still goes through
+   * `onSelectFolder`; a modified or middle click is the browser's). */
+  folderHref?: (folderName: string) => string
   onSelectFolder: (folderName: string) => void
 }
 
@@ -60,8 +65,10 @@ function showsUnreadCount(role: FolderRole | null): boolean {
   return role === 'inbox' || role === null
 }
 
-export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
+export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder }: FolderListProps) {
   const iconOnly = useIconRail()
+  // Unread counts off (spec 020 R11): no badge and no count in the name.
+  const unreadCounts = usePreference('unreadCounts')
 
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list
   // has loaded once, a `refetch()` (fired after every mark-read/unread, archive, or
@@ -119,7 +126,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
         const isSelected = folder.name === selectedFolder
         const role = folderRole(folder.name, folder.attributes)
         const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
-        const unread = showsUnreadCount(role) ? folder.unseen : 0
+        const unread = unreadCounts && showsUnreadCount(role) ? folder.unseen : 0
         const label = folderDisplayName(folder.name, role)
         const count = unread > 99 ? '99+' : String(unread)
         return (
@@ -128,15 +135,22 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
               aria-label={unread > 0 ? `${label}, ${unread} unread` : label}
-              onClick={() => onSelectFolder(folder.name)}
+              render={folderHref ? <a href={folderHref(folder.name)} /> : undefined}
+              onClick={(event: MouseEvent) => {
+                if (folderHref && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+                  return
+                }
+                event.preventDefault()
+                onSelectFolder(folder.name)
+              }}
               tooltip={{ children: label, hidden: !iconOnly }}
-              className={cn(RAIL_BUTTON, !iconOnly && unread > 0 && 'pr-10')}
+              className={cn(RAIL_BUTTON, !iconOnly && 'compact:not-pointer-coarse:h-8', !iconOnly && unread > 0 && 'pr-10')}
             >
               <Icon />
               {!iconOnly && <span title={label !== folder.name ? folder.name : undefined}>{label}</span>}
             </SidebarMenuButton>
             {!iconOnly && unread > 0 && (
-              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5 text-xs">
+              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5 text-xs compact:not-pointer-coarse:top-1.5">
                 {count}
               </SidebarMenuBadge>
             )}

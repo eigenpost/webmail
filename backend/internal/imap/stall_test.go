@@ -40,7 +40,7 @@ func TestOnStall_FiresOnceOnSilentCommand(t *testing.T) {
 
 	reqCtx, cancel := context.WithTimeout(ctx, 400*time.Millisecond)
 	defer cancel()
-	if _, err := s.ListFolders(reqCtx); err == nil {
+	if _, _, err := s.ListFolders(reqCtx); err == nil {
 		t.Fatal("ListFolders() on a silent server = nil, want an error")
 	}
 	if n := stalls.Load(); n != 1 {

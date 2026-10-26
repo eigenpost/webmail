@@ -3,6 +3,7 @@ import { StrictMode, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
+import { MemoryRouter } from 'react-router'
 import type { MessageListResponse, MessageSummary } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
@@ -15,9 +16,18 @@ import { fetchPreviews, listMessages } from '@/lib/api'
 const mockedListMessages = vi.mocked(listMessages)
 const mockedFetchPreviews = vi.mocked(fetchPreviews)
 
+/** The app's router (the search lives in the URL) and its bottom-message slot. */
+function Providers({ children }: { children: ReactNode }) {
+  return (
+    <MemoryRouter>
+      <NotifyProvider>{children}</NotifyProvider>
+    </MemoryRouter>
+  )
+}
+
 /** The list reports results through the bottom message. */
 function render(ui: ReactNode, options?: RenderOptions) {
-  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+  return rtlRender(ui, { wrapper: Providers, ...options })
 }
 
 const BASE = Date.UTC(2026, 6, 1)
@@ -183,7 +193,7 @@ describe('MessageListBody (scroll component)', () => {
     expect(observer?.options?.rootMargin).toBe('600px')
   })
 
-  it('ArrowDown moves focus to the next row and scrolls it into view', async () => {
+  it('ArrowDown moves focus to the next row, scrolling only the list (never the page)', async () => {
     const scrollIntoView = vi.spyOn(Element.prototype, 'scrollIntoView')
     mockedListMessages.mockResolvedValueOnce(page(200, 3))
     renderList()
@@ -195,8 +205,8 @@ describe('MessageListBody (scroll component)', () => {
 
     expect(document.activeElement).toBe(second)
     expect(second).toHaveAttribute('tabindex', '0')
-    expect(scrollIntoView).toHaveBeenCalledTimes(1)
-    expect(scrollIntoView.mock.contexts[0]).toBe(second)
+    // The whole row is brought into the list's viewport by its own scrollTop.
+    expect(scrollIntoView).not.toHaveBeenCalled()
   })
 })
 

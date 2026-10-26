@@ -32,9 +32,14 @@ const maxFolderNameLength = 255
 // select-ability), but STATUS is not issued against them since \Noselect
 // mailboxes are, by definition, not addressable that way; such folders are
 // reported with zero-value Exists/Unseen/UIDValidity.
-func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
+//
+// subscriptionKnown reports whether the LIST asked for subscription state
+// (RETURN (SUBSCRIBED), only sent to LIST-EXTENDED/IMAP4rev2 servers). When
+// false, no folder carries "\Subscribed" and its absence means nothing
+// (specs/020 contracts/preferences.md, "Folders reply").
+func (s *Session) ListFolders(ctx context.Context) (folders []Folder, subscriptionKnown bool, err error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, false, err
 	}
 
 	// With LIST-STATUS (RFC 5819, folded into IMAP4rev2) the counts come
@@ -42,12 +47,12 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 	// folder -- on Gmail that is the difference between one command and a
 	// dozen-plus sequential ones on every folder-pane load.
 	withStatus := s.listStatusAvailable(ctx)
-	listData, err := s.listMailboxes(ctx, withStatus)
+	listData, subscriptionKnown, err := s.listMailboxes(ctx, withStatus)
 	if err != nil {
-		return nil, fmt.Errorf("imap: list folders: %w", err)
+		return nil, false, fmt.Errorf("imap: list folders: %w", err)
 	}
 
-	folders := make([]Folder, 0, len(listData))
+	folders = make([]Folder, 0, len(listData))
 	for _, ld := range listData {
 		f, noSelect := folderFromListData(ld)
 
@@ -74,7 +79,7 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 				applyStatus(&f, statusData)
 			case isCtxErr(err):
 				s.logger().Info("imap: list folders: status canceled", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
-				return nil, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, err)
+				return nil, false, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, err)
 			case errors.As(err, &imapErr) && imapErr.Code == imap.ResponseCodeNonExistent:
 				// Observed live against Gmail: its "[Gmail]" namespace
 				// container (parent of "[Gmail]/All Mail",
@@ -89,16 +94,16 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 				f.Attributes = append(f.Attributes, string(imap.MailboxAttrNoSelect))
 			default:
 				s.logger().Error("imap: list folders: STATUS failed", "accountID", s.AccountID, "folder", ld.Mailbox, "error", err)
-				return nil, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, &ErrUnavailable{Err: err})
+				return nil, false, fmt.Errorf("imap: list folders: status %q: %w", ld.Mailbox, &ErrUnavailable{Err: err})
 			}
 		}
 
 		folders = append(folders, f)
 	}
 
-	s.logger().Debug("imap: listed folders", "accountID", s.AccountID, "count", len(folders))
+	s.logger().Debug("imap: listed folders", "accountID", s.AccountID, "count", len(folders), "subscriptionKnown", subscriptionKnown)
 
-	return folders, nil
+	return folders, subscriptionKnown, nil
 }
 
 // listMailboxes issues the single LIST behind ListFolders and
@@ -107,8 +112,10 @@ func (s *Session) ListFolders(ctx context.Context) ([]Folder, error) {
 // them), plus MESSAGES/UNSEEN/UIDVALIDITY when withStatus is set and the
 // server supports LIST-STATUS. Resolving a special folder needs no counts,
 // so it passes withStatus=false and costs one round trip (specs/009: draft
-// autosave resolves Drafts on every save).
-func (s *Session) listMailboxes(ctx context.Context, withStatus bool) ([]*imap.ListData, error) {
+// autosave resolves Drafts on every save). subscribed reports whether
+// RETURN (SUBSCRIBED) was requested, i.e. whether "\Subscribed" in the
+// result is meaningful.
+func (s *Session) listMailboxes(ctx context.Context, withStatus bool) (listData []*imap.ListData, subscribed bool, err error) {
 	// ReturnSubscribed (RFC 5258 LIST-EXTENDED "RETURN (SUBSCRIBED)",
 	// research.md §4) surfaces "\Subscribed" in each ListData.Attrs alongside
 	// the attributes already collected below, so Folder.Attributes carries
@@ -142,7 +149,6 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) ([]*imap.L
 		listOptions.ReturnStatus = &imap.StatusOptions{NumMessages: true, NumUnseen: true, UIDValidity: true}
 	}
 
-	var listData []*imap.ListData
 	if err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		data, err := c.List("", "*", listOptions).Collect()
 		if err != nil {
@@ -153,19 +159,19 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) ([]*imap.L
 	}); err != nil {
 		if isCtxErr(err) {
 			s.logger().Info("imap: list folders: canceled", "accountID", s.AccountID, "error", err)
-			return nil, err
+			return nil, false, err
 		}
 		s.logger().Error("imap: list folders: LIST failed", "accountID", s.AccountID, "error", err)
-		return nil, &ErrUnavailable{Err: err}
+		return nil, false, &ErrUnavailable{Err: err}
 	}
-	return listData, nil
+	return listData, listOptions != nil && listOptions.ReturnSubscribed, nil
 }
 
 // listFolderNames is one LIST mapped to Folders without counts: for
 // callers that only need names, delimiters and attributes, so a server
 // without LIST-STATUS isn't sent a STATUS per folder (specs/011 B22).
 func (s *Session) listFolderNames(ctx context.Context) ([]Folder, error) {
-	listData, err := s.listMailboxes(ctx, false)
+	listData, _, err := s.listMailboxes(ctx, false)
 	if err != nil {
 		return nil, err
 	}

@@ -160,11 +160,10 @@ export function TwoFactorSettings() {
 
   return (
     <div className="flex flex-col gap-4">
-      <header>
-        <h2 className="text-base font-semibold">Two-factor authentication</h2>
-        <p className="text-sm text-muted-foreground">
-          Add a second step to your login using an authenticator app.
-        </p>
+      <h2 className="text-lg font-semibold">Security</h2>
+      <header className="flex flex-col gap-0.5">
+        <h3 className="text-sm font-semibold">Two-factor authentication</h3>
+        <p className="text-xs text-muted-foreground">A second step when you sign in, from an authenticator app.</p>
       </header>
 
       {errorMessage && (
@@ -175,7 +174,6 @@ export function TwoFactorSettings() {
 
       {status === 'inactive' && (
         <div className="flex flex-col gap-3">
-          <p className="text-sm text-muted-foreground">Two-factor authentication is currently off.</p>
           <Button type="button" onClick={handleStartEnroll} disabled={busy} className="self-start">
             {busy ? 'Starting…' : 'Enable two-factor authentication'}
           </Button>

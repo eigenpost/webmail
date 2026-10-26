@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
@@ -8,9 +8,13 @@ import {
   NoticeTargetContext,
   NotifyContext,
   replaces,
+  UndoKeyContext,
   type NoticeSlotMessage,
   type Notify,
+  type UndoableMove,
+  type UndoKey,
 } from '@/context/notify-context'
+import { usePreference } from '@/hooks/use-preference'
 import { cn } from '@/lib/utils'
 
 /**
@@ -27,10 +31,83 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [shown, setShown] = useState<NoticeSlotMessage | null>(null)
   const [target, setTarget] = useState<HTMLElement | null>(null)
   const lastId = useRef(0)
+  // The message shown, for the Z shortcut, and the ids whose action already ran (an
+  // action runs once, from its button or from Z).
+  const shownRef = useRef<NoticeSlotMessage | null>(null)
+  useEffect(() => {
+    shownRef.current = shown
+  }, [shown])
+  const ran = useRef(new Set<number>())
+  // Screens handling Z right now (the mail screen).
+  const [undoKeyScreens, setUndoKeyScreens] = useState(0)
+  // The message whose action is running (an Undo waiting on the server).
+  const [busyId, setBusyId] = useState<number | null>(null)
+  // Moves in flight, oldest first: Z waits for the latest one's reply (R14).
+  const inFlight = useRef<{ undoRequested: boolean }[]>([])
 
   const close = useCallback((id: number) => {
     setShown((current) => (current?.id === id ? null : current))
   }, [])
+
+  /** Runs `message`'s action once. One that returns a promise keeps the message, busy,
+   * until it settles: it closes on success; a failure reports itself (spec 014). */
+  const runAction = useCallback(
+    (message: NoticeSlotMessage) => {
+      if (!message.action || ran.current.has(message.id)) return
+      ran.current.add(message.id)
+      const result = message.action.onAction()
+      if (!(result instanceof Promise)) {
+        close(message.id)
+        return
+      }
+      setBusyId(message.id)
+      result
+        .then(
+          () => close(message.id),
+          (err: unknown) => {
+            // Not settled: the button works again.
+            console.error('Notice action failed', err)
+            ran.current.delete(message.id)
+          },
+        )
+        .finally(() => setBusyId((current) => (current === message.id ? null : current)))
+    },
+    [close],
+  )
+
+  const undoKey = useMemo<UndoKey>(
+    () => ({
+      undoCurrent: () => {
+        const pending = inFlight.current.findLast((move) => !move.undoRequested)
+        if (pending) {
+          pending.undoRequested = true
+          return true
+        }
+        const message = shownRef.current
+        if (message?.action?.label !== 'Undo' || ran.current.has(message.id)) return false
+        runAction(message)
+        return true
+      },
+      startUndoable: () => {
+        const entry = { undoRequested: false }
+        inFlight.current.push(entry)
+        const move: UndoableMove = {
+          get undoRequested() {
+            return entry.undoRequested
+          },
+          done: () => {
+            inFlight.current = inFlight.current.filter((candidate) => candidate !== entry)
+          },
+        }
+        return move
+      },
+      registerUndoKey: () => {
+        setUndoKeyScreens((count) => count + 1)
+        return () => setUndoKeyScreens((count) => count - 1)
+      },
+    }),
+    [runAction],
+  )
 
   const notify = useCallback<Notify>(
     (input) => {
@@ -44,19 +121,32 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
         startedAt: input.startedAt ?? Date.now(),
       }
       setShown((current) => (replaces(current, next) ? next : current))
+      if (input.runNow) runAction(next)
       return () => close(next.id)
     },
-    [close],
+    [close, runAction],
   )
 
-  const host = shown && <NoticeHost key={shown.id} message={shown} onClose={close} fixed={target === null} />
+  const host = shown && (
+    <NoticeHost
+      key={shown.id}
+      message={shown}
+      onClose={close}
+      onAction={runAction}
+      busy={busyId === shown.id}
+      undoKeyShown={undoKeyScreens > 0}
+      fixed={target === null}
+    />
+  )
 
   return (
     <NotifyContext value={notify}>
-      <NoticeTargetContext value={setTarget}>
-        {children}
-        {target === null ? host : createPortal(host, target)}
-      </NoticeTargetContext>
+      <UndoKeyContext value={undoKey}>
+        <NoticeTargetContext value={setTarget}>
+          {children}
+          {target === null ? host : createPortal(host, target)}
+        </NoticeTargetContext>
+      </UndoKeyContext>
     </NotifyContext>
   )
 }
@@ -85,19 +175,28 @@ export function NoticeSlot() {
 function NoticeHost({
   message,
   onClose,
+  onAction,
+  busy,
+  undoKeyShown,
   fixed,
 }: {
   message: NoticeSlotMessage
   onClose: (id: number) => void
+  onAction: (message: NoticeSlotMessage) => void
+  /** Its action is running: the button waits, and the message stays. */
+  busy: boolean
+  /** A screen handles Z: an Undo button shows the key (fine pointers, shortcuts on). */
+  undoKeyShown: boolean
   fixed: boolean
 }) {
   const { id, tone, text, action } = message
   const [hovered, setHovered] = useState(false)
   const [focused, setFocused] = useState(false)
   const remaining = useRef(message.duration)
-  const ran = useRef(false)
+  const shortcuts = usePreference('shortcuts')
+  const showsKey = undoKeyShown && shortcuts && action?.label === 'Undo'
   const timed = !isPersistent(tone)
-  const paused = hovered || focused
+  const paused = hovered || focused || busy
 
   useEffect(() => {
     if (!timed || paused) return
@@ -135,14 +234,17 @@ function NoticeHost({
                 type="button"
                 variant="outline"
                 size="xs"
-                onClick={() => {
-                  if (ran.current) return
-                  ran.current = true
-                  action.onAction()
-                  onClose(id)
-                }}
+                onClick={() => onAction(message)}
+                disabled={busy}
+                aria-busy={busy || undefined}
+                aria-keyshortcuts={showsKey ? 'z' : undefined}
               >
                 {action.label}
+                {showsKey && (
+                  <kbd aria-hidden="true" className="font-sans text-xs text-muted-foreground pointer-coarse:hidden">
+                    Z
+                  </kbd>
+                )}
               </Button>
             )
           }

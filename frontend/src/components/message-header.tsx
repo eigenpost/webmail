@@ -9,6 +9,8 @@ import { useId, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useClock } from '@/hooks/use-clock'
+import { usePreference } from '@/hooks/use-preference'
 import { formatInitials } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { decodeEncodedWords } from '@/lib/mime'
@@ -63,8 +65,11 @@ function DetailRow({ label, addresses }: { label: string; addresses: HeaderAddre
 }
 
 export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compact = false }: MessageHeaderProps) {
-  const [expanded, setExpanded] = useState(false)
+  // Recipients expanded (spec 020 R11): the details start open.
+  const recipientsExpanded = usePreference('recipientsExpanded')
+  const [expanded, setExpanded] = useState(recipientsExpanded)
   const detailsId = useId()
+  const clock = useClock()
 
   const sender = from?.[0] ?? null
   const senderName = sender ? displayName(sender) : 'Unknown sender'
@@ -72,7 +77,7 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compa
   const recipients = [...to, ...cc]
   const summary = recipientSummary(recipients, own)
   const hasDetails = recipients.length > 0 || (sender !== null && senderName !== sender.email)
-  const dateLabel = date ? formatMessageDate(date) : ''
+  const dateLabel = date ? formatMessageDate(date, undefined, undefined, clock) : ''
   const decodedSubject = decodeEncodedWords(subject)
 
   const senderText = (
@@ -84,7 +89,7 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compa
         {dateLabel && (
           <time
             dateTime={date}
-            title={formatFullDate(date)}
+            title={formatFullDate(date, undefined, clock)}
             className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
           >
             {dateLabel}

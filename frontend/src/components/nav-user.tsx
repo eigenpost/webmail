@@ -1,8 +1,8 @@
 /**
  * `NavUser` is Imapio's account switcher, modeled on GitHub's account menu: the
  * trigger shows the currently active mailbox; the menu opens on a card for that
- * account (which links to `/accounts/:id`'s per-account page, since it used to be
- * dead space) plus a nested "Switch account" submenu — GitHub's own pattern for this
+ * account (which opens that account's row in Settings → Accounts,
+ * `/settings/accounts/:id`) plus a nested "Switch account" submenu — GitHub's own pattern for this
  * exact case — listing every other configured account for one-click switching and
  * "Add another account," rather than flattening all of that into the main menu. A
  * link to `/settings` covers the rest (global two-factor authentication and — for
@@ -23,7 +23,7 @@
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeftRightIcon, ChevronRightIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
+import { ArrowLeftRightIcon, ChevronRightIcon, KeyboardIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -43,6 +43,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { useAccountSwitch } from '@/context/account-switch-context'
+import { useShowShortcuts } from '@/context/shortcuts-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
@@ -68,6 +69,7 @@ export function NavUser() {
   const { requestAccountSwitch } = useAccountSwitch()
   const { data: accounts, refetch } = useAccounts()
   const navigate = useNavigate()
+  const showShortcuts = useShowShortcuts()
 
   const [signingOut, setSigningOut] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -124,10 +126,10 @@ export function NavUser() {
             align="end"
             sideOffset={4}
           >
-            {/* Current account: a GitHub-style card that now does something —
-                links to its own /accounts/:id page instead of sitting inert. */}
+            {/* Current account: a GitHub-style card that opens its row in
+                Settings → Accounts. */}
             <DropdownMenuItem
-              onClick={() => activeAccountId && navigate(`/accounts/${activeAccountId}`)}
+              onClick={() => activeAccountId && navigate(`/settings/accounts/${encodeURIComponent(activeAccountId)}`)}
               disabled={!activeAccountId}
               className="items-center gap-2.5 rounded-lg border p-2.5"
             >
@@ -190,6 +192,12 @@ export function NavUser() {
               <SettingsIcon />
               Settings
             </DropdownMenuItem>
+            {showShortcuts && (
+              <DropdownMenuItem onClick={showShortcuts}>
+                <KeyboardIcon />
+                Keyboard shortcuts
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut} disabled={signingOut}>
               <LogOutIcon />

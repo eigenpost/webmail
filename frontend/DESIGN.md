@@ -56,8 +56,8 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 
 - Cards and dialogs: `rounded-xl`, `ring-1 ring-foreground/10`, no drop shadow (`ui/card.tsx`,
   `ui/dialog.tsx`).
-- Signed-out screens (`auth-shell.tsx`): the sidebar's brand (mail icon + "Imapio") above a
-  centred `Card` (`max-w-sm`) titled with the step; the theme toggle top right. Fields stack
+- Signed-out screens (`auth-shell.tsx`): the brand (`BrandLogo`) above a
+  centred `Card` (`max-w-sm`) titled with the step; the labelled theme toggle ("Theme") top right. Fields stack
   in one column; the submit `Button` is full width; errors are a danger `Notice` above the
   fields.
 

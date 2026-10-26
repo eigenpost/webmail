@@ -15,19 +15,23 @@
  * always-visible buttons, not hidden behind hover, on the app's default shadcn tokens
  * (DESIGN.md) with the same visual density as the Accounts section beside it.
  *
- * Fetches its own live `useFolders(activeAccountId)` rather than reaching into
+ * The account is picked here (spec 020): the shown mailbox's account, else the primary,
+ * changeable with the picker without touching the mailbox's `activeAccountId`.
+ *
+ * Fetches its own live `useFolders(accountId)` rather than reaching into
  * `App.tsx`'s shared call: this settings route is a separate render tree from the
  * mailbox shell (`use-folders.ts`'s "one shared call" rationale is about the mailbox
  * shell's own siblings needing to observe each other's `refetch()`, not about every
  * consumer app-wide) — `account-settings-section.tsx` similarly makes its own
  * independent `useAccounts()` call rather than sharing the mailbox shell's.
  *
- * Protected-folder derivation (research.md §3): rename/delete are proactively disabled
- * only for INBOX (by name) and `specialFolders.trash`/`.archive` — not a full
- * reimplementation of the backend's name-fallback list (spec.md's Assumptions rule
- * that out explicitly). Any other folder the backend still protects surfaces its
- * `409 protected_folder` rejection verbatim (FR-009/FR-012) instead of the frontend
- * guessing wrong and hiding a legitimate action.
+ * System folders (spec 020 R14): Inbox, Sent, Drafts, Trash, Junk and Archive (by
+ * `folderRole`, plus the account's `specialFolders.trash`/`.archive`) can't be renamed or
+ * deleted. Their rows say "System folder" instead of offering the actions. Any other folder
+ * the backend still protects surfaces its `409 protected_folder` rejection verbatim.
+ *
+ * The loading skeleton shows as many rows as the account had last time (this page load),
+ * else a fixed six, so the rows don't jump when the list arrives.
  *
  * "Add folder" always creates a top-level folder (no parent picker): a second `Select`
  * for a rarely-used case would add a step to the common one, and this is a management
@@ -35,15 +39,15 @@
  * control. `useFolderActions.createFolder`'s `parent` argument still accepts a nested
  * parent, so a parent picker can be added here later without any hook/API change.
  *
- * The subscribed toggle reflects `folder.attributes` for `\Subscribed` (RFC 5258)
- * as reported by *this* account's server — some servers (including this project's own
- * dev Greenmail, which has no LIST-EXTENDED support) never report it on any folder,
- * in which case every toggle simply starts unchecked; the toggle itself still issues a
- * real subscribe/unsubscribe request regardless; this is a known environment gap
- * documented at the same source (`folder-list.tsx`'s prior history), not something
- * this component can detect or work around.
+ * Rows show `folderDisplayName` ("INBOX" → "Inbox"); the server name stays the key, the
+ * row's `title` and the rename field's starting value, since rename takes a server name.
+ *
+ * The subscribed toggle reflects `folder.attributes` for `\Subscribed` (RFC 5258).
+ * Servers without LIST-EXTENDED (e.g. the dev Greenmail) never report it; the folders
+ * reply then says `subscriptionKnown: false` and no toggles are shown, since every one
+ * would wrongly read "off" (spec 020).
  */
-import { useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -64,33 +68,69 @@ import {
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { Switch } from '@/components/ui/switch'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useNotify } from '@/context/notify-context'
+import { useAccounts } from '@/hooks/use-accounts'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
+import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
+import type { AccountListItem, Folder, SpecialFolders } from '@/lib/api-types'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
  * for the known gap on servers that never report it. */
 const SUBSCRIBED_ATTRIBUTE = '\\Subscribed'
 
-/** research.md §3 — see this file's top comment for why this is deliberately not a
- * full reimplementation of the backend's name-fallback list. */
-function isProtectedFolder(name: string, specialFolders: SpecialFolders | null): boolean {
-  if (name.toLowerCase() === 'inbox') return true
+const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'])
+
+/** Inbox, Sent, Drafts, Trash, Junk and Archive; see this file's top comment. */
+function isSystemFolder(folder: Folder, specialFolders: SpecialFolders | null): boolean {
+  const role = folderRole(folder.name, folder.attributes)
+  if (role !== null && SYSTEM_ROLES.has(role)) return true
   if (!specialFolders) return false
-  return name === specialFolders.trash || name === specialFolders.archive
+  return folder.name === specialFolders.trash || folder.name === specialFolders.archive
+}
+
+/** Rows each account's list had when last shown, for the skeleton. */
+const lastFolderCount = new Map<string, number>()
+const DEFAULT_SKELETON_ROWS = 6
+
+function displayName(folder: Folder): string {
+  return folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))
+}
+
+function accountLabel(account: AccountListItem): string {
+  return account.address ?? account.imapUsername
 }
 
 export function FolderSettingsSection() {
   const { activeAccountId } = useSession()
-  const accountId = activeAccountId ?? ''
-  const { data: folders, specialFolders, error, loading, refetch } = useFolders(accountId)
+  const { data: accounts, error: accountsError } = useAccounts()
+  // The person's own choice in the picker; until then (or once that account is gone)
+  // the shown mailbox's account, else the primary.
+  const [pickedAccountId, setPickedAccountId] = useState<string | null>(null)
+  const accountId =
+    (pickedAccountId !== null && accounts?.some((a) => a.id === pickedAccountId) ? pickedAccountId : null) ??
+    activeAccountId ??
+    accounts?.find((a) => a.isPrimary)?.id ??
+    accounts?.[0]?.id ??
+    ''
+  const {
+    data: folders,
+    specialFolders,
+    subscriptionKnown,
+    error,
+    loading,
+    refetch,
+  } = useFolders(accountId)
   const actions = useFolderActions(accountId, refetch)
+  useEffect(() => {
+    if (folders && accountId) lastFolderCount.set(accountId, folders.length)
+  }, [folders, accountId])
+  const skeletonRows = lastFolderCount.get(accountId) || DEFAULT_SKELETON_ROWS
   const formId = useId()
   const notify = useNotify()
 
@@ -99,6 +139,8 @@ export function FolderSettingsSection() {
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  const deleteFolderEntry = folders?.find((folder) => folder.name === deleteTarget)
+  const deleteLabel = deleteFolderEntry ? displayName(deleteFolderEntry) : deleteTarget
 
   function closeAddDialog(open: boolean) {
     setAddOpen(open)
@@ -181,19 +223,45 @@ export function FolderSettingsSection() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h2 className="text-base font-semibold">Folders</h2>
+        <h2 className="text-lg font-semibold">Folders</h2>
       </header>
 
-      {!activeAccountId && (
-        <p className="text-sm text-muted-foreground">Select an account to manage its folders.</p>
+      {accounts && accounts.length > 0 && (
+        <div className="flex max-w-lg flex-col gap-1.5">
+          <Label htmlFor={`${formId}-account`}>Account</Label>
+          <Select
+            value={accountId}
+            onValueChange={(value) => {
+              if (value) setPickedAccountId(value)
+            }}
+            items={accounts.map((account) => ({ value: account.id, label: accountLabel(account) }))}
+          >
+            <SelectTrigger id={`${formId}-account`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {accounts.map((account) => (
+                <SelectItem key={account.id} value={account.id}>
+                  <span className="truncate">{accountLabel(account)}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
       )}
 
-      {activeAccountId && (
+      {!accountId && accountsError && (
+        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          {accountsError.message}
+        </div>
+      )}
+
+      {accountId && (
         <>
           {loading && (
             <div className="flex max-w-lg flex-col gap-1" role="status">
               <span className="sr-only">Loading folders…</span>
-              {Array.from({ length: 4 }).map((_, i) => (
+              {Array.from({ length: skeletonRows }).map((_, i) => (
                 <Skeleton key={i} className="h-11 rounded-lg" />
               ))}
             </div>
@@ -205,98 +273,73 @@ export function FolderSettingsSection() {
             </div>
           )}
 
-          {folders && (
+          {folders && !loading && (
             <ul className="flex max-w-lg flex-col gap-1">
-              {folders.map((folder) => {
-                const protectedFolder = isProtectedFolder(folder.name, specialFolders)
+              {folders.map((folder, index) => {
+                const systemFolder = isSystemFolder(folder, specialFolders)
                 const isSubscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
                 const rowPending = actions.state.status === 'pending' && actions.state.folder === folder.name
-                const switchId = `${formId}-subscribed-${folder.name}`
+                // Ids from the row's index: a folder name may hold spaces, which would split
+                // the aria-labelledby list.
+                const switchId = `${formId}-subscribed-${index}`
+                const nameId = `${formId}-folder-${index}`
+                const subscribedLabelId = `${switchId}-label`
+                const label = displayName(folder)
 
                 return (
-                  <li key={folder.name} className="flex flex-wrap items-center gap-x-3 gap-y-2 rounded-lg border p-3 text-sm sm:flex-nowrap">
-                    <span className="w-full min-w-0 truncate sm:w-auto sm:flex-1">{folder.name}</span>
+                  <li
+                    key={folder.name}
+                    className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-1.5 text-sm sm:flex"
+                  >
+                    <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
+                      {label}
+                    </span>
 
-                    <div className="flex shrink-0 items-center gap-1.5">
-                      <Switch
-                        id={switchId}
-                        size="sm"
-                        checked={isSubscribed}
-                        disabled={rowPending}
-                        // Every row's switch would otherwise share the same accessible
-                        // name ("Subscribed") — a screen-reader user tabbing through
-                        // the list couldn't tell which folder a given switch is for.
-                        // The visible "Subscribed" text stays (sighted users already
-                        // have the folder name in the same row) but this aria-label
-                        // takes over as the announced name.
-                        aria-label={`${folder.name} subscribed`}
-                        onCheckedChange={(checked) => void handleSubscribedChange(folder.name, checked)}
-                      />
-                      <Label htmlFor={switchId} className="text-xs font-normal text-muted-foreground">
-                        Subscribed
-                      </Label>
-                    </div>
-
-                    {/* Same per-row accessible-name reasoning as the switch above:
-                    "Rename"/"Delete" alone would repeat identically down the list. */}
-                    {protectedFolder ? (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled
-                              aria-label={`Rename ${folder.name}`}
-                            />
-                          }
-                        >
-                          Rename
-                        </TooltipTrigger>
-                        <TooltipContent>This is a protected folder and can&apos;t be renamed.</TooltipContent>
-                      </Tooltip>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => openRenameDialog(folder)}
-                        disabled={rowPending}
-                        aria-label={`Rename ${folder.name}`}
-                      >
-                        Rename
-                      </Button>
+                    {subscriptionKnown && (
+                      <div className="flex shrink-0 items-center gap-1.5 max-sm:col-span-2 max-sm:row-start-2">
+                        <Switch
+                          id={switchId}
+                          size="sm"
+                          checked={isSubscribed}
+                          disabled={rowPending}
+                          // Named "<folder> Subscribed": without this every row's switch is
+                          // just "Subscribed" (Base UI links the visible label by itself, and
+                          // that link overrides an aria-label). Clicking the label still toggles.
+                          aria-labelledby={`${nameId} ${subscribedLabelId}`}
+                          onCheckedChange={(checked) => void handleSubscribedChange(folder.name, checked)}
+                        />
+                        <Label id={subscribedLabelId} htmlFor={switchId} className="font-normal text-muted-foreground">
+                          Subscribed
+                        </Label>
+                      </div>
                     )}
 
-                    {protectedFolder ? (
-                      <Tooltip>
-                        <TooltipTrigger
-                          render={
-                            <Button
-                              type="button"
-                              variant="ghost"
-                              size="sm"
-                              disabled
-                              aria-label={`Delete ${folder.name}`}
-                            />
-                          }
+                    {systemFolder ? (
+                      <span className="shrink-0 text-xs text-muted-foreground">System folder</span>
+                    ) : (
+                      // Named per row: "Rename"/"Delete" alone would repeat down the list.
+                      <div className="flex shrink-0 items-center gap-1">
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => openRenameDialog(folder)}
+                          disabled={rowPending}
+                          aria-label={`Rename ${label}`}
+                        >
+                          Rename
+                        </Button>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="sm"
+                          onClick={() => setDeleteTarget(folder.name)}
+                          disabled={rowPending}
+                          aria-label={`Delete ${label}`}
                         >
                           Delete
-                        </TooltipTrigger>
-                        <TooltipContent>This is a protected folder and can&apos;t be deleted.</TooltipContent>
-                      </Tooltip>
-                    ) : (
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setDeleteTarget(folder.name)}
-                        disabled={rowPending}
-                        aria-label={`Delete ${folder.name}`}
-                      >
-                        Delete
-                      </Button>
+                        </Button>
+                      </div>
                     )}
                   </li>
                 )
@@ -384,7 +427,7 @@ export function FolderSettingsSection() {
       <AlertDialog open={deleteTarget !== null} onOpenChange={closeDeleteDialog}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete &quot;{deleteTarget}&quot;?</AlertDialogTitle>
+            <AlertDialogTitle>Delete &quot;{deleteLabel}&quot;?</AlertDialogTitle>
             <AlertDialogDescription>Its messages are deleted too. This can&apos;t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (

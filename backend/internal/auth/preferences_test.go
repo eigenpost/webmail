@@ -1,0 +1,337 @@
+package auth
+
+import (
+	"context"
+	"encoding/json"
+	"errors"
+	"strings"
+	"sync"
+	"testing"
+
+	"github.com/imapio/imapio/backend/internal/imap"
+)
+
+// docOf parses a JSON object as a Preferences document for comparisons.
+func docOf(t *testing.T, s string) Preferences {
+	t.Helper()
+	var p Preferences
+	if err := json.Unmarshal([]byte(s), &p); err != nil {
+		t.Fatalf("docOf(%s): %v", s, err)
+	}
+	if p == nil {
+		p = Preferences{}
+	}
+	return p
+}
+
+func encoded(t *testing.T, p Preferences) string {
+	t.Helper()
+	b, err := EncodePreferences(p)
+	if err != nil {
+		t.Fatalf("EncodePreferences: %v", err)
+	}
+	return string(b)
+}
+
+// wantFieldError checks err is an *InvalidPreferenceError naming field
+// (empty for whole-body or whole-document errors).
+func wantFieldError(t *testing.T, err error, field string) {
+	t.Helper()
+	if !errors.Is(err, ErrInvalidPreferences) {
+		t.Fatalf("err = %v, want one wrapping ErrInvalidPreferences", err)
+	}
+	var ipe *InvalidPreferenceError
+	if !errors.As(err, &ipe) {
+		t.Fatalf("err = %T %v, want *InvalidPreferenceError", err, err)
+	}
+	if ipe.Field != field {
+		t.Fatalf("field = %q, want %q (err %v)", ipe.Field, field, err)
+	}
+}
+
+// bigUnknown is a body whose one unknown field makes the document exactly
+// size bytes on its own: {"n":"xxx…"} is 8 bytes plus the string.
+func bigUnknown(size int) string {
+	return `{"n":"` + strings.Repeat("x", size-8) + `"}`
+}
+
+// preferenceVectors are the test vectors of
+// specs/020-settings-preferences/contracts/preferences.md (all but the
+// 8 KiB request body one, which is the handler's), plus edge cases.
+var preferenceVectors = []struct {
+	name   string
+	stored string // document before; "" means {}
+	body   string
+	want   string // merged document; "" when an error is expected
+	field  string // field the error names (when want is "")
+}{
+	{name: "set theme", body: `{"theme":"dark"}`, want: `{"theme":"dark"}`},
+	{name: "add clock keeps theme", stored: `{"theme":"dark"}`, body: `{"clock":"24h"}`, want: `{"theme":"dark","clock":"24h"}`},
+	{name: "null removes", stored: `{"theme":"dark","clock":"24h"}`, body: `{"theme":null}`, want: `{"clock":"24h"}`},
+	{name: "bad theme", body: `{"theme":"blue"}`, field: "theme"},
+	{name: "bad density", body: `{"density":"cozy"}`, field: "density"},
+	{name: "sidebar below", body: `{"sidebarWidth":191}`, field: "sidebarWidth"},
+	{name: "sidebar above", body: `{"sidebarWidth":321}`, field: "sidebarWidth"},
+	{name: "list lowest", body: `{"listWidth":288}`, want: `{"listWidth":288}`},
+	{name: "list highest", body: `{"listWidth":640}`, want: `{"listWidth":640}`},
+	{name: "list fraction", body: `{"listWidth":400.5}`, field: "listWidth"},
+	{name: "unknown kept", stored: `{"theme":"dark"}`, body: `{"future":{"x":1}}`, want: `{"theme":"dark","future":{"x":1}}`},
+	{name: "array body", body: `[]`, field: ""},
+	{name: "string body", body: `"x"`, field: ""},
+	{name: "document over 4096", body: bigUnknown(MaxPreferencesBytes + 1), field: ""},
+	{name: "text size and pictures", body: `{"textSize":"large","senderPictures":false}`, want: `{"textSize":"large","senderPictures":false}`},
+	{name: "bad text size", body: `{"textSize":"huge"}`, field: "textSize"},
+	{name: "boolean as string", body: `{"previewLine":"no"}`, field: "previewLine"},
+	{name: "bad undo seconds", body: `{"undoSeconds":7}`, field: "undoSeconds"},
+	{name: "swipes", body: `{"swipeLeft":"delete","swipeRight":"none"}`, want: `{"swipeLeft":"delete","swipeRight":"none"}`},
+	{name: "bad confirm delete", body: `{"confirmDelete":"sometimes"}`, field: "confirmDelete"},
+
+	// Edge cases beyond the contract table.
+	{name: "document exactly 4096", body: bigUnknown(MaxPreferencesBytes), want: bigUnknown(MaxPreferencesBytes)},
+	{name: "merge pushes over 4096", stored: `{"theme":"dark"}`, body: bigUnknown(MaxPreferencesBytes), field: ""},
+	{name: "null body", body: `null`, field: ""},
+	{name: "empty body", body: ``, field: ""},
+	{name: "every known field", body: `{"theme":"system","density":"compact","clock":"12h","sidebarWidth":192,"listWidth":384}`,
+		want: `{"theme":"system","density":"compact","clock":"12h","sidebarWidth":192,"listWidth":384}`},
+	{name: "sidebar bounds", body: `{"sidebarWidth":320}`, want: `{"sidebarWidth":320}`},
+	{name: "whole number written with a fraction", body: `{"listWidth":400.0}`, want: `{"listWidth":400}`},
+	{name: "list below", body: `{"listWidth":287}`, field: "listWidth"},
+	{name: "list above", body: `{"listWidth":641}`, field: "listWidth"},
+	{name: "width as string", body: `{"sidebarWidth":"200"}`, field: "sidebarWidth"},
+	{name: "theme as number", body: `{"theme":1}`, field: "theme"},
+	{name: "clock bad", body: `{"clock":"25h"}`, field: "clock"},
+	{name: "null on missing field", stored: `{"theme":"dark"}`, body: `{"clock":null}`, want: `{"theme":"dark"}`},
+	{name: "null removes unknown", stored: `{"future":1}`, body: `{"future":null}`, want: `{}`},
+	{name: "unknown replaced", stored: `{"future":{"x":1}}`, body: `{"future":[1, 2]}`, want: `{"future":[1,2]}`},
+	{name: "every 020 option", body: `{"textSize":"small","senderPictures":true,"previewLine":false,"readingPane":"off","contrast":"high","reduceMotion":"always","markRead":"delay","afterMove":"previous","remoteImages":"always","recipientsExpanded":true,"plainTextFont":"monospace","startFolder":"last","unreadCounts":false,"confirmDelete":"never","undoSeconds":20,"swipeLeft":"flag","swipeRight":"archive","shortcuts":false}`,
+		want: `{"textSize":"small","senderPictures":true,"previewLine":false,"readingPane":"off","contrast":"high","reduceMotion":"always","markRead":"delay","afterMove":"previous","remoteImages":"always","recipientsExpanded":true,"plainTextFont":"monospace","startFolder":"last","unreadCounts":false,"confirmDelete":"never","undoSeconds":20,"swipeLeft":"flag","swipeRight":"archive","shortcuts":false}`},
+	{name: "undo seconds written with a fraction", body: `{"undoSeconds":10.0}`, want: `{"undoSeconds":10}`},
+	{name: "undo seconds 5", body: `{"undoSeconds":5}`, want: `{"undoSeconds":5}`},
+	{name: "undo seconds fraction", body: `{"undoSeconds":5.5}`, field: "undoSeconds"},
+	{name: "undo seconds as string", body: `{"undoSeconds":"10"}`, field: "undoSeconds"},
+	{name: "undo seconds huge", body: `{"undoSeconds":1e400}`, field: "undoSeconds"},
+	{name: "boolean as number", body: `{"shortcuts":1}`, field: "shortcuts"},
+	{name: "boolean as quoted true", body: `{"unreadCounts":"true"}`, field: "unreadCounts"},
+	{name: "boolean as object", body: `{"recipientsExpanded":{}}`, field: "recipientsExpanded"},
+	{name: "bad reading pane", body: `{"readingPane":"bottom"}`, field: "readingPane"},
+	{name: "bad contrast", body: `{"contrast":"low"}`, field: "contrast"},
+	{name: "bad reduce motion", body: `{"reduceMotion":"never"}`, field: "reduceMotion"},
+	{name: "bad mark read", body: `{"markRead":"later"}`, field: "markRead"},
+	{name: "bad after move", body: `{"afterMove":"first"}`, field: "afterMove"},
+	{name: "bad remote images", body: `{"remoteImages":"never"}`, field: "remoteImages"},
+	{name: "bad plain text font", body: `{"plainTextFont":"serif"}`, field: "plainTextFont"},
+	{name: "bad start folder", body: `{"startFolder":"sent"}`, field: "startFolder"},
+	{name: "bad swipe left", body: `{"swipeLeft":"spam"}`, field: "swipeLeft"},
+	{name: "bad swipe right", body: `{"swipeRight":true}`, field: "swipeRight"},
+	{name: "unknown with html kept unescaped", body: `{"note":"<b>&</b>"}`, want: `{"note":"<b>&</b>"}`},
+}
+
+func TestMergePreferences_Vectors(t *testing.T) {
+	for _, v := range preferenceVectors {
+		t.Run(v.name, func(t *testing.T) {
+			stored := docOf(t, "{}")
+			if v.stored != "" {
+				stored = docOf(t, v.stored)
+			}
+			before := encoded(t, stored)
+
+			patch, err := ParsePreferencesPatch([]byte(v.body))
+			if err == nil {
+				var merged Preferences
+				merged, err = MergePreferences(stored, patch)
+				if err == nil {
+					if v.want == "" {
+						t.Fatalf("merged = %s, want an error naming %q", encoded(t, merged), v.field)
+					}
+					if got, want := encoded(t, merged), encoded(t, docOf(t, v.want)); got != want {
+						t.Fatalf("merged = %s, want %s", got, want)
+					}
+				}
+			}
+			if v.want == "" {
+				wantFieldError(t, err, v.field)
+			} else if err != nil {
+				t.Fatalf("err = %v, want %s", err, v.want)
+			}
+			if after := encoded(t, stored); after != before {
+				t.Fatalf("stored document changed from %s to %s", before, after)
+			}
+		})
+	}
+}
+
+func TestEncodePreferences_SizeIsCompactEncoding(t *testing.T) {
+	doc := docOf(t, `{ "theme" : "dark" }`)
+	if got := encoded(t, doc); got != `{"theme":"dark"}` {
+		t.Fatalf("encoded = %s", got)
+	}
+	if got := encoded(t, nil); got != `{}` {
+		t.Fatalf("nil encoded = %s, want {}", got)
+	}
+}
+
+// checkPreferencesStore is the Store contract for user_preferences (spec
+// 020). It runs against the in-memory fake here and against PostgresStore
+// in integration_test.go. suffix keeps users unique across runs on a
+// database that keeps rows.
+func checkPreferencesStore(t *testing.T, store Store, suffix string) {
+	t.Helper()
+	ctx := context.Background()
+
+	newUser := func(name string) User {
+		t.Helper()
+		u, _, err := store.CreateUserWithPrimaryAccount(ctx, MailAccount{
+			IMAPHost:            "imap.example.com",
+			IMAPPort:            993,
+			IMAPTLSMode:         imap.TLSModeTLS,
+			IMAPUsername:        name + "-prefs-" + suffix,
+			IMAPSecretEncrypted: []byte{1},
+		})
+		if err != nil {
+			t.Fatalf("CreateUserWithPrimaryAccount(%s): %v", name, err)
+		}
+		return u
+	}
+	get := func(u User) string {
+		t.Helper()
+		doc, _, err := store.GetPreferences(ctx, u.ID)
+		if err != nil {
+			t.Fatalf("GetPreferences: %v", err)
+		}
+		return encoded(t, doc)
+	}
+	patch := func(u User, body string) (string, error) {
+		t.Helper()
+		p, err := ParsePreferencesPatch([]byte(body))
+		if err != nil {
+			t.Fatalf("ParsePreferencesPatch(%s): %v", body, err)
+		}
+		doc, updated, err := store.PatchPreferences(ctx, u.ID, p)
+		if err != nil {
+			return "", err
+		}
+		if updated == nil || updated.IsZero() {
+			t.Fatalf("PatchPreferences(%s): no updatedAt", body)
+		}
+		got := encoded(t, doc)
+		if after := get(u); after != got {
+			t.Fatalf("PatchPreferences(%s) returned %s but GetPreferences has %s", body, got, after)
+		}
+		return got, nil
+	}
+	mustPatch := func(u User, body, want string) {
+		t.Helper()
+		got, err := patch(u, body)
+		if err != nil {
+			t.Fatalf("PatchPreferences(%s): %v", body, err)
+		}
+		if w := encoded(t, docOf(t, want)); got != w {
+			t.Fatalf("PatchPreferences(%s) = %s, want %s", body, got, w)
+		}
+	}
+
+	alice := newUser("alice")
+	bob := newUser("bob")
+
+	// Nothing saved: empty document, no time.
+	doc, updated, err := store.GetPreferences(ctx, alice.ID)
+	if err != nil {
+		t.Fatalf("GetPreferences: %v", err)
+	}
+	if doc == nil || len(doc) != 0 || updated != nil {
+		t.Fatalf("new user's preferences = %#v, %v; want an empty, non-nil document and nil time", doc, updated)
+	}
+
+	// An empty patch writes nothing.
+	empty, updated, err := store.PatchPreferences(ctx, alice.ID, map[string]json.RawMessage{})
+	if err != nil || len(empty) != 0 || updated != nil {
+		t.Fatalf("empty patch = %#v, %v, %v; want an empty document, nil time, no error", empty, updated, err)
+	}
+
+	// The contract's chain of vectors.
+	mustPatch(alice, `{"theme":"dark"}`, `{"theme":"dark"}`)
+	mustPatch(alice, `{"clock":"24h"}`, `{"theme":"dark","clock":"24h"}`)
+	mustPatch(alice, `{"theme":null}`, `{"clock":"24h"}`)
+	mustPatch(alice, `{"theme":"dark"}`, `{"theme":"dark","clock":"24h"}`)
+	mustPatch(alice, `{"future":{"x":1}}`, `{"theme":"dark","clock":"24h","future":{"x":1}}`)
+	mustPatch(alice, `{"listWidth":288}`, `{"theme":"dark","clock":"24h","future":{"x":1},"listWidth":288}`)
+	mustPatch(alice, `{"listWidth":640}`, `{"theme":"dark","clock":"24h","future":{"x":1},"listWidth":640}`)
+
+	// Refused patches change nothing, even when another field is valid.
+	before := get(alice)
+	for _, c := range []struct{ body, field string }{
+		{`{"theme":"blue","density":"compact"}`, "theme"},
+		{`{"density":"cozy"}`, "density"},
+		{`{"sidebarWidth":191}`, "sidebarWidth"},
+		{`{"sidebarWidth":321}`, "sidebarWidth"},
+		{`{"listWidth":400.5}`, "listWidth"},
+		{bigUnknown(MaxPreferencesBytes), ""},
+	} {
+		if _, err := patch(alice, c.body); err == nil {
+			t.Fatalf("PatchPreferences(%.40s…) succeeded, want an error naming %q", c.body, c.field)
+		} else {
+			wantFieldError(t, err, c.field)
+		}
+		if after := get(alice); after != before {
+			t.Fatalf("refused patch changed the document from %s to %s", before, after)
+		}
+	}
+
+	// A refused first patch leaves a new user with nothing saved.
+	if _, err := patch(bob, `{"theme":"blue"}`); err == nil {
+		t.Fatal("bob's invalid patch succeeded")
+	}
+	if _, updated, err := store.GetPreferences(ctx, bob.ID); err != nil || updated != nil {
+		t.Fatalf("after a refused first patch: updatedAt %v, err %v; want nil, nil", updated, err)
+	}
+
+	// Users are separate in both directions.
+	if got := get(bob); got != `{}` {
+		t.Fatalf("bob sees %s", got)
+	}
+	mustPatch(bob, `{"theme":"light"}`, `{"theme":"light"}`)
+	if got := get(alice); got != before {
+		t.Fatalf("bob's patch changed alice's document to %s", got)
+	}
+
+	// Two patches to different fields at once both survive.
+	carol := newUser("carol")
+	fields := []string{
+		`{"theme":"dark"}`, `{"density":"compact"}`, `{"clock":"12h"}`,
+		`{"sidebarWidth":200}`, `{"listWidth":300}`, `{"future":true}`,
+	}
+	var wg sync.WaitGroup
+	errs := make(chan error, len(fields))
+	for _, body := range fields {
+		wg.Add(1)
+		go func(body string) {
+			defer wg.Done()
+			p, err := ParsePreferencesPatch([]byte(body))
+			if err == nil {
+				_, _, err = store.PatchPreferences(ctx, carol.ID, p)
+			}
+			errs <- err
+		}(body)
+	}
+	wg.Wait()
+	close(errs)
+	for err := range errs {
+		if err != nil {
+			t.Fatalf("concurrent PatchPreferences: %v", err)
+		}
+	}
+	want := encoded(t, docOf(t, `{"theme":"dark","density":"compact","clock":"12h","sidebarWidth":200,"listWidth":300,"future":true}`))
+	if got := get(carol); got != want {
+		t.Fatalf("after concurrent patches = %s, want %s", got, want)
+	}
+
+	// A User that doesn't exist.
+	_, _, err = store.PatchPreferences(ctx, "00000000-0000-0000-0000-000000000000", map[string]json.RawMessage{"theme": json.RawMessage(`"dark"`)})
+	if !errors.Is(err, ErrUserNotFound) {
+		t.Fatalf("patch for an unknown user: err = %v, want ErrUserNotFound", err)
+	}
+}
+
+func TestFakeStore_Preferences(t *testing.T) {
+	checkPreferencesStore(t, newFakeStore(), "fake")
+}

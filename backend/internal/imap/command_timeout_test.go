@@ -55,7 +55,7 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 		run  func(ctx context.Context, s *Session) error
 	}{
 		{"LIST", "LIST", func(ctx context.Context, s *Session) error {
-			_, err := s.ListFolders(ctx)
+			_, _, err := s.ListFolders(ctx)
 			return err
 		}},
 		{"SELECT", "SELECT", func(ctx context.Context, s *Session) error {
@@ -158,7 +158,7 @@ func TestSession_ConnectionFailed(t *testing.T) {
 		_, s, ctx := connect(t, withHangCommand("LIST"))
 		reqCtx, cancel := context.WithTimeout(ctx, 50*time.Millisecond)
 		defer cancel()
-		if _, err := s.ListFolders(reqCtx); err == nil {
+		if _, _, err := s.ListFolders(reqCtx); err == nil {
 			t.Fatal("ListFolders() on a hung server = nil")
 		}
 		if s.ConnectionFailed() {
@@ -169,7 +169,7 @@ func TestSession_ConnectionFailed(t *testing.T) {
 		srv, s, ctx := connect(t)
 		srv.SetRefuseConnections(true)
 		srv.DropConnections()
-		if _, err := s.ListFolders(ctx); err == nil {
+		if _, _, err := s.ListFolders(ctx); err == nil {
 			t.Fatal("ListFolders() on a dropped connection = nil")
 		}
 		if !s.ConnectionFailed() {
@@ -180,7 +180,7 @@ func TestSession_ConnectionFailed(t *testing.T) {
 		srv, s, ctx := connect(t)
 		srv.DropConnections()
 		// The read reconnects once and succeeds.
-		if _, err := s.ListFolders(ctx); err != nil {
+		if _, _, err := s.ListFolders(ctx); err != nil {
 			t.Fatalf("ListFolders() after a drop with the server up = %v", err)
 		}
 		if s.ConnectionFailed() {

@@ -34,6 +34,19 @@ describe('TrustedSendersSection', () => {
     vi.restoreAllMocks()
   })
 
+  it('says what trusted senders are and how to add one', async () => {
+    mockedList.mockResolvedValue([])
+    renderSection()
+
+    expect(screen.getByRole('heading', { name: 'Trusted senders' })).toBeInTheDocument()
+    expect(
+      screen.getByText(
+        'Senders whose remote images always load. Add one from a message\'s "Remote images hidden" bar.',
+      ),
+    ).toBeInTheDocument()
+    await waitFor(() => expect(mockedList).toHaveBeenCalled())
+  })
+
   it('lists the trusted addresses', async () => {
     mockedList.mockResolvedValue([alice, bob])
 

@@ -19,6 +19,7 @@
  * longer name the same messages, and the owner reloads the list (a new generation).
  */
 import type { BulkTarget, MessageSummary } from '@/lib/api-types'
+import type { AfterMove } from '@/lib/preferences'
 import type { MessageSelection } from './types'
 
 export interface ListRow {
@@ -133,19 +134,31 @@ export function displayMessage(previews: ListState['previews'], row: ListRow): M
 
 /**
  * The row to open after `removed` leave `rows`, for the open row `key`: the next
- * remaining row, else the previous one, else `null`. Also `null` when `key` is not in
- * `rows`.
+ * remaining row, else the previous one, else `null`; with `direction` "previous" (the
+ * "after archive/delete" preference, spec 020 R11) the previous one first. Also `null`
+ * when `key` is not in `rows`.
  */
-export function nextAfterRemoval(rows: ListRow[], removed: ReadonlySet<string>, key: string): ListRow | null {
+export function nextAfterRemoval(
+  rows: ListRow[],
+  removed: ReadonlySet<string>,
+  key: string,
+  direction: AfterMove = 'next',
+): ListRow | null {
   const index = rows.findIndex((row) => keyOf(row) === key)
   if (index === -1) return null
-  for (let i = index + 1; i < rows.length; i++) {
-    if (!removed.has(keyOf(rows[i]))) return rows[i]
+  const after = () => {
+    for (let i = index + 1; i < rows.length; i++) {
+      if (!removed.has(keyOf(rows[i]))) return rows[i]
+    }
+    return null
   }
-  for (let i = index - 1; i >= 0; i--) {
-    if (!removed.has(keyOf(rows[i]))) return rows[i]
+  const before = () => {
+    for (let i = index - 1; i >= 0; i--) {
+      if (!removed.has(keyOf(rows[i]))) return rows[i]
+    }
+    return null
   }
-  return null
+  return direction === 'previous' ? (before() ?? after()) : (after() ?? before())
 }
 
 function time(row: ListRow): number {

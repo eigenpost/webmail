@@ -1,7 +1,7 @@
 /** The list header: the folder name and search, or, while rows are ticked, the selection
  * bar with the bulk actions in its place (spec 019 R7). */
 import type React from 'react'
-import type { ReactNode } from 'react'
+import type { ReactNode, Ref } from 'react'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -294,6 +294,9 @@ export interface MessageListHeaderProps {
   onEmptyTrash?: () => void
   searchQuery: string
   setSearchQuery: (value: string) => void
+  searchInputRef?: Ref<HTMLInputElement>
+  /** Escape in the search field (spec 020 R14). */
+  onSearchEscape?: () => void
   trimmedSearchQuery: string
   searchScope: SearchScope
   setSearchScope: (scope: SearchScope) => void
@@ -308,12 +311,14 @@ export function MessageListHeader({
   onEmptyTrash,
   searchQuery,
   setSearchQuery,
+  searchInputRef,
+  onSearchEscape,
   trimmedSearchQuery,
   searchScope,
   setSearchScope,
 }: MessageListHeaderProps) {
   return (
-    <div className="flex flex-col gap-2 border-b p-3">
+    <div className="flex flex-col gap-2 border-b p-3 compact:gap-1.5 compact:py-2">
       {/* One fixed-height row, so swapping title and selection bar never moves the list.
           It is also the container the selection bar folds by. */}
       <div className="@container flex h-8 min-w-0 items-center gap-1 pointer-coarse:h-11">
@@ -350,10 +355,17 @@ export function MessageListHeader({
       <div className="relative">
         <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
         <Input
+          ref={searchInputRef}
           type="search"
           placeholder="Search mail"
           value={searchQuery}
           onChange={(event) => setSearchQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
+            // Instead of the browser's own clearing of a search field.
+            event.preventDefault()
+            onSearchEscape()
+          }}
           // Only our clear button: hide the browser's own.
           className="pr-8 pl-8 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:appearance-none"
           aria-label="Search mail"

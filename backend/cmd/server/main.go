@@ -199,6 +199,14 @@ func main() {
 		mux.Handle("POST /api/v1/trusted-senders", trustedSendersHandler)
 		mux.Handle("DELETE /api/v1/trusted-senders/{address}", trustedSendersHandler)
 
+		// --- Preferences (spec 020) ---
+		//
+		// Per signed-in User like trusted senders: RequireAccessToken alone,
+		// the Store methods are scoped to the token's User.
+		preferencesHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewPreferencesHandlers(store))
+		mux.Handle("GET /api/v1/preferences", preferencesHandler)
+		mux.Handle("PATCH /api/v1/preferences", preferencesHandler)
+
 		// --- First-administrator bootstrap (tasks.md T046) ---
 		//
 		// FR-017 deliberately leaves IsAdministrator non-self-service --

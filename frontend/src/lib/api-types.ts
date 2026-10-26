@@ -29,6 +29,9 @@ export interface SpecialFolders {
 export interface FoldersResponse {
   folders: Folder[]
   specialFolders: SpecialFolders
+  /** True when the server reported subscription state; when false, a missing
+   * `\Subscribed` does not mean "not subscribed" (specs/020 contracts/preferences.md). */
+  subscriptionKnown: boolean
 }
 
 /** One parsed From/To/Cc entry (`GET .../messages`'s envelope address shape). */
@@ -469,4 +472,12 @@ export interface TrustedSender {
   /** Lower-cased. */
   address: string
   createdAt: string
+}
+
+/** `GET`/`PATCH /api/v1/preferences`'s `200` body (specs/020 contracts/preferences.md). The
+ * document is as stored; `lib/preferences.ts` parses it. */
+export interface PreferencesResponse {
+  preferences: Record<string, unknown>
+  /** `null` when nothing is saved. */
+  updatedAt: string | null
 }
