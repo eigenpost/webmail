@@ -165,7 +165,7 @@ const mailAccountColumns = `
 	imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
 	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
-	credential_status, created_at, updated_at, signature_html`
+	credential_status, created_at, updated_at, new_signature_id, reply_signature_id`
 
 func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
 	rows, err := s.pool.Query(ctx,
@@ -202,7 +202,7 @@ func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
 		&m.IMAPHost, &m.IMAPPort, &imapTLS, &m.IMAPUsername, &m.IMAPSecretEncrypted,
 		&m.SMTPHost, &m.SMTPPort, &smtpTLS, &m.SMTPUsername, &m.SMTPSecretEncrypted,
 		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
-		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.SignatureHTML,
+		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.NewSignatureID, &m.ReplySignatureID,
 	); err != nil {
 		return MailAccount{}, err
 	}
@@ -337,16 +337,108 @@ func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserI
 	return nil
 }
 
-func (s *PostgresStore) SetMailAccountSignature(ctx context.Context, ownerUserID string, accountID string, html *string) error {
+func (s *PostgresStore) SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error {
+	// The ids are checked again here so a signature of another User can't
+	// slip in between the caller's check and this write.
 	tag, err := s.pool.Exec(ctx,
-		`UPDATE mail_accounts SET signature_html = $1, updated_at = now() WHERE owner_user_id = $2 AND id = $3`,
-		html, ownerUserID, accountID,
+		`UPDATE mail_accounts SET new_signature_id = $1, reply_signature_id = $2, updated_at = now()
+		 WHERE owner_user_id = $3 AND id = $4
+		   AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM signatures WHERE id = $1 AND user_id = $3))
+		   AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM signatures WHERE id = $2 AND user_id = $3))`,
+		newID, replyID, ownerUserID, accountID,
 	)
 	if err != nil {
-		return fmt.Errorf("auth: postgres: set mail account signature: %w", err)
+		return fmt.Errorf("auth: postgres: set signature defaults: %w", err)
 	}
 	if tag.RowsAffected() == 0 {
-		return fmt.Errorf("auth: postgres: set mail account signature: account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+		return fmt.Errorf("auth: postgres: set signature defaults: account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+const signatureColumns = `id, name, html, created_at, updated_at`
+
+func scanSignature(row pgx.Row) (Signature, error) {
+	var sig Signature
+	err := row.Scan(&sig.ID, &sig.Name, &sig.HTML, &sig.CreatedAt, &sig.UpdatedAt)
+	return sig, err
+}
+
+func (s *PostgresStore) ListSignatures(ctx context.Context, userID string) ([]Signature, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+signatureColumns+` FROM signatures WHERE user_id = $1 ORDER BY created_at, id`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list signatures: %w", err)
+	}
+	defer rows.Close()
+
+	signatures := []Signature{}
+	for rows.Next() {
+		sig, err := scanSignature(rows)
+		if err != nil {
+			return nil, fmt.Errorf("auth: postgres: list signatures: scan: %w", err)
+		}
+		signatures = append(signatures, sig)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list signatures: %w", err)
+	}
+	return signatures, nil
+}
+
+func (s *PostgresStore) CreateSignature(ctx context.Context, userID string, name string, html string, max int) (Signature, error) {
+	// The User's row is locked first, so two concurrent creates can't both
+	// pass the count.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: lock user: %w", err)
+	}
+	sig, err := scanSignature(tx.QueryRow(ctx,
+		`INSERT INTO signatures (user_id, name, html)
+		 SELECT $1, $2, $3 WHERE (SELECT count(*) FROM signatures WHERE user_id = $1) < $4
+		 RETURNING `+signatureColumns,
+		userID, name, html, max,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Signature{}, ErrTooManySignatures
+	}
+	if err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: %w", err)
+	}
+	return sig, nil
+}
+
+func (s *PostgresStore) UpdateSignature(ctx context.Context, userID string, id string, name string, html string) (Signature, error) {
+	sig, err := scanSignature(s.pool.QueryRow(ctx,
+		`UPDATE signatures SET name = $3, html = $4, updated_at = now()
+		 WHERE user_id = $1 AND id = $2 RETURNING `+signatureColumns,
+		userID, id, name, html,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Signature{}, ErrSignatureNotFound
+	}
+	if err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: update signature: %w", err)
+	}
+	return sig, nil
+}
+
+func (s *PostgresStore) DeleteSignature(ctx context.Context, userID string, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM signatures WHERE user_id = $1 AND id = $2`, userID, id)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: delete signature: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrSignatureNotFound
 	}
 	return nil
 }

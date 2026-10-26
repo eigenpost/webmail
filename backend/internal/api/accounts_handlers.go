@@ -1,7 +1,6 @@
 package api
 
 import (
-	"encoding/json"
 	"errors"
 	"net/http"
 
@@ -31,7 +30,7 @@ func NewAccountsHandlers(service auth.Service, opts ...AccountsOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts", handleAddAccount(service))
 	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}", afterSuccess(handleRemoveAccount(service), o.changed))
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/credentials", afterSuccess(handleUpdateCredentials(service), o.changed))
-	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/signature", handleSetSignature(service))
+	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/signature-defaults", handleSetSignatureDefaults(service))
 
 	return mux
 }
@@ -84,9 +83,10 @@ type accountSummaryResponse struct {
 	// contracts/reply-forward.md "GET /api/v1/accounts addition"), omitted
 	// when unknown. Only GET /api/v1/accounts sets it.
 	Address string `json:"address,omitempty"`
-	// SignatureHTML is the account's signature, null when there is none
-	// (specs/021 contracts/compose-api.md).
-	SignatureHTML *string `json:"signatureHtml"`
+	// NewSignatureID and ReplySignatureID are the account's default
+	// signatures, null for none (specs/021 contracts/compose-api.md).
+	NewSignatureID   *string `json:"newSignatureId"`
+	ReplySignatureID *string `json:"replySignatureId"`
 }
 
 func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
@@ -95,17 +95,15 @@ func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
-		SignatureHTML:    a.SignatureHTML,
+		NewSignatureID:   a.NewSignatureID,
+		ReplySignatureID: a.ReplySignatureID,
 	}
 }
 
-// maxSignatureRequestBytes caps PUT .../signature's body: 10,000 code
-// points of up to 4 bytes each, JSON-escaped, fit with room.
-const maxSignatureRequestBytes = 64 << 10
-
-// handleSetSignature serves PUT /api/v1/accounts/{accountID}/signature
-// (specs/021 contracts/compose-api.md).
-func handleSetSignature(service auth.Service) http.HandlerFunc {
+// handleSetSignatureDefaults serves PUT
+// /api/v1/accounts/{accountID}/signature-defaults (specs/021
+// contracts/compose-api.md "Signatures").
+func handleSetSignatureDefaults(service auth.Service) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
 		if !ok {
@@ -114,37 +112,34 @@ func handleSetSignature(service auth.Service) http.HandlerFunc {
 		}
 
 		var body struct {
-			HTML *string `json:"html"`
+			NewSignatureID   *string `json:"newSignatureId"`
+			ReplySignatureID *string `json:"replySignatureId"`
 		}
-		r.Body = http.MaxBytesReader(w, r.Body, maxSignatureRequestBytes)
-		if err := json.NewDecoder(r.Body).Decode(&body); err != nil {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": "body must be {\"html\": string or null}",
-			})
+		if !decodeJSON(w, r, &body, invalidRequestBody) {
 			return
+		}
+		for field, id := range map[string]*string{"newSignatureId": body.NewSignatureID, "replySignatureId": body.ReplySignatureID} {
+			if id != nil && !uuidPattern.MatchString(*id) {
+				writeSignatureFieldError(w, field, field+" is not one of your signatures")
+				return
+			}
 		}
 
-		account, err := service.SetAccountSignature(r.Context(), user.ID, r.PathValue("accountID"), body.HTML)
+		account, err := service.SetAccountSignatureDefaults(r.Context(), user.ID, r.PathValue("accountID"), body.NewSignatureID, body.ReplySignatureID)
+		var fieldErr *auth.SignatureFieldError
 		switch {
-		case errors.Is(err, auth.ErrSignatureTooLong):
-			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-				"error":   "invalid_request",
-				"message": "signature is over 10,000 characters",
-				"field":   "html",
-			})
-			return
+		case errors.As(err, &fieldErr):
+			writeSignatureFieldError(w, fieldErr.Field, fieldErr.Field+" is not one of your signatures")
 		case errors.Is(err, auth.ErrMailAccountNotFound):
 			writeJSON(w, http.StatusNotFound, map[string]any{
 				"error":   "not_found",
 				"message": "account not found",
 			})
-			return
 		case err != nil:
 			writeInternalError(w, r, err)
-			return
+		default:
+			writeJSON(w, http.StatusOK, toAccountSummaryResponse(account))
 		}
-		writeJSON(w, http.StatusOK, toAccountSummaryResponse(account))
 	}
 }
 

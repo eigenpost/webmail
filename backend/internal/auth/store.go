@@ -82,9 +82,11 @@ type MailAccount struct {
 	// below rather than string literals.
 	CredentialStatus string
 
-	// SignatureHTML is the account's signature (specs/021 R7), nil when
-	// there is none.
-	SignatureHTML *string
+	// NewSignatureID and ReplySignatureID are the account's default
+	// signatures for new messages and for replies/forwards (specs/021 R7),
+	// nil for none.
+	NewSignatureID   *string
+	ReplySignatureID *string
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -148,6 +150,16 @@ type RecoveryActionRecord struct {
 type TrustedSender struct {
 	Address   string
 	CreatedAt time.Time
+}
+
+// Signature is one of a User's named signatures (specs/021 R7). HTML is
+// stored as sent; pictures are data: URLs inside it.
+type Signature struct {
+	ID        string
+	Name      string
+	HTML      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
 }
 
 // RecoveryAction values for RecoveryActionRecord.Action.
@@ -233,10 +245,27 @@ type Store interface {
 	// change here.
 	UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
-	// SetMailAccountSignature replaces accountID's (scoped to ownerUserID)
-	// signature; nil clears it (specs/021). An account the user doesn't
-	// own is ErrMailAccountNotFound.
-	SetMailAccountSignature(ctx context.Context, ownerUserID string, accountID string, html *string) error
+	// SetMailAccountSignatureDefaults sets accountID's (scoped to
+	// ownerUserID) default signatures (specs/021); nil is none. The ids must
+	// be ownerUserID's signatures (the caller checks; an id that isn't is
+	// ErrSignatureNotFound). An account the user doesn't own is
+	// ErrMailAccountNotFound.
+	SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error
+
+	// ListSignatures returns userID's signatures, oldest first (specs/021).
+	ListSignatures(ctx context.Context, userID string) ([]Signature, error)
+
+	// CreateSignature adds a signature for userID unless they already have
+	// max (ErrTooManySignatures).
+	CreateSignature(ctx context.Context, userID string, name string, html string, max int) (Signature, error)
+
+	// UpdateSignature replaces the name and HTML of userID's signature id;
+	// one that isn't userID's is ErrSignatureNotFound.
+	UpdateSignature(ctx context.Context, userID string, id string, name string, html string) (Signature, error)
+
+	// DeleteSignature removes userID's signature id; accounts using it fall
+	// back to none. One that isn't userID's is ErrSignatureNotFound.
+	DeleteSignature(ctx context.Context, userID string, id string) error
 
 	// SetMailAccountCredentialStatus updates only CredentialStatus for
 	// accountID, scoped to ownerUserID (used when a live connect attempt

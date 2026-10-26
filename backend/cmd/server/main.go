@@ -176,7 +176,7 @@ func main() {
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/credentials", accountsHandler)
-		mux.Handle("PUT /api/v1/accounts/{accountID}/signature", accountsHandler)
+		mux.Handle("PUT /api/v1/accounts/{accountID}/signature-defaults", accountsHandler)
 
 		// --- Administrator recovery wiring (tasks.md T045) ---
 		//
@@ -200,6 +200,16 @@ func main() {
 		mux.Handle("GET /api/v1/trusted-senders", trustedSendersHandler)
 		mux.Handle("POST /api/v1/trusted-senders", trustedSendersHandler)
 		mux.Handle("DELETE /api/v1/trusted-senders/{address}", trustedSendersHandler)
+
+		// --- Signatures (spec 021) ---
+		//
+		// Per signed-in User like trusted senders: RequireAccessToken alone,
+		// the Store methods are scoped to the token's User.
+		signaturesHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewSignaturesHandlers(store))
+		mux.Handle("GET /api/v1/signatures", signaturesHandler)
+		mux.Handle("POST /api/v1/signatures", signaturesHandler)
+		mux.Handle("PUT /api/v1/signatures/{id}", signaturesHandler)
+		mux.Handle("DELETE /api/v1/signatures/{id}", signaturesHandler)
 
 		// --- Preferences (spec 020) ---
 		//

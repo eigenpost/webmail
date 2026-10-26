@@ -9,7 +9,6 @@ import (
 	"strings"
 	"sync"
 	"time"
-	"unicode/utf8"
 
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/discovery"
@@ -49,7 +48,8 @@ type AccountSummary struct {
 	IMAPUsername     string
 	IsPrimary        bool
 	CredentialStatus string // "ok" | "needs_update"
-	SignatureHTML    *string
+	NewSignatureID   *string
+	ReplySignatureID *string
 }
 
 // IMAPConnectionConfig mirrors imap.SessionConfig's connection-detail
@@ -152,10 +152,11 @@ type Service interface {
 	// §7 -- scoped by owner at the query level, not filtered after fetch).
 	ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error)
 
-	// SetAccountSignature sets accountID's signature (specs/021); nil or ""
-	// clears it. Over MaxSignatureRunes is ErrSignatureTooLong; an account
+	// SetAccountSignatureDefaults sets accountID's default signatures for
+	// new messages and replies (specs/021); nil is none. An id that isn't
+	// one of userID's signatures is a *SignatureFieldError; an account
 	// userID doesn't own is ErrMailAccountNotFound.
-	SetAccountSignature(ctx context.Context, userID string, accountID string, html *string) (AccountSummary, error)
+	SetAccountSignatureDefaults(ctx context.Context, userID string, accountID string, newID *string, replyID *string) (AccountSummary, error)
 
 	// GetUser returns the stored User identified by userID, for handlers
 	// whose context User was built from access-token claims and so lacks
@@ -1084,31 +1085,40 @@ func toAccountSummary(a MailAccount) AccountSummary {
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
-		SignatureHTML:    a.SignatureHTML,
+		NewSignatureID:   a.NewSignatureID,
+		ReplySignatureID: a.ReplySignatureID,
 	}
 }
 
-// MaxSignatureRunes bounds an account signature (specs/021
-// contracts/compose-api.md): Unicode code points, never bytes.
-const MaxSignatureRunes = 10000
+// MaxSignatures is how many signatures one User keeps (specs/021
+// contracts/compose-api.md).
+const MaxSignatures = 20
 
-// SetAccountSignature implements Service.SetAccountSignature.
-func (s *service) SetAccountSignature(ctx context.Context, userID string, accountID string, html *string) (AccountSummary, error) {
+// SetAccountSignatureDefaults implements Service.SetAccountSignatureDefaults.
+func (s *service) SetAccountSignatureDefaults(ctx context.Context, userID string, accountID string, newID *string, replyID *string) (AccountSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return AccountSummary{}, err
 	}
-	if html != nil && *html == "" {
-		html = nil
+	signatures, err := s.store.ListSignatures(ctx, userID)
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
 	}
-	if html != nil && utf8.RuneCountInString(*html) > MaxSignatureRunes {
-		return AccountSummary{}, ErrSignatureTooLong
+	owned := make(map[string]bool, len(signatures))
+	for _, sig := range signatures {
+		owned[sig.ID] = true
 	}
-	if err := s.store.SetMailAccountSignature(ctx, userID, accountID, html); err != nil {
-		return AccountSummary{}, fmt.Errorf("auth: set account signature: %w", err)
+	if newID != nil && !owned[*newID] {
+		return AccountSummary{}, &SignatureFieldError{Field: "newSignatureId"}
+	}
+	if replyID != nil && !owned[*replyID] {
+		return AccountSummary{}, &SignatureFieldError{Field: "replySignatureId"}
+	}
+	if err := s.store.SetMailAccountSignatureDefaults(ctx, userID, accountID, newID, replyID); err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
 	}
 	account, err := s.store.GetMailAccount(ctx, userID, accountID)
 	if err != nil {
-		return AccountSummary{}, fmt.Errorf("auth: set account signature: %w", err)
+		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
 	}
 	return toAccountSummary(account), nil
 }

@@ -294,16 +294,33 @@ func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID st
 	return nil
 }
 
-func (f *fakeStore) SetMailAccountSignature(ctx context.Context, ownerUserID string, accountID string, html *string) error {
+func (f *fakeStore) SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error {
 	f.mu.Lock()
 	defer f.mu.Unlock()
 	existing, ok := f.mailAccounts[accountID]
 	if !ok || existing.OwnerUserID != ownerUserID {
 		return ErrMailAccountNotFound
 	}
-	existing.SignatureHTML = html
+	existing.NewSignatureID = newID
+	existing.ReplySignatureID = replyID
 	f.mailAccounts[accountID] = existing
 	return nil
+}
+
+func (f *fakeStore) ListSignatures(ctx context.Context, userID string) ([]Signature, error) {
+	return []Signature{}, nil
+}
+
+func (f *fakeStore) CreateSignature(ctx context.Context, userID string, name string, html string, max int) (Signature, error) {
+	return Signature{}, fmt.Errorf("fakeStore: CreateSignature not supported")
+}
+
+func (f *fakeStore) UpdateSignature(ctx context.Context, userID string, id string, name string, html string) (Signature, error) {
+	return Signature{}, ErrSignatureNotFound
+}
+
+func (f *fakeStore) DeleteSignature(ctx context.Context, userID string, id string) error {
+	return ErrSignatureNotFound
 }
 
 func (f *fakeStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error {
