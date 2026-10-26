@@ -5,19 +5,22 @@
  * open message by `lib/tiling.ts` (App gives each its `tile`): nothing floats or is
  * dragged. Minimise (or a click on the title bar) takes it out of the tiling into a bar
  * along the pane's bottom edge (`bar`); Maximise gives it the whole pane. Esc minimises.
+ * Dragging the title bar onto another tile swaps the two (App outlines the target), and
+ * Ctrl + Alt + an arrow swaps with the neighbouring tile that way.
  * `role="dialog"` with `aria-modal="false"`: the mail beside it stays usable.
  *
  * Below 1024 px (`mode: 'pane'`) the same element fills the content area, so compose
  * keeps its state when the width crosses the breakpoint.
  */
-import type { ReactNode } from 'react'
+import { useRef, type ReactNode } from 'react'
 import type { Rect } from '@/lib/tiling'
 import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 
 /** What compose's header needs to act as the title bar. */
 export interface ComposeChrome {
-  /** Spread on the header row: a click on it (not on a button) minimises. */
+  /** Spread on the header row: a click on it (not on a button) minimises; a drag swaps
+   * tiles. */
   titleBarProps: React.HTMLAttributes<HTMLDivElement>
   /** Minimise, Maximise and Close, in place of the pane's Close. */
   controls: ReactNode
@@ -41,7 +44,22 @@ export interface ComposeWindowProps {
   onRestore: () => void
   onToggleMaximise: () => void
   onClose: () => void
+  /** A title-bar drag is under the pointer at (x, y), in viewport coordinates. */
+  onDragMove: (x: number, y: number) => void
+  /** The drag ended at (x, y): swap with the tile there. */
+  onDragEnd: (x: number, y: number) => void
+  /** Ctrl + Alt + an arrow: swap with the neighbouring tile that way. */
+  onSwapToward: (direction: 'left' | 'right' | 'up' | 'down') => void
   children: (chrome: ComposeChrome | undefined) => ReactNode
+}
+
+/** How far the pointer moves before a press on the title bar is a drag, not a click. */
+const DRAG_THRESHOLD = 4
+const ARROWS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
 }
 
 /** A minimised compose's bar: its width and height in the pane. */
@@ -63,11 +81,48 @@ export function ComposeWindow({
   onRestore,
   onToggleMaximise,
   onClose,
+  onDragMove,
+  onDragEnd,
+  onSwapToward,
   children,
 }: ComposeWindowProps) {
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  // A drag ends in a click on the title bar; that click doesn't minimise.
+  const dragged = useRef(false)
+
   const titleBarProps: React.HTMLAttributes<HTMLDivElement> = {
-    className: 'cursor-pointer select-none',
+    className: maximised ? 'cursor-pointer select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
+    onPointerDown: (event) => {
+      if (maximised || event.button !== 0 || (event.target as HTMLElement).closest('button, a, input')) return
+      drag.current = { x: event.clientX, y: event.clientY, moved: false }
+      event.currentTarget.setPointerCapture(event.pointerId)
+    },
+    onPointerMove: (event) => {
+      const start = drag.current
+      if (start === null) return
+      if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_THRESHOLD) return
+      if (!start.moved) {
+        start.moved = true
+        // The open HTML mail's frame would swallow the pointer once it is crossed.
+        document.body.classList.add('[&_iframe]:pointer-events-none')
+      }
+      onDragMove(event.clientX, event.clientY)
+    },
+    onPointerUp: (event) => {
+      const start = drag.current
+      drag.current = null
+      if (start === null) return
+      event.currentTarget.releasePointerCapture(event.pointerId)
+      if (!start.moved) return
+      document.body.classList.remove('[&_iframe]:pointer-events-none')
+      dragged.current = true
+      onDragEnd(event.clientX, event.clientY)
+    },
     onClick: (event) => {
+      if (dragged.current) {
+        dragged.current = false
+        return
+      }
       if ((event.target as HTMLElement).closest('button, a, input')) return
       onMinimise()
     },
@@ -129,9 +184,16 @@ export function ComposeWindow({
         onPointerDownCapture={isWindow ? onFocusWindow : undefined}
         onFocusCapture={isWindow ? onFocusWindow : undefined}
         onKeyDown={(event) => {
+          if (!isWindow) return
+          // Ctrl + Alt + an arrow swaps this tile with its neighbour that way.
+          if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && event.key in ARROWS) {
+            event.preventDefault()
+            onSwapToward(ARROWS[event.key])
+            return
+          }
           // Esc minimises. Keys from a dialog or menu portalled out of the window are
           // theirs, and so is Esc in a field whose own popup is open (suggestions).
-          if (!isWindow || event.key !== 'Escape') return
+          if (event.key !== 'Escape') return
           const target = event.target as HTMLElement
           if (!event.currentTarget.contains(target) || target.getAttribute('aria-expanded') === 'true') return
           event.preventDefault()

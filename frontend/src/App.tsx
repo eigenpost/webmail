@@ -15,7 +15,18 @@ import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
 import { BAR_HEIGHT, BAR_WIDTH, ComposeWindow } from '@/components/compose/compose-window'
 import { useElementSize } from '@/hooks/use-element-size'
-import { dwindle, type Rect } from '@/lib/tiling'
+import {
+  dropTile,
+  layout,
+  MIN_TILE,
+  reconcile,
+  setRatio,
+  zoneAt,
+  zoneRect,
+  type DropZone,
+  type Rect,
+  type TileNode,
+} from '@/lib/tiling'
 import { LoginScreen } from '@/components/login-screen'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
 import type { RowAction } from '@/components/message-list/types'
@@ -1147,6 +1158,11 @@ function MailboxView({
   // "feels like Wayland"); minimised composes are bars along its bottom edge, and a
   // maximised one takes the whole pane.
   const [mainElement, setMainElement] = useState<HTMLElement | null>(null)
+  // The person's arrangement of tiles (splits, their shares), reconciled each render with
+  // the tiles there are.
+  const [tileTree, setTileTree] = useState<TileNode<TileOwner> | null>(null)
+  // Where a dragged compose would land, outlined while dragging.
+  const [dropTarget, setDropTarget] = useState<{ owner: TileOwner; zone: DropZone } | null>(null)
   const mainSize = useElementSize(mainElement)
   const tiling = composing && !singlePane
   const openComposes = sessions.filter((session) => !session.minimised)
@@ -1158,15 +1174,62 @@ function MailboxView({
     width: Math.max(mainSize.width - 2 * TILE_GAP, 0),
     height: Math.max(mainSize.height - 2 * TILE_GAP - (barCount > 0 ? BAR_HEIGHT + TILE_GAP : 0), 0),
   }
-  const tileOwners: Array<'message' | number> = maximisedCompose
-    ? [maximisedCompose.id]
-    : [...(hasOpenMessage || openComposes.length === 0 ? ['message' as const] : []), ...openComposes.map((s) => s.id)]
-  const tiles = tiling ? dwindle(tileOwners.length, tileArea, TILE_GAP) : []
-  const tileOf = (owner: 'message' | number): Rect | null => {
-    const at = tileOwners.indexOf(owner)
-    return at === -1 ? null : (tiles[at] ?? null)
+  // The tiles: the open message (or the empty pane, with no compose open) and each open
+  // compose, in the person's arrangement; a maximised compose takes the whole pane.
+  const treeTiles: TileOwner[] = [
+    ...(hasOpenMessage || openComposes.length === 0 ? ['message' as const] : []),
+    ...openComposes.map((session) => session.id),
+  ]
+  const tree = tiling ? reconcile(tileTree, treeTiles, tileArea, TILE_GAP) : null
+  const laid = maximisedCompose
+    ? { tiles: new Map<TileOwner, Rect>([[maximisedCompose.id, tileArea]]), splits: [] }
+    : layout(tree, tileArea, TILE_GAP)
+  const tileOf = (owner: TileOwner): Rect | null => laid.tiles.get(owner) ?? null
+
+  /** The tile under a pointer at (`clientX`, `clientY`) and the zone of it, if any. */
+  function dropAt(clientX: number, clientY: number): { owner: TileOwner; zone: DropZone } | null {
+    if (mainElement === null || maximisedCompose) return null
+    const box = mainElement.getBoundingClientRect()
+    const x = clientX - box.left
+    const y = clientY - box.top
+    for (const [owner, t] of laid.tiles) {
+      if (x >= t.left && x <= t.left + t.width && y >= t.top && y <= t.top + t.height) {
+        return { owner, zone: zoneAt(t, x, y) }
+      }
+    }
+    return null
+  }
+
+  /** The nearest tile from `owner`'s in `direction`, by their centres. */
+  function tileToward(owner: TileOwner, direction: 'left' | 'right' | 'up' | 'down'): TileOwner | null {
+    const from = tileOf(owner)
+    if (from === null) return null
+    const cx = from.left + from.width / 2
+    const cy = from.top + from.height / 2
+    let best: TileOwner | null = null
+    let bestDistance = Infinity
+    for (const [other, t] of laid.tiles) {
+      const dx = t.left + t.width / 2 - cx
+      const dy = t.top + t.height / 2 - cy
+      const ahead =
+        direction === 'left' ? dx < 0 : direction === 'right' ? dx > 0 : direction === 'up' ? dy < 0 : dy > 0
+      const distance = Math.hypot(dx, dy)
+      if (other !== owner && ahead && distance < bestDistance) {
+        best = other
+        bestDistance = distance
+      }
+    }
+    return best
+  }
+
+  /** Drops tile `dragged` on `target`'s `zone`: split there, or swap in the middle. */
+  function moveTile(dragged: TileOwner, target: TileOwner, zone: DropZone) {
+    if (tree === null) return
+    setTileTree(dropTile(tree, dragged, target, zone))
   }
   const messageTile = tiling ? tileOf('message') : null
+  const dropTargetTile = dropTarget === null ? null : tileOf(dropTarget.owner)
+  const dropRect = dropTarget === null || dropTargetTile === null ? null : zoneRect(dropTargetTile, dropTarget.zone)
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
@@ -1375,6 +1438,39 @@ function MailboxView({
                   listSelecting={listSelecting}
                 />
               </div>
+              {laid.splits.map((split) => {
+                const across = split.axis === 'y'
+                const edge = across ? split.region.top + split.size : split.region.left + split.size
+                const resize = (px: number) => {
+                  if (tree !== null && split.available > 0) setTileTree(setRatio(tree, split.path, px / split.available))
+                }
+                return (
+                  <ResizeHandle
+                    key={`split-${split.path.join('')}`}
+                    aria-label="Resize tiles"
+                    orientation={across ? 'horizontal' : 'vertical'}
+                    value={split.size}
+                    min={Math.min(MIN_TILE, split.available / 2)}
+                    max={Math.max(split.available - MIN_TILE, split.available / 2)}
+                    defaultValue={Math.round(split.available / 2)}
+                    onChange={resize}
+                    onCommit={resize}
+                    style={
+                      across
+                        ? { top: edge + TILE_GAP / 2, left: split.region.left, width: split.region.width, zIndex: 900 }
+                        : { left: edge + TILE_GAP / 2, top: split.region.top, height: split.region.height, zIndex: 900 }
+                    }
+                    className="absolute"
+                  />
+                )
+              })}
+              {dropRect !== null && (
+                <div
+                  aria-hidden="true"
+                  style={{ ...dropRect, zIndex: 1000 }}
+                  className="pointer-events-none absolute rounded-lg bg-primary/10 ring-3 ring-ring"
+                />
+              )}
               {/* Every compose at one place in the tree, desktop window or full pane, so
                   a draft survives the width crossing 1024 px (specs/021 R9). */}
               {sessions.map((session) => {
@@ -1397,6 +1493,19 @@ function MailboxView({
                     onRestore={() => focusCompose(session.id)}
                     onToggleMaximise={() => updateSession(session.id, { maximised: !session.maximised })}
                     onClose={() => requestCloseSession(session.id)}
+                    onDragMove={(x, y) => {
+                      const target = dropAt(x, y)
+                      setDropTarget(target === null || target.owner === session.id ? null : target)
+                    }}
+                    onDragEnd={(x, y) => {
+                      const target = dropAt(x, y)
+                      setDropTarget(null)
+                      if (target !== null) moveTile(session.id, target.owner, target.zone)
+                    }}
+                    onSwapToward={(direction) => {
+                      const target = tileToward(session.id, direction)
+                      if (target !== null) moveTile(session.id, target, 'center')
+                    }}
                   >
                     {(chrome) => (
                       <ComposeView
@@ -1472,6 +1581,9 @@ function positionLabel(index: number, total: number | undefined, loaded: number)
 
 /** At most this many compose windows on desktop (specs/021 R9). */
 const MAX_COMPOSE = 3
+
+/** A tile in the reading pane: the open message, or a compose by its id. */
+type TileOwner = 'message' | number
 
 /** The gap between tiles in the reading pane. */
 const TILE_GAP = 8
