@@ -737,7 +737,10 @@ function MailboxView({
   /** Below 1024 px compose fills the pane, so going elsewhere closes it; desktop
    * windows stay open. */
   function leavePaneCompose() {
-    if (singlePane) closeCompose()
+    if (!singlePane) return
+    const uid = frontCompose === null ? undefined : composeHandles.current.get(frontCompose.id)?.draftUid()
+    closeCompose()
+    noteDraftKept(uid)
   }
 
   function handleSelectFolder(folderName: string) {
@@ -873,6 +876,8 @@ function MailboxView({
       return next
     })
     popComposeEntry()
+    // Sent or discarded drafts leave Drafts: its count in the sidebar follows.
+    refetchFolders()
   }
 
   /** Closes the compose in front and its history entry. */
@@ -892,16 +897,47 @@ function MailboxView({
     updateSession(id, { z: top + 1, minimised: false })
   }
 
+  /** After a compose with a saved draft closes (not sent, not discarded): says it is in
+   * Drafts, so closing never feels like losing it, with Open to bring it back. */
+  function noteDraftKept(uid: number | undefined) {
+    if (uid === undefined) return
+    const drafts = folders?.find((folder) => folderRole(folder.name, folder.attributes) === 'drafts')
+    notify({
+      tone: 'neutral',
+      text: 'Saved to Drafts',
+      action:
+        drafts === undefined
+          ? undefined
+          : {
+              label: 'Open',
+              onAction: () => {
+                loadDraft(accountId, drafts.name, uid, undefined)
+                  .then((values) => openCompose(values))
+                  .catch((err: unknown) => {
+                    console.warn('Opening the draft failed', err)
+                    notify({ tone: 'danger', text: "Couldn't open the draft" })
+                  })
+              },
+            },
+    })
+  }
+
   /** Close on compose `id`: closes once its unsaved changes are in Drafts. */
   function requestCloseSession(id: number) {
     const handle = composeHandles.current.get(id)
     if (handle === undefined || !dirtyCompose.has(id)) {
+      const uid = handle?.draftUid()
       closeSession(id)
+      noteDraftKept(uid)
       return
     }
     void handle.flush().then((saved) => {
-      if (saved) closeSession(id)
-      else notify({ tone: 'danger', text: 'Draft not saved' })
+      if (!saved) {
+        notify({ tone: 'danger', text: 'Draft not saved' })
+        return
+      }
+      closeSession(id)
+      noteDraftKept(handle.draftUid())
     })
   }
 
@@ -1594,7 +1630,9 @@ function MailboxView({
                             return { ...prev, [session.id]: next }
                           })
                         }
-                        onDirtyChange={(dirty) =>
+                        onDirtyChange={(dirty) => {
+                          // A save just landed in Drafts: the sidebar's draft count follows.
+                          if (!dirty) refetchFolders()
                           setDirtyCompose((prev) => {
                             if (prev.has(session.id) === dirty) return prev
                             const next = new Set(prev)
@@ -1602,7 +1640,7 @@ function MailboxView({
                             else next.delete(session.id)
                             return next
                           })
-                        }
+                        }}
                       />
                     )}
                   </ComposeWindow>
