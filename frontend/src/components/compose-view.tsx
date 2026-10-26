@@ -472,7 +472,8 @@ export function ComposeView({
     }
     const { from, to, text } = found
     if (text.replace(/\s+/g, '') !== plain(before)) return
-    editor.chain().insertContentAt({ from, to }, next || '<p></p>').run()
+    if (next) editor.chain().insertContentAt({ from, to }, next).run()
+    else editor.chain().deleteRange({ from, to }).run()
   }
 
   /** Closes compose once it is done with (sent, or nothing to keep). */
