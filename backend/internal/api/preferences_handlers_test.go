@@ -207,6 +207,8 @@ func TestPreferences_ContractVectors(t *testing.T) {
 		{name: "bad confirm delete", patch: `{"confirmDelete":"sometimes"}`, status: 400, wantField: "confirmDelete"},
 		{name: "compose format", patch: `{"composeFormat":"plain"}`, status: 200, want: `{"composeFormat":"plain"}`},
 		{name: "bad compose format", patch: `{"composeFormat":"html"}`, status: 400, wantField: "composeFormat"},
+		{name: "conversations", patch: `{"conversations":false}`, status: 200, want: `{"conversations":false}`},
+		{name: "bad conversations", patch: `{"conversations":"yes"}`, status: 400, wantField: "conversations"},
 		{name: "array body", patch: `[]`, status: 400},
 		{name: "string body", patch: `"x"`, status: 400},
 		{name: "document over 4096", patch: big, status: 400},

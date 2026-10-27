@@ -1,4 +1,4 @@
-import { act, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
+import { act, cleanup, fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement, ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -177,6 +177,120 @@ describe('ComposeView, the outgoing quote', () => {
 
     expect(message.htmlBody).not.toContain('blockquote')
     expect(message.attachments).toEqual([])
+  })
+})
+
+describe('ComposeView, the folded quote (specs/022 R7)', () => {
+  it('starts as the ••• button under the attribution line, without the frame', async () => {
+    renderCompose({ initialValues: replyWithQuote() })
+    await editor()
+
+    const toggle = await screen.findByRole('button', { name: 'Show quoted text' })
+    expect(toggle).toHaveTextContent('•••')
+    expect(toggle).toHaveAttribute('aria-expanded', 'false')
+    expect(screen.queryByTitle('Quoted message')).not.toBeInTheDocument()
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveTextContent('On Monday, Bob wrote:')
+  })
+
+  it('pressed, the frame shows the original', async () => {
+    renderCompose({ initialValues: replyWithQuote() })
+    await editor()
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Show quoted text' }))
+
+    const frame = await screen.findByTitle('Quoted message')
+    expect(frame.getAttribute('srcdoc')).toContain('<p style="color:blue">Original</p>')
+    expect(screen.queryByRole('button', { name: 'Show quoted text' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Remove quote' })).toBeInTheDocument()
+  })
+
+  it('Remove works while folded', async () => {
+    renderCompose({ initialValues: replyWithQuote() })
+    await editor()
+    await screen.findByRole('button', { name: 'Show quoted text' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Remove quote' }))
+
+    await waitFor(() => expect(screen.queryByRole('button', { name: 'Show quoted text' })).not.toBeInTheDocument())
+    const message = await sendNow()
+    expect(message.htmlBody).not.toContain('blockquote')
+  })
+
+  it('a message sent with the quote folded carries the whole quote, as one sent open does', async () => {
+    renderCompose({ initialValues: replyWithQuote() })
+    await editor()
+    await screen.findByRole('button', { name: 'Show quoted text' })
+    const folded = await sendNow()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show quoted text' }))
+    await screen.findByTitle('Quoted message')
+    send.mockClear()
+    const opened = await sendNow()
+
+    expect(folded.htmlBody).toContain('<blockquote type="cite" class="imapio-quote"')
+    expect(folded.htmlBody).toContain('<p style="color:blue">Original</p>')
+    expect(folded.htmlBody).toBe(opened.htmlBody)
+    expect(folded.textBody).toBe('On Monday, Bob wrote:\n\n> Original')
+  })
+})
+
+describe('ComposeView, a plain-text original folded (specs/022)', () => {
+  const BODY = '\n\nOn Monday, Bob wrote:\n> Line one\n> \n> Line two'
+  const plainReply = (): ComposeInitialValues => ({
+    to: 'Bob <bob@example.org>',
+    subject: 'Re: Plan',
+    body: BODY,
+    origin: { folder: 'INBOX', uid: 7, uidValidity: 1, action: 'reply' },
+    quote: {
+      html: '',
+      text: '> Line one\n> \n> Line two',
+      allowRemote: false,
+      cidImages: new Map(),
+      header: 'On Monday, Bob wrote:',
+      inlineFiles: [],
+    },
+  })
+
+  it('starts as the ••• button under the attribution line, and pressed shows the text', async () => {
+    renderCompose({ initialValues: plainReply() })
+    await editor()
+
+    const toggle = await screen.findByRole('button', { name: 'Show quoted text' })
+    expect(screen.getByRole('textbox', { name: 'Message' })).toHaveTextContent('On Monday, Bob wrote:')
+    expect(screen.queryByText(/Line one/)).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(await screen.findByText(/Line one/)).toBeInTheDocument()
+    expect(screen.queryByTitle('Quoted message')).not.toBeInTheDocument()
+  })
+
+  it('sends the whole quote, as the unfolded plain quote was sent before', async () => {
+    renderCompose({ initialValues: plainReply() })
+    await editor()
+    await screen.findByRole('button', { name: 'Show quoted text' })
+    const folded = await sendNow()
+    cleanup()
+
+    send.mockClear()
+    // The same reply as formatted compose opened it before: the quote in the editor.
+    renderCompose({ initialValues: { ...plainReply(), quote: undefined } })
+    await editor()
+    const before = await sendNow()
+
+    // The same quote; only the empty first line to write on is new.
+    expect(folded.htmlBody).toBe(`<p></p>${before.htmlBody}`)
+    expect(folded.textBody).toBe(before.textBody)
+    expect(before.htmlBody).toBe('<p>On Monday, Bob wrote:</p><blockquote><p>Line one</p><p>Line two</p></blockquote>')
+    expect(folded.textBody).toContain('> Line one')
+  })
+
+  it('plain compose keeps the textarea with the quote as text', async () => {
+    renderCompose({ initialValues: plainReply() }, 'plain')
+    const body = await screen.findByRole('textbox', { name: 'Message' })
+    expect(body.tagName).toBe('TEXTAREA')
+    expect(screen.queryByRole('button', { name: 'Show quoted text' })).not.toBeInTheDocument()
+    const message = await sendNow()
+    expect(message.textBody).toBe(BODY)
   })
 })
 

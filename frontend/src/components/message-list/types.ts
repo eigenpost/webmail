@@ -49,6 +49,12 @@ export interface MessageListProps {
   /** The number of ticked rows in the list shown, whenever it changes: the reading
    * pane drops the actions the selection bar owns (019 R12). */
   onSelectionSizeChanged?: (size: number) => void
+  /** List the folder as conversations (specs/022): the setting is on and the folder is
+   * not Drafts, Trash or Spam. Search results stay per message. */
+  conversations?: boolean
+  /** Every connected mailbox's address, lower-cased: shown as `me` among a
+   * conversation's participants. */
+  ownAddresses?: string[]
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated
@@ -98,6 +104,12 @@ export interface MessageListHandle {
    * focus, through the row's own handlers (confirm delete and Undo apply). False when
    * there is no such row shown. */
   rowAction: (action: RowAction, target?: { folder: string; uid: number }) => boolean
+  /** The reading pane moved the conversation with these member keys away: drops its row
+   * (kept for nothing; its Undo reloads the list) and returns the row to open next. */
+  removeConversation: (memberKeys: string[]) => ListRow | null
+  /** The reading pane changed the read or flag state of the conversation with these
+   * member keys: its row follows. */
+  conversationChanged: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
   /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */

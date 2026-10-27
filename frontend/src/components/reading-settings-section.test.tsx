@@ -24,6 +24,7 @@ function choices(label: string) {
 
 describe('ReadingSettingsSection', () => {
   it.each([
+    ['Conversations', 'Group replies into conversations.'],
     ['Mark as read', "When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."],
     ['After archive or delete', 'What opens after you move a message away.'],
     ['Remote images', 'Load images from the web in every email, or ask each time. Trusted senders always load.'],
@@ -38,6 +39,10 @@ describe('ReadingSettingsSection', () => {
 
   it('shows each choice with the defaults pressed', () => {
     renderSection()
+    expect(choices('Conversations')).toEqual([
+      ['On', 'true'],
+      ['Off', 'false'],
+    ])
     expect(choices('Mark as read')).toEqual([
       ['When opened', 'false'],
       ['After 3 seconds', 'true'],
@@ -85,5 +90,20 @@ describe('ReadingSettingsSection', () => {
     fireEvent.click(screen.getByRole('button', { name: 'Last folder' }))
     expect(value.setPreference).toHaveBeenCalledWith('markRead', 'manual')
     expect(value.setPreference).toHaveBeenCalledWith('startFolder', 'last')
+  })
+
+  it('turns conversations off and on (specs/022)', () => {
+    const value = renderSection({ conversations: false })
+    const group = within(screen.getByRole('group', { name: 'Conversations' }))
+    expect(group.getByRole('button', { name: 'Off' })).toHaveAttribute('aria-pressed', 'true')
+
+    fireEvent.click(group.getByRole('button', { name: 'On' }))
+    expect(value.setPreference).toHaveBeenCalledWith('conversations', true)
+  })
+
+  it('Off stores false', () => {
+    const value = renderSection()
+    fireEvent.click(within(screen.getByRole('group', { name: 'Conversations' })).getByRole('button', { name: 'Off' }))
+    expect(value.setPreference).toHaveBeenCalledWith('conversations', false)
   })
 })

@@ -87,6 +87,8 @@ var preferenceVectors = []struct {
 	{name: "bad confirm delete", body: `{"confirmDelete":"sometimes"}`, field: "confirmDelete"},
 	{name: "compose format", body: `{"composeFormat":"plain"}`, want: `{"composeFormat":"plain"}`},
 	{name: "bad compose format", body: `{"composeFormat":"html"}`, field: "composeFormat"},
+	{name: "conversations", body: `{"conversations":false}`, want: `{"conversations":false}`},
+	{name: "bad conversations", body: `{"conversations":"yes"}`, field: "conversations"},
 
 	// Edge cases beyond the contract table.
 	{name: "document exactly 4096", body: bigUnknown(MaxPreferencesBytes), want: bigUnknown(MaxPreferencesBytes)},

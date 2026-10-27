@@ -47,6 +47,19 @@ describe('MessageHeader (spec 019 R6)', () => {
     expect(screen.getByText('Alice')).toHaveAttribute('title', 'Alice <alice@example.com>')
   })
 
+  it("names the person's own message `me` in a conversation card, the address kept", () => {
+    const own: HeaderAddress = { name: 'Me Myself', email: 'me@example.com' }
+    renderHeader({ subject: undefined, from: [own], to: [alice], onCollapse: vi.fn() })
+    expect(screen.getByText('me')).toHaveAttribute('title', 'Me Myself <me@example.com>')
+    fireEvent.click(screen.getByRole('button', { name: /to Alice/ }))
+    expect(screen.getByText('Me Myself <me@example.com>')).toBeInTheDocument()
+  })
+
+  it('keeps the own name outside a card', () => {
+    renderHeader({ from: [{ name: 'Me Myself', email: 'me@example.com' }] })
+    expect(screen.getByText('Me Myself')).toBeInTheDocument()
+  })
+
   it('shows the address when the sender has no name', () => {
     renderHeader({ from: [carol] })
     expect(screen.getByText('carol@example.net')).toBeInTheDocument()

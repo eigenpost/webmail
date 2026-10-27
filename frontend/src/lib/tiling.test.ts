@@ -39,6 +39,15 @@ describe('reconcile (dwindle)', () => {
     expect(tiles.get('c1')).toEqual({ left: 508, top: 0, width: 500, height: 600 })
   })
 
+  it('with stackUnder, the first compose goes below the open message; later ones dwindle', () => {
+    const first = reconcile<string>(null, ['message', 'c1'], AREA, GAP, 'message')
+    expect(first).toEqual(split('y', leaf('message'), leaf('c1')))
+    const second = reconcile<string>(first, ['message', 'c1', 'c2'], AREA, GAP, 'message')
+    expect(second).toEqual(split('y', leaf('message'), split('x', leaf('c1'), leaf('c2'))))
+    // Two composes and no message: stackUnder doesn't apply.
+    expect(reconcile<string>(null, ['c1', 'c2'], AREA, GAP, 'message')).toEqual(split('x', leaf('c1'), leaf('c2')))
+  })
+
   it('the third tile halves the second along its longer side (now stacked)', () => {
     const tree = reconcile<string>(null, ['message', 'c1', 'c2'], AREA, GAP)
     expect(tree).toEqual(split('x', leaf('message'), split('y', leaf('c1'), leaf('c2'))))

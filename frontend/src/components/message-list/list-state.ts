@@ -18,7 +18,7 @@
  * `uid_validity_changed`, empties the list and sets `stale`: the UIDs it held no
  * longer name the same messages, and the owner reloads the list (a new generation).
  */
-import type { BulkTarget, MessageSummary } from '@/lib/api-types'
+import type { BulkTarget, MessageRef, MessageSummary } from '@/lib/api-types'
 import type { AfterMove } from '@/lib/preferences'
 import type { MessageSelection } from './types'
 
@@ -27,6 +27,20 @@ export interface ListRow {
   message: MessageSummary
   /** `folder`'s UIDVALIDITY when this row was fetched; sent with every action on it. */
   uidValidity?: number
+  /** Set on a conversation row (specs/022): `message` is its latest member in `folder`, so
+   * the row's key is that member's. Absent on a message row. */
+  conversation?: ConversationInfo
+}
+
+/** A conversation row's own fields (specs/022 contracts/conversations.md). */
+export interface ConversationInfo {
+  count: number
+  participants: { name: string; address: string }[]
+  unread: boolean
+  flagged: boolean
+  hasAttachments: boolean
+  /** Oldest first, Sent included. */
+  members: MessageRef[]
 }
 
 export interface PagesState {
@@ -36,6 +50,8 @@ export interface PagesState {
   hasMore: boolean
   loading: boolean
   error: Error | null
+  /** The opaque cursor of a conversation page (specs/022 `nextBefore`); absent otherwise. */
+  cursor?: string
 }
 
 export interface ListState {
@@ -64,7 +80,7 @@ export type ListEvent =
   | { type: 'reset'; generation: number; folder?: string | null }
   /** A page arrived: append the rows not already present. `uidValidity` is the folder's,
    * from the response. */
-  | { type: 'pageLoaded'; generation: number; rows: ListRow[]; hasMore: boolean; uidValidity?: number }
+  | { type: 'pageLoaded'; generation: number; rows: ListRow[]; hasMore: boolean; uidValidity?: number; cursor?: string }
   | { type: 'pageFailed'; generation: number; error: Error }
   /** Previews for `uids` of `folder`; a uid missing from `previews` gets an empty one. */
   | { type: 'previewsLoaded'; generation: number; folder: string; previews: Record<number, string>; uids: number[] }
@@ -80,6 +96,9 @@ export type ListEvent =
   | { type: 'liveFlags'; changes: { key: string; flags: string[] }[] }
   /** A confirmed flag change made here. */
   | { type: 'flagsSet'; keys: string[]; add: string[]; remove: string[] }
+  /** A confirmed change to conversations: every row with a member among `keys` takes
+   * these states (and its latest message the matching flags). */
+  | { type: 'conversationFlags'; keys: string[]; unread?: boolean; flagged?: boolean }
   /** Check (or uncheck) targets; targets not in `rows` are ignored. */
   | { type: 'selected'; targets: BulkTarget[]; checked: boolean }
   | { type: 'selectionCleared' }
@@ -220,6 +239,10 @@ function patchFlags(state: ListState, flagsFor: (key: string, flags: string[]) =
   return changed ? { ...state, rows } : state
 }
 
+function withFlag(flags: string[], flag: string): string[] {
+  return flags.includes(flag) ? flags : [...flags, flag]
+}
+
 export function listReducer(state: ListState, event: ListEvent): ListState {
   switch (event.type) {
     case 'reset':
@@ -248,6 +271,7 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
           hasMore: event.hasMore,
           loading: false,
           error: null,
+          ...(event.cursor !== undefined ? { cursor: event.cursor } : {}),
         },
       })
     }
@@ -309,6 +333,35 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
         for (const flag of event.add) if (!next.includes(flag)) next.push(flag)
         return next
       })
+    }
+
+    case 'conversationFlags': {
+      const keys = new Set(event.keys)
+      let changed = false
+      const rows = state.rows.map((row) => {
+        const conversation = row.conversation
+        if (!conversation || !conversation.members.some((member) => keys.has(rowKey(member.folder, member.uid)))) {
+          return row
+        }
+        changed = true
+        let flags = row.message.flags
+        if (event.unread !== undefined) {
+          flags = event.unread ? flags.filter((flag) => flag !== '\\Seen') : withFlag(flags, '\\Seen')
+        }
+        if (event.flagged !== undefined) {
+          flags = event.flagged ? withFlag(flags, '\\Flagged') : flags.filter((flag) => flag !== '\\Flagged')
+        }
+        return {
+          ...row,
+          message: { ...row.message, flags },
+          conversation: {
+            ...conversation,
+            unread: event.unread ?? conversation.unread,
+            flagged: event.flagged ?? conversation.flagged,
+          },
+        }
+      })
+      return changed ? { ...state, rows } : state
     }
 
     case 'selected': {

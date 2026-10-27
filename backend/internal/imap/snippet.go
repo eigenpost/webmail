@@ -97,9 +97,57 @@ func buildSnippet(raw []byte, src snippetSource) string {
 	data := decodeTransfer(raw, strings.ToLower(strings.TrimSpace(src.part.Encoding)), truncated)
 	text := decodeCharset(paramValue(src.part.Params, "charset"), data, truncated)
 	if src.html {
-		text = stripHTML(text)
+		text = stripHTML(cutHTMLQuote(text))
+	} else {
+		text = cutPlainQuote(text)
 	}
-	return truncateSnippet(collapseWhitespace(text))
+	return truncateSnippet(cutAttribution(collapseWhitespace(text)))
+}
+
+// The quoted history a reply carries starts at these (specs/022
+// contracts/conversations.md "Snippets"): a preview shows the message's own
+// words, not the conversation before it. The frontend's
+// lib/quoted-history.ts uses the same rules for cards.
+var (
+	htmlQuoteStart = regexp.MustCompile(`(?i)<blockquote[\s>]|<div[^>]*\bclass\s*=\s*["']?[^"'>]*\bgmail_quote\b|<div[^>]*\bid\s*=\s*["']?divRplyFwdMsg\b`)
+	// attributionTail is an "On … wrote:" line ending the text: the verb
+	// last ("wrote:") or before the name ("Am … schrieb Bob:").
+	attributionTail = regexp.MustCompile(`(?i)(?:^|\s)(?:on|am|le|el|il|op|den|på|w dniu)\s.{0,200}?(?:wrote|a écrit|escribió|ha scritto|napisał(?:\(a\))?|написал(?:\(а\))?|schrieb|schreef|skrev|kirjoitti).{0,200}?:\s*$`)
+)
+
+// cutHTMLQuote drops everything from the first quote container on, unless
+// nothing of the message's own would be left.
+func cutHTMLQuote(s string) string {
+	loc := htmlQuoteStart.FindStringIndex(s)
+	if loc == nil || strings.TrimSpace(stripHTML(s[:loc[0]])) == "" {
+		return s
+	}
+	return s[:loc[0]]
+}
+
+// cutPlainQuote drops everything from the first quoted ("> ") line on,
+// unless nothing of the message's own would be left.
+func cutPlainQuote(s string) string {
+	lines := strings.Split(strings.ReplaceAll(s, "\r\n", "\n"), "\n")
+	for i, line := range lines {
+		if strings.HasPrefix(strings.TrimSpace(line), ">") {
+			own := strings.Join(lines[:i], "\n")
+			if strings.TrimSpace(own) == "" {
+				return s
+			}
+			return own
+		}
+	}
+	return s
+}
+
+// cutAttribution drops a trailing "On … wrote:" line left above the cut quote.
+func cutAttribution(s string) string {
+	loc := attributionTail.FindStringIndex(s)
+	if loc == nil || strings.TrimSpace(s[:loc[0]]) == "" {
+		return s
+	}
+	return strings.TrimSpace(s[:loc[0]])
 }
 
 // decodeTransfer undoes a part's Content-Transfer-Encoding (lower-cased).

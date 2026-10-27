@@ -93,8 +93,8 @@ export interface ComposeInitialValues {
   /** Forward as attachment: the original, attached server-side (never downloaded).
    * Shown as a chip named `filename`; removing the chip drops it. */
   attachOriginal?: OriginalAttachment
-  /** An HTML original to quote in formatted compose (specs/021 R3); `body` keeps the
-   * plain-text quote for plain compose. */
+  /** The original to quote in formatted compose, folded (specs/021 R3; a plain-text one
+   * since specs/022); `body` keeps the plain-text quote for plain compose. */
   quote?: ComposeQuote
   /** A reopened draft's formatted body, with the quote placeholder where its quote was. */
   html?: string
@@ -102,7 +102,8 @@ export interface ComposeInitialValues {
   draft?: { uid: number; folder: string; kept: DraftAttachmentItem[] }
 }
 
-/** An HTML reply's or forward's original: shown framed, sent as `blockquote.imapio-quote`. */
+/** A reply's or forward's original: HTML shown framed and sent as `blockquote.imapio-quote`;
+ * plain text (`text`) sent as the editor HTML its plain-text quote makes. */
 export interface ComposeQuote extends QuotedOriginal {
   /** The attribution line (reply) or forward header block, written above the quote. */
   header: string
@@ -116,6 +117,12 @@ function withQuote(html: string, quote: ComposeQuote): string | null {
   const doc = new DOMParser().parseFromString(html, 'text/html')
   const placeholder = doc.body.querySelector(`[${QUOTE_PLACEHOLDER_ATTR}]`)
   if (placeholder === null) return null
+  if (quote.text !== undefined) {
+    const holder = doc.createElement('div')
+    holder.innerHTML = plainToHtml(quote.text)
+    placeholder.replaceWith(...Array.from(holder.childNodes))
+    return doc.body.innerHTML
+  }
   const blockquote = doc.createElement('blockquote')
   blockquote.setAttribute('type', 'cite')
   blockquote.className = QUOTE_CLASS

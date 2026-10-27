@@ -6,6 +6,7 @@ import (
 	"io"
 	"sync"
 
+	"github.com/imapio/imapio/backend/internal/conversation"
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
@@ -260,6 +261,61 @@ func (l *Lease) RecentEnvelopes(ctx context.Context, folder string, limit int) (
 		return nil, err
 	}
 	v, err := c.s.RecentEnvelopes(c.ctx, folder, limit)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) MailboxState(ctx context.Context, folder string) (imap.MailboxState, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return imap.MailboxState{}, err
+	}
+	v, err := c.s.MailboxState(c.ctx, folder)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) FolderUIDs(ctx context.Context, folder string, uidValidity uint32) ([]uint32, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.FolderUIDs(c.ctx, folder, uidValidity)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) ConversationEntries(ctx context.Context, folder string, uidValidity uint32, uids []uint32) ([]conversation.Entry, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.ConversationEntries(c.ctx, folder, uidValidity, uids)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) MessageFlags(ctx context.Context, folder string, uidValidity uint32, uids []uint32) (map[uint32][]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.MessageFlags(c.ctx, folder, uidValidity, uids)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+func (l *Lease) SpecialFolders(ctx context.Context) (map[imap.SpecialFolder]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.SpecialFolders(c.ctx)
 	err = c.end(err)
 	l.check(err)
 	return v, err

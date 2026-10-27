@@ -460,25 +460,31 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 
 			out := make([]messageResponse, 0, len(messages))
 			for _, m := range messages {
-				out = append(out, messageResponse{
-					UID: m.UID,
-					Envelope: envelopeResponse{
-						From:    mapAddressResponses(m.Envelope.From),
-						To:      mapAddressResponses(m.Envelope.To),
-						Cc:      mapAddressResponses(m.Envelope.Cc),
-						Subject: m.Envelope.Subject,
-						Date:    m.Envelope.Date.Format("2006-01-02T15:04:05Z07:00"),
-					},
-					Flags:          m.Flags,
-					Size:           m.Size,
-					Snippet:        m.Snippet,
-					HasAttachments: m.HasAttachments,
-					PreviewPending: m.PreviewPending,
-				})
+				out = append(out, newMessageResponse(m))
 			}
 
 			writeJSON(w, http.StatusOK, map[string]any{"messages": out, "uidValidity": uidValidity})
 		})
+	}
+}
+
+// newMessageResponse is one item of GET .../messages; the conversation
+// list's latest member uses the same shape (specs/022).
+func newMessageResponse(m imap.MessageSummary) messageResponse {
+	return messageResponse{
+		UID: m.UID,
+		Envelope: envelopeResponse{
+			From:    mapAddressResponses(m.Envelope.From),
+			To:      mapAddressResponses(m.Envelope.To),
+			Cc:      mapAddressResponses(m.Envelope.Cc),
+			Subject: m.Envelope.Subject,
+			Date:    m.Envelope.Date.Format("2006-01-02T15:04:05Z07:00"),
+		},
+		Flags:          m.Flags,
+		Size:           m.Size,
+		Snippet:        m.Snippet,
+		HasAttachments: m.HasAttachments,
+		PreviewPending: m.PreviewPending,
 	}
 }
 

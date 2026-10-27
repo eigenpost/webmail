@@ -82,10 +82,18 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
 export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
   if (undo.type === 'single') return describeMove(undo.kind, undo.destFolder)
 
-  const count = undo.succeededCount
-  const verb = undo.kind === 'bulk_moved' ? 'moved' : 'deleted'
+  return describeMessagesMoved(undo.kind, undo.succeededCount, undo.succeededCount - undo.items.length)
+}
+
+/** The bottom message after `count` messages moved or were deleted together, of which
+ * `unrestorable` have no Undo. */
+export function describeMessagesMoved(
+  kind: PendingBulkUndo['kind'],
+  count: number,
+  unrestorable: number,
+): string {
+  const verb = kind === 'bulk_moved' ? 'moved' : 'deleted'
   const base = `${count} message${count === 1 ? '' : 's'} ${verb}`
-  const unrestorable = count - undo.items.length
   return unrestorable > 0 ? `${base}, ${unrestorable} can't be undone` : base
 }
 

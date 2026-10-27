@@ -62,3 +62,11 @@ export function folderIgnoresReadState(name: string, folders: Folder[] | null | 
   const folder = folders?.find((candidate) => candidate.name === name)
   return ignoresReadState(folderRole(name, folder?.attributes ?? []))
 }
+
+/** Drafts, Trash and Spam always list one row per message (specs/022 FR-006); every other
+ * folder can list conversations. */
+export function folderGroupsConversations(name: string, folders: Folder[] | null | undefined): boolean {
+  const folder = folders?.find((candidate) => candidate.name === name)
+  const role = folderRole(name, folder?.attributes ?? [])
+  return role !== 'drafts' && role !== 'trash' && role !== 'junk'
+}

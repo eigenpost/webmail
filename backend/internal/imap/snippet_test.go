@@ -398,3 +398,31 @@ func TestBuildSnippet(t *testing.T) {
 		t.Errorf("long snippet = %q, want at most %d runes ending in an ellipsis", long, snippetRuneBudget+1)
 	}
 }
+
+// TestSnippet_QuotedHistory pins specs/022 contracts/conversations.md
+// "Snippets": a preview stops where the quoted history starts.
+func TestSnippet_QuotedHistory(t *testing.T) {
+	plain := func(text string) string {
+		return cutAttribution(collapseWhitespace(cutPlainQuote(text)))
+	}
+	html := func(text string) string {
+		return cutAttribution(collapseWhitespace(stripHTML(cutHTMLQuote(text))))
+	}
+	tests := []struct {
+		name, got, want string
+	}{
+		{"plain reply", plain("Ten is fine.\n\nOn Oct 27, 2026, 10:36, Alice <a@example.org> wrote:\n> The 14th works."), "Ten is fine."},
+		{"html reply", html(`<p>Looks good.</p><p>On Oct 26, Alice wrote:</p><blockquote type=cite><p>Hi</p></blockquote>`), "Looks good."},
+		{"german attribution", plain("Passt.\n\nAm 26.10.2026 um 16:35 schrieb test@example.com:\n> Here."), "Passt."},
+		{"gmail quote", html(`<div>Sure.</div><div class="gmail_quote"><div>On Mon, Bob wrote:</div><blockquote>x</blockquote></div>`), "Sure."},
+		{"outlook", html(`<p>Done.</p><div id="divRplyFwdMsg"><b>From:</b> Bob</div><p>old text</p>`), "Done."},
+		{"only a quote", plain("> only a quote"), "> only a quote"},
+		{"colon in own words", plain("Meet on Monday: room 2."), "Meet on Monday: room 2."},
+		{"no quote", plain("Plain message, no quote."), "Plain message, no quote."},
+	}
+	for _, tc := range tests {
+		if tc.got != tc.want {
+			t.Errorf("%s: got %q, want %q", tc.name, tc.got, tc.want)
+		}
+	}
+}

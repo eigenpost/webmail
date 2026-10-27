@@ -61,6 +61,9 @@ type Server struct {
 	// fromSearchQuirk makes SEARCH respond BAD when a FROM value contains a
 	// space, ":", ",", ";" or "(" (WithGreenmailFromSearchQuirk).
 	fromSearchQuirk bool
+	// headerFieldsQuirk makes HEADER.FIELDS sections come back empty and
+	// leaves In-Reply-To out of ENVELOPE (WithGreenmailHeaderQuirk).
+	headerFieldsQuirk bool
 	// failCmds holds command verbs (as logged, e.g. "UID SORT") answered
 	// with a tagged NO instead of being handled (WithFailCommand).
 	failCmds map[string]bool
@@ -178,6 +181,10 @@ type Message struct {
 	// MessageID is the envelope Message-ID (without surrounding angle
 	// brackets; they are added when formatting the wire response).
 	MessageID string
+	// InReplyTo is the envelope In-Reply-To, written as is (e.g.
+	// "<a@example.org>"); empty means NIL. WithGreenmailHeaderQuirk always
+	// writes NIL.
+	InReplyTo string
 	// Flags are the message's IMAP flags, e.g. []string{`\Seen`}.
 	Flags []string
 	// Body is the literal content returned for BODY[]/BODY.PEEK[]. Its
@@ -208,6 +215,16 @@ type Option func(*Server)
 func WithGreenmailFromSearchQuirk() Option {
 	return func(s *Server) {
 		s.fromSearchQuirk = true
+	}
+}
+
+// WithGreenmailHeaderQuirk reproduces Greenmail 2.1.0 as the conversation
+// index met it (specs/022): every BODY[HEADER.FIELDS (...)] section comes
+// back as an empty literal and ENVELOPE's In-Reply-To is always NIL, while
+// BODY[HEADER] still carries the whole header.
+func WithGreenmailHeaderQuirk() Option {
+	return func(s *Server) {
+		s.headerFieldsQuirk = true
 	}
 }
 
@@ -881,7 +898,6 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 	wantSize := strings.Contains(itemsUpper, "RFC822.SIZE")
 	wantBody := strings.Contains(itemsUpper, "BODY[]") || strings.Contains(itemsUpper, "BODY.PEEK[]")
 	wantSnippet, snippetOffset, snippetSize := parseTextSnippetItem(itemsUpper)
-	wantContentTypeHeaders := wantsContentTypeHeaderFields(itemsUpper)
 	// CONDSTORE (RFC 7162): "(CHANGEDSINCE n)" after the item list keeps only
 	// messages changed since n, and implies MODSEQ.
 	changedSince := int64(-1)
@@ -893,6 +909,7 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 		bodyStructure: strings.Contains(itemsUpper, "BODYSTRUCTURE"),
 		header:        strings.Contains(itemsUpper, "[HEADER]"),
 		sections:      requestedSections(itemsUpper),
+		headerFields:  requestedHeaderFields(items),
 	}
 	// A BODY[...] section without .PEEK sets \Seen (RFC 3501 §6.4.5).
 	markSeen := strings.Contains(itemsUpper, "BODY[")
@@ -909,7 +926,7 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 		s.writeFetchResponse(w, 1, Message{
 			UID:  1,
 			Body: "Subject: fake\r\n\r\nHello, streaming world! This is a fake IMAP body.\r\n",
-		}, false, false, false, true, false, 0, 0, false, false, extras)
+		}, false, false, false, true, false, 0, 0, false, extras)
 		writeLine(w, tag+" OK FETCH completed")
 		w.Flush()
 		return
@@ -930,7 +947,7 @@ func (s *Server) handleFetch(cs *connState, w *bufio.Writer, tag, verb, rest str
 		if markSeen {
 			m = s.markSeen(selected, m)
 		}
-		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody, wantSnippet, snippetOffset, snippetSize, wantContentTypeHeaders, wantModSeq, extras)
+		s.writeFetchResponse(w, seq, m, wantEnvelope, wantFlags, wantSize, wantBody, wantSnippet, snippetOffset, snippetSize, wantModSeq, extras)
 	}
 
 	writeLine(w, tag+" OK FETCH completed")
@@ -1784,19 +1801,23 @@ func (s *Server) writeFetchResponse(
 	w *bufio.Writer, seq uint32, m Message,
 	wantEnvelope, wantFlags, wantSize, wantBody bool,
 	wantSnippet bool, snippetOffset, snippetSize int,
-	wantContentTypeHeaders bool,
 	wantModSeq bool,
 	extras fetchExtras,
 ) {
 	s.mu.Lock()
 	s.fetchedUIDs = append(s.fetchedUIDs, m.UID)
+	quirk := s.headerFieldsQuirk
 	s.mu.Unlock()
 
 	var b strings.Builder
 	fmt.Fprintf(&b, "UID %d", m.UID)
 	if wantEnvelope {
 		b.WriteString(" ENVELOPE ")
-		b.WriteString(formatEnvelope(m))
+		env := m
+		if quirk {
+			env.InReplyTo = ""
+		}
+		b.WriteString(formatEnvelope(env))
 	}
 	if wantFlags {
 		fmt.Fprintf(&b, " FLAGS (%s)", strings.Join(m.Flags, " "))
@@ -1872,9 +1893,16 @@ func (s *Server) writeFetchResponse(
 		w.Flush()
 	}
 
-	if wantContentTypeHeaders {
-		lines := contentTypeHeaderLines(headerBlock(m.Body))
-		fmt.Fprintf(w, ` BODY[HEADER.FIELDS ("Content-Type" "Content-Transfer-Encoding")] {%d}`+"\r\n", len(lines))
+	if extras.headerFields != nil {
+		lines := ""
+		if !quirk {
+			lines = headerFieldLines(headerBlock(m.Body), extras.headerFields)
+		}
+		quoted := make([]string, len(extras.headerFields))
+		for i, f := range extras.headerFields {
+			quoted[i] = strconv.Quote(f)
+		}
+		fmt.Fprintf(w, " BODY[HEADER.FIELDS (%s)] {%d}\r\n", strings.Join(quoted, " "), len(lines))
 		w.Flush()
 		w.WriteString(lines)
 		w.Flush()
@@ -1905,6 +1933,9 @@ type fetchExtras struct {
 	// sections are the part paths of requested BODY[<part>] /
 	// BODY.PEEK[<part>] items, e.g. "1.2".
 	sections []string
+	// headerFields are the field names of a requested
+	// BODY[HEADER.FIELDS (...)] item, nil when there is none.
+	headerFields []string
 }
 
 // sectionItemRe matches a BODY[<part>] or BODY.PEEK[<part>] fetch item.
@@ -2034,41 +2065,49 @@ func headerBlock(body string) string {
 	return body
 }
 
-// contentTypeHeaderLines extracts just the Content-Type and
-// Content-Transfer-Encoding lines (case-insensitive names, original casing
-// of the line preserved) from headers, in that order when present -- the
-// only two fields Session.ListMessages' snippet-building fetch ever
-// requests (messages.go's listMessagesFetchOptions), so this harness only
-// needs to support exactly those two rather than a general HEADER.FIELDS
-// selector.
-func contentTypeHeaderLines(headers string) string {
-	var lines []string
-	for _, want := range []string{"content-type", "content-transfer-encoding"} {
-		for _, line := range strings.Split(headers, "\n") {
-			line = strings.TrimRight(line, "\r")
-			name, _, ok := strings.Cut(line, ":")
-			if ok && strings.EqualFold(strings.TrimSpace(name), want) {
-				lines = append(lines, line)
-				break
+// headerFieldLines returns the lines of headers (folded continuations
+// included) whose field name is one of fields, in the message's order,
+// followed by the blank line that ends a header section (RFC 3501 §6.4.5
+// HEADER.FIELDS), or "" when none matches.
+func headerFieldLines(headers string, fields []string) string {
+	var b strings.Builder
+	in := false
+	for _, line := range strings.Split(headers, "\n") {
+		line = strings.TrimRight(line, "\r")
+		if line != "" && (line[0] == ' ' || line[0] == '\t') {
+			if in {
+				b.WriteString(line + "\r\n")
 			}
+			continue
+		}
+		name, _, ok := strings.Cut(line, ":")
+		in = ok && containsFold(fields, strings.TrimSpace(name))
+		if in {
+			b.WriteString(line + "\r\n")
 		}
 	}
-	if len(lines) == 0 {
+	if b.Len() == 0 {
 		return ""
 	}
-	return strings.Join(lines, "\r\n") + "\r\n"
+	return b.String() + "\r\n"
 }
 
-// wantsContentTypeHeaderFields reports whether itemsUpper (already
-// uppercased by the caller) requests a BODY[HEADER.FIELDS (...)] /
-// BODY.PEEK[HEADER.FIELDS (...)] section -- Session.ListMessages' own
-// top-level-Content-Type fetch (messages.go, snippet.go's single-part-
-// message fallback). Deliberately not parsing which fields were asked for:
-// this harness only ever needs to answer with Content-Type/
-// Content-Transfer-Encoding, since no current caller requests anything
-// else via this section specifier.
-func wantsContentTypeHeaderFields(itemsUpper string) bool {
-	return strings.Contains(itemsUpper, "HEADER.FIELDS")
+// headerFieldsItemRe matches a BODY[HEADER.FIELDS (...)] or
+// BODY.PEEK[HEADER.FIELDS (...)] fetch item, capturing its field list.
+var headerFieldsItemRe = regexp.MustCompile(`(?i)BODY(?:\.PEEK)?\[HEADER\.FIELDS \(([^)]*)\)\]`)
+
+// requestedHeaderFields returns the field names (quotes removed) of the
+// HEADER.FIELDS item in items, or nil when it requests none.
+func requestedHeaderFields(items string) []string {
+	m := headerFieldsItemRe.FindStringSubmatch(items)
+	if m == nil {
+		return nil
+	}
+	fields := []string{}
+	for _, f := range strings.Fields(m[1]) {
+		fields = append(fields, strings.Trim(f, `"`))
+	}
+	return fields
 }
 
 // parseTextSnippetItem detects an optional "BODY[TEXT]<offset.size>" or
@@ -2112,7 +2151,7 @@ func parseTextSnippetItem(itemsUpper string) (want bool, offset, size int) {
 // formatEnvelope renders m's envelope fields as an IMAP ENVELOPE literal per
 // RFC 3501 §7.4.2: (date subject from sender reply-to to cc bcc in-reply-to
 // message-id). This harness only models From/To (Sender/Reply-To mirror
-// From, Cc/Bcc/In-Reply-To are always NIL), which is all T010's tests need.
+// From, Cc/Bcc are always NIL) and In-Reply-To (Message.InReplyTo).
 func formatEnvelope(m Message) string {
 	dateStr := "NIL"
 	if !m.Date.IsZero() {
@@ -2128,8 +2167,12 @@ func formatEnvelope(m Message) string {
 	if m.MessageID != "" {
 		msgID = fmt.Sprintf("%q", "<"+m.MessageID+">")
 	}
-	return fmt.Sprintf("(%s %s %s %s %s %s NIL NIL NIL %s)",
-		dateStr, subject, from, from, from, to, msgID)
+	inReplyTo := "NIL"
+	if m.InReplyTo != "" {
+		inReplyTo = strconv.Quote(m.InReplyTo)
+	}
+	return fmt.Sprintf("(%s %s %s %s %s %s NIL NIL %s %s)",
+		dateStr, subject, from, from, from, to, inReplyTo, msgID)
 }
 
 // formatAddressList renders addrs (each "Name <user@host>" or plain

@@ -17,6 +17,7 @@ import (
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/conversation"
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/imap/imaptest"
 	"github.com/imapio/imapio/backend/internal/imap/pool"
@@ -2426,6 +2427,29 @@ func (f *fakeEngine) FetchPreviews(ctx context.Context, folder string, uids []ui
 		return f.FetchPreviewsFunc(folder, uids)
 	}
 	panic("fakeEngine: FetchPreviewsFunc not set")
+}
+
+// The conversation index's reads (specs/022) are not exercised through
+// this fake.
+
+func (f *fakeEngine) MailboxState(ctx context.Context, folder string) (imap.MailboxState, error) {
+	panic("fakeEngine: MailboxState not supported")
+}
+
+func (f *fakeEngine) FolderUIDs(ctx context.Context, folder string, uidValidity uint32) ([]uint32, error) {
+	panic("fakeEngine: FolderUIDs not supported")
+}
+
+func (f *fakeEngine) ConversationEntries(ctx context.Context, folder string, uidValidity uint32, uids []uint32) ([]conversation.Entry, error) {
+	panic("fakeEngine: ConversationEntries not supported")
+}
+
+func (f *fakeEngine) MessageFlags(ctx context.Context, folder string, uidValidity uint32, uids []uint32) (map[uint32][]string, error) {
+	panic("fakeEngine: MessageFlags not supported")
+}
+
+func (f *fakeEngine) SpecialFolders(ctx context.Context) (map[imap.SpecialFolder]string, error) {
+	panic("fakeEngine: SpecialFolders not supported")
 }
 
 // errorCodeCase is one row of TestErrorCodes_Writers: an error handed to

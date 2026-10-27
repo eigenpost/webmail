@@ -9,6 +9,8 @@
 import type {
   AccountConfigRequest,
   AccountListItem,
+  ConversationListResponse,
+  ConversationResponse,
   AddAccountByEmailRequest,
   ApiErrorBody,
   ApiErrorCode,
@@ -748,6 +750,42 @@ export async function listMessages(
     await throwApiError(response)
   }
   return (await response.json()) as MessageListResponse
+}
+
+/** GET .../folders/{folder}/conversations (specs/022): conversation rows, newest first. */
+export async function listConversations(
+  accountId: string,
+  folder: string,
+  window: { limit?: number; before?: string } = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ConversationListResponse> {
+  const params = new URLSearchParams()
+  if (window.limit !== undefined) params.set('limit', String(window.limit))
+  if (window.before !== undefined) params.set('before', window.before)
+  const query = params.toString()
+  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/conversations${query ? `?${query}` : ''}`
+  const response = await authorizedFetch(url, {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as ConversationListResponse
+}
+
+/** GET .../folders/{folder}/messages/{uid}/conversation (specs/022): its members, oldest first. */
+export async function fetchConversation(
+  accountId: string,
+  folder: string,
+  uid: number,
+  uidValidity?: number,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ConversationResponse> {
+  const query = uidValidity === undefined ? '' : `?v=${uidValidity}`
+  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/conversation${query}`
+  const response = await authorizedFetch(url, {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as ConversationResponse
 }
 
 /** The most UIDs one `listMessagesByUid` call may ask for (specs/012 contracts/message-identity.md). */

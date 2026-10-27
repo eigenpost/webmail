@@ -56,6 +56,7 @@ var defaultFolders = []string{"Sent", "Drafts", "Trash", "Junk", "Archive"}
 
 func main() {
 	force := flag.Bool("force", false, "seed messages into a folder even if it already has some")
+	only := flag.String("only", "", `append just one spec's messages to the existing mail (e.g. "022"), without duplicating the rest`)
 	flag.Parse()
 
 	host := getenv("IMAPIO_SEED_IMAP_HOST", "localhost")
@@ -79,7 +80,11 @@ func main() {
 	}
 
 	ensureFolders(c, defaultFolders)
-	seedAllMessages(c, *force)
+	if *only != "" {
+		seedOnly(c, *only)
+	} else {
+		seedAllMessages(c, *force)
+	}
 
 	if err := c.Logout().Wait(); err != nil {
 		log.Printf("logout: %v", err)
@@ -298,6 +303,7 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 	messages = append(messages, generateBulkSent(40, now, 5*24*time.Hour, 80*24*time.Hour)...)
 	messages = append(messages, seededMessage{folder: "Sent", flags: []imap.Flag{imap.FlagSeen}, raw: msgSentKickoff(now)})
 	messages = append(messages, messages018(now)...)
+	messages = append(messages, messages022(now)...)
 	messages = append(messages, seededMessage{folder: "Drafts", flags: []imap.Flag{imap.FlagDraft, imap.FlagSeen}, raw: msgDraftBudget(now)})
 	messages = append(messages, generateBulkReceived("Archive", 40, now, 4*24*time.Hour, 120*24*time.Hour, 0.05)...)
 	messages = append(messages, seededMessage{folder: "Archive", flags: []imap.Flag{imap.FlagSeen}, raw: msgArchivedOldUpdate(now)})
@@ -325,6 +331,21 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 		}
 		fmt.Printf("Seeded %d message(s) into %s\n", len(msgs), folder)
 	}
+}
+
+// seedOnly appends the messages a later spec added to an already-seeded mailbox, so its
+// test mail can be added without reseeding (and duplicating) everything else.
+func seedOnly(c *imapclient.Client, spec string) {
+	sets := map[string]func(time.Time) []seededMessage{"022": messages022}
+	set, ok := sets[spec]
+	if !ok {
+		log.Fatalf("-only %q: no such message set (have: 022)", spec)
+	}
+	msgs := set(time.Now())
+	for _, m := range msgs {
+		appendMessage(c, m)
+	}
+	fmt.Printf("Appended %d message(s) for %s\n", len(msgs), spec)
 }
 
 func appendMessage(c *imapclient.Client, m seededMessage) {

@@ -20,8 +20,10 @@ import { usePreference } from '@/hooks/use-preference'
 import { formatCompactTimestamp } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
 import type { MessageSummary } from '@/lib/api-types'
+import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
+import type { ConversationInfo } from './list-state'
 
 /** A touch held this long ticks the row (spec 019 R8). */
 const LONG_PRESS_MS = 500
@@ -43,6 +45,11 @@ export interface MessageRowProps {
   /** `rowKey(rowFolder, message.uid)`. */
   rowKey: string
   message: MessageSummary
+  /** Set on a conversation row (specs/022): its people, count and states lead; `message`
+   * is its latest member. */
+  conversation?: ConversationInfo
+  /** Every connected mailbox's address, lower-cased: shown as `me` among the people. */
+  ownAddresses?: string[]
   /** The folder this particular message actually lives in (always `folder` for a
    * normal row, but the result's own folder for a search row, which can differ). */
   rowFolder: string
@@ -75,6 +82,8 @@ export interface MessageRowProps {
 export function MessageRow({
   rowKey,
   message,
+  conversation,
+  ownAddresses,
   rowFolder,
   showsReadState,
   folderLabel,
@@ -93,14 +102,18 @@ export function MessageRow({
   const clock = useClock()
   const senderPictures = usePreference('senderPictures')
   const previewLine = usePreference('previewLine')
-  const isUnread = showsReadState && !message.flags.includes('\\Seen')
+  const isUnread = showsReadState && (conversation ? conversation.unread : !message.flags.includes('\\Seen'))
+  const isFlagged = conversation ? conversation.flagged : message.flags.includes('\\Flagged')
+  const hasAttachments = conversation ? conversation.hasAttachments : message.hasAttachments
   const flags = message.flags.map((flag) => flag.toLowerCase())
   const isAnswered = flags.includes('\\answered')
   // Imapio sets `$Forwarded`; other clients use either keyword (spec 018 R6).
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
   const sender = message.envelope.from[0]
   // No name (or a blank one) → the address.
-  const from = (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
+  const from = conversation
+    ? participantsLabel(conversation.participants, ownAddresses ?? [])
+    : (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
   const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date, clock) : ''
   const subjectLabel = message.envelope.subject || '(no subject)'
 
@@ -212,7 +225,7 @@ export function MessageRow({
       message.uid,
       'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
     )
-  const checkboxLabel = `Select message from ${from}: ${subjectLabel}`
+  const checkboxLabel = `Select ${conversation && conversation.count > 1 ? 'conversation' : 'message'} from ${from}: ${subjectLabel}`
 
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (suppressClick.current) {
@@ -246,8 +259,8 @@ export function MessageRow({
         >
           <SwipeIcon
             action={shownSwipe.action}
-            unread={!message.flags.includes('\\Seen')}
-            flagged={message.flags.includes('\\Flagged')}
+            unread={conversation ? conversation.unread : !message.flags.includes('\\Seen')}
+            flagged={isFlagged}
           />
         </div>
       )}
@@ -388,18 +401,27 @@ export function MessageRow({
                   className="inline-block size-2 shrink-0 rounded-full bg-foreground"
                 />
               )}
-              <span
-                title={from}
-                className={cn('min-w-0 flex-1 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
-              >
-                {from}
+              {/* The count sits right after the names: they truncate, it stays. */}
+              <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                <span
+                  title={from}
+                  className={cn('min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
+                >
+                  {from}
+                </span>
+                {conversation && conversation.count > 1 && (
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    <span aria-hidden>{conversation.count}</span>
+                    <span className="sr-only">{`${conversation.count} messages`}</span>
+                  </span>
+                )}
               </span>
               {folderLabel && (
                 <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                   {folderLabel}
                 </span>
               )}
-              {message.hasAttachments && (
+              {hasAttachments && (
                 <PaperclipIcon
                   className="size-3.5 shrink-0 text-muted-foreground"
                   aria-label="Has attachments"
@@ -434,6 +456,24 @@ export function MessageRow({
       </div>
     </li>
   )
+}
+
+/** A conversation's people (specs/022 contracts/ui.md): first names, else addresses,
+ * the person's own addresses as `me` and last. */
+function participantsLabel(participants: ConversationInfo['participants'], ownAddresses: string[]): string {
+  const own = new Set(ownAddresses)
+  const others: string[] = []
+  let includesMe = false
+  for (const participant of participants) {
+    if (own.has(participant.address.trim().toLowerCase())) {
+      includesMe = true
+      continue
+    }
+    const name = participant.name ? decodeEncodedWords(participant.name).trim() : ''
+    others.push(name ? name.split(/\s+/)[0].replace(/[,;]$/, '') : participant.address)
+  }
+  if (includesMe) others.push('me')
+  return others.join(', ') || '(unknown sender)'
 }
 
 /** The icon behind a swiped row: what letting go will do. */

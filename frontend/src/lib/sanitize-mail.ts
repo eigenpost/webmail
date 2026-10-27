@@ -382,9 +382,53 @@ const BASE_STYLE =
   `img[${MISSING}]{visibility:hidden}` +
   '</style>'
 
-/** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style. */
-export function buildMailDocument(sanitizedHtml: string, { remote }: { remote: boolean }): string {
-  const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}`
+/** A colour or background set in a style attribute or a `<style>` rule. */
+const STYLED_COLOUR = /(?:^|[\s;{"'])(?:color|background(?:-color|-image)?)\s*:/i
+/** The presentational colour attributes of HTML mail. */
+const COLOUR_ATTRIBUTE = /<[a-z][^>]*\s(?:bgcolor|background|text|link|vlink|alink|color)\s*=/i
+
+/**
+ * Whether sanitized mail sets any colour of its own (specs/022 research R6): a style
+ * attribute or `<style>` rule with `color` or `background`, or a colour attribute
+ * (`bgcolor`, `<font color>`, `<body text>`…). Mail that sets none can follow the app's
+ * theme; mail that sets any keeps its white page, so a sender's design is never
+ * recoloured.
+ */
+export function setsColours(sanitizedHtml: string): boolean {
+  if (COLOUR_ATTRIBUTE.test(sanitizedHtml)) return true
+  const doc = new DOMParser().parseFromString(sanitizedHtml, 'text/html')
+  for (const style of Array.from(doc.querySelectorAll('style'))) {
+    if (STYLED_COLOUR.test(style.textContent ?? '')) return true
+  }
+  for (const element of Array.from(doc.querySelectorAll('[style]'))) {
+    if (STYLED_COLOUR.test(element.getAttribute('style') ?? '')) return true
+  }
+  return false
+}
+
+/** The app's colours for mail that sets none, in dark mode (specs/022 R6). */
+export interface MailTheme {
+  background: string
+  foreground: string
+}
+
+/** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style, and
+ * with `theme` the theme's colours in place of the white page. */
+export function buildMailDocument(
+  sanitizedHtml: string,
+  { remote, theme = null }: { remote: boolean; theme?: MailTheme | null },
+): string {
+  const themed =
+    theme === null
+      ? ''
+      : '<style>' +
+        ':root{color-scheme:dark}' +
+        `:where(body:not([bgcolor])){background-color:${theme.background}}` +
+        `:where(body:not([text])){color:${theme.foreground}}` +
+        `:where(a){color:${theme.foreground}}` +
+        ':where(blockquote[type=cite]){border-left-color:rgb(128 128 128/.6)}' +
+        '</style>'
+  const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}${themed}`
   const match = /<head(?:\s[^>]*)?>/i.exec(sanitizedHtml)
   if (match === null) return `<head>${head}</head>${sanitizedHtml}`
   const at = match.index + match[0].length

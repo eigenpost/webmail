@@ -47,9 +47,13 @@ type Session struct {
 	conn *imapclient.Client
 	// wire is conn's socket wrapper, which holds the command deadline
 	// (awaitLocked arms it for each command).
-	wire           *setupConn
-	capabilities   map[string]bool
-	selectedFolder string
+	wire         *setupConn
+	capabilities map[string]bool
+	// headerFieldsBroken: this server answered BODY[HEADER.FIELDS (…)] with
+	// nothing (Greenmail does), so the conversation index reads whole header
+	// blocks instead (specs/022).
+	headerFieldsBroken bool
+	selectedFolder     string
 	// selectedUIDValidity is selectedFolder's UIDVALIDITY as its SELECT
 	// reported it; 0 when no folder is selected. It is set and cleared
 	// together with selectedFolder (specs/012 research.md R4).

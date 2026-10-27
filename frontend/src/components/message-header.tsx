@@ -3,7 +3,8 @@
  * and name (address on hover and in the details), recipients on one line ("to me",
  * "to Alice, +2") and the friendly date beside the name. One disclosure reveals the full
  * From/To/Cc. `compact` (phones, R15) clamps the subject to two lines and uses a smaller
- * avatar, so the mail keeps most of the screen.
+ * avatar, so the mail keeps most of the screen. In a conversation card the person's own
+ * messages are from `me` (specs/022).
  */
 import { useId, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
@@ -23,7 +24,8 @@ export interface HeaderAddress {
 }
 
 export interface MessageHeaderProps {
-  subject: string
+  /** Absent in a conversation card (specs/022): the conversation's header carries it. */
+  subject?: string
   /** `null` while the sender is not known yet (no envelope, structure still loading). */
   from: HeaderAddress[] | null
   to: HeaderAddress[]
@@ -33,6 +35,9 @@ export interface MessageHeaderProps {
   ownAddresses: string[]
   /** The phone header (019 R15). */
   compact?: boolean
+  /** An expanded conversation card's header (specs/022): the sender line collapses the
+   * card, and the recipients line alone opens the details. */
+  onCollapse?: () => void
 }
 
 /** The name to show for an address: its display name, else the address itself. */
@@ -64,7 +69,16 @@ function DetailRow({ label, addresses }: { label: string; addresses: HeaderAddre
   )
 }
 
-export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compact = false }: MessageHeaderProps) {
+export function MessageHeader({
+  subject,
+  from,
+  to,
+  cc,
+  date,
+  ownAddresses,
+  compact = false,
+  onCollapse,
+}: MessageHeaderProps) {
   // Recipients expanded (spec 020 R11): the details start open.
   const recipientsExpanded = usePreference('recipientsExpanded')
   const [expanded, setExpanded] = useState(recipientsExpanded)
@@ -74,53 +88,64 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compa
   const sender = from?.[0] ?? null
   const senderName = sender ? displayName(sender) : 'Unknown sender'
   const own = new Set(ownAddresses.map((address) => address.trim().toLowerCase()))
+  // A card names the person's own messages `me`, as its collapsed line and the list do;
+  // the address stays in the tooltip and the details.
+  const shownName = onCollapse && sender !== null && own.has(sender.email.trim().toLowerCase()) ? 'me' : senderName
   const recipients = [...to, ...cc]
   const summary = recipientSummary(recipients, own)
   const hasDetails = recipients.length > 0 || (sender !== null && senderName !== sender.email)
   const dateLabel = date ? formatMessageDate(date, undefined, undefined, clock) : ''
-  const decodedSubject = decodeEncodedWords(subject)
+  const decodedSubject = subject === undefined ? null : decodeEncodedWords(subject)
 
+  const senderLine = (
+    <span className="flex max-w-full min-w-0 items-baseline gap-2">
+      <span className="min-w-0 truncate font-medium text-foreground" title={sender ? fullAddress(sender) : undefined}>
+        {shownName}
+      </span>
+      {dateLabel && (
+        <time
+          dateTime={date}
+          title={formatFullDate(date, undefined, clock)}
+          className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+        >
+          {dateLabel}
+        </time>
+      )}
+    </span>
+  )
+  const summaryLine = summary && (
+    <span className={cn('flex max-w-full min-w-0 items-center gap-0.5 text-muted-foreground', compact && 'text-xs')}>
+      <span className="truncate">{summary}</span>
+      {hasDetails && (
+        <ChevronDownIcon
+          aria-hidden
+          className={cn('size-3.5 shrink-0 transition-transform', expanded && 'rotate-180')}
+        />
+      )}
+    </span>
+  )
   const senderText = (
     <>
-      <span className="flex max-w-full min-w-0 items-baseline gap-2">
-        <span className="min-w-0 truncate font-medium text-foreground" title={sender ? fullAddress(sender) : undefined}>
-          {senderName}
-        </span>
-        {dateLabel && (
-          <time
-            dateTime={date}
-            title={formatFullDate(date, undefined, clock)}
-            className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-          >
-            {dateLabel}
-          </time>
-        )}
-      </span>
-      {summary && (
-        <span className={cn('flex max-w-full min-w-0 items-center gap-0.5 text-muted-foreground', compact && 'text-xs')}>
-          <span className="truncate">{summary}</span>
-          {hasDetails && (
-            <ChevronDownIcon
-              aria-hidden
-              className={cn('size-3.5 shrink-0 transition-transform', expanded && 'rotate-180')}
-            />
-          )}
-        </span>
-      )}
+      {senderLine}
+      {summaryLine}
     </>
   )
+  const lineButton =
+    '-mx-1.5 flex max-w-full cursor-pointer min-w-0 rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center'
 
   return (
-    <div className={cn('flex flex-col', compact ? 'gap-2' : 'gap-4 pt-3 pb-1')}>
-      <h1
-        title={compact ? decodedSubject : undefined}
-        className={cn(
-          'leading-snug font-semibold tracking-tight wrap-break-word',
-          compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
-        )}
-      >
-        {decodedSubject}
-      </h1>
+    <div className={cn('flex flex-col', decodedSubject === null ? 'min-w-0 flex-1' : compact ? 'gap-2' : 'gap-4 pt-3 pb-1')}>
+      {decodedSubject !== null && (
+        <h1
+          title={compact ? decodedSubject : undefined}
+          className={cn(
+            'leading-snug font-semibold tracking-tight wrap-break-word',
+            compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
+          )}
+        >
+          {decodedSubject}
+        </h1>
+      )}
       <div className={cn('flex flex-col', compact ? 'gap-2' : 'gap-3')}>
         <div className={cn('flex min-w-0 items-center', compact ? 'gap-2.5' : 'gap-3')}>
           {from === null ? (
@@ -136,7 +161,27 @@ export function MessageHeader({ subject, from, to, cc, date, ownAddresses, compa
               <Avatar size={compact ? 'default' : 'lg'} aria-hidden>
                 <AvatarFallback className="font-medium">{formatInitials(senderName)}</AvatarFallback>
               </Avatar>
-              {hasDetails ? (
+              {onCollapse ? (
+                <div className="flex min-w-0 flex-1 flex-col items-start text-sm">
+                  <button type="button" aria-expanded={true} data-card-toggle="" onClick={onCollapse} className={lineButton}>
+                    {senderLine}
+                  </button>
+                  {summaryLine &&
+                    (hasDetails ? (
+                      <button
+                        type="button"
+                        aria-expanded={expanded}
+                        aria-controls={expanded ? detailsId : undefined}
+                        onClick={() => setExpanded((open) => !open)}
+                        className={lineButton}
+                      >
+                        {summaryLine}
+                      </button>
+                    ) : (
+                      summaryLine
+                    ))}
+                </div>
+              ) : hasDetails ? (
                 <button
                   type="button"
                   aria-expanded={expanded}

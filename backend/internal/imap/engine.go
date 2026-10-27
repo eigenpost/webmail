@@ -5,6 +5,8 @@ import (
 	"io"
 	"strings"
 	"time"
+
+	"github.com/imapio/imapio/backend/internal/conversation"
 )
 
 // Engine is the IMAP-facing capability this package exposes. Callers obtain an
@@ -56,6 +58,15 @@ type Engine interface {
 	// RecentEnvelopes returns the ENVELOPE addresses of the newest limit
 	// messages in folder, newest first (specs/021 address suggestions).
 	RecentEnvelopes(ctx context.Context, folder string, limit int) ([]EnvelopeAddresses, error)
+
+	// MailboxState, FolderUIDs, ConversationEntries, MessageFlags and
+	// SpecialFolders feed the conversation index (specs/022 research.md
+	// R2); see conversations.go.
+	MailboxState(ctx context.Context, folder string) (MailboxState, error)
+	FolderUIDs(ctx context.Context, folder string, uidValidity uint32) ([]uint32, error)
+	ConversationEntries(ctx context.Context, folder string, uidValidity uint32, uids []uint32) ([]conversation.Entry, error)
+	MessageFlags(ctx context.Context, folder string, uidValidity uint32, uids []uint32) (map[uint32][]string, error)
+	SpecialFolders(ctx context.Context) (map[SpecialFolder]string, error)
 
 	// Capabilities returns the cached capability set from the last connect,
 	// for API-layer diagnostics / feature-gating decisions (Research §6).
@@ -374,6 +385,9 @@ const (
 	// SpecialFolderSent identifies the mailbox role copies of sent mail are
 	// saved to (specs/009-drafts-backend FR-016).
 	SpecialFolderSent SpecialFolder = "sent"
+	// SpecialFolderJunk identifies the spam folder, which the conversation
+	// list never groups (specs/022 contracts/conversations.md).
+	SpecialFolderJunk SpecialFolder = "junk"
 )
 
 // TLSMode selects the transport security mode used when connecting to an IMAP
