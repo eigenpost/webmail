@@ -118,9 +118,13 @@ func handleSetSignatureDefaults(service auth.Service) http.HandlerFunc {
 		if !decodeJSON(w, r, &body, invalidRequestBody) {
 			return
 		}
-		for field, id := range map[string]*string{"newSignatureId": body.NewSignatureID, "replySignatureId": body.ReplySignatureID} {
-			if id != nil && !uuidPattern.MatchString(*id) {
-				writeSignatureFieldError(w, field, field+" is not one of your signatures")
+		// In request order, so two bad ids always name the first.
+		for _, f := range []struct {
+			field string
+			id    *string
+		}{{"newSignatureId", body.NewSignatureID}, {"replySignatureId", body.ReplySignatureID}} {
+			if f.id != nil && !uuidPattern.MatchString(*f.id) {
+				writeSignatureFieldError(w, f.field, f.field+" is not one of your signatures")
 				return
 			}
 		}
