@@ -56,6 +56,7 @@ var defaultFolders = []string{"Sent", "Drafts", "Trash", "Junk", "Archive"}
 
 func main() {
 	force := flag.Bool("force", false, "seed messages into a folder even if it already has some")
+	only := flag.String("only", "", `append just one spec's messages to the existing mail (e.g. "022"), without duplicating the rest`)
 	flag.Parse()
 
 	host := getenv("IMAPIO_SEED_IMAP_HOST", "localhost")
@@ -79,7 +80,11 @@ func main() {
 	}
 
 	ensureFolders(c, defaultFolders)
-	seedAllMessages(c, *force)
+	if *only != "" {
+		seedOnly(c, *only)
+	} else {
+		seedAllMessages(c, *force)
+	}
 
 	if err := c.Logout().Wait(); err != nil {
 		log.Printf("logout: %v", err)
@@ -326,6 +331,21 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 		}
 		fmt.Printf("Seeded %d message(s) into %s\n", len(msgs), folder)
 	}
+}
+
+// seedOnly appends the messages a later spec added to an already-seeded mailbox, so its
+// test mail can be added without reseeding (and duplicating) everything else.
+func seedOnly(c *imapclient.Client, spec string) {
+	sets := map[string]func(time.Time) []seededMessage{"022": messages022}
+	set, ok := sets[spec]
+	if !ok {
+		log.Fatalf("-only %q: no such message set (have: 022)", spec)
+	}
+	msgs := set(time.Now())
+	for _, m := range msgs {
+		appendMessage(c, m)
+	}
+	fmt.Printf("Appended %d message(s) for %s\n", len(msgs), spec)
 }
 
 func appendMessage(c *imapclient.Client, m seededMessage) {

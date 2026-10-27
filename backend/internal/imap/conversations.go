@@ -26,12 +26,18 @@ type MailboxState struct {
 	Messages    uint32
 }
 
-// referencesSection is BODY.PEEK[HEADER.FIELDS (References)].
-var referencesSection = &imap.FetchItemBodySection{
+// replyHeadersSection is BODY.PEEK[HEADER.FIELDS (Subject In-Reply-To
+// References)]. Subject is asked for only to tell a server that answers this
+// with nothing (Greenmail) from a message that has no reply headers.
+var replyHeadersSection = &imap.FetchItemBodySection{
 	Specifier:    imap.PartSpecifierHeader,
-	HeaderFields: []string{"References"},
+	HeaderFields: []string{"Subject", "In-Reply-To", "References"},
 	Peek:         true,
 }
+
+// wholeHeaderSection is BODY.PEEK[HEADER], for servers whose HEADER.FIELDS
+// returns nothing. Still never a body.
+var wholeHeaderSection = &imap.FetchItemBodySection{Specifier: imap.PartSpecifierHeader, Peek: true}
 
 // MailboxState SELECTs folder afresh and returns its UIDVALIDITY, UIDNEXT
 // and message count, so the index can tell whether anything arrived or
@@ -93,34 +99,65 @@ func (s *Session) ConversationEntries(ctx context.Context, folder string, uidVal
 	if err := s.selectChecked(ctx, folder, uidValidity, "conversation entries"); err != nil {
 		return nil, err
 	}
-	options := &imap.FetchOptions{
-		UID:           true,
-		Envelope:      true,
-		Flags:         true,
-		InternalDate:  true,
-		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
-		BodySection:   []*imap.FetchItemBodySection{referencesSection},
-	}
 	out := make([]conversation.Entry, 0, len(uids))
 	for chunk := range slices.Chunk(uids, conversationFetchChunk) {
 		var set imap.UIDSet
 		for _, uid := range chunk {
 			set.AddNum(imap.UID(uid))
 		}
-		var buffers []*imapclient.FetchMessageBuffer
-		err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
-			bufs, err := c.Fetch(set, options).Collect()
-			buffers = bufs
-			return err
-		})
+		section := replyHeadersSection
+		if s.headerFieldsBroken {
+			section = wholeHeaderSection
+		}
+		buffers, err := s.fetchEntries(ctx, set, section)
 		if err != nil {
 			return nil, s.readFailure("conversation entries: fetch", folder, err)
 		}
+		if section == replyHeadersSection && headerFieldsMissing(buffers) {
+			s.headerFieldsBroken = true
+			s.logger().Info("imap: HEADER.FIELDS returned nothing; reading whole headers for conversations", "accountID", s.AccountID)
+			section = wholeHeaderSection
+			if buffers, err = s.fetchEntries(ctx, set, section); err != nil {
+				return nil, s.readFailure("conversation entries: fetch", folder, err)
+			}
+		}
 		for _, b := range buffers {
-			out = append(out, conversationEntry(b, folder, uidValidity))
+			out = append(out, conversationEntry(b, folder, uidValidity, b.FindBodySection(section)))
 		}
 	}
 	return out, nil
+}
+
+// fetchEntries runs one index FETCH for set, with section as the header read.
+func (s *Session) fetchEntries(ctx context.Context, set imap.UIDSet, section *imap.FetchItemBodySection) ([]*imapclient.FetchMessageBuffer, error) {
+	options := &imap.FetchOptions{
+		UID:           true,
+		Envelope:      true,
+		Flags:         true,
+		InternalDate:  true,
+		BodyStructure: &imap.FetchItemBodyStructure{Extended: true},
+		BodySection:   []*imap.FetchItemBodySection{section},
+	}
+	var buffers []*imapclient.FetchMessageBuffer
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
+		bufs, err := c.Fetch(set, options).Collect()
+		buffers = bufs
+		return err
+	})
+	return buffers, err
+}
+
+// headerFieldsMissing reports a server that answered HEADER.FIELDS with
+// nothing: a message whose envelope has a subject came back without its
+// Subject line.
+func headerFieldsMissing(buffers []*imapclient.FetchMessageBuffer) bool {
+	for _, b := range buffers {
+		if b.Envelope == nil || b.Envelope.Subject == "" {
+			continue
+		}
+		return parseHeaderValue(string(b.FindBodySection(replyHeadersSection)), "subject") == ""
+	}
+	return false
 }
 
 // MessageFlags returns the current flags of uids in folder (one UID FETCH
@@ -201,7 +238,9 @@ func (s *Session) readFailure(op, folder string, err error) error {
 }
 
 // conversationEntry maps one FETCH response onto an index entry.
-func conversationEntry(b *imapclient.FetchMessageBuffer, folder string, uidValidity uint32) conversation.Entry {
+// headers is the raw header block read for it (reply headers, or the whole
+// header on servers whose HEADER.FIELDS fails).
+func conversationEntry(b *imapclient.FetchMessageBuffer, folder string, uidValidity uint32, headers []byte) conversation.Entry {
 	e := conversation.Entry{
 		Folder:         folder,
 		UID:            uint32(b.UID),
@@ -209,7 +248,7 @@ func conversationEntry(b *imapclient.FetchMessageBuffer, folder string, uidValid
 		Date:           b.InternalDate,
 		Flags:          flagStrings(b.Flags),
 		HasAttachments: hasAttachment(b.BodyStructure),
-		References:     parseReferences(b.FindBodySection(referencesSection)),
+		References:     parseIDs(parseHeaderValue(string(headers), "references")),
 	}
 	if env := b.Envelope; env != nil {
 		if !env.Date.IsZero() {
@@ -220,6 +259,10 @@ func conversationEntry(b *imapclient.FetchMessageBuffer, folder string, uidValid
 		for _, a := range decodedAddresses(env.From) {
 			e.From = append(e.From, conversation.Participant{Name: a.Name, Address: a.Email()})
 		}
+	}
+	// Some servers (Greenmail) leave In-Reply-To out of the ENVELOPE.
+	if len(e.InReplyTo) == 0 {
+		e.InReplyTo = parseIDs(parseHeaderValue(string(headers), "in-reply-to"))
 	}
 	return e
 }
@@ -232,13 +275,9 @@ func flagStrings(flags []imap.Flag) []string {
 	return out
 }
 
-// parseReferences returns the ids of a raw "References:" header block
-// (unfolded): every <...> token, without brackets.
-func parseReferences(raw []byte) []string {
-	if len(raw) == 0 {
-		return nil
-	}
-	value := parseHeaderValue(string(raw), "references")
+// parseIDs returns the message ids in a header value: every <...> token,
+// without brackets.
+func parseIDs(value string) []string {
 	var ids []string
 	for {
 		start := strings.IndexByte(value, '<')

@@ -35,10 +35,11 @@ db-down:
 logs:
 	docker compose -f $(or $(STACK),backend)/compose.yaml logs --follow --tail 100
 
-# Sample folders and mail in Greenmail; FORCE=1 adds messages to non-empty folders.
+# Sample folders and mail in Greenmail; FORCE=1 adds messages to non-empty folders,
+# ONLY=022 appends just that spec's messages.
 seed:
 	$(GO_CACHES)
-	$(MAIL) run --rm seed go run ./cmd/seed $(if $(FORCE),-force)
+	$(MAIL) run --rm seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY))
 
 # --- Access lists (spec 016): edit the operator config, then restart the backend ---
 # make domain-add DOMAIN=example.com     make allow LIST=signin ENTRY='*.example.net'
