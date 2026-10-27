@@ -783,7 +783,7 @@ export function ComposeView({
                   // A forward-as-attachment's original lives in this account.
                   disabled={sending || original !== null}
                 >
-                  <SelectTrigger id={`${formId}-from`} size="sm" className="h-auto min-w-0 border-transparent px-0 shadow-none">
+                  <SelectTrigger id={`${formId}-from`} size="sm" className="min-w-0">
                     <SelectValue>{() => senderAddress}</SelectValue>
                   </SelectTrigger>
                   <SelectContent className="w-auto min-w-64">
@@ -801,7 +801,7 @@ export function ComposeView({
                   readOnly
                   tabIndex={-1}
                   value={senderAddress}
-                  className="h-auto border-transparent bg-transparent px-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+                  className="h-auto border-transparent bg-transparent px-2.5 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
                 />
               )}
             </div>
