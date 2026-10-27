@@ -200,7 +200,7 @@ func Rows(entries []Entry, folder string, own map[string]bool) []Row {
 	groups := Group(entries)
 	rows := make([]Row, 0, len(groups))
 	for _, g := range groups {
-		if row, ok := NewRow(g, folder, own); ok {
+		if row, ok := NewRow(WithoutCopies(g, folder), folder, own); ok {
 			rows = append(rows, row)
 		}
 	}
@@ -219,11 +219,35 @@ func Of(entries []Entry, folder string, uid uint32) []Entry {
 	for _, g := range Group(entries) {
 		for _, e := range g {
 			if e.Folder == folder && e.UID == uid {
-				return g
+				return WithoutCopies(g, folder)
 			}
 		}
 	}
 	return nil
+}
+
+// WithoutCopies drops the members outside folder that are copies of a member
+// in it: the same Message-ID. Mail to oneself is delivered to the folder and
+// saved in Sent, and would otherwise show twice. Same-id messages within one
+// folder are separate messages and stay.
+func WithoutCopies(members []Entry, folder string) []Entry {
+	inFolder := map[string]bool{}
+	for _, e := range members {
+		if id := NormalizeID(e.MessageID); e.Folder == folder && id != "" {
+			inFolder[id] = true
+		}
+	}
+	if len(inFolder) == 0 {
+		return members
+	}
+	out := make([]Entry, 0, len(members))
+	for _, e := range members {
+		if e.Folder != folder && inFolder[NormalizeID(e.MessageID)] {
+			continue
+		}
+		out = append(out, e)
+	}
+	return out
 }
 
 func hasFlag(flags []string, want string) bool {

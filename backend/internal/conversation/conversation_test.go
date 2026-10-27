@@ -406,3 +406,33 @@ func TestPage_CursorWalk(t *testing.T) {
 		t.Errorf("after a gone row: first %v, want 6", page)
 	}
 }
+
+// Mail to oneself is in the folder and in Sent with one Message-ID: one member.
+func TestRows_SelfSentCopyCountsOnce(t *testing.T) {
+	at := time.Date(2026, 10, 27, 20, 0, 0, 0, time.UTC)
+	entries := []Entry{
+		{Folder: "INBOX", UID: 1, Date: at, MessageID: "a@x"},
+		{Folder: "Sent", UID: 9, Date: at, MessageID: "a@x"},
+		{Folder: "INBOX", UID: 2, Date: at.Add(time.Minute), MessageID: "b@x", InReplyTo: []string{"a@x"}},
+		{Folder: "Sent", UID: 10, Date: at.Add(time.Minute), MessageID: "b@x", InReplyTo: []string{"a@x"}},
+		// Two copies in one folder stay two messages.
+		{Folder: "INBOX", UID: 3, Date: at.Add(2 * time.Minute), MessageID: "c@x", InReplyTo: []string{"b@x"}},
+		{Folder: "INBOX", UID: 4, Date: at.Add(2 * time.Minute), MessageID: "c@x", InReplyTo: []string{"b@x"}},
+	}
+	rows := Rows(entries, "INBOX", nil)
+	if len(rows) != 1 || len(rows[0].Members) != 4 {
+		t.Fatalf("rows = %+v, want one row of 4 INBOX members", rows)
+	}
+	for _, m := range rows[0].Members {
+		if m.Folder != "INBOX" {
+			t.Errorf("member %s:%d kept; the Sent copy should go", m.Folder, m.UID)
+		}
+	}
+	if got := Of(entries, "INBOX", 1); len(got) != 4 {
+		t.Errorf("Of = %d members, want 4", len(got))
+	}
+	// From Sent, the INBOX copies are the ones that go.
+	if got := Of(entries, "Sent", 9); len(got) != 4 {
+		t.Errorf("Of(Sent) = %d members, want 4", len(got))
+	}
+}
