@@ -33,6 +33,7 @@ import { MessageList, type MessageListHandle } from '@/components/message-list'
 import type { RowAction } from '@/components/message-list/types'
 import { keyOf, nextAfterRemoval, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
+import { ConversationView } from '@/components/conversation-view'
 import { NoticeSlot, NotifyProvider } from '@/components/notice-host'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
@@ -70,7 +71,7 @@ import {
   setConnectionReporter,
   setMessageFlags,
 } from '@/lib/api'
-import { folderIgnoresReadState, folderRole } from '@/lib/folder-role'
+import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { cn } from '@/lib/utils'
@@ -591,6 +592,22 @@ function MailboxView({
     setFolderCounts,
   } = useFolders(accountId)
 
+  // Conversations (specs/022): the list groups replies when the setting is on and the
+  // folder is not Drafts, Trash or Spam; the pane then opens a message with its
+  // conversation. Search lists messages, but a result opens its conversation too (spec
+  // edge case), judged by the result's own folder.
+  const conversationsOn = usePreference('conversations')
+  const listGroups = conversationsOn && folderGroupsConversations(selectedFolder, folders)
+  const conversationPane =
+    route.query.trim() === ''
+      ? listGroups
+      : conversationsOn && folderGroupsConversations(selectedMessage?.folder ?? selectedFolder, folders)
+  // Bumped on live changes to the open folder: the open conversation fetches its members again.
+  const [conversationRefresh, setConversationRefresh] = useState(0)
+  const refreshConversation = () => {
+    if (conversationPane) setConversationRefresh((n) => n + 1)
+  }
+
   const inboxFolder = folders?.find((f) => f.name.toLowerCase() === 'inbox')
   // "(N) Imapio" while INBOX has unread mail (014 FR-007).
   useUnreadTitle(inboxFolder?.unseen ?? 0)
@@ -663,14 +680,24 @@ function MailboxView({
   // The folder list's INBOX count is the baseline new-mail events compare with.
   const onInboxCount = useNewMailNotifications(accountId, openFromOutside, inboxFolder?.exists ?? null)
   const live = useLiveFolder(accountId, selectedFolder, {
-    onInsert: (rows, uidValidity) => messageListRef.current?.applyLive.insert(rows, uidValidity),
+    onInsert: (rows, uidValidity) => {
+      messageListRef.current?.applyLive.insert(rows, uidValidity)
+      refreshConversation()
+    },
     onPreviews: (previews, uids) => messageListRef.current?.applyLive.previews(previews, uids),
     onRemoved: (uids) => {
       messageListRef.current?.applyLive.remove(uids)
       if (openIsInFolder && uids.includes(selectedMessage.message.uid)) setOpenMessageGone(true)
+      else refreshConversation()
     },
-    onFlags: (changes) => messageListRef.current?.applyLive.flags(changes),
-    onReload: () => messageListRef.current?.applyLive.reload(),
+    onFlags: (changes) => {
+      messageListRef.current?.applyLive.flags(changes)
+      refreshConversation()
+    },
+    onReload: () => {
+      messageListRef.current?.applyLive.reload()
+      refreshConversation()
+    },
     onInbox: ({ messages, unseen }) => {
       setFolderCounts('INBOX', { exists: messages, unseen })
       onInboxCount(messages)
@@ -1052,14 +1079,26 @@ function MailboxView({
     guardDraft(() => openCompose(initialValues))
   }
 
-  const currentMessageIndex = selectedKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === selectedKey)
+  // The open message's row: a conversation row holds it as a member (specs/022), so the
+  // row is the one whose members include it; otherwise the message's own.
+  const openRowKey = useMemo(() => {
+    if (selectedKey === null || !listGroups) return selectedKey
+    const row = messageOrder.find(
+      (candidate) =>
+        keyOf(candidate) === selectedKey ||
+        candidate.conversation?.members.some((member) => rowKey(member.folder, member.uid) === selectedKey),
+    )
+    return row ? keyOf(row) : selectedKey
+  }, [selectedKey, listGroups, messageOrder])
+  const currentMessageIndex = openRowKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === openRowKey)
   const hasPreviousMessage = currentMessageIndex > 0
   const hasNextMessage = currentMessageIndex !== -1 && currentMessageIndex < messageOrder.length - 1
+  // The folder's count is of messages; a list of conversations shows the position alone.
   const messagePositionLabel = positionLabel(
     currentMessageIndex,
     orderIsSearch
       ? messageOrder.length
-      : selectedMessage !== null && selectedMessage.folder === selectedFolder
+      : selectedMessage !== null && selectedMessage.folder === selectedFolder && !listGroups
         ? folders?.find((f) => f.name === selectedFolder)?.exists
         : undefined,
     messageOrder.length,
@@ -1115,7 +1154,7 @@ function MailboxView({
       if (!held) pendingStep.current = { folder: selectedFolder, direction }
       return
     }
-    const fromKey = highlightKey ?? selectedKey
+    const fromKey = highlightKey ?? openRowKey
     const index = fromKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === fromKey)
     const target = index === -1 ? (direction === 1 ? messageOrder[0] : undefined) : messageOrder[index + direction]
     if (highlightTimer.current !== null) {
@@ -1126,7 +1165,7 @@ function MailboxView({
       setHighlightKey(null)
       // At the end of the list a press still opens a pending highlight.
       const row = target ?? (highlightKey === null ? undefined : messageOrder[index])
-      if (row && keyOf(row) !== selectedKey) handleSelectMessage(row, selectedKey !== null)
+      if (row && keyOf(row) !== openRowKey) handleSelectMessage(row, selectedKey !== null)
       return
     }
     const key = target ? keyOf(target) : highlightKey
@@ -1143,7 +1182,11 @@ function MailboxView({
   function actOnMessage(action: RowAction) {
     if (messageShown && selectedMessage !== null) {
       const view = messageViewRef.current
-      const target = { folder: selectedMessage.folder, uid: selectedMessage.message.uid }
+      // The open message's row: in a list of conversations, its conversation's.
+      const openRow = messageOrder.find((row) => keyOf(row) === openRowKey)
+      const target = openRow
+        ? { folder: openRow.folder, uid: openRow.message.uid }
+        : { folder: selectedMessage.folder, uid: selectedMessage.message.uid }
       switch (action) {
         case 'archive':
           view?.archive()
@@ -1214,6 +1257,20 @@ function MailboxView({
     moveStartOrders.current.set(key, orderRef.current)
     const open = selectedRef.current
     if (open !== null && keyOf(open) === key) movedRows.current.set(key, open)
+  }
+
+  /** The open conversation (`memberKeys`) moved out of the folder from the pane: the
+   * list drops its row, and the next one opens as after a message's move. */
+  function handleConversationMoved(memberKeys: string[]) {
+    const listNext = messageListRef.current?.removeConversation(memberKeys) ?? null
+    const open = selectedRef.current
+    // Another message was opened while this one moved: keep it (F9).
+    if (open === null || !memberKeys.includes(keyOf(open))) return
+    if (historyRef.current.singlePane) {
+      closeMessagePane()
+      return
+    }
+    handleMessageRemoved(listNext)
   }
 
   /** The pane's Undo moved `folder:uid` back as `newUid`: the list puts its row back. */
@@ -1491,7 +1548,7 @@ function MailboxView({
                 ref={messageListRef}
                 accountId={accountId}
                 folder={selectedFolder}
-                selectedKey={selectedKey}
+                selectedKey={openRowKey}
                 highlightKey={highlightKey}
                 onSelectMessage={handleSelectMessage}
                 specialFolders={specialFolders}
@@ -1505,6 +1562,8 @@ function MailboxView({
                 liveReconnecting={live.reconnecting}
                 menuButton={menuButton}
                 onSelectionSizeChanged={handleSelectionSizeChanged}
+                conversations={listGroups}
+                ownAddresses={ownAddresses}
               />
               </div>
               {!singlePane && (
@@ -1546,6 +1605,44 @@ function MailboxView({
                   messageTile && 'overflow-hidden rounded-lg border-border',
                 )}
               >
+                {conversationPane ? (
+                  <ConversationView
+                    ref={messageViewRef}
+                    accountId={accountId}
+                    folder={selectedFolder}
+                    anchor={
+                      selectedMessage === null
+                        ? null
+                        : {
+                            folder: selectedMessage.folder,
+                            uid: selectedMessage.message.uid,
+                            uidValidity: selectedMessage.uidValidity,
+                          }
+                    }
+                    envelope={selectedMessage?.message.envelope}
+                    refreshKey={conversationRefresh}
+                    specialFolders={specialFolders}
+                    folders={folders}
+                    ownAddresses={ownAddresses}
+                    onReply={handleReply}
+                    onMoved={handleConversationMoved}
+                    onRestored={() => messageListRef.current?.applyLive.reload()}
+                    onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
+                    onFoldersChanged={refetchFolders}
+                    onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
+                    onPrevious={handleSelectPreviousMessage}
+                    onNext={handleSelectNextMessage}
+                    hasPrevious={hasPreviousMessage}
+                    hasNext={hasNextMessage}
+                    positionLabel={messagePositionLabel}
+                    gone={openMessageGone}
+                    missing={missingMessage ?? undefined}
+                    onBackToList={closeMessagePane}
+                    onBack={singlePane ? closeMessagePane : undefined}
+                    onClose={singlePane ? undefined : closeMessagePane}
+                    listSelecting={listSelecting}
+                  />
+                ) : (
                 <MessageView
                   ref={messageViewRef}
                   accountId={accountId}
@@ -1584,6 +1681,7 @@ function MailboxView({
                   onClose={singlePane ? undefined : closeMessagePane}
                   listSelecting={listSelecting}
                 />
+                )}
               </div>
               {(carry === null ? laid.splits : []).map((split) => {
                 const across = split.axis === 'y'

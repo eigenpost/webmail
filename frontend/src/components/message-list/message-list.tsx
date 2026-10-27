@@ -40,8 +40,16 @@ import {
   setMessageFlags,
 } from '@/lib/api'
 import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
+import { useConversations, type ConversationWindow } from '@/hooks/use-conversations'
 import { useMessageSearch } from '@/hooks/use-message-search'
-import type { BulkActionResultItem, BulkTarget, MessageSummary, SearchScope } from '@/lib/api-types'
+import type {
+  BulkActionResultItem,
+  BulkTarget,
+  ConversationRow,
+  MessageRef,
+  MessageSummary,
+  SearchScope,
+} from '@/lib/api-types'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
 import { ConfirmDeleteDialog, EmptyTrashDialog, LargeBulkActionDialog } from './bulk-actions'
@@ -51,6 +59,8 @@ import {
   buildBulkRequest,
   describeActionError,
   describeBulkFailures,
+  describeMessagesMoved,
+  describeMove,
   describeUndo,
   displayFolderName,
   isComposeOnlyFolder,
@@ -63,6 +73,7 @@ import {
   listReducer,
   nextAfterRemoval,
   rowKey,
+  type ConversationInfo,
   type ListEvent,
   type ListRow,
   type ListState,
@@ -86,6 +97,39 @@ import {
 interface Generations {
   list: number
   search: number
+}
+
+/** A row of the folder list that is a conversation (specs/022). */
+type ConversationListRow = ListRow & { conversation: ConversationInfo }
+
+function isConversationRow(row: ListRow | undefined): row is ConversationListRow {
+  return row?.conversation !== undefined
+}
+
+/** A conversation page's row: its latest member in `folder` leads it (and keys it). */
+function conversationListRow(folder: string, row: ConversationRow, uidValidity: number | undefined): ListRow {
+  return {
+    folder,
+    message: row.latest,
+    uidValidity,
+    conversation: {
+      count: row.count,
+      participants: row.participants,
+      unread: row.unread,
+      flagged: row.flagged,
+      hasAttachments: row.hasAttachments,
+      members: row.members,
+    },
+  }
+}
+
+/** A conversation move made from the list, kept only in its bottom message's Undo: each
+ * restorable row and where each of its moved members went. */
+interface ConversationUndo {
+  generation: number
+  sourceFolder: string
+  destFolder: string
+  rows: { row: ConversationListRow; moves: { member: MessageRef; newUid: number; destUidValidity?: number }[] }[]
 }
 
 /** Undo's target no longer exists where it was moved to (removed, or the destination's
@@ -126,10 +170,16 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     liveReconnecting,
     menuButton,
     onSelectionSizeChanged,
+    conversations = false,
+    ownAddresses,
   },
   ref,
 ) {
   const [win, setWin] = useState<MessageWindow>({ limit: PAGE_SIZE })
+  // The folder lists conversations (specs/022): their pages come from `useConversations`
+  // with their own cursor, and actions on a row act on its members.
+  const grouped = conversations && folder !== null
+  const [convWin, setConvWin] = useState<ConversationWindow>({ limit: PAGE_SIZE })
   // The list's root, to tell which of its rows has focus (the E # U X shortcuts).
   const rootRef = useRef<HTMLDivElement>(null)
   // What the window in `win` asks for: the first page (a fresh list) or the next one
@@ -245,6 +295,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     pageKind.current = 'first'
     pageBusy.current = true
     setWin({ limit: PAGE_SIZE })
+    setConvWin({ limit: PAGE_SIZE })
     resetList(folder)
     resetSearch()
     setEmptyTrashOpen(false)
@@ -254,9 +305,22 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setPendingLargeBulkAction(null)
     setPendingDelete(null)
     return closeNotice
-  }, [accountId, folder, resetList, resetSearch, closeNotice])
+  }, [accountId, folder, conversations, resetList, resetSearch, closeNotice])
 
-  const { data, uidValidity: dataUidValidity, error, dataFor, loading, refetch } = useMessages(accountId, folder, win)
+  const { data, uidValidity: dataUidValidity, error, dataFor, loading, refetch } = useMessages(
+    accountId,
+    grouped ? null : folder,
+    win,
+  )
+  const {
+    data: convData,
+    uidValidity: convUidValidity,
+    nextBefore: convNextBefore,
+    error: convError,
+    dataFor: convFor,
+    loading: convLoading,
+    refetch: refetchConversations,
+  } = useConversations(accountId, grouped ? folder : null, convWin)
   const {
     hasActiveSearch,
     results: searchResultsData,
@@ -360,15 +424,55 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       })
   }, [data, dataUidValidity, error, dataFor, accountId, folder, resetList])
 
+  // The same for conversation pages (specs/022): no previews to fetch, and the page's
+  // cursor is the server's opaque `nextBefore`.
+  const appliedConv = useRef<{ data: ConversationRow[] | null; error: Error | null }>({ data: null, error: null })
+  useEffect(() => {
+    const isNewPage = convData !== null && convData !== appliedConv.current.data
+    const isNewError = convError !== null && convError !== appliedConv.current.error
+    appliedConv.current = { data: convData, error: convError }
+    if (!isNewPage && !isNewError) return
+    if (convFor === null || convFor.accountId !== accountId || convFor.folder !== folder) return
+
+    pageBusy.current = false
+    if (convError !== null) {
+      listDispatch({ type: 'pageFailed', generation: listGeneration.current, error: convError })
+      return
+    }
+    if (convData === null) return
+    const pageFolder = convFor.folder
+    const generation = pageKind.current === 'more' ? listGeneration.current : resetList(pageFolder)
+    const pageUidValidity = convUidValidity ?? undefined
+    listDispatch({
+      type: 'pageLoaded',
+      generation,
+      rows: convData.map((row) => conversationListRow(pageFolder, row, pageUidValidity)),
+      hasMore: convNextBefore !== null,
+      uidValidity: pageUidValidity,
+      cursor: convNextBefore ?? undefined,
+    })
+  }, [convData, convUidValidity, convNextBefore, convError, convFor, accountId, folder, resetList])
+
+  /** Asks for the folder's first page again (messages or conversations); it starts a
+   * fresh list when it lands. */
+  const requestFirstPage = useCallback(() => {
+    pageKind.current = 'first'
+    pageBusy.current = true
+    if (grouped) {
+      setConvWin({ limit: PAGE_SIZE })
+      refetchConversations()
+    } else {
+      setWin({ limit: PAGE_SIZE })
+      refetch()
+    }
+  }, [grouped, refetch, refetchConversations])
+
   // Reloads the folder from its first page on a new generation. The reloaded page
   // starts a fresh list when it lands (the data effect above).
   const reloadList = useCallback(() => {
-    pageKind.current = 'first'
-    pageBusy.current = true
     resetList()
-    setWin({ limit: PAGE_SIZE })
-    refetch()
-  }, [resetList, refetch])
+    requestFirstPage()
+  }, [resetList, requestFirstPage])
 
   // The folder's numbering changed under the list (a page, live row or action reported
   // a different UIDVALIDITY): its UIDs no longer name the same messages (specs/012).
@@ -484,6 +588,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // a failed page until Retry.
   function handleLoadMore() {
     if (pageBusy.current || list.pages.error || list.rows.length === 0 || list.pages.before === null) return
+    if (grouped) {
+      const cursor = list.pages.cursor
+      if (cursor === undefined) return
+      pageBusy.current = true
+      pageKind.current = 'more'
+      setConvWin({ limit: PAGE_SIZE, before: cursor })
+      return
+    }
     pageBusy.current = true
     pageKind.current = 'more'
     setWin({ limit: PAGE_SIZE, before: list.pages.before, beforeDate: list.pages.beforeDate ?? undefined })
@@ -493,7 +605,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   function handleRetry() {
     if (pageBusy.current) return
     pageBusy.current = true
-    refetch()
+    if (grouped) refetchConversations()
+    else refetch()
   }
 
   /** Removes `key` from both lists and returns the row to open next in `from` (the
@@ -539,6 +652,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       if (rowFolder === folder) listDispatch({ type: 'liveNew', generation: listGeneration.current, rows })
       if (removed?.inSearch) searchDispatch({ type: 'liveNew', generation: removed.searchGeneration, rows })
     },
+    removeConversation: (memberKeys) => {
+      const keys = new Set(memberKeys)
+      const row = list.rows.find((candidate) =>
+        candidate.conversation?.members.some((member) => keys.has(rowKey(member.folder, member.uid))),
+      )
+      return row ? removeEverywhere(list, keyOf(row)) : null
+    },
+    conversationChanged: (memberKeys, state) => listDispatch({ type: 'conversationFlags', keys: memberKeys, ...state }),
     markRead: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), ['\\Seen'], []),
     markUnread: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), [], ['\\Seen']),
     setFlags: (rowFolder, uid, add, remove) => setFlagsEverywhere(rowKey(rowFolder, uid), add, remove),
@@ -562,36 +683,45 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       runRowAction(row.message, row.folder, isShowingSearchResults, action)
       return true
     },
+    // Conversations (specs/022) take any live change by reloading their first page: a
+    // new, removed or changed message can join, leave or change any row.
     applyLive: {
       insert: (rows, rowsUidValidity) => {
         if (folder === null) return
+        if (grouped) {
+          requestFirstPage()
+          return
+        }
         listDispatch({
           type: 'liveNew',
           rows: rows.map((message) => ({ folder, message, uidValidity: rowsUidValidity })),
         })
       },
       previews: (previews, uids) => {
-        if (folder === null) return
+        if (folder === null || grouped) return
         listDispatch({ type: 'previewsLoaded', generation: listGeneration.current, folder, previews, uids })
       },
       remove: (uids) => {
         if (folder === null) return
+        if (grouped) {
+          requestFirstPage()
+          return
+        }
         listDispatch({ type: 'liveRemoved', keys: uids.map((uid) => rowKey(folder, uid)) })
       },
       flags: (changes) => {
         if (folder === null) return
+        if (grouped) {
+          requestFirstPage()
+          return
+        }
         listDispatch({
           type: 'liveFlags',
           changes: changes.map((c) => ({ key: rowKey(folder, c.uid), flags: c.flags })),
         })
       },
       // The reloaded first page starts a fresh list when it lands (the data effect).
-      reload: () => {
-        pageKind.current = 'first'
-        pageBusy.current = true
-        setWin({ limit: PAGE_SIZE })
-        refetch()
-      },
+      reload: requestFirstPage,
     },
   }))
 
@@ -619,6 +749,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (ignoresReadState(messageFolder)) return
     event?.stopPropagation()
     event?.preventDefault()
+    const conversationRow = conversationRowOf(messageFolder, message.uid, isSearchRow)
+    if (conversationRow) {
+      return runConversationAction(conversationRow.conversation.unread ? 'mark_read' : 'mark_unread', [conversationRow])
+    }
     const isUnread = !message.flags.includes('\\Seen')
     const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
     const gens = currentGenerations()
@@ -660,6 +794,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   ) {
     event?.stopPropagation()
     event?.preventDefault()
+    const conversationRow = conversationRowOf(messageFolder, message.uid, isSearchRow)
+    if (conversationRow) return runConversationAction('move', [conversationRow], { destFolder, moveKind: kind })
     const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
     const gens = currentGenerations()
     const startedAt = Date.now()
@@ -726,6 +862,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** Flags or unflags `message` (a row swipe, spec 020 R11); no Undo, like the
    * read toggle. */
   async function handleToggleFlag(message: MessageSummary, messageFolder: string, isSearchRow: boolean) {
+    const conversationRow = conversationRowOf(messageFolder, message.uid, isSearchRow)
+    if (conversationRow) {
+      return runConversationAction(conversationRow.conversation.flagged ? 'unflag' : 'flag', [conversationRow])
+    }
     const isFlagged = message.flags.includes('\\Flagged')
     const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
     const gens = currentGenerations()
@@ -851,6 +991,197 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       })
     }
     onFoldersChanged?.()
+  }
+
+  /** The conversation row `rowFolder:uid` names in the folder list, if it is one. */
+  function conversationRowOf(rowFolder: string, uid: number, isSearchRow: boolean): ConversationListRow | null {
+    if (isSearchRow) return null
+    const key = rowKey(rowFolder, uid)
+    const row = list.rows.find((candidate) => keyOf(candidate) === key)
+    return isConversationRow(row) ? row : null
+  }
+
+  /** The members an action on `row` touches (specs/022 contracts/conversations.md
+   * "Actions"): a move or delete takes the members in the folder read, leaving the
+   * person's copies in Sent; read state and flags take every member. */
+  function conversationTargets(row: ConversationListRow, kind: BulkActionKind): MessageRef[] {
+    const moves = kind === 'move' || kind === 'delete'
+    return row.conversation.members.filter((member) => !moves || member.folder === row.folder)
+  }
+
+  /** Runs `kind` on the members of `rows` through the bulk route, then updates the list:
+   * rows whose members all moved leave it (with one Undo for them), flag changes mark
+   * the rows. `moveKind` names a single row's move for its bottom message. */
+  async function runConversationAction(
+    kind: BulkActionKind,
+    rows: ConversationListRow[],
+    options: { destFolder?: string; moveKind?: MoveKind; fromSelection?: boolean } = {},
+  ): Promise<void> {
+    const moves = kind === 'move' || kind === 'delete'
+    const targets: BulkTarget[] = rows.flatMap((row) => conversationTargets(row, kind))
+    if (targets.length === 0) return
+    const startedAt = Date.now()
+    if (targets.length > BULK_ACTION_MAX_TARGETS) {
+      report({ tone: 'danger', text: `Max ${BULK_ACTION_MAX_TARGETS} messages`, startedAt })
+      return
+    }
+    setBulkPending(true)
+    const gens = currentGenerations()
+    const undoable = moves ? undoKey?.startUndoable() : undefined
+    // Delete has no destination of its own (the server resolves Trash); Undo needs it.
+    const destFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : options.destFolder
+    try {
+      const { results } = await bulkMessageAction(accountId, buildBulkRequest(kind, targets, options.destFolder))
+      const succeeded = results.filter((r) => r.error === null)
+      const failed = results.filter((r) => r.error !== null)
+      const staleTargets = failed.filter(isUidValidityChangedResult)
+      if (staleTargets.length > 0) {
+        reloadStale(
+          gens,
+          false,
+          staleTargets.map((r) => r.folder),
+        )
+      }
+      const done = new Map(succeeded.map((r) => [rowKey(r.folder, r.uid), r] as const))
+      let undo: ConversationUndo | null = null
+      if (moves) {
+        const movedRows = rows.filter((row) =>
+          conversationTargets(row, kind).every((member) => done.has(rowKey(member.folder, member.uid))),
+        )
+        // Read after the await: the rows and the open message as they are now.
+        const now = latest.current
+        const movedKeys = new Set(movedRows.map(keyOf))
+        const openKey = now.selectedKey
+        const openRow =
+          openKey === null
+            ? undefined
+            : movedRows.find(
+                (row) =>
+                  keyOf(row) === openKey ||
+                  row.conversation.members.some((member) => rowKey(member.folder, member.uid) === openKey),
+              )
+        const next = openRow ? nextAfterRemoval(now.list.rows, movedKeys, keyOf(openRow), afterMove) : null
+        if (movedKeys.size > 0) listDispatch({ type: 'moved', keys: [...movedKeys] })
+        // A conversation only partly moved keeps a row for what is left: load it again.
+        if (movedRows.length < rows.length && succeeded.length > 0) reloadList()
+        if (openRow) onMessageRemoved?.(next ? { ...next, message: displayMessage(now.list.previews, next) } : null)
+        if (destFolder !== undefined && folder !== null) {
+          const restorable = movedRows.flatMap((row) => {
+            const rowMoves = conversationTargets(row, kind).map((member) => {
+              const result = done.get(rowKey(member.folder, member.uid))
+              const newUid = result?.newUid ?? null
+              return newUid === null ? null : { member, newUid, destUidValidity: result?.uidValidity }
+            })
+            return rowMoves.every((move) => move !== null) ? [{ row, moves: rowMoves.filter((m) => m !== null) }] : []
+          })
+          if (restorable.length > 0) {
+            undo = { generation: gens.list, sourceFolder: folder, destFolder, rows: restorable }
+          }
+        }
+      } else if (succeeded.length > 0) {
+        const change =
+          kind === 'mark_read'
+            ? { unread: false }
+            : kind === 'mark_unread'
+              ? { unread: true }
+              : { flagged: kind === 'flag' }
+        listDispatch({ type: 'conversationFlags', keys: [...done.keys()], ...change })
+        if (kind === 'mark_read' || kind === 'mark_unread') {
+          succeeded.forEach((r) => onReadStateChanged?.(r.folder, r.uid, kind === 'mark_read'))
+        }
+      }
+      const undoNow = undoable?.undoRequested ?? false
+      const action = undo === null ? undefined : conversationUndoAction(undo)
+      if (failed.length > 0) {
+        report({ tone: 'danger', text: describeBulkFailures(kind, failed.length), startedAt, action, runNow: undoNow })
+      } else if (moves && succeeded.length > 0) {
+        report({
+          tone: 'neutral',
+          text:
+            options.moveKind !== undefined && rows.length === 1
+              ? describeMove(options.moveKind, destFolder ?? '')
+              : describeMessagesMoved(kind === 'move' ? 'bulk_moved' : 'bulk_deleted', succeeded.length, 0),
+          startedAt,
+          action,
+          duration: undoSeconds * 1000,
+          runNow: undoNow,
+        })
+      }
+      if (options.fromSelection && failed.length === 0) clearSelections()
+      if (succeeded.length > 0) onFoldersChanged?.()
+    } catch (err) {
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      if (isUidValidityChanged(err)) {
+        reloadStale(
+          gens,
+          false,
+          targets.map((t) => t.folder),
+        )
+      }
+    } finally {
+      undoable?.done()
+      setBulkPending(false)
+    }
+  }
+
+  function conversationUndoAction(undo: ConversationUndo): NotifyInput['action'] {
+    return { label: 'Undo', onAction: () => handleConversationUndo(undo) }
+  }
+
+  /** Moves exactly what a conversation move moved back to the folder it was read in,
+   * and puts the rows back with their members' new UIDs; a list that reloaded meanwhile,
+   * or a row not wholly restored, loads its first page again. */
+  async function handleConversationUndo(undo: ConversationUndo): Promise<void> {
+    const startedAt = Date.now()
+    const targets: BulkTarget[] = undo.rows.flatMap(({ moves }) =>
+      moves.map((move) => ({ folder: undo.destFolder, uid: move.newUid, uidValidity: move.destUidValidity })),
+    )
+    try {
+      const { results } = await bulkMessageAction(
+        accountId,
+        buildBulkRequest('move', targets, undo.sourceFolder),
+      )
+      const back = new Map(results.filter((r) => r.error === null).map((r) => [r.uid, r] as const))
+      const failedCount = results.length - back.size
+      const restored: ListRow[] = []
+      let incomplete = false
+      for (const { row, moves } of undo.rows) {
+        const refs = new Map<string, MessageRef>()
+        for (const move of moves) {
+          const result = back.get(move.newUid)
+          if (result?.newUid == null) break
+          refs.set(rowKey(move.member.folder, move.member.uid), {
+            folder: undo.sourceFolder,
+            uid: result.newUid,
+            uidValidity: result.uidValidity ?? move.member.uidValidity,
+          })
+        }
+        if (refs.size < moves.length) {
+          incomplete = true
+          continue
+        }
+        const latestRef = refs.get(keyOf(row))
+        restored.push({
+          ...row,
+          message: { ...row.message, uid: latestRef?.uid ?? row.message.uid },
+          uidValidity: latestRef?.uidValidity ?? row.uidValidity,
+          conversation: {
+            ...row.conversation,
+            members: row.conversation.members.map((member) => refs.get(rowKey(member.folder, member.uid)) ?? member),
+          },
+        })
+      }
+      if (!incomplete && undo.generation === listGeneration.current) {
+        listDispatch({ type: 'liveNew', generation: undo.generation, rows: restored })
+      } else {
+        reloadList()
+      }
+      if (failedCount > 0) report({ tone: 'danger', text: `${failedCount} not restored`, startedAt })
+      onFoldersChanged?.()
+    } catch (err) {
+      const retry = isUndoTargetGone(err) ? undefined : () => handleConversationUndo(undo)
+      handleActionError(err, currentGenerations(), false, undo.destFolder, startedAt, retry)
+    }
   }
 
   /** Empties Trash entirely (FR-014). On success the list becomes one empty, final
@@ -1084,6 +1415,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * what failed and retry (FR-018). */
   async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
     if (folder === null) return
+    if (grouped && !isShowingSearchResults) {
+      const rows = list.rows.filter((row) => selection.has(keyOf(row))).filter(isConversationRow)
+      return runConversationAction(kind, rows, { destFolder, fromSelection: true })
+    }
     // Read state means nothing in Sent and Drafts: a mixed selection marks only the rest.
     const targets = Array.from(selection.values()).filter(
       (t) => (kind !== 'mark_read' && kind !== 'mark_unread') || !ignoresReadState(t.folder),
@@ -1188,22 +1523,25 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // Sent and Drafts have no read/unread toggle (`folderIgnoresReadState`).
   const readTargets = Array.from(selection.values()).filter((t) => !ignoresReadState(t.folder))
 
-  /** Looks up a checked target's actual message so the merged read/unread and
+  /** Looks up a checked target's actual row so the merged read/unread and
    * flag/unflag toggle buttons can inspect real flags for a bulk selection. */
-  function findSelectedMessage(target: BulkTarget): MessageSummary | undefined {
+  function findSelectedRow(target: BulkTarget): ListRow | undefined {
     const key = rowKey(target.folder, target.uid)
-    return (listShown.find((r) => keyOf(r) === key) ?? searchResultsList.find((r) => keyOf(r) === key))?.message
+    return listShown.find((r) => keyOf(r) === key) ?? searchResultsList.find((r) => keyOf(r) === key)
   }
 
   /** Merges "Mark read"/"Mark unread" (and "Flag"/"Unflag") into one toggle button
-   * each, mirroring Gmail: a mixed selection toggles toward "mark read". */
+   * each, mirroring Gmail: a mixed selection toggles toward "mark read". A conversation
+   * row is unread or flagged when any member is. */
   const toolbarIsUnread = readTargets.some((t) => {
-    const m = findSelectedMessage(t)
-    return m ? !m.flags.includes('\\Seen') : false
+    const row = findSelectedRow(t)
+    if (!row) return false
+    return row.conversation ? row.conversation.unread : !row.message.flags.includes('\\Seen')
   })
   const toolbarIsFlagged = !Array.from(selection.values()).some((t) => {
-    const m = findSelectedMessage(t)
-    return m ? !m.flags.includes('\\Flagged') : false
+    const row = findSelectedRow(t)
+    if (!row) return false
+    return row.conversation ? !row.conversation.flagged : !row.message.flags.includes('\\Flagged')
   })
 
   const selectionBar = bulkModeActive && (
@@ -1254,8 +1592,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         specialFolders={specialFolders}
         onSelectMessage={selectMessage}
         listRows={listShown}
+        ownAddresses={ownAddresses}
         hasMore={list.pages.hasMore}
-        loading={loading || list.pages.loading}
+        loading={(grouped ? convLoading : loading) || list.pages.loading}
         error={list.pages.error}
         onLoadMore={handleLoadMore}
         onRetry={handleRetry}

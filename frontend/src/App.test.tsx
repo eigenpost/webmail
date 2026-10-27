@@ -118,6 +118,8 @@ vi.mock('@/components/message-list', () => ({
         else setRows(rows.filter((row) => row.uid !== uid))
         return shown[index + 1] ?? shown[index - 1] ?? null
       },
+      removeConversation: () => null,
+      conversationChanged: () => {},
       markRead: () => {},
       markUnread: () => {},
       setFlags: () => {},
@@ -437,8 +439,8 @@ beforeEach(() => {
   listUndo = vi.fn()
   viewHandle = makeViewHandle()
   // Plain-text compose, as before spec 021; formatted compose is tested after approval (T019).
-  prefs.saved = { composeFormat: 'plain' }
   window.localStorage.removeItem('imapio-preferences')
+  savePreferences({ composeFormat: 'plain' })
   window.localStorage.removeItem('imapio-last-folder')
   window.sessionStorage.removeItem('imapio-last-mail-url')
   vi.mocked(useSession).mockReturnValue(makeSession())
@@ -1586,8 +1588,10 @@ describe('App review follow-up (spec 019 R12, R13, R15)', () => {
 /** Saves `preferences` for the signed-in user, on the server and in this device's copy,
  * so they apply from the first render. */
 function savePreferences(preferences: Record<string, unknown>) {
-  prefs.saved = preferences
-  window.localStorage.setItem('imapio-preferences', JSON.stringify({ prefs: preferences, pending: {}, owner: 'user-1' }))
+  // These tests cover the per-message reading pane: conversations (specs/022) are off.
+  const saved = { conversations: false, ...preferences }
+  prefs.saved = saved
+  window.localStorage.setItem('imapio-preferences', JSON.stringify({ prefs: saved, pending: {}, owner: 'user-1' }))
 }
 
 /** A key pressed with focus on the page (nothing focused). */

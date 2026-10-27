@@ -179,6 +179,7 @@ describe('defaults (data-model.md)', () => {
       swipeRight: 'read',
       shortcuts: true,
       composeFormat: 'rich',
+      conversations: true,
     })
   })
 

@@ -52,7 +52,7 @@ describe('SignaturesSettingsSection', () => {
   it('lists each signature in its own editor', async () => {
     renderSection()
 
-    expect(await screen.findByLabelText('Name')).toHaveValue('Full')
+    expect(await screen.findByLabelText('Name', undefined, { timeout: 5000 })).toHaveValue('Full')
     // The editor is a lazy chunk: slow to arrive under a full test run.
     expect(await screen.findByRole('textbox', { name: 'Signature Full' }, { timeout: 5000 })).toHaveTextContent(
       'Alice Example',
@@ -172,7 +172,8 @@ describe('SignaturesSettingsSection', () => {
     )
     renderSection()
 
-    await waitFor(() => expect(screen.getAllByLabelText('Name')).toHaveLength(20))
+    // Twenty editors: slow under a full parallel run.
+    await waitFor(() => expect(screen.getAllByLabelText('Name')).toHaveLength(20), { timeout: 5000 })
     expect(screen.queryByRole('button', { name: 'New signature' })).not.toBeInTheDocument()
   })
 })

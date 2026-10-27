@@ -3,91 +3,38 @@
  * `GET .../structure`, then only the part to show (the HTML body, else the text body)
  * and the embedded images that HTML references. Attachments are listed from the
  * structure and fetched one at a time when opened or saved; "Download original" and
- * "View raw source" fetch the whole message (`parts/-`).
+ * "View raw source" fetch the whole message (`parts/-`). The content and its
+ * per-message actions live in `message-content.tsx`, shared with the conversation's
+ * cards (specs/022); the toolbar in `pane-toolbar.tsx`.
  *
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
  */
-import {
-  Fragment,
-  useEffect,
-  useEffectEvent,
-  useImperativeHandle,
-  useMemo,
-  useRef,
-  useState,
-  type ReactNode,
-  type Ref,
-} from 'react'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  ArrowLeftIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
-  FileArchiveIcon,
   FileCodeIcon,
-  FileIcon,
-  FileTextIcon,
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
   ForwardIcon,
   PaperclipIcon,
-  ImageIcon,
   MailIcon,
-  MoreVerticalIcon,
   PrinterIcon,
   ReplyAllIcon,
   ReplyIcon,
   Trash2Icon,
-  XIcon,
 } from 'lucide-react'
-import {
-  ApiError,
-  downloadAuthorizedFile,
-  fetchMessagePart,
-  fetchStructure,
-  isUidValidityChanged,
-  messagePartUrl,
-  moveMessage,
-  permanentlyDeleteMessage,
-  setMessageFlags,
-} from '@/lib/api'
-import { charsetOf, dataUrlBytes, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
-import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
-import { useMailTheme } from '@/hooks/use-mail-theme'
-import {
-  INLINE_CONCURRENCY,
-  approxDecodedSize,
-  attachmentName,
-  eachLimited,
-  imageDataUrl,
-  listedAttachments,
-  pickInlineImages,
-  viewableType,
-} from '@/lib/message-parts'
-import { formatAddressListWithEmail } from '@/lib/format-address'
-import { formatFullDate } from '@/lib/format-date'
-import { useClock } from '@/hooks/use-clock'
+import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import { usePreference } from '@/hooks/use-preference'
-import { MessageHeader, type HeaderAddress } from '@/components/message-header'
-import {
-  attributionLine,
-  conversationReferences,
-  forwardHeaderBlock,
-  forwardSubject,
-  formatAddressList,
-  parseAddressList,
-  replyRecipients,
-  replySubject,
-  type ReplyMode,
-  type ReplyOriginal,
-} from '@/lib/reply'
-import { linkify } from '@/lib/linkify'
-import { quoteBlocks } from '@/lib/quote-blocks'
+import { MessageHeader } from '@/components/message-header'
+import { MessageBody } from '@/components/message-content'
+import { useMessageContent } from '@/hooks/use-message-content'
+import { PaneToolbar } from '@/components/pane-toolbar'
+import { FOLDS, paneCommand, type PaneAction } from '@/components/pane-action'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -99,87 +46,17 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
-import { Notice } from '@/components/ui/notice'
 import { cn } from '@/lib/utils'
 import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuSub,
-  DropdownMenuSubContent,
-  DropdownMenuSubTrigger,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
-import type { ComposeInitialValues, ComposeQuote } from '@/components/compose-view'
-import { htmlToText as formattedText } from '@/lib/html-to-text'
-import type {
-  ApiErrorCode,
-  Envelope,
-  EnvelopeAddress,
-  Folder,
-  MessagePart,
-  MessageStructure,
-  OriginAction,
-  SpecialFolders,
-} from '@/lib/api-types'
+import type { ComposeInitialValues } from '@/components/compose-view'
+import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
 import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
-import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
-import { senderAddress } from '@/lib/sender-address'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
-
-/** Icon-only header button + its tooltip, in one place — the toolbar below has seven
- * of these and every one needs the same label to double as both the tooltip text and
- * the accessible name (there's no visible text otherwise). */
-function ToolbarIconButton({
-  label,
-  onClick,
-  disabled,
-  className,
-  buttonRef,
-  labelled,
-  children,
-}: {
-  label: string
-  onClick?: () => void
-  disabled?: boolean
-  className?: string
-  buttonRef?: Ref<HTMLButtonElement>
-  /** Shows `label` beside the icon when the header has this much room. */
-  labelled?: LabelRoom
-  children: React.ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            ref={buttonRef}
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onClick}
-            disabled={disabled}
-            aria-label={label}
-            className={cn(labelled && LABELLED[labelled].button, className)}
-          />
-        }
-      >
-        {children}
-        {labelled && <span className={LABELLED[labelled].text}>{label}</span>}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 /** The toolbar's actions for `App.tsx`'s keyboard shortcuts (spec 020 R6, R13): its
  * own handlers, doing nothing while the toolbar has the action disabled or hidden. */
@@ -305,68 +182,6 @@ export interface MessageViewProps {
  * span its width; an HTML mail centres itself on its own background, plain text keeps 72ch. */
 const READING_COLUMN = 'flex w-full flex-1 flex-col'
 
-/** Where a toolbar action folds into More as the header narrows. */
-type FoldSlot = 'replyAll' | 'forward' | 'archive' | 'delete' | 'flag'
-
-/** A header action, defined once and rendered as a toolbar button or a More item: a
- * command, or a folder menu (Move). */
-type PaneAction = {
-  id: string
-  label: string
-  icon?: ReactNode
-  disabled?: boolean
-  destructive?: boolean
-  /** A toolbar action that folds into More below its width; absent on Reply (never
-   * folds) and on actions that live in More. */
-  fold?: FoldSlot
-  /** Shows the label beside the icon when the header has room (Reply, Archive, Delete). */
-  labelled?: LabelRoom
-} & (
-  | { kind: 'command'; onSelect: () => void }
-  | { kind: 'folders'; destinations: { value: string; label: string }[]; onPick: (value: string) => void }
-)
-
-/** The pane width each folding action needs (spec 015: the header's own width, not the
- * viewport's), so actions fold from the right end: Flag first, Reply all last; Reply
- * never folds. Fine pointers use 28px buttons; coarse ones 44px, which need more room. */
-const FOLDS: Record<FoldSlot, string> = {
-  replyAll: 'hidden not-pointer-coarse:@min-[18rem]:inline-flex pointer-coarse:@min-[16rem]:inline-flex',
-  forward: 'hidden not-pointer-coarse:@min-[21rem]:inline-flex pointer-coarse:@min-[19rem]:inline-flex',
-  archive: 'hidden not-pointer-coarse:@min-[33rem]:inline-flex pointer-coarse:@min-[33rem]:inline-flex',
-  delete: 'hidden not-pointer-coarse:@min-[37rem]:inline-flex pointer-coarse:@min-[48rem]:inline-flex',
-  flag: 'hidden not-pointer-coarse:@min-[41rem]:inline-flex pointer-coarse:@min-[53rem]:inline-flex',
-}
-
-/** Which labels a toolbar button shows when the header has room: Reply's first, once
- * every toolbar action shows, plus the label's own room; then Archive's and Delete's
- * (019 R19), so as the header narrows they go before Reply's. Coarse pointers' 44px
- * buttons need more room. */
-type LabelRoom = 'reply' | 'actions'
-
-const LABELLED: Record<LabelRoom, { button: string; text: string }> = {
-  reply: {
-    button:
-      'not-pointer-coarse:@min-[45rem]:w-auto not-pointer-coarse:@min-[45rem]:gap-1.5 not-pointer-coarse:@min-[45rem]:px-2.5 pointer-coarse:@min-[57rem]:w-auto pointer-coarse:@min-[57rem]:gap-1.5 pointer-coarse:@min-[57rem]:px-3',
-    text: 'hidden not-pointer-coarse:@min-[45rem]:inline pointer-coarse:@min-[57rem]:inline',
-  },
-  actions: {
-    button:
-      'not-pointer-coarse:@min-[56rem]:w-auto not-pointer-coarse:@min-[56rem]:gap-1.5 not-pointer-coarse:@min-[56rem]:px-2.5 pointer-coarse:@min-[68rem]:w-auto pointer-coarse:@min-[68rem]:gap-1.5 pointer-coarse:@min-[68rem]:px-3',
-    text: 'hidden not-pointer-coarse:@min-[56rem]:inline pointer-coarse:@min-[68rem]:inline',
-  },
-}
-
-/** The line between toolbar groups. */
-const GROUP_DIVIDER = 'mx-1 h-4 w-px shrink-0 bg-border'
-
-/** Previous/Next and the position fold into More below 28rem with a coarse pointer:
- * Back and four 44px actions fill a phone's header. */
-const NAV_FOLDS = 'pointer-coarse:@max-[28rem]:hidden'
-
-function isHidden(element: HTMLElement | null): boolean {
-  return element !== null && window.getComputedStyle(element).display === 'none'
-}
-
 /** A move made from the pane, kept only in its bottom message's Undo. */
 interface PaneMove {
   accountId: string
@@ -382,187 +197,6 @@ interface PaneMove {
 /** The Undo can never succeed: the message is no longer at its destination UID. */
 function isUndoTargetGone(err: unknown): boolean {
   return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
-}
-
-/** An envelope address as the header shows it, its name decoded. */
-function envelopeAddress(address: EnvelopeAddress): HeaderAddress {
-  return { name: address.name ? decodeEncodedWords(address.name) : '', email: address.email }
-}
-
-/** The structure headers `lib/reply.ts` reads. */
-const REPLY_HEADERS = ['from', 'to', 'cc', 'replyTo', 'subject', 'date', 'messageId', 'references'] as const
-
-/** The shown body: decoded HTML with its embedded images as `data:` URLs, or text. */
-type MailBody =
-  | {
-      kind: 'html'
-      html: string
-      /** Normalized Content-ID → `data:` URL, for the images that were fetched. */
-      cidImages: Map<string, string>
-      /** Every Content-ID the HTML references (fetched or not). */
-      referenced: Set<string>
-    }
-  | { kind: 'text'; text: string }
-  | { kind: 'none' }
-
-type ViewState =
-  | { status: 'loading' }
-  | { status: 'done'; structure: MessageStructure; body: MailBody }
-  | { status: 'error'; code: ApiErrorCode | undefined; message: string }
-
-/** How long a `blob:` URL opened in a tab stays valid. */
-const OPEN_URL_LIFETIME_MS = 60_000
-
-/** Fetches the part `structure` names to show (HTML, else text), decoded with its
- * charset, and for HTML the embedded images it references (research R2, R4). A
- * missing or failing image stays blank. */
-async function loadBody(
-  accountId: string,
-  folder: string,
-  uid: number,
-  uidValidity: number | undefined,
-  structure: MessageStructure,
-  signal: AbortSignal,
-): Promise<MailBody> {
-  const path = structure.html ?? structure.text
-  if (path === undefined) return { kind: 'none' }
-  const part = structure.parts.find((candidate) => candidate.path === path)
-  const fetched = await fetchMessagePart(accountId, folder, uid, path, uidValidity, { signal })
-  const text = decodePartText(fetched.bytes, part?.charset ?? charsetOf(fetched.contentType))
-  if (path !== structure.html) return { kind: 'text', text }
-
-  const referenced = findCidReferences(text)
-  const cidImages = new Map<string, string>()
-  await eachLimited(pickInlineImages(structure.parts, referenced), INLINE_CONCURRENCY, async (image) => {
-    try {
-      const { bytes } = await fetchMessagePart(accountId, folder, uid, image.path, uidValidity, { signal })
-      cidImages.set(normalizeCid(image.contentId ?? ''), await imageDataUrl(bytes, image.type))
-    } catch (err) {
-      if (signal.aborted) return
-      console.warn(`embedded image ${image.path} failed`, err)
-    }
-  })
-  return { kind: 'html', html: text, cidImages, referenced: new Set(referenced) }
-}
-
-/** Plain text of an HTML body, for quoting when the message has no text part (lists,
- * links and quotes kept as text, specs/021 R2). */
-function htmlToText(html: string): string {
-  return formattedText(sanitizeMail(html).html)
-}
-
-/** A plain-text body with its URLs and addresses as links opening a new tab. */
-function PlainTextBody({ text }: { text: string }) {
-  const blocks = useMemo(() => quoteBlocks(text), [text])
-  const font = usePreference('plainTextFont')
-  return (
-    // 15 px in rem so the text size preference scales it (spec 020 R11).
-    <div
-      className={cn(
-        'max-w-[72ch] text-[0.9375rem] leading-relaxed whitespace-pre-wrap wrap-break-word',
-        font === 'monospace' && 'font-mono',
-      )}
-    >
-      {blocks.map((block, index) => (
-        <QuotedRun key={index} depth={block.depth} text={block.text} />
-      ))}
-    </div>
-  )
-}
-
-/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links live. */
-function QuotedRun({ depth, text }: { depth: number; text: string }) {
-  const pieces = useMemo(() => linkify(text), [text])
-  let content: ReactNode = <LinkedText pieces={pieces} />
-  for (let level = 0; level < depth; level++) {
-    content = <div className="border-l-2 border-border pl-3 text-muted-foreground">{content}</div>
-  }
-  // Unquoted text flows in the body itself; quoted runs are blocks of their own.
-  return content
-}
-
-function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {
-  return (
-    <>
-      {pieces.map((piece, index) =>
-        piece.kind === 'text' ? (
-          <Fragment key={index}>{piece.text}</Fragment>
-        ) : (
-          <a
-            key={index}
-            href={piece.href}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="text-primary underline underline-offset-2"
-          >
-            {piece.text}
-          </a>
-        ),
-      )}
-    </>
-  )
-}
-
-/** A `text/plain` blob type with the part's charset, when it is a plain label. */
-function viewBlobType(type: string, charset: string | undefined): string {
-  if (type === 'text/plain' && charset && /^[a-z0-9._-]+$/i.test(charset)) return `text/plain;charset=${charset}`
-  return type
-}
-
-/** The icon for an attachment's type, shown on a neutral tile: the icon alone tells
- * the type. */
-function attachmentIcon(mimeType: string, filename: string | null): typeof FileIcon {
-  const name = (filename ?? '').toLowerCase()
-  if (mimeType === 'application/pdf' || name.endsWith('.pdf')) return FileTextIcon
-  if (
-    mimeType.includes('zip') ||
-    mimeType.includes('compressed') ||
-    mimeType.includes('tar') ||
-    /\.(zip|rar|7z|tar|gz)$/.test(name)
-  ) {
-    return FileArchiveIcon
-  }
-  if (mimeType.startsWith('image/')) return ImageIcon
-  if (mimeType.startsWith('text/') || mimeType.includes('word') || mimeType.includes('document')) return FileTextIcon
-  return FileIcon
-}
-
-/** The message's HTML in a frame without scripts or same-origin: links (forced to
- * `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`. The
- * frame fills the reading column and scrolls inside. Its canvas is transparent: the mail's white sheet
- * ends where the mail ends. The frame's scheme matches its document's (light, or dark for
- * mail drawn in the theme's colours); a mismatch makes browsers paint an opaque canvas
- * behind the frame. */
-function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
-  return (
-    <iframe
-      title="Message content"
-      srcDoc={srcDoc}
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
-      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
-    />
-  )
-}
-
-/** Shown when the sanitizer held back remote content. `trustAction` is the slot for
- * "Always from <sender>" (spec 017 T010). */
-function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAction?: ReactNode }) {
-  return (
-    <Notice
-      tone="neutral"
-      className="mx-3 mt-3 py-2"
-      action={
-        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
-          <Button type="button" variant="outline" size="xs" onClick={onLoad}>
-            Load images
-          </Button>
-          {trustAction}
-        </div>
-      }
-    >
-      Remote images hidden.
-    </Notice>
-  )
 }
 
 export function MessageView({
@@ -598,61 +232,6 @@ export function MessageView({
   onClose,
   listSelecting = false,
 }: MessageViewProps) {
-  // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
-  // shown only while its message is the open one, never for a later message (R5).
-  const [body, setBody] = useState<{ key: string | null; view: ViewState }>({ key: null, view: { status: 'loading' } })
-  const openKey = folder === null || uid === null ? null : rowKey(folder, uid)
-  const state: ViewState = body.key !== null && body.key === openKey ? body.view : { status: 'loading' }
-  const reportLoaded = useEffectEvent((loadedFolder: string, loadedUid: number) => onLoaded?.(loadedFolder, loadedUid))
-  const reportNotFound = useEffectEvent((loadedFolder: string, loadedUid: number) =>
-    onNotFound?.(loadedFolder, loadedUid),
-  )
-  const reportUidValidityChanged = useEffectEvent(() => onUidValidityChanged?.())
-  const [showRaw, setShowRaw] = useState(false)
-  // The whole message as text for "View raw source", fetched only when asked.
-  const [raw, setRaw] = useState<{ key: string; text: string | null; failed: boolean } | null>(null)
-  // The message whose remote content the user chose to load ("Load images", or
-  // "Always from" once saved); a trusted sender's mail loads it at once (017 FR-008).
-  const [remoteFor, setRemoteFor] = useState<string | null>(null)
-  const trustedSenders = useTrustedSenders()
-  const sender = state.status === 'done' ? senderAddress(state.structure.headers.from) : null
-  const senderTrusted = isTrusted(trustedSenders.state, sender)
-  // Remote images "always" (spec 020 R11) loads them for every sender, as "Load images" does.
-  const remoteImages = usePreference('remoteImages')
-  const confirmDelete = usePreference('confirmDelete')
-  const undoSeconds = usePreference('undoSeconds')
-  const allowRemote = remoteImages === 'always' || (remoteFor !== null && remoteFor === openKey) || senderTrusted
-  // The message whose "Always from" is being saved.
-  const [trustingFor, setTrustingFor] = useState<string | null>(null)
-  const [actionPending, setActionPending] = useState(false)
-  const [copyDialogOpen, setCopyDialogOpen] = useState(false)
-  const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
-  // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
-  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
-  const [permanentDeletePending, setPermanentDeletePending] = useState(false)
-  const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
-  // The message whose archive/delete is in flight: its own move answers a live
-  // "removed" for it, so `gone` is not shown meanwhile (F10).
-  const [movingKey, setMovingKey] = useState<string | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
-  // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
-  // off, spec 020 R11).
-  const layoutMode = useLayoutMode()
-  const singlePane = useSinglePane()
-  const clock = useClock()
-  const showBack = onBack !== undefined && singlePane
-  // Phones get the compact header (019 R15): the mail keeps most of the screen.
-  const compact = layoutMode === 'phone'
-  // The toolbar's folding buttons, and which of them the container query hid when
-  // More last opened: More lists those instead.
-  const foldingRefs = useRef(new Map<string, HTMLElement>())
-  const [folded, setFolded] = useState<ReadonlySet<string>>(new Set())
-  // Flag/Unflag's result for a message, until another message opens.
-  const [flagOverride, setFlagOverride] = useState<{ key: string; flagged: boolean } | null>(null)
-  // The same for Previous/Next.
-  const navProbeRef = useRef<HTMLDivElement>(null)
-  const [navFolded, setNavFolded] = useState(false)
-
   // Results go to the bottom message (spec 014). The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
   const notify = useNotify()
@@ -667,75 +246,53 @@ export function MessageView({
     return () => notices.current?.()
   }, [])
 
+  // The message's content and its per-message actions (reply, forward, download, print,
+  // raw source, attachments).
+  const content = useMessageContent({
+    accountId,
+    folder,
+    uid,
+    uidValidity,
+    envelope,
+    ownAddresses,
+    onReply,
+    report,
+    onLoaded,
+    onNotFound,
+    onUidValidityChanged: () => onUidValidityChanged?.(),
+  })
+  const { state, openKey } = content
+
+  const confirmDelete = usePreference('confirmDelete')
+  const undoSeconds = usePreference('undoSeconds')
+  const [actionPending, setActionPending] = useState(false)
+  const [copyDialogOpen, setCopyDialogOpen] = useState(false)
+  const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
+  // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  const [permanentDeletePending, setPermanentDeletePending] = useState(false)
+  const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
+  // The message whose archive/delete is in flight: its own move answers a live
+  // "removed" for it, so `gone` is not shown meanwhile (F10).
+  const [movingKey, setMovingKey] = useState<string | null>(null)
+  // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
+  // off, spec 020 R11).
+  const layoutMode = useLayoutMode()
+  const singlePane = useSinglePane()
+  const showBack = onBack !== undefined && singlePane
+  // Phones get the compact header (019 R15): the mail keeps most of the screen.
+  const compact = layoutMode === 'phone'
+  // Flag/Unflag's result for a message, until another message opens.
+  const [flagOverride, setFlagOverride] = useState<{ key: string; flagged: boolean } | null>(null)
+
   useEffect(() => {
-    abortRef.current?.abort()
-    setShowRaw(false)
-    setRaw(null)
-    setRemoteFor(null)
     setActionPending(false)
     setCopyDialogOpen(false)
     setPermanentDeleteOpen(false)
     setPermanentDeletePending(false)
     setPermanentDeleteError(null)
     setConfirmDeleteOpen(false)
-
-    if (uid === null || folder === null) return
-    const requestFolder = folder
-    const requestUid = uid
-    const key = rowKey(requestFolder, requestUid)
-
-    const controller = new AbortController()
-    const signal = controller.signal
-    abortRef.current = controller
-    setBody({ key, view: { status: 'loading' } })
-
-    async function run() {
-      try {
-        const structure = await fetchStructure(accountId, requestFolder, requestUid, uidValidity, { signal })
-        if (signal.aborted) return
-        // The message exists: App marks it read.
-        reportLoaded(requestFolder, requestUid)
-        const mailBody = await loadBody(accountId, requestFolder, requestUid, uidValidity, structure, signal)
-        if (signal.aborted) return
-        setBody({ key, view: { status: 'done', structure, body: mailBody } })
-      } catch (err) {
-        if (signal.aborted) return
-        const code = err instanceof ApiError ? err.code : undefined
-        setBody({
-          key,
-          view: {
-            status: 'error',
-            code,
-            message: err instanceof Error ? err.message : 'Failed to load message body.',
-          },
-        })
-        if (code === 'not_found') reportNotFound(requestFolder, requestUid)
-        if (isUidValidityChanged(err)) reportUidValidityChanged()
-      }
-    }
-
-    void run()
-
-    return () => {
-      controller.abort()
-    }
   }, [accountId, folder, uid, uidValidity])
-
-  // The sanitized document for the frame (and Print); "Load images" re-sanitizes the
-  // same HTML with remote content allowed, without refetching.
-  const htmlBody = state.status === 'done' && state.body.kind === 'html' ? state.body : null
-  // In dark mode, mail that sets no colours of its own takes the theme's (specs/022 R6).
-  const mailTheme = useMailTheme()
-  const sanitized = useMemo(() => {
-    if (htmlBody === null) return null
-    const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
-    const theme = mailTheme !== null && !setsColours(result.html) ? mailTheme : null
-    return {
-      blockedCount: result.blockedCount,
-      document: buildMailDocument(result.html, { remote: allowRemote, theme }),
-      dark: theme !== null,
-    }
-  }, [htmlBody, allowRemote, mailTheme])
 
   // Here, above the early returns, as hooks must be. `ready` is exactly the render that
   // shows the toolbar with Reply enabled, so the handlers below never run for a render
@@ -746,13 +303,13 @@ export function MessageView({
     const acts = openKey !== null && !(gone && movingKey !== openKey) && !listSelecting && !actionPending
     return {
       reply: () => {
-        if (ready) void handleReply('reply')
+        if (ready) void content.reply('reply')
       },
       replyAll: () => {
-        if (ready) void handleReply('replyAll')
+        if (ready) void content.reply('replyAll')
       },
       forward: () => {
-        if (ready) void handleForward()
+        if (ready) void content.forward()
       },
       archive: () => {
         if (acts) void handleArchiveToggle()
@@ -803,34 +360,9 @@ export function MessageView({
 
   // The header/toolbar below renders regardless of `state.status` — it only needs
   // `folder`/`uid` (always non-null here) and `envelope` (already fetched by
-  // `message-list.tsx` before this component ever mounts), not the raw body fetch
-  // this effect is doing. Previously the whole pane — toolbar included — was
-  // replaced by a skeleton/error block while that fetch was in flight, which hid
-  // Reply/Archive/Delete/Previous/Next for no reason tied to their own readiness.
+  // `message-list.tsx` before this component ever mounts), not the body fetch.
   const currentFolder = folder as string
   const currentUid = uid as number
-
-  const headers = state.status === 'done' ? state.structure.headers : null
-  const subject = envelope?.subject || headers?.subject || '(no subject)'
-  const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? '(unknown sender)')
-  const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
-  const rawDate = envelope?.date ?? headers?.date ?? ''
-  // formatFullDate returns unparseable input unchanged.
-  const dateLabel = rawDate ? formatFullDate(rawDate, undefined, clock) : ''
-  const headerFrom = envelope ? envelope.from.map(envelopeAddress) : headers ? parseAddressList(headers.from) : null
-  const headerTo = envelope ? envelope.to.map(envelopeAddress) : parseAddressList(headers?.to)
-  const headerCc = envelope ? (envelope.cc ?? []).map(envelopeAddress) : parseAddressList(headers?.cc)
-  const attachments =
-    state.status === 'done'
-      ? listedAttachments(state.structure, state.body.kind === 'html' ? state.body.referenced : new Set())
-      : []
-  // Not while the trusted list is still loading, so a trusted sender's mail doesn't
-  // flash the bar.
-  const showRemoteBar =
-    sanitized !== null &&
-    sanitized.blockedCount > 0 &&
-    !allowRemote &&
-    !(sender !== null && trustedSenders.state.status === 'loading')
 
   // A message in the Archive folder itself: Archive becomes Unarchive (move back to
   // INBOX) — archiving an already-archived message isn't a real action.
@@ -958,11 +490,9 @@ export function MessageView({
   /** Permanently removes the open message from Trash (FR-014/FR-015) — distinct from
    * `handleDelete` above, which only ever moves a message *into* Trash. The caller
    * (the AlertDialog confirmation below) is responsible for the confirmation step
-   * BEFORE this runs; this function performs no confirmation of its own, matching
-   * `deleteFolder`/`renameFolder`'s existing convention. Uses its own pending/error
-   * state (rather than the header's shared `actionPending` and the bottom message) so the
-   * confirmation dialog can show "Deleting…" and surface a failure inline, without
-   * closing over an unrelated action's state. */
+   * BEFORE this runs. Uses its own pending/error state (rather than the header's shared
+   * `actionPending` and the bottom message) so the confirmation dialog can show
+   * "Deleting…" and surface a failure inline. */
   async function handlePermanentDeleteConfirm() {
     beginMove()
     setPermanentDeletePending(true)
@@ -1027,344 +557,14 @@ export function MessageView({
     }
   }
 
-  /** The original's text for quoting: the text body (fetched now when HTML is
-   * shown), else the HTML's text. Null while loading or with no body. */
-  async function originalText(): Promise<string | null> {
-    if (state.status !== 'done' || folder === null || uid === null) return null
-    const { structure, body } = state
-    if (body.kind === 'text') return body.text
-    if (body.kind === 'none') return null
-    const textPath = structure.text
-    if (textPath !== undefined) {
-      try {
-        const fetched = await fetchMessagePart(accountId, folder, uid, textPath, uidValidity)
-        const part = structure.parts.find((candidate) => candidate.path === textPath)
-        return decodePartText(fetched.bytes, part?.charset ?? charsetOf(fetched.contentType))
-      } catch (err) {
-        console.warn(`quote: could not fetch text part ${textPath}`, err)
-      }
-    }
-    return htmlToText(body.html)
-  }
-
-  /** The original's headers for `lib/reply.ts`: the 017 structure headers, with the
-   * list envelope filling what they lack. */
-  function replyOriginal(): ReplyOriginal {
-    const fromEnvelope: ReplyOriginal = envelope
-      ? {
-          from: formatAddressListWithEmail(envelope.from),
-          to: formatAddressListWithEmail(envelope.to),
-          cc: envelope.cc && envelope.cc.length > 0 ? formatAddressListWithEmail(envelope.cc) : undefined,
-          subject: decodeEncodedWords(envelope.subject),
-          date: envelope.date,
-        }
-      : {}
-    const merged: ReplyOriginal = { ...fromEnvelope }
-    for (const name of REPLY_HEADERS) {
-      const value = headers?.[name]
-      if (value) merged[name] = value
-    }
-    return merged
-  }
-
-  /** The thread headers and the 012 identity of the open message, for `action`. Without
-   * the folder's UIDVALIDITY the original isn't named (nothing to mark). */
-  function threadValues(original: ReplyOriginal, action: OriginAction): ComposeInitialValues {
-    return {
-      ...conversationReferences(original),
-      origin: uidValidity === undefined ? undefined : { folder: currentFolder, uid: currentUid, uidValidity, action },
-    }
-  }
-
-  /** The HTML original for formatted compose to quote (specs/021 R3) with `header` above
-   * it, and its shown embedded pictures as files to send inline; null for a text body. */
-  async function htmlQuote(header: string): Promise<ComposeQuote | null> {
-    if (state.status !== 'done' || state.body.kind !== 'html') return null
-    const { body, structure } = state
-    const inlineFiles: ComposeQuote['inlineFiles'] = []
-    for (const part of structure.parts) {
-      if (part.role !== 'inline' || !part.contentId) continue
-      const dataUrl = body.cidImages.get(normalizeCid(part.contentId))
-      if (dataUrl === undefined) continue
-      try {
-        inlineFiles.push({ file: new File([dataUrlBytes(dataUrl)], attachmentName(part), { type: part.type }), contentId: part.contentId })
-      } catch (err) {
-        console.warn(`quote: could not include embedded image ${part.path}`, err)
-      }
-    }
-    return { html: body.html, allowRemote, cidImages: body.cidImages, header, inlineFiles }
-  }
-
-  /** Reply and Reply all (specs/018 R3/R4): recipients from `lib/reply.ts`, the
-   * attribution line in the browser's locale and time zone, the text quoted. */
-  async function handleReply(mode: ReplyMode) {
-    const original = replyOriginal()
-    const { to: replyTo, cc } = replyRecipients(original, mode, ownAddresses)
-    const text = await originalText()
-    const attribution = attributionLine(original.date, original.from, undefined, undefined, clock)
-    const quoted =
-      text === null
-        ? ''
-        : `\n\n${attribution}\n${text
-            .split(/\r?\n/)
-            .map((line) => `> ${line}`)
-            .join('\n')}`
-    const quote = await htmlQuote(attribution)
-    onReply?.({
-      to: formatAddressList(replyTo),
-      cc: cc.length > 0 ? formatAddressList(cc) : undefined,
-      subject: replySubject(original.subject),
-      body: quoted,
-      ...(quote ? { quote } : {}),
-      ...threadValues(original, 'reply'),
-    })
-  }
-
-  /** Forward (FR-003/FR-004): the forward header block, the original text, and each
-   * listed attachment fetched by its part path, repackaged as `File`s for
-   * `ComposeView`'s attachments (research R6). An attachment that fails to fetch is
-   * left out; one warning covers the forward. */
-  async function handleForward() {
-    if (state.status !== 'done' || folder === null || uid === null) return
-
-    const original = replyOriginal()
-    const startedAt = Date.now()
-    const originalBody = (await originalText()) ?? ''
-    const header = forwardHeaderBlock(original)
-    const body = `\n\n${header}\n\n${originalBody}`
-    const quote = await htmlQuote(header)
-
-    const files: File[] = []
-    const missing: string[] = []
-    for (const part of attachments) {
-      const name = attachmentName(part)
-      try {
-        const { bytes } = await fetchMessagePart(accountId, folder, uid, part.path, uidValidity)
-        files.push(new File([bytes], name, { type: part.type }))
-      } catch (err) {
-        console.warn(`forward: could not fetch attachment ${part.path}`, err)
-        missing.push(name)
-      }
-    }
-
-    onReply?.({
-      subject: forwardSubject(original.subject),
-      body,
-      attachments: files,
-      ...(quote ? { quote } : {}),
-      ...threadValues(original, 'forward'),
-    })
-    if (missing.length > 0) {
-      report({
-        tone: 'warning',
-        text: missing.length === 1 ? `Couldn't include "${missing[0]}"` : `Couldn't include ${missing.length} attachments`,
-        startedAt,
-      })
-    }
-  }
-
-  /** Forward as attachment (specs/018 R5): the server attaches the original whole, so
-   * nothing is fetched here; compose starts empty but for the subject. */
-  function handleForwardAsAttachment() {
-    if (state.status !== 'done' || uidValidity === undefined) return
-    const original = replyOriginal()
-    onReply?.({
-      subject: forwardSubject(original.subject),
-      body: '',
-      ...threadValues(original, 'forward'),
-      attachOriginal: {
-        folder: currentFolder,
-        uid: currentUid,
-        uidValidity,
-        filename: `${original.subject?.trim() || 'message'}.eml`,
-      },
-    })
-  }
-
-  /** Download (FR-005): the whole message, through `downloadAuthorizedFile` (a bare
-   * `<a href download>` can't carry the `Authorization` header). */
-  async function handleDownload() {
-    if (folder === null || uid === null) return
-    const startedAt = Date.now()
-    try {
-      await downloadAuthorizedFile(
-        messagePartUrl(accountId, folder, uid, '', uidValidity),
-        `${decodeEncodedWords(subject) || 'message'}.eml`,
-      )
-    } catch (err) {
-      console.warn('download message failed', err)
-      report({ tone: 'danger', text: "Couldn't download this message", startedAt })
-    }
-  }
-
-  /** Saves one attachment: fetches only its part. */
-  async function handleAttachmentSave(part: MessagePart) {
-    if (folder === null || uid === null) return
-    const name = attachmentName(part)
-    const startedAt = Date.now()
-    try {
-      await downloadAuthorizedFile(messagePartUrl(accountId, folder, uid, part.path, uidValidity), name)
-    } catch (err) {
-      console.warn(`download attachment ${part.path} failed`, err)
-      report({ tone: 'danger', text: `Couldn't download "${name}"`, startedAt })
-    }
-  }
-
-  /** Opens one attachment in a new tab when its type can't run as Imapio, else saves
-   * it (research R6b). The tab opens on the click (no pop-up block) and is pointed at
-   * a `blob:` carrying the safe type, never the part's own. */
-  async function handleAttachmentOpen(part: MessagePart) {
-    const type = viewableType(part.type)
-    if (type === null || folder === null || uid === null) return handleAttachmentSave(part)
-    const tab = window.open('', '_blank')
-    if (tab === null) return handleAttachmentSave(part)
-    tab.opener = null
-    const name = attachmentName(part)
-    const startedAt = Date.now()
-    try {
-      const { bytes } = await fetchMessagePart(accountId, folder, uid, part.path, uidValidity)
-      const url = URL.createObjectURL(new Blob([bytes], { type: viewBlobType(type, part.charset) }))
-      tab.location.href = url
-      setTimeout(() => URL.revokeObjectURL(url), OPEN_URL_LIFETIME_MS)
-    } catch (err) {
-      tab.close()
-      console.warn(`open attachment ${part.path} failed`, err)
-      report({ tone: 'danger', text: `Couldn't open "${name}"`, startedAt })
-    }
-  }
-
-  /** "View raw source": fetches the whole message once per opening. */
-  async function handleTrustSender(address: string) {
-    const key = currentKey
-    setTrustingFor(key)
-    try {
-      await trustedSenders.trust(address)
-      setRemoteFor(key)
-    } catch (err) {
-      console.warn('Saving trusted sender failed', err)
-      report({ tone: 'danger', text: "Couldn't save" })
-    } finally {
-      setTrustingFor((trusting) => (trusting === key ? null : trusting))
-    }
-  }
-
-  async function handleViewRaw() {
-    setShowRaw(true)
-    if (folder === null || uid === null || raw?.key === currentKey) return
-    const key = currentKey
-    setRaw({ key, text: null, failed: false })
-    try {
-      const { bytes } = await fetchMessagePart(accountId, folder, uid, '', uidValidity)
-      setRaw((current) => (current?.key === key ? { key, text: decodePartText(bytes, undefined), failed: false } : current))
-    } catch (err) {
-      console.warn('raw source failed', err)
-      setRaw((current) => (current?.key === key ? { key, text: null, failed: true } : current))
-    }
-  }
-
-  /** Print (FR-006, F7): writes only this message (never the app shell) into a hidden
-   * iframe in this page and prints that frame, so no pop-up is needed. The frame is
-   * removed after printing. Header text goes in through `textContent`, never
-   * `innerHTML`; an HTML body gets the same sanitized document and sandboxed frame
-   * as on screen. */
-  function handlePrint() {
-    if (state.status !== 'done') return
-    const shown = state.body
-    const mailDocument = sanitized?.document ?? null
-
-    document.querySelector('iframe[data-print-frame]')?.remove()
-    const frame = document.createElement('iframe')
-    frame.setAttribute('data-print-frame', '')
-    frame.setAttribute('aria-hidden', 'true')
-    frame.tabIndex = -1
-    Object.assign(frame.style, { position: 'fixed', right: '0', bottom: '0', width: '0', height: '0', border: '0' })
-    document.body.appendChild(frame)
-
-    const frameWindow = frame.contentWindow
-    const frameDocument = frame.contentDocument
-    if (!frameWindow || !frameDocument) {
-      frame.remove()
-      report({ tone: 'danger', text: "Couldn't print this message" })
-      return
-    }
-    // Non-null rebinds: the guard's narrowing doesn't reach the nested functions below.
-    const win: Window = frameWindow
-    const doc: Document = frameDocument
-    win.addEventListener('afterprint', () => frame.remove(), { once: true })
-    doc.title = decodeEncodedWords(subject) || 'Message'
-
-    function addLine(label: string | null, value: string) {
-      const p = doc.createElement('p')
-      if (label) {
-        const strong = doc.createElement('strong')
-        strong.textContent = `${label}: `
-        p.appendChild(strong)
-      }
-      p.appendChild(doc.createTextNode(value))
-      doc.body.appendChild(p)
-    }
-
-    const h1 = doc.createElement('h1')
-    h1.textContent = decodeEncodedWords(subject)
-    doc.body.appendChild(h1)
-    addLine('From', decodeEncodedWords(from))
-    if (to) addLine('To', decodeEncodedWords(to))
-    if (dateLabel) addLine(null, dateLabel)
-    doc.body.appendChild(doc.createElement('hr'))
-
-    function appendAttachmentListing() {
-      if (attachments.length === 0) return
-      const h2 = doc.createElement('h2')
-      h2.textContent = 'Attachments'
-      doc.body.appendChild(h2)
-      const ul = doc.createElement('ul')
-      for (const part of attachments) {
-        const li = doc.createElement('li')
-        li.textContent = `${attachmentName(part)} (${formatBytes(approxDecodedSize(part))})`
-        ul.appendChild(li)
-      }
-      doc.body.appendChild(ul)
-    }
-
-    function finishAndPrint() {
-      appendAttachmentListing()
-      win.focus()
-      win.print()
-    }
-
-    if (mailDocument !== null) {
-      const body = doc.createElement('iframe')
-      body.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
-      body.style.width = '100%'
-      body.style.border = '0'
-      // Print once the sanitized HTML has loaded, not before.
-      body.addEventListener('load', finishAndPrint, { once: true })
-      doc.body.appendChild(body)
-      body.srcdoc = mailDocument
-    } else {
-      const pre = doc.createElement('pre')
-      pre.style.whiteSpace = 'pre-wrap'
-      pre.style.fontFamily = 'inherit'
-      pre.textContent = shown.kind === 'text' ? shown.text : ''
-      doc.body.appendChild(pre)
-      finishAndPrint()
-    }
-  }
-
-  const loaded = state.status === 'done'
+  const loaded = content.loaded
   const moveDestinations = (folders ?? [])
     .filter((candidate) => candidate.name !== currentFolder && !isComposeOnlyFolder(candidate))
     .map((candidate) => ({
       value: candidate.name,
       label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
     }))
-  const command = (
-    id: string,
-    label: string,
-    icon: ReactNode,
-    onSelect: () => void,
-    options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean; labelled?: LabelRoom } = {},
-  ): PaneAction => ({ kind: 'command', id, label, icon, onSelect, ...options })
+  const command = paneCommand
 
   const moveAction: PaneAction | null =
     moveDestinations.length > 0
@@ -1383,12 +583,12 @@ export function MessageView({
   // More as the header narrows, from the right end; Reply stays. While rows are ticked
   // in the list only the reply group shows, unfolded, since More is gone (019 R12).
   const replyGroup: PaneAction[] = [
-    command('reply', 'Reply', <ReplyIcon />, () => void handleReply('reply'), { disabled: !loaded, labelled: 'reply' }),
-    command('replyAll', 'Reply all', <ReplyAllIcon />, () => void handleReply('replyAll'), {
+    command('reply', 'Reply', <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
+    command('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), {
       disabled: !loaded,
       fold: 'replyAll',
     }),
-    command('forward', 'Forward', <ForwardIcon />, () => void handleForward(), { disabled: !loaded, fold: 'forward' }),
+    command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
   const messageGroup: PaneAction[] = [
     specialFolders?.archive
@@ -1415,13 +615,12 @@ export function MessageView({
   const toolbarGroups: PaneAction[][] = listSelecting
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
     : [replyGroup, messageGroup]
-  const toolbarActions = toolbarGroups.flat()
   // Always in More; Move and Copy to folder first, side by side (spec 020 R13).
   const copyAction = command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))
   const menuGroups: PaneAction[][] = [
     moveAction ? [moveAction, copyAction] : [copyAction],
     [
-      command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, handleForwardAsAttachment, {
+      command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
         disabled: !loaded || uidValidity === undefined,
       }),
       ...(showsReadState
@@ -1429,9 +628,9 @@ export function MessageView({
         : []),
     ],
     [
-      command('download', 'Download', <DownloadIcon />, () => void handleDownload(), { disabled: !loaded }),
-      command('print', 'Print', <PrinterIcon />, handlePrint, { disabled: !loaded }),
-      command('raw', 'View raw source', <FileCodeIcon />, () => void handleViewRaw()),
+      command('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
+      command('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
+      command('raw', 'View raw source', <FileCodeIcon />, () => void content.viewRaw()),
     ],
     ...(isViewingTrash
       ? [
@@ -1443,374 +642,40 @@ export function MessageView({
         ]
       : []),
   ]
-  const foldedActions = toolbarActions.filter((action) => folded.has(action.id))
-
-  /** Keeps a folding button's element, to tell when the container query hid it. */
-  function foldingRef(action: PaneAction) {
-    if (action.fold === undefined) return undefined
-    return (element: HTMLElement | null) => {
-      if (element) foldingRefs.current.set(action.id, element)
-      else foldingRefs.current.delete(action.id)
-    }
-  }
-
-  function actionButton(action: PaneAction) {
-    const className = action.fold ? FOLDS[action.fold] : undefined
-    if (action.kind === 'command') {
-      return (
-        <ToolbarIconButton
-          key={action.id}
-          label={action.label}
-          onClick={action.onSelect}
-          disabled={action.disabled}
-          className={className}
-          buttonRef={foldingRef(action)}
-          labelled={action.labelled}
-        >
-          {action.icon}
-        </ToolbarIconButton>
-      )
-    }
-    return (
-      <DropdownMenu key={action.id}>
-        <Tooltip>
-          <TooltipTrigger
-            render={
-              <DropdownMenuTrigger
-                render={
-                  <Button
-                    ref={foldingRef(action)}
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    aria-label={action.label}
-                    disabled={action.disabled}
-                    className={className}
-                  />
-                }
-              />
-            }
-          >
-            {action.icon}
-          </TooltipTrigger>
-          <TooltipContent>{action.label}</TooltipContent>
-        </Tooltip>
-        <DropdownMenuContent align="end" className="w-auto max-w-72">
-          {destinationItems(action)}
-        </DropdownMenuContent>
-      </DropdownMenu>
-    )
-  }
-
-  function destinationItems(action: Extract<PaneAction, { kind: 'folders' }>) {
-    return action.destinations.map((destination) => (
-      <DropdownMenuItem
-        key={destination.value}
-        title={destination.value}
-        onClick={() => action.onPick(destination.value)}
-      >
-        <span className="truncate">{destination.label}</span>
-      </DropdownMenuItem>
-    ))
-  }
-
-  function actionItem(action: PaneAction) {
-    if (action.kind === 'folders') {
-      return (
-        <DropdownMenuSub key={action.id}>
-          <DropdownMenuSubTrigger disabled={action.disabled}>
-            {action.icon}
-            {action.label}
-          </DropdownMenuSubTrigger>
-          <DropdownMenuSubContent className="max-w-72">{destinationItems(action)}</DropdownMenuSubContent>
-        </DropdownMenuSub>
-      )
-    }
-    return (
-      <DropdownMenuItem
-        key={action.id}
-        variant={action.destructive ? 'destructive' : 'default'}
-        onClick={action.onSelect}
-        disabled={action.disabled}
-      >
-        {action.icon}
-        {action.label}
-      </DropdownMenuItem>
-    )
-  }
-
-  /** The line before a group, shown while the group's first button is. */
-  function groupDivider(group: PaneAction[]) {
-    const first = group[0]
-    if (first === undefined) return null
-    return <span aria-hidden="true" className={cn(GROUP_DIVIDER, first.fold && FOLDS[first.fold])} />
-  }
 
   return (
     <div className="flex h-full min-w-0 flex-col overflow-auto">
       <div className={READING_COLUMN}>
         {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
         <div className={cn('@container flex flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
-          {/* Navigation on the left (Back, Previous, "N of M", Next), actions pushed right. */}
-          <div className="flex items-center gap-2">
-            <div className="flex min-w-0 items-center gap-0.5">
-              {showBack && (
-                <ToolbarIconButton label="Back" onClick={onBack}>
-                  <ArrowLeftIcon />
-                </ToolbarIconButton>
-              )}
-              <div
-                ref={navProbeRef}
-                className={cn('flex shrink-0 items-center gap-0.5', !listSelecting && NAV_FOLDS)}
-              >
-                <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
-                  <ChevronLeftIcon />
-                </ToolbarIconButton>
-                {positionLabel && (
-                  <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-                    {positionLabel}
-                  </span>
-                )}
-                <ToolbarIconButton label="Next message" onClick={onNext} disabled={!hasNext}>
-                  <ChevronRightIcon />
-                </ToolbarIconButton>
-              </div>
-            </div>
-            <div role="toolbar" aria-label="Message actions" className="ml-auto flex shrink-0 items-center gap-0.5">
-              {toolbarGroups.map((group, index) => (
-                <Fragment key={group[0]?.id ?? index}>
-                  {index > 0 && groupDivider(group)}
-                  {group.map(actionButton)}
-                </Fragment>
-              ))}
-              {/* Before More while the whole reply group shows. */}
-              {!listSelecting && <span aria-hidden="true" className={cn(GROUP_DIVIDER, FOLDS.forward)} />}
-              {!listSelecting && (
-                <DropdownMenu
-                  onOpenChange={(open) => {
-                    if (!open) return
-                    const hidden = new Set<string>()
-                    for (const [id, element] of foldingRefs.current) if (isHidden(element)) hidden.add(id)
-                    setFolded(hidden)
-                    setNavFolded(isHidden(navProbeRef.current))
-                  }}
-                >
-                  <Tooltip>
-                    <TooltipTrigger
-                      render={
-                        <DropdownMenuTrigger
-                          render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />}
-                        />
-                      }
-                    >
-                      <MoreVerticalIcon />
-                    </TooltipTrigger>
-                    <TooltipContent>More</TooltipContent>
-                  </Tooltip>
-                  <DropdownMenuContent align="end" className="w-auto">
-                    {navFolded && (
-                      <>
-                        <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
-                          <ChevronLeftIcon />
-                          Previous message
-                        </DropdownMenuItem>
-                        <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
-                          <ChevronRightIcon />
-                          Next message
-                        </DropdownMenuItem>
-                        <DropdownMenuSeparator />
-                      </>
-                    )}
-                    {foldedActions.length > 0 && (
-                      <>
-                        {foldedActions.map(actionItem)}
-                        <DropdownMenuSeparator />
-                      </>
-                    )}
-                    {menuGroups.map((group, index) => (
-                      <Fragment key={group[0].id}>
-                        {index > 0 && <DropdownMenuSeparator />}
-                        {group.map(actionItem)}
-                      </Fragment>
-                    ))}
-                  </DropdownMenuContent>
-                </DropdownMenu>
-              )}
-              {onClose && (
-                <>
-                  <span aria-hidden="true" className={GROUP_DIVIDER} />
-                  <ToolbarIconButton label="Close" onClick={onClose}>
-                    <XIcon />
-                  </ToolbarIconButton>
-                </>
-              )}
-            </div>
-          </div>
+          <PaneToolbar
+            onBack={showBack ? onBack : undefined}
+            onPrevious={onPrevious}
+            onNext={onNext}
+            hasPrevious={hasPrevious}
+            hasNext={hasNext}
+            positionLabel={positionLabel}
+            listSelecting={listSelecting}
+            label="Message actions"
+            groups={toolbarGroups}
+            // Before More: the line shows while the whole reply group does.
+            menuGroups={listSelecting ? null : menuGroups}
+            moreDivider={FOLDS.forward}
+            onClose={onClose}
+          />
           <MessageHeader
             key={currentKey}
-            subject={subject}
-            from={headerFrom}
-            to={headerTo}
-            cc={headerCc}
-            date={rawDate}
+            subject={content.subject}
+            from={content.headerFrom}
+            to={content.headerTo}
+            cc={content.headerCc}
+            date={content.rawDate}
             ownAddresses={ownAddresses}
             compact={compact}
           />
         </div>
 
-        {state.status === 'loading' && (
-          <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
-            <span className="sr-only">Loading message…</span>
-            {/* Two loose "paragraphs" of varied-width bars — reads as body text still
-                streaming in, rather than the old single uniform block that made sense
-                when this replaced the whole pane (header/subject were skeletons too
-                back then) but just looks like leftover filler now that the header
-                renders for real above this immediately. */}
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-3 w-full" />
-              <Skeleton className="h-3 w-full" />
-              <Skeleton className="h-3 w-5/6" />
-              <Skeleton className="h-3 w-full" />
-            </div>
-            <div className="flex flex-col gap-2">
-              <Skeleton className="h-3 w-full" />
-              <Skeleton className="h-3 w-2/3" />
-            </div>
-          </div>
-        )}
-
-        {state.status === 'error' && (
-          <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
-            {state.code === 'imap_unavailable'
-              ? 'Server unreachable'
-              : state.code === 'reauth_required'
-                ? 'Sign in again'
-                : state.code === 'not_found'
-                  ? 'Message not found'
-                  : 'Something went wrong loading this message.'}
-          </div>
-        )}
-
-        {state.status === 'done' && (
-          <>
-            {showRemoteBar && (
-              <RemoteContentBar
-                onLoad={() => setRemoteFor(currentKey)}
-                trustAction={
-                  sender !== null && (
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="xs"
-                      className="max-w-56"
-                      disabled={trustingFor === currentKey}
-                      onClick={() => void handleTrustSender(sender)}
-                    >
-                      <span className="truncate">{`Always from ${sender}`}</span>
-                    </Button>
-                  )
-                }
-              />
-            )}
-            {/* HTML fills the column and scrolls in its frame, whose 8px body padding plus
-                `px-1` lines its text up with the header's; text keeps its height so the pane
-                scrolls instead of the text running under the attachments. */}
-            <div className={cn('flex-1', state.body.kind === 'html' && sanitized !== null ? 'min-h-0 p-1' : 'p-3')}>
-              {state.body.kind === 'html' && sanitized !== null ? (
-                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} />
-              ) : state.body.kind === 'text' ? (
-                <PlainTextBody text={state.body.text} />
-              ) : attachments.length > 0 ? null : (
-                <p className="text-sm text-muted-foreground">No content</p>
-              )}
-            </div>
-
-            {attachments.length > 0 && (
-              <div className="flex flex-col gap-1.5 border-t p-3">
-                <h2 className="text-xs font-medium text-muted-foreground">
-                  {attachments.length} attachment{attachments.length > 1 ? 's' : ''}
-                </h2>
-                <ul className="flex flex-wrap gap-2">
-                  {attachments.map((part) => {
-                    const Icon = attachmentIcon(part.type, part.filename ?? null)
-                    const name = attachmentName(part)
-                    // Safe types open in a tab (with a separate Download); the rest download.
-                    const opens = viewableType(part.type) !== null
-                    return (
-                      <li
-                        key={part.path}
-                        className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70"
-                      >
-                        {/* Buttons, not links: the part URL needs the `Authorization`
-                            header (see `downloadAuthorizedFile` in lib/api.ts). */}
-                        <button
-                          type="button"
-                          onClick={() => void (opens ? handleAttachmentOpen(part) : handleAttachmentSave(part))}
-                          aria-label={opens ? `Open ${name}` : `Download ${name}`}
-                          className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
-                        >
-                          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
-                            <Icon className="size-4" aria-hidden="true" />
-                          </span>
-                          <span className="flex min-w-0 flex-1 flex-col">
-                            <span className="truncate text-sm font-medium text-foreground">{name}</span>
-                            <span className="text-xs text-muted-foreground">
-                              {formatBytes(approxDecodedSize(part))}
-                            </span>
-                          </span>
-                          {!opens && (
-                            <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
-                          )}
-                        </button>
-                        {opens && (
-                          <Button
-                            type="button"
-                            variant="ghost"
-                            size="icon-xs"
-                            aria-label={`Download ${name}`}
-                            onClick={() => void handleAttachmentSave(part)}
-                            className="mr-1.5 text-muted-foreground"
-                          >
-                            <DownloadIcon />
-                          </Button>
-                        )}
-                      </li>
-                    )
-                  })}
-                </ul>
-              </div>
-            )}
-
-            {showRaw && (
-              <div className="border-t">
-                <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
-                  <span className="text-xs font-medium text-muted-foreground">Raw source</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="icon-sm"
-                    onClick={() => setShowRaw(false)}
-                    aria-label="Close raw source"
-                  >
-                    <XIcon />
-                  </Button>
-                </div>
-                {raw?.key === currentKey && raw.text !== null ? (
-                  <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
-                ) : raw?.key === currentKey && raw.failed ? (
-                  <p role="alert" className="p-3 text-sm text-destructive">
-                    Couldn&apos;t load the source
-                  </p>
-                ) : (
-                  <div role="status" className="p-3">
-                    <span className="sr-only">Loading source…</span>
-                    <Skeleton className="h-3 w-2/3" />
-                  </div>
-                )}
-              </div>
-            )}
-          </>
-        )}
+        <MessageBody content={content} />
       </div>
 
       <CopyToFolderDialog

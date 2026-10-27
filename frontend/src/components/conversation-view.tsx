@@ -1,0 +1,945 @@
+/**
+ * The reading pane for a conversation (specs/022 contracts/ui.md): the message the URL
+ * names opens with every message of its conversation (`GET .../messages/{uid}/conversation`)
+ * as cards, oldest first. The newest and the unread start expanded; the rest are one line
+ * (sender, preview, date) and expand on click, Enter or Space. Past 20 cards the newest 20
+ * show, with "Show N earlier" above them.
+ *
+ * An expanded card is one message as the single-message pane shows it (`message-content.tsx`):
+ * its header, body and attachments, with Reply, Reply all, Forward and More of its own. A
+ * card replying to another member hides its trailing quote behind `•••` (research R5). The
+ * toolbar acts on the conversation (contracts/conversations.md "Actions"): Archive, Delete
+ * and Move take the members in the folder read; read state and flags take them all.
+ */
+import {
+  Fragment,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useImperativeHandle,
+  useRef,
+  useState,
+  type Ref,
+} from 'react'
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  CopyIcon,
+  DownloadIcon,
+  FileCodeIcon,
+  FlagIcon,
+  FlagOffIcon,
+  FolderInputIcon,
+  ForwardIcon,
+  MailIcon,
+  MailOpenIcon,
+  MoreVerticalIcon,
+  PaperclipIcon,
+  PrinterIcon,
+  ReplyAllIcon,
+  ReplyIcon,
+  Trash2Icon,
+} from 'lucide-react'
+import {
+  ApiError,
+  bulkMessageAction,
+  fetchConversation,
+  isUidValidityChanged,
+  isUidValidityChangedResult,
+  setMessageFlags,
+} from '@/lib/api'
+import type { ApiErrorCode, ConversationMember, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import type { ComposeInitialValues } from '@/components/compose-view'
+import { MessageHeader } from '@/components/message-header'
+import { MessageBody } from '@/components/message-content'
+import { useMessageContent } from '@/hooks/use-message-content'
+import type { MessageViewHandle } from '@/components/message-view'
+import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-toolbar'
+import { paneCommand, type PaneAction } from '@/components/pane-action'
+import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
+import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
+import { describeActionError, describeBulkFailures, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
+import { rowKey } from '@/components/message-list/list-state'
+import type { MoveKind } from '@/components/message-list/types'
+import { Button } from '@/components/ui/button'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from '@/components/ui/dropdown-menu'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
+import { useClock } from '@/hooks/use-clock'
+import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
+import { usePreference } from '@/hooks/use-preference'
+import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
+import { formatAddressName } from '@/lib/format-address'
+import { formatCompactTimestamp } from '@/lib/format-date'
+import { decodeEncodedWords } from '@/lib/mime'
+import { baseSubject } from '@/lib/subject'
+import { cn } from '@/lib/utils'
+
+/** Cards shown at first, and how many more "Show N earlier" adds. */
+const CARDS_SHOWN = 20
+/** Mark as read "after 3 seconds" (spec 020 R11), per card. */
+const MARK_READ_DELAY_MS = 3000
+
+/** A member's key: `rowKey(folder, uid)`. */
+function memberKey(member: { folder: string; uid: number }): string {
+  return rowKey(member.folder, member.uid)
+}
+
+/** A Message-ID without its angle brackets, lower-cased, for comparing. */
+function normalizeId(id: string | undefined): string {
+  return (id ?? '').trim().replace(/^<|>$/g, '').trim().toLowerCase()
+}
+
+/** The last id of a References header. */
+function lastReference(references: string | undefined): string {
+  if (!references) return ''
+  const ids = references.match(/<[^>]*>/g)
+  if (ids && ids.length > 0) return normalizeId(ids[ids.length - 1])
+  const words = references.trim().split(/\s+/)
+  return normalizeId(words[words.length - 1])
+}
+
+/** The open conversation: its members, which cards are expanded, which members it has
+ * shown before (a refetch expands only new ones by the opening rule), and how many of the
+ * newest show. `key` is the message it was opened for. */
+interface OpenConversation {
+  key: string
+  members: ConversationMember[]
+  expanded: ReadonlySet<string>
+  known: ReadonlySet<string>
+  shown: number
+}
+
+/** A conversation move from the pane, kept only in its bottom message's Undo. */
+interface ConversationMove {
+  sourceFolder: string
+  destFolder: string
+  moves: { newUid: number; destUidValidity?: number }[]
+}
+
+/** Reply, Reply all and Forward of one expanded card, for the R, A and F keys. */
+interface CardHandle {
+  reply: () => void
+  replyAll: () => void
+  forward: () => void
+}
+
+export interface ConversationViewProps {
+  ref?: Ref<MessageViewHandle>
+  accountId: string
+  /** The folder read (the list's): its members are what Archive, Delete and Move take. */
+  folder: string
+  /** The message the URL names; `null` when none is open. */
+  anchor: { folder: string; uid: number; uidValidity?: number } | null
+  /** The open message's envelope from the list: the subject until the members arrive. */
+  envelope?: Envelope
+  /** Changes when the folder changed live: the members are fetched again. */
+  refreshKey: number
+  specialFolders?: SpecialFolders | null
+  folders?: Folder[] | null
+  /** Every connected mailbox's address, lower-cased (specs/018 R3). */
+  ownAddresses: string[]
+  onReply?: (initialValues: ComposeInitialValues) => void
+  /** The conversation (all its member keys) moved out of the folder. */
+  onMoved?: (memberKeys: string[]) => void
+  /** An Undo moved it back. */
+  onRestored?: () => void
+  /** Its read or flag state changed here; the list's row follows. */
+  onStateChanged?: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
+  onFoldersChanged?: () => void
+  /** A request was refused with `uid_validity_changed`, for `folder` when it is not the
+   * folder read. */
+  onUidValidityChanged?: (folder?: string) => void
+  /** The open message was removed elsewhere (a live update). */
+  gone?: boolean
+  /** The message the URL names couldn't be opened: this text shows instead. */
+  missing?: string
+  onBackToList?: () => void
+  onPrevious?: () => void
+  onNext?: () => void
+  hasPrevious?: boolean
+  hasNext?: boolean
+  positionLabel?: string
+  onBack?: () => void
+  onClose?: () => void
+  /** Rows are ticked in the list: the selection bar owns the conversation's actions. */
+  listSelecting?: boolean
+}
+
+export function ConversationView({
+  ref,
+  accountId,
+  folder,
+  anchor,
+  envelope,
+  refreshKey,
+  specialFolders,
+  folders = null,
+  ownAddresses,
+  onReply,
+  onMoved,
+  onRestored,
+  onStateChanged,
+  onFoldersChanged,
+  onUidValidityChanged,
+  gone = false,
+  missing,
+  onBackToList,
+  onPrevious,
+  onNext,
+  hasPrevious,
+  hasNext,
+  positionLabel,
+  onBack,
+  onClose,
+  listSelecting = false,
+}: ConversationViewProps) {
+  const anchorFolder = anchor?.folder ?? null
+  const anchorUid = anchor?.uid ?? null
+  const anchorUidValidity = anchor?.uidValidity
+  const anchorKey = anchorFolder === null || anchorUid === null ? null : `${rowKey(anchorFolder, anchorUid)}:${anchorUidValidity ?? ''}`
+
+  const [conversation, setConversation] = useState<OpenConversation | null>(null)
+  const [loadError, setLoadError] = useState<{ key: string; code: ApiErrorCode | undefined } | null>(null)
+  const open = conversation !== null && conversation.key === anchorKey ? conversation : null
+  const error = loadError !== null && loadError.key === anchorKey ? loadError : null
+
+  // Results go to the bottom message (spec 014); the pane's last one closes with it.
+  const notify = useNotify()
+  const undoKey = useUndoKey()
+  const lastNotice = useRef<(() => void) | null>(null)
+  const report = useCallback(
+    (input: NotifyInput) => {
+      lastNotice.current = notify(input)
+    },
+    [notify],
+  )
+  useEffect(() => {
+    const notices = lastNotice
+    return () => notices.current?.()
+  }, [])
+
+  const markRead = usePreference('markRead')
+  const confirmDelete = usePreference('confirmDelete')
+  const undoSeconds = usePreference('undoSeconds')
+  const [actionPending, setActionPending] = useState(false)
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
+  // A move of this conversation is in flight: its own live "removed" is not `gone`.
+  const [moving, setMoving] = useState(false)
+  const layoutMode = useLayoutMode()
+  const singlePane = useSinglePane()
+  const compact = layoutMode === 'phone'
+
+  // Marked unread here: cards opened from now on stay unread until another opens.
+  const keptUnread = useRef(false)
+  // Pending "after 3 seconds" marks, by member key.
+  const readTimers = useRef(new Map<string, number>())
+  // The expanded cards' Reply, Reply all and Forward.
+  const cardHandles = useRef(new Map<string, CardHandle>())
+  // The open conversation as last rendered, for handlers that resume after an `await`.
+  const latest = useRef<OpenConversation | null>(open)
+  useEffect(() => {
+    latest.current = open
+  })
+
+  const isUnread = useCallback(
+    (member: ConversationMember) =>
+      !member.flags.includes('\\Seen') && !folderIgnoresReadState(member.folder, folders),
+    [folders],
+  )
+
+  const reportUidValidityChanged = useEffectEvent(() => onUidValidityChanged?.())
+  const opening = useEffectEvent((key: string, members: ConversationMember[]) => {
+    setLoadError(null)
+    setConversation((previous) => {
+      const same = previous !== null && previous.key === key
+      const present = new Set(members.map(memberKey))
+      const expanded = new Set(same ? [...previous.expanded].filter((k) => present.has(k)) : [])
+      members.forEach((member, index) => {
+        const k = memberKey(member)
+        if (same && previous.known.has(k)) return
+        if (index === members.length - 1 || isUnread(member)) expanded.add(k)
+      })
+      return { key, members, expanded, known: present, shown: same ? previous.shown : CARDS_SHOWN }
+    })
+  })
+
+  // Another message opened: what was set for the last one goes.
+  useEffect(() => {
+    keptUnread.current = false
+    setActionPending(false)
+    setConfirmDeleteOpen(false)
+    const timers = readTimers.current
+    return () => {
+      for (const timer of timers.values()) window.clearTimeout(timer)
+      timers.clear()
+    }
+  }, [anchorKey])
+
+  useEffect(() => {
+    if (anchorKey === null || anchorFolder === null || anchorUid === null) return
+    let cancelled = false
+    fetchConversation(accountId, anchorFolder, anchorUid, anchorUidValidity)
+      .then((response) => {
+        if (!cancelled) opening(anchorKey, response.members)
+      })
+      .catch((err: unknown) => {
+        if (cancelled) return
+        console.warn('Opening the conversation failed', err)
+        setLoadError({ key: anchorKey, code: err instanceof ApiError ? err.code : undefined })
+        if (isUidValidityChanged(err)) reportUidValidityChanged()
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [accountId, anchorKey, anchorFolder, anchorUid, anchorUidValidity, refreshKey])
+
+  const members = open?.members ?? []
+  const memberKeys = members.map(memberKey)
+  const hiddenCount = open === null ? 0 : Math.max(0, members.length - open.shown)
+  const visible = members.slice(hiddenCount)
+  const expanded = open?.expanded ?? new Set<string>()
+  const anyCollapsed = visible.some((member) => !expanded.has(memberKey(member)))
+  const anyUnread = members.some(isUnread)
+  const anyFlagged = members.some((member) => member.flags.includes('\\Flagged'))
+  const inFolder = members.filter((member) => member.folder === folder)
+  const messageIds = new Set(members.map((member) => normalizeId(member.messageId)).filter((id) => id !== ''))
+  const showsReadState = !folderIgnoresReadState(folder, folders)
+  const isViewingArchive = specialFolders?.archive != null && folder === specialFolders.archive
+  const isGone = gone && !moving
+
+  /** `keys`' flags changed here: patch the members and tell the list the new state. */
+  function applyFlags(keys: string[], add: string[], remove: string[]) {
+    const wanted = new Set(keys)
+    const patch = (list: ConversationMember[]) =>
+      list.map((member) => {
+        if (!wanted.has(memberKey(member))) return member
+        const flags = member.flags.filter((flag) => !remove.includes(flag))
+        for (const flag of add) if (!flags.includes(flag)) flags.push(flag)
+        return { ...member, flags }
+      })
+    const now = latest.current
+    if (now === null) return
+    const next = patch(now.members)
+    // Seen at once by another change landing before the next render.
+    latest.current = { ...now, members: next }
+    setConversation((previous) =>
+      previous !== null && previous.key === now.key ? { ...previous, members: patch(previous.members) } : previous,
+    )
+    const state: { unread?: boolean; flagged?: boolean } = {}
+    if (add.includes('\\Seen') || remove.includes('\\Seen')) state.unread = next.some(isUnread)
+    if (add.includes('\\Flagged') || remove.includes('\\Flagged')) {
+      state.flagged = next.some((member) => member.flags.includes('\\Flagged'))
+    }
+    onStateChanged?.(next.map(memberKey), state)
+  }
+
+  /** A card's body loaded: mark it read now, after 3 s, or never (spec 020 R11). */
+  function handleCardLoaded(member: ConversationMember) {
+    if (markRead === 'manual' || !isUnread(member)) return
+    const key = memberKey(member)
+    if (markRead === 'open') {
+      void markCardRead(key)
+      return
+    }
+    const timers = readTimers.current
+    if (timers.has(key)) return
+    timers.set(
+      key,
+      window.setTimeout(() => {
+        timers.delete(key)
+        void markCardRead(key)
+      }, MARK_READ_DELAY_MS),
+    )
+  }
+
+  /** Marks the member `key` read if it still shows unread and expanded. Best-effort: a
+   * failure is logged, the message reads fine either way. */
+  async function markCardRead(key: string) {
+    const now = latest.current
+    const member = now?.members.find((candidate) => memberKey(candidate) === key)
+    if (!now || !member || !now.expanded.has(key) || !isUnread(member) || keptUnread.current) return
+    try {
+      await setMessageFlags(accountId, member.folder, member.uid, ['\\Seen'], [], member.uidValidity)
+      applyFlags([key], ['\\Seen'], [])
+      onFoldersChanged?.()
+    } catch (err) {
+      console.warn('Mark-as-read on open failed', err)
+      if (isUidValidityChanged(err)) onUidValidityChanged?.(member.folder === folder ? undefined : member.folder)
+    }
+  }
+
+  function toggleCard(key: string) {
+    setConversation((previous) => {
+      if (previous === null) return previous
+      const next = new Set(previous.expanded)
+      if (next.has(key)) next.delete(key)
+      else next.add(key)
+      return { ...previous, expanded: next }
+    })
+    const timer = readTimers.current.get(key)
+    if (timer !== undefined) {
+      window.clearTimeout(timer)
+      readTimers.current.delete(key)
+    }
+  }
+
+  function expandAll() {
+    setConversation((previous) =>
+      previous === null ? previous : { ...previous, expanded: new Set(previous.members.map(memberKey)) },
+    )
+  }
+
+  function showEarlier() {
+    setConversation((previous) => (previous === null ? previous : { ...previous, shown: previous.shown + CARDS_SHOWN }))
+  }
+
+  const registerCard = useCallback((key: string, handle: CardHandle | null) => {
+    if (handle) cardHandles.current.set(key, handle)
+    else cardHandles.current.delete(key)
+  }, [])
+
+  /** The newest expanded card shown: what R, A and F act on. */
+  function newestExpanded(): CardHandle | undefined {
+    for (let index = visible.length - 1; index >= 0; index--) {
+      const key = memberKey(visible[index])
+      if (expanded.has(key)) return cardHandles.current.get(key)
+    }
+    return undefined
+  }
+
+  /** Moves the members in the folder read to `destFolder` (the person's copies stay in
+   * Sent) and reports it with an Undo that moves exactly those back. */
+  async function moveConversation(destFolder: string, kind: MoveKind) {
+    const targets = inFolder.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
+    if (targets.length === 0) return
+    const keys = memberKeys
+    setActionPending(true)
+    setMoving(true)
+    const startedAt = Date.now()
+    const undoable = undoKey?.startUndoable()
+    try {
+      const { results } = await bulkMessageAction(accountId, { action: 'move', targets, destFolder })
+      const succeeded = results.filter((r) => r.error === null)
+      const failed = results.filter((r) => r.error !== null)
+      if (failed.some(isUidValidityChangedResult)) onUidValidityChanged?.()
+      if (succeeded.length > 0) {
+        onMoved?.(keys)
+        onFoldersChanged?.()
+      }
+      const restorable = succeeded.every((r) => r.newUid != null)
+      const move: ConversationMove | null =
+        succeeded.length > 0 && restorable
+          ? {
+              sourceFolder: folder,
+              destFolder,
+              moves: succeeded.map((r) => ({ newUid: r.newUid ?? 0, destUidValidity: r.uidValidity })),
+            }
+          : null
+      const action = move === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) }
+      const undoNow = undoable?.undoRequested ?? false
+      if (failed.length > 0) {
+        report({ tone: 'danger', text: describeBulkFailures('move', failed.length), startedAt, action, runNow: undoNow })
+      } else {
+        report({
+          tone: 'neutral',
+          text: describeMove(kind, destFolder),
+          startedAt,
+          action,
+          duration: undoSeconds * 1000,
+          runNow: undoNow,
+        })
+      }
+    } catch (err) {
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      if (isUidValidityChanged(err)) onUidValidityChanged?.()
+    } finally {
+      undoable?.done()
+      setActionPending(false)
+      setMoving(false)
+    }
+  }
+
+  /** Moves a conversation move's messages back where they were read. */
+  async function undoMove(move: ConversationMove): Promise<void> {
+    const startedAt = Date.now()
+    try {
+      const { results } = await bulkMessageAction(accountId, {
+        action: 'move',
+        targets: move.moves.map((m) => ({ folder: move.destFolder, uid: m.newUid, uidValidity: m.destUidValidity })),
+        destFolder: move.sourceFolder,
+      })
+      const failedCount = results.filter((r) => r.error !== null).length
+      if (failedCount > 0) report({ tone: 'danger', text: `${failedCount} not restored`, startedAt })
+      onRestored?.()
+      onFoldersChanged?.()
+    } catch (err) {
+      const targetGone = (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
+      report({
+        tone: 'danger',
+        text: describeActionError(err),
+        startedAt,
+        action: targetGone ? undefined : { label: 'Retry', onAction: () => undoMove(move) },
+      })
+      if (isUidValidityChanged(err)) onUidValidityChanged?.(move.destFolder)
+    }
+  }
+
+  /** Read state and flags take every member, Sent included. */
+  async function setFlagsOnAll(add: string[], remove: string[]) {
+    const targets = members.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
+    if (targets.length === 0) return
+    setActionPending(true)
+    const startedAt = Date.now()
+    try {
+      const { results } = await bulkMessageAction(accountId, { action: 'set_flags', targets, add, remove })
+      const done = results.filter((r) => r.error === null).map((r) => memberKey(r))
+      const failed = results.length - done.length
+      if (results.some((r) => r.error !== null && isUidValidityChangedResult(r))) onUidValidityChanged?.()
+      if (done.length > 0) {
+        applyFlags(done, add, remove)
+        onFoldersChanged?.()
+      }
+      if (failed > 0) report({ tone: 'danger', text: describeBulkFailures('flag', failed), startedAt })
+    } catch (err) {
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      if (isUidValidityChanged(err)) onUidValidityChanged?.()
+    } finally {
+      setActionPending(false)
+    }
+  }
+
+  function archiveToggle() {
+    const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
+    if (!destFolder) return
+    void moveConversation(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+  }
+
+  function requestDelete() {
+    if (!specialFolders?.trash) return
+    if (confirmDelete === 'always') {
+      setConfirmDeleteOpen(true)
+      return
+    }
+    void moveConversation(specialFolders.trash, 'deleted')
+  }
+
+  function setRead(read: boolean) {
+    if (!read) keptUnread.current = true
+    void (read ? setFlagsOnAll(['\\Seen'], []) : setFlagsOnAll([], ['\\Seen']))
+  }
+
+  // Here, above the early returns, as hooks must be.
+  useImperativeHandle(ref, () => {
+    const acts = open !== null && !isGone && !listSelecting && !actionPending
+    return {
+      reply: () => newestExpanded()?.reply(),
+      replyAll: () => newestExpanded()?.replyAll(),
+      forward: () => newestExpanded()?.forward(),
+      archive: () => {
+        if (acts) archiveToggle()
+      },
+      delete: () => {
+        if (acts) requestDelete()
+      },
+      markUnread: () => {
+        if (acts && showsReadState) setRead(false)
+      },
+    }
+  })
+
+  if (isGone || (anchor === null && missing !== undefined) || (error !== null && (open === null || error.code === 'not_found'))) {
+    const text = isGone
+      ? 'Message removed'
+      : anchor === null && missing !== undefined
+        ? missing
+        : error?.code === 'imap_unavailable'
+          ? 'Server unreachable'
+          : error?.code === 'reauth_required'
+            ? 'Sign in again'
+            : error?.code === 'not_found'
+              ? 'Message not found'
+              : 'Something went wrong loading this message.'
+    return (
+      <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
+        <span>{text}</span>
+        {onBackToList && (
+          <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
+            Back to the list
+          </Button>
+        )}
+      </div>
+    )
+  }
+
+  if (anchor === null) {
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+        <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
+        <p className="text-sm">No message selected</p>
+      </div>
+    )
+  }
+
+  const firstSubject = members[0]?.envelope.subject ?? envelope?.subject ?? ''
+  const subject = baseSubject(decodeEncodedWords(firstSubject)) || '(no subject)'
+
+  const moveDestinations = (folders ?? [])
+    .filter((candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate))
+    .map((candidate) => ({
+      value: candidate.name,
+      label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
+    }))
+  const disabled = actionPending || open === null
+  const conversationGroup: PaneAction[] = [
+    specialFolders?.archive
+      ? paneCommand(
+          'archive',
+          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+          archiveToggle,
+          { disabled, fold: 'archive', labelled: 'actions' },
+        )
+      : null,
+    specialFolders?.trash
+      ? paneCommand('delete', 'Delete', <Trash2Icon />, requestDelete, { disabled, fold: 'delete', labelled: 'actions' })
+      : null,
+    paneCommand(
+      'flag',
+      anyFlagged ? 'Unflag' : 'Flag',
+      anyFlagged ? <FlagOffIcon /> : <FlagIcon />,
+      () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
+      { disabled, fold: 'flag' },
+    ),
+  ].filter((action) => action !== null)
+  const menuGroups: PaneAction[][] = [
+    ...(moveDestinations.length > 0
+      ? [
+          [
+            {
+              kind: 'folders' as const,
+              id: 'move',
+              label: 'Move',
+              icon: <FolderInputIcon />,
+              disabled,
+              destinations: moveDestinations,
+              onPick: (destFolder: string) => void moveConversation(destFolder, 'moved'),
+            },
+          ],
+        ]
+      : []),
+    ...(showsReadState
+      ? [
+          [
+            anyUnread
+              ? paneCommand('markRead', 'Mark read', <MailOpenIcon />, () => setRead(true), { disabled })
+              : paneCommand('markUnread', 'Mark unread', <MailIcon />, () => setRead(false), { disabled }),
+          ],
+        ]
+      : []),
+  ]
+
+  return (
+    <div className="flex h-full min-w-0 flex-col">
+      {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
+      <div className={cn('@container flex shrink-0 flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
+        <PaneToolbar
+          onBack={onBack !== undefined && singlePane ? onBack : undefined}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          hasPrevious={hasPrevious}
+          hasNext={hasNext}
+          positionLabel={positionLabel}
+          listSelecting={listSelecting}
+          label="Conversation actions"
+          groups={listSelecting ? [] : [conversationGroup]}
+          menuGroups={listSelecting || menuGroups.length === 0 ? null : menuGroups}
+          onClose={onClose}
+        />
+        <div className={cn('flex items-start gap-3', !compact && 'pt-3 pb-1')}>
+          <h1
+            title={compact ? subject : undefined}
+            className={cn(
+              'min-w-0 flex-1 leading-snug font-semibold tracking-tight wrap-break-word',
+              compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
+            )}
+          >
+            {subject}
+          </h1>
+          {anyCollapsed && (
+            <Button type="button" variant="ghost" size="sm" onClick={expandAll} className="shrink-0 text-muted-foreground">
+              Expand all
+            </Button>
+          )}
+        </div>
+      </div>
+
+      <div className="@container min-h-0 flex-1 overflow-auto">
+        {open === null ? (
+          <div className="flex flex-col gap-2 p-3" role="status">
+            <span className="sr-only">Loading message…</span>
+            <Skeleton className="h-11 w-full rounded-xl" />
+            <Skeleton className="h-40 w-full rounded-xl" />
+          </div>
+        ) : (
+          <ol className="flex flex-col gap-2 p-3">
+            {hiddenCount > 0 && (
+              <li>
+                <Button type="button" variant="ghost" size="sm" onClick={showEarlier} className="text-muted-foreground">
+                  {`Show ${Math.min(CARDS_SHOWN, hiddenCount)} earlier`}
+                </Button>
+              </li>
+            )}
+            {visible.map((member) => {
+              const key = memberKey(member)
+              return (
+                <li key={key}>
+                  {expanded.has(key) ? (
+                    <ExpandedCard
+                      accountId={accountId}
+                      member={member}
+                      folder={folder}
+                      folders={folders}
+                      ownAddresses={ownAddresses}
+                      messageIds={messageIds}
+                      compact={compact}
+                      onCollapse={() => toggleCard(key)}
+                      onReply={onReply}
+                      report={report}
+                      onLoaded={() => handleCardLoaded(member)}
+                      onUidValidityChanged={onUidValidityChanged}
+                      register={registerCard}
+                    />
+                  ) : (
+                    <CollapsedCard
+                      member={member}
+                      ownAddresses={ownAddresses}
+                      unread={isUnread(member)}
+                      onExpand={() => toggleCard(key)}
+                    />
+                  )}
+                </li>
+              )
+            })}
+          </ol>
+        )}
+      </div>
+
+      <ConfirmDeleteDialog
+        open={confirmDeleteOpen}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteOpen(false)
+          if (specialFolders?.trash) void moveConversation(specialFolders.trash, 'deleted')
+        }}
+      />
+    </div>
+  )
+}
+
+/** The name a card shows for its sender: `me` for the person's own addresses. */
+function senderLabel(member: ConversationMember, ownAddresses: string[]): string {
+  const sender = member.envelope.from[0]
+  if (!sender) return '(unknown sender)'
+  if (ownAddresses.includes(sender.email.trim().toLowerCase())) return 'me'
+  return formatAddressName(sender).trim() || sender.email
+}
+
+/** A collapsed card: one line, a button that expands it. */
+function CollapsedCard({
+  member,
+  ownAddresses,
+  unread,
+  onExpand,
+}: {
+  member: ConversationMember
+  ownAddresses: string[]
+  unread: boolean
+  onExpand: () => void
+}) {
+  const clock = useClock()
+  const date = member.envelope.date
+  return (
+    <button
+      type="button"
+      aria-expanded={false}
+      onClick={onExpand}
+      className="flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ring-1 ring-foreground/10 outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11"
+    >
+      <span className="flex w-32 shrink-0 items-center gap-1.5 @min-[36rem]:w-44">
+        {unread && (
+          <span role="img" aria-label="Unread" className="inline-block size-2 shrink-0 rounded-full bg-foreground" />
+        )}
+        <span className={cn('min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
+          {senderLabel(member, ownAddresses)}
+        </span>
+      </span>
+      <span className="min-w-0 flex-1 truncate text-muted-foreground">{member.snippet}</span>
+      {date && (
+        <time dateTime={date} className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
+          {formatCompactTimestamp(date, clock)}
+        </time>
+      )}
+    </button>
+  )
+}
+
+/** An expanded card: the message's header, body and attachments with its own Reply,
+ * Reply all, Forward and More. */
+function ExpandedCard({
+  accountId,
+  member,
+  folder,
+  folders,
+  ownAddresses,
+  messageIds,
+  compact,
+  onCollapse,
+  onReply,
+  report,
+  onLoaded,
+  onUidValidityChanged,
+  register,
+}: {
+  accountId: string
+  member: ConversationMember
+  folder: string
+  folders: Folder[] | null
+  ownAddresses: string[]
+  /** Every member's normalized Message-ID. */
+  messageIds: ReadonlySet<string>
+  compact: boolean
+  onCollapse: () => void
+  onReply?: (initialValues: ComposeInitialValues) => void
+  report: (input: NotifyInput) => void
+  onLoaded: () => void
+  onUidValidityChanged?: (folder?: string) => void
+  register: (key: string, handle: CardHandle | null) => void
+}) {
+  const key = memberKey(member)
+  const [copyOpen, setCopyOpen] = useState(false)
+  const reportUidValidity = () => onUidValidityChanged?.(member.folder === folder ? undefined : member.folder)
+  const content = useMessageContent({
+    accountId,
+    folder: member.folder,
+    uid: member.uid,
+    uidValidity: member.uidValidity,
+    envelope: member.envelope,
+    ownAddresses,
+    onReply,
+    report,
+    onLoaded,
+    onUidValidityChanged: reportUidValidity,
+  })
+  const loaded = content.loaded
+
+  // R, A and F reach the newest expanded card through the conversation.
+  useEffect(() => {
+    register(key, {
+      reply: () => {
+        if (loaded) void content.reply('reply')
+      },
+      replyAll: () => {
+        if (loaded) void content.reply('replyAll')
+      },
+      forward: () => {
+        if (loaded) void content.forward()
+      },
+    })
+  })
+  useEffect(() => () => register(key, null), [key, register])
+
+  // The card answers another message of the conversation: its repeat of that message's
+  // text (the trailing quote) folds away (research R5).
+  const ownId = normalizeId(member.messageId)
+  const parentId = normalizeId(member.inReplyTo) || lastReference(content.headers?.references)
+  const foldQuote = parentId !== '' && parentId !== ownId && messageIds.has(parentId)
+
+  // Phones keep Reply beside the header; Reply all and Forward move into More.
+  const replyActions: PaneAction[] = [
+    paneCommand('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), { disabled: !loaded }),
+    paneCommand('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded }),
+  ]
+  const menu: PaneAction[][] = [
+    ...(compact ? [replyActions] : []),
+    [
+      paneCommand('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
+        disabled: !loaded,
+      }),
+      paneCommand('copy', 'Copy to folder', <CopyIcon />, () => setCopyOpen(true)),
+    ],
+    [
+      paneCommand('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
+      paneCommand('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
+      paneCommand('raw', 'View raw source', <FileCodeIcon />, () => void content.viewRaw()),
+    ],
+  ]
+
+  return (
+    <article className="flex flex-col overflow-hidden rounded-xl ring-1 ring-foreground/10">
+      <div className="flex items-start gap-2 p-3">
+        <MessageHeader
+          from={content.headerFrom}
+          to={content.headerTo}
+          cc={content.headerCc}
+          date={content.rawDate}
+          ownAddresses={ownAddresses}
+          compact={compact}
+          onCollapse={onCollapse}
+        />
+        <div role="toolbar" aria-label="Message actions" className="flex shrink-0 items-center gap-0.5">
+          <ToolbarIconButton label="Reply" onClick={() => void content.reply('reply')} disabled={!loaded}>
+            <ReplyIcon />
+          </ToolbarIconButton>
+          {!compact &&
+            replyActions.map((action) =>
+              action.kind === 'command' ? (
+                <ToolbarIconButton key={action.id} label={action.label} onClick={action.onSelect} disabled={action.disabled}>
+                  {action.icon}
+                </ToolbarIconButton>
+              ) : null,
+            )}
+          <DropdownMenu>
+            <Tooltip>
+              <TooltipTrigger
+                render={
+                  <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />} />
+                }
+              >
+                <MoreVerticalIcon />
+              </TooltipTrigger>
+              <TooltipContent>More</TooltipContent>
+            </Tooltip>
+            <DropdownMenuContent align="end" className="w-auto">
+              {menu.map((group, index) => (
+                <Fragment key={group[0]?.id ?? index}>
+                  {index > 0 && <DropdownMenuSeparator />}
+                  {group.map((action) => (
+                    <ActionItem key={action.id} action={action} />
+                  ))}
+                </Fragment>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        </div>
+      </div>
+      <MessageBody content={content} frame="fit" foldQuote={foldQuote} />
+      <CopyToFolderDialog
+        open={copyOpen}
+        onOpenChange={setCopyOpen}
+        accountId={accountId}
+        folder={member.folder}
+        uid={member.uid}
+        uidValidity={member.uidValidity}
+        onUidValidityChanged={reportUidValidity}
+        folders={folders}
+      />
+    </article>
+  )
+}

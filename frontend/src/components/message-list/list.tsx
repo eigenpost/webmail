@@ -32,7 +32,7 @@ import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { describeSearchError } from './helpers'
-import { rowKey, type ListRow } from './list-state'
+import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
 import type { MessageSelection, MoveKind, RowAction } from './types'
 
@@ -47,6 +47,8 @@ export interface MessageListBodyProps {
 
   /** The folder's loaded rows, each with the folder it belongs to. */
   listRows: ListRow[]
+  /** Every connected mailbox's address, lower-cased: `me` among a conversation's people. */
+  ownAddresses?: string[]
   hasMore: boolean
   /** A page request is out. */
   loading: boolean
@@ -102,6 +104,7 @@ export function MessageListBody({
   specialFolders,
   onSelectMessage,
   listRows,
+  ownAddresses,
   hasMore,
   loading,
   error,
@@ -357,6 +360,7 @@ export function MessageListBody({
     rowFolder: string,
     isSearchRow: boolean,
     folderLabel: string | undefined,
+    conversation?: ConversationInfo,
   ) {
     const key = rowKey(rowFolder, message.uid)
     return (
@@ -364,6 +368,8 @@ export function MessageListBody({
         key={key}
         rowKey={key}
         message={message}
+        conversation={conversation}
+        ownAddresses={ownAddresses}
         rowFolder={rowFolder}
         showsReadState={!ignoresReadState(rowFolder)}
         folderLabel={folderLabel}
@@ -480,7 +486,7 @@ export function MessageListBody({
     body = (
       <div className="flex flex-col">
         <ul className="flex flex-col" aria-label="Messages">
-          {listRows.map((row) => renderMessageRow(row.message, row.folder, false, undefined))}
+          {listRows.map((row) => renderMessageRow(row.message, row.folder, false, undefined, row.conversation))}
         </ul>
         {footer}
       </div>
