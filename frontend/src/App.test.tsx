@@ -17,6 +17,7 @@ import App from '@/App'
 import type { AppSidebarProps } from '@/components/app-sidebar'
 import type { MessageListHandle, MessageListProps } from '@/components/message-list'
 import type { MessageViewHandle, MessageViewProps } from '@/components/message-view'
+import type { ConversationViewProps } from '@/components/conversation-view'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
@@ -80,7 +81,17 @@ function FakeSidebar({ folders, onSelectFolder, onCompose }: AppSidebarProps) {
 }
 vi.mock('@/components/message-list', () => ({
   MessageList: forwardRef<MessageListHandle, MessageListProps>(function MessageList(
-    { accountId, folder, selectedKey, highlightKey, onSelectMessage, onMessagesChanged, menuButton, onSelectionSizeChanged },
+    {
+      accountId,
+      folder,
+      selectedKey,
+      highlightKey,
+      onSelectMessage,
+      onMessagesChanged,
+      menuButton,
+      onSelectionSizeChanged,
+      conversations,
+    },
     ref,
   ) {
     const [rows, setRows] = useState(messages)
@@ -147,7 +158,7 @@ vi.mock('@/components/message-list', () => ({
     return (
       <>
         {menuButton}
-        <ul aria-label={`List ${folder}`}>
+        <ul aria-label={`List ${folder}`} data-conversations={conversations ? 'on' : 'off'}>
           {shown.map((row) => (
             <li
               key={`${row.folder}:${row.message.uid}`}
@@ -185,6 +196,23 @@ vi.mock('@/components/message-list', () => ({
 vi.mock('@/components/message-view', () => ({
   MessageView: (props: MessageViewProps) => <FakeMessageView {...props} />,
 }))
+vi.mock('@/components/conversation-view', () => ({
+  ConversationView: (props: ConversationViewProps) => <FakeConversationView {...props} />,
+}))
+
+/** The conversation pane (specs/022): which message it opened, and its Close. */
+function FakeConversationView({ anchor, onClose }: ConversationViewProps) {
+  if (anchor === null) return null
+  return (
+    <article aria-label={`Conversation ${anchor.uid}`} data-folder={anchor.folder}>
+      {onClose && (
+        <button type="button" onClick={onClose}>
+          Close conversation
+        </button>
+      )}
+    </article>
+  )
+}
 
 // Loads the body through `fetchBody` with no cancellation of its own, like a request
 // that is still in flight when the account changes. A rejected body is a 404.
@@ -2467,5 +2495,114 @@ describe('App compose tiles (spec 021 R9)', () => {
 
     await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
     expect(send.mock.calls[0][0]).toMatchObject({ subject: 'Plan', to: ['bob@example.org'] })
+  })
+})
+
+describe('App conversations (specs/022)', () => {
+  const folder = (name: string, attributes: string[] = []): Folder => ({
+    name,
+    delimiter: '/',
+    attributes,
+    uidValidity: 1,
+    exists: 2,
+    unseen: 0,
+  })
+
+  beforeEach(() => {
+    savePreferences({ composeFormat: 'plain', conversations: true })
+    vi.mocked(useFolders).mockReturnValue({
+      data: [
+        folder('INBOX'),
+        folder('Archive', ['\\Archive']),
+        folder('Drafts', ['\\Drafts']),
+        folder('Trash', ['\\Trash']),
+        folder('Junk', ['\\Junk']),
+      ],
+      specialFolders: { trash: 'Trash', archive: 'Archive' },
+      error: null,
+      loading: false,
+      refetch: vi.fn(),
+      setFolderCounts: vi.fn(),
+      subscriptionKnown: true,
+    })
+  })
+
+  it('on: the folder lists conversations and a row opens its conversation', async () => {
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'List INBOX' })
+    expect(list).toHaveAttribute('data-conversations', 'on')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+
+    expect(await screen.findByRole('article', { name: 'Conversation 1' })).toHaveAttribute('data-folder', 'INBOX')
+    expect(screen.queryByRole('article', { name: 'Message 1' })).not.toBeInTheDocument()
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX/1?v=7')
+  })
+
+  it('off: the old list and the single-message pane', async () => {
+    savePreferences({ composeFormat: 'plain', conversations: false })
+    render(<App />)
+    const list = await screen.findByRole('list', { name: 'List INBOX' })
+    expect(list).toHaveAttribute('data-conversations', 'off')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+
+    expect(await screen.findByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Conversation 1' })).not.toBeInTheDocument()
+  })
+
+  it.each(['Drafts', 'Trash', 'Junk'])('%s stays one row and one pane per message', async (name) => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    fireEvent.click(screen.getByRole('button', { name: `Folder ${name}` }))
+
+    const list = await screen.findByRole('list', { name: `List ${name}` })
+    expect(list).toHaveAttribute('data-conversations', 'off')
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+    expect(await screen.findByRole('article', { name: 'Message 1' })).toHaveAttribute('data-folder', name)
+  })
+
+  it('Archive lists conversations too', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    fireEvent.click(screen.getByRole('button', { name: 'Folder Archive' }))
+    expect(await screen.findByRole('list', { name: 'List Archive' })).toHaveAttribute('data-conversations', 'on')
+  })
+
+  it('a search result opens its conversation, in its own folder; a Trash result opens alone', async () => {
+    window.history.pushState({}, '', '/mail/acct-1/INBOX?q=hit&scope=all')
+    searchResults = [
+      { folder: 'Archive', uidValidity: 4, message: makeMessage(17) },
+      { folder: 'Trash', uidValidity: 5, message: makeMessage(18) },
+    ]
+    render(<App />)
+
+    fireEvent.click(await screen.findByRole('button', { name: 'Open Archive message 17' }))
+    expect(await screen.findByRole('article', { name: 'Conversation 17' })).toHaveAttribute('data-folder', 'Archive')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Open Trash message 18' }))
+    expect(await screen.findByRole('article', { name: 'Message 18' })).toHaveAttribute('data-folder', 'Trash')
+  })
+
+  it('Close closes the conversation, back to the folder URL', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    await screen.findByRole('article', { name: 'Conversation 1' })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close conversation' }))
+
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Conversation 1' })).not.toBeInTheDocument())
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX')
+  })
+
+  it('Esc closes the conversation', async () => {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    await screen.findByRole('article', { name: 'Conversation 1' })
+
+    press('Escape')
+
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Conversation 1' })).not.toBeInTheDocument())
+    expect(currentUrl()).toBe('/mail/acct-1/INBOX')
   })
 })

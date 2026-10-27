@@ -1,5 +1,13 @@
 import { describe, expect, it } from 'vitest'
-import { buildCsp, buildMailDocument, findCidReferences, normalizeCid, quoteForSending, sanitizeMail } from '@/lib/sanitize-mail'
+import {
+  buildCsp,
+  buildMailDocument,
+  findCidReferences,
+  normalizeCid,
+  quoteForSending,
+  sanitizeMail,
+  setsColours,
+} from '@/lib/sanitize-mail'
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html')
 
@@ -513,6 +521,71 @@ describe('buildMailDocument', () => {
       expect(out.startsWith('<html><head>')).toBe(true)
       metaFirst(buildMailDocument(out, { remote: false }), false)
     }
+  })
+})
+
+describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
+  const coloured = (html: string) => setsColours(sanitizeMail(html).html)
+
+  it.each([
+    ['<p style="color:#333">Hi</p>'],
+    ['<table bgcolor="#fff"><tr><td>Hi</td></tr></table>'],
+    ['<style>p{background:#eee}</style><p>Hi</p>'],
+  ])('%s is coloured: it keeps its white page', (html) => {
+    expect(coloured(html)).toBe(true)
+  })
+
+  it('<p>Hi</p><blockquote type="cite">…</blockquote> is uncoloured: theme colours', () => {
+    expect(coloured('<p>Hi</p><blockquote type="cite"><p>Earlier</p></blockquote>')).toBe(false)
+  })
+
+  it.each([
+    ['a background-color style', '<div style="background-color: #fafafa">Hi</div>'],
+    ['a <font color>', '<font color="red">Hi</font>'],
+    ['a <body bgcolor>', '<body bgcolor="#000000"><p>Hi</p></body>'],
+    ['a <style> color rule', '<style>.x { color: #222 }</style><p class="x">Hi</p>'],
+    ['a <style> background-color rule', '<style>body{background-color:#000}</style><p>Hi</p>'],
+  ])('%s is coloured', (_name, html) => {
+    expect(coloured(html)).toBe(true)
+  })
+
+  it.each([
+    ['plain paragraphs and links', '<p>Hi <a href="https://example.com/">there</a></p>'],
+    ["Imapio's quote bar (a border colour only)", '<blockquote type="cite" class="imapio-quote" style="margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex"><p>x</p></blockquote>'],
+    ['layout styles', '<div style="font-size:14px;margin:0 auto;max-width:600px">Hi</div>'],
+    ['a <style> without colours', '<style>p{margin:0;font-family:sans-serif}</style><p>Hi</p>'],
+  ])('%s is uncoloured', (_name, html) => {
+    expect(coloured(html)).toBe(false)
+  })
+})
+
+describe('buildMailDocument with a theme (specs/022 R6)', () => {
+  const theme = { background: 'oklch(0.145 0 0)', foreground: 'oklch(0.985 0 0)' }
+
+  it("draws uncoloured mail in the theme's background, text and link colours", () => {
+    const head = parse(buildMailDocument('<p>Hi</p>', { remote: false, theme })).head
+    expect(head.firstElementChild?.getAttribute('http-equiv')).toBe('Content-Security-Policy')
+    const themed = head.children[2]
+    expect(themed?.nodeName.toLowerCase()).toBe('style')
+    const css = themed?.textContent ?? ''
+    expect(css).toContain(':root{color-scheme:dark}')
+    expect(css).toContain(`:where(body:not([bgcolor])){background-color:${theme.background}}`)
+    expect(css).toContain(`:where(body:not([text])){color:${theme.foreground}}`)
+    expect(css).toContain(`:where(a){color:${theme.foreground}}`)
+  })
+
+  it('without a theme (light mode, or coloured mail) adds nothing after the base style', () => {
+    for (const doc of [buildMailDocument('<p>Hi</p>', { remote: false }), buildMailDocument('<p>Hi</p>', { remote: false, theme: null })]) {
+      const head = parse(doc).head
+      expect(head.children).toHaveLength(2)
+      expect(doc).not.toContain('color-scheme:dark')
+    }
+  })
+
+  it("keeps the mail's own head after the themed style", () => {
+    const sanitized = sanitizeMail('<head><style>p{margin:0}</style></head><body><p>Hi</p></body>').html
+    const doc = buildMailDocument(sanitized, { remote: false, theme })
+    expect(doc.indexOf('color-scheme:dark')).toBeLessThan(doc.indexOf('p{margin:0}'))
   })
 })
 

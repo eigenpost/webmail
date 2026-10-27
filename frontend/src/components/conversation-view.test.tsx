@@ -1,0 +1,398 @@
+/** The conversation view (specs/022 contracts/ui.md "Reading pane", research R5 and R9). */
+import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { createRef, type ComponentProps, type ReactNode } from 'react'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { ConversationView } from '@/components/conversation-view'
+import type { MessageViewHandle } from '@/components/message-view'
+import { NotifyProvider } from '@/components/notice-host'
+import { PreferencesContext } from '@/context/preferences-context'
+import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
+import type { ConversationMember, Folder, MessageStructure } from '@/lib/api-types'
+import type { Preferences } from '@/lib/preferences'
+import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
+
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+  return {
+    ...actual,
+    fetchConversation: vi.fn(),
+    fetchStructure: vi.fn(),
+    fetchMessagePart: vi.fn(),
+    setMessageFlags: vi.fn(),
+    bulkMessageAction: vi.fn(),
+    listTrustedSenders: vi.fn(),
+  }
+})
+
+import { bulkMessageAction, fetchConversation, fetchMessagePart, fetchStructure, listTrustedSenders, setMessageFlags } from '@/lib/api'
+
+const BOB = { name: 'Bob', mailbox: 'bob', host: 'example.com', email: 'bob@example.com' }
+const ALICE = { name: 'Alice', mailbox: 'alice', host: 'example.com', email: 'alice@example.com' }
+
+/** Member `uid` of INBOX (or `folder`), dated `day` October 2026, from Bob unless `from`. */
+function member(uid: number, day: number, extra: Partial<ConversationMember> = {}): ConversationMember {
+  return {
+    folder: 'INBOX',
+    uid,
+    uidValidity: 7,
+    envelope: {
+      from: [BOB],
+      to: [ALICE],
+      subject: uid === 1 ? 'Plan' : 'Re: Plan',
+      date: `2026-10-${String(day).padStart(2, '0')}T10:00:00Z`,
+    },
+    flags: ['\\Seen'],
+    snippet: `Snippet ${uid}`,
+    hasAttachments: false,
+    messageId: `<m${uid}@example.com>`,
+    inReplyTo: '',
+    ...extra,
+  }
+}
+
+/** Text bodies by `folder:uid`; a member without one says `Body {uid}`. */
+let bodies = new Map<string, string>()
+
+function serve(members: ConversationMember[]) {
+  vi.mocked(fetchConversation).mockResolvedValue({ members })
+  vi.mocked(fetchStructure).mockImplementation((_account, folder, uid) => {
+    const found = members.find((m) => m.folder === folder && m.uid === uid)
+    const structure: MessageStructure = {
+      headers: {
+        from: 'Bob <bob@example.com>',
+        to: 'Alice <alice@example.com>',
+        subject: found?.envelope.subject,
+        date: found?.envelope.date,
+        messageId: found?.messageId,
+        inReplyTo: found?.inReplyTo,
+      },
+      size: 100,
+      text: '1',
+      parts: [{ path: '1', type: 'text/plain', charset: 'utf-8', size: 10, role: 'text' }],
+    }
+    return Promise.resolve(structure)
+  })
+  vi.mocked(fetchMessagePart).mockImplementation((_account, folder, uid) =>
+    Promise.resolve({
+      bytes: new TextEncoder().encode(bodies.get(`${folder}:${uid}`) ?? `Body ${uid}`),
+      contentType: 'text/plain; charset=utf-8',
+    }),
+  )
+}
+
+const folders: Folder[] = ['INBOX', 'Archive', 'Sent', 'Trash'].map((name) => ({
+  name,
+  delimiter: '/',
+  attributes: [],
+  uidValidity: 1,
+  exists: 0,
+  unseen: 0,
+}))
+
+function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}, preferences: Preferences = {}) {
+  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  function Providers({ children }: { children: ReactNode }) {
+    return (
+      <PreferencesContext value={value}>
+        <NotifyProvider>
+          <TrustedSendersProvider>{children}</TrustedSendersProvider>
+        </NotifyProvider>
+      </PreferencesContext>
+    )
+  }
+  return render(
+    <ConversationView
+      accountId="test"
+      folder="INBOX"
+      anchor={{ folder: 'INBOX', uid: 3, uidValidity: 7 }}
+      refreshKey={0}
+      specialFolders={{ trash: 'Trash', archive: 'Archive' }}
+      folders={folders}
+      ownAddresses={['alice@example.com']}
+      {...props}
+    />,
+    { wrapper: Providers },
+  )
+}
+
+/** The cards in order: `open` for an expanded card, `closed:{snippet}` for a one-liner. */
+function cards(): string[] {
+  const list = document.querySelector('ol')
+  if (list === null) return []
+  return Array.from(list.children).map((item) => {
+    const article = item.querySelector('article')
+    if (article) return 'open'
+    const button = item.querySelector('button')
+    if (button?.getAttribute('aria-expanded') === 'false') return `closed:${item.textContent?.match(/Snippet \d+/)?.[0] ?? ''}`
+    return `other:${item.textContent}`
+  })
+}
+
+/** The collapsed card showing `snippet`. */
+const collapsed = (snippet: string) => screen.getByText(snippet).closest('button') as HTMLButtonElement
+
+/** Three members: 1 read, 2 unread, 3 read (the newest). */
+const thread = () => [member(1, 1), member(2, 2, { flags: [] }), member(3, 3)]
+
+let media: MatchMediaControl
+
+beforeEach(() => {
+  media = installMatchMedia(1280)
+  bodies = new Map()
+  vi.mocked(setMessageFlags).mockReset().mockResolvedValue(undefined)
+  vi.mocked(bulkMessageAction).mockReset()
+  vi.mocked(listTrustedSenders).mockReset().mockResolvedValue([])
+  vi.mocked(fetchConversation).mockReset()
+})
+
+afterEach(() => {
+  vi.useRealTimers()
+  media.restore()
+})
+
+describe('ConversationView cards', () => {
+  it('shows the cards oldest first, the newest and the unread expanded, under the base subject', async () => {
+    serve(thread())
+    renderView()
+
+    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'open', 'open']))
+    expect(screen.getByRole('heading', { level: 1, name: 'Plan' })).toBeInTheDocument()
+    expect(fetchConversation).toHaveBeenCalledWith('test', 'INBOX', 3, 7)
+    // A collapsed card fetches nothing.
+    await screen.findByText('Body 3')
+    await screen.findByText('Body 2')
+    expect(vi.mocked(fetchStructure).mock.calls.map((call) => call[2]).sort()).toEqual([2, 3])
+  })
+
+  it('a collapsed card is one line: sender, preview, date, as a button', async () => {
+    serve([member(1, 1, { envelope: { ...member(1, 1).envelope, from: [ALICE] } }), member(2, 2)])
+    renderView({ anchor: { folder: 'INBOX', uid: 2, uidValidity: 7 } })
+
+    const card = await waitFor(() => collapsed('Snippet 1'))
+    expect(card).toHaveAttribute('aria-expanded', 'false')
+    expect(within(card).getByText('me')).toBeInTheDocument()
+    expect(card.querySelector('time')).toHaveAttribute('dateTime', '2026-10-01T10:00:00Z')
+  })
+
+  it('Enter expands a focused card and Space on its sender line folds it again', async () => {
+    serve(thread())
+    const user = userEvent.setup()
+    renderView()
+    await waitFor(() => expect(cards()).toHaveLength(3))
+
+    collapsed('Snippet 1').focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'open']))
+    expect(await screen.findByText('Body 1')).toBeInTheDocument()
+
+    const senderLine = document.querySelector('ol > li article button[aria-expanded="true"]') as HTMLButtonElement
+    senderLine.focus()
+    await user.keyboard(' ')
+    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'open', 'open']))
+  })
+
+  it('Expand all opens every card, then Collapse all folds all but the newest', async () => {
+    serve(thread())
+    renderView()
+    await waitFor(() => expect(cards()).toHaveLength(3))
+    expect(screen.queryByRole('button', { name: 'Collapse all' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    expect(cards()).toEqual(['open', 'open', 'open'])
+    expect(screen.queryByRole('button', { name: 'Expand all' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(cards()).toEqual(['closed:Snippet 1', 'closed:Snippet 2', 'open'])
+    expect(screen.getByRole('button', { name: 'Expand all' })).toBeInTheDocument()
+  })
+
+  it('a single message offers neither Expand all nor Collapse all', async () => {
+    serve([member(3, 3)])
+    renderView()
+    await waitFor(() => expect(cards()).toEqual(['open']))
+    expect(screen.queryByRole('button', { name: /^(Expand|Collapse) all$/ })).not.toBeInTheDocument()
+  })
+
+  it('past 20 cards shows the newest 20 with Show N earlier above them', async () => {
+    const many = Array.from({ length: 45 }, (_, i) => member(i + 1, 1))
+    serve(many)
+    renderView({ anchor: { folder: 'INBOX', uid: 45, uidValidity: 7 } })
+
+    await waitFor(() => expect(cards()).toHaveLength(21))
+    expect(cards()[0]).toBe('other:Show 20 earlier')
+    expect(cards()[1]).toBe('closed:Snippet 26')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 20 earlier' }))
+    expect(cards()[0]).toBe('other:Show 5 earlier')
+    expect(cards()[1]).toBe('closed:Snippet 6')
+
+    fireEvent.click(screen.getByRole('button', { name: 'Show 5 earlier' }))
+    expect(cards()).toHaveLength(45)
+    expect(cards()[0]).toBe('closed:Snippet 1')
+  })
+
+  it('exactly 20 cards shows them all', async () => {
+    serve(Array.from({ length: 20 }, (_, i) => member(i + 1, 1)))
+    renderView({ anchor: { folder: 'INBOX', uid: 20, uidValidity: 7 } })
+    await waitFor(() => expect(cards()).toHaveLength(20))
+    expect(screen.queryByRole('button', { name: /earlier$/ })).not.toBeInTheDocument()
+  })
+})
+
+describe('ConversationView repeated quotes (research R5)', () => {
+  const REPLY = 'Sure, Thursday.\n\nOn Mon, Bob wrote:\n> Thursday works?'
+
+  it("hides a reply's trailing quote when its parent is in the conversation", async () => {
+    bodies.set('INBOX:3', REPLY)
+    serve([member(1, 1), member(3, 3, { inReplyTo: '<m1@example.com>' })])
+    renderView()
+
+    const toggle = await screen.findByRole('button', { name: 'Show quoted text' })
+    expect(toggle).toHaveTextContent('•••')
+    expect(screen.getByText('Sure, Thursday.')).toBeInTheDocument()
+    expect(screen.queryByText(/Thursday works\?/)).not.toBeInTheDocument()
+
+    fireEvent.click(toggle)
+    expect(screen.getByText(/Thursday works\?/)).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Hide quoted text' }))
+    expect(screen.queryByText(/Thursday works\?/)).not.toBeInTheDocument()
+  })
+
+  it('keeps the quote when the parent is not in the conversation', async () => {
+    bodies.set('INBOX:3', REPLY)
+    serve([member(1, 1), member(3, 3, { inReplyTo: '<elsewhere@example.org>' })])
+    renderView()
+
+    expect(await screen.findByText(/Thursday works\?/)).toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Show quoted text' })).not.toBeInTheDocument()
+  })
+})
+
+describe('ConversationView marking read (spec 020 R11 per card)', () => {
+  it('"When opened" marks each expanded unread card read as it loads, and the list follows', async () => {
+    serve(thread())
+    const onStateChanged = vi.fn()
+    renderView({ onStateChanged }, { markRead: 'open' })
+
+    await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 2, ['\\Seen'], [], 7))
+    expect(setMessageFlags).toHaveBeenCalledTimes(1)
+    await waitFor(() => expect(onStateChanged).toHaveBeenCalledWith(['INBOX:1', 'INBOX:2', 'INBOX:3'], { unread: false }))
+  })
+
+  it('"After 3 seconds" waits, and folding the card first keeps it unread', async () => {
+    vi.useFakeTimers({ shouldAdvanceTime: true })
+    serve([member(1, 1, { flags: [] }), member(2, 2, { flags: [] }), member(3, 3)])
+    renderView({}, { markRead: 'delay' })
+    await screen.findByText('Body 1')
+    await screen.findByText('Body 2')
+
+    // Fold card 1 before its 3 s are up.
+    const firstSender = document.querySelector('ol > li article button[aria-expanded="true"]') as HTMLButtonElement
+    fireEvent.click(firstSender)
+    expect(setMessageFlags).not.toHaveBeenCalled()
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(3000)
+    })
+    await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 2, ['\\Seen'], [], 7))
+    expect(setMessageFlags).toHaveBeenCalledTimes(1)
+  })
+
+  it('"Manually" never marks', async () => {
+    serve(thread())
+    renderView({}, { markRead: 'manual' })
+    await screen.findByText('Body 2')
+    await act(async () => {})
+    expect(setMessageFlags).not.toHaveBeenCalled()
+  })
+
+  it('expanding a read card marks nothing', async () => {
+    serve(thread())
+    renderView({}, { markRead: 'open' })
+    await waitFor(() => expect(setMessageFlags).toHaveBeenCalledTimes(1))
+    fireEvent.click(collapsed('Snippet 1'))
+    await screen.findByText('Body 1')
+    expect(setMessageFlags).toHaveBeenCalledTimes(1)
+  })
+})
+
+describe('ConversationView keys and actions', () => {
+  it('R, A and F act on the newest expanded card', async () => {
+    serve(thread())
+    const onReply = vi.fn()
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref, onReply })
+    await screen.findByText('Body 3')
+    await screen.findByText('Body 2')
+
+    act(() => ref.current?.reply())
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(1))
+    expect(onReply.mock.calls[0][0]).toMatchObject({ origin: { folder: 'INBOX', uid: 3, action: 'reply' } })
+
+    // Fold the newest: the unread middle card is now the newest expanded one.
+    const senders = document.querySelectorAll<HTMLButtonElement>('ol > li article button[aria-expanded="true"]')
+    fireEvent.click(senders[senders.length - 1])
+    act(() => ref.current?.replyAll())
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(2))
+    expect(onReply.mock.calls[1][0]).toMatchObject({ origin: { uid: 2, action: 'reply' } })
+
+    act(() => ref.current?.forward())
+    await waitFor(() => expect(onReply).toHaveBeenCalledTimes(3))
+    expect(onReply.mock.calls[2][0]).toMatchObject({ origin: { uid: 2, action: 'forward' } })
+  })
+
+  it('Archive moves the members in the folder read; the Sent copy stays', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null, newUid: 50, uidValidity: 9 },
+        { folder: 'INBOX', uid: 3, error: null, newUid: 51, uidValidity: 9 },
+      ],
+    })
+    const onMoved = vi.fn()
+    renderView({ onMoved })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+    await waitFor(() => expect(onMoved).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3']))
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', {
+      action: 'move',
+      targets: [
+        { folder: 'INBOX', uid: 1, uidValidity: 7 },
+        { folder: 'INBOX', uid: 3, uidValidity: 7 },
+      ],
+      destFolder: 'Archive',
+    })
+  })
+
+  it('Flag takes every member, Sent included', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'Sent', uid: 4, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    const onStateChanged = vi.fn()
+    renderView({ onStateChanged })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Flag' }))
+
+    await waitFor(() => expect(onStateChanged).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3'], { flagged: true }))
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', {
+      action: 'set_flags',
+      targets: [
+        { folder: 'INBOX', uid: 1, uidValidity: 7 },
+        { folder: 'Sent', uid: 4, uidValidity: 3 },
+        { folder: 'INBOX', uid: 3, uidValidity: 7 },
+      ],
+      add: ['\\Flagged'],
+      remove: [],
+    })
+    expect(screen.getByRole('button', { name: 'Unflag' })).toBeInTheDocument()
+  })
+})

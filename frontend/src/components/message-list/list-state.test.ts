@@ -6,6 +6,7 @@ import {
   keyOf,
   listReducer,
   nextAfterRemoval,
+  type ConversationInfo,
   type ListEvent,
   type ListRow,
   type ListState,
@@ -383,5 +384,130 @@ describe('nextAfterRemoval', () => {
 
   it('returns null for a key not in rows', () => {
     expect(nextAfterRemoval(rows, new Set(['INBOX:99']), 'INBOX:99')).toBeNull()
+  })
+})
+
+describe('conversation rows (specs/022)', () => {
+  const ref = (folder: string, uid: number) => ({ folder, uid, uidValidity: 7 })
+
+  /** A conversation row led by its latest member `folder:uid`, with `members` oldest first. */
+  function conversationRow(
+    uid: number,
+    day: number,
+    members: { folder: string; uid: number; uidValidity: number }[],
+    extra: Partial<ConversationInfo> = {},
+    flags: string[] = [],
+  ): ListRow {
+    return {
+      ...row(uid, day, { flags }),
+      uidValidity: 7,
+      conversation: {
+        count: members.length,
+        participants: [{ name: 'Bob', address: 'bob@example.com' }],
+        unread: false,
+        flagged: false,
+        hasAttachments: false,
+        members,
+        ...extra,
+      },
+    }
+  }
+
+  /** Two conversations and a message row: INBOX:30 (with Sent:4), INBOX:20 (with INBOX:12), INBOX:10. */
+  function conversations(): ListState {
+    return apply(initialListState(), { type: 'reset', generation: 1, folder: 'INBOX' }, {
+      type: 'pageLoaded',
+      generation: 1,
+      rows: [
+        conversationRow(30, 30, [ref('INBOX', 25), ref('Sent', 4), ref('INBOX', 30)], { unread: true }),
+        conversationRow(20, 20, [ref('INBOX', 12), ref('INBOX', 20)], {}, ['\\Seen']),
+        row(10, 10),
+      ],
+      hasMore: true,
+      uidValidity: 7,
+      cursor: 'opaque-cursor',
+    })
+  }
+
+  it('keys a row by its latest member and keeps the page cursor', () => {
+    const state = conversations()
+    expect(keys(state)).toEqual(['INBOX:30', 'INBOX:20', 'INBOX:10'])
+    expect(state.pages.cursor).toBe('opaque-cursor')
+    expect(state.rows[0].conversation?.members.map((m) => `${m.folder}:${m.uid}`)).toEqual(['INBOX:25', 'Sent:4', 'INBOX:30'])
+  })
+
+  it('a page without a cursor keeps none', () => {
+    expect(loaded().pages.cursor).toBeUndefined()
+  })
+
+  it('selecting a conversation row selects it by its key', () => {
+    const state = apply(conversations(), { type: 'selected', targets: [{ folder: 'INBOX', uid: 30, uidValidity: 7 }], checked: true })
+    expect([...state.selection.keys()]).toEqual(['INBOX:30'])
+  })
+
+  describe('conversationFlags', () => {
+    it('marks every row with a member among the keys, and its latest message', () => {
+      const state = apply(conversations(), { type: 'conversationFlags', keys: ['Sent:4'], unread: false, flagged: true })
+      expect(state.rows[0].conversation).toMatchObject({ unread: false, flagged: true })
+      expect(state.rows[0].message.flags.sort()).toEqual(['\\Flagged', '\\Seen'])
+      expect(state.rows[1].conversation).toMatchObject({ unread: false, flagged: false })
+    })
+
+    it('marks unread and unflags, without duplicating flags', () => {
+      const state = apply(
+        conversations(),
+        { type: 'conversationFlags', keys: ['INBOX:12'], flagged: true },
+        { type: 'conversationFlags', keys: ['INBOX:12'], flagged: true },
+        { type: 'conversationFlags', keys: ['INBOX:20'], unread: true },
+      )
+      expect(state.rows[1].conversation).toMatchObject({ unread: true, flagged: true })
+      expect(state.rows[1].message.flags).toEqual(['\\Flagged'])
+      expect(apply(state, { type: 'conversationFlags', keys: ['INBOX:20'], flagged: false }).rows[1].message.flags).toEqual([])
+    })
+
+    it('leaves a state it does not name as it was', () => {
+      const state = apply(conversations(), { type: 'conversationFlags', keys: ['INBOX:30'], flagged: true })
+      expect(state.rows[0].conversation).toMatchObject({ unread: true, flagged: true })
+      expect(state.rows[0].message.flags).toEqual(['\\Flagged'])
+    })
+
+    it('ignores message rows and keys of no conversation', () => {
+      const before = conversations()
+      expect(apply(before, { type: 'conversationFlags', keys: ['INBOX:10', 'Archive:30'], unread: true })).toBe(before)
+    })
+  })
+
+  describe('removal and Undo', () => {
+    it('a moved conversation leaves by its row key, taking its selection and preview', () => {
+      const state = apply(
+        conversations(),
+        { type: 'selected', targets: [{ folder: 'INBOX', uid: 30 }, { folder: 'INBOX', uid: 20 }], checked: true },
+        { type: 'activeSet', key: 'INBOX:30' },
+        { type: 'moved', keys: ['INBOX:30'] },
+      )
+      expect(keys(state)).toEqual(['INBOX:20', 'INBOX:10'])
+      expect([...state.selection.keys()]).toEqual(['INBOX:20'])
+      expect(state.activeKey).toBe('INBOX:20')
+    })
+
+    it('the next row to open after a conversation moves is the next conversation', () => {
+      const state = conversations()
+      expect(nextAfterRemoval(state.rows, new Set(['INBOX:30']), 'INBOX:30')).toBe(state.rows[1])
+      expect(nextAfterRemoval(state.rows, new Set(['INBOX:10']), 'INBOX:10', 'previous')).toBe(state.rows[1])
+    })
+
+    it("Undo puts a restored conversation back in date order, under its members' new UIDs", () => {
+      const moved = apply(conversations(), { type: 'moved', keys: ['INBOX:20'] })
+      const restored = conversationRow(91, 20, [ref('INBOX', 90), ref('INBOX', 91)], {}, ['\\Seen'])
+      const state = apply(moved, { type: 'liveNew', generation: 1, rows: [restored] })
+      expect(keys(state)).toEqual(['INBOX:30', 'INBOX:91', 'INBOX:10'])
+      expect(state.rows[1].conversation?.members.map((m) => m.uid)).toEqual([90, 91])
+    })
+
+    it('an Undo from an older generation is dropped', () => {
+      const moved = apply(conversations(), { type: 'moved', keys: ['INBOX:20'] }, { type: 'reset', generation: 2 })
+      const restored = conversationRow(91, 20, [ref('INBOX', 90), ref('INBOX', 91)])
+      expect(apply(moved, { type: 'liveNew', generation: 1, rows: [restored] }).rows).toEqual([])
+    })
   })
 })

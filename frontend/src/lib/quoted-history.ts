@@ -8,8 +8,10 @@
  * person's own words is part of their message (an inline reply).
  */
 
-/** "On … wrote:" in the languages mail apps commonly write it. */
-const ATTRIBUTION = /(?:wrote|schrieb|a écrit|escribió|ha scritto|schreef|skrev|kirjoitti|napisał|написал\(а\)|написал)\s*:\s*$/i
+/** "On … wrote:" in the languages mail apps commonly write it. German, Dutch, Swedish and
+ * Finnish put the verb before the name or date ("Am … schrieb Bob <…>:"). */
+const ATTRIBUTION =
+  /(?:(?:wrote|a écrit|escribió|ha scritto|napisał(?:\(a\))?|написал\(а\)|написал)\s*:|(?:schrieb|schreef|skrev|kirjoitti)\s.*:)\s*$/i
 
 export interface QuoteSplit {
   /** The message without its trailing quote. */
