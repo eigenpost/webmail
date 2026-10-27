@@ -12,11 +12,12 @@ import type { Rect } from '@/lib/tiling'
 const DURATION = 320
 
 /**
- * `radius` is the tile's corner radius at `rect`: 8 for a tile, 0 for the open message
- * filling the pane, so the message rounds its corners (and its border, a colour
- * transition, fades in) as it becomes a tile, and squares them again as it fills the pane.
+ * `rounded` says whether the element is a tile at `rect` (its own border radius, read
+ * from its style, so the clip never cuts into its border) or the open message filling the
+ * pane (square), so the message rounds its corners as it becomes a tile and squares them
+ * again as it fills the pane.
  */
-export function useTileMotion(ref: RefObject<HTMLElement | null>, rect: Rect | null, animate: boolean, radius = 8) {
+export function useTileMotion(ref: RefObject<HTMLElement | null>, rect: Rect | null, animate: boolean, rounded = true) {
   const previous = useRef<{ rect: Rect; radius: number } | null>(null)
   const left = rect?.left
   const top = rect?.top
@@ -25,6 +26,7 @@ export function useTileMotion(ref: RefObject<HTMLElement | null>, rect: Rect | n
   useLayoutEffect(() => {
     const from = previous.current
     const element = ref.current
+    const radius = rounded && element !== null ? Number.parseFloat(getComputedStyle(element).borderTopLeftRadius) || 0 : 0
     previous.current =
       left === undefined || top === undefined || width === undefined || height === undefined
         ? null
@@ -32,7 +34,7 @@ export function useTileMotion(ref: RefObject<HTMLElement | null>, rect: Rect | n
     const to = previous.current
     if (!animate || element === null || from === null || to === null || to.rect.width === 0 || to.rect.height === 0) return
     // Filling the pane before and after: the window resized, nothing to animate.
-    if (from.radius === 0 && to.radius === 0) return
+    if (!rounded && from.radius === 0) return
     const a = from.rect
     const b = to.rect
     if (a.left === b.left && a.top === b.top && a.width === b.width && a.height === b.height && from.radius === to.radius) {
@@ -49,5 +51,5 @@ export function useTileMotion(ref: RefObject<HTMLElement | null>, rect: Rect | n
       element.style.transform = ''
       element.style.clipPath = `inset(0 0 0 0 round ${to.radius}px)`
     })
-  }, [ref, left, top, width, height, animate, radius])
+  }, [ref, left, top, width, height, animate, rounded])
 }

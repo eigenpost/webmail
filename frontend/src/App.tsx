@@ -1369,7 +1369,7 @@ function MailboxView({
     !singlePane && hasOpenMessage && mainSize.width > 0
       ? { left: 0, top: 0, width: mainSize.width, height: mainSize.height }
       : null
-  useTileMotion(messageTileRef, messageTile ?? messageFill, !resizingTiles, messageTile ? 8 : 0)
+  useTileMotion(messageTileRef, messageTile ?? messageFill, !resizingTiles, messageTile !== null)
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
