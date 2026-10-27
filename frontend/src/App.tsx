@@ -1581,6 +1581,7 @@ function MailboxView({
                   missing={missingMessage ?? undefined}
                   onBackToList={closeMessagePane}
                   onBack={singlePane ? closeMessagePane : undefined}
+                  onClose={singlePane ? undefined : closeMessagePane}
                   listSelecting={listSelecting}
                 />
               </div>

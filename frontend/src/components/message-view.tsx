@@ -292,6 +292,9 @@ export interface MessageViewProps {
   /** Back to the list, shown in the header when the message fills the content area
    * (below 1024 px, spec 015). */
   onBack?: () => void
+  /** Closes the message, shown at the toolbar's end while the list is beside it (owner,
+   * 2026-10-27: Esc was the only way to close it). */
+  onClose?: () => void
   /** Rows are ticked in the list: the selection bar owns the message actions, so the
    * toolbar keeps only Back, Previous/Next and the reply group (019 R12). */
   listSelecting?: boolean
@@ -590,6 +593,7 @@ export function MessageView({
   missing,
   onBackToList,
   onBack,
+  onClose,
   listSelecting = false,
 }: MessageViewProps) {
   // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
@@ -1622,6 +1626,14 @@ export function MessageView({
                     ))}
                   </DropdownMenuContent>
                 </DropdownMenu>
+              )}
+              {onClose && (
+                <>
+                  <span aria-hidden="true" className={GROUP_DIVIDER} />
+                  <ToolbarIconButton label="Close" onClick={onClose}>
+                    <XIcon />
+                  </ToolbarIconButton>
+                </>
               )}
             </div>
           </div>
