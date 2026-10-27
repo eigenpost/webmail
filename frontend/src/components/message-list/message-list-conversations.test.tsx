@@ -109,7 +109,7 @@ function renderList() {
   )
 }
 
-const planCheckbox = () => screen.getByRole('checkbox', { name: 'Select message from Bob, team@example.org, me: Re: Plan' })
+const planCheckbox = () => screen.getByRole('checkbox', { name: 'Select conversation from Bob, team@example.org, me: Re: Plan' })
 const planRow = () => planCheckbox().closest('li') as HTMLElement
 
 beforeEach(() => {
@@ -135,6 +135,9 @@ describe('MessageList with conversations', () => {
     const row = within(planRow())
     expect(row.getByTitle('Bob, team@example.org, me')).toBeInTheDocument()
     expect(row.getByText('3')).toBeInTheDocument()
+    expect(row.getByText('3 messages')).toHaveClass('sr-only')
+    // The count follows the names inside their truncating box, not at the row's end.
+    expect(row.getByTitle('Bob, team@example.org, me').parentElement).toContainElement(row.getByText('3'))
     expect(row.getByText('Re: Plan preview')).toBeInTheDocument()
     expect(row.getByRole('img', { name: 'Unread' })).toBeInTheDocument()
     expect(row.getByLabelText('Has attachments')).toBeInTheDocument()

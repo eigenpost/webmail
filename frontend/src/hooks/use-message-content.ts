@@ -358,6 +358,12 @@ export function useMessageContent({
     return { html: shown.html, allowRemote, cidImages: shown.cidImages, header, inlineFiles }
   }
 
+  /** A plain-text original for formatted compose to quote folded (specs/022), as plain
+   * compose writes it (`text`), with `header` above it. */
+  function plainQuote(header: string, text: string): ComposeQuote {
+    return { html: '', text, allowRemote: false, cidImages: new Map(), header, inlineFiles: [] }
+  }
+
   /** Reply and Reply all (specs/018 R3/R4): recipients from `lib/reply.ts`, the
    * attribution line in the browser's locale and time zone, the text quoted. */
   async function reply(mode: ReplyMode) {
@@ -365,14 +371,15 @@ export function useMessageContent({
     const { to: replyTo, cc } = replyRecipients(original, mode, ownAddresses)
     const text = await originalText()
     const attribution = attributionLine(original.date, original.from, undefined, undefined, clock)
-    const quoted =
+    const cited =
       text === null
-        ? ''
-        : `\n\n${attribution}\n${text
+        ? null
+        : text
             .split(/\r?\n/)
             .map((line) => `> ${line}`)
-            .join('\n')}`
-    const quote = await htmlQuote(attribution)
+            .join('\n')
+    const quoted = cited === null ? '' : `\n\n${attribution}\n${cited}`
+    const quote = (await htmlQuote(attribution)) ?? (cited === null ? null : plainQuote(attribution, cited))
     onReply?.({
       to: formatAddressList(replyTo),
       cc: cc.length > 0 ? formatAddressList(cc) : undefined,
@@ -395,7 +402,7 @@ export function useMessageContent({
     const originalBody = (await originalText()) ?? ''
     const header = forwardHeaderBlock(original)
     const text = `\n\n${header}\n\n${originalBody}`
-    const quote = await htmlQuote(header)
+    const quote = (await htmlQuote(header)) ?? (originalBody.trim() === '' ? null : plainQuote(header, originalBody))
 
     const files: File[] = []
     const missing: string[] = []

@@ -225,7 +225,7 @@ export function MessageRow({
       message.uid,
       'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
     )
-  const checkboxLabel = `Select message from ${from}: ${subjectLabel}`
+  const checkboxLabel = `Select ${conversation && conversation.count > 1 ? 'conversation' : 'message'} from ${from}: ${subjectLabel}`
 
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (suppressClick.current) {
@@ -401,15 +401,21 @@ export function MessageRow({
                   className="inline-block size-2 shrink-0 rounded-full bg-foreground"
                 />
               )}
-              <span
-                title={from}
-                className={cn('min-w-0 flex-1 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
-              >
-                {from}
+              {/* The count sits right after the names: they truncate, it stays. */}
+              <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                <span
+                  title={from}
+                  className={cn('min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
+                >
+                  {from}
+                </span>
+                {conversation && conversation.count > 1 && (
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    <span aria-hidden>{conversation.count}</span>
+                    <span className="sr-only">{`${conversation.count} messages`}</span>
+                  </span>
+                )}
               </span>
-              {conversation && conversation.count > 1 && (
-                <span className="shrink-0 text-xs text-muted-foreground tabular-nums">{conversation.count}</span>
-              )}
               {folderLabel && (
                 <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
                   {folderLabel}

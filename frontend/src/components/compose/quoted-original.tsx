@@ -1,7 +1,8 @@
 /**
- * The quoted HTML original as one atomic editor block (specs/021 research R3): shown in a
- * sandboxed frame with the reading pane's sanitizer and CSP, removed whole by its button
- * or Backspace/Delete when selected. The frame has the editor's origin but no scripts
+ * The quoted original as one atomic editor block (specs/021 research R3): an HTML one shown
+ * in a sandboxed frame with the reading pane's sanitizer and CSP, a plain-text one as text
+ * (specs/022); either starts folded behind `•••` and is removed whole by its button or
+ * Backspace/Delete when selected. The frame has the editor's origin but no scripts
  * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and the editor can
  * measure it: it grows with its content up to half of the compose's scrolling body (60% of
  * the viewport outside one), then scrolls inside, so a stacked tile keeps room to write.
@@ -13,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { useMailTheme } from '@/hooks/use-mail-theme'
 import { buildMailDocument, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
 import { cn } from '@/lib/utils'
+import { PlainQuote } from './plain-quote'
 import { QUOTE_PLACEHOLDER_ATTR, QuoteContext } from './quote-context'
 
 export const QuotedOriginalNode = Node.create({
@@ -53,7 +55,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
   // In dark mode, an original that sets no colours takes the theme's (specs/022 R6).
   const mailTheme = useMailTheme()
   const { srcDoc, dark } = useMemo(() => {
-    if (quote === null) return { srcDoc: '', dark: false }
+    if (quote === null || quote.text !== undefined) return { srcDoc: '', dark: false }
     const { html } = sanitizeMail(quote.html, { allowRemote: quote.allowRemote, cidImages: quote.cidImages })
     const theme = mailTheme !== null && !setsColours(html) ? mailTheme : null
     return { srcDoc: buildMailDocument(html, { remote: quote.allowRemote, theme }), dark: theme !== null }
@@ -93,7 +95,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
           aria-label="Show quoted text"
           aria-expanded={false}
           onClick={() => setOpen(true)}
-          className="h-5 px-2 tracking-widest"
+          className="h-5 px-2 tracking-widest pointer-coarse:min-w-11"
         >
           •••
         </Button>
@@ -126,14 +128,18 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
       >
         <XIcon />
       </Button>
-      <iframe
-        ref={frameRef}
-        title="Quoted message"
-        srcDoc={srcDoc}
-        sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-        style={{ height: height > 0 ? `min(${height}px, ${cap !== null && cap > 0 ? `${cap}px` : '60vh'})` : '12rem' }}
-        className={cn('block w-full rounded-lg border-0', dark ? 'bg-background scheme-dark' : 'bg-white scheme-light')}
-      />
+      {quote.text !== undefined ? (
+        <PlainQuote text={quote.text} />
+      ) : (
+        <iframe
+          ref={frameRef}
+          title="Quoted message"
+          srcDoc={srcDoc}
+          sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+          style={{ height: height > 0 ? `min(${height}px, ${cap !== null && cap > 0 ? `${cap}px` : '60vh'})` : '12rem' }}
+          className={cn('block w-full rounded-lg border-0', dark ? 'bg-background scheme-dark' : 'bg-white scheme-light')}
+        />
+      )}
     </NodeViewWrapper>
   )
 }

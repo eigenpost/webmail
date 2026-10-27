@@ -85,3 +85,32 @@ export function splitPlainQuote(text: string): QuoteSplit | null {
   if (body.trim() === '') return null
   return { body, quote: lines.slice(cut, end).join('\n') }
 }
+
+/** The attribution's verb anywhere in a line, for a one-line preview. */
+const ATTRIBUTION_INLINE =
+  /(?:wrote|a écrit|escribió|ha scritto|napisał(?:\(a\))?|написал\(а\)|написал)\s*:|(?:schrieb|schreef|skrev|kirjoitti)\s[^:]*:/i
+/** The words an attribution line starts with, in the same languages ("On …", "Le …",
+ * "Am …"): where a preview's attribution begins. */
+const ATTRIBUTION_OPENER = /(?:^|\s)(?:On|Le|El|Il|W dniu|Am|Op|Den|В)\s/g
+/** A quoted line's `>` in a preview whose lines were joined: at the start or after a space. */
+const QUOTE_MARK = /(?:^|\s)>/
+
+/**
+ * A one-line preview (the server's snippet: whitespace collapsed, cut short) without its
+ * trailing quote: it ends where the attribution line ("On … wrote:") or the first `>`
+ * starts. A preview that would be left empty (an inline reply that opens with a quote)
+ * is returned whole.
+ */
+export function snippetBeforeQuote(snippet: string): string {
+  let cut = snippet.length
+  const mark = QUOTE_MARK.exec(snippet)
+  if (mark !== null) cut = mark.index
+  const verb = ATTRIBUTION_INLINE.exec(snippet)
+  if (verb !== null) {
+    let opener = -1
+    for (const match of snippet.slice(0, verb.index).matchAll(ATTRIBUTION_OPENER)) opener = match.index
+    if (opener >= 0) cut = Math.min(cut, opener)
+  }
+  const before = snippet.slice(0, cut).trim()
+  return before === '' ? snippet : before
+}

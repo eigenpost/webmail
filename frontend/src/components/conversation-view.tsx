@@ -3,7 +3,10 @@
  * names opens with every message of its conversation (`GET .../messages/{uid}/conversation`)
  * as cards, oldest first. The newest and the unread start expanded; the rest are one line
  * (sender, preview, date) and expand on click, Enter or Space. Past 20 cards the newest 20
- * show, with "Show N earlier" above them.
+ * show, with "Show N earlier" above them; more than 4 collapsed cards in a row between the
+ * first card and the last two fold into one "N more". Focus stays on a card's toggle as it
+ * expands or collapses, and on opening the first unread card (else the newest expanded one)
+ * scrolls to the top.
  *
  * An expanded card is one message as the single-message pane shows it (`message-content.tsx`):
  * its header, body and attachments, with Reply, Reply all, Forward and More of its own. A
@@ -76,8 +79,9 @@ import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
 import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { formatAddressName } from '@/lib/format-address'
-import { formatCompactTimestamp } from '@/lib/format-date'
+import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { decodeEncodedWords } from '@/lib/mime'
+import { snippetBeforeQuote } from '@/lib/quoted-history'
 import { baseSubject } from '@/lib/subject'
 import { cn } from '@/lib/utils'
 
@@ -85,6 +89,9 @@ import { cn } from '@/lib/utils'
 const CARDS_SHOWN = 20
 /** Mark as read "after 3 seconds" (spec 020 R11), per card. */
 const MARK_READ_DELAY_MS = 3000
+/** More collapsed cards than this in a row, between the first card and the last two,
+ * fold into one "N more". */
+const MIDDLE_FOLD_AFTER = 4
 
 /** A member's key: `rowKey(folder, uid)`. */
 function memberKey(member: { folder: string; uid: number }): string {
@@ -106,14 +113,47 @@ function lastReference(references: string | undefined): string {
 }
 
 /** The open conversation: its members, which cards are expanded, which members it has
- * shown before (a refetch expands only new ones by the opening rule), and how many of the
- * newest show. `key` is the message it was opened for. */
+ * shown before (a refetch expands only new ones by the opening rule), how many of the
+ * newest show, and the collapsed cards "N more" revealed. `key` is the message it was
+ * opened for. */
 interface OpenConversation {
   key: string
   members: ConversationMember[]
   expanded: ReadonlySet<string>
   known: ReadonlySet<string>
   shown: number
+  revealed: ReadonlySet<string>
+}
+
+/** One entry of the card list: a card, or a run of collapsed cards folded into "N more". */
+type CardSlot = { kind: 'card'; member: ConversationMember } | { kind: 'fold'; members: ConversationMember[] }
+
+/** The shown cards with each run of more than 4 collapsed (and not revealed) cards between
+ * the first card and the last two folded into one slot. */
+function foldMiddle(
+  visible: ConversationMember[],
+  expanded: ReadonlySet<string>,
+  revealed: ReadonlySet<string>,
+): CardSlot[] {
+  const slots: CardSlot[] = []
+  let run: ConversationMember[] = []
+  const flush = () => {
+    if (run.length > MIDDLE_FOLD_AFTER) slots.push({ kind: 'fold', members: run })
+    else for (const member of run) slots.push({ kind: 'card', member })
+    run = []
+  }
+  visible.forEach((member, index) => {
+    const key = memberKey(member)
+    const middle = index > 0 && index < visible.length - 2
+    if (middle && !expanded.has(key) && !revealed.has(key)) {
+      run.push(member)
+      return
+    }
+    flush()
+    slots.push({ kind: 'card', member })
+  })
+  flush()
+  return slots
 }
 
 /** A conversation move from the pane, kept only in its bottom message's Undo. */
@@ -247,6 +287,12 @@ export function ConversationView({
   useEffect(() => {
     latest.current = open
   })
+  // The cards' list items by member key, the card list's scroller, the card whose toggle
+  // takes focus after the next render, and the conversation last scrolled to on opening.
+  const cardItems = useRef(new Map<string, HTMLLIElement>())
+  const scrollerRef = useRef<HTMLDivElement>(null)
+  const focusCard = useRef<string | null>(null)
+  const scrolledFor = useRef<string | null>(null)
 
   const isUnread = useCallback(
     (member: ConversationMember) =>
@@ -266,7 +312,14 @@ export function ConversationView({
         if (same && previous.known.has(k)) return
         if (index === members.length - 1 || isUnread(member)) expanded.add(k)
       })
-      return { key, members, expanded, known: present, shown: same ? previous.shown : CARDS_SHOWN }
+      return {
+        key,
+        members,
+        expanded,
+        known: present,
+        shown: same ? previous.shown : CARDS_SHOWN,
+        revealed: same ? previous.revealed : new Set<string>(),
+      }
     })
   })
 
@@ -306,6 +359,7 @@ export function ConversationView({
   const visible = members.slice(hiddenCount)
   const expanded = open?.expanded ?? new Set<string>()
   const anyCollapsed = visible.some((member) => !expanded.has(memberKey(member)))
+  const slots = foldMiddle(visible, expanded, open?.revealed ?? new Set<string>())
   const anyUnread = members.some(isUnread)
   const anyFlagged = members.some((member) => member.flags.includes('\\Flagged'))
   const inFolder = members.filter((member) => member.folder === folder)
@@ -376,12 +430,15 @@ export function ConversationView({
   }
 
   function toggleCard(key: string) {
+    // The toggle is replaced (the collapsed line by the header, or back): focus follows it.
+    focusCard.current = key
     setConversation((previous) => {
       if (previous === null) return previous
       const next = new Set(previous.expanded)
-      if (next.has(key)) next.delete(key)
-      else next.add(key)
-      return { ...previous, expanded: next }
+      if (!next.has(key)) return { ...previous, expanded: next.add(key) }
+      next.delete(key)
+      // A card folded by hand stays in sight (and keeps focus), never into "N more".
+      return { ...previous, expanded: next, revealed: new Set([...previous.revealed, key]) }
     })
     const timer = readTimers.current.get(key)
     if (timer !== undefined) {
@@ -396,12 +453,25 @@ export function ConversationView({
     )
   }
 
-  /** Every card but the newest folds to its one line. */
+  /** Every card but the newest folds to its one line, and the middle folds again. */
   function collapseAll() {
     setConversation((previous) => {
       if (previous === null || previous.members.length === 0) return previous
-      return { ...previous, expanded: new Set([memberKey(previous.members[previous.members.length - 1])]) }
+      return {
+        ...previous,
+        expanded: new Set([memberKey(previous.members[previous.members.length - 1])]),
+        revealed: new Set<string>(),
+      }
     })
+  }
+
+  /** "N more": its cards show (collapsed), and the first of them takes focus. */
+  function reveal(keys: string[]) {
+    if (keys.length === 0) return
+    focusCard.current = keys[0]
+    setConversation((previous) =>
+      previous === null ? previous : { ...previous, revealed: new Set([...previous.revealed, ...keys]) },
+    )
   }
 
   function showEarlier() {
@@ -542,6 +612,27 @@ export function ConversationView({
     if (!read) keptUnread.current = true
     void (read ? setFlagsOnAll(['\\Seen'], []) : setFlagsOnAll([], ['\\Seen']))
   }
+
+  // A card just toggled (or revealed): its new toggle takes the focus the old one had.
+  useEffect(() => {
+    const key = focusCard.current
+    if (key === null) return
+    focusCard.current = null
+    cardItems.current.get(key)?.querySelector<HTMLElement>('[data-card-toggle]')?.focus()
+  })
+
+  // Once per conversation opened, not on refreshes: the first unread card, else the newest
+  // expanded one, scrolls to the top of the card list. At once, never smoothly.
+  useEffect(() => {
+    const scroller = scrollerRef.current
+    if (open === null || scroller === null || scrolledFor.current === open.key) return
+    scrolledFor.current = open.key
+    const target = visible.find(isUnread) ?? visible.findLast((member) => expanded.has(memberKey(member)))
+    const item = target === undefined ? undefined : cardItems.current.get(memberKey(target))
+    if (item === undefined) return
+    const gap = Number.parseFloat(getComputedStyle(item.parentElement ?? item).paddingTop) || 0
+    scroller.scrollTop += item.getBoundingClientRect().top - scroller.getBoundingClientRect().top - gap
+  })
 
   // Here, above the early returns, as hooks must be.
   useImperativeHandle(ref, () => {
@@ -695,7 +786,7 @@ export function ConversationView({
         </div>
       </div>
 
-      <div className="@container min-h-0 flex-1 overflow-auto">
+      <div ref={scrollerRef} className="@container min-h-0 flex-1 overflow-auto">
         {open === null ? (
           <div className="flex flex-col gap-2 p-3" role="status">
             <span className="sr-only">Loading message…</span>
@@ -703,7 +794,7 @@ export function ConversationView({
             <Skeleton className="h-40 w-full rounded-xl" />
           </div>
         ) : (
-          <ol className="flex flex-col gap-2 p-3">
+          <ol aria-label={subject} className="flex flex-col gap-2 p-3">
             {hiddenCount > 0 && (
               <li>
                 <Button type="button" variant="ghost" size="sm" onClick={showEarlier} className="text-muted-foreground">
@@ -711,10 +802,35 @@ export function ConversationView({
                 </Button>
               </li>
             )}
-            {visible.map((member) => {
+            {slots.map((slot) => {
+              if (slot.kind === 'fold') {
+                const keys = slot.members.map(memberKey)
+                return (
+                  <li key={`fold:${keys[0]}`} className="flex items-center gap-3">
+                    <span aria-hidden className="h-px flex-1 bg-border" />
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="xs"
+                      onClick={() => reveal(keys)}
+                      className="rounded-full px-3 text-muted-foreground tabular-nums"
+                    >
+                      {`${slot.members.length} more`}
+                    </Button>
+                    <span aria-hidden className="h-px flex-1 bg-border" />
+                  </li>
+                )
+              }
+              const { member } = slot
               const key = memberKey(member)
               return (
-                <li key={key}>
+                <li
+                  key={key}
+                  ref={(item) => {
+                    if (item) cardItems.current.set(key, item)
+                    else cardItems.current.delete(key)
+                  }}
+                >
                   {expanded.has(key) ? (
                     <ExpandedCard
                       accountId={accountId}
@@ -766,7 +882,15 @@ function senderLabel(member: ConversationMember, ownAddresses: string[]): string
   return formatAddressName(sender).trim() || sender.email
 }
 
-/** A collapsed card: one line, a button that expands it. */
+/** A card's date as the expanded header shows it, and in full for its title. */
+function cardDate(date: string, clock: ReturnType<typeof useClock>): { label: string; full: string } {
+  if (!date) return { label: '', full: '' }
+  return { label: formatMessageDate(date, undefined, undefined, clock), full: formatFullDate(date, undefined, clock) }
+}
+
+/** A collapsed card: a button that expands it. One line (sender, preview, date) in a wide
+ * pane; on a phone-width one the preview takes a second line. The preview stops where its
+ * trailing quote starts. */
 function CollapsedCard({
   member,
   ownAddresses,
@@ -780,14 +904,17 @@ function CollapsedCard({
 }) {
   const clock = useClock()
   const date = member.envelope.date
+  const { label: dateLabel, full } = cardDate(date, clock)
+  const preview = snippetBeforeQuote(member.snippet)
   return (
     <button
       type="button"
       aria-expanded={false}
+      data-card-toggle=""
       onClick={onExpand}
-      className="flex w-full min-w-0 items-center gap-3 rounded-xl px-3 py-2.5 text-left text-sm ring-1 ring-foreground/10 outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11"
+      className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-xl px-3 py-2.5 text-left text-sm ring-1 ring-foreground/10 outline-none transition-colors hover:bg-muted/60 focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11 @sm:flex"
     >
-      <span className="flex w-32 shrink-0 items-center gap-1.5 @min-[36rem]:w-44">
+      <span className="flex min-w-0 items-center gap-1.5 @sm:w-32 @sm:shrink-0 @min-[36rem]:w-44">
         {unread && (
           <span role="img" aria-label="Unread" className="inline-block size-2 shrink-0 rounded-full bg-foreground" />
         )}
@@ -795,10 +922,14 @@ function CollapsedCard({
           {senderLabel(member, ownAddresses)}
         </span>
       </span>
-      <span className="min-w-0 flex-1 truncate text-muted-foreground">{member.snippet}</span>
-      {date && (
-        <time dateTime={date} className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums">
-          {formatCompactTimestamp(date, clock)}
+      <span className="col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @sm:flex-1">{preview}</span>
+      {dateLabel && (
+        <time
+          dateTime={date}
+          title={full}
+          className="col-start-2 row-start-1 shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
+        >
+          {dateLabel}
         </time>
       )}
     </button>
@@ -838,6 +969,7 @@ function ExpandedCard({
   register: (key: string, handle: CardHandle | null) => void
 }) {
   const key = memberKey(member)
+  const clock = useClock()
   const [copyOpen, setCopyOpen] = useState(false)
   const reportUidValidity = () => onUidValidityChanged?.(member.folder === folder ? undefined : member.folder)
   const content = useMessageContent({
@@ -897,7 +1029,10 @@ function ExpandedCard({
   ]
 
   return (
-    <article className="flex flex-col overflow-hidden rounded-xl ring-1 ring-foreground/10">
+    <article
+      aria-label={[senderLabel(member, ownAddresses), cardDate(member.envelope.date, clock).label].filter(Boolean).join(', ')}
+      className="flex flex-col overflow-hidden rounded-xl ring-1 ring-foreground/10"
+    >
       <div className="flex items-start gap-2 p-3">
         <MessageHeader
           from={content.headerFrom}

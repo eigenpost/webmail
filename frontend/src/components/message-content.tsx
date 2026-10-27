@@ -177,7 +177,8 @@ function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void
       aria-label={shown ? 'Hide quoted text' : 'Show quoted text'}
       aria-expanded={shown}
       onClick={onToggle}
-      className="h-5 px-2 tracking-widest"
+      // Looks pressed while the quote shows; 44 px wide as well as tall on touch.
+      className="h-5 px-2 tracking-widest pointer-coarse:min-w-11 aria-expanded:bg-foreground/15 aria-expanded:text-foreground"
     >
       •••
     </Button>

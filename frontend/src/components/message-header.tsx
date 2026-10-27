@@ -3,7 +3,8 @@
  * and name (address on hover and in the details), recipients on one line ("to me",
  * "to Alice, +2") and the friendly date beside the name. One disclosure reveals the full
  * From/To/Cc. `compact` (phones, R15) clamps the subject to two lines and uses a smaller
- * avatar, so the mail keeps most of the screen.
+ * avatar, so the mail keeps most of the screen. In a conversation card the person's own
+ * messages are from `me` (specs/022).
  */
 import { useId, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
@@ -87,6 +88,9 @@ export function MessageHeader({
   const sender = from?.[0] ?? null
   const senderName = sender ? displayName(sender) : 'Unknown sender'
   const own = new Set(ownAddresses.map((address) => address.trim().toLowerCase()))
+  // A card names the person's own messages `me`, as its collapsed line and the list do;
+  // the address stays in the tooltip and the details.
+  const shownName = onCollapse && sender !== null && own.has(sender.email.trim().toLowerCase()) ? 'me' : senderName
   const recipients = [...to, ...cc]
   const summary = recipientSummary(recipients, own)
   const hasDetails = recipients.length > 0 || (sender !== null && senderName !== sender.email)
@@ -96,7 +100,7 @@ export function MessageHeader({
   const senderLine = (
     <span className="flex max-w-full min-w-0 items-baseline gap-2">
       <span className="min-w-0 truncate font-medium text-foreground" title={sender ? fullAddress(sender) : undefined}>
-        {senderName}
+        {shownName}
       </span>
       {dateLabel && (
         <time
@@ -159,7 +163,7 @@ export function MessageHeader({
               </Avatar>
               {onCollapse ? (
                 <div className="flex min-w-0 flex-1 flex-col items-start text-sm">
-                  <button type="button" aria-expanded={true} onClick={onCollapse} className={lineButton}>
+                  <button type="button" aria-expanded={true} data-card-toggle="" onClick={onCollapse} className={lineButton}>
                     {senderLine}
                   </button>
                   {summaryLine &&

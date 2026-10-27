@@ -219,24 +219,127 @@ describe('ConversationView cards', () => {
     serve(many)
     renderView({ anchor: { folder: 'INBOX', uid: 45, uidValidity: 7 } })
 
-    await waitFor(() => expect(cards()).toHaveLength(21))
-    expect(cards()[0]).toBe('other:Show 20 earlier')
-    expect(cards()[1]).toBe('closed:Snippet 26')
+    // The first card shown, the collapsed middle as "N more", the last two.
+    await waitFor(() =>
+      expect(cards()).toEqual(['other:Show 20 earlier', 'closed:Snippet 26', 'other:17 more', 'closed:Snippet 44', 'open']),
+    )
 
     fireEvent.click(screen.getByRole('button', { name: 'Show 20 earlier' }))
-    expect(cards()[0]).toBe('other:Show 5 earlier')
-    expect(cards()[1]).toBe('closed:Snippet 6')
+    expect(cards()).toEqual(['other:Show 5 earlier', 'closed:Snippet 6', 'other:37 more', 'closed:Snippet 44', 'open'])
 
     fireEvent.click(screen.getByRole('button', { name: 'Show 5 earlier' }))
+    expect(cards()).toEqual(['closed:Snippet 1', 'other:42 more', 'closed:Snippet 44', 'open'])
+
+    fireEvent.click(screen.getByRole('button', { name: '42 more' }))
     expect(cards()).toHaveLength(45)
-    expect(cards()[0]).toBe('closed:Snippet 1')
+    expect(cards()[1]).toBe('closed:Snippet 2')
   })
 
-  it('exactly 20 cards shows them all', async () => {
+  it('exactly 20 cards shows them all, the collapsed middle folded', async () => {
     serve(Array.from({ length: 20 }, (_, i) => member(i + 1, 1)))
     renderView({ anchor: { folder: 'INBOX', uid: 20, uidValidity: 7 } })
-    await waitFor(() => expect(cards()).toHaveLength(20))
+    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'other:17 more', 'closed:Snippet 19', 'open']))
     expect(screen.queryByRole('button', { name: /earlier$/ })).not.toBeInTheDocument()
+  })
+
+  it('folds only runs of more than 4 collapsed cards, split by an expanded one', async () => {
+    // 2–5 collapsed (4: stays), 6 unread (expanded), 7–11 collapsed (5: folds), 12–13 the last two.
+    serve(Array.from({ length: 13 }, (_, i) => member(i + 1, 1, i + 1 === 6 ? { flags: [] } : {})))
+    renderView({ anchor: { folder: 'INBOX', uid: 13, uidValidity: 7 } })
+    await waitFor(() =>
+      expect(cards()).toEqual([
+        'closed:Snippet 1',
+        'closed:Snippet 2',
+        'closed:Snippet 3',
+        'closed:Snippet 4',
+        'closed:Snippet 5',
+        'open',
+        'other:5 more',
+        'closed:Snippet 12',
+        'open',
+      ]),
+    )
+
+    // Pressed, the cards show collapsed and the first of them takes focus.
+    fireEvent.click(screen.getByRole('button', { name: '5 more' }))
+    expect(cards().slice(6, 11)).toEqual(['closed:Snippet 7', 'closed:Snippet 8', 'closed:Snippet 9', 'closed:Snippet 10', 'closed:Snippet 11'])
+    await waitFor(() => expect(collapsed('Snippet 7')).toHaveFocus())
+
+    // A middle card folded by hand stays, even where it joins a run of collapsed cards.
+    const middle = document.querySelector('ol > li:nth-child(6) article button[aria-expanded="true"]') as HTMLButtonElement
+    fireEvent.click(middle)
+    expect(cards()[5]).toBe('closed:Snippet 6')
+    await waitFor(() => expect(collapsed('Snippet 6')).toHaveFocus())
+
+    // Collapse all folds the middle again.
+    fireEvent.click(screen.getByRole('button', { name: 'Expand all' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse all' }))
+    expect(cards()).toEqual(['closed:Snippet 1', 'other:10 more', 'closed:Snippet 12', 'open'])
+  })
+
+  it('keeps focus on the toggle as a card expands and collapses', async () => {
+    serve(thread())
+    const user = userEvent.setup()
+    renderView()
+    await waitFor(() => expect(cards()).toHaveLength(3))
+
+    collapsed('Snippet 1').focus()
+    await user.keyboard('{Enter}')
+    await waitFor(() => expect(cards()).toEqual(['open', 'open', 'open']))
+    const senderLine = document.querySelector('ol > li:first-child article button[aria-expanded="true"]')
+    expect(senderLine).toHaveFocus()
+
+    await user.keyboard(' ')
+    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'open', 'open']))
+    expect(collapsed('Snippet 1')).toHaveFocus()
+  })
+
+  it('on opening, scrolls the first unread card to the top, once', async () => {
+    serve([member(1, 1), member(2, 2), member(3, 3, { flags: [] }), member(4, 4)])
+    // Each card 100 px below the last; the scroller's top at 0.
+    const rect = vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      const items = this.parentElement?.tagName === 'OL' ? Array.from(this.parentElement.children) : []
+      const top = Math.max(0, items.indexOf(this)) * 100
+      return { top, bottom: top + 100, left: 0, right: 0, width: 0, height: 100, x: 0, y: top, toJSON: () => ({}) }
+    })
+    const { rerender } = renderView({ anchor: { folder: 'INBOX', uid: 4, uidValidity: 7 } })
+    await waitFor(() => expect(cards()).toEqual(['closed:Snippet 1', 'closed:Snippet 2', 'open', 'open']))
+    const scroller = document.querySelector('ol')?.parentElement as HTMLElement
+    await waitFor(() => expect(scroller.scrollTop).toBe(200))
+
+    // A refresh doesn't scroll again.
+    scroller.scrollTop = 0
+    rerender(
+      <ConversationView
+        accountId="test"
+        folder="INBOX"
+        anchor={{ folder: 'INBOX', uid: 4, uidValidity: 7 }}
+        refreshKey={1}
+        specialFolders={{ trash: 'Trash', archive: 'Archive' }}
+        folders={folders}
+        ownAddresses={['alice@example.com']}
+      />,
+    )
+    await waitFor(() => expect(fetchConversation).toHaveBeenCalledTimes(2))
+    await act(async () => {})
+    expect(scroller.scrollTop).toBe(0)
+    rect.mockRestore()
+  })
+
+  it('names the card list by the subject and each card by its sender and date', async () => {
+    serve([member(1, 1), member(2, 2, { envelope: { ...member(2, 2).envelope, from: [ALICE] } })])
+    renderView({ anchor: { folder: 'INBOX', uid: 2, uidValidity: 7 } })
+    expect(await screen.findByRole('list', { name: 'Plan' })).toBeInTheDocument()
+    const card = await screen.findByRole('article', { name: /^me, / })
+    // The header names an own message `me` too, the address on hover.
+    expect(within(card).getByTitle('Alice <alice@example.com>')).toHaveTextContent('me')
+  })
+
+  it("a collapsed card's preview stops where its trailing quote starts", async () => {
+    serve([member(1, 1, { snippet: 'Works for me. On Mon, Bob <bob@example.com> wrote: > Lunch?' }), member(2, 2)])
+    renderView({ anchor: { folder: 'INBOX', uid: 2, uidValidity: 7 } })
+    expect(await screen.findByText('Works for me.')).toBeInTheDocument()
+    expect(screen.queryByText(/Lunch\?/)).not.toBeInTheDocument()
   })
 })
 
@@ -255,6 +358,8 @@ describe('ConversationView repeated quotes (research R5)', () => {
 
     fireEvent.click(toggle)
     expect(screen.getByText(/Thursday works\?/)).toBeInTheDocument()
+    // Pressed while the quote shows (contracts/ui.md).
+    expect(screen.getByRole('button', { name: 'Hide quoted text' })).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Hide quoted text' }))
     expect(screen.queryByText(/Thursday works\?/)).not.toBeInTheDocument()
   })

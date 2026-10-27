@@ -1497,6 +1497,10 @@ describe('MessageView', () => {
       expect(initialValues.body).toContain('sender@example.com wrote:')
       expect(initialValues.body).toContain('> Original line one.')
       expect(initialValues.body).toContain('> Original line two.')
+      // Formatted compose folds the same quote (specs/022): the attribution above, the
+      // `> ` lines as plain compose writes them, no HTML.
+      expect(initialValues.quote).toMatchObject({ html: '', header: expect.stringContaining('sender@example.com wrote:') })
+      expect(initialValues.body).toBe(`\n\n${initialValues.quote.header}\n${initialValues.quote.text}`)
     })
 
     it('does not double-prefix an already-"Re:" subject', async () => {
@@ -2251,6 +2255,8 @@ describe('reply and forward (spec 018)', () => {
         'To: alice@example.com\n' +
         'Cc: carol@example.org\n\nHi there.',
     )
+    // Formatted compose folds the forwarded text (specs/022) below the same header block.
+    expect(values.quote).toMatchObject({ html: '', text: 'Hi there.', header: expect.stringContaining('From: Bob <bob@example.net>') })
     expect(values.inReplyTo).toBe('<orig-3@example.net>')
     expect(values.references).toEqual(['<orig-3@example.net>'])
     expect(values.origin).toEqual({ folder: 'INBOX', uid: 42, uidValidity: 7, action: 'forward' })

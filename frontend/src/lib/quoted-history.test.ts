@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { splitHtmlQuote, splitPlainQuote, type QuoteSplit } from '@/lib/quoted-history'
+import { snippetBeforeQuote, splitHtmlQuote, splitPlainQuote, type QuoteSplit } from '@/lib/quoted-history'
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html')
 /** The text of `html`, each text node trimmed and joined by one space. */
@@ -155,5 +155,30 @@ describe('splitPlainQuote', () => {
     expect(splitPlainQuote('Hi Bob\nBye')).toBeNull()
     expect(splitPlainQuote('On Mon, Bob wrote:\n> Plan?')).toBeNull()
     expect(splitPlainQuote('')).toBeNull()
+  })
+})
+
+describe('snippetBeforeQuote', () => {
+  it('cuts at the attribution line', () => {
+    expect(snippetBeforeQuote('Works for me. On Mon, 1 Jun 2026 at 10:00, Bob <bob@example.com> wrote: > Lunch at noon?')).toBe(
+      'Works for me.',
+    )
+  })
+
+  it('cuts at an attribution whose verb comes first', () => {
+    expect(snippetBeforeQuote('Passt. Am Montag schrieb Bob <bob@example.com>: > Mittag?')).toBe('Passt.')
+  })
+
+  it('cuts at the first > when there is no attribution', () => {
+    expect(snippetBeforeQuote('Sounds good > Lunch at noon? > Or later')).toBe('Sounds good')
+  })
+
+  it('keeps a preview with no quote, and one that opens with a quote', () => {
+    expect(snippetBeforeQuote('Lunch at noon?')).toBe('Lunch at noon?')
+    expect(snippetBeforeQuote('> Lunch at noon? Yes, noon works')).toBe('> Lunch at noon? Yes, noon works')
+  })
+
+  it("doesn't cut at an address's closing bracket", () => {
+    expect(snippetBeforeQuote('Write to <alice@example.com> for the plan')).toBe('Write to <alice@example.com> for the plan')
   })
 })
