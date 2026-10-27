@@ -907,6 +907,7 @@ type structureHeaders struct {
 	InReplyTo  string `json:"inReplyTo,omitempty"`
 	References string `json:"references,omitempty"`
 	ReplyTo    string `json:"replyTo,omitempty"`
+	Bcc        string `json:"bcc,omitempty"`
 }
 
 type structurePartResponse struct {
@@ -926,6 +927,7 @@ func newStructureResponse(st imap.MessageStructure) structureResponse {
 		Headers: structureHeaders{
 			From: h.From, To: h.To, Cc: h.Cc, Subject: h.Subject, Date: h.Date,
 			MessageID: h.MessageID, InReplyTo: h.InReplyTo, References: h.References, ReplyTo: h.ReplyTo,
+			Bcc: h.Bcc,
 		},
 		Size:  st.Size,
 		Text:  st.Text,

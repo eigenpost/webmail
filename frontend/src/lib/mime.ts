@@ -374,3 +374,9 @@ export function formatBytes(bytes: number): string {
   }
   return `${value.toFixed(value < 10 ? 1 : 0)} ${units[unitIndex]}`
 }
+
+/** The bytes of a base64 `data:` URL (an embedded image already fetched for display, or a
+ * signature picture). */
+export function dataUrlBytes(dataUrl: string): Uint8Array<ArrayBuffer> {
+  return Uint8Array.from(atob(dataUrl.slice(dataUrl.indexOf(',') + 1).replace(/\s/g, '')), (c) => c.charCodeAt(0))
+}

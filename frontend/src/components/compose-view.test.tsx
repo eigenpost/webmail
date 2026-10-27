@@ -1,8 +1,8 @@
 import { render as rtlRender, screen, fireEvent, within, type RenderOptions } from '@testing-library/react'
-import { createRef, useState, type ReactElement, type ReactNode } from 'react'
+import { useState, type ReactElement, type ReactNode } from 'react'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { ComposeView, type ComposeHandle, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
+import { ComposeView, type ComposeInitialValues, type ComposeViewProps } from '@/components/compose-view'
 import { NotifyProvider } from '@/components/notice-host'
 import { ApiError } from '@/lib/api'
 import type { UseSendMessageResult } from '@/hooks/use-send-message'
@@ -17,7 +17,7 @@ vi.mock('@/lib/api', async () => {
 })
 
 import { useSendMessage } from '@/hooks/use-send-message'
-import { saveDraft } from '@/lib/api'
+import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 
 const mockedUseSendMessage = vi.mocked(useSendMessage)
 
@@ -32,11 +32,21 @@ function makeResult(overrides: Partial<UseSendMessageResult>): UseSendMessageRes
   }
 }
 
+/** These tests pin plain-text compose (spec 021 keeps it exactly as before); formatted
+ * compose, signatures, the quote and autosave are in compose-view-rich.test.tsx. */
+const PLAIN_COMPOSE: PreferencesValue = {
+  preferences: { composeFormat: 'plain' },
+  setPreference: () => {},
+  resetLayout: () => {},
+}
+
 /** Every render sits inside the app-level router and provider, as in the app. */
 function AppProviders({ children }: { children: ReactNode }) {
   return (
     <MemoryRouter initialEntries={['/']}>
-      <NotifyProvider>{children}</NotifyProvider>
+      <PreferencesContext.Provider value={PLAIN_COMPOSE}>
+        <NotifyProvider>{children}</NotifyProvider>
+      </PreferencesContext.Provider>
     </MemoryRouter>
   )
 }
@@ -84,7 +94,7 @@ describe('ComposeView', () => {
     render(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
 
     fillRequiredFields()
-    fireEvent.click(screen.getByRole('button', { name: /send/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
     expect(send).toHaveBeenCalledWith({
       from: 'alice@example.com',
@@ -124,7 +134,7 @@ describe('ComposeView', () => {
 
     expect(screen.getByText('greeting.txt')).toBeInTheDocument()
 
-    fireEvent.click(screen.getByRole('button', { name: /send/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
     expect(send).toHaveBeenCalledTimes(1)
     const message = send.mock.calls[0][0]
@@ -318,7 +328,8 @@ describe('ComposeView', () => {
     renderCompose({ initialValues: { to: 'bob@example.com', subject: 'Hello', body: 'Body text' } })
 
     expectBottomMessage('alert', 'danger', 'Server unreachable')
-    expect(screen.getByLabelText('To')).toHaveValue('bob@example.com')
+    // Addresses are chips since spec 021.
+    expect(screen.getByRole('button', { name: 'Remove bob@example.com' })).toBeInTheDocument()
     expect(screen.getByLabelText('Subject')).toHaveValue('Hello')
     expect(screen.getByLabelText('Message')).toHaveValue('Body text')
   })
@@ -455,31 +466,9 @@ describe('ComposeView', () => {
     expect(from).toHaveValue('alice@example.com')
     expect(from).toHaveAttribute('readonly')
     fireEvent.change(screen.getByLabelText('To'), { target: { value: 'bob@example.com' } })
-    fireEvent.click(screen.getByRole('button', { name: /send/i }))
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
     expect(send).toHaveBeenCalledWith(expect.objectContaining({ from: 'alice@example.com' }))
-  })
-
-  it('reports the draft dirty once it differs from its initial values', () => {
-    mockedUseSendMessage.mockReturnValue(makeResult({}))
-    const onDirtyChange = vi.fn()
-
-    render(
-      <ComposeView
-        accountId="test"
-        fromAddress="alice@example.com"
-        onClose={vi.fn()}
-        initialValues={{ to: 'bob@example.com', subject: 'Re: Hello' }}
-        onDirtyChange={onDirtyChange}
-      />,
-    )
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
-
-    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Re: Hello!' } })
-    expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-
-    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Re: Hello' } })
-    expect(onDirtyChange).toHaveBeenLastCalledWith(false)
   })
 
   it('shows the new initial values when remounted with a new key (Forward after Reply)', () => {
@@ -527,7 +516,7 @@ describe('ComposeView', () => {
         />,
       )
 
-      expect(screen.getByLabelText('To')).toHaveValue('sender@example.com')
+      expect(screen.getByRole('button', { name: 'Remove sender@example.com' })).toBeInTheDocument()
       expect(screen.getByLabelText('Subject')).toHaveValue('Re: Hello')
       expect(screen.getByLabelText('Message')).toHaveValue('On 1/1, sender@example.com wrote:\n> Hi')
     })
@@ -544,7 +533,9 @@ describe('ComposeView', () => {
         />,
       )
 
-      expect(screen.getByLabelText('Cc')).toHaveValue('bob@example.com, carol@example.com')
+      expect(screen.getByLabelText('Cc')).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Remove bob@example.com' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Remove carol@example.com' })).toBeInTheDocument()
     })
 
     it('seeds attachments from initialValues.attachments (Forward)', () => {
@@ -586,7 +577,7 @@ describe('ComposeView', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
       expect(send).toHaveBeenCalledWith({
         from: 'alice@example.com',
@@ -624,7 +615,7 @@ describe('ComposeView', () => {
       mockedUseSendMessage.mockReturnValue(makeResult({ send }))
       renderCompose({ initialValues: reply })
 
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -636,25 +627,6 @@ describe('ComposeView', () => {
       )
     })
 
-    it('Save draft keeps the thread headers and the attached original but not the origin', async () => {
-      mockedUseSendMessage.mockReturnValue(makeResult({}))
-      vi.mocked(saveDraft).mockResolvedValue({ uid: 3, folder: 'Drafts' })
-      const ref2 = createRef<ComposeHandle>()
-      renderCompose({ initialValues: forwardAsAttachment, ref: ref2 })
-
-      await ref2.current?.saveDraft()
-
-      expect(saveDraft).toHaveBeenCalledTimes(1)
-      const draft = vi.mocked(saveDraft).mock.calls[0][1]
-      expect(draft).toMatchObject({
-        subject: 'Fwd: Lunch',
-        inReplyTo: '<a@example.net>',
-        references: ['<a@example.net>'],
-        attachOriginal: ref,
-      })
-      expect(draft.origin).toBeUndefined()
-    })
-
     it('shows the original as an attachment chip and sends it as attachOriginal', () => {
       const send = vi.fn()
       mockedUseSendMessage.mockReturnValue(makeResult({ send }))
@@ -663,7 +635,7 @@ describe('ComposeView', () => {
       const list = screen.getByRole('list', { name: 'Attachments' })
       expect(within(list).getByText('Lunch.eml')).toBeInTheDocument()
       fireEvent.change(screen.getByLabelText('To'), { target: { value: 'carol@example.org' } })
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
 
       expect(send).toHaveBeenCalledWith(
         expect.objectContaining({
@@ -687,7 +659,7 @@ describe('ComposeView', () => {
 
       expect(screen.queryByText('Lunch.eml')).not.toBeInTheDocument()
       expect(onDirtyChange).toHaveBeenLastCalledWith(true)
-      fireEvent.click(screen.getByRole('button', { name: /send/i }))
+      fireEvent.click(screen.getByRole('button', { name: /^send/i }))
       expect(send.mock.calls[0][0].attachOriginal).toBeUndefined()
     })
   })
@@ -760,7 +732,7 @@ describe('ComposeView focus on opening (spec 020 R13)', () => {
     const subject = screen.getByLabelText('Subject')
     subject.focus()
 
-    rerender(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} isFullScreen={false} />)
+    rerender(<ComposeView accountId="test" fromAddress="alice@example.com" onClose={vi.fn()} />)
 
     expect(subject).toHaveFocus()
   })

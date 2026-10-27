@@ -40,6 +40,7 @@ type fakeAuthService struct {
 	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
 	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
 	EndSessionsFunc             func(userID string) error
+	SetSignatureDefaultsFunc    func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
 }
 
 func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {
@@ -75,6 +76,13 @@ func (f *fakeAuthService) GetUser(ctx context.Context, userID string) (auth.User
 		return f.GetUserFunc(userID)
 	}
 	panic("fakeAuthService: GetUserFunc not set")
+}
+
+func (f *fakeAuthService) SetAccountSignatureDefaults(ctx context.Context, userID string, accountID string, newID *string, replyID *string) (auth.AccountSummary, error) {
+	if f.SetSignatureDefaultsFunc != nil {
+		return f.SetSignatureDefaultsFunc(userID, accountID, newID, replyID)
+	}
+	return auth.AccountSummary{}, errors.New("fakeAuthService: SetAccountSignatureDefaults not set")
 }
 
 func (f *fakeAuthService) ListAccounts(ctx context.Context, userID string) ([]auth.AccountSummary, error) {

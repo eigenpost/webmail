@@ -31,6 +31,12 @@ type fakeStore struct {
 	recoveryLog   []RecoveryActionRecord
 	trusted       map[string]map[string]time.Time // user ID -> address -> created
 	prefs         map[string]fakePreferences      // by user ID
+	signatures    []fakeSignature                 // oldest first
+}
+
+type fakeSignature struct {
+	userID string
+	sig    Signature
 }
 
 type fakePreferences struct {
@@ -292,6 +298,97 @@ func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID st
 	}
 	f.mailAccounts[accountID] = existing
 	return nil
+}
+
+func (f *fakeStore) SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return ErrMailAccountNotFound
+	}
+	existing.NewSignatureID = newID
+	existing.ReplySignatureID = replyID
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) ListSignatures(ctx context.Context, userID string) ([]Signature, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []Signature{}
+	for _, s := range f.signatures {
+		if s.userID == userID {
+			out = append(out, s.sig)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) CreateSignature(ctx context.Context, userID string, name string, html string, max int) (Signature, error) {
+	if err := ctx.Err(); err != nil {
+		return Signature{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, s := range f.signatures {
+		if s.userID == userID {
+			n++
+		}
+	}
+	if n >= max {
+		return Signature{}, ErrTooManySignatures
+	}
+	now := time.Now()
+	sig := Signature{ID: fakeID(), Name: name, HTML: html, CreatedAt: now, UpdatedAt: now}
+	f.signatures = append(f.signatures, fakeSignature{userID: userID, sig: sig})
+	return sig, nil
+}
+
+func (f *fakeStore) UpdateSignature(ctx context.Context, userID string, id string, name string, html string) (Signature, error) {
+	if err := ctx.Err(); err != nil {
+		return Signature{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, s := range f.signatures {
+		if s.userID == userID && s.sig.ID == id {
+			f.signatures[i].sig.Name, f.signatures[i].sig.HTML, f.signatures[i].sig.UpdatedAt = name, html, time.Now()
+			return f.signatures[i].sig, nil
+		}
+	}
+	return Signature{}, ErrSignatureNotFound
+}
+
+// DeleteSignature also clears the defaults that named it, as the
+// schema's ON DELETE SET NULL does.
+func (f *fakeStore) DeleteSignature(ctx context.Context, userID string, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, s := range f.signatures {
+		if s.userID != userID || s.sig.ID != id {
+			continue
+		}
+		f.signatures = append(f.signatures[:i], f.signatures[i+1:]...)
+		for accountID, a := range f.mailAccounts {
+			if a.NewSignatureID != nil && *a.NewSignatureID == id {
+				a.NewSignatureID = nil
+			}
+			if a.ReplySignatureID != nil && *a.ReplySignatureID == id {
+				a.ReplySignatureID = nil
+			}
+			f.mailAccounts[accountID] = a
+		}
+		return nil
+	}
+	return ErrSignatureNotFound
 }
 
 func (f *fakeStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error {

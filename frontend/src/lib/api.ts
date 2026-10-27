@@ -16,6 +16,7 @@ import type {
   BulkActionResponse,
   BulkActionResultItem,
   CopyMessageResponse,
+  Correspondent,
   Folder,
   FoldersResponse,
   LoginRequest,
@@ -35,6 +36,7 @@ import type {
   SavedDraftResponse,
   SessionResponse,
   SieveScript,
+  Signature,
   PreferencesResponse,
   TrustedSender,
   TwoFactorEnrollResponse,
@@ -241,7 +243,7 @@ export function setConnectionReporter(reporter: ConnectionReporter | null): void
 
 /** IMAP-backed routes of one account. Sieve, credentials and account routes don't say
  * anything about the mail server. */
-const MAIL_ROUTE = /\/api\/v1\/accounts\/([^/]+)\/(folders|search|messages|drafts|trash|events)(\/|$)/
+const MAIL_ROUTE = /\/api\/v1\/accounts\/([^/]+)\/(folders|search|messages|drafts|trash|events|correspondents)(\/|$)/
 
 /** The account a mail route belongs to, or null for any other URL. */
 function mailRouteAccount(url: string): string | null {
@@ -923,7 +925,11 @@ export interface OutgoingComposeMessage {
   subject: string
   textBody?: string
   htmlBody?: string | null
-  attachments?: { filename: string; mimeType: string; content: Blob | File }[]
+  attachments?: { filename: string; mimeType: string; content: Blob | File; contentId?: string }[]
+  /** Part paths of the draft being replaced or sent to keep (specs/021). */
+  keepAttachments?: string[]
+  /** Send only: the draft this send replaces, removed after delivery. */
+  draftUid?: number
   inReplyTo?: string
   references?: string[]
   /** Send only; `saveDraft` leaves it out (drafts refuse it). */
@@ -987,6 +993,7 @@ async function composeRequestBody(
           filename: attachment.filename,
           mimeType: attachment.mimeType,
           contentBase64: await blobToBase64(attachment.content),
+          ...(attachment.contentId ? { contentId: attachment.contentId } : {}),
         })),
       )
     : undefined
@@ -1004,6 +1011,8 @@ async function composeRequestBody(
     references: message.references,
     origin: draft ? undefined : message.origin,
     attachOriginal: message.attachOriginal,
+    keepAttachments: message.keepAttachments?.length ? message.keepAttachments : undefined,
+    draftUid: draft ? undefined : message.draftUid,
   }
 }
 
@@ -1031,6 +1040,116 @@ export async function saveDraft(
     await throwApiError(response)
   }
   return (await response.json()) as SavedDraftResponse
+}
+
+/**
+ * PUT /api/v1/accounts/{accountID}/drafts/{uid} (specs/009, 021)
+ *
+ * Replaces draft `uid` with a new version; `keepAttachments` names parts of `uid` to keep.
+ * Throws `ApiError{status: 409, code: 'draft_gone'}` when `uid` no longer exists.
+ */
+export async function replaceDraft(
+  accountId: string,
+  uid: number,
+  message: OutgoingComposeMessage,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<SavedDraftResponse> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/drafts/${uid}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(await composeRequestBody(message, { draft: true })),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SavedDraftResponse
+}
+
+/** DELETE /api/v1/accounts/{accountID}/drafts/{uid} (specs/009): discards a draft. */
+export async function deleteDraft(accountId: string, uid: number, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/drafts/${uid}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** GET /api/v1/accounts/{accountID}/correspondents (specs/021): people for address suggestions. */
+export async function fetchCorrespondents(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Correspondent[]> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/correspondents`,
+    {},
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return ((await response.json()) as { correspondents: Correspondent[] }).correspondents
+}
+
+/** Sends `init` as JSON to `path` and returns the reply's JSON, or throws `ApiError`. */
+async function signatureRequest<T>(path: string, init: RequestInit, baseUrl: string): Promise<T> {
+  const response = await authorizedFetch(
+    `${baseUrl}${path}`,
+    { ...init, headers: init.body === undefined ? init.headers : { 'Content-Type': 'application/json' } },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T
+}
+
+/** GET /api/v1/signatures (specs/021): the person's signatures, oldest first. */
+export async function listSignatures(baseUrl: string = DEFAULT_BASE_URL): Promise<Signature[]> {
+  const reply = await signatureRequest<{ signatures: Signature[] }>('/api/v1/signatures', {}, baseUrl)
+  return reply.signatures
+}
+
+/** POST /api/v1/signatures. Throws `ApiError` 400 (field `name`/`html`) or 409 `too_many_signatures`. */
+export async function createSignature(
+  signature: { name: string; html: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Signature> {
+  return signatureRequest('/api/v1/signatures', { method: 'POST', body: JSON.stringify(signature) }, baseUrl)
+}
+
+/** PUT /api/v1/signatures/{id}. */
+export async function updateSignature(
+  id: string,
+  signature: { name: string; html: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Signature> {
+  return signatureRequest(
+    `/api/v1/signatures/${encodeURIComponent(id)}`,
+    { method: 'PUT', body: JSON.stringify(signature) },
+    baseUrl,
+  )
+}
+
+/** DELETE /api/v1/signatures/{id}; accounts using it fall back to none. */
+export async function deleteSignature(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await signatureRequest(`/api/v1/signatures/${encodeURIComponent(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** PUT /api/v1/accounts/{accountID}/signature-defaults (specs/021); `null` is none. */
+export async function setSignatureDefaults(
+  accountId: string,
+  defaults: { newSignatureId: string | null; replySignatureId: string | null },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AccountListItem> {
+  return signatureRequest(
+    `/api/v1/accounts/${encodeURIComponent(accountId)}/signature-defaults`,
+    { method: 'PUT', body: JSON.stringify(defaults) },
+    baseUrl,
+  )
 }
 
 export function fetchBodyPartUrl(

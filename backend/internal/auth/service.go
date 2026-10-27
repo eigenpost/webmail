@@ -48,6 +48,8 @@ type AccountSummary struct {
 	IMAPUsername     string
 	IsPrimary        bool
 	CredentialStatus string // "ok" | "needs_update"
+	NewSignatureID   *string
+	ReplySignatureID *string
 }
 
 // IMAPConnectionConfig mirrors imap.SessionConfig's connection-detail
@@ -149,6 +151,12 @@ type Service interface {
 	// ListAccounts returns every Mail Account owned by userID (research.md
 	// §7 -- scoped by owner at the query level, not filtered after fetch).
 	ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error)
+
+	// SetAccountSignatureDefaults sets accountID's default signatures for
+	// new messages and replies (specs/021); nil is none. An id that isn't
+	// one of userID's signatures is a *SignatureFieldError; an account
+	// userID doesn't own is ErrMailAccountNotFound.
+	SetAccountSignatureDefaults(ctx context.Context, userID string, accountID string, newID *string, replyID *string) (AccountSummary, error)
 
 	// GetUser returns the stored User identified by userID, for handlers
 	// whose context User was built from access-token claims and so lacks
@@ -1077,7 +1085,42 @@ func toAccountSummary(a MailAccount) AccountSummary {
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
+		NewSignatureID:   a.NewSignatureID,
+		ReplySignatureID: a.ReplySignatureID,
 	}
+}
+
+// MaxSignatures is how many signatures one User keeps (specs/021
+// contracts/compose-api.md).
+const MaxSignatures = 20
+
+// SetAccountSignatureDefaults implements Service.SetAccountSignatureDefaults.
+func (s *service) SetAccountSignatureDefaults(ctx context.Context, userID string, accountID string, newID *string, replyID *string) (AccountSummary, error) {
+	if err := ctx.Err(); err != nil {
+		return AccountSummary{}, err
+	}
+	signatures, err := s.store.ListSignatures(ctx, userID)
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
+	}
+	owned := make(map[string]bool, len(signatures))
+	for _, sig := range signatures {
+		owned[sig.ID] = true
+	}
+	if newID != nil && !owned[*newID] {
+		return AccountSummary{}, &SignatureFieldError{Field: "newSignatureId"}
+	}
+	if replyID != nil && !owned[*replyID] {
+		return AccountSummary{}, &SignatureFieldError{Field: "replySignatureId"}
+	}
+	if err := s.store.SetMailAccountSignatureDefaults(ctx, userID, accountID, newID, replyID); err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
+	}
+	account, err := s.store.GetMailAccount(ctx, userID, accountID)
+	if err != nil {
+		return AccountSummary{}, fmt.Errorf("auth: set signature defaults: %w", err)
+	}
+	return toAccountSummary(account), nil
 }
 
 // GetUser implements Service.GetUser.

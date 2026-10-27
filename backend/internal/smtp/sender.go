@@ -106,6 +106,12 @@ type Attachment struct {
 	// compose buffer up front, so a large attachment is copied into it
 	// once rather than through repeated regrowth.
 	Size int64
+	// ContentID, when set, makes this an inline part (a picture the HTML
+	// body references as cid:ContentID, specs/021 R4): it is written with
+	// Content-Disposition inline and a Content-ID header inside a
+	// multipart/related around the body. Without an HTMLBody it is written
+	// as an ordinary attachment.
+	ContentID string
 }
 
 // ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight

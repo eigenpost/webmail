@@ -61,9 +61,11 @@ describe('FolderList', () => {
 
     expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
-    for (const name of ['Archive', 'Trash', 'Sent', 'Drafts']) {
+    for (const name of ['Archive', 'Trash', 'Sent']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
+    // Drafts shows how many there are, never unread (spec 021).
+    expect(screen.getByRole('button', { name: 'Drafts, 10 drafts' })).toBeInTheDocument()
     // "Bulk" is \Junk, so it shows as Junk too.
     expect(screen.getAllByRole('button', { name: 'Junk' })).toHaveLength(2)
     expect(screen.queryByText('22')).not.toBeInTheDocument()

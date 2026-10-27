@@ -26,7 +26,7 @@ type originalSource struct {
 	filename string
 	size     int64
 
-	readers []*originalReader
+	readers []*partStream
 }
 
 // checkOriginal confirms ref names a message under its uidValidity before
@@ -56,7 +56,7 @@ func checkOriginal(ctx context.Context, engine imap.Engine, ref composeAttachOri
 // Its content is fetched on the first read and released at its end; call
 // release once the message is composed for whatever was left open.
 func (o *originalSource) attachment(ctx context.Context) smtp.Attachment {
-	r := &originalReader{ctx: ctx, src: o}
+	r := &partStream{ctx: ctx, engine: o.engine, folder: o.ref.Folder, uid: o.ref.UID, uidValidity: o.ref.UIDValidity, path: "-"}
 	o.readers = append(o.readers, r)
 	return smtp.Attachment{
 		Filename: o.filename,
@@ -70,8 +70,14 @@ func (o *originalSource) attachment(ctx context.Context) smtp.Attachment {
 // err returns the first IMAP failure behind an attachment's content (the
 // fetch, the stream, its end), so a failed compose answers with the IMAP
 // error (writeImapError) rather than as an invalid message.
-func (o *originalSource) err() error {
-	for _, r := range o.readers {
+func (o *originalSource) err() error { return streamsErr(o.readers) }
+
+// release closes every stream not read to its end (a compose that stopped
+// early), which frees the IMAP session for the next command.
+func (o *originalSource) release() { releaseStreams(o.readers) }
+
+func streamsErr(streams []*partStream) error {
+	for _, r := range streams {
 		if r.err != nil {
 			return r.err
 		}
@@ -79,26 +85,29 @@ func (o *originalSource) err() error {
 	return nil
 }
 
-// release closes every stream not read to its end (a compose that stopped
-// early), which frees the IMAP session for the next command.
-func (o *originalSource) release() {
-	for _, r := range o.readers {
+func releaseStreams(streams []*partStream) {
+	for _, r := range streams {
 		r.close()
 	}
 }
 
-// originalReader streams the original from FetchBodyPart, opened on the
-// first Read and closed as soon as it reaches EOF: the session serves no
-// other command while the stream is open.
-type originalReader struct {
-	ctx  context.Context
-	src  *originalSource
-	rc   io.ReadCloser
-	done bool
-	err  error
+// partStream streams one part of a stored message from FetchBodyPart
+// (path "-" is the whole message), opened on the first Read and closed as
+// soon as it reaches EOF: the session serves no other command while the
+// stream is open.
+type partStream struct {
+	ctx         context.Context
+	engine      imap.Engine
+	folder      string
+	uid         uint32
+	uidValidity uint32
+	path        string
+	rc          io.ReadCloser
+	done        bool
+	err         error
 }
 
-func (r *originalReader) Read(p []byte) (int, error) {
+func (r *partStream) Read(p []byte) (int, error) {
 	switch {
 	case r.err != nil:
 		return 0, r.err
@@ -106,8 +115,7 @@ func (r *originalReader) Read(p []byte) (int, error) {
 		return 0, io.EOF
 	}
 	if r.rc == nil {
-		ref := r.src.ref
-		rc, _, err := r.src.engine.FetchBodyPart(r.ctx, ref.Folder, ref.UID, ref.UIDValidity, "-")
+		rc, _, err := r.engine.FetchBodyPart(r.ctx, r.folder, r.uid, r.uidValidity, r.path)
 		if err != nil {
 			r.err = err
 			return 0, err
@@ -131,12 +139,12 @@ func (r *originalReader) Read(p []byte) (int, error) {
 	return n, err
 }
 
-func (r *originalReader) close() {
+func (r *partStream) close() {
 	if r.rc == nil {
 		return
 	}
 	if err := r.rc.Close(); err != nil {
-		slog.Default().Warn("api: closing the attached original's stream failed", "folder", r.src.ref.Folder, "uid", r.src.ref.UID, "error", err)
+		slog.Default().Warn("api: closing a streamed part failed", "folder", r.folder, "uid", r.uid, "path", r.path, "error", err)
 	}
 	r.rc = nil
 }

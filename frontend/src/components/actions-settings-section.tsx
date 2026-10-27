@@ -1,5 +1,6 @@
 /**
- * Settings → Actions (spec 020 R11): deleting, Undo, phone swipes and keyboard shortcuts.
+ * Settings → Actions (spec 020 R11): deleting, Undo, phone swipes, keyboard shortcuts and
+ * how compose writes (spec 021 R10).
  * This section only stores the choices; their effects are elsewhere (T022).
  */
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
@@ -16,6 +17,11 @@ const UNDO_SECONDS: Array<Choice<'undoSeconds'>> = [
   { value: 5, label: '5 seconds' },
   { value: 10, label: '10 seconds' },
   { value: 20, label: '20 seconds' },
+]
+
+const COMPOSE_FORMAT: Array<Choice<'composeFormat'>> = [
+  { value: 'rich', label: 'Formatted' },
+  { value: 'plain', label: 'Plain text' },
 ]
 
 const SWIPES: ReadonlyArray<{ value: SwipeAction; label: string }> = [
@@ -53,6 +59,12 @@ export function ActionsSettingsSection() {
         label="Swipe right"
         description="What swiping a message to the right does on touch screens."
         choices={SWIPES}
+      />
+      <PreferenceChoiceGroup
+        field="composeFormat"
+        label="Compose format"
+        description="How new messages are written."
+        choices={COMPOSE_FORMAT}
       />
       <PreferenceChoiceGroup
         field="shortcuts"

@@ -34,6 +34,12 @@ type ResizeHandleProps = Omit<
    * pane grows as the handle moves right; "start": it grows moving left.
    */
   side?: "start" | "end"
+  /**
+   * "vertical" (default): a line between panes side by side, dragged left and right.
+   * "horizontal": a line between stacked panes, dragged up and down (the value is then
+   * the resized pane's height; ArrowDown/ArrowUp step it).
+   */
+  orientation?: "vertical" | "horizontal"
 }
 
 type Drag = {
@@ -61,6 +67,7 @@ function ResizeHandle({
   onChange,
   onCommit,
   side = "end",
+  orientation = "vertical",
   className,
   onPointerDown,
   onPointerMove,
@@ -78,6 +85,7 @@ function ResizeHandle({
   const keyPending = React.useRef<number | null>(null)
   const commitRef = React.useRef(onCommit)
   const sign = side === "end" ? 1 : -1
+  const across = orientation === "horizontal"
 
   React.useEffect(() => {
     commitRef.current = onCommit
@@ -121,13 +129,13 @@ function ResizeHandle({
     event.currentTarget.setPointerCapture(event.pointerId)
     drag.current = {
       pointerId: event.pointerId,
-      startX: event.clientX,
+      startX: across ? event.clientY : event.clientX,
       startWidth: value,
       width: value,
       cursor: document.body.style.cursor,
       userSelect: document.body.style.userSelect,
     }
-    document.body.style.cursor = "col-resize"
+    document.body.style.cursor = across ? "row-resize" : "col-resize"
     document.body.style.userSelect = "none"
     document.body.classList.add(DRAGGING_BODY_CLASS)
     setDragging(true)
@@ -138,7 +146,7 @@ function ResizeHandle({
     const d = drag.current
     if (!d || d.pointerId !== event.pointerId) return
     const next = clamp(
-      d.startWidth + sign * (event.clientX - d.startX),
+      d.startWidth + sign * ((across ? event.clientY : event.clientX) - d.startX),
       min,
       max
     )
@@ -184,10 +192,10 @@ function ResizeHandle({
     const step = event.shiftKey ? STEP_LARGE : STEP
     let next: number
     switch (event.key) {
-      case "ArrowRight":
+      case across ? "ArrowDown" : "ArrowRight":
         next = current + sign * step
         break
-      case "ArrowLeft":
+      case across ? "ArrowUp" : "ArrowLeft":
         next = current - sign * step
         break
       case "Home":
@@ -231,17 +239,25 @@ function ResizeHandle({
       data-slot="resize-handle"
       data-dragging={dragging ? "" : undefined}
       role="separator"
-      aria-orientation="vertical"
+      aria-orientation={orientation}
       aria-valuenow={Math.round(value)}
       aria-valuemin={min}
       aria-valuemax={max}
       tabIndex={0}
       className={cn(
-        "group/resize relative z-10 -mx-1 w-2 shrink-0 cursor-col-resize touch-none self-stretch outline-none select-none",
-        "before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-transparent",
+        across
+          ? [
+              "group/resize relative z-10 -my-1 h-2 shrink-0 cursor-row-resize touch-none self-stretch outline-none select-none",
+              "before:absolute before:inset-x-0 before:top-1/2 before:h-px before:-translate-y-1/2 before:bg-transparent",
+              "after:absolute after:inset-x-0 after:inset-y-0 pointer-coarse:after:-inset-y-[18px]",
+            ]
+          : [
+              "group/resize relative z-10 -mx-1 w-2 shrink-0 cursor-col-resize touch-none self-stretch outline-none select-none",
+              "before:absolute before:inset-y-0 before:left-1/2 before:w-px before:-translate-x-1/2 before:bg-transparent",
+              "after:absolute after:inset-y-0 after:inset-x-0 pointer-coarse:after:-inset-x-[18px]",
+            ],
         "hover:before:bg-ring focus-visible:before:bg-ring data-dragging:before:bg-ring",
         "focus-visible:ring-3 focus-visible:ring-ring",
-        "after:absolute after:inset-y-0 after:inset-x-0 pointer-coarse:after:-inset-x-[18px]",
         className
       )}
       onPointerDown={handlePointerDown}
@@ -257,7 +273,10 @@ function ResizeHandle({
       {/* The grip: a short bar on the line while hovered, focused or dragged. */}
       <span
         aria-hidden="true"
-        className="pointer-events-none absolute top-1/2 left-1/2 h-8 w-1 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ring opacity-0 transition-opacity group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 group-data-dragging/resize:opacity-100"
+        className={cn(
+          "pointer-events-none absolute top-1/2 left-1/2 -translate-x-1/2 -translate-y-1/2 rounded-full bg-ring opacity-0 transition-opacity group-hover/resize:opacity-100 group-focus-visible/resize:opacity-100 group-data-dragging/resize:opacity-100",
+          across ? "h-1 w-8" : "h-8 w-1"
+        )}
       />
     </div>
   )

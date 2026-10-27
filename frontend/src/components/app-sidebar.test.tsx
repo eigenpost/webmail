@@ -147,7 +147,9 @@ describe('AppSidebar', () => {
     }
     expect(screen.getByRole('button', { name: 'Inbox, 5 unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Projects, 3 unread' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Drafts' })).toBeInTheDocument()
+    // Drafts shows how many there are, not unread (spec 021, owner).
+    expect(list.getByText('10')).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Drafts, 10 drafts' })).toBeInTheDocument()
   })
 
   it('caps an expanded count at 99+', () => {

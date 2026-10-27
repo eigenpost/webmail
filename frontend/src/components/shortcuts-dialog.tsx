@@ -22,7 +22,9 @@ interface Shortcut {
   action: string
 }
 
-// Spec 020 R13: one small set. Arrow keys, Delete and the compose dock's keys work but
+const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
+
+// Spec 020 R13: one small set, plus compose's own keys (spec 021). Arrow keys, Delete and the compose dock's keys work but
 // are not listed.
 const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
   {
@@ -39,6 +41,17 @@ const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
       { keys: [{ legend: 'R' }], action: 'Reply' },
       { keys: [{ legend: 'A' }], action: 'Reply all' },
       { keys: [{ legend: 'F' }], action: 'Forward' },
+    ],
+  },
+  {
+    title: 'Compose',
+    shortcuts: [
+      { keys: [{ legend: MOD_KEY }, { legend: 'Enter' }], action: 'Send' },
+      { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'Minimise' },
+      {
+        keys: [{ legend: 'Ctrl' }, { legend: 'Alt' }, { legend: '←↑→↓', name: 'an arrow key' }],
+        action: 'Swap with the tile that way',
+      },
     ],
   },
   {

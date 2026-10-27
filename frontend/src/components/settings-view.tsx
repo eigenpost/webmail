@@ -28,6 +28,7 @@ import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
+import { SignaturesSettingsSection } from '@/components/signatures-settings-section'
 import { TrustedSendersSection } from '@/components/trusted-senders-section'
 import { TwoFactorSettings } from '@/components/two-factor-settings'
 import { buttonVariants } from '@/components/ui/button'
@@ -38,7 +39,7 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
+  | 'accounts' | 'signatures' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -52,6 +53,7 @@ export function SettingsView() {
     { id: 'reading', label: 'Reading' },
     { id: 'actions', label: 'Actions' },
     { id: 'accounts', label: 'Accounts' },
+    { id: 'signatures', label: 'Signatures' },
     { id: 'folders', label: 'Folders' },
     { id: 'notifications', label: 'Notifications' },
     { id: 'trusted-senders', label: 'Trusted senders' },
@@ -107,6 +109,7 @@ export function SettingsView() {
           {tab === 'reading' && <ReadingSettingsSection />}
           {tab === 'actions' && <ActionsSettingsSection />}
           {tab === 'accounts' && <AccountSettingsSection />}
+          {tab === 'signatures' && <SignaturesSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}
           {tab === 'trusted-senders' && <TrustedSendersSection />}

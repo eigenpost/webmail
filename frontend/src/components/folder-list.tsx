@@ -126,15 +126,17 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
         const isSelected = folder.name === selectedFolder
         const role = folderRole(folder.name, folder.attributes)
         const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
-        const unread = unreadCounts && showsUnreadCount(role) ? folder.unseen : 0
+        // Drafts shows how many there are (they are never unread), as most mail apps do.
+        const drafts = role === 'drafts'
+        const unread = unreadCounts ? (drafts ? folder.exists : showsUnreadCount(role) ? folder.unseen : 0) : 0
         const label = folderDisplayName(folder.name, role)
         const count = unread > 99 ? '99+' : String(unread)
         return (
-          <SidebarMenuItem key={folder.name} className={cn(iconOnly && 'flex flex-col items-center')}>
+          <SidebarMenuItem key={folder.name} className={cn(iconOnly && 'relative flex flex-col items-center')}>
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              aria-label={unread > 0 ? `${label}, ${unread} unread` : label}
+              aria-label={unread > 0 ? `${label}, ${unread} ${drafts ? (unread === 1 ? 'draft' : 'drafts') : 'unread'}` : label}
               render={folderHref ? <a href={folderHref(folder.name)} /> : undefined}
               onClick={(event: MouseEvent) => {
                 if (folderHref && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
@@ -150,14 +152,24 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
               {!iconOnly && <span title={label !== folder.name ? folder.name : undefined}>{label}</span>}
             </SidebarMenuButton>
             {!iconOnly && unread > 0 && (
-              <SidebarMenuBadge aria-hidden="true" className="top-2 right-1.5 text-xs compact:not-pointer-coarse:top-1.5">
+              <SidebarMenuBadge
+                aria-hidden="true"
+                className={cn(
+                  'top-2 right-1.5 text-xs compact:not-pointer-coarse:top-1.5',
+                  drafts && 'font-normal text-muted-foreground',
+                )}
+              >
                 {count}
               </SidebarMenuBadge>
             )}
             {iconOnly && unread > 0 && (
               <span
                 aria-hidden="true"
-                className="pointer-events-none mt-0.5 mb-1 flex h-4 min-w-5 items-center justify-center rounded-full bg-primary px-1 text-xs leading-none font-semibold text-primary-foreground tabular-nums"
+                // On the icon's top-right corner, cut out from it by a ring in the rail's colour.
+                className={cn(
+                  'pointer-events-none absolute -top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums ring-2 ring-sidebar',
+                  drafts ? 'bg-muted text-muted-foreground' : 'bg-primary font-semibold text-primary-foreground',
+                )}
               >
                 {count}
               </span>

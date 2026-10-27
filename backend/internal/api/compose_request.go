@@ -4,6 +4,7 @@ import (
 	"encoding/base64"
 	"encoding/json"
 	"errors"
+	"fmt"
 	"net/http"
 	"strings"
 
@@ -46,6 +47,11 @@ type composeRequestBody struct {
 	// (forward as attachment, specs/018 contracts/reply-forward.md).
 	// Accepted by send and drafts; checked by validateAttachOriginal.
 	AttachOriginal *composeAttachOriginal `json:"attachOriginal,omitempty"`
+
+	// KeepAttachments names parts of the draft being replaced (PUT) or
+	// sent (draftUid) to carry into the new message, streamed from IMAP
+	// (specs/021 contracts/compose-api.md). Checked by checkKept.
+	KeepAttachments []string `json:"keepAttachments,omitempty"`
 }
 
 // composeAttachOriginal identifies the message to attach by the 012
@@ -122,6 +128,34 @@ type composeAttachmentRequest struct {
 	Filename      string `json:"filename"`
 	MIMEType      string `json:"mimeType"`
 	ContentBase64 string `json:"contentBase64"`
+	// ContentID makes the attachment an inline part (specs/021 R4),
+	// checked by validateContentIDs.
+	ContentID *string `json:"contentId,omitempty"`
+}
+
+// maxContentIDLength bounds an inline attachment's Content-ID.
+const maxContentIDLength = 250
+
+// validateContentIDs returns the field and reason of the first invalid
+// contentId, or "" when all are absent or valid: 1-250 printable ASCII
+// characters without "<", ">" or a space (contracts/compose-api.md).
+func validateContentIDs(attachments []composeAttachmentRequest) (field, reason string) {
+	for i, a := range attachments {
+		if a.ContentID == nil {
+			continue
+		}
+		field = fmt.Sprintf("attachments[%d].contentId", i)
+		id := *a.ContentID
+		if id == "" || len(id) > maxContentIDLength {
+			return field, field + " must be 1-250 characters"
+		}
+		for _, c := range []byte(id) {
+			if c <= ' ' || c > '~' || c == '<' || c == '>' {
+				return field, field + " must be printable ASCII without <, > or spaces"
+			}
+		}
+	}
+	return "", ""
 }
 
 // decodeComposeBody decodes r's JSON body into dst, enforcing
@@ -156,7 +190,29 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
+	if field, reason := validateContentIDs(dst.Attachments); reason != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": reason,
+			"field":   field,
+		})
+		return false
+	}
 	return true
+}
+
+// rejectKeepAttachments writes 400 naming keepAttachments and returns
+// false when a request that has no draft to keep from carries it.
+func rejectKeepAttachments(w http.ResponseWriter, req *composeRequestBody) bool {
+	if len(req.KeepAttachments) == 0 {
+		return true
+	}
+	writeJSON(w, http.StatusBadRequest, map[string]any{
+		"error":   "invalid_request",
+		"message": "keepAttachments needs a draft to keep from (PUT /drafts/{uid}, or send with draftUid)",
+		"field":   "keepAttachments",
+	})
+	return false
 }
 
 // toOutgoingMessage maps the request body onto smtp.OutgoingMessage. Each
@@ -181,12 +237,16 @@ func toOutgoingMessage(req composeRequestBody) smtp.OutgoingMessage {
 	}
 	msg.References = req.References
 	for _, a := range req.Attachments {
-		msg.Attachments = append(msg.Attachments, smtp.Attachment{
+		att := smtp.Attachment{
 			Filename: a.Filename,
 			MIMEType: a.MIMEType,
 			Content:  base64.NewDecoder(base64.StdEncoding, strings.NewReader(a.ContentBase64)),
 			Size:     int64(base64.StdEncoding.DecodedLen(len(a.ContentBase64))),
-		})
+		}
+		if a.ContentID != nil {
+			att.ContentID = *a.ContentID
+		}
+		msg.Attachments = append(msg.Attachments, att)
 	}
 	return msg
 }

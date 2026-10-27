@@ -3,7 +3,7 @@
  * every account with its primary/active/needs-update badges (FR-009), and Add account.
  * A row expands in place at `/settings/accounts/:accountId` (spec 020 R10; the sidebar's
  * account card links there, and the old `/accounts/:id` redirects there) to Switch to,
- * Update password and Remove.
+ * Update password, Remove and the account's default signatures (spec 021).
  *
  * Removal: never for the primary account (FR-012; the backend also refuses with
  * `primary_account_immutable`), and removing the active account switches to the
@@ -15,13 +15,16 @@ import { ChevronDownIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNotify } from '@/context/notify-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
+import { useSignatures } from '@/hooks/use-signatures'
 import { accountAddress } from '@/lib/account-address'
-import { ApiError, removeAccount } from '@/lib/api'
-import type { AccountListItem } from '@/lib/api-types'
+import { ApiError, removeAccount, setSignatureDefaults } from '@/lib/api'
+import type { AccountListItem, Signature } from '@/lib/api-types'
 import { cn } from '@/lib/utils'
 
 export function AccountSettingsSection() {
@@ -29,6 +32,7 @@ export function AccountSettingsSection() {
   const [addOpen, setAddOpen] = useState(false)
   const { data: accounts, loading, error, refetch } = useAccounts()
   const { activeAccountId, setActiveAccountId } = useSession()
+  const { data: signatures } = useSignatures()
   const navigate = useNavigate()
 
   /** Expands `id`'s row, or with `null` collapses it, in place of this entry. */
@@ -64,6 +68,7 @@ export function AccountSettingsSection() {
               key={account.id}
               account={account}
               accounts={accounts}
+              signatures={signatures ?? []}
               isActive={activeAccountId === account.id}
               expanded={expandedId === account.id}
               onToggle={() => expand(expandedId === account.id ? null : account.id)}
@@ -99,6 +104,8 @@ export function AccountSettingsSection() {
 interface AccountRowProps {
   account: AccountListItem
   accounts: AccountListItem[]
+  /** The person's signatures, for the defaults. */
+  signatures: Signature[]
   isActive: boolean
   expanded: boolean
   onToggle: () => void
@@ -108,7 +115,7 @@ interface AccountRowProps {
   onRemoved: (primaryId: string | null) => void
 }
 
-function AccountRow({ account, accounts, isActive, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
+function AccountRow({ account, accounts, signatures, isActive, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
   const notify = useNotify()
   const [removing, setRemoving] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
@@ -173,6 +180,15 @@ function AccountRow({ account, accounts, isActive, expanded, onToggle, onSwitch,
               {removing ? 'Removing…' : 'Remove'}
             </Button>
           )}
+          {signatures.length > 0 && (
+            <fieldset className="mt-2 w-full">
+              <legend className="mb-2 text-sm font-medium">Signature</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <SignatureDefault account={account} kind="new" signatures={signatures} onUpdated={onUpdated} />
+                <SignatureDefault account={account} kind="reply" signatures={signatures} onUpdated={onUpdated} />
+              </div>
+            </fieldset>
+          )}
         </div>
       )}
 
@@ -184,5 +200,65 @@ function AccountRow({ account, accounts, isActive, expanded, onToggle, onSwitch,
         onUpdated={onUpdated}
       />
     </li>
+  )
+}
+
+/** Value of the None choice in the signature selects. */
+const NO_SIGNATURE = 'none'
+
+interface SignatureDefaultProps {
+  account: AccountListItem
+  kind: 'new' | 'reply'
+  signatures: Signature[]
+  onUpdated: () => void
+}
+
+/** The account's default signature for new messages or for replies and forwards (specs/021). */
+function SignatureDefault({ account, kind, signatures, onUpdated }: SignatureDefaultProps) {
+  const notify = useNotify()
+  const id = `account-${account.id}-signature-${kind}`
+  const current = (kind === 'new' ? account.newSignatureId : account.replySignatureId) ?? null
+  const [value, setValue] = useState(current)
+  const name = (signatureId: string | null) =>
+    signatures.find((signature) => signature.id === signatureId)?.name ?? 'None'
+
+  async function choose(next: string | null) {
+    const previous = value
+    setValue(next)
+    try {
+      await setSignatureDefaults(account.id, {
+        newSignatureId: kind === 'new' ? next : (account.newSignatureId ?? null),
+        replySignatureId: kind === 'reply' ? next : (account.replySignatureId ?? null),
+      })
+      onUpdated()
+    } catch (err) {
+      console.warn('signature default not saved', err)
+      setValue(previous)
+      notify({ tone: 'danger', text: 'Signature not saved' })
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{kind === 'new' ? 'New messages' : 'Replies and forwards'}</Label>
+      <Select
+        value={value ?? NO_SIGNATURE}
+        onValueChange={(next) => {
+          if (typeof next === 'string') void choose(next === NO_SIGNATURE ? null : next)
+        }}
+      >
+        <SelectTrigger id={id} size="sm" className="w-full">
+          <SelectValue>{() => name(value)}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_SIGNATURE}>None</SelectItem>
+          {signatures.map((signature) => (
+            <SelectItem key={signature.id} value={signature.id}>
+              {signature.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
   )
 }

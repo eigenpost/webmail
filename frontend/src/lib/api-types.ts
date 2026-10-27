@@ -240,6 +240,8 @@ export interface SendMessageAttachment {
   filename: string
   mimeType: string
   contentBase64: string
+  /** Makes it an inline part the HTML references as `cid:` (specs/021 contracts/compose-api.md). */
+  contentId?: string
 }
 
 export interface SendMessageRequest {
@@ -261,6 +263,8 @@ export interface SendMessageRequest {
   origin?: MessageOrigin
   /** Send and drafts: the original attached whole as `message/rfc822` (forward as attachment). */
   attachOriginal?: MessageRef
+  /** PUT /drafts/{uid}, or send with `draftUid`: part paths of that draft to keep (specs/021). */
+  keepAttachments?: string[]
 }
 
 /** One message by its 012 identity: its folder, UID and the folder's UIDVALIDITY. */
@@ -282,6 +286,27 @@ export interface MessageOrigin extends MessageRef {
 export interface SavedDraftResponse {
   uid: number
   folder: string
+  /** PUT only: whether the replaced draft was removed. */
+  previousRemoved?: boolean
+  /** The saved draft's attachment and inline parts, for the next save's `keepAttachments` (specs/021). */
+  attachments: DraftAttachment[]
+}
+
+/** One attachment or inline part of a saved draft (specs/021 contracts/compose-api.md). */
+export interface DraftAttachment {
+  path: string
+  filename: string
+  mimeType: string
+  size: number
+  contentId: string | null
+}
+
+/** One person from the account's recent mail, for address suggestions (specs/021). */
+export interface Correspondent {
+  name: string
+  address: string
+  sent: number
+  received: number
 }
 
 export interface SendMessageResponse {
@@ -363,6 +388,19 @@ export interface AccountListItem {
   address?: string
   isPrimary: boolean
   credentialStatus: 'ok' | 'needs_update'
+  /** The account's default signature for new messages, `null` for none (specs/021). */
+  newSignatureId?: string | null
+  /** The account's default signature for replies and forwards, `null` for none. */
+  replySignatureId?: string | null
+}
+
+/** One of the person's named signatures (specs/021 contracts/compose-api.md "Signatures").
+ * Pictures are `data:` URLs inside `html`. */
+export interface Signature {
+  id: string
+  name: string
+  html: string
+  updatedAt: string
 }
 
 /**
@@ -434,6 +472,8 @@ export interface MessageStructureHeaders {
   inReplyTo?: string
   references?: string
   replyTo?: string
+  /** Only on stored copies (drafts, Sent): a reopened draft keeps its Bcc (specs/021). */
+  bcc?: string
 }
 
 /** `text`/`html`: the body to show; `inline`: an embedded image; `attachment`: the rest. */

@@ -85,6 +85,8 @@ var preferenceVectors = []struct {
 	{name: "bad undo seconds", body: `{"undoSeconds":7}`, field: "undoSeconds"},
 	{name: "swipes", body: `{"swipeLeft":"delete","swipeRight":"none"}`, want: `{"swipeLeft":"delete","swipeRight":"none"}`},
 	{name: "bad confirm delete", body: `{"confirmDelete":"sometimes"}`, field: "confirmDelete"},
+	{name: "compose format", body: `{"composeFormat":"plain"}`, want: `{"composeFormat":"plain"}`},
+	{name: "bad compose format", body: `{"composeFormat":"html"}`, field: "composeFormat"},
 
 	// Edge cases beyond the contract table.
 	{name: "document exactly 4096", body: bigUnknown(MaxPreferencesBytes), want: bigUnknown(MaxPreferencesBytes)},

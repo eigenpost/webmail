@@ -31,6 +31,29 @@ func (e *ErrTwoFactorRequired) Error() string {
 // force/override path.
 var ErrPrimaryAccountImmutable = fmt.Errorf("auth: primary mail account cannot be removed")
 
+// ErrMailAccountNotFound means the account doesn't exist or isn't the
+// caller's (the API answers 404 for both, research.md §9).
+var ErrMailAccountNotFound = fmt.Errorf("auth: mail account not found")
+
+// ErrSignatureNotFound means the signature doesn't exist or isn't the
+// caller's (specs/021 contracts/compose-api.md).
+var ErrSignatureNotFound = fmt.Errorf("auth: signature not found")
+
+// ErrTooManySignatures means the User already has MaxSignatures.
+var ErrTooManySignatures = fmt.Errorf("auth: at most %d signatures", MaxSignatures)
+
+// SignatureFieldError names the request field holding a signature id that
+// isn't one of the caller's (specs/021 contracts/compose-api.md).
+type SignatureFieldError struct {
+	Field string
+}
+
+func (e *SignatureFieldError) Error() string {
+	return "auth: " + e.Field + " is not one of the user's signatures"
+}
+
+func (e *SignatureFieldError) Unwrap() error { return ErrSignatureNotFound }
+
 // ErrNotAdministrator is returned by AdminDisableTwoFactor/
 // ListRecoveryActions when the calling User does not have the
 // administrator role (FR-019).

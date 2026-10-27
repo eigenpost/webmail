@@ -15,7 +15,7 @@ function rows(group: HTMLElement): string[] {
 }
 
 describe('ShortcutsDialog (spec 020 R13)', () => {
-  it('lists exactly the four groups, in order', () => {
+  it('lists exactly the five groups, in order', () => {
     render(<ShortcutsDialog open onOpenChange={vi.fn()} />)
 
     const dialog = screen.getByRole('dialog', { name: 'Keyboard shortcuts' })
@@ -23,12 +23,14 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
     expect(groups.map((group) => group.getAttribute('aria-labelledby'))).toEqual([
       'shortcuts-move',
       'shortcuts-write',
+      'shortcuts-compose',
       'shortcuts-act',
       'shortcuts-find',
     ])
     expect(within(dialog).getAllByRole('heading', { level: 3 }).map((h) => h.textContent)).toEqual([
       'Move',
       'Write',
+      'Compose',
       'Act',
       'Find',
     ])
@@ -41,6 +43,12 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
     // Esc's legend is "Esc", spoken "Escape".
     expect(rows(group('Move'))).toEqual(['J K → Next, previous message', 'EscEscape → Close'])
     expect(rows(group('Write'))).toEqual(['C → New message', 'R → Reply', 'A → Reply all', 'F → Forward'])
+    // Compose's own keys (spec 021).
+    expect(rows(group('Compose'))).toEqual([
+      'Ctrl Enter → Send',
+      'EscEscape → Minimise',
+      'Ctrl Alt ←↑→↓an arrow key → Swap with the tile that way',
+    ])
     expect(rows(group('Act'))).toEqual([
       'E → Archive',
       '# → Delete',
@@ -64,8 +72,12 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
 
     const dialog = screen.getByRole('dialog')
     expect(dialog).not.toHaveTextContent(/long press|tap|swipe|touch/i)
-    expect(dialog).not.toHaveTextContent(/arrow|↑|↓|Home|End|Delete key|Enter/i)
-    expect(within(dialog).queryByRole('heading', { name: /anywhere|message list|compose|touch/i })).toBeNull()
+    // Arrow keys and Enter appear only in the Compose group (spec 021).
+    const others = screen
+      .getAllByRole('region')
+      .filter((region) => region.getAttribute('aria-labelledby') !== 'shortcuts-compose')
+    for (const region of others) expect(region).not.toHaveTextContent(/arrow|↑|↓|Home|End|Delete key|Enter/i)
+    expect(within(dialog).queryByRole('heading', { name: /anywhere|message list|touch/i })).toBeNull()
   })
 
   it('renders nothing while closed', () => {

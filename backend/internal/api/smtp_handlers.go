@@ -76,6 +76,9 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 			})
 			return
 		}
+		if req.DraftUID == nil && !rejectKeepAttachments(w, &req) {
+			return
+		}
 
 		msg := toOutgoingMessage(req)
 		// Fixed up front so the Sent copy composed after delivery carries
@@ -99,45 +102,48 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 			return
 		}
 
-		// A forward as attachment needs IMAP before delivery: the original
-		// is checked (409/404) before anything is sent, and streamed into
-		// the message as Send composes it.
+		// A forward as attachment or kept draft attachments need IMAP
+		// before delivery: they are checked (409/404/400) before anything
+		// is sent, and streamed into the message as Send composes it.
 		var engine imap.Engine
 		var engineErr error
-		var original *originalSource
-		if req.AttachOriginal != nil {
+		var extras composeExtras
+		if needsEngine(req) {
 			engine, err = resolveIMAP(r.Context(), accountID)
 			if err != nil {
 				writeImapError(w, r, err)
 				return
 			}
 			defer closeEngine(r.Context(), engine)
-			original, err = checkOriginal(r.Context(), engine, *req.AttachOriginal)
-			if err != nil {
-				writeImapError(w, r, err)
+			var keepFrom uint32
+			if req.DraftUID != nil {
+				keepFrom = *req.DraftUID
+			}
+			if err := extras.check(r.Context(), engine, req, keepFrom); err != nil {
+				if !writeKeptPathError(w, err) {
+					writeDraftError(w, r, err)
+				}
 				return
 			}
-			defer original.release()
-			msg.Attachments = append(msg.Attachments, original.attachment(r.Context()))
+			defer extras.release()
+			extras.add(r.Context(), &msg)
 		}
 
 		result, err := sender.Send(r.Context(), cfg, msg)
 		if err != nil {
 			// No recipient accepted (or delivery never started): nothing is
 			// written to Sent and any draft is left untouched (FR-012).
-			if original != nil && original.err() != nil {
-				// The original failed while composing, before any SMTP
+			if extras.err() != nil {
+				// A streamed part failed while composing, before any SMTP
 				// command: answer with that failure.
-				writeImapError(w, r, original.err())
+				writeImapError(w, r, extras.err())
 				return
 			}
 			writeSmtpError(w, r, err)
 			return
 		}
-		if original != nil {
-			// Send has composed the message: free the session now.
-			original.release()
-		}
+		// Send has composed the message: free the session now.
+		extras.release()
 
 		resp := sendMessageResponseBody{
 			Accepted:  result.Accepted,
@@ -156,7 +162,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 
 		// The Sent copy comes first, so a resumed draft is only removed
 		// after its content is safely in Sent (or the provider files it).
-		resp.SentCopy, resp.SentCopyError = saveSentCopy(r, engine, engineErr, req, msg, original)
+		resp.SentCopy, resp.SentCopyError = saveSentCopy(r, engine, engineErr, req, msg, &extras)
 
 		if req.DraftUID != nil {
 			removed := false
@@ -187,10 +193,10 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 // outcome and, for "failed", a short reason for the client to show. It
 // never fails the send.
 //
-// original, when set, is fetched again into the copy: Send consumed its
-// first stream, and composing twice keeps one whole message in memory
-// rather than a buffered original next to it.
-func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage, original *originalSource) (outcome, reason string) {
+// extras (an attached original, kept draft attachments) are fetched again
+// into the copy: Send consumed their first streams, and composing twice
+// keeps one whole message in memory rather than buffered parts next to it.
+func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage, extras *composeExtras) (outcome, reason string) {
 	if engineErr != nil {
 		return sentCopyFailed, "mail server unavailable: " + engineErr.Error()
 	}
@@ -206,13 +212,9 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 	// Send consumed sent's attachment readers; toOutgoingMessage builds
 	// fresh ones from the same request strings.
 	stored := toOutgoingMessage(req)
-	if original != nil {
-		stored.Attachments = append(stored.Attachments, original.attachment(r.Context()))
-	}
+	extras.add(r.Context(), &stored)
 	raw, err := smtp.ComposeStored(stored, sent.MessageID, sent.Date)
-	if original != nil {
-		original.release()
-	}
+	extras.release()
 	if err != nil {
 		return sentCopyFailed, "could not compose the Sent copy: " + err.Error()
 	}

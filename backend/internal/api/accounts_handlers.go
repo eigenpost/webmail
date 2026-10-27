@@ -16,15 +16,59 @@ import (
 // cmd/server/main.go's wiring, tasks.md T027/T033); userID scoping for all
 // four is enforced by auth.Service itself (research.md §7), not
 // re-derived here.
-func NewAccountsHandlers(service auth.Service) http.Handler {
+func NewAccountsHandlers(service auth.Service, opts ...AccountsOption) http.Handler {
+	var o accountsOptions
+	for _, opt := range opts {
+		opt(&o)
+	}
+	if o.changed == nil {
+		o.changed = func(string) {}
+	}
 	mux := http.NewServeMux()
 
 	mux.HandleFunc("GET /api/v1/accounts", handleListAccounts(service))
 	mux.HandleFunc("POST /api/v1/accounts", handleAddAccount(service))
-	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}", handleRemoveAccount(service))
-	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/credentials", handleUpdateCredentials(service))
+	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}", afterSuccess(handleRemoveAccount(service), o.changed))
+	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/credentials", afterSuccess(handleUpdateCredentials(service), o.changed))
+	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/signature-defaults", handleSetSignatureDefaults(service))
 
 	return mux
+}
+
+// AccountsOption configures NewAccountsHandlers.
+type AccountsOption func(*accountsOptions)
+
+type accountsOptions struct {
+	changed func(accountID string)
+}
+
+// WithAccountChanged calls fn with the account ID after an account is
+// removed or its credentials are updated, so caches keyed by account
+// (correspondents, specs/021) drop it.
+func WithAccountChanged(fn func(accountID string)) AccountsOption {
+	return func(o *accountsOptions) { o.changed = fn }
+}
+
+// afterSuccess runs h and then, when it answered 2xx, changed(accountID).
+func afterSuccess(h http.HandlerFunc, changed func(string)) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		rec := &statusRecorder{ResponseWriter: w, status: http.StatusOK}
+		h(rec, r)
+		if rec.status >= 200 && rec.status < 300 {
+			changed(r.PathValue("accountID"))
+		}
+	}
+}
+
+// statusRecorder notes the status a handler writes.
+type statusRecorder struct {
+	http.ResponseWriter
+	status int
+}
+
+func (s *statusRecorder) WriteHeader(code int) {
+	s.status = code
+	s.ResponseWriter.WriteHeader(code)
 }
 
 // accountSummaryResponse mirrors one entry of contracts/auth-api.md's
@@ -39,6 +83,10 @@ type accountSummaryResponse struct {
 	// contracts/reply-forward.md "GET /api/v1/accounts addition"), omitted
 	// when unknown. Only GET /api/v1/accounts sets it.
 	Address string `json:"address,omitempty"`
+	// NewSignatureID and ReplySignatureID are the account's default
+	// signatures, null for none (specs/021 contracts/compose-api.md).
+	NewSignatureID   *string `json:"newSignatureId"`
+	ReplySignatureID *string `json:"replySignatureId"`
 }
 
 func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
@@ -47,6 +95,55 @@ func toAccountSummaryResponse(a auth.AccountSummary) accountSummaryResponse {
 		IMAPUsername:     a.IMAPUsername,
 		IsPrimary:        a.IsPrimary,
 		CredentialStatus: a.CredentialStatus,
+		NewSignatureID:   a.NewSignatureID,
+		ReplySignatureID: a.ReplySignatureID,
+	}
+}
+
+// handleSetSignatureDefaults serves PUT
+// /api/v1/accounts/{accountID}/signature-defaults (specs/021
+// contracts/compose-api.md "Signatures").
+func handleSetSignatureDefaults(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+
+		var body struct {
+			NewSignatureID   *string `json:"newSignatureId"`
+			ReplySignatureID *string `json:"replySignatureId"`
+		}
+		if !decodeJSON(w, r, &body, invalidRequestBody) {
+			return
+		}
+		// In request order, so two bad ids always name the first.
+		for _, f := range []struct {
+			field string
+			id    *string
+		}{{"newSignatureId", body.NewSignatureID}, {"replySignatureId", body.ReplySignatureID}} {
+			if f.id != nil && !uuidPattern.MatchString(*f.id) {
+				writeSignatureFieldError(w, f.field, f.field+" is not one of your signatures")
+				return
+			}
+		}
+
+		account, err := service.SetAccountSignatureDefaults(r.Context(), user.ID, r.PathValue("accountID"), body.NewSignatureID, body.ReplySignatureID)
+		var fieldErr *auth.SignatureFieldError
+		switch {
+		case errors.As(err, &fieldErr):
+			writeSignatureFieldError(w, fieldErr.Field, fieldErr.Field+" is not one of your signatures")
+		case errors.Is(err, auth.ErrMailAccountNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]any{
+				"error":   "not_found",
+				"message": "account not found",
+			})
+		case err != nil:
+			writeInternalError(w, r, err)
+		default:
+			writeJSON(w, http.StatusOK, toAccountSummaryResponse(account))
+		}
 	}
 }
 

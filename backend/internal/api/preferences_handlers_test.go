@@ -205,6 +205,8 @@ func TestPreferences_ContractVectors(t *testing.T) {
 		{name: "bad undo seconds", patch: `{"undoSeconds":7}`, status: 400, wantField: "undoSeconds"},
 		{name: "swipes", patch: `{"swipeLeft":"delete","swipeRight":"none"}`, status: 200, want: `{"swipeLeft":"delete","swipeRight":"none"}`},
 		{name: "bad confirm delete", patch: `{"confirmDelete":"sometimes"}`, status: 400, wantField: "confirmDelete"},
+		{name: "compose format", patch: `{"composeFormat":"plain"}`, status: 200, want: `{"composeFormat":"plain"}`},
+		{name: "bad compose format", patch: `{"composeFormat":"html"}`, status: 400, wantField: "composeFormat"},
 		{name: "array body", patch: `[]`, status: 400},
 		{name: "string body", patch: `"x"`, status: 400},
 		{name: "document over 4096", patch: big, status: 400},
