@@ -521,3 +521,39 @@ export interface PreferencesResponse {
   /** `null` when nothing is saved. */
   updatedAt: string | null
 }
+
+/** One row of `GET .../conversations` (specs/022). */
+export interface ConversationRow {
+  /** The newest member in the folder read, as `GET .../messages` returns it. */
+  latest: MessageSummary
+  count: number
+  participants: { name: string; address: string }[]
+  unread: boolean
+  flagged: boolean
+  hasAttachments: boolean
+  /** Oldest first, Sent included. */
+  members: MessageRef[]
+}
+
+export interface ConversationListResponse {
+  uidValidity: number
+  conversations: ConversationRow[]
+  /** Opaque cursor for the next page; absent on the last. */
+  nextBefore?: string
+}
+
+/** One member of `GET .../messages/{uid}/conversation` (specs/022). */
+export interface ConversationMember extends MessageRef {
+  envelope: Envelope
+  flags: string[]
+  snippet: string
+  hasAttachments: boolean
+  messageId: string
+  inReplyTo: string
+}
+
+export interface ConversationResponse {
+  members: ConversationMember[]
+  /** Only the newest 200 members came back. */
+  truncated?: boolean
+}

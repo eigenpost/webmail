@@ -51,6 +51,8 @@ export interface KnownPreferences {
   swipeRight?: SwipeAction
   shortcuts?: boolean
   composeFormat?: ComposeFormat
+  /** Group replies into conversations (specs/022); off is one row per message. */
+  conversations?: boolean
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -92,6 +94,7 @@ export const DEFAULT_PREFERENCES = {
   swipeRight: 'read',
   shortcuts: true,
   composeFormat: 'rich',
+  conversations: true,
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
@@ -124,6 +127,7 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   swipeRight: SWIPE_ACTIONS,
   shortcuts: 'boolean',
   composeFormat: ['rich', 'plain'],
+  conversations: 'boolean',
 }
 
 function isKnownField(key: string): key is PreferenceField {

@@ -44,6 +44,12 @@ export function ReadingSettingsSection() {
     <div className="flex max-w-xl flex-col gap-6">
       <h2 className="text-lg font-semibold">Reading</h2>
       <PreferenceChoiceGroup
+        field="conversations"
+        label="Conversations"
+        description="Group replies into conversations."
+        choices={ON_OFF}
+      />
+      <PreferenceChoiceGroup
         field="markRead"
         label="Mark as read"
         description="When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."
