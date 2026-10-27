@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { buildCsp, buildMailDocument, findCidReferences, normalizeCid, sanitizeMail } from '@/lib/sanitize-mail'
+import { buildCsp, buildMailDocument, findCidReferences, normalizeCid, quoteForSending, sanitizeMail } from '@/lib/sanitize-mail'
 
 const parse = (html: string) => new DOMParser().parseFromString(html, 'text/html')
 
@@ -555,5 +555,24 @@ describe('frame base style (spec 019 R3/R4)', () => {
       .join(';')
     expect(declarations).toMatch(/scrollbar-color:rgb\(128 128 128\/\.5\) transparent/)
     expect(declarations).toContain('scrollbar-width:thin')
+  })
+})
+
+// specs/021-rich-compose/contracts/ui.md "Outgoing quote vectors". `restoreRemote` was not
+// built: `quoteForSending` sanitizes again with remote and `cid:` references kept (R3).
+describe('quoteForSending (contract vectors)', () => {
+  it.each([
+    ['<html><head><style>p{color:red}</style></head><body><p>Hi</p></body></html>', '<p>Hi</p>'],
+    ['<link rel="stylesheet" href="https://example.com/a.css"><p>Hi</p>', '<p>Hi</p>'],
+    ['<p style="color:red">Hi</p>', '<p style="color:red">Hi</p>'],
+    ['<img src="https://example.com/a.png">', '<img src="https://example.com/a.png">'],
+    ['<img src="cid:logo@example.com">', '<img src="cid:logo@example.com">'],
+  ])('%s', (original, written) => {
+    expect(quoteForSending(original)).toBe(written)
+  })
+
+  it('still removes anything executable', () => {
+    const out = quoteForSending('<p onclick="x()">Hi</p><script>alert(1)</script>')
+    expect(out).toBe('<p>Hi</p>')
   })
 })

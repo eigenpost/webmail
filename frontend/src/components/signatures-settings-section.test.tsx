@@ -1,0 +1,147 @@
+import { render, screen, waitFor } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
+import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { NotifyProvider } from '@/components/notice-host'
+import { SignaturesSettingsSection } from '@/components/signatures-settings-section'
+import type { Signature } from '@/lib/api-types'
+
+vi.mock('@/lib/api', async () => {
+  const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
+  return {
+    ...actual,
+    listSignatures: vi.fn(),
+    createSignature: vi.fn(),
+    updateSignature: vi.fn(),
+    deleteSignature: vi.fn(),
+  }
+})
+
+import { ApiError, createSignature, deleteSignature, listSignatures, updateSignature } from '@/lib/api'
+
+// jsdom lays nothing out; ProseMirror measures a Range to scroll the cursor into view.
+function emptyRects(): DOMRectList {
+  const list: DOMRect[] = []
+  return Object.assign(list, { item: (index: number) => list[index] ?? null }) as unknown as DOMRectList
+}
+if (typeof Range.prototype.getClientRects !== 'function') {
+  Range.prototype.getClientRects = emptyRects
+  Range.prototype.getBoundingClientRect = () => new DOMRect()
+}
+
+const FULL: Signature = { id: 's-full', name: 'Full', html: '<p>Alice Example</p>', updatedAt: '2026-10-27T10:00:00Z' }
+
+function renderSection() {
+  return render(
+    <NotifyProvider>
+      <SignaturesSettingsSection />
+    </NotifyProvider>,
+  )
+}
+
+beforeEach(() => {
+  vi.mocked(listSignatures).mockReset().mockResolvedValue([FULL])
+  vi.mocked(createSignature).mockReset()
+  vi.mocked(updateSignature).mockReset()
+  vi.mocked(deleteSignature).mockReset()
+})
+
+describe('SignaturesSettingsSection', () => {
+  it('lists each signature in its own editor', async () => {
+    renderSection()
+
+    expect(await screen.findByLabelText('Name')).toHaveValue('Full')
+    // The editor is a lazy chunk: slow to arrive under a full test run.
+    expect(await screen.findByRole('textbox', { name: 'Signature Full' }, { timeout: 5000 })).toHaveTextContent(
+      'Alice Example',
+    )
+    // Nothing changed yet.
+    expect(screen.getByRole('button', { name: 'Save' })).toBeDisabled()
+  })
+
+  it('New signature creates one with Save, then reloads the list', async () => {
+    const user = userEvent.setup()
+    vi.mocked(createSignature).mockResolvedValue({ id: 's-short', name: 'Short', html: '', updatedAt: '2026-10-27T10:00:00Z' })
+    renderSection()
+    await screen.findByLabelText('Name')
+
+    await user.click(screen.getByRole('button', { name: 'New signature' }))
+    const names = screen.getAllByLabelText('Name')
+    await user.type(names[names.length - 1], '  Short ')
+    const saves = screen.getAllByRole('button', { name: 'Save' })
+    await user.click(saves[saves.length - 1])
+
+    await waitFor(() => expect(createSignature).toHaveBeenCalledWith({ name: 'Short', html: '' }))
+    await waitFor(() => expect(listSignatures).toHaveBeenCalledTimes(2))
+  })
+
+  it('a new signature needs a name', async () => {
+    const user = userEvent.setup()
+    renderSection()
+    await screen.findByLabelText('Name')
+
+    await user.click(screen.getByRole('button', { name: 'New signature' }))
+
+    const saves = screen.getAllByRole('button', { name: 'Save' })
+    expect(saves[saves.length - 1]).toBeDisabled()
+  })
+
+  it('Save updates a renamed signature', async () => {
+    const user = userEvent.setup()
+    vi.mocked(updateSignature).mockResolvedValue({ ...FULL, name: 'Long' })
+    renderSection()
+    const name = await screen.findByLabelText('Name')
+
+    await user.clear(name)
+    await user.type(name, 'Long')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    await waitFor(() => expect(updateSignature).toHaveBeenCalledWith('s-full', { name: 'Long', html: '<p>Alice Example</p>' }))
+  })
+
+  it('a 400 from the server shows "Signature is too long"', async () => {
+    const user = userEvent.setup()
+    vi.mocked(updateSignature).mockRejectedValue(new ApiError({ status: 400, code: 'invalid_request', message: 'html too long' }))
+    renderSection()
+    const name = await screen.findByLabelText('Name')
+
+    await user.type(name, '!')
+    await user.click(screen.getByRole('button', { name: 'Save' }))
+
+    expect(await screen.findByRole('alert')).toHaveTextContent('Signature is too long')
+  })
+
+  it('Delete removes it, then reloads the list', async () => {
+    const user = userEvent.setup()
+    vi.mocked(deleteSignature).mockResolvedValue(undefined)
+    renderSection()
+    await screen.findByLabelText('Name')
+
+    await user.click(screen.getByRole('button', { name: 'Delete' }))
+
+    await waitFor(() => expect(deleteSignature).toHaveBeenCalledWith('s-full'))
+    await waitFor(() => expect(listSignatures).toHaveBeenCalledTimes(2))
+  })
+
+  it('Delete on an unsaved new signature only drops it', async () => {
+    const user = userEvent.setup()
+    renderSection()
+    await screen.findByLabelText('Name')
+
+    await user.click(screen.getByRole('button', { name: 'New signature' }))
+    const deletes = screen.getAllByRole('button', { name: 'Delete' })
+    await user.click(deletes[deletes.length - 1])
+
+    expect(screen.getAllByLabelText('Name')).toHaveLength(1)
+    expect(deleteSignature).not.toHaveBeenCalled()
+  })
+
+  it('offers no New signature at 20', async () => {
+    vi.mocked(listSignatures).mockResolvedValue(
+      Array.from({ length: 20 }, (_, i) => ({ ...FULL, id: `s-${i}`, name: `Sig ${i}` })),
+    )
+    renderSection()
+
+    await waitFor(() => expect(screen.getAllByLabelText('Name')).toHaveLength(20))
+    expect(screen.queryByRole('button', { name: 'New signature' })).not.toBeInTheDocument()
+  })
+})

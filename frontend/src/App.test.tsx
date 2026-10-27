@@ -2375,3 +2375,93 @@ describe('App review follow-up (spec 020 R14)', () => {
     })
   })
 })
+
+describe('App compose tiles (spec 021 R9)', () => {
+  async function openNew(subject: string) {
+    fireEvent.click(screen.getByRole('button', { name: 'New message' }))
+    const subjects = screen.getAllByLabelText('Subject')
+    fireEvent.change(subjects[subjects.length - 1], { target: { value: subject } })
+    return screen.getByRole('dialog', { name: subject })
+  }
+
+  it('opens up to three composes; a fourth is refused with a notice', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    await openNew('One')
+    await openNew('Two')
+    await openNew('Three')
+    fireEvent.click(screen.getByRole('button', { name: 'New message' }))
+
+    expect(screen.getAllByRole('dialog')).toHaveLength(3)
+    expect(screen.getAllByLabelText('Subject').map((field) => (field as HTMLInputElement).value)).toEqual([
+      'One',
+      'Two',
+      'Three',
+    ])
+    expect(await screen.findByText('Close a draft to open another')).toBeInTheDocument()
+  })
+
+  it('each compose is a non-modal dialog named by its subject', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    const pane = await openNew('Plan')
+
+    expect(pane).toHaveAttribute('aria-modal', 'false')
+    // The list beside it stays usable.
+    expect(screen.getByRole('button', { name: 'Open message 1' })).not.toHaveAttribute('inert')
+  })
+
+  it('Esc minimises a compose to a bar; the bar restores it', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    await openNew('Plan')
+
+    fireEvent.keyDown(screen.getByLabelText('Subject'), { key: 'Escape' })
+
+    expect(screen.queryByRole('dialog', { name: 'Plan' })).not.toBeInTheDocument()
+    // Still mounted, with what was typed.
+    expect(screen.getByDisplayValue('Plan')).toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: /^Plan/ }))
+
+    expect(screen.getByRole('dialog', { name: 'Plan' })).toBeInTheDocument()
+    expect(screen.getByLabelText('Subject')).toHaveValue('Plan')
+  })
+
+  it('Minimise and Close are on the title bar', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    const pane = await openNew('Plan')
+
+    fireEvent.click(within(pane).getByRole('button', { name: 'Minimise' }))
+    expect(screen.queryByRole('dialog', { name: 'Plan' })).not.toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Close Plan' }))
+    await waitFor(() => expect(screen.queryByDisplayValue('Plan')).not.toBeInTheDocument())
+  })
+
+  it('Maximise toggles to Restore', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    const pane = await openNew('Plan')
+
+    fireEvent.click(within(pane).getByRole('button', { name: 'Maximise' }))
+
+    expect(within(pane).getByRole('button', { name: 'Restore' })).toBeInTheDocument()
+  })
+
+  it('Ctrl+Enter sends', async () => {
+    const send = vi.fn()
+    vi.mocked(useSendMessage).mockReturnValue({ status: 'idle', result: null, error: null, send, reset: vi.fn() })
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+    await openNew('Plan')
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: 'bob@example.org' } })
+
+    fireEvent.keyDown(screen.getByLabelText('Subject'), { key: 'Enter', ctrlKey: true })
+
+    await waitFor(() => expect(send).toHaveBeenCalledTimes(1))
+    expect(send.mock.calls[0][0]).toMatchObject({ subject: 'Plan', to: ['bob@example.org'] })
+  })
+})

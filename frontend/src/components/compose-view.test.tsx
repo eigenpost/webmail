@@ -32,8 +32,8 @@ function makeResult(overrides: Partial<UseSendMessageResult>): UseSendMessageRes
   }
 }
 
-/** These tests pin plain-text compose (spec 021 keeps it exactly as before); the
- * formatted editor's tests come after the owner's approval (tasks T019). */
+/** These tests pin plain-text compose (spec 021 keeps it exactly as before); formatted
+ * compose, signatures, the quote and autosave are in compose-view-rich.test.tsx. */
 const PLAIN_COMPOSE: PreferencesValue = {
   preferences: { composeFormat: 'plain' },
   setPreference: () => {},

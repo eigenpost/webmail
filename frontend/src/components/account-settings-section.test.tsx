@@ -1,4 +1,5 @@
 import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
@@ -22,12 +23,15 @@ vi.mock('@/lib/api', async () => {
     ...actual,
     removeAccount: vi.fn(),
     updateAccountCredentials: vi.fn(),
+    // No signatures unless a test gives some: the default selects stay hidden.
+    listSignatures: vi.fn(() => Promise.resolve([])),
+    setSignatureDefaults: vi.fn(),
   }
 })
 
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
-import { removeAccount } from '@/lib/api'
+import { listSignatures, removeAccount, setSignatureDefaults } from '@/lib/api'
 
 const mockedUseAccounts = vi.mocked(useAccounts)
 const mockedUseSession = vi.mocked(useSession)
@@ -329,5 +333,82 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
     await waitFor(() => expect(removeAccount).toHaveBeenCalledWith('acct-2'))
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/))
     expect(setActiveAccountId).not.toHaveBeenCalled()
+  })
+})
+
+describe('AccountSettingsSection signature defaults (spec 021)', () => {
+  const signatures = [
+    { id: 's-full', name: 'Full', html: '<p>Alice Example</p>', updatedAt: '2026-10-27T10:00:00Z' },
+    { id: 's-short', name: 'Short', html: '<p>A.</p>', updatedAt: '2026-10-27T10:00:00Z' },
+  ]
+
+  beforeEach(() => {
+    vi.mocked(listSignatures).mockResolvedValue(signatures)
+    vi.mocked(setSignatureDefaults).mockReset()
+  })
+
+  it('shows each default, None when unset', async () => {
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({ data: [{ ...twoAccounts[0], newSignatureId: 's-full', replySignatureId: null }] }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
+
+    renderSection('acct-1')
+
+    expect(await screen.findByRole('combobox', { name: 'New messages' })).toHaveTextContent('Full')
+    expect(screen.getByRole('combobox', { name: 'Replies and forwards' })).toHaveTextContent('None')
+  })
+
+  it('choosing a default saves both, keeping the other one', async () => {
+    const user = userEvent.setup()
+    const refetch = vi.fn()
+    vi.mocked(setSignatureDefaults).mockResolvedValue({ ...twoAccounts[0], newSignatureId: 's-full', replySignatureId: 's-short' })
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({ data: [{ ...twoAccounts[0], newSignatureId: 's-full', replySignatureId: null }], refetch }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
+    renderSection('acct-1')
+
+    await user.click(await screen.findByRole('combobox', { name: 'Replies and forwards' }))
+    await user.click(await screen.findByRole('option', { name: 'Short' }))
+
+    await waitFor(() =>
+      expect(setSignatureDefaults).toHaveBeenCalledWith('acct-1', { newSignatureId: 's-full', replySignatureId: 's-short' }),
+    )
+    expect(refetch).toHaveBeenCalled()
+  })
+
+  it('None clears a default', async () => {
+    const user = userEvent.setup()
+    vi.mocked(setSignatureDefaults).mockResolvedValue({ ...twoAccounts[0], newSignatureId: null, replySignatureId: 's-short' })
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({ data: [{ ...twoAccounts[0], newSignatureId: 's-full', replySignatureId: 's-short' }] }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
+    renderSection('acct-1')
+
+    await user.click(await screen.findByRole('combobox', { name: 'New messages' }))
+    await user.click(await screen.findByRole('option', { name: 'None' }))
+
+    await waitFor(() =>
+      expect(setSignatureDefaults).toHaveBeenCalledWith('acct-1', { newSignatureId: null, replySignatureId: 's-short' }),
+    )
+  })
+
+  it('a failed save puts the choice back and says so', async () => {
+    const user = userEvent.setup()
+    vi.spyOn(console, 'warn').mockImplementation(() => {})
+    vi.mocked(setSignatureDefaults).mockRejectedValue(new ApiError({ status: 500, code: undefined, message: 'Internal error' }))
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({ data: [{ ...twoAccounts[0], newSignatureId: 's-full', replySignatureId: null }] }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
+    renderSection('acct-1')
+
+    await user.click(await screen.findByRole('combobox', { name: 'New messages' }))
+    await user.click(await screen.findByRole('option', { name: 'Short' }))
+
+    await expectBottomMessage('alert', 'danger', 'Signature not saved')
+    expect(screen.getByRole('combobox', { name: 'New messages' })).toHaveTextContent('Full')
   })
 })

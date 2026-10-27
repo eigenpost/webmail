@@ -37,6 +37,9 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
   const [pending, setPending] = useState('')
   const [open, setOpen] = useState(false)
   const highlighted = useRef<Address | undefined>(undefined)
+  // The chips as last set: base-ui clears the input right after a pick, in the same
+  // event, while this render's `chips` is still the list before it.
+  const latestChips = useRef(chips)
 
   const items = useMemo<Address[]>(() => {
     const chosen = new Set(chips.map((chip) => chip.email.toLowerCase()))
@@ -50,6 +53,7 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
   }
 
   function update(nextChips: Address[], nextPending: string) {
+    latestChips.current = nextChips
     setChips(nextChips)
     setPending(nextPending)
     report(nextChips, nextPending)
@@ -113,7 +117,7 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
       inputValue={pending}
       onInputValueChange={(next) => {
         setPending(next)
-        report(chips, next)
+        report(latestChips.current, next)
         setOpen(next.trim().length >= 2)
       }}
       open={open && items.length > 0}
