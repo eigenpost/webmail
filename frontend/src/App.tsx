@@ -1354,7 +1354,7 @@ function MailboxView({
     ...(hasOpenMessage || openComposes.length === 0 ? ['message' as const] : []),
     ...openComposes.map((session) => session.id),
   ]
-  const tree = tiling ? reconcile(tileTree, treeTiles, tileArea, TILE_GAP) : null
+  const tree = tiling ? reconcile(tileTree, treeTiles, tileArea, TILE_GAP, 'message') : null
   // A carried compose leaves the layout: the others re-tile without it (and are what the
   // pointer is tested against), and over a drop zone they show the drop's layout, with a
   // dashed slot where the carried one would land. It follows the pointer as a ghost.

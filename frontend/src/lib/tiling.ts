@@ -91,7 +91,15 @@ export function layout<T extends Owner>(
 
 /** `node` holding exactly `present`: gone tiles removed, new ones (in order) splitting the
  * last tile along its longer side. */
-export function reconcile<T extends Owner>(node: TileNode<T> | null, present: readonly T[], area: Rect, gap: number) {
+export function reconcile<T extends Owner>(
+  node: TileNode<T> | null,
+  present: readonly T[],
+  area: Rect,
+  gap: number,
+  /** When this owner is the only tile, the next one goes below it, not beside it (owner,
+   * 2026-10-27: the first compose opens under the open message); later tiles dwindle. */
+  stackUnder?: T,
+) {
   let tree = node
   for (const owner of leaves(tree)) if (!present.includes(owner)) tree = removeTile(tree, owner)
   for (const owner of present) {
@@ -104,7 +112,8 @@ export function reconcile<T extends Owner>(node: TileNode<T> | null, present: re
     const all = leaves(tree)
     const last = all[all.length - 1]
     const rect = layout(tree, area, gap).tiles.get(last)
-    const axis = rect && rect.height > rect.width ? 'y' : 'x'
+    const below = tree.kind === 'leaf' && stackUnder !== undefined && tree.owner === stackUnder
+    const axis = below || (rect && rect.height > rect.width) ? 'y' : 'x'
     tree = replaceLeaf(tree, last, { kind: 'split', axis, ratio: 0.5, a: { kind: 'leaf', owner: last }, b: leaf })
   }
   return tree
