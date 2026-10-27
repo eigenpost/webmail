@@ -1362,7 +1362,14 @@ function MailboxView({
     setTileTree(dropTile(tree, dragged, target, zone))
   }
   const messageTile = tiling ? tileOf('message') : null
-  useTileMotion(messageTileRef, messageTile, !resizingTiles)
+  // With no compose open on desktop the message fills the pane, square and borderless; the
+  // motion runs between that and its tile, so it rounds and gains its border as a compose
+  // opens beside it (owner, 2026-10-27: all tiles match).
+  const messageFill: Rect | null =
+    !singlePane && hasOpenMessage && mainSize.width > 0
+      ? { left: 0, top: 0, width: mainSize.width, height: mainSize.height }
+      : null
+  useTileMotion(messageTileRef, messageTile ?? messageFill, !resizingTiles, messageTile ? 8 : 0)
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
@@ -1531,7 +1538,10 @@ function MailboxView({
                 className={cn(
                   'min-h-0 flex-1',
                   (composeFillsPane || (tiling && messageTile === null)) && 'hidden',
-                  messageTile && 'overflow-hidden rounded-lg border',
+                  // The border is always there, clear while the message fills the pane,
+                  // so becoming a tile only changes its colour, never the layout.
+                  !singlePane && 'border border-transparent',
+                  messageTile && 'overflow-hidden rounded-lg border-border',
                 )}
               >
                 <MessageView
