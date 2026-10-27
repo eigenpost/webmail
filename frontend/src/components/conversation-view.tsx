@@ -396,6 +396,14 @@ export function ConversationView({
     )
   }
 
+  /** Every card but the newest folds to its one line. */
+  function collapseAll() {
+    setConversation((previous) => {
+      if (previous === null || previous.members.length === 0) return previous
+      return { ...previous, expanded: new Set([memberKey(previous.members[previous.members.length - 1])]) }
+    })
+  }
+
   function showEarlier() {
     setConversation((previous) => (previous === null ? previous : { ...previous, shown: previous.shown + CARDS_SHOWN }))
   }
@@ -672,10 +680,17 @@ export function ConversationView({
           >
             {subject}
           </h1>
-          {anyCollapsed && (
+          {anyCollapsed ? (
             <Button type="button" variant="ghost" size="sm" onClick={expandAll} className="shrink-0 text-muted-foreground">
               Expand all
             </Button>
+          ) : (
+            open !== null &&
+            open.members.length > 1 && (
+              <Button type="button" variant="ghost" size="sm" onClick={collapseAll} className="shrink-0 text-muted-foreground">
+                Collapse all
+              </Button>
+            )
           )}
         </div>
       </div>
