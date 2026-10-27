@@ -57,7 +57,8 @@ import {
   setMessageFlags,
 } from '@/lib/api'
 import { charsetOf, dataUrlBytes, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
-import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail } from '@/lib/sanitize-mail'
+import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
+import { useMailTheme } from '@/hooks/use-mail-theme'
 import {
   INLINE_CONCURRENCY,
   approxDecodedSize,
@@ -529,15 +530,16 @@ function attachmentIcon(mimeType: string, filename: string | null): typeof FileI
 /** The message's HTML in a frame without scripts or same-origin: links (forced to
  * `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`. The
  * frame fills the reading column and scrolls inside. Its canvas is transparent: the mail's white sheet
- * ends where the mail ends. The light scheme matches the frame document's (`BASE_STYLE`); a
- * mismatch makes browsers paint an opaque canvas behind the frame. */
-function MailFrame({ srcDoc }: { srcDoc: string }) {
+ * ends where the mail ends. The frame's scheme matches its document's (light, or dark for
+ * mail drawn in the theme's colours); a mismatch makes browsers paint an opaque canvas
+ * behind the frame. */
+function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
   return (
     <iframe
       title="Message content"
       srcDoc={srcDoc}
       sandbox="allow-popups allow-popups-to-escape-sandbox"
-      className="h-full w-full border-0 bg-transparent scheme-light"
+      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
     />
   )
 }
@@ -722,11 +724,18 @@ export function MessageView({
   // The sanitized document for the frame (and Print); "Load images" re-sanitizes the
   // same HTML with remote content allowed, without refetching.
   const htmlBody = state.status === 'done' && state.body.kind === 'html' ? state.body : null
+  // In dark mode, mail that sets no colours of its own takes the theme's (specs/022 R6).
+  const mailTheme = useMailTheme()
   const sanitized = useMemo(() => {
     if (htmlBody === null) return null
     const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
-    return { blockedCount: result.blockedCount, document: buildMailDocument(result.html, { remote: allowRemote }) }
-  }, [htmlBody, allowRemote])
+    const theme = mailTheme !== null && !setsColours(result.html) ? mailTheme : null
+    return {
+      blockedCount: result.blockedCount,
+      document: buildMailDocument(result.html, { remote: allowRemote, theme }),
+      dark: theme !== null,
+    }
+  }, [htmlBody, allowRemote, mailTheme])
 
   // Here, above the early returns, as hooks must be. `ready` is exactly the render that
   // shows the toolbar with Reply enabled, so the handlers below never run for a render
@@ -1708,7 +1717,7 @@ export function MessageView({
                 scrolls instead of the text running under the attachments. */}
             <div className={cn('flex-1', state.body.kind === 'html' && sanitized !== null ? 'min-h-0 p-1' : 'p-3')}>
               {state.body.kind === 'html' && sanitized !== null ? (
-                <MailFrame srcDoc={sanitized.document} />
+                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} />
               ) : state.body.kind === 'text' ? (
                 <PlainTextBody text={state.body.text} />
               ) : attachments.length > 0 ? null : (
