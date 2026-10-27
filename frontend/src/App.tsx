@@ -968,8 +968,10 @@ function MailboxView({
     const handle = composeHandles.current.get(id)
     if (handle === undefined || !dirtyCompose.has(id)) {
       const uid = handle?.draftUid()
+      // A draft reopened from Drafts and closed unchanged was already there: nothing to say.
+      const reopened = sessions.find((session) => session.id === id)?.initialValues?.draft?.uid
       closeSession(id)
-      noteDraftKept(uid)
+      if (uid !== reopened) noteDraftKept(uid)
       return
     }
     void handle.flush().then((saved) => {
