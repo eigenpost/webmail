@@ -1,6 +1,7 @@
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { beforeEach, describe, expect, it, vi } from 'vitest'
+import { MemoryRouter } from 'react-router'
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotifyProvider } from '@/components/notice-host'
 import { SignaturesSettingsSection } from '@/components/signatures-settings-section'
 import type { Signature } from '@/lib/api-types'
@@ -32,9 +33,11 @@ const FULL: Signature = { id: 's-full', name: 'Full', html: '<p>Alice Example</p
 
 function renderSection() {
   return render(
-    <NotifyProvider>
-      <SignaturesSettingsSection />
-    </NotifyProvider>,
+    <MemoryRouter>
+      <NotifyProvider>
+        <SignaturesSettingsSection />
+      </NotifyProvider>
+    </MemoryRouter>,
   )
 }
 
@@ -110,16 +113,44 @@ describe('SignaturesSettingsSection', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent('Signature is too long')
   })
 
-  it('Delete removes it, then reloads the list', async () => {
-    const user = userEvent.setup()
-    vi.mocked(deleteSignature).mockResolvedValue(undefined)
-    renderSection()
-    await screen.findByLabelText('Name')
+  describe('Delete', () => {
+    beforeEach(() => {
+      vi.useFakeTimers({ shouldAdvanceTime: true })
+    })
+    afterEach(() => {
+      vi.useRealTimers()
+    })
 
-    await user.click(screen.getByRole('button', { name: 'Delete' }))
+    it('hides it at once and deletes it once its Undo has passed, then reloads the list', async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      vi.mocked(deleteSignature).mockResolvedValue(undefined)
+      renderSection()
+      await screen.findByLabelText('Name')
 
-    await waitFor(() => expect(deleteSignature).toHaveBeenCalledWith('s-full'))
-    await waitFor(() => expect(listSignatures).toHaveBeenCalledTimes(2))
+      await user.click(screen.getByRole('button', { name: 'Delete' }))
+
+      expect(screen.queryByLabelText('Name')).not.toBeInTheDocument()
+      expect(await screen.findByText('Signature deleted')).toBeInTheDocument()
+      expect(deleteSignature).not.toHaveBeenCalled()
+
+      await vi.advanceTimersByTimeAsync(5000)
+
+      await waitFor(() => expect(deleteSignature).toHaveBeenCalledWith('s-full'))
+      await waitFor(() => expect(listSignatures).toHaveBeenCalledTimes(2))
+    })
+
+    it('Undo brings it back and nothing is deleted', async () => {
+      const user = userEvent.setup({ advanceTimers: vi.advanceTimersByTime })
+      renderSection()
+      await screen.findByLabelText('Name')
+
+      await user.click(screen.getByRole('button', { name: 'Delete' }))
+      await user.click(await screen.findByRole('button', { name: /Undo/ }))
+      await vi.advanceTimersByTimeAsync(5000)
+
+      expect(screen.getByLabelText('Name')).toHaveValue('Full')
+      expect(deleteSignature).not.toHaveBeenCalled()
+    })
   })
 
   it('Delete on an unsaved new signature only drops it', async () => {

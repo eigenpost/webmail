@@ -269,10 +269,8 @@ export default function RichEditor({
       {editor && (
         <LinkDialog
           open={linkOpen}
-          onOpenChange={(open) => {
-            setLinkOpen(open)
-            if (!open) editor.commands.focus()
-          }}
+          onOpenChange={setLinkOpen}
+          returnFocus={() => editor.view.dom}
           initialHref={typeof linkHref === 'string' ? linkHref : ''}
           hasSelection={hasSelection}
           onApply={(href, text) => {
@@ -294,6 +292,14 @@ export default function RichEditor({
       )}
     </>
   )
+}
+
+/** The toolbar's buttons that are shown at its current width, in order. */
+function visibleButtons(toolbar: HTMLElement): HTMLButtonElement[] {
+  const all = Array.from(toolbar.querySelectorAll('button'))
+  const shown = all.filter((button) => button.getClientRects().length > 0)
+  // Nothing has a layout before the first paint (and never in jsdom): keep every button.
+  return shown.length > 0 ? shown : all
 }
 
 interface ToolbarProps {
@@ -321,9 +327,53 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
   })
   const run = (fn: (chain: ReturnType<Editor['chain']>) => ReturnType<Editor['chain']>) => fn(editor.chain().focus()).run()
   const disabled = !state.editable
+  const toolbarRef = useRef<HTMLDivElement>(null)
+  // One Tab stop for the whole toolbar; arrows, Home and End move between its buttons
+  // (WAI-ARIA toolbar). Which buttons show depends on the compose's width, so the stop is
+  // re-placed whenever the toolbar resizes.
+  const current = useRef(0)
+  useEffect(() => {
+    const toolbar = toolbarRef.current
+    if (toolbar === null) return
+    const place = () => {
+      const buttons = visibleButtons(toolbar)
+      current.current = Math.min(current.current, Math.max(buttons.length - 1, 0))
+      for (const button of toolbar.querySelectorAll('button')) button.tabIndex = -1
+      if (buttons.length > 0) buttons[current.current].tabIndex = 0
+    }
+    place()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(place)
+    observer.observe(toolbar)
+    return () => observer.disconnect()
+  })
+
+  function handleToolbarKeyDown(event: React.KeyboardEvent<HTMLDivElement>) {
+    const buttons = visibleButtons(event.currentTarget)
+    const from = buttons.indexOf(event.target as HTMLButtonElement)
+    if (from === -1) return
+    const to =
+      event.key === 'ArrowRight' ? (from + 1) % buttons.length
+      : event.key === 'ArrowLeft' ? (from - 1 + buttons.length) % buttons.length
+      : event.key === 'Home' ? 0
+      : event.key === 'End' ? buttons.length - 1
+      : -1
+    if (to === -1) return
+    event.preventDefault()
+    buttons[from].tabIndex = -1
+    buttons[to].tabIndex = 0
+    buttons[to].focus()
+    current.current = to
+  }
 
   return (
-    <div role="toolbar" aria-label="Formatting" className="flex items-center gap-0.5">
+    <div
+      ref={toolbarRef}
+      role="toolbar"
+      aria-label="Formatting"
+      onKeyDown={handleToolbarKeyDown}
+      className="flex items-center gap-0.5"
+    >
       <ToolbarToggle label="Bold" keys={`${MOD}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
         <BoldIcon />
       </ToolbarToggle>

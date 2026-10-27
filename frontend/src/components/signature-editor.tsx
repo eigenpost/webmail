@@ -8,7 +8,7 @@ import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { useNotify } from '@/context/notify-context'
-import { ApiError, createSignature, deleteSignature, updateSignature } from '@/lib/api'
+import { ApiError, createSignature, updateSignature } from '@/lib/api'
 import type { Signature } from '@/lib/api-types'
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
@@ -20,11 +20,13 @@ export interface SignatureEditorProps {
   /** The saved signature; none for a new one. */
   signature?: Signature
   onSaved: (signature: Signature) => void
-  /** After Delete (a saved signature) or when a new one is dropped. */
+  /** Delete on a saved signature: the section hides it and offers Undo before deleting. */
+  onDelete: (signature: Signature) => void
+  /** Delete on a new signature that was never saved. */
   onRemoved: () => void
 }
 
-export function SignatureEditor({ signature, onSaved, onRemoved }: SignatureEditorProps) {
+export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: SignatureEditorProps) {
   const notify = useNotify()
   const id = useId()
   const [saved, setSaved] = useState({ name: signature?.name ?? '', html: signature?.html ?? '' })
@@ -60,24 +62,14 @@ export function SignatureEditor({ signature, onSaved, onRemoved }: SignatureEdit
     }
   }
 
-  async function remove() {
-    if (signature === undefined) {
-      onRemoved()
-      return
-    }
-    setBusy(true)
-    try {
-      await deleteSignature(signature.id)
-      onRemoved()
-    } catch (err) {
-      console.warn('signature not deleted', err)
-      notify({ tone: 'danger', text: 'Signature not deleted' })
-      setBusy(false)
-    }
+  function remove() {
+    if (signature === undefined) onRemoved()
+    else onDelete(signature)
   }
 
   return (
-    <div className="flex w-full flex-col gap-2 rounded-lg border p-3">
+    // No card of its own: the editor box is the field, so it isn't a box inside a box.
+    <div className="flex w-full flex-col gap-2 py-4 first:pt-0 last:pb-0">
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-name`}>Name</Label>
         <Input
@@ -108,14 +100,15 @@ export function SignatureEditor({ signature, onSaved, onRemoved }: SignatureEdit
         </div>
         <div className="@container flex items-center gap-1 border-t p-1.5">
           <div ref={setToolbarHost} className="flex min-w-0 items-center" />
-          <div className="ml-auto flex items-center gap-1">
-            <Button type="button" variant="ghost" size="sm" disabled={busy} onClick={() => void remove()}>
-              Delete
-            </Button>
-            <Button type="button" size="sm" disabled={!changed || busy || trimmed === ''} onClick={() => void save()}>
-              Save
-            </Button>
-          </div>
+          <Button
+            type="button"
+            size="sm"
+            className="ml-auto"
+            disabled={!changed || busy || trimmed === ''}
+            onClick={() => void save()}
+          >
+            Save
+          </Button>
         </div>
       </div>
       {error && (
@@ -123,6 +116,17 @@ export function SignatureEditor({ signature, onSaved, onRemoved }: SignatureEdit
           {error}
         </p>
       )}
+      {/* Away from Save, and styled as what it does. */}
+      <Button
+        type="button"
+        variant="ghost"
+        size="sm"
+        disabled={busy}
+        onClick={remove}
+        className="self-start text-destructive hover:text-destructive"
+      >
+        Delete
+      </Button>
     </div>
   )
 }

@@ -313,6 +313,24 @@ describe('ComposeView, keys and drafts', () => {
     expect(deleteDraft).toHaveBeenCalledWith('acct-1', 40)
   })
 
+  it('with onDiscard, Discard closes and hands the saved draft over for Undo instead of deleting it', async () => {
+    const onClose = vi.fn()
+    const onDiscard = vi.fn()
+    const handle: { current: ComposeHandle | null } = { current: null }
+    renderCompose({ onClose, onDiscard, ref: handle, initialValues: { to: 'bob@example.org' } })
+    await editor()
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Plan' } })
+    await act(async () => {
+      await handle.current?.flush()
+    })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Discard' }))
+
+    await waitFor(() => expect(onClose).toHaveBeenCalledTimes(1))
+    expect(onDiscard).toHaveBeenCalledWith({ accountId: 'acct-1', uid: 40 })
+    expect(deleteDraft).not.toHaveBeenCalled()
+  })
+
   it('Discard with nothing saved just closes', async () => {
     const onClose = vi.fn()
     renderCompose({ onClose })

@@ -44,7 +44,7 @@ import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/com
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
 import { useMailConnection } from '@/context/connection-context'
-import { useNotify, useUndoKey } from '@/context/notify-context'
+import { DEFAULT_NOTICE_MS, useNotify, useUndoKey } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
@@ -62,7 +62,14 @@ import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
-import { ApiError, isUidValidityChanged, listMessagesByUid, setConnectionReporter, setMessageFlags } from '@/lib/api'
+import {
+  ApiError,
+  deleteDraft,
+  isUidValidityChanged,
+  listMessagesByUid,
+  setConnectionReporter,
+  setMessageFlags,
+} from '@/lib/api'
 import { folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
@@ -923,6 +930,39 @@ function MailboxView({
     })
   }
 
+  /** Discard of a saved draft: compose is already closed; the draft stays in Drafts while
+   * the message offers Undo, then is deleted. Undo reopens it (this account's only; one
+   * the From picker moved elsewhere is just kept). Leaving the page first keeps it. */
+  function discardDraft(draft: { accountId: string; uid: number }) {
+    let undone = false
+    const timer = window.setTimeout(() => {
+      if (undone) return
+      deleteDraft(draft.accountId, draft.uid)
+        .catch((err: unknown) => console.warn('discard: draft not deleted', err))
+        .finally(() => refetchFolders())
+    }, DEFAULT_NOTICE_MS)
+    const drafts = folders?.find((folder) => folderRole(folder.name, folder.attributes) === 'drafts')
+    notify({
+      tone: 'neutral',
+      text: 'Draft discarded',
+      duration: DEFAULT_NOTICE_MS,
+      action: {
+        label: 'Undo',
+        onAction: () => {
+          undone = true
+          window.clearTimeout(timer)
+          if (draft.accountId !== accountId || drafts === undefined) return
+          loadDraft(accountId, drafts.name, draft.uid, undefined)
+            .then((values) => openCompose(values))
+            .catch((err: unknown) => {
+              console.warn('Opening the draft failed', err)
+              notify({ tone: 'danger', text: "Couldn't open the draft" })
+            })
+        },
+      },
+    })
+  }
+
   /** Close on compose `id`: closes once its unsaved changes are in Drafts. */
   function requestCloseSession(id: number) {
     const handle = composeHandles.current.get(id)
@@ -1636,6 +1676,7 @@ function MailboxView({
                         fromAccounts={fromAccounts}
                         onClose={() => closeSession(session.id)}
                         onRequestClose={() => requestCloseSession(session.id)}
+                        onDiscard={discardDraft}
                         initialValues={session.initialValues}
                         chrome={chrome}
                         onSummaryChange={(next) =>

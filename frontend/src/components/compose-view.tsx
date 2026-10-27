@@ -175,6 +175,9 @@ export interface ComposeViewProps {
   /** Close in the header; App saves the draft first (specs/021). Without it, Close
    * closes. */
   onRequestClose?: () => void
+  /** Discard of a saved draft: App offers Undo before deleting it. Without it, Discard
+   * deletes at once. */
+  onDiscard?: (draft: { accountId: string; uid: number }) => void
   ref?: Ref<ComposeHandle>
 }
 
@@ -300,6 +303,7 @@ export function ComposeView({
   onSummaryChange,
   onDirtyChange,
   onRequestClose,
+  onDiscard,
   ref,
 }: ComposeViewProps) {
   // The sending account: From's choice. The draft, signature and suggestions follow it.
@@ -557,12 +561,18 @@ export function ComposeView({
     onClose()
   }
 
-  /** Discard: deletes the saved draft, if any, and closes (specs/021 US3-3). */
+  /** Discard: closes and removes the saved draft, if any (specs/021 US3-3). With
+   * `onDiscard`, App deletes it only once its Undo has passed. */
   async function handleDiscard() {
     const saving = autosave.pending()
     if (saving) await saving
     const uid = autosave.draftUid()
     const draftAccount = autosave.draftAccount() ?? sender
+    if (uid !== undefined && onDiscard) {
+      handleClosed()
+      onDiscard({ accountId: draftAccount, uid })
+      return
+    }
     if (uid !== undefined) {
       try {
         await deleteDraft(draftAccount, uid)
@@ -699,7 +709,8 @@ export function ComposeView({
         {...chrome?.titleBarProps}
         className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
       >
-        <h1 className="min-w-0 truncate text-sm font-semibold">{title}</h1>
+        {/* h2: the page keeps one h1, and several composes can be open beside a message. */}
+        <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
         <div className="flex shrink-0 items-center gap-1">
           {saveStatus && (
             <span role="status" className="mr-1 text-xs text-muted-foreground">
@@ -720,6 +731,8 @@ export function ComposeView({
               <XIcon />
             </Button>
           )}
+          {/* Keeps Close from being the button right beside Send. */}
+          <span aria-hidden className="mx-1 h-5 w-px bg-border" />
           <Button
             type="submit"
             form={formId}
@@ -733,7 +746,7 @@ export function ComposeView({
         </div>
       </div>
 
-      <div className="min-h-0 flex-1 overflow-y-auto p-3">
+      <div data-compose-body className="min-h-0 flex-1 overflow-y-auto p-3">
         {invalidError && (
           <Notice tone="danger" className="mb-3">
             {invalidError.message}
@@ -782,9 +795,11 @@ export function ComposeView({
                   </SelectContent>
                 </Select>
               ) : (
+                // Read-only text, kept out of the Tab order: it has no focus ring to show.
                 <Input
                   id={`${formId}-from`}
                   readOnly
+                  tabIndex={-1}
                   value={senderAddress}
                   className="h-auto border-transparent bg-transparent px-0 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
                 />
@@ -950,7 +965,7 @@ export function ComposeView({
                       <span className="flex flex-col leading-tight">
                         <span className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
                         {item.kept && (
-                          <span className="text-[11px] text-muted-foreground">{formatFileSize(item.kept.size)}</span>
+                          <span className="text-xs text-muted-foreground">{formatFileSize(item.kept.size)}</span>
                         )}
                       </span>
                       <Button
@@ -977,7 +992,7 @@ export function ComposeView({
                       </span>
                       <span className="flex flex-col leading-tight">
                         <span className="max-w-36 truncate text-xs font-medium">{file.name}</span>
-                        <span className="text-[11px] text-muted-foreground">{formatFileSize(file.size)}</span>
+                        <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
                       </span>
                       <Button
                         type="button"
@@ -1044,6 +1059,7 @@ export function ComposeView({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-auto min-w-40">
                   <DropdownMenuRadioGroup
+                    aria-label="Signature"
                     value={signatureId ?? NO_SIGNATURE}
                     onValueChange={(next) => {
                       if (typeof next === 'string') pickSignature(next === NO_SIGNATURE ? null : next)

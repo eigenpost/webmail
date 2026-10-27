@@ -3,7 +3,8 @@
  * sandboxed frame with the reading pane's sanitizer and CSP, removed whole by its button
  * or Backspace/Delete when selected. The frame has the editor's origin but no scripts
  * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and the editor can
- * measure it: it grows with its content up to 60% of the viewport, then scrolls inside.
+ * measure it: it grows with its content up to half of the compose's scrolling body (60% of
+ * the viewport outside one), then scrolls inside, so a stacked tile keeps room to write.
  */
 import { useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { Node, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps } from '@tiptap/react'
@@ -33,6 +34,18 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
   const quote = useContext(QuoteContext)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(0)
+  // Half the height of the compose body the quote scrolls in, followed as the tile resizes.
+  const [cap, setCap] = useState<number | null>(null)
+  useEffect(() => {
+    const scroller = frameRef.current?.closest<HTMLElement>('[data-compose-body]')
+    if (!scroller) return
+    const update = () => setCap(Math.round(scroller.clientHeight / 2))
+    update()
+    if (typeof ResizeObserver === 'undefined') return
+    const observer = new ResizeObserver(update)
+    observer.observe(scroller)
+    return () => observer.disconnect()
+  }, [])
   const srcDoc = useMemo(() => {
     if (quote === null) return ''
     const { html } = sanitizeMail(quote.html, { allowRemote: quote.allowRemote, cidImages: quote.cidImages })
@@ -80,7 +93,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
         title="Quoted message"
         srcDoc={srcDoc}
         sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-        style={{ height: height > 0 ? `min(${height}px, 60vh)` : '12rem' }}
+        style={{ height: height > 0 ? `min(${height}px, ${cap !== null && cap > 0 ? `${cap}px` : '60vh'})` : '12rem' }}
         className="block w-full rounded-lg border-0 bg-white scheme-light"
       />
     </NodeViewWrapper>

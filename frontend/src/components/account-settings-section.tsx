@@ -181,10 +181,13 @@ function AccountRow({ account, accounts, signatures, isActive, expanded, onToggl
             </Button>
           )}
           {signatures.length > 0 && (
-            <div className="mt-2 grid w-full gap-3 sm:grid-cols-2">
-              <SignatureDefault account={account} kind="new" signatures={signatures} onUpdated={onUpdated} />
-              <SignatureDefault account={account} kind="reply" signatures={signatures} onUpdated={onUpdated} />
-            </div>
+            <fieldset className="mt-2 w-full">
+              <legend className="mb-2 text-sm font-medium">Signature</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <SignatureDefault account={account} kind="new" signatures={signatures} onUpdated={onUpdated} />
+                <SignatureDefault account={account} kind="reply" signatures={signatures} onUpdated={onUpdated} />
+              </div>
+            </fieldset>
           )}
         </div>
       )}

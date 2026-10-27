@@ -14,13 +14,16 @@ export interface LinkDialogProps {
   hasSelection: boolean
   onApply: (href: string, text: string) => void
   onRemove: () => void
+  /** Where focus goes once the dialog has closed (the editor), so Esc never leaves it on
+   * the page, where the next Esc would close the message behind. */
+  returnFocus: () => HTMLElement | null
 }
 
 /** Adds, changes or removes a link (specs/021 contracts/ui.md). */
-export function LinkDialog({ open, onOpenChange, initialHref, hasSelection, onApply, onRemove }: LinkDialogProps) {
+export function LinkDialog({ open, onOpenChange, initialHref, hasSelection, onApply, onRemove, returnFocus }: LinkDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
-      <DialogContent className="sm:max-w-sm">
+      <DialogContent className="sm:max-w-sm" finalFocus={() => returnFocus()}>
         {open && (
           <LinkForm
             initialHref={initialHref}
@@ -34,7 +37,7 @@ export function LinkDialog({ open, onOpenChange, initialHref, hasSelection, onAp
   )
 }
 
-function LinkForm({ initialHref, hasSelection, onApply, onRemove }: Omit<LinkDialogProps, 'open' | 'onOpenChange'>) {
+function LinkForm({ initialHref, hasSelection, onApply, onRemove }: Omit<LinkDialogProps, 'open' | 'onOpenChange' | 'returnFocus'>) {
   const id = useId()
   const [href, setHref] = useState(initialHref)
   const [text, setText] = useState('')
@@ -55,7 +58,8 @@ function LinkForm({ initialHref, hasSelection, onApply, onRemove }: Omit<LinkDia
   return (
     <form onSubmit={handleSubmit} className="flex flex-col gap-4">
       <DialogHeader>
-        <DialogTitle>Link</DialogTitle>
+        {/* The field below says Link; the title is for screen readers only. */}
+        <DialogTitle className="sr-only">Link</DialogTitle>
       </DialogHeader>
       <div className="flex flex-col gap-2">
         <Label htmlFor={`${id}-href`}>Link</Label>

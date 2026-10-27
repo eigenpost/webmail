@@ -71,9 +71,10 @@ const ARROWS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
   ArrowDown: 'down',
 }
 
-/** A minimised compose's bar: its width and height in the pane. */
+/** A minimised compose's bar: its width and height in the pane. 44 px tall, so its
+ * restore button's 44 px touch target (015) fits inside it. */
 export const BAR_WIDTH = 240
-export const BAR_HEIGHT = 36
+export const BAR_HEIGHT = 44
 
 export function ComposeWindow({
   mode,
@@ -219,7 +220,9 @@ export function ComposeWindow({
         className={
           isWindow
             ? cn(
-                'absolute flex flex-col overflow-hidden rounded-lg border bg-background outline-none',
+                // The tile being written in carries the ring: that's where Esc,
+                // Ctrl/⌘ + Enter and Ctrl + Alt + arrows act.
+                'absolute flex flex-col overflow-hidden rounded-lg border bg-background outline-none focus-within:border-ring',
                 ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
               )
             : 'absolute inset-0 flex flex-col bg-background'
