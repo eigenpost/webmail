@@ -25,6 +25,7 @@ var (
 	archiveCandidates = []string{"Archive", "All Mail"}
 	draftsCandidates  = []string{"Drafts"}
 	sentCandidates    = []string{"Sent", "Sent Items", "Sent Mail"}
+	junkCandidates    = []string{"Junk", "Spam"}
 )
 
 // SetFlags adds/removes IMAP flags on one message (e.g. `add: ["\Seen"]` to
@@ -184,6 +185,9 @@ func SpecialFolderIn(folders []Folder, kind SpecialFolder) (string, error) {
 	case SpecialFolderSent:
 		specialUseAttr = string(imap.MailboxAttrSent)
 		candidates = sentCandidates
+	case SpecialFolderJunk:
+		specialUseAttr = string(imap.MailboxAttrJunk)
+		candidates = junkCandidates
 	default:
 		return "", &ErrUnsupported{Capability: fmt.Sprintf("special-folder-kind:%s", kind)}
 	}

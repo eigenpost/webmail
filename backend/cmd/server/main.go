@@ -171,7 +171,12 @@ func main() {
 		// (contracts/auth-engine.go.md), exactly like AddAccount/
 		// RemoveAccount above.
 		correspondentsCache := api.NewCorrespondentsCache()
-		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountsHandlers(authService, api.WithAccountChanged(correspondentsCache.Forget)))
+		conversationIndexes := api.NewConversationIndexes()
+		accountChanged := func(accountID string) {
+			correspondentsCache.Forget(accountID)
+			conversationIndexes.Forget(accountID)
+		}
+		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountsHandlers(authService, api.WithAccountChanged(accountChanged)))
 		mux.Handle("GET /api/v1/accounts", accountsHandler)
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
@@ -341,6 +346,12 @@ func main() {
 
 		// specs/021: address suggestions from recent Sent and INBOX mail.
 		mux.Handle("GET /api/v1/accounts/{accountID}/correspondents", requireAuth(api.NewCorrespondentsHandlers(authService, resolveIMAPEngine, correspondentsCache)))
+
+		// specs/022: conversation rows and one message's conversation, from a
+		// per-folder index dropped with the account (accountChanged above).
+		conversationsHandler := requireAuth(api.NewConversationHandlers(authService, resolveIMAPEngine, conversationIndexes))
+		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", conversationsHandler)
+		mux.Handle("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/conversation", conversationsHandler)
 
 		resolveSMTPConfig := smtpConfigResolver(encryptor, dialFor)
 		sender := &smtp.Client{Logger: logger}
