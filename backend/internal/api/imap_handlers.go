@@ -68,13 +68,16 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/unsubscribe", handleUnsubscribeFolder(resolve))
 
 	// specs/005-search-and-folder-management User Story 3 (copy/permanent
-	// delete/empty trash, contracts/search-folder-api.md). The trash routes
-	// are deliberately not nested under .../folders/{folder}/... -- Trash is
-	// always resolved internally by Engine.PermanentDelete/EmptyTrash, never
-	// a caller-supplied folder (data-model.md, spec.md Clarifications).
+	// delete, contracts/search-folder-api.md). The trash route is
+	// deliberately not nested under .../folders/{folder}/... -- Trash is
+	// always resolved internally by Engine.PermanentDelete, never a
+	// caller-supplied folder (data-model.md, spec.md Clarifications).
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/copy", handleCopyMessage(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/trash/messages/{uid}/permanent-delete", handlePermanentDelete(resolve))
-	mux.HandleFunc("POST /api/v1/accounts/{accountID}/trash/empty", handleEmptyTrash(resolve))
+
+	// specs/023 contracts/essentials.md §3: delete all, which replaced
+	// POST .../trash/empty.
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/delete-all", handleDeleteAll(resolve))
 
 	// specs/005-search-and-folder-management User Story 4 (bulk actions,
 	// contracts/search-folder-api.md). A single account-level endpoint (not
@@ -104,6 +107,8 @@ type folderResponse struct {
 	UIDValidity uint32   `json:"uidValidity"`
 	Exists      uint32   `json:"exists"`
 	Unseen      uint32   `json:"unseen"`
+	// UIDNext is 0 when the server didn't answer it (specs/023).
+	UIDNext uint32 `json:"uidNext"`
 }
 
 // addressResponse mirrors one parsed From/To/Cc entry. Name/Mailbox/Host are
@@ -177,6 +182,7 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 					UIDValidity: f.UIDValidity,
 					Exists:      f.Exists,
 					Unseen:      f.Unseen,
+					UIDNext:     f.UIDNext,
 				})
 			}
 
@@ -356,20 +362,40 @@ func handlePermanentDelete(resolve ImapResolver) http.HandlerFunc {
 	}
 }
 
-// handleEmptyTrash implements
-// POST /api/v1/accounts/{accountID}/trash/empty (contracts/
-// search-folder-api.md, FR-012). No request body; Engine.EmptyTrash
-// resolves Trash internally and reports success even when Trash was already
-// empty (no-op).
-func handleEmptyTrash(resolve ImapResolver) http.HandlerFunc {
+// handleDeleteAll implements
+// POST /api/v1/accounts/{accountID}/folders/{folder}/delete-all (specs/023
+// contracts/essentials.md §3). Body {uidValidity, uidNext}, both required:
+// the folder as the person saw it when confirming. Answers
+// {"count": n, "result": "moved" | "deleted"}.
+func handleDeleteAll(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
+		folder := r.PathValue("folder")
+
+		var body struct {
+			UIDValidity uint32 `json:"uidValidity"`
+			UIDNext     uint32 `json:"uidNext"`
+		}
+		if !decodeJSON(w, r, &body, badRequestBody) {
+			return
+		}
+		if body.UIDValidity == 0 || body.UIDNext == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "uidValidity and uidNext are required",
+			})
+			return
+		}
+
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			if err := engine.EmptyTrash(r.Context()); err != nil {
+			res, err := engine.DeleteAll(r.Context(), folder, body.UIDValidity, body.UIDNext)
+			if err != nil {
 				writeImapError(w, r, err)
 				return
 			}
-
-			w.WriteHeader(http.StatusNoContent)
+			writeJSON(w, http.StatusOK, map[string]any{
+				"count":  res.Count,
+				"result": res.Result,
+			})
 		})
 	}
 }
@@ -990,7 +1016,8 @@ const maxBulkTargets = 500
 // remove are only meaningful for action == "set_flags"; destFolder is only
 // meaningful for action == "move" (action == "delete" always targets the
 // account's resolved Trash folder, same as the existing move-to-Trash
-// semantics -- Engine.BulkDelete takes no destFolder argument at all).
+// semantics -- Engine.BulkDelete takes no destFolder argument at all;
+// "spam" and "not_spam" move to the junk-role folder and INBOX, specs/023).
 type bulkActionRequest struct {
 	Action     string              `json:"action"`
 	Targets    []bulkTargetRequest `json:"targets"`
@@ -1009,7 +1036,8 @@ type bulkTargetRequest struct {
 // handleBulkAction implements POST /api/v1/accounts/{accountID}/messages/bulk
 // (contracts/search-folder-api.md, FR-013-FR-015/FR-018). Dispatches on the
 // request body's "action" field to Engine.BulkSetFlags/BulkMove/BulkDelete
-// and maps each per-target imap.BulkResult to the contract's "results"
+// (or BulkSpam for "spam"/"not_spam", specs/023 contracts/essentials.md §2;
+// "spam" without a junk folder is 422 no_junk_folder) and maps each per-target imap.BulkResult to the contract's "results"
 // response shape -- always a 200 OK with a per-item error field, never a
 // single ambiguous request-level success/failure (FR-015), except for the
 // request-shape rejections below (empty/oversized targets, unknown action),
@@ -1038,7 +1066,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		switch body.Action {
-		case "set_flags", "move", "delete":
+		case "set_flags", "move", "delete", "spam", "not_spam":
 			// valid -- handled below.
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -1055,6 +1083,9 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			var results []imap.BulkResult
+			// spamDest is where spam/not_spam move to (specs/023
+			// contracts/essentials.md §2), echoed in each result.
+			var spamDest string
 			switch body.Action {
 			case "set_flags":
 				results = engine.BulkSetFlags(r.Context(), targets, body.Add, body.Remove)
@@ -1062,7 +1093,19 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 				results = engine.BulkMove(r.Context(), targets, body.DestFolder)
 			case "delete":
 				results = engine.BulkDelete(r.Context(), targets)
+			case "spam":
+				junk, err := engine.ResolveSpecialFolder(r.Context(), imap.SpecialFolderJunk)
+				if err != nil {
+					writeJunkFolderError(w, r, err)
+					return
+				}
+				spamDest = junk
+				results = engine.BulkSpam(r.Context(), targets, true, junk)
+			case "not_spam":
+				spamDest = "INBOX"
+				results = engine.BulkSpam(r.Context(), targets, false, spamDest)
 			}
+			spamAction := body.Action == "spam" || body.Action == "not_spam"
 
 			// contracts/search-folder-api.md: "newUid" is present for both
 			// action == "move" and action == "delete" results -- BulkDelete is
@@ -1088,7 +1131,13 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 					"uid":    res.UID,
 					"error":  errJSON,
 				}
-				if body.Action == "move" || body.Action == "delete" {
+				if spamAction {
+					// Shaped like move's, plus ok and destFolder
+					// (specs/023 contracts/essentials.md §2).
+					item["ok"] = res.Err == nil
+					item["destFolder"] = spamDest
+				}
+				if body.Action == "move" || body.Action == "delete" || spamAction {
 					// The destination's uidValidity goes with a known newUid
 					// (specs/012 contracts/message-identity.md).
 					item["newUid"] = nil
@@ -1103,6 +1152,21 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 			writeJSON(w, http.StatusOK, map[string]any{"results": out})
 		})
 	}
+}
+
+// writeJunkFolderError answers a spam action whose junk folder could not
+// be resolved: 422 no_junk_folder when the account has none (specs/023
+// contracts/essentials.md §2), else writeImapError's mapping.
+func writeJunkFolderError(w http.ResponseWriter, r *http.Request, err error) {
+	var unsupported *imap.ErrUnsupported
+	if errors.As(err, &unsupported) {
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
+			"error":   "no_junk_folder",
+			"message": "no spam folder",
+		})
+		return
+	}
+	writeImapError(w, r, err)
 }
 
 // writeImapError maps the Engine's error taxonomy to the shared error body
@@ -1131,22 +1195,13 @@ func writeImapError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.As(err, &reauth):
 		// 409, not 401: the Imapio session is fine, the stored mail
 		// credentials are not, so a client must not refresh its token.
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "reauth_required",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusConflict, "reauth_required", msgMailSignIn, err)
 	case errors.As(err, &unsupported):
-		writeJSON(w, http.StatusNotFound, map[string]any{
-			"error":   "unsupported_extension",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusNotFound, "unsupported_extension", msgMailUnsupported, err)
 	case errors.As(err, &protected):
 		// RenameFolder/DeleteFolder targeting a system/special-use folder
 		// (FR-008): distinct from writeFolderMutationError's "conflict".
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "protected_folder",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusConflict, "protected_folder", "System folders can't be changed", err)
 	case errors.As(err, &staleValidity):
 		// specs/012 contracts/message-identity.md: nothing was changed;
 		// the client reloads the folder.
@@ -1155,15 +1210,9 @@ func writeImapError(w http.ResponseWriter, r *http.Request, err error) {
 			"message": uidValidityChangedMessage,
 		})
 	case errors.As(err, &notFound), errors.Is(err, imap.ErrFolderGone):
-		writeJSON(w, http.StatusNotFound, map[string]any{
-			"error":   "not_found",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusNotFound, "not_found", msgNotFound, err)
 	case isUnavailable(err):
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   "imap_unavailable",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusBadGateway, "imap_unavailable", msgMailUnavailable, err)
 	default:
 		writeInternalError(w, r, err)
 	}
@@ -1180,10 +1229,7 @@ func writeFolderMutationError(w http.ResponseWriter, r *http.Request, err error)
 		writeImapError(w, r, err)
 		return
 	}
-	writeJSON(w, http.StatusConflict, map[string]any{
-		"error":   "conflict",
-		"message": err.Error(),
-	})
+	writeMailError(w, r, http.StatusConflict, "conflict", "The mail server refused this name", err)
 }
 
 // isClassifiedImapError reports whether writeImapError maps err to
@@ -1211,14 +1257,20 @@ const (
 
 // bulkTargetError renders one bulk target's failure for the "error" field.
 // A stale uidValidity starts with its code, "uid_validity_changed: …", so
-// clients can tell it apart (specs/012 contracts/message-identity.md);
-// every other failure keeps its text as before.
+// clients can tell it apart (specs/012 contracts/message-identity.md); a
+// target already in its destination is "already_there" (specs/023); every
+// other failure is a fixed message (specs/023 contracts/essentials.md §6).
 func bulkTargetError(err error) string {
 	var staleValidity *imap.ErrUIDValidityChanged
 	if errors.As(err, &staleValidity) {
 		return uidValidityChangedCode + ": " + uidValidityChangedMessage
 	}
-	return err.Error()
+	// specs/023 contracts/essentials.md §2: the code alone.
+	var alreadyThere *imap.ErrAlreadyThere
+	if errors.As(err, &alreadyThere) {
+		return "already_there"
+	}
+	return publicMailMessage(err)
 }
 
 // isUnavailable reports whether err means the mail server could not be

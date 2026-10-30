@@ -39,7 +39,7 @@ logs:
 # ONLY=022 appends just that spec's messages.
 seed:
 	$(GO_CACHES)
-	$(MAIL) run --rm seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY))
+	$(MAIL) run --rm seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY)) $(if $(NEW),-new)
 
 # --- Access lists (spec 016): edit the operator config, then restart the backend ---
 # make domain-add DOMAIN=example.com     make allow LIST=signin ENTRY='*.example.net'

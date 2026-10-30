@@ -244,10 +244,10 @@ func (s *Session) BulkMove(ctx context.Context, targets []BulkTarget, destFolder
 // BulkDelete moves every target to the account's resolved Trash folder --
 // the existing move-to-Trash delete semantics (FR-011's "every other
 // folder's delete still just moves to Trash"), NOT PermanentDelete/
-// EmptyTrash's hard-delete path. Implements Engine.BulkDelete
+// DeleteAll's hard-delete path. Implements Engine.BulkDelete
 // (contracts/search-folder-engine.go.md, research.md §8) as a thin wrapper
 // around BulkMove, resolving Trash once via ResolveSpecialFolder (same
-// resolution this package's PermanentDelete/EmptyTrash already use,
+// resolution this package's PermanentDelete already uses,
 // delete.go) rather than duplicating BulkMove's per-folder-group logic. If
 // Trash cannot be resolved, every target's BulkResult carries that error --
 // this method never returns a bare nil/empty slice for a non-empty targets

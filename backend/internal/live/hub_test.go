@@ -259,6 +259,9 @@ func TestHub_RemovedFromOutside(t *testing.T) {
 	if ev.Type != EventRemoved || !reflect.DeepEqual(ev.Data.(UIDsData).UIDs, []uint32{1}) {
 		t.Fatalf("event = %+v, want removed [1]", ev)
 	}
+	if got := ev.Data.(UIDsData).Exists; got != 1 {
+		t.Fatalf("exists = %d, want 1", got)
+	}
 }
 
 func TestHub_FlagsWithCondstore(t *testing.T) {

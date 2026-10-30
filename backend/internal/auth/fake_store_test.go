@@ -67,12 +67,28 @@ func fakeID() string {
 }
 
 func (f *fakeStore) CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error) {
+	return f.createUser(ctx, account, nil)
+}
+
+func (f *fakeStore) CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error) {
+	return f.createUser(ctx, account, &address)
+}
+
+func (f *fakeStore) createUser(ctx context.Context, account MailAccount, signInAddress *string) (User, MailAccount, error) {
 	if err := ctx.Err(); err != nil {
 		return User{}, MailAccount{}, err
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if signInAddress != nil {
+		for _, other := range f.users {
+			if other.SignInAddress != nil && *other.SignInAddress == *signInAddress {
+				return User{}, MailAccount{}, fmt.Errorf("auth: fakeStore: create user: %w", ErrSignInAddressTaken)
+			}
+		}
+	}
 
 	userID := fakeID()
 	accountID := fakeID()
@@ -88,6 +104,10 @@ func (f *fakeStore) CreateUserWithPrimaryAccount(ctx context.Context, account Ma
 		ID:               userID,
 		PrimaryAccountID: accountID,
 		IsAdministrator:  false,
+	}
+	if signInAddress != nil {
+		stored := *signInAddress
+		user.SignInAddress = &stored
 	}
 
 	f.users[userID] = user

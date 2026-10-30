@@ -348,6 +348,30 @@ type service struct {
 	// nil limits nothing.
 	signInLimit    *Limiter
 	twoFactorLimit *Limiter
+
+	// sieve fills in missing Sieve settings at sign-in and add-account
+	// (specs/023 R1). nil finds none.
+	sieve *SieveFinder
+}
+
+// WithSieveFinder makes sign-in and add-account fill in an account's
+// missing Sieve settings (specs/023 R1).
+func WithSieveFinder(f *SieveFinder) ServiceOption {
+	return func(s *service) { s.sieve = f }
+}
+
+// fillSieve gives accountID Sieve settings when it has none, as
+// SieveFinder.Fill does. It never fails: a lookup error is logged.
+func (s *service) fillSieve(ctx context.Context, userID, accountID, address string) {
+	if s.sieve == nil {
+		return
+	}
+	account, err := s.store.GetMailAccount(ctx, userID, accountID)
+	if err != nil {
+		slog.Default().WarnContext(ctx, "auth: reading the account for its sieve settings failed", "accountID", accountID, "error", err)
+		return
+	}
+	s.sieve.Fill(ctx, account, address)
 }
 
 // WithLimits sets the sign-in and two-factor failure limits. A disabled
@@ -368,7 +392,15 @@ func ipKey(ip netip.Addr) string {
 	if !ip.IsValid() {
 		return ""
 	}
-	return "ip:" + ip.Unmap().String()
+	ip = ip.Unmap()
+	// One IPv6 client usually holds a whole /64, so the /64 is the client
+	// (specs/023 contracts/essentials.md §5); IPv4 stays per address.
+	if ip.Is6() {
+		if p, err := ip.WithZone("").Prefix(64); err == nil {
+			return "ip:" + p.String()
+		}
+	}
+	return "ip:" + ip.String()
 }
 
 // SignInLists decides who may sign in (specs/016 R2). *config.Config
@@ -562,6 +594,8 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 	if err != nil {
 		return LoginResult{}, fmt.Errorf("auth: login: %w", err)
 	}
+	// Bounded by discovery's own 3 s limit; never fails the sign-in.
+	s.fillSieve(ctx, user.ID, user.PrimaryAccountID, addr)
 
 	cred, hasCred, err := s.store.GetTwoFactorCredential(ctx, user.ID)
 	if err != nil {
@@ -757,7 +791,12 @@ func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, passw
 		}
 		account.IMAPSecretEncrypted = secret
 		account.CredentialStatus = CredentialStatusOK
-		user, _, err = s.store.CreateUserWithPrimaryAccount(ctx, account)
+		user, _, err = s.store.CreateSignedInUser(ctx, account, addr)
+		if errors.Is(err, ErrSignInAddressTaken) {
+			// Another first sign-in for this address won the race: sign in
+			// as the User it created.
+			user, err = s.store.FindUserBySignInAddress(ctx, addr)
+		}
 		if err != nil {
 			return User{}, fmt.Errorf("create user: %w", err)
 		}
@@ -1175,7 +1214,7 @@ func (s *service) AddAccount(ctx context.Context, userID string, cfg AccountConf
 		slog.Default().InfoContext(ctx, "auth: add account refused: the add-account lists do not allow the mailbox", "domain", domainOf(mailbox))
 		return AccountSummary{}, ErrAccountNotAllowed
 	}
-	return s.addAccount(ctx, userID, cfg, true)
+	return s.addAccount(ctx, userID, cfg, true, mailbox)
 }
 
 // AddAccountByAddress implements Service.AddAccountByAddress (specs/016
@@ -1216,12 +1255,14 @@ func (s *service) AddAccountByAddress(ctx context.Context, userID string, email,
 			Host: res.SMTP.Host, Port: res.SMTP.Port, TLSMode: imap.TLSMode(res.SMTP.TLS),
 			Username: res.Username, Secret: password,
 		},
-	}, false)
+	}, false, addr)
 }
 
 // addAccount checks cfg live and stores it. checkSMTP false stores cfg.SMTP
-// without connecting to it.
-func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConfig, checkSMTP bool) (AccountSummary, error) {
+// without connecting to it. address is the mailbox's address (or its login
+// when that is not one); without cfg.Sieve, the account's Sieve server is
+// looked up for it (specs/023 R1).
+func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConfig, checkSMTP bool, address string) (AccountSummary, error) {
 	imapCfg := imap.SessionConfig{
 		Host:     cfg.IMAP.Host,
 		Port:     cfg.IMAP.Port,
@@ -1306,6 +1347,9 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 	created, err := s.store.InsertMailAccount(ctx, account)
 	if err != nil {
 		return AccountSummary{}, fmt.Errorf("auth: add account: %w", err)
+	}
+	if s.sieve != nil {
+		s.sieve.Fill(ctx, created, address)
 	}
 
 	return toAccountSummary(created), nil

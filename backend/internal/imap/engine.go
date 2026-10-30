@@ -172,9 +172,12 @@ type Engine interface {
 	// checked like SetFlags'.
 	PermanentDelete(ctx context.Context, uid, uidValidity uint32) error
 
-	// EmptyTrash permanently removes every message in the account's Trash
-	// folder (FR-012). Same Trash-only scoping as PermanentDelete.
-	EmptyTrash(ctx context.Context) error
+	// DeleteAll removes every message of folder whose UID is below uidNext,
+	// the folder's UIDNEXT when the person confirmed (specs/023
+	// contracts/essentials.md §3): permanently in Trash or Junk or when
+	// the account has no Trash, else by one UID MOVE to Trash. uidValidity
+	// is checked like SetFlags'. The folder is never listed or fetched.
+	DeleteAll(ctx context.Context, folder string, uidValidity, uidNext uint32) (DeleteAllResult, error)
 
 	// BulkSetFlags applies the same add/remove flag change as SetFlags to
 	// every target, grouped by folder to minimize SELECT round trips
@@ -191,9 +194,17 @@ type Engine interface {
 	// BulkDelete moves every target to the account's Trash folder (the
 	// existing move-to-Trash delete semantics, FR-011's "every other
 	// folder's delete still just moves to Trash" -- this is NOT
-	// PermanentDelete/EmptyTrash's hard-delete path). Grouped by source
+	// PermanentDelete/DeleteAll's hard-delete path). Grouped by source
 	// folder (research.md §8).
 	BulkDelete(ctx context.Context, targets []BulkTarget) []BulkResult
+
+	// BulkSpam stores the spam keywords where the source folder's
+	// PERMANENTFLAGS allow them (spam: +$Junk -$NotJunk; not spam: the
+	// reverse), then moves every target to destFolder (the junk-role
+	// folder or INBOX), grouped by source folder. Results are BulkMove's;
+	// a target already in destFolder fails ErrAlreadyThere (specs/023
+	// contracts/essentials.md §2).
+	BulkSpam(ctx context.Context, targets []BulkTarget, spam bool, destFolder string) []BulkResult
 
 	// EnsureSpecialFolder resolves kind like ResolveSpecialFolder and, for
 	// SpecialFolderDrafts/SpecialFolderSent only, creates a top-level
@@ -301,6 +312,19 @@ type BulkResult struct {
 	NewUIDKnown    bool
 	NewUIDValidity uint32
 }
+
+// DeleteAllResult is what DeleteAll did: Count messages, moved to Trash
+// (Result DeleteAllMoved) or removed permanently (DeleteAllDeleted).
+type DeleteAllResult struct {
+	Count  uint32
+	Result string
+}
+
+// DeleteAllResult.Result values (specs/023 contracts/essentials.md §3).
+const (
+	DeleteAllMoved   = "moved"
+	DeleteAllDeleted = "deleted"
+)
 
 // DestUID is where Move or Copy put a message: its UID in the destination
 // folder and that folder's UIDVALIDITY, both from the server's COPYUID
@@ -470,6 +494,9 @@ type Folder struct {
 	Exists uint32
 	// Unseen is the unseen count, when requested.
 	Unseen uint32
+	// UIDNext is the folder's UIDNEXT from STATUS; 0 when the server
+	// didn't answer it (specs/023 contracts/essentials.md §4).
+	UIDNext uint32
 }
 
 // Address is a single parsed address from an envelope From/To/Cc field,

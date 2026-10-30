@@ -87,10 +87,11 @@ type fakeEngine struct {
 	UnsubscribeFolderFunc func(folder string) error
 	CopyFunc              func(folder string, uid uint32, destFolder string) (imap.DestUID, error)
 	PermanentDeleteFunc   func(uid uint32) error
-	EmptyTrashFunc        func() error
+	DeleteAllFunc         func(folder string, uidValidity, uidNext uint32) (imap.DeleteAllResult, error)
 	BulkSetFlagsFunc      func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult
 	BulkMoveFunc          func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult
 	BulkDeleteFunc        func(targets []imap.BulkTarget) []imap.BulkResult
+	BulkSpamFunc          func(targets []imap.BulkTarget, spam bool, destFolder string) []imap.BulkResult
 
 	// specs/009-drafts-backend additions (contracts/drafts-api.md).
 	EnsureSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
@@ -335,11 +336,13 @@ func (f *fakeEngine) PermanentDelete(ctx context.Context, uid, uidValidity uint3
 	panic("fakeEngine: PermanentDeleteFunc not set")
 }
 
-func (f *fakeEngine) EmptyTrash(ctx context.Context) error {
-	if f.EmptyTrashFunc != nil {
-		return f.EmptyTrashFunc()
+func (f *fakeEngine) DeleteAll(ctx context.Context, folder string, uidValidity, uidNext uint32) (imap.DeleteAllResult, error) {
+	f.gotFolder = folder
+	f.gotUIDValidity = uidValidity
+	if f.DeleteAllFunc != nil {
+		return f.DeleteAllFunc(folder, uidValidity, uidNext)
 	}
-	panic("fakeEngine: EmptyTrashFunc not set")
+	panic("fakeEngine: DeleteAllFunc not set")
 }
 
 func (f *fakeEngine) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
@@ -367,6 +370,15 @@ func (f *fakeEngine) BulkDelete(ctx context.Context, targets []imap.BulkTarget) 
 		return f.BulkDeleteFunc(targets)
 	}
 	panic("fakeEngine: BulkDeleteFunc not set")
+}
+
+func (f *fakeEngine) BulkSpam(ctx context.Context, targets []imap.BulkTarget, spam bool, destFolder string) []imap.BulkResult {
+	f.gotTargets = targets
+	f.gotDestFolder = destFolder
+	if f.BulkSpamFunc != nil {
+		return f.BulkSpamFunc(targets, spam, destFolder)
+	}
+	panic("fakeEngine: BulkSpamFunc not set")
 }
 
 // errMailboxNotFound is the Engine's not-found sentinel for a nonexistent
@@ -1942,52 +1954,6 @@ func TestPermanentDelete_TrashUnresolved_MapsThroughWriteImapError(t *testing.T)
 	handler := NewImapHandlers(fixedImapResolver(engine))
 
 	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/trash/messages/17/permanent-delete", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNotFound {
-		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNotFound, rec.Body.String())
-	}
-	var respBody apiErrorBody
-	if err := json.Unmarshal(rec.Body.Bytes(), &respBody); err != nil {
-		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
-	}
-	if respBody.Error != "unsupported_extension" {
-		t.Errorf("error code = %q, want %q", respBody.Error, "unsupported_extension")
-	}
-}
-
-func TestEmptyTrash_OK_NoContent(t *testing.T) {
-	called := false
-	engine := &fakeEngine{
-		EmptyTrashFunc: func() error {
-			called = true
-			return nil
-		},
-	}
-	handler := NewImapHandlers(fixedImapResolver(engine))
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/trash/empty", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusNoContent {
-		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusNoContent, rec.Body.String())
-	}
-	if !called {
-		t.Errorf("Engine.EmptyTrash was not called")
-	}
-}
-
-func TestEmptyTrash_TrashUnresolved_MapsThroughWriteImapError(t *testing.T) {
-	engine := &fakeEngine{
-		EmptyTrashFunc: func() error {
-			return &imap.ErrUnsupported{Capability: "special-use:\\Trash"}
-		},
-	}
-	handler := NewImapHandlers(fixedImapResolver(engine))
-
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/accounts/acct1/trash/empty", nil)
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 

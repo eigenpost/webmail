@@ -41,50 +41,117 @@ func (s *Session) PermanentDelete(ctx context.Context, uid, uidValidity uint32) 
 	return nil
 }
 
-// EmptyTrash permanently removes every message currently in the account's
-// Trash folder. Implements Engine.EmptyTrash (contracts/engine.go.md,
-// research.md §7). Same Trash-only scoping as PermanentDelete -- reuses its
-// Trash-resolution/select path (selectTrash), then acts on every UID
-// currently in Trash (a live UID SEARCH ALL against the now-selected
-// folder, not a cached listing). A Trash folder that is already empty is a
-// no-op success, not an error. Like PermanentDelete it needs UIDPLUS and
-// returns ErrUnsupported{"UIDPLUS"} without it.
-func (s *Session) EmptyTrash(ctx context.Context) error {
+// DeleteAll removes every message of folder whose UID is below uidNext.
+// Implements Engine.DeleteAll (specs/023 research.md R4, contracts/
+// essentials.md §3):
+//
+//  1. one LIST resolves Trash and Junk;
+//  2. a fresh SELECT checks uidValidity (ErrUIDValidityChanged, nothing
+//     sent);
+//  3. one UID SEARCH over 1:uidNext-1 counts the messages (RETURN (COUNT)
+//     where ESEARCH or IMAP4rev2 allows), so mail that arrived after the
+//     person confirmed is never touched and the folder is never fetched;
+//  4. in Trash or Junk, or when the account has no Trash, the range is
+//     removed permanently (hardDeleteUIDPlusOnly); elsewhere one UID MOVE
+//     (moveUIDs) takes it to Trash.
+//
+// The result names which of the two happened, even when Count is 0.
+func (s *Session) DeleteAll(ctx context.Context, folder string, uidValidity, uidNext uint32) (DeleteAllResult, error) {
 	if err := ctx.Err(); err != nil {
-		return err
+		return DeleteAllResult{}, err
 	}
 
-	trash, err := s.selectTrash(ctx, "empty trash", 0)
+	folders, err := s.listFolderNames(ctx)
 	if err != nil {
-		return err
+		return DeleteAllResult{}, fmt.Errorf("imap: delete all: %w", err)
+	}
+	trash, trashErr := SpecialFolderIn(folders, SpecialFolderTrash)
+	junk, junkErr := SpecialFolderIn(folders, SpecialFolderJunk)
+	permanent := trashErr != nil || folder == trash || (junkErr == nil && folder == junk)
+	out := DeleteAllResult{Result: DeleteAllMoved}
+	if permanent {
+		out.Result = DeleteAllDeleted
 	}
 
-	uids, err := s.allUIDsInSelectedFolder(ctx, trash)
-	if err != nil {
-		return fmt.Errorf("imap: empty trash: %w", err)
+	selectErr, staleErr := s.selectForAction(ctx, folder, uidValidity)
+	if selectErr != nil {
+		if !isCtxErr(selectErr) {
+			s.logger().Error("imap: delete all: select failed", "accountID", s.AccountID, "folder", folder, "error", selectErr)
+		}
+		return DeleteAllResult{}, fmt.Errorf("imap: delete all: select %q: %w", folder, selectErr)
 	}
-	if len(uids) == 0 {
-		s.logger().Debug("imap: empty trash: already empty", "accountID", s.AccountID, "folder", trash)
-		return nil
+	if staleErr != nil {
+		return DeleteAllResult{}, fmt.Errorf("imap: delete all: %q: %w", folder, staleErr)
 	}
 
+	if uidNext <= 1 {
+		return out, nil
+	}
 	var uidSet imap.UIDSet
-	for _, uid := range uids {
-		uidSet.AddNum(imap.UID(uid))
+	uidSet.AddRange(1, imap.UID(uidNext-1))
+
+	count, err := s.countUIDs(ctx, folder, uidSet)
+	if err != nil {
+		return DeleteAllResult{}, fmt.Errorf("imap: delete all: %w", err)
+	}
+	if count == 0 {
+		return out, nil
 	}
 
-	if err := s.hardDeleteUIDPlusOnly(ctx, trash, uidSet); err != nil {
-		return fmt.Errorf("imap: empty trash: %q: %w", trash, err)
+	if permanent {
+		if err := s.hardDeleteUIDPlusOnly(ctx, folder, uidSet); err != nil {
+			return DeleteAllResult{}, fmt.Errorf("imap: delete all: %q: %w", folder, err)
+		}
+	} else if _, err := s.moveUIDs(ctx, folder, uidSet, trash); err != nil {
+		if isCtxErr(err) {
+			s.logger().Info("imap: delete all: move canceled", "accountID", s.AccountID, "error", err)
+		} else {
+			s.logger().Error("imap: delete all: move failed", "accountID", s.AccountID, "folder", folder, "destFolder", trash, "error", err)
+		}
+		return DeleteAllResult{}, fmt.Errorf("imap: delete all: %q to %q: %w", folder, trash, missingMailboxFailure(trash, err))
 	}
 
-	s.logger().Debug("imap: emptied trash", "accountID", s.AccountID, "folder", trash, "count", len(uids))
-	return nil
+	out.Count = count
+	s.logger().Debug("imap: deleted all", "accountID", s.AccountID, "folder", folder, "count", count, "result", out.Result)
+	return out, nil
+}
+
+// countUIDs counts the messages of uidSet in the selected folder (folder
+// is for log context) with one UID SEARCH: RETURN (COUNT) when the server
+// has ESEARCH or IMAP4rev2, else the plain result's UIDs.
+func (s *Session) countUIDs(ctx context.Context, folder string, uidSet imap.UIDSet) (uint32, error) {
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		return 0, err
+	}
+	var opts *imap.SearchOptions
+	if hasCapability(caps, "ESEARCH") || hasCapability(caps, imap4rev2Capability) {
+		opts = &imap.SearchOptions{ReturnCount: true}
+	}
+
+	var data *imap.SearchData
+	err = s.runCommand(ctx, func(c *imapclient.Client) error {
+		var err error
+		data, err = c.UIDSearch(&imap.SearchCriteria{UID: []imap.UIDSet{uidSet}}, opts).Wait()
+		return err
+	})
+	if err != nil {
+		if isCtxErr(err) {
+			s.logger().Info("imap: count: search canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+			return 0, err
+		}
+		s.logger().Error("imap: count: SEARCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		return 0, fmt.Errorf("search %q: %w", folder, &ErrUnavailable{Err: err})
+	}
+	if opts != nil {
+		return data.Count, nil
+	}
+	return uint32(len(data.AllUIDs())), nil
 }
 
 // selectTrash resolves the account's Trash folder (ResolveSpecialFolder) and
-// SELECTs it, the shared first step of both PermanentDelete and EmptyTrash
-// (research.md §7). op names the calling operation for error-wrapping
-// context ("permanent delete" / "empty trash"). A non-zero uidValidity is
+// SELECTs it, PermanentDelete's first step (research.md §7). op names the
+// calling operation for error-wrapping context. A non-zero uidValidity is
 // checked against Trash's (selectForAction).
 func (s *Session) selectTrash(ctx context.Context, op string, uidValidity uint32) (string, error) {
 	trash, err := s.ResolveSpecialFolder(ctx, SpecialFolderTrash)
@@ -104,37 +171,6 @@ func (s *Session) selectTrash(ctx context.Context, op string, uidValidity uint32
 	}
 
 	return trash, nil
-}
-
-// allUIDsInSelectedFolder issues a live UID SEARCH ALL against the currently
-// selected mailbox (folder is used only for error/log context; the caller
-// must already have SELECTed it via selectTrash) and returns every matched
-// UID, for EmptyTrash's "every UID currently in Trash" target set.
-func (s *Session) allUIDsInSelectedFolder(ctx context.Context, folder string) ([]uint32, error) {
-	var searchData *imap.SearchData
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
-		data, err := c.UIDSearch(&imap.SearchCriteria{}, nil).Wait()
-		if err != nil {
-			return err
-		}
-		searchData = data
-		return nil
-	})
-	if err != nil {
-		if isCtxErr(err) {
-			s.logger().Info("imap: search all: canceled", "accountID", s.AccountID, "folder", folder, "error", err)
-			return nil, err
-		}
-		s.logger().Error("imap: search all: SEARCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, fmt.Errorf("search %q: %w", folder, &ErrUnavailable{Err: err})
-	}
-
-	matched := searchData.AllUIDs()
-	uids := make([]uint32, len(matched))
-	for i, u := range matched {
-		uids[i] = uint32(u)
-	}
-	return uids, nil
 }
 
 // hardDeleteUIDPlusOnly flags uidSet \Deleted in the currently selected

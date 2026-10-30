@@ -25,6 +25,8 @@
 //
 //	make seed            # in the mail stack's network
 //	go run ./cmd/seed     # from the host, against localhost:3143
+//	go run ./cmd/seed -only=023        # 023: Bulk (5,000) and 3 in Junk
+//	go run ./cmd/seed -only=023 -new   # 023: one new INBOX message
 //
 // Env vars (all optional, defaults match mail/compose.yaml's greenmail
 // service):
@@ -57,7 +59,11 @@ var defaultFolders = []string{"Sent", "Drafts", "Trash", "Junk", "Archive"}
 func main() {
 	force := flag.Bool("force", false, "seed messages into a folder even if it already has some")
 	only := flag.String("only", "", `append just one spec's messages to the existing mail (e.g. "022"), without duplicating the rest`)
+	newOnly := flag.Bool("new", false, `with -only=023: append just one new message to INBOX`)
 	flag.Parse()
+	if *newOnly && *only != "023" {
+		log.Fatal("-new needs -only=023")
+	}
 
 	host := getenv("IMAPIO_SEED_IMAP_HOST", "localhost")
 	port := getenv("IMAPIO_SEED_IMAP_PORT", "3143")
@@ -80,10 +86,13 @@ func main() {
 	}
 
 	ensureFolders(c, defaultFolders)
-	if *only != "" {
-		seedOnly(c, *only)
-	} else {
+	switch *only {
+	case "":
 		seedAllMessages(c, *force)
+	case "023":
+		seed023(c, *newOnly)
+	default:
+		seedOnly(c, *only)
 	}
 
 	if err := c.Logout().Wait(); err != nil {
@@ -339,7 +348,7 @@ func seedOnly(c *imapclient.Client, spec string) {
 	sets := map[string]func(time.Time) []seededMessage{"022": messages022}
 	set, ok := sets[spec]
 	if !ok {
-		log.Fatalf("-only %q: no such message set (have: 022)", spec)
+		log.Fatalf("-only %q: no such message set (have: 022, 023)", spec)
 	}
 	msgs := set(time.Now())
 	for _, m := range msgs {

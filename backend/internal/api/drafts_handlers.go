@@ -193,10 +193,7 @@ func writeDraftError(w http.ResponseWriter, r *http.Request, err error) {
 
 	switch {
 	case errors.As(err, &gone):
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "draft_gone",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusConflict, "draft_gone", "Draft no longer exists", err)
 	case errors.As(err, &uidUnknown):
 		// The draft WAS saved; only its UID is unknown. 502 so the client
 		// re-lists Drafts instead of trusting a guessed identifier.

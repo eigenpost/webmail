@@ -134,8 +134,8 @@ func TestEvents_StreamsEvents(t *testing.T) {
 		t.Fatalf("Last-Event-ID passed on = %q, want 41", fake.lastEventID)
 	}
 
-	fake.events <- live.Event{ID: 42, Type: live.EventNew, Data: live.UIDsData{Folder: "INBOX", UIDs: []uint32{7}}}
-	want := "id: 42\nevent: new\ndata: {\"folder\":\"INBOX\",\"uids\":[7]}\n"
+	fake.events <- live.Event{ID: 42, Type: live.EventNew, Data: live.UIDsData{Folder: "INBOX", UIDs: []uint32{7}, Exists: 3}}
+	want := "id: 42\nevent: new\ndata: {\"folder\":\"INBOX\",\"uids\":[7],\"exists\":3}\n"
 	if got := readBlock(t, r); got != want {
 		t.Fatalf("event block = %q, want %q", got, want)
 	}

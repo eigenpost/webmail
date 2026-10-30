@@ -147,7 +147,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 
 		resp := sendMessageResponseBody{
 			Accepted:  result.Accepted,
-			Rejected:  result.Rejected,
+			Rejected:  publicRejected(result.Rejected),
 			MessageID: result.MessageID,
 		}
 
@@ -198,12 +198,14 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 // keeps one whole message in memory rather than buffered parts next to it.
 func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req composeRequestBody, sent smtp.OutgoingMessage, extras *composeExtras) (outcome, reason string) {
 	if engineErr != nil {
-		return sentCopyFailed, "mail server unavailable: " + engineErr.Error()
+		slog.Default().Warn("api: send: message sent but Sent copy not saved", "error", engineErr)
+		return sentCopyFailed, msgSentNotSaved
 	}
 
 	filesItself, err := engine.ServerFilesSentMail(r.Context())
 	if err != nil {
-		return sentCopyFailed, "mail server unavailable: " + err.Error()
+		slog.Default().Warn("api: send: message sent but Sent copy not saved", "error", err)
+		return sentCopyFailed, msgSentNotSaved
 	}
 	if filesItself {
 		return sentCopyServer, ""
@@ -216,11 +218,12 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 	raw, err := smtp.ComposeStored(stored, sent.MessageID, sent.Date)
 	extras.release()
 	if err != nil {
-		return sentCopyFailed, "could not compose the Sent copy: " + err.Error()
+		slog.Default().Warn("api: send: message sent but Sent copy not composed", "error", err)
+		return sentCopyFailed, msgSentNotSaved
 	}
 	if err := engine.SaveSentCopy(r.Context(), raw); err != nil {
 		slog.Default().Warn("api: send: message sent but Sent copy not saved", "error", err)
-		return sentCopyFailed, sentCopyFailureReason(err)
+		return sentCopyFailed, msgSentNotSaved
 	}
 	return sentCopySaved, ""
 }
@@ -278,23 +281,6 @@ func markOrigin(ctx context.Context, engine imap.Engine, engineErr error, accoun
 	return true
 }
 
-// sentCopyFailureReason turns a SaveSentCopy error into the short
-// sentCopyError text (contracts/drafts-api.md). err.Error() carries the
-// server's own response text, never config or credentials -- the same
-// rule writeImapError applies to "message".
-func sentCopyFailureReason(err error) string {
-	var unavailable *imap.ErrUnavailable
-	var reauth *imap.ErrReauthRequired
-	switch {
-	case errors.As(err, &unavailable), errors.As(err, &reauth):
-		return "mail server unavailable: " + err.Error()
-	case strings.Contains(err.Error(), "ensure special folder"):
-		return "Sent folder could not be created: " + err.Error()
-	default:
-		return err.Error()
-	}
-}
-
 // writeSmtpError maps the Sender's error taxonomy to the shared error body
 // (specs/011 contracts/error-codes.md): reauth 409, unavailable 502, a
 // missing extension 404, a refused message 422, an invalid message 400 (413
@@ -307,20 +293,15 @@ func writeSmtpError(w http.ResponseWriter, r *http.Request, err error) {
 
 	switch {
 	case errors.As(err, &reauth):
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "reauth_required",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusConflict, "reauth_required", msgMailSignIn, err)
 	case errors.As(err, &unsupported):
-		writeJSON(w, http.StatusNotFound, map[string]any{
-			"error":   "unsupported_extension",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusNotFound, "unsupported_extension", msgMailUnsupported, err)
 	case errors.As(err, &rejected):
+		logMailError(r, "send_rejected", err)
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"error":    "send_rejected",
-			"message":  err.Error(),
-			"rejected": rejected.Rejected,
+			"message":  msgMailRefused,
+			"rejected": publicRejected(rejected.Rejected),
 		})
 	case errors.As(err, &invalid) && errors.Is(err, smtp.ErrMessageTooLarge):
 		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{

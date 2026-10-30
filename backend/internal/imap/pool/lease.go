@@ -442,15 +442,15 @@ func (l *Lease) PermanentDelete(ctx context.Context, uid, uidValidity uint32) er
 	return err
 }
 
-func (l *Lease) EmptyTrash(ctx context.Context) error {
+func (l *Lease) DeleteAll(ctx context.Context, folder string, uidValidity, uidNext uint32) (imap.DeleteAllResult, error) {
 	c, err := l.begin(ctx)
 	if err != nil {
-		return err
+		return imap.DeleteAllResult{}, err
 	}
-	err = c.s.EmptyTrash(c.ctx)
+	res, err := c.s.DeleteAll(c.ctx, folder, uidValidity, uidNext)
 	err = c.end(err)
 	l.check(err)
-	return err
+	return res, err
 }
 
 func (l *Lease) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
@@ -475,6 +475,14 @@ func (l *Lease) BulkDelete(ctx context.Context, targets []imap.BulkTarget) []ima
 		return bulkError(targets, err)
 	}
 	return c.endBulk(c.s.BulkDelete(c.ctx, targets))
+}
+
+func (l *Lease) BulkSpam(ctx context.Context, targets []imap.BulkTarget, spam bool, destFolder string) []imap.BulkResult {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return bulkError(targets, err)
+	}
+	return c.endBulk(c.s.BulkSpam(c.ctx, targets, spam, destFolder))
 }
 
 func (l *Lease) EnsureSpecialFolder(ctx context.Context, kind imap.SpecialFolder) (string, error) {

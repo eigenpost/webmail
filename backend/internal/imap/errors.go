@@ -159,3 +159,16 @@ type ErrUIDValidityChanged struct {
 func (e *ErrUIDValidityChanged) Error() string {
 	return fmt.Sprintf("imap: folder %q changed (uidvalidity %d, now %d); reload", e.Folder, e.Want, e.Got)
 }
+
+// ErrAlreadyThere fails one bulk target that is already in the folder the
+// action moves it to, e.g. Spam on a message in the junk folder (specs/023
+// contracts/essentials.md §2). Nothing is sent for it. The API layer
+// renders it as the target's error "already_there".
+type ErrAlreadyThere struct {
+	// Folder is the destination the target is already in.
+	Folder string
+}
+
+func (e *ErrAlreadyThere) Error() string {
+	return fmt.Sprintf("imap: message is already in %q", e.Folder)
+}
