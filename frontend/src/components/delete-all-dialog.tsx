@@ -3,8 +3,9 @@
  * "Delete all and Empty"): Empty in Trash and Spam (permanent), Delete all elsewhere (to
  * Trash, or permanent when the account has none). The count is the folder's `exists`; the
  * request carries its `uidValidity` and `uidNext`, so only the messages there when the
- * person confirmed are touched. Used by the list header, Settings → Folders and the
- * select-all prompt.
+ * person confirmed are touched. A move to Trash has Undo, which moves the same messages
+ * back in one request. Used by the list header, Settings → Folders and the select-all
+ * prompt.
  *
  * `AlertDialogAction` is a plain button here and doesn't close the dialog: `open` is the
  * caller's, closed through `onOpenChange` on success.
@@ -22,8 +23,8 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Notice } from '@/components/ui/notice'
 import { useNotify } from '@/context/notify-context'
-import { deleteAll, isUidValidityChanged } from '@/lib/api'
-import type { Folder, SpecialFolders } from '@/lib/api-types'
+import { deleteAll, isUidValidityChanged, moveUids } from '@/lib/api'
+import type { Folder, MovedUids, SpecialFolders } from '@/lib/api-types'
 import { folderDisplayName, folderEmpties, folderRole } from '@/lib/folder-role'
 import { describeActionError } from '@/components/message-list/helpers'
 
@@ -41,7 +42,7 @@ export interface DeleteAllDialogProps {
   /** The folder as the folder list has it: name, `exists`, `uidValidity`, `uidNext`. */
   folder: Folder | null
   specialFolders?: SpecialFolders | null
-  /** Delete all succeeded: the caller reloads what shows the folder. */
+  /** Delete all (or its Undo) succeeded: the caller reloads what shows the folder. */
   onDeleted?: () => void
   /** The folder's numbering changed: the folder list is fetched again, so Retry takes
    * the new snapshot. */
@@ -83,13 +84,34 @@ export function DeleteAllDialog({
     onOpenChange(next)
   }
 
+  /** Moves `moved` back to `folderName`; on failure, a danger message with Retry. */
+  async function undo(moved: MovedUids, folderName: string): Promise<void> {
+    const startedAt = Date.now()
+    try {
+      await moveUids(accountId, moved, folderName)
+      onDeleted?.()
+      onFoldersChanged?.()
+    } catch (err) {
+      console.warn('delete all: undo failed', err)
+      const stale = isUidValidityChanged(err)
+      if (stale) onFoldersChanged?.()
+      notify({
+        tone: 'danger',
+        text: 'Not moved back',
+        startedAt,
+        action: stale ? undefined : { label: 'Retry', onAction: () => undo(moved, folderName) },
+      })
+    }
+  }
+
   async function handleConfirm() {
     if (target === null) return
     const startedAt = Date.now()
     setPending(true)
     setError(null)
     try {
-      const { count: done, result } = await deleteAll(accountId, target.name, {
+      const folderName = target.name
+      const { count: done, result, moved } = await deleteAll(accountId, folderName, {
         uidValidity: target.uidValidity,
         uidNext: target.uidNext,
       })
@@ -99,6 +121,7 @@ export function DeleteAllDialog({
         tone: 'neutral',
         text: result === 'moved' ? `Moved ${COUNT_FORMAT.format(done)} to Trash` : `Deleted ${messages(done)}`,
         startedAt,
+        action: moved && done > 0 ? { label: 'Undo', onAction: () => undo(moved, folderName) } : undefined,
       })
     } catch (err) {
       setError(describeActionError(err))

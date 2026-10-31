@@ -78,6 +78,7 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	// specs/023 contracts/essentials.md §3: delete all, which replaced
 	// POST .../trash/empty.
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/delete-all", handleDeleteAll(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/move-uids", handleMoveUIDs(resolve))
 
 	// specs/005-search-and-folder-management User Story 4 (bulk actions,
 	// contracts/search-folder-api.md). A single account-level endpoint (not
@@ -392,10 +393,69 @@ func handleDeleteAll(resolve ImapResolver) http.HandlerFunc {
 				writeImapError(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, map[string]any{
+			out := map[string]any{
 				"count":  res.Count,
 				"result": res.Result,
+			}
+			if res.Moved != nil {
+				ranges := make([][2]uint32, len(res.Moved.UIDs))
+				for i, r := range res.Moved.UIDs {
+					ranges[i] = [2]uint32{r.First, r.Last}
+				}
+				out["moved"] = map[string]any{
+					"folder":      res.Moved.Folder,
+					"uidValidity": res.Moved.UIDValidity,
+					"uids":        ranges,
+				}
+			}
+			writeJSON(w, http.StatusOK, out)
+		})
+	}
+}
+
+// maxMoveUIDRanges bounds move-uids' body: a COPYUID set from one Delete all
+// is a handful of ranges.
+const maxMoveUIDRanges = 1000
+
+// handleMoveUIDs implements
+// POST /api/v1/accounts/{accountID}/folders/{folder}/move-uids (specs/023
+// contracts/essentials.md §3), Undo of Delete all. Body {uidValidity,
+// uids: [[first, last], ...], destFolder}; answers 204.
+func handleMoveUIDs(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		folder := r.PathValue("folder")
+
+		var body struct {
+			UIDValidity uint32      `json:"uidValidity"`
+			UIDs        [][2]uint32 `json:"uids"`
+			DestFolder  string      `json:"destFolder"`
+		}
+		if !decodeJSON(w, r, &body, badRequestBody) {
+			return
+		}
+		valid := body.UIDValidity != 0 && body.DestFolder != "" && len(body.UIDs) > 0 && len(body.UIDs) <= maxMoveUIDRanges
+		uids := make([]imap.UIDRange, 0, len(body.UIDs))
+		for _, pair := range body.UIDs {
+			if pair[0] == 0 || pair[0] > pair[1] {
+				valid = false
+				break
+			}
+			uids = append(uids, imap.UIDRange{First: pair[0], Last: pair[1]})
+		}
+		if !valid {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "uidValidity, uids and destFolder are required",
 			})
+			return
+		}
+
+		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
+			if err := engine.MoveUIDs(r.Context(), folder, body.UIDValidity, uids, body.DestFolder); err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
 		})
 	}
 }

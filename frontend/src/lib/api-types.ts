@@ -206,6 +206,16 @@ export interface BulkActionResultItem {
 export interface DeleteAllResponse {
   count: number
   result: 'moved' | 'deleted'
+  /** Where a move put the messages, as `[first, last]` UID ranges; absent when the server
+   * reported no COPYUID. What Undo moves back. */
+  moved?: MovedUids
+}
+
+/** A set of messages in `folder` (specs/023 contracts/essentials.md §3). */
+export interface MovedUids {
+  folder: string
+  uidValidity: number
+  uids: [number, number][]
 }
 
 /** Mirrors `POST .../messages/bulk`'s full `200 OK` response shape. */

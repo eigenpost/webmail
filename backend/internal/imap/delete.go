@@ -102,18 +102,81 @@ func (s *Session) DeleteAll(ctx context.Context, folder string, uidValidity, uid
 		if err := s.hardDeleteUIDPlusOnly(ctx, folder, uidSet); err != nil {
 			return DeleteAllResult{}, fmt.Errorf("imap: delete all: %q: %w", folder, err)
 		}
-	} else if _, err := s.moveUIDs(ctx, folder, uidSet, trash); err != nil {
-		if isCtxErr(err) {
-			s.logger().Info("imap: delete all: move canceled", "accountID", s.AccountID, "error", err)
-		} else {
-			s.logger().Error("imap: delete all: move failed", "accountID", s.AccountID, "folder", folder, "destFolder", trash, "error", err)
+	} else {
+		data, err := s.moveUIDs(ctx, folder, uidSet, trash)
+		if err != nil {
+			if isCtxErr(err) {
+				s.logger().Info("imap: delete all: move canceled", "accountID", s.AccountID, "error", err)
+			} else {
+				s.logger().Error("imap: delete all: move failed", "accountID", s.AccountID, "folder", folder, "destFolder", trash, "error", err)
+			}
+			return DeleteAllResult{}, fmt.Errorf("imap: delete all: %q to %q: %w", folder, trash, missingMailboxFailure(trash, err))
 		}
-		return DeleteAllResult{}, fmt.Errorf("imap: delete all: %q to %q: %w", folder, trash, missingMailboxFailure(trash, err))
+		out.Moved = movedUIDsFromMoveData(trash, data)
 	}
 
 	out.Count = count
 	s.logger().Debug("imap: deleted all", "accountID", s.AccountID, "folder", folder, "count", count, "result", out.Result)
 	return out, nil
+}
+
+// movedUIDsFromMoveData is where a move to folder put the messages, from
+// the COPYUID data in data; nil when the server reported none.
+func movedUIDsFromMoveData(folder string, data *imapclient.MoveData) *MovedUIDs {
+	if data == nil || data.DestUIDs == nil || data.UIDValidity == 0 {
+		return nil
+	}
+	uidSet, isUIDSet := data.DestUIDs.(imap.UIDSet)
+	if !isUIDSet || len(uidSet) == 0 {
+		return nil
+	}
+	moved := &MovedUIDs{Folder: folder, UIDValidity: data.UIDValidity}
+	for _, r := range uidSet {
+		if r.Start == 0 || r.Stop == 0 {
+			return nil // "*" has no place in a COPYUID set
+		}
+		first, last := r.Start, r.Stop
+		if first > last {
+			first, last = last, first
+		}
+		moved.UIDs = append(moved.UIDs, UIDRange{First: uint32(first), Last: uint32(last)})
+	}
+	return moved
+}
+
+// MoveUIDs moves uids of folder to destFolder with one UID MOVE.
+// Implements Engine.MoveUIDs (specs/023 contracts/essentials.md §3).
+func (s *Session) MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, destFolder string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+
+	selectErr, staleErr := s.selectForAction(ctx, folder, uidValidity)
+	if selectErr != nil {
+		if !isCtxErr(selectErr) {
+			s.logger().Error("imap: move uids: select failed", "accountID", s.AccountID, "folder", folder, "error", selectErr)
+		}
+		return fmt.Errorf("imap: move uids: select %q: %w", folder, selectErr)
+	}
+	if staleErr != nil {
+		return fmt.Errorf("imap: move uids: %q: %w", folder, staleErr)
+	}
+
+	var uidSet imap.UIDSet
+	for _, r := range uids {
+		uidSet.AddRange(imap.UID(r.First), imap.UID(r.Last))
+	}
+	if _, err := s.moveUIDs(ctx, folder, uidSet, destFolder); err != nil {
+		if isCtxErr(err) {
+			s.logger().Info("imap: move uids: canceled", "accountID", s.AccountID, "error", err)
+			return err
+		}
+		s.logger().Error("imap: move uids: failed", "accountID", s.AccountID, "folder", folder, "destFolder", destFolder, "error", err)
+		return fmt.Errorf("imap: move uids: %q to %q: %w", folder, destFolder, missingMailboxFailure(destFolder, err))
+	}
+
+	s.logger().Debug("imap: moved uids", "accountID", s.AccountID, "folder", folder, "destFolder", destFolder, "ranges", len(uids))
+	return nil
 }
 
 // countUIDs counts the messages of uidSet in the selected folder (folder

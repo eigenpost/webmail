@@ -88,6 +88,7 @@ type fakeEngine struct {
 	CopyFunc              func(folder string, uid uint32, destFolder string) (imap.DestUID, error)
 	PermanentDeleteFunc   func(uid uint32) error
 	DeleteAllFunc         func(folder string, uidValidity, uidNext uint32) (imap.DeleteAllResult, error)
+	MoveUIDsFunc          func(folder string, uidValidity uint32, uids []imap.UIDRange, destFolder string) error
 	BulkSetFlagsFunc      func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult
 	BulkMoveFunc          func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult
 	BulkDeleteFunc        func(targets []imap.BulkTarget) []imap.BulkResult
@@ -343,6 +344,15 @@ func (f *fakeEngine) DeleteAll(ctx context.Context, folder string, uidValidity, 
 		return f.DeleteAllFunc(folder, uidValidity, uidNext)
 	}
 	panic("fakeEngine: DeleteAllFunc not set")
+}
+
+func (f *fakeEngine) MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []imap.UIDRange, destFolder string) error {
+	f.gotFolder = folder
+	f.gotUIDValidity = uidValidity
+	if f.MoveUIDsFunc != nil {
+		return f.MoveUIDsFunc(folder, uidValidity, uids, destFolder)
+	}
+	panic("fakeEngine: MoveUIDsFunc not set")
 }
 
 func (f *fakeEngine) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {

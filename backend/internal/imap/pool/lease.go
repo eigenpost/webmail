@@ -453,6 +453,17 @@ func (l *Lease) DeleteAll(ctx context.Context, folder string, uidValidity, uidNe
 	return res, err
 }
 
+func (l *Lease) MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []imap.UIDRange, destFolder string) error {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return err
+	}
+	err = c.s.MoveUIDs(c.ctx, folder, uidValidity, uids, destFolder)
+	err = c.end(err)
+	l.check(err)
+	return err
+}
+
 func (l *Lease) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
 	c, err := l.begin(ctx)
 	if err != nil {

@@ -21,6 +21,7 @@ import type {
   BulkActionResultItem,
   CopyMessageResponse,
   DeleteAllResponse,
+  MovedUids,
   Correspondent,
   Folder,
   FoldersResponse,
@@ -727,6 +728,34 @@ export async function deleteAll(
     await throwApiError(response)
   }
   return (await response.json()) as DeleteAllResponse
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/move-uids (specs/023
+ * contracts/essentials.md §3)
+ *
+ * Undo of Delete all: moves `moved`'s messages back to `destFolder` in one command.
+ * Throws `ApiError` otherwise; 409 `uid_validity_changed` when `moved.folder`'s numbering
+ * changed.
+ */
+export async function moveUids(
+  accountId: string,
+  moved: MovedUids,
+  destFolder: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${folderUrl(accountId, moved.folder, baseUrl)}/move-uids`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uidValidity: moved.uidValidity, uids: moved.uids, destFolder }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
 }
 
 /**

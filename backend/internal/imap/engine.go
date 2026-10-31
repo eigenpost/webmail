@@ -179,6 +179,12 @@ type Engine interface {
 	// is checked like SetFlags'. The folder is never listed or fetched.
 	DeleteAll(ctx context.Context, folder string, uidValidity, uidNext uint32) (DeleteAllResult, error)
 
+	// MoveUIDs moves the messages uids of folder to destFolder with one UID
+	// MOVE: Undo of DeleteAll (specs/023 contracts/essentials.md §3).
+	// uidValidity is checked like SetFlags'; UIDs no longer in folder are
+	// skipped by the server.
+	MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, destFolder string) error
+
 	// BulkSetFlags applies the same add/remove flag change as SetFlags to
 	// every target, grouped by folder to minimize SELECT round trips
 	// (research.md §8). One BulkResult per target, in the same order as
@@ -318,6 +324,21 @@ type BulkResult struct {
 type DeleteAllResult struct {
 	Count  uint32
 	Result string
+	// Moved is where a move put the messages, from the server's COPYUID;
+	// nil when nothing moved or the server reported none.
+	Moved *MovedUIDs
+}
+
+// MovedUIDs is a set of messages in Folder, as UID ranges.
+type MovedUIDs struct {
+	Folder      string
+	UIDValidity uint32
+	UIDs        []UIDRange
+}
+
+// UIDRange is the UIDs First through Last, inclusive.
+type UIDRange struct {
+	First, Last uint32
 }
 
 // DeleteAllResult.Result values (specs/023 contracts/essentials.md §3).
