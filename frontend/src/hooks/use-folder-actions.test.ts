@@ -118,7 +118,7 @@ describe('useFolderActions', () => {
   it('error -> pending -> idle on retry (e.g. after fixing a conflicting name)', async () => {
     vi.mocked(createFolder)
       .mockRejectedValueOnce(folderApiError('conflict', 'already exists'))
-      .mockResolvedValueOnce({ name: 'Receipts 2', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 })
+      .mockResolvedValueOnce({ name: 'Receipts 2', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 })
     vi.mocked(subscribeFolder).mockResolvedValue(undefined)
     const refetch = vi.fn()
     const { result } = renderHook(() => useFolderActions('acct-1', refetch))
@@ -166,6 +166,7 @@ describe('useFolderActions', () => {
       uidValidity: 1,
       exists: 0,
       unseen: 0,
+      uidNext: 1,
     })
     vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
     const { result } = renderHook(() => useFolderActions('acct-1', vi.fn()))
@@ -187,6 +188,7 @@ describe('useFolderActions', () => {
       uidValidity: 1,
       exists: 0,
       unseen: 0,
+      uidNext: 1,
     })
     vi.mocked(subscribeFolder).mockRejectedValueOnce(new Error('subscribe unsupported'))
     const refetch = vi.fn()

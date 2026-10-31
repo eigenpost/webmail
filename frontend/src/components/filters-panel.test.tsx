@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FiltersPanel } from '@/components/filters-panel'
 import { ApiError } from '@/lib/api'
@@ -127,6 +127,7 @@ describe('FiltersPanel', () => {
     await waitFor(() => expect(document.querySelector('textarea')).toHaveValue('x'))
 
     fireEvent.click(screen.getByRole('button', { name: /delete/i }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
 
     await waitFor(() => expect(remove).toHaveBeenCalledWith('a'))
   })

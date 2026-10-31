@@ -12,6 +12,8 @@ import {
   MailOpenIcon,
   MoreVerticalIcon,
   SearchIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
   Trash2Icon,
   Undo2Icon,
   XIcon,
@@ -34,6 +36,13 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { displayFolderName } from './helpers'
 import type { BulkActionKind } from './types'
+
+const COUNT_FORMAT = new Intl.NumberFormat()
+
+/** A message count as shown: "1,234" (in the browser's locale). */
+function formatCount(count: number): string {
+  return COUNT_FORMAT.format(count)
+}
 
 /** Icon-only button with a hover tooltip carrying its accessible name. */
 function ToolbarIconButton({
@@ -86,6 +95,8 @@ export interface SelectionBarProps {
   toolbarIsFlagged: boolean
   isViewingArchive: boolean
   isViewingTrash: boolean
+  /** Spam (or Not spam, in Spam) for the folder shown; `null` hides it (specs/023). */
+  spam: { destFolder: string; kind: 'spam' | 'not_spam' } | null
   moveDestinations: Folder[]
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
   requestBulkAction: (kind: 'move' | 'delete', destFolder?: string) => void
@@ -102,8 +113,8 @@ interface FoldableAction {
 
 /** Replaces the header's title row while one or more rows are ticked: select all (with
  * everything ticked, a click clears the selection), the count and the bulk actions. Archive, delete (or restore) always show; read,
- * flag and move show while the bar's own container is at least 22rem wide and fold into
- * More below that (spec 015, contracts/layout.md). */
+ * flag, spam and move show while the bar's own container is at least 22rem wide and fold
+ * into More below that (spec 015, contracts/layout.md). */
 export function SelectionBar({
   specialFolders,
   folders,
@@ -117,6 +128,7 @@ export function SelectionBar({
   toolbarIsFlagged,
   isViewingArchive,
   isViewingTrash,
+  spam,
   moveDestinations,
   handleBulkAction,
   requestBulkAction,
@@ -136,7 +148,15 @@ export function SelectionBar({
     icon: toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />,
     run: () => void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag'),
   }
-  const folding = readAction ? [readAction, flagAction] : [flagAction]
+  const spamAction: FoldableAction | null = spam
+    ? {
+        key: 'spam',
+        label: spam.kind === 'spam' ? 'Spam' : 'Not spam',
+        icon: spam.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
+        run: () => void handleBulkAction(spam.kind, spam.destFolder),
+      }
+    : null
+  const folding = [readAction, flagAction, spamAction].filter((action) => action !== null)
 
   function moveTo(value: string) {
     requestBulkAction('move', value)
@@ -290,8 +310,13 @@ export interface MessageListHeaderProps {
   menuButton?: ReactNode
   /** The selection bar while rows are ticked; it replaces the title row in place. */
   selectionBar: ReactNode
-  /** Set while viewing Trash: Empty trash, a whole-folder action, sits by the title. */
-  onEmptyTrash?: () => void
+  /** Set while viewing Trash or Spam: Empty, a whole-folder action, sits by the title
+   * (specs/023). */
+  onEmpty?: () => void
+  /** The folder holds nothing: Empty is not offered. */
+  emptyDisabled?: boolean
+  /** The folder's message count, after its name; absent during a search (specs/023). */
+  total?: number
   searchQuery: string
   setSearchQuery: (value: string) => void
   searchInputRef?: Ref<HTMLInputElement>
@@ -308,7 +333,9 @@ export function MessageListHeader({
   liveReconnecting,
   menuButton,
   selectionBar,
-  onEmptyTrash,
+  onEmpty,
+  emptyDisabled = false,
+  total,
   searchQuery,
   setSearchQuery,
   searchInputRef,
@@ -330,6 +357,16 @@ export function MessageListHeader({
               title={folderLabel === folder ? undefined : folder}
             >
               <span className="truncate">{folderLabel}</span>
+              {/* Keeps the heading's name "Inbox 1,234 messages"; a flex container lays out
+                  no space for it. */}
+              {total !== undefined && ' '}
+              {total !== undefined && (
+                // Read as "1,234 messages"; a generic span can't carry an aria-label.
+                <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+                  <span aria-hidden="true">{formatCount(total)}</span>
+                  <span className="sr-only">{`${formatCount(total)} messages`}</span>
+                </span>
+              )}
               {liveReconnecting && (
                 // Live updates are down: the list may be out of date (FR-018).
                 <span role="status" className="shrink-0 text-xs font-normal text-muted-foreground">
@@ -337,16 +374,17 @@ export function MessageListHeader({
                 </span>
               )}
             </h2>
-            {onEmptyTrash && (
+            {onEmpty && (
               <Button
                 type="button"
                 variant="ghost"
                 size="xs"
                 className="shrink-0 text-muted-foreground hover:text-destructive"
-                onClick={onEmptyTrash}
+                disabled={emptyDisabled}
+                onClick={onEmpty}
               >
                 <Trash2Icon />
-                Empty trash
+                Empty
               </Button>
             )}
           </>

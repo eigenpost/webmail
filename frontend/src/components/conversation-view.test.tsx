@@ -88,6 +88,7 @@ const folders: Folder[] = ['INBOX', 'Archive', 'Sent', 'Trash'].map((name) => ({
   uidValidity: 1,
   exists: 0,
   unseen: 0,
+  uidNext: 1,
 }))
 
 function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}, preferences: Preferences = {}) {

@@ -5,6 +5,15 @@
  * is rendered verbatim, exactly as the server sent it.
  */
 import { useEffect, useId, useState } from 'react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, getScript } from '@/lib/api'
@@ -32,6 +41,7 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(isNew ? 'loaded' : 'loading')
   const [loadError, setLoadError] = useState<ApiError | null>(null)
   const [pendingOperation, setPendingOperation] = useState<OperationName | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [operationError, setOperationError] = useState<ApiError | null>(null)
   const textareaId = useId()
 
@@ -130,11 +140,31 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
           type="button"
           variant="destructive"
           disabled={isNew || deleting || anyOperationInFlight}
-          onClick={() => runOperation('delete', () => onDelete(name))}
+          onClick={() => setConfirmDelete(true)}
         >
           {deleting ? 'Deleting…' : 'Delete'}
         </Button>
       </div>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-all">Delete {name}?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirmDelete(false)
+                runOperation('delete', () => onDelete(name))
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

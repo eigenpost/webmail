@@ -9,6 +9,8 @@
 import type {
   AccountConfigRequest,
   AccountListItem,
+  AutoReply,
+  AutoReplyInput,
   ConversationListResponse,
   ConversationResponse,
   AddAccountByEmailRequest,
@@ -18,6 +20,7 @@ import type {
   BulkActionResponse,
   BulkActionResultItem,
   CopyMessageResponse,
+  DeleteAllResponse,
   Correspondent,
   Folder,
   FoldersResponse,
@@ -697,21 +700,33 @@ export async function permanentlyDeleteMessage(
 }
 
 /**
- * POST /api/v1/accounts/{accountID}/trash/empty
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/delete-all (specs/023
+ * contracts/essentials.md §3)
  *
- * Permanently removes every message currently in Trash — no request body. Resolves
- * on `204 No Content`, including the already-empty case (a no-op success, not an
- * error). Throws `ApiError` otherwise, same taxonomy as `permanentlyDeleteMessage`.
+ * Deletes every message below `uidNext` in `folder`: permanently in Trash and Spam (or
+ * when there is no Trash), else by moving them to Trash. `uidValidity` and `uidNext` are
+ * the folder's from the folder list, so mail arriving meanwhile is left alone. Throws
+ * `ApiError` otherwise; 409 `uid_validity_changed` when the folder's numbering changed.
  */
-export async function emptyTrash(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+export async function deleteAll(
+  accountId: string,
+  folder: string,
+  snapshot: { uidValidity: number; uidNext: number },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<DeleteAllResponse> {
   const response = await authorizedFetch(
-    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/trash/empty`,
-    { method: 'POST' },
+    `${folderUrl(accountId, folder, baseUrl)}/delete-all`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uidValidity: snapshot.uidValidity, uidNext: snapshot.uidNext }),
+    },
     baseUrl,
   )
   if (!response.ok) {
     await throwApiError(response)
   }
+  return (await response.json()) as DeleteAllResponse
 }
 
 /**
@@ -1321,6 +1336,40 @@ export async function downloadAuthorizedFile(
  * mean "deactivate Sieve processing entirely" (RFC 5804's `SETACTIVE ""`).
  */
 export const DEACTIVATE_ALL_SCRIPT_NAME = '-'
+
+function autoReplyUrl(accountId: string, baseUrl: string): string {
+  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/auto-reply`
+}
+
+/** GET /api/v1/accounts/{accountID}/auto-reply (specs/023 contracts/essentials.md §1). */
+export async function getAutoReply(
+  accountId: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
+): Promise<AutoReply> {
+  const response = await authorizedFetch(autoReplyUrl(accountId, baseUrl), signal ? { signal } : {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AutoReply
+}
+
+/** PUT /api/v1/accounts/{accountID}/auto-reply: answers with the auto-reply as read back. */
+export async function saveAutoReply(
+  accountId: string,
+  input: AutoReplyInput,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AutoReply> {
+  const response = await authorizedFetch(
+    autoReplyUrl(accountId, baseUrl),
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AutoReply
+}
 
 function sieveScriptsUrl(accountId: string, baseUrl: string): string {
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/sieve/scripts`

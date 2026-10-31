@@ -74,7 +74,7 @@ const mockedTrustSender = vi.mocked(trustSender)
 const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
 
 function folder(name: string): Folder {
-  return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }
+  return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }
 }
 
 const allFolders: Folder[] = [folder('INBOX'), folder('Trash'), folder('Receipts')]
@@ -917,7 +917,7 @@ describe('MessageView', () => {
           uid={1}
           specialFolders={bothSpecialFolders}
           folders={[
-            { name: 'Work in progress', delimiter: '/', attributes: ['\\Drafts'], uidValidity: 1, exists: 1, unseen: 0 },
+            { name: 'Work in progress', delimiter: '/', attributes: ['\\Drafts'], uidValidity: 1, exists: 1, unseen: 0, uidNext: 1 },
           ]}
         />,
       )

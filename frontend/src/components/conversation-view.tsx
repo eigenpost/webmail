@@ -41,6 +41,8 @@ import {
   PrinterIcon,
   ReplyAllIcon,
   ReplyIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
   Trash2Icon,
 } from 'lucide-react'
 import {
@@ -61,7 +63,14 @@ import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-to
 import { paneCommand, type PaneAction } from '@/components/pane-action'
 import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
 import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
-import { describeActionError, describeBulkFailures, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
+import {
+  buildBulkRequest,
+  clearJunkKeyword,
+  describeActionError,
+  describeBulkFailures,
+  describeMove,
+  isComposeOnlyFolder,
+} from '@/components/message-list/helpers'
 import { rowKey } from '@/components/message-list/list-state'
 import type { MoveKind } from '@/components/message-list/types'
 import { Button } from '@/components/ui/button'
@@ -77,7 +86,13 @@ import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-contex
 import { useClock } from '@/hooks/use-clock'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
-import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
+import {
+  folderDisplayName,
+  folderIgnoresReadState,
+  folderRole,
+  inboxFolderName,
+  junkFolderName,
+} from '@/lib/folder-role'
 import { formatAddressName } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { decodeEncodedWords } from '@/lib/mime'
@@ -160,6 +175,8 @@ function foldMiddle(
 interface ConversationMove {
   sourceFolder: string
   destFolder: string
+  /** A Spam: Undo also removes `$Junk` from what it moves back (specs/023). */
+  spam: boolean
   moves: { newUid: number; destUidValidity?: number }[]
 }
 
@@ -503,7 +520,9 @@ export function ConversationView({
     const startedAt = Date.now()
     const undoable = undoKey?.startUndoable()
     try {
-      const { results } = await bulkMessageAction(accountId, { action: 'move', targets, destFolder })
+      // Spam and Not spam go through the bulk route's own actions (specs/023).
+      const bulkKind = kind === 'spam' || kind === 'not_spam' ? kind : 'move'
+      const { results } = await bulkMessageAction(accountId, buildBulkRequest(bulkKind, targets, destFolder))
       const succeeded = results.filter((r) => r.error === null)
       const failed = results.filter((r) => r.error !== null)
       if (failed.some(isUidValidityChangedResult)) onUidValidityChanged?.()
@@ -517,6 +536,7 @@ export function ConversationView({
           ? {
               sourceFolder: folder,
               destFolder,
+              spam: kind === 'spam',
               moves: succeeded.map((r) => ({ newUid: r.newUid ?? 0, destUidValidity: r.uidValidity })),
             }
           : null
@@ -554,6 +574,16 @@ export function ConversationView({
         destFolder: move.sourceFolder,
       })
       const failedCount = results.filter((r) => r.error !== null).length
+      if (move.spam) {
+        clearJunkKeyword(
+          accountId,
+          results.flatMap((r) =>
+            r.error !== null || r.newUid == null
+              ? []
+              : [{ folder: move.sourceFolder, uid: r.newUid, uidValidity: r.uidValidity }],
+          ),
+        )
+      }
       if (failedCount > 0) report({ tone: 'danger', text: `${failedCount} not restored`, startedAt })
       onRestored?.()
       onFoldersChanged?.()
@@ -608,6 +638,21 @@ export function ConversationView({
     void moveConversation(specialFolders.trash, 'deleted')
   }
 
+  /** Spam / Not spam (specs/023): only with a Spam folder; in Spam it is Not spam. */
+  const spamFolder = junkFolderName(folders)
+  const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
+    spamFolder === null
+      ? null
+      : folder === spamFolder
+        ? inboxFolderName(folders) === null
+          ? null
+          : { destFolder: 'INBOX', kind: 'not_spam' }
+        : { destFolder: spamFolder, kind: 'spam' }
+
+  function markSpam() {
+    if (spamMove) void moveConversation(spamMove.destFolder, spamMove.kind)
+  }
+
   function setRead(read: boolean) {
     if (!read) keptUnread.current = true
     void (read ? setFlagsOnAll(['\\Seen'], []) : setFlagsOnAll([], ['\\Seen']))
@@ -649,6 +694,9 @@ export function ConversationView({
       },
       markUnread: () => {
         if (acts && showsReadState) setRead(false)
+      },
+      spam: () => {
+        if (acts) markSpam()
       },
     }
   })
@@ -716,6 +764,15 @@ export function ConversationView({
       () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
       { disabled, fold: 'flag' },
     ),
+    spamMove
+      ? paneCommand(
+          'spam',
+          spamMove.kind === 'spam' ? 'Spam' : 'Not spam',
+          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
+          markSpam,
+          { disabled, fold: 'spam' },
+        )
+      : null,
   ].filter((action) => action !== null)
   const menuGroups: PaneAction[][] = [
     ...(moveDestinations.length > 0

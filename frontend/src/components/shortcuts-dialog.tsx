@@ -61,6 +61,7 @@ const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
       { keys: [{ legend: '#' }], action: 'Delete' },
       { keys: [{ legend: 'U' }], action: 'Read or unread' },
       { keys: [{ legend: 'X' }], action: 'Select' },
+      { keys: [{ legend: '!' }], action: 'Spam or not spam' },
       { keys: [{ legend: 'Z' }], action: 'Undo' },
     ],
   },

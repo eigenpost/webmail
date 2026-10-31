@@ -16,7 +16,6 @@ import {
   DEACTIVATE_ALL_SCRIPT_NAME,
   disableTwoFactor,
   downloadAuthorizedFile,
-  emptyTrash,
   enrollTwoFactor,
   fetchBodyPartUrl,
   getAccessToken,
@@ -103,6 +102,7 @@ describe('api.ts', () => {
           uidValidity: 12345,
           exists: 42,
           unseen: 3,
+          uidNext: 1,
         },
       ]
       const specialFolders = { trash: 'Trash', archive: null }
@@ -124,6 +124,7 @@ describe('api.ts', () => {
         uidValidity: 123,
         exists: 0,
         unseen: 0,
+        uidNext: 1,
       }
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, created))
 
@@ -139,7 +140,7 @@ describe('api.ts', () => {
 
     it('sends a non-empty parent for a nested folder', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(201, { name: 'Receipts/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }),
+        jsonResponse(201, { name: 'Receipts/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }),
       )
 
       await createFolder('acct-1', 'Receipts', '2026', BASE_URL)
@@ -475,35 +476,6 @@ describe('api.ts', () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
       const response = await searchMessages('acct-1', { q: 'x', scope: 'all_folders' }, BASE_URL)
       expect(response.results[0].uidValidity).toBe(4)
-    })
-  })
-
-  describe('emptyTrash', () => {
-    it('sends a POST with no body to the trash empty URL', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
-
-      await emptyTrash('acct-1', BASE_URL)
-
-      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/empty`, {
-        method: 'POST',
-      })
-    })
-
-    it('resolves successfully even when Trash is already empty (204 no-op)', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
-
-      await expect(emptyTrash('acct-1', BASE_URL)).resolves.toBeUndefined()
-    })
-
-    it('throws a distinguishable ApiError for unsupported_extension when Trash cannot be resolved', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(404, { error: 'unsupported_extension', message: 'no trash' }),
-      )
-
-      await expect(emptyTrash('acct-1', BASE_URL)).rejects.toMatchObject({
-        status: 404,
-        code: 'unsupported_extension',
-      })
     })
   })
 

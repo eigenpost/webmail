@@ -10,6 +10,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router'
+import { AutoReplyNotice } from '@/components/auto-reply-notice'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
@@ -698,6 +699,12 @@ function MailboxView({
       messageListRef.current?.applyLive.reload()
       refreshConversation()
     },
+    // The header's total follows the folder's count after each change (specs/023).
+    // INBOX's comes with the `inbox` event that follows: taking it here first would move
+    // the new-mail notifications' baseline past the mail they are about.
+    onExists: (exists) => {
+      if (selectedFolder.toUpperCase() !== 'INBOX') setFolderCounts(selectedFolder, { exists })
+    },
     onInbox: ({ messages, unseen }) => {
       setFolderCounts('INBOX', { exists: messages, unseen })
       onInboxCount(messages)
@@ -1202,6 +1209,9 @@ function MailboxView({
         case 'toggleSelect':
           messageListRef.current?.rowAction('toggleSelect', target)
           return
+        case 'spam':
+          view?.spam()
+          return
       }
     }
     if (listShown) messageListRef.current?.rowAction(action)
@@ -1465,6 +1475,7 @@ function MailboxView({
     onDelete: () => actOnMessage('delete'),
     onToggleRead: () => actOnMessage('toggleRead'),
     onToggleSelect: () => actOnMessage('toggleSelect'),
+    onSpam: () => actOnMessage('spam'),
     onUndo: undoKey ? () => void undoKey.undoCurrent() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
     onShowShortcuts: showShortcuts ?? undefined,
@@ -1529,6 +1540,7 @@ function MailboxView({
                 !listShown && 'invisible',
               )}
             >
+              <AutoReplyNotice accountId={accountId} />
               {folderNotice && (
                 <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
                   <span className="min-w-0 wrap-break-word">{folderNotice}</span>

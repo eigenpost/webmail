@@ -1,8 +1,14 @@
 /** Pure helpers shared by the `message-list/` modules. */
-import { ApiError } from '@/lib/api'
-import type { BulkActionRequest, BulkTarget, Folder } from '@/lib/api-types'
+import { ApiError, bulkMessageAction } from '@/lib/api'
+import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult } from '@/lib/api-types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
+
+/** The bulk kinds that take messages out of their folder: a move, a delete (to Trash),
+ * and Spam / Not spam (specs/023). */
+export function isMoveKind(kind: BulkActionKind): kind is 'move' | 'delete' | 'spam' | 'not_spam' {
+  return kind === 'move' || kind === 'delete' || kind === 'spam' || kind === 'not_spam'
+}
 
 /** Distinct-per-`ApiErrorCode` copy for the mark read/unread, archive, and delete
  * actions — matches the same pattern already used for the list's own load
@@ -75,12 +81,52 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
       return { action: 'move', targets, destFolder: destFolder ?? '' }
     case 'delete':
       return { action: 'delete', targets }
+    case 'spam':
+      return { action: 'spam', targets }
+    case 'not_spam':
+      return { action: 'not_spam', targets }
   }
+}
+
+/** Spam (to the junk-role folder) or Not spam (to INBOX) for one message, through the
+ * bulk route (specs/023 contracts/essentials.md §2); resolves like `moveMessage`. A
+ * refused target throws: `uid_validity_changed` as that code, anything else with the
+ * server's text. */
+export async function markOneSpam(
+  accountId: string,
+  folder: string,
+  uid: number,
+  uidValidity: number | undefined,
+  spam: boolean,
+): Promise<MoveMessageResult> {
+  const target: BulkTarget = uidValidity === undefined ? { folder, uid } : { folder, uid, uidValidity }
+  const { results } = await bulkMessageAction(accountId, { action: spam ? 'spam' : 'not_spam', targets: [target] })
+  const result = results.find((r) => r.folder === folder && r.uid === uid)
+  if (!result) throw new Error('No result for the message')
+  if (result.error !== null) {
+    const stale = result.error.startsWith('uid_validity_changed')
+    throw new ApiError({ status: 200, code: stale ? 'uid_validity_changed' : undefined, message: result.error })
+  }
+  return { newUid: result.newUid ?? null, uidValidity: result.uidValidity }
+}
+
+/** After a Spam's Undo moved `targets` back: removes the `$Junk` keyword Spam set, as a
+ * best effort (specs/023 R3). A failure is logged; the messages are back either way. */
+export function clearJunkKeyword(accountId: string, targets: BulkTarget[]): void {
+  if (targets.length === 0) return
+  bulkMessageAction(accountId, { action: 'set_flags', targets, add: [], remove: ['$Junk'] })
+    .then(({ results }) => {
+      const failed = results.filter((r) => r.error !== null).length
+      if (failed > 0) console.warn(`Removing $Junk after Undo failed for ${failed} messages`)
+    })
+    .catch((err: unknown) => console.warn('Removing $Junk after Undo failed', err))
 }
 
 /** The bottom message after a move (contracts/notices.md "Message list"). */
 export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
   if (undo.type === 'single') return describeMove(undo.kind, undo.destFolder)
+  if (undo.kind === 'bulk_spam') return describeMove('spam', undo.destFolder)
+  if (undo.kind === 'bulk_not_spam') return describeMove('not_spam', undo.destFolder)
 
   return describeMessagesMoved(undo.kind, undo.succeededCount, undo.succeededCount - undo.items.length)
 }
@@ -88,7 +134,7 @@ export function describeUndo(undo: PendingUndo | PendingBulkUndo): string {
 /** The bottom message after `count` messages moved or were deleted together, of which
  * `unrestorable` have no Undo. */
 export function describeMessagesMoved(
-  kind: PendingBulkUndo['kind'],
+  kind: 'bulk_moved' | 'bulk_deleted',
   count: number,
   unrestorable: number,
 ): string {
@@ -100,14 +146,15 @@ export function describeMessagesMoved(
 /** The bottom message after one message moved, from the list or the reading pane. */
 export function describeMove(kind: MoveKind, destFolder: string): string {
   if (kind === 'archived') return 'Archived'
-  if (kind === 'unarchived') return 'Moved to Inbox'
+  if (kind === 'unarchived' || kind === 'not_spam') return 'Moved to Inbox'
+  if (kind === 'spam') return 'Marked as spam'
   if (kind === 'moved') return `Moved to ${displayFolderName(destFolder)}`
   return 'Deleted'
 }
 
 /** The bottom message when some targets of a bulk action failed. */
 export function describeBulkFailures(kind: BulkActionKind, failedCount: number): string {
-  if (kind === 'move') return `${failedCount} not moved`
+  if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return `${failedCount} not moved`
   if (kind === 'delete') return `${failedCount} not deleted`
   return `${failedCount} not updated`
 }

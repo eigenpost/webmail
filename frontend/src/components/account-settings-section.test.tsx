@@ -1,4 +1,4 @@
-import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -161,6 +161,7 @@ describe('AccountSettingsSection', () => {
 
     renderSection('acct-2')
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(removeAccount).toHaveBeenCalledWith('acct-2'))
     await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-1'))
@@ -175,6 +176,7 @@ describe('AccountSettingsSection', () => {
 
     renderSection('acct-2')
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await expectBottomMessage('alert', 'danger', 'boom')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
@@ -188,6 +190,7 @@ describe('AccountSettingsSection', () => {
 
     renderSection('acct-2')
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await expectBottomMessage('alert', 'danger', 'Could not remove this account')
   })
@@ -317,6 +320,7 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
     renderWithLocation('/settings/accounts/acct-2')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/))
     expect(refetch).toHaveBeenCalled()
@@ -329,6 +333,7 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
     renderWithLocation('/settings/accounts/acct-2')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(removeAccount).toHaveBeenCalledWith('acct-2'))
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/))

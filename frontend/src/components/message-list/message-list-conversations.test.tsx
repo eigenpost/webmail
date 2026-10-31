@@ -91,6 +91,7 @@ const folders: Folder[] = ['INBOX', 'Archive', 'Projects', 'Sent', 'Trash'].map(
   uidValidity: 1,
   exists: 0,
   unseen: 0,
+  uidNext: 1,
 }))
 
 function renderList() {

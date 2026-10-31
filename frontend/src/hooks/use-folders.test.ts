@@ -14,7 +14,7 @@ vi.mock('@/lib/api', async () => {
 import { ApiError, listFolders } from '@/lib/api'
 
 const folders: Folder[] = [
-  { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 1 },
+  { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 1, uidNext: 1 },
 ]
 
 const specialFolders: SpecialFolders = { trash: 'Trash', archive: null }
@@ -139,8 +139,8 @@ describe('useFolders setFolderCounts', () => {
   it('updates one folder in place without a request', async () => {
     vi.mocked(listFolders).mockResolvedValueOnce({
       folders: [
-        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 1 },
-        { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 2, exists: 3, unseen: 0 },
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 1, uidNext: 1 },
+        { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 2, exists: 3, unseen: 0, uidNext: 1 },
       ],
       specialFolders: { trash: null, archive: null },
       subscriptionKnown: true,

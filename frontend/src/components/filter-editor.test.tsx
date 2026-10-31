@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FilterEditor } from '@/components/filter-editor'
 import { ApiError } from '@/lib/api'
@@ -152,6 +152,7 @@ describe('FilterEditor', () => {
     await waitFor(() => expect(onActivate).toHaveBeenCalledWith('a'))
 
     fireEvent.click(screen.getByRole('button', { name: /delete/i }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith('a'))
   })
 

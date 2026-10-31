@@ -31,7 +31,7 @@ function findBottomMessage(role: 'status' | 'alert') {
 }
 
 function folder(name: string): Folder {
-  return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }
+  return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }
 }
 
 const allFolders: Folder[] = [folder('INBOX'), folder('Receipts'), folder('Archive')]

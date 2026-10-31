@@ -6,6 +6,8 @@
  * - `new`: the announced UIDs are fetched by UID, 100 per request (without previews,
  *   which follow), and inserted;
  * - `removed`, `flags`: applied as sent;
+ * - `new` and `removed` carry the folder's `exists` after the change (specs/023), which
+ *   goes to `onExists` for the header's total;
  * - `flagsMayHaveChanged` (servers without CONDSTORE): the first page's flags are
  *   refetched and applied;
  * - `reload`: the list reloads from its first page;
@@ -32,6 +34,8 @@ export interface LiveFolderHandlers {
   onInsert: (rows: MessageSummary[], uidValidity: number) => void
   onPreviews: (previews: Record<number, string>, uids: number[]) => void
   onRemoved: (uids: number[]) => void
+  /** The folder's message count after a `new` or `removed` event (specs/023). */
+  onExists?: (exists: number) => void
   onFlags: (changes: LiveFlagChange[]) => void
   onReload: () => void
   onInbox: (counts: { messages: number; unseen: number }) => void
@@ -102,6 +106,10 @@ export function useLiveFolder(
         if (!(err instanceof SyntaxError)) throw err
         console.warn(`Live event "${event.event}" dropped: malformed data`)
         return
+      }
+      // `exists` on `new`/`removed` (specs/023 contracts/essentials.md §4): the latest wins.
+      if ((event.event === 'new' || event.event === 'removed') && typeof data.exists === 'number') {
+        if (Number.isSafeInteger(data.exists) && data.exists >= 0) h().onExists?.(data.exists)
       }
       switch (event.event) {
         case 'new': {

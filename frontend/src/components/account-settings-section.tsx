@@ -13,6 +13,16 @@ import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ChevronDownIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { Button } from '@/components/ui/button'
 import { Label } from '@/components/ui/label'
@@ -119,6 +129,7 @@ function AccountRow({ account, accounts, signatures, isActive, expanded, onToggl
   const notify = useNotify()
   const [removing, setRemoving] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
   const panelId = `account-${account.id}-actions`
 
   async function handleRemove() {
@@ -176,7 +187,7 @@ function AccountRow({ account, accounts, signatures, isActive, expanded, onToggl
             Update password
           </Button>
           {!account.isPrimary && (
-            <Button type="button" variant="destructive" size="sm" disabled={removing} onClick={() => void handleRemove()}>
+            <Button type="button" variant="destructive" size="sm" disabled={removing} onClick={() => setConfirmRemove(true)}>
               {removing ? 'Removing…' : 'Remove'}
             </Button>
           )}
@@ -191,6 +202,27 @@ function AccountRow({ account, accounts, signatures, isActive, expanded, onToggl
           )}
         </div>
       )}
+
+      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {accountAddress(account)}?</AlertDialogTitle>
+            <AlertDialogDescription>Its mail stays on the server.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirmRemove(false)
+                void handleRemove()
+              }}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
 
       <CredentialUpdateDialog
         open={updateOpen}

@@ -54,6 +54,7 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
       '# → Delete',
       'U → Read or unread',
       'X → Select',
+      '! → Spam or not spam',
       'Z → Undo',
     ])
     expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift / → Keyboard shortcuts'])

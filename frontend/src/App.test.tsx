@@ -50,6 +50,8 @@ vi.mock('@/lib/api', async () => {
     saveDraft: vi.fn(),
     // PreferencesProvider loads the signed-in user's preferences: `prefs.saved`.
     getPreferences: () => Promise.resolve({ preferences: prefs.saved, updatedAt: null }),
+    // The mail screen's auto-reply line (specs/023) reads the account's auto-reply.
+    getAutoReply: () => Promise.resolve({ available: false }),
   }
 })
 
@@ -391,6 +393,7 @@ function makeViewHandle(): { [K in keyof MessageViewHandle]: Mock<MessageViewHan
     archive: vi.fn(),
     delete: vi.fn(),
     markUnread: vi.fn(),
+    spam: vi.fn(),
   }
 }
 
@@ -480,8 +483,8 @@ beforeEach(() => {
   })
   vi.mocked(useFolders).mockReturnValue({
     data: [
-      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
-      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
+      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
     ],
     specialFolders: { trash: null, archive: null },
     error: null,
@@ -643,7 +646,7 @@ describe('App connection banner', () => {
       // The folders' own retry succeeds; its ok clears the banner in the same render.
       vi.mocked(useFolders).mockReturnValue({
         ...failed,
-        data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 }],
+        data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 }],
         specialFolders: { trash: null, archive: null },
         error: null,
       })
@@ -777,7 +780,7 @@ describe('App position label (019 R19)', () => {
 
   it("counts against the open folder's message count, not the rows loaded", async () => {
     vi.mocked(useFolders).mockReturnValue(
-      foldersWith([{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 300, unseen: 0 }]),
+      foldersWith([{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 300, unseen: 0, uidNext: 1 }]),
     )
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
@@ -814,8 +817,8 @@ describe('App auto-mark-read on open', () => {
     vi.mocked(setMessageFlags).mockResolvedValue(undefined)
     vi.mocked(useFolders).mockReturnValue({
       data: [
-        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1 },
-        { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 3, unseen: 1 },
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1, uidNext: 1 },
+        { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 3, unseen: 1, uidNext: 1 },
       ],
       specialFolders: { trash: null, archive: null },
       error: null,
@@ -874,8 +877,8 @@ describe('App account switch', () => {
 
   const foldersA = {
     data: [
-      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 },
-      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 },
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0, uidNext: 1 },
+      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0, uidNext: 1 },
     ],
     specialFolders: { trash: null, archive: null },
     error: null,
@@ -887,7 +890,7 @@ describe('App account switch', () => {
   // B has no "Work" folder.
   const foldersB = {
     ...foldersA,
-    data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 }],
+    data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0, uidNext: 1 }],
   }
 
   beforeEach(() => {
@@ -1046,10 +1049,10 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
     vi.mocked(setMessageFlags).mockResolvedValue(undefined)
     vi.mocked(useFolders).mockReturnValue({
       data: [
-        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1 },
-        { name: 'Archive', delimiter: '/', attributes: ['\\Archive'], uidValidity: 1, exists: 1, unseen: 1 },
-        { name: 'Sent', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 1, unseen: 1 },
-        { name: 'Trash', delimiter: '/', attributes: ['\\Trash'], uidValidity: 1, exists: 0, unseen: 0 },
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1, uidNext: 1 },
+        { name: 'Archive', delimiter: '/', attributes: ['\\Archive'], uidValidity: 1, exists: 1, unseen: 1, uidNext: 1 },
+        { name: 'Sent', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 1, unseen: 1, uidNext: 1 },
+        { name: 'Trash', delimiter: '/', attributes: ['\\Trash'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
       ],
       specialFolders: { trash: 'Trash', archive: 'Archive' },
       error: null,
@@ -1262,7 +1265,7 @@ describe('App new mail (014 US3)', () => {
   it('shows the INBOX unread count in the tab title', async () => {
     vi.mocked(useFolders).mockReturnValue({
       ...vi.mocked(useFolders)(''),
-      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3 }],
+      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3, uidNext: 1 }],
     })
     const { unmount } = render(<App />)
 
@@ -1307,7 +1310,7 @@ describe('App new mail (014 US3)', () => {
   it('the first inbox event after load is compared with the folder list (INBOX exists=5)', async () => {
     vi.mocked(useFolders).mockReturnValue({
       ...vi.mocked(useFolders)(''),
-      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 0 }],
+      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 0, uidNext: 1 }],
     })
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
@@ -1940,8 +1943,8 @@ describe('App URLs (spec 020 R9)', () => {
     vi.mocked(useFolders).mockReturnValue({
       ...vi.mocked(useFolders)(''),
       data: [
-        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
-        { name: 'Lists/News', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
+        { name: 'Lists/News', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
       ],
     })
     render(<App />)
@@ -2506,6 +2509,7 @@ describe('App conversations (specs/022)', () => {
     uidValidity: 1,
     exists: 2,
     unseen: 0,
+    uidNext: 1,
   })
 
   beforeEach(() => {

@@ -22,6 +22,7 @@ const f = (name: string, unseen: number, attributes: string[] = []): Folder => (
   unseen,
   exists: 10,
   uidValidity: 1,
+  uidNext: 1,
 })
 
 const folders: Folder[] = [
@@ -35,8 +36,8 @@ const folders: Folder[] = [
   f('Projects', 3),
 ]
 
-// What the sidebar shows for `folders` ("Bulk" is \Junk, so it shows as Junk).
-const shownNames = ['Inbox', 'Archive', 'Junk', 'Trash', 'Sent', 'Drafts', 'Projects']
+// What the sidebar shows for `folders` ("Bulk" is \Junk, so it shows as Spam, specs/023).
+const shownNames = ['Inbox', 'Archive', 'Spam', 'Trash', 'Sent', 'Drafts', 'Projects']
 
 // Mirrors App.tsx: the provider's initial state comes from the cookie, and on phones
 // the list header carries the menu button.

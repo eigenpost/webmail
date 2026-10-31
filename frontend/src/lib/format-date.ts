@@ -112,3 +112,12 @@ export function formatFullDate(date: string, locale?: string, clock?: Clock): st
     ...timeOptions(locale, clock),
   }).format(parsed)
 }
+
+/** A calendar day (`YYYY-MM-DD`, no time or zone) as "13 Nov 2026" in the local format: the
+ * auto-reply's first and last days (specs/023). Other input is returned unchanged. */
+export function formatCalendarDay(day: string, locale?: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (match === null) return day
+  const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return formatter(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
+}

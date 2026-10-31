@@ -89,7 +89,7 @@ vi.mock('@/lib/api', async () => {
     setMessageFlags: vi.fn(),
     moveMessage: vi.fn(),
     searchMessages: vi.fn(),
-    emptyTrash: vi.fn(),
+    deleteAll: vi.fn(),
     bulkMessageAction: vi.fn(),
     fetchPreviews: vi.fn(),
     // Overridden to a small number (rather than the real 500) purely so the
@@ -100,12 +100,12 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
-import { bulkMessageAction, emptyTrash, fetchPreviews, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
+import { bulkMessageAction, deleteAll, fetchPreviews, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
 
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
 const mockedSearchMessages = vi.mocked(searchMessages)
-const mockedEmptyTrash = vi.mocked(emptyTrash)
+const mockedDeleteAll = vi.mocked(deleteAll)
 const mockedBulkMessageAction = vi.mocked(bulkMessageAction)
 
 function makeResult(overrides: Partial<UseMessagesResult>): MockResult {
@@ -200,7 +200,7 @@ describe('MessageList', () => {
     mockedSetMessageFlags.mockReset()
     mockedMoveMessage.mockReset()
     mockedSearchMessages.mockReset()
-    mockedEmptyTrash.mockReset()
+    mockedDeleteAll.mockReset()
     mockedBulkMessageAction.mockReset()
     FakeIntersectionObserver.instances = []
     vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
@@ -1870,8 +1870,14 @@ describe('MessageList', () => {
     })
   })
 
+  // Empty replaced Empty trash (specs/023): Delete all on the open folder's snapshot.
   describe('empty trash', () => {
-    it('shows "Empty trash" only while viewing the folder specialFolders.trash resolves to', () => {
+    const trashFolders: Folder[] = [
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 3 },
+      { name: 'Trash', delimiter: '/', attributes: [], uidValidity: 4, exists: 2, unseen: 0, uidNext: 10 },
+    ]
+
+    it('shows "Empty" only while viewing the folder specialFolders.trash resolves to', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       const { rerender } = render(
@@ -1881,9 +1887,10 @@ describe('MessageList', () => {
           selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
+          folders={trashFolders}
         />,
       )
-      expect(screen.queryByRole('button', { name: /empty trash/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Empty' })).not.toBeInTheDocument()
 
       rerender(
         <MessageList
@@ -1892,14 +1899,15 @@ describe('MessageList', () => {
           selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
+          folders={trashFolders}
         />,
       )
-      expect(screen.getByRole('button', { name: /empty trash/i })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Empty' })).toBeInTheDocument()
     })
 
-    it('empties trash on confirm, clearing the list, and does nothing on cancel', async () => {
+    it('empties trash on confirm with the folder snapshot, and does nothing on cancel', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
-      mockedEmptyTrash.mockResolvedValueOnce(undefined)
+      mockedDeleteAll.mockResolvedValueOnce({ count: 2, result: 'deleted' })
       const onFoldersChanged = vi.fn()
 
       render(
@@ -1909,33 +1917,33 @@ describe('MessageList', () => {
           selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
+          folders={trashFolders}
           onFoldersChanged={onFoldersChanged}
         />,
       )
 
       expect(screen.getByText('Newest')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: /empty trash/i }))
-      expect(await screen.findByText('Empty trash?')).toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      expect(await screen.findByText('Empty Trash?')).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
-      await waitFor(() => expect(screen.queryByText('Empty trash?')).not.toBeInTheDocument())
-      expect(mockedEmptyTrash).not.toHaveBeenCalled()
+      await waitFor(() => expect(screen.queryByText('Empty Trash?')).not.toBeInTheDocument())
+      expect(mockedDeleteAll).not.toHaveBeenCalled()
       expect(screen.getByText('Newest')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: /empty trash/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
       const dialog = await screen.findByRole('alertdialog')
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Empty trash' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
 
-      await waitFor(() => expect(mockedEmptyTrash).toHaveBeenCalledWith('test'))
-      await waitFor(() => expect(screen.queryByText('Newest')).not.toBeInTheDocument())
-      expect(screen.getByText(/no messages in this folder/i)).toBeInTheDocument()
+      await waitFor(() => expect(mockedDeleteAll).toHaveBeenCalledWith('test', 'Trash', { uidValidity: 4, uidNext: 10 }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
       expect(onFoldersChanged).toHaveBeenCalled()
     })
 
     it('surfaces an empty-trash failure inline and keeps the confirmation open', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
-      mockedEmptyTrash.mockRejectedValueOnce(
+      mockedDeleteAll.mockRejectedValueOnce(
         new ApiError({ status: 502, code: 'imap_unavailable', message: 'down' }),
       )
 
@@ -1946,12 +1954,13 @@ describe('MessageList', () => {
           selectedKey={null}
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
+          folders={trashFolders}
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: /empty trash/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
       const dialog = await screen.findByRole('alertdialog')
-      fireEvent.click(within(dialog).getByRole('button', { name: 'Empty trash' }))
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
 
       await waitFor(() => expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument())
       expect(screen.getByRole('alertdialog')).toBeInTheDocument()
@@ -1960,7 +1969,7 @@ describe('MessageList', () => {
 
   describe('bulk select (US5)', () => {
     function folder(name: string): Folder {
-      return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }
+      return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }
     }
 
     const allFolders: Folder[] = [folder('INBOX'), folder('Archive'), folder('Projects')]
@@ -2591,9 +2600,9 @@ describe('MessageList', () => {
   describe('Sent and Drafts ignore read state', () => {
     // "Outbox" is Sent only by its attribute, so the role must come from `folders`.
     const sentFolders: Folder[] = [
-      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 1 },
-      { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 2, unseen: 1 },
-      { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 1, unseen: 1 },
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 1, uidNext: 1 },
+      { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 2, unseen: 1, uidNext: 1 },
+      { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 1, unseen: 1, uidNext: 1 },
     ]
 
     it('renders an unread row in Sent as read, with no read/unread action and no "u"', () => {
@@ -3049,8 +3058,8 @@ describe('MessageList', () => {
 
   describe('selection bar More menu (015 T005)', () => {
     const moveFolders: Folder[] = [
-      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-      { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+      { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
     ]
     const middle = [{ folder: 'INBOX', uid: 9, uidValidity: 7 }]
 
@@ -3122,7 +3131,7 @@ describe('MessageList', () => {
       )
     })
 
-    it('with nothing ticked the header has no actions; Empty trash shows once in Trash', async () => {
+    it('with nothing ticked the header has no actions; Empty shows once in Trash', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       render(
         <MessageList
@@ -3131,23 +3140,26 @@ describe('MessageList', () => {
           selectedKey="Trash:9"
           onSelectMessage={vi.fn()}
           specialFolders={bothSpecialFolders}
-          folders={moveFolders}
+          folders={[
+            ...moveFolders,
+            { name: 'Trash', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 3 },
+          ]}
         />,
       )
       expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
       expect(screen.queryByRole('checkbox', { name: 'Select all visible messages' })).not.toBeInTheDocument()
-      expect(screen.getAllByRole('button', { name: /empty trash/i })).toHaveLength(1)
-      await userEvent.click(screen.getByRole('button', { name: /empty trash/i }))
-      expect(await screen.findByText('Empty trash?')).toBeInTheDocument()
+      expect(screen.getAllByRole('button', { name: 'Empty' })).toHaveLength(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      expect(await screen.findByText('Empty Trash?')).toBeInTheDocument()
     })
   })
 })
 
 describe('mail design pass (spec 019)', () => {
   const designFolders: Folder[] = [
-    { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-    { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-    { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+    { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+    { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+    { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
   ]
 
   beforeEach(() => {
@@ -3329,7 +3341,8 @@ describe('mail design pass (spec 019)', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       renderList()
 
-      expect(screen.getByRole('heading', { name: 'Inbox' })).toHaveAttribute('title', 'INBOX')
+      // The folder's total follows its name (specs/023).
+      expect(screen.getByRole('heading', { name: 'Inbox 0 messages' })).toHaveAttribute('title', 'INBOX')
       expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
       for (const name of ['Archive', 'Delete', 'More', 'Mark read', 'Flag']) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
@@ -3344,7 +3357,7 @@ describe('mail design pass (spec 019)', () => {
       fireEvent.click(rowBox('Middle'))
 
       expect(screen.getByRole('status')).toHaveTextContent('1 selected')
-      expect(screen.queryByRole('heading', { name: 'Inbox' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Inbox 0 messages' })).not.toBeInTheDocument()
       for (const name of ['Archive', 'Delete', 'Mark read', 'Flag', 'More']) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
       }
@@ -3373,7 +3386,7 @@ describe('mail design pass (spec 019)', () => {
       expect(rowBox('Newest')).not.toBeChecked()
       expect(rowBox('Middle')).not.toBeChecked()
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Inbox' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Inbox 0 messages' })).toBeInTheDocument()
     })
 
     it('unticking all in search results clears the selection there and in the folder', async () => {
@@ -4029,18 +4042,19 @@ describe('mail design pass (spec 019)', () => {
 
         const dialog = await screen.findByRole('alertdialog', { name: 'Delete the 50 loaded messages?' })
         expect(dialog).toHaveTextContent('Not every message in Inbox. To empty the folder: Delete all in Inbox')
-        expect(within(dialog).getByRole('link', { name: 'Delete all in Inbox' })).toHaveAttribute('href', '/settings/folders')
+        expect(within(dialog).getByRole('button', { name: 'Delete all in Inbox' })).toBeInTheDocument()
       })
 
-      it('the link closes the dialog without deleting', async () => {
+      // specs/023: the link runs Delete all for the folder instead of opening Settings.
+      it('the link swaps the dialog for Delete all, without deleting the selection', async () => {
         mockedUseMessages.mockReturnValue(makeResult({ data: fullPage }))
         renderList()
 
         selectAllVisible()
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-        fireEvent.click(await screen.findByRole('link', { name: 'Delete all in Inbox' }))
+        fireEvent.click(await screen.findByRole('button', { name: 'Delete all in Inbox' }))
 
-        await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+        expect(await screen.findByRole('alertdialog', { name: 'Delete all in Inbox?' })).toBeInTheDocument()
         expect(mockedBulkMessageAction).not.toHaveBeenCalled()
       })
 
@@ -4053,7 +4067,7 @@ describe('mail design pass (spec 019)', () => {
         fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
 
         const dialog = await screen.findByRole('alertdialog', { name: 'Delete 21 messages?' })
-        expect(within(dialog).queryByRole('link')).not.toBeInTheDocument()
+        expect(within(dialog).queryByRole('button', { name: 'Delete all in Inbox' })).not.toBeInTheDocument()
       })
 
       it('a selection that is not every loaded row: the usual wording', async () => {

@@ -39,6 +39,9 @@
  * control. `useFolderActions.createFolder`'s `parent` argument still accepts a nested
  * parent, so a parent picker can be added here later without any hook/API change.
  *
+ * Every folder, system ones included, offers "Delete all…" ("Empty…" in Trash and Spam;
+ * specs/023), disabled while it holds no messages; it opens `DeleteAllDialog`.
+ *
  * Rows show `folderDisplayName` ("INBOX" → "Inbox"); the server name stays the key, the
  * row's `title` and the rename field's starting value, since rename takes a server name.
  *
@@ -59,6 +62,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import {
   Dialog,
   DialogContent,
@@ -77,7 +81,7 @@ import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
-import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
+import { folderDisplayName, folderEmpties, folderRole, type FolderRole } from '@/lib/folder-role'
 import type { AccountListItem, Folder, SpecialFolders } from '@/lib/api-types'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
@@ -139,6 +143,9 @@ export function FolderSettingsSection() {
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  // The folder Delete all / Empty is confirming (specs/023).
+  const [deleteAllTarget, setDeleteAllTarget] = useState<string | null>(null)
+  const deleteAllFolder = folders?.find((folder) => folder.name === deleteAllTarget) ?? null
   const deleteFolderEntry = folders?.find((folder) => folder.name === deleteTarget)
   const deleteLabel = deleteFolderEntry ? displayName(deleteFolderEntry) : deleteTarget
 
@@ -285,6 +292,19 @@ export function FolderSettingsSection() {
                 const nameId = `${formId}-folder-${index}`
                 const subscribedLabelId = `${switchId}-label`
                 const label = displayName(folder)
+                const empties = folderEmpties(folder, specialFolders)
+                const deleteAllButton = (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeleteAllTarget(folder.name)}
+                    disabled={rowPending || folder.exists === 0}
+                    aria-label={empties ? `Empty ${label}` : `Delete all in ${label}`}
+                  >
+                    {empties ? 'Empty…' : 'Delete all…'}
+                  </Button>
+                )
 
                 return (
                   <li
@@ -315,10 +335,14 @@ export function FolderSettingsSection() {
                     )}
 
                     {systemFolder ? (
-                      <span className="shrink-0 text-xs text-muted-foreground">System folder</span>
+                      <div className="flex shrink-0 items-center gap-1">
+                        <span className="text-xs text-muted-foreground">System folder</span>
+                        {deleteAllButton}
+                      </div>
                     ) : (
                       // Named per row: "Rename"/"Delete" alone would repeat down the list.
                       <div className="flex shrink-0 items-center gap-1">
+                        {deleteAllButton}
                         <Button
                           type="button"
                           variant="ghost"
@@ -423,6 +447,18 @@ export function FolderSettingsSection() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DeleteAllDialog
+        open={deleteAllFolder !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteAllTarget(null)
+        }}
+        accountId={accountId}
+        folder={deleteAllFolder}
+        specialFolders={specialFolders}
+        onDeleted={refetch}
+        onFoldersChanged={refetch}
+      />
 
       <AlertDialog open={deleteTarget !== null} onOpenChange={closeDeleteDialog}>
         <AlertDialogContent>

@@ -156,14 +156,15 @@ export type MessageSelection = Map<string, BulkTarget>
  * (like the per-row Mark read/unread button uses) because a multi-message selection
  * can contain a mix of read and unread (or flagged/unflagged) messages with no single
  * "opposite" to toggle to. */
-export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete'
+export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete' | 'spam' | 'not_spam'
 
 /** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (or
- * restores in Trash), U toggles read, X ticks. */
-export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect'
+ * restores in Trash), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
+export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam'
 
-/** The kind of a single-message move, which drives the bottom message's wording. */
-export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved'
+/** The kind of a single-message move, which drives the bottom message's wording.
+ * `spam` and `not_spam` go through the bulk route's actions of that name (specs/023). */
+export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved' | 'spam' | 'not_spam'
 
 export interface PendingUndo {
   type: 'single'
@@ -217,7 +218,7 @@ export interface BulkUndoItem {
  * which the single-message case ever has to handle. */
 export interface PendingBulkUndo {
   type: 'bulk'
-  kind: 'bulk_moved' | 'bulk_deleted'
+  kind: 'bulk_moved' | 'bulk_deleted' | 'bulk_spam' | 'bulk_not_spam'
   destFolder: string
   /** Total number of targets the bulk request itself reported as successful — may
    * exceed `items.length` when some succeeded targets can't be restored (no UIDPLUS,

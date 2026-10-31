@@ -31,8 +31,10 @@ function row(uid: number, flags: string[] = [], date = '2026-10-11T10:00:00Z'): 
 describe('useLiveFolder', () => {
   let options: LiveFolderConnectionOptions | undefined
   let stop: ReturnType<typeof vi.fn<() => void>>
-  // The required handlers; `onServer` is optional and passed where a test needs it.
-  let handlers: { [K in keyof Omit<LiveFolderHandlers, 'onServer'>]: ReturnType<typeof vi.fn<LiveFolderHandlers[K]>> }
+  // The required handlers; `onServer` and `onExists` are optional and passed where a test needs them.
+  let handlers: {
+    [K in keyof Omit<LiveFolderHandlers, 'onServer' | 'onExists'>]: ReturnType<typeof vi.fn<LiveFolderHandlers[K]>>
+  }
 
   beforeEach(() => {
     stop = vi.fn<() => void>()

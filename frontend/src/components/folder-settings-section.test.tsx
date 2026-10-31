@@ -99,9 +99,9 @@ function makeSessionResult(overrides: Partial<SessionContextValue>): SessionCont
 }
 
 const folders: Folder[] = [
-  { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3 },
-  { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
-  { name: 'Receipts', delimiter: '/', attributes: ['\\Subscribed'], uidValidity: 1, exists: 0, unseen: 0 },
+  { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3, uidNext: 1 },
+  { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
+  { name: 'Receipts', delimiter: '/', attributes: ['\\Subscribed'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
 ]
 
 describe('FolderSettingsSection', () => {
@@ -182,6 +182,7 @@ describe('FolderSettingsSection', () => {
         uidValidity: 1,
         exists: 0,
         unseen: 0,
+        uidNext: 1,
       }))
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: many }))
       const { unmount } = render(<FolderSettingsSection />)
@@ -279,6 +280,7 @@ describe('FolderSettingsSection', () => {
         uidValidity: 1,
         exists: 0,
         unseen: 0,
+        uidNext: 1,
       })
       vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
       const refetch = vi.fn()
@@ -365,7 +367,7 @@ describe('FolderSettingsSection', () => {
     it('treats the special-use Trash folder as a system folder', () => {
       const foldersWithTrash: Folder[] = [
         ...folders,
-        { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+        { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
       ]
       mockedUseFolders.mockReturnValue(
         makeFoldersResult({ data: foldersWithTrash, specialFolders: { trash: 'Deleted Items', archive: null } }),
@@ -383,25 +385,25 @@ describe('FolderSettingsSection', () => {
       [
         'by attribute',
         [
-          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Unsent', delimiter: '/', attributes: ['\\Drafts'], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Bin2', delimiter: '/', attributes: ['\\Trash'], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Kept', delimiter: '/', attributes: ['\\Archive'], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Unsent', delimiter: '/', attributes: ['\\Drafts'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Bin2', delimiter: '/', attributes: ['\\Trash'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Kept', delimiter: '/', attributes: ['\\Archive'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
         ],
       ],
       [
         'by name',
         [
-          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Sent Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Drafts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Spam', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Sent Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Drafts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Deleted Items', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Spam', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
         ],
       ],
     ])('marks Inbox, Sent, Drafts, Trash, Junk and Archive as system folders (%s)', (_, data) => {
@@ -409,7 +411,7 @@ describe('FolderSettingsSection', () => {
 
       render(<FolderSettingsSection />)
 
-      for (const name of ['Inbox', 'Sent', 'Drafts', 'Trash', 'Junk', 'Archive']) {
+      for (const name of ['Inbox', 'Sent', 'Drafts', 'Trash', 'Spam', 'Archive']) {
         const row = screen.getByText(name).closest('li')!
         expect(within(row).getByText('System folder')).toBeInTheDocument()
         expect(within(row).queryByRole('button', { name: `Rename ${name}` })).not.toBeInTheDocument()
@@ -425,7 +427,7 @@ describe('FolderSettingsSection', () => {
     it("treats the account's archive folder as a system folder whatever its name", () => {
       const data: Folder[] = [
         ...folders,
-        { name: 'Kept', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+        { name: 'Kept', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
       ]
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data, specialFolders: { trash: null, archive: 'Kept' } }))
 
@@ -562,7 +564,7 @@ describe('FolderSettingsSection account picker and subscriptions (specs/020 R7)'
       makeFoldersResult({
         data: [
           ...folders,
-          { name: 'Old mail', delimiter: '/', attributes: ['\\Subscribed'], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'Old mail', delimiter: '/', attributes: ['\\Subscribed'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
         ],
       }),
     )
@@ -592,9 +594,9 @@ describe('FolderSettingsSection account picker and subscriptions (specs/020 R7)'
     mockedUseFolders.mockReturnValue(
       makeFoldersResult({
         data: [
-          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Projects/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
-          { name: 'Gesendet', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 0, unseen: 0 },
+          { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Projects/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+          { name: 'Gesendet', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
         ],
       }),
     )
