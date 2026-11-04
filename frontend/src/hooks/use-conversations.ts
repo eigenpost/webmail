@@ -2,7 +2,8 @@
  * `useConversations` fetches one page of a folder's conversation rows (specs/022,
  * `GET .../conversations`), the sibling of `useMessages` for a list that groups replies.
  * `folder` `null` makes no request and reports an idle, empty state. Only the latest page
- * is held; the list's reducer keeps the pages loaded so far.
+ * is held; the list's reducer keeps the pages loaded so far. Rows come without preview
+ * text (`previewPending`), as in `useMessages`; the caller fills them in.
  */
 import { useCallback, useEffect, useState } from 'react'
 import { listConversations } from '@/lib/api'
@@ -57,7 +58,7 @@ export function useConversations(
     let cancelled = false
     setLoading(true)
     setError(null)
-    listConversations(accountId, folder, { limit, before })
+    listConversations(accountId, folder, { limit, before, deferPreviews: true })
       .then((page) => {
         if (cancelled) return
         setData(page.conversations)

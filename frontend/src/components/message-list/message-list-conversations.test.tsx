@@ -125,7 +125,7 @@ describe('MessageList with conversations', () => {
   it('pages conversations, not messages', async () => {
     renderList()
     await screen.findByText('Re: Plan')
-    expect(mockedListConversations).toHaveBeenCalledWith('test', 'INBOX', { limit: 50, before: undefined })
+    expect(mockedListConversations).toHaveBeenCalledWith('test', 'INBOX', { limit: 50, before: undefined, deferPreviews: true })
     expect(listMessages).not.toHaveBeenCalled()
   })
 

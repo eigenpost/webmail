@@ -287,11 +287,16 @@ func (idx *folderIndex) window(folder string) *indexWindow {
 	return idx.folder
 }
 
-// refreshFlags reads the current flags of members (one FETCH FLAGS per
-// folder) into the index and returns members with them.
-func (idx *folderIndex) refreshFlags(ctx context.Context, engine imap.Engine, members []conversation.Entry) ([]conversation.Entry, error) {
+// refreshFlags reads the current flags of members into the index and
+// returns members with them. known holds flags already read for folder's
+// UIDs (the page's summaries); the rest take one FETCH FLAGS per folder.
+func (idx *folderIndex) refreshFlags(ctx context.Context, engine imap.Engine, members []conversation.Entry, folder string, known map[uint32][]string) ([]conversation.Entry, error) {
+	idx.window(folder).setFlags(known)
 	byFolder := map[string][]uint32{}
 	for _, m := range members {
+		if _, ok := known[m.UID]; ok && m.Folder == folder {
+			continue
+		}
 		byFolder[m.Folder] = append(byFolder[m.Folder], m.UID)
 	}
 	for folder, uids := range byFolder {
@@ -366,6 +371,19 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 			}
 			before = &c
 		}
+		// previews=deferred as GET .../messages (specs/010 research.md §9).
+		var deferPreviews bool
+		switch v := r.URL.Query().Get("previews"); v {
+		case "", "inline":
+		case "deferred":
+			deferPreviews = true
+		default:
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "invalid previews query parameter: want inline or deferred, got " + strconv.Quote(v),
+			})
+			return
+		}
 		own, ok := ownedAccountAddresses(w, r, service)
 		if !ok {
 			return
@@ -409,24 +427,14 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 				}
 			}
 
-			// Flags come fresh with every page (research.md R2).
-			var members []conversation.Entry
-			for _, row := range page {
-				members = append(members, row.Members...)
-			}
-			fresh, err := idx.refreshFlags(ctx, engine, members)
-			if err != nil {
-				writeImapError(w, r, err)
-				return
-			}
-
 			latestUIDs := make([]uint32, 0, len(page))
 			for _, row := range page {
 				latestUIDs = append(latestUIDs, row.Latest.UID)
 			}
 			latest := map[uint32]imap.MessageSummary{}
+			latestFlags := map[uint32][]string{}
 			if len(latestUIDs) > 0 {
-				summaries, v, err := engine.FetchMessagesByUID(ctx, folder, latestUIDs, false)
+				summaries, v, err := engine.FetchMessagesByUID(ctx, folder, latestUIDs, deferPreviews)
 				if err != nil {
 					writeImapError(w, r, err)
 					return
@@ -437,7 +445,20 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 				}
 				for _, s := range summaries {
 					latest[s.UID] = s
+					latestFlags[s.UID] = s.Flags
 				}
+			}
+
+			// Flags come fresh with every page (research.md R2): the latest
+			// members' from their summaries, the others' by FETCH FLAGS.
+			var members []conversation.Entry
+			for _, row := range page {
+				members = append(members, row.Members...)
+			}
+			fresh, err := idx.refreshFlags(ctx, engine, members, folder, latestFlags)
+			if err != nil {
+				writeImapError(w, r, err)
+				return
 			}
 
 			out := make([]conversationRowResponse, 0, len(page))

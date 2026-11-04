@@ -437,8 +437,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       })
   }, [data, dataUidValidity, error, dataFor, accountId, folder, resetList])
 
-  // The same for conversation pages (specs/022): no previews to fetch, and the page's
-  // cursor is the server's opaque `nextBefore`.
+  // The same for conversation pages (specs/022): the page's cursor is the server's
+  // opaque `nextBefore`, and previews are those of each row's latest message.
   const appliedConv = useRef<{ data: ConversationRow[] | null; error: Error | null }>({ data: null, error: null })
   useEffect(() => {
     const isNewPage = convData !== null && convData !== appliedConv.current.data
@@ -464,6 +464,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       uidValidity: pageUidValidity,
       cursor: convNextBefore ?? undefined,
     })
+
+    const pending = convData.filter((row) => row.latest.previewPending).map((row) => row.latest.uid)
+    if (pending.length === 0) return
+    fetchAllPreviews(convFor.accountId, pageFolder, pending)
+      .catch(() => ({}) as Record<number, string>) // keep the rows, with empty previews
+      .then((previews) => {
+        listDispatch({ type: 'previewsLoaded', generation, folder: pageFolder, previews, uids: pending })
+      })
   }, [convData, convUidValidity, convNextBefore, convError, convFor, accountId, folder, resetList])
 
   /** Asks for the folder's first page again (messages or conversations); it starts a

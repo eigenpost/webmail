@@ -796,16 +796,19 @@ export async function listMessages(
   return (await response.json()) as MessageListResponse
 }
 
-/** GET .../folders/{folder}/conversations (specs/022): conversation rows, newest first. */
+/** GET .../folders/{folder}/conversations (specs/022): conversation rows, newest first.
+ * With `deferPreviews` each row's `latest` comes with `previewPending` and no snippet, for
+ * `fetchPreviews` to fill in (023). */
 export async function listConversations(
   accountId: string,
   folder: string,
-  window: { limit?: number; before?: string } = {},
+  window: { limit?: number; before?: string; deferPreviews?: boolean } = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<ConversationListResponse> {
   const params = new URLSearchParams()
   if (window.limit !== undefined) params.set('limit', String(window.limit))
   if (window.before !== undefined) params.set('before', window.before)
+  if (window.deferPreviews) params.set('previews', 'deferred')
   const query = params.toString()
   const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/conversations${query ? `?${query}` : ''}`
   const response = await authorizedFetch(url, {}, baseUrl)
