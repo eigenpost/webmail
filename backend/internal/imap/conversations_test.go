@@ -53,6 +53,7 @@ func checkReplyEntries(t *testing.T, got []conversationEntryView) {
 // TestConversationEntries_HeaderFields: on a server that answers
 // HEADER.FIELDS, In-Reply-To comes from the ENVELOPE and References from
 // the header section; the whole header is never asked for, nor a body.
+// The first message is fetched alone, as the probe.
 func TestConversationEntries_HeaderFields(t *testing.T) {
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{replyFolder()}))
 	defer srv.Close()
@@ -67,8 +68,8 @@ func TestConversationEntries_HeaderFields(t *testing.T) {
 		t.Errorf("entry 2 = %+v, want folder INBOX, uidValidity 5, envelope date", got[1])
 	}
 	lines := entryFetchLines(srv)
-	if len(lines) != 1 || !strings.Contains(lines[0], "HEADER.FIELDS") {
-		t.Fatalf("entry fetches = %q, want one HEADER.FIELDS fetch", lines)
+	if len(lines) != 2 || !strings.Contains(lines[0], "HEADER.FIELDS") || !strings.Contains(lines[1], "HEADER.FIELDS") {
+		t.Fatalf("entry fetches = %q, want two HEADER.FIELDS fetches (probe, then the rest)", lines)
 	}
 	for _, l := range srv.Lines() {
 		if strings.Contains(l, "BODY.PEEK[HEADER]") || strings.Contains(l, "BODY[]") || strings.Contains(l, "BODY.PEEK[]") {
@@ -79,8 +80,9 @@ func TestConversationEntries_HeaderFields(t *testing.T) {
 
 // TestConversationEntries_GreenmailFallback: a server answering
 // HEADER.FIELDS with nothing and leaving In-Reply-To out of the ENVELOPE
-// still yields the reply ids, read from the whole header; the session
-// remembers and asks for the whole header straight away next time.
+// still yields the reply ids, read from the whole header; only the probe's
+// one message is asked for twice, and the session remembers and asks for
+// the whole header straight away next time.
 func TestConversationEntries_GreenmailFallback(t *testing.T) {
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{replyFolder()}), imaptest.WithGreenmailHeaderQuirk())
 	defer srv.Close()
@@ -92,8 +94,8 @@ func TestConversationEntries_GreenmailFallback(t *testing.T) {
 	}
 	checkReplyEntries(t, viewEntries(got))
 	lines := entryFetchLines(srv)
-	if len(lines) != 2 || !strings.Contains(lines[0], "HEADER.FIELDS") || !strings.Contains(lines[1], "BODY.PEEK[HEADER]") {
-		t.Fatalf("entry fetches = %q, want HEADER.FIELDS then BODY.PEEK[HEADER]", lines)
+	if len(lines) != 3 || !strings.Contains(lines[0], "HEADER.FIELDS") || !strings.Contains(lines[1], "BODY.PEEK[HEADER]") || !strings.Contains(lines[2], "BODY.PEEK[HEADER]") {
+		t.Fatalf("entry fetches = %q, want the probe's HEADER.FIELDS, then BODY.PEEK[HEADER] twice", lines)
 	}
 
 	again, err := s.ConversationEntries(ctx, "INBOX", 5, []uint32{2})
@@ -104,8 +106,8 @@ func TestConversationEntries_GreenmailFallback(t *testing.T) {
 		t.Errorf("again = %+v, want B with In-Reply-To a@example.org", v)
 	}
 	lines = entryFetchLines(srv)
-	if len(lines) != 3 || strings.Contains(lines[2], "HEADER.FIELDS") {
-		t.Errorf("second call fetches = %q, want one BODY.PEEK[HEADER] fetch only", lines[2:])
+	if len(lines) != 4 || strings.Contains(lines[3], "HEADER.FIELDS") {
+		t.Errorf("second call fetches = %q, want one BODY.PEEK[HEADER] fetch only", lines[3:])
 	}
 }
 

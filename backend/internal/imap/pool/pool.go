@@ -43,6 +43,7 @@ import (
 	"encoding/hex"
 	"errors"
 	"fmt"
+	"net"
 	"strconv"
 	"sync"
 	"time"
@@ -91,6 +92,9 @@ type Pool struct {
 	// can tell a watched account (no trial leases) from an unwatched one.
 	// The reaper drops entries older than ProbedRecently (probe.go).
 	probed map[string]time.Time
+	// quirks holds what sessions learnt about each server, by host:port
+	// (quirksFor).
+	quirks map[string]*imap.ServerQuirks
 	// quiet holds the IDs of the accounts marked unreachable, read by
 	// quietHandler without p.mu (health.go, log.go). Written under p.mu
 	// with the health state.
@@ -157,6 +161,7 @@ func New(cfg Config) *Pool {
 		health:  make(map[string]*accountHealth),
 		probing: make(map[string]bool),
 		probed:  make(map[string]time.Time),
+		quirks:  make(map[string]*imap.ServerQuirks),
 		stop:    make(chan struct{}),
 	}
 	p.connect = p.dial
@@ -170,7 +175,7 @@ func New(cfg Config) *Pool {
 func (p *Pool) Config() Config { return p.cfg }
 
 func (p *Pool) dial(ctx context.Context, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
-	s := &imap.Session{Logger: p.sessionLogger(cfg.AccountID)}
+	s := &imap.Session{Logger: p.sessionLogger(cfg.AccountID), Quirks: p.quirksFor(cfg)}
 	if watching {
 		s.EnableUnilateralNotifications()
 	}
@@ -178,6 +183,20 @@ func (p *Pool) dial(ctx context.Context, cfg imap.SessionConfig, watching bool) 
 		return nil, err
 	}
 	return s, nil
+}
+
+// quirksFor returns the ServerQuirks shared by every session to cfg's
+// server.
+func (p *Pool) quirksFor(cfg imap.SessionConfig) *imap.ServerQuirks {
+	key := net.JoinHostPort(cfg.Host, strconv.Itoa(cfg.Port))
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	q, ok := p.quirks[key]
+	if !ok {
+		q = &imap.ServerQuirks{}
+		p.quirks[key] = q
+	}
+	return q
 }
 
 // accountKey is the account ID plus a SHA-256 fingerprint of everything
