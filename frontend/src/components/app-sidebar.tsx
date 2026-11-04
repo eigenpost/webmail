@@ -6,14 +6,12 @@
  * tooltips. Either way it pushes the main area over rather than covering it, and the
  * primitive remembers the state in its cookie (`lib/sidebar-state.ts` reads it back).
  * Below 768 px it is the primitive's sheet with labels, opened by the menu button in the
- * list and message headers and closed again by choosing a folder, compose or filters
- * (spec 015; Settings and the account menu leave or remount the mailbox).
+ * list and message headers and closed again by choosing a folder or compose (spec 015;
+ * Settings and the account menu leave or remount the mailbox). Filters live in Settings.
  */
 import * as React from 'react'
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
 import { BrandLogo } from '@/components/brand-logo'
-import { FiltersButton } from '@/components/filters-button'
-import { FiltersPanel } from '@/components/filters-panel'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
 import {
@@ -32,7 +30,6 @@ import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { cn } from '@/lib/utils'
 
 export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
-  accountId: string
   folders: FolderListProps['folders']
   foldersLoading: FolderListProps['loading']
   foldersError: FolderListProps['error']
@@ -44,7 +41,6 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
 }
 
 export function AppSidebar({
-  accountId,
   folders,
   foldersLoading,
   foldersError,
@@ -56,11 +52,8 @@ export function AppSidebar({
 }: AppSidebarProps) {
   const { setOpenMobile } = useSidebar()
   const iconOnly = useIconRail()
-  // Owned here, outside the sheet, so closing the sheet doesn't unmount the panel.
-  const [filtersOpen, setFiltersOpen] = React.useState(false)
 
   return (
-    <>
     <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
         {/* Not a button: the logo does nothing, so it takes no tab stop. */}
@@ -110,21 +103,6 @@ export function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <FiltersButton
-                  accountId={accountId}
-                  onOpen={() => {
-                    setOpenMobile(false)
-                    setFiltersOpen(true)
-                  }}
-                />
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter>
@@ -132,8 +110,6 @@ export function AppSidebar({
         <NavUser />
       </SidebarFooter>
     </Sidebar>
-    <FiltersPanel accountId={accountId} open={filtersOpen} onOpenChange={setFiltersOpen} />
-    </>
   )
 }
 

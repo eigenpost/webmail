@@ -1495,7 +1495,6 @@ function MailboxView({
         style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
       >
         <AppSidebar
-          accountId={accountId}
           folders={folders}
           foldersLoading={foldersLoading}
           foldersError={foldersError}

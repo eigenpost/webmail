@@ -336,6 +336,7 @@ describe('SettingsView routes (specs/020 R9, contracts/ui.md "Routes")', () => {
       'Accounts',
       'Signatures',
       'Auto-reply',
+      'Filters',
       'Folders',
       'Notifications',
       'Trusted senders',

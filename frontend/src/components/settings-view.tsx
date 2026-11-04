@@ -25,6 +25,7 @@ import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
+import { FilterSettingsSection } from '@/components/filter-settings-section'
 import { AccountSettingsSection } from '@/components/account-settings-section'
 import { FolderSettingsSection } from '@/components/folder-settings-section'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
@@ -40,7 +41,7 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -56,6 +57,7 @@ export function SettingsView() {
     { id: 'accounts', label: 'Accounts' },
     { id: 'signatures', label: 'Signatures' },
     { id: 'auto-reply', label: 'Auto-reply' },
+    { id: 'filters', label: 'Filters' },
     { id: 'folders', label: 'Folders' },
     { id: 'notifications', label: 'Notifications' },
     { id: 'trusted-senders', label: 'Trusted senders' },
@@ -113,6 +115,7 @@ export function SettingsView() {
           {tab === 'accounts' && <AccountSettingsSection />}
           {tab === 'signatures' && <SignaturesSettingsSection />}
           {tab === 'auto-reply' && <AutoReplySettingsSection />}
+          {tab === 'filters' && <FilterSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}
           {tab === 'trusted-senders' && <TrustedSendersSection />}

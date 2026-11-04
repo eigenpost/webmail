@@ -7,13 +7,8 @@ import type { Folder } from '@/lib/api-types'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import sidebarSource from '@/components/ui/sidebar.tsx?raw'
 
-// The account menu and the filters panel fetch their own data; neither is under test.
-// The Filters entry is real (its script status is stubbed) so the sheet can close on it.
+// The account menu fetches its own data; it isn't under test.
 vi.mock('@/components/nav-user', () => ({ NavUser: () => <button type="button">Account</button> }))
-vi.mock('@/hooks/use-sieve-scripts', () => ({ useSieveScripts: () => ({ status: 'ready' }) }))
-vi.mock('@/components/filters-panel', () => ({
-  FiltersPanel: ({ open }: { open: boolean }) => (open ? <div role="dialog" aria-label="Filters panel" /> : null),
-}))
 
 const f = (name: string, unseen: number, attributes: string[] = []): Folder => ({
   name,
@@ -45,7 +40,6 @@ function renderSidebar({ menu = false, onSelectFolder = vi.fn(), onCompose = vi.
   return render(
     <SidebarProvider defaultOpen={sidebarOpenFromCookie()}>
       <AppSidebar
-        accountId="acct-1"
         folders={folders}
         foldersLoading={false}
         foldersError={null}
@@ -204,7 +198,7 @@ describe('AppSidebar', () => {
   })
 
   describe('below 768 px', () => {
-    it('Menu opens the sheet with folder names, Compose, Filters and the account menu', () => {
+    it('Menu opens the sheet with folder names, Compose and the account menu', () => {
       setWidth(500)
       renderSidebar({ menu: true })
 
@@ -219,7 +213,6 @@ describe('AppSidebar', () => {
         expect(list.getAllByText(name).length).toBeGreaterThan(0)
       }
       expect(panel.getByRole('button', { name: 'Compose' })).toBeInTheDocument()
-      expect(panel.getByRole('button', { name: 'Filters' })).toBeInTheDocument()
       expect(panel.getByRole('button', { name: 'Account' })).toBeInTheDocument()
       expect(panel.queryByRole('button', { name: /sidebar/i })).not.toBeInTheDocument()
     })
@@ -246,17 +239,6 @@ describe('AppSidebar', () => {
 
       expect(onCompose).toHaveBeenCalledOnce()
       expect(sheet()).not.toBeInTheDocument()
-    })
-
-    it('Filters closes the sheet and the filters panel stays open', () => {
-      setWidth(500)
-      renderSidebar({ menu: true })
-
-      fireEvent.click(screen.getByRole('button', { name: 'Menu' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Filters' }))
-
-      expect(sheet()).not.toBeInTheDocument()
-      expect(screen.getByRole('dialog', { name: 'Filters panel' })).toBeInTheDocument()
     })
   })
 

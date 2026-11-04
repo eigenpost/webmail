@@ -54,7 +54,7 @@ describe('FiltersPanel', () => {
       }),
     )
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
     expect(screen.getByText('a')).toBeInTheDocument()
     expect(screen.getByText('b')).toBeInTheDocument()
@@ -64,15 +64,15 @@ describe('FiltersPanel', () => {
   it('renders a distinct not-configured state', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ status: 'not-configured', scripts: [] }))
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
-    expect(screen.getByText('Filters not configured')).toBeInTheDocument()
+    expect(screen.getByText('Not available for this account.')).toBeInTheDocument()
   })
 
   it('renders a distinct unsupported state', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ status: 'unsupported', scripts: [] }))
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
     expect(screen.getByText('Filters not supported')).toBeInTheDocument()
   })
@@ -85,7 +85,7 @@ describe('FiltersPanel', () => {
       }),
     )
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
     expect(screen.getByRole('alert')).toHaveTextContent('server down')
   })
@@ -94,7 +94,7 @@ describe('FiltersPanel', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ scripts: [{ name: 'a', active: false }] }))
     vi.mocked(getScript).mockResolvedValueOnce({ name: 'a', content: 'require ["fileinto"];', active: false })
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
     fireEvent.click(screen.getByText('a'))
 
@@ -106,7 +106,7 @@ describe('FiltersPanel', () => {
   it('creating a new script opens an empty editor bound to the typed name', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ scripts: [] }))
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
     fireEvent.change(screen.getByLabelText('New script name'), { target: { value: 'my-new-script' } })
     fireEvent.click(screen.getByRole('button', { name: /new script/i }))
@@ -121,7 +121,7 @@ describe('FiltersPanel', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ scripts: [{ name: 'a', active: false }], remove }))
     vi.mocked(getScript).mockResolvedValueOnce({ name: 'a', content: 'x', active: false })
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
     fireEvent.click(screen.getByText('a'))
     await waitFor(() => expect(document.querySelector('textarea')).toHaveValue('x'))
@@ -137,7 +137,7 @@ describe('FiltersPanel', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ scripts: [{ name: 'a', active: false }], activate }))
     vi.mocked(getScript).mockResolvedValueOnce({ name: 'a', content: 'x', active: false })
 
-    render(<FiltersPanel accountId="test" open onOpenChange={vi.fn()} />)
+    render(<FiltersPanel accountId="test" />)
 
     fireEvent.click(screen.getByText('a'))
     await waitFor(() => expect(document.querySelector('textarea')).toHaveValue('x'))
