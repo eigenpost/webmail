@@ -103,7 +103,6 @@ import { cn } from '@/lib/utils'
 /** Cards shown at first, and how many more "Show N earlier" adds. */
 const CARDS_SHOWN = 20
 /** Mark as read "after 3 seconds" (spec 020 R11), per card. */
-const MARK_READ_DELAY_MS = 3000
 /** More collapsed cards than this in a row, between the first card and the last two,
  * fold into one "N more". */
 const MIDDLE_FOLD_AFTER = 4
@@ -283,6 +282,7 @@ export function ConversationView({
   }, [])
 
   const markRead = usePreference('markRead')
+  const markReadSeconds = usePreference('markReadSeconds')
   const confirmDelete = usePreference('confirmDelete')
   const undoSeconds = usePreference('undoSeconds')
   const [actionPending, setActionPending] = useState(false)
@@ -411,7 +411,7 @@ export function ConversationView({
     onStateChanged?.(next.map(memberKey), state)
   }
 
-  /** A card's body loaded: mark it read now, after 3 s, or never (spec 020 R11). */
+  /** A card's body loaded: mark it read now, after `markReadSeconds`, or never (spec 020 R11). */
   function handleCardLoaded(member: ConversationMember) {
     if (markRead === 'manual' || !isUnread(member)) return
     const key = memberKey(member)
@@ -426,7 +426,7 @@ export function ConversationView({
       window.setTimeout(() => {
         timers.delete(key)
         void markCardRead(key)
-      }, MARK_READ_DELAY_MS),
+      }, markReadSeconds * 1000),
     )
   }
 

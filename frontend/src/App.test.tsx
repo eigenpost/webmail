@@ -2045,8 +2045,9 @@ describe('App options (spec 020 R11)', () => {
       await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7))
     })
 
-    it('"after 3 seconds" (default) marks it read only after 3 s open', async () => {
+    it('after a delay: marks it read only after that long open', async () => {
       unreadInbox()
+      savePreferences({ markReadSeconds: 3 })
       render(<App />)
       await screen.findByRole('list', { name: 'List INBOX' })
       vi.useFakeTimers()
@@ -2064,9 +2065,9 @@ describe('App options (spec 020 R11)', () => {
       expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7)
     })
 
-    it('"after 3 seconds": moving on before then marks nothing (skimming)', async () => {
+    it('after a delay: moving on before then marks nothing (skimming)', async () => {
       unreadInbox()
-      savePreferences({ markRead: 'delay' })
+      savePreferences({ markRead: 'delay', markReadSeconds: 3 })
       render(<App />)
       await screen.findByRole('list', { name: 'List INBOX' })
       vi.useFakeTimers()

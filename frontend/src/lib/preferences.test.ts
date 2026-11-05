@@ -167,6 +167,7 @@ describe('defaults (data-model.md)', () => {
       contrast: 'standard',
       reduceMotion: 'system',
       markRead: 'delay',
+      markReadSeconds: 1,
       afterMove: 'next',
       remoteImages: 'ask',
       recipientsExpanded: false,

@@ -25,7 +25,7 @@ function choices(label: string) {
 describe('ReadingSettingsSection', () => {
   it.each([
     ['Conversations', 'Group replies into conversations.'],
-    ['Mark as read', "When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."],
+    ['Mark as read', "Mark a message read once it has shown this long, so skimming past doesn't. 0 is as soon as it opens."],
     ['After archive or delete', 'What opens after you move a message away.'],
     ['Remote images', 'Load images from the web in every email, or ask each time. Trusted senders always load.'],
     ['Recipients', 'Show the full To and Cc list when a message opens.'],
@@ -42,11 +42,6 @@ describe('ReadingSettingsSection', () => {
     expect(choices('Conversations')).toEqual([
       ['On', 'true'],
       ['Off', 'false'],
-    ])
-    expect(choices('Mark as read')).toEqual([
-      ['When opened', 'false'],
-      ['After 3 seconds', 'true'],
-      ['Manually', 'false'],
     ])
     expect(choices('After archive or delete')).toEqual([
       ['Next message', 'true'],
@@ -83,10 +78,10 @@ describe('ReadingSettingsSection', () => {
 
   it('presses stored values and sets a choice', () => {
     const value = renderSection({ markRead: 'open', recipientsExpanded: true })
-    expect(screen.getByRole('button', { name: 'When opened' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('After')).toHaveValue(0)
     expect(screen.getByRole('button', { name: 'Expanded' })).toHaveAttribute('aria-pressed', 'true')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Manually' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Mark as read automatically' }))
     fireEvent.click(screen.getByRole('button', { name: 'Last folder' }))
     expect(value.setPreference).toHaveBeenCalledWith('markRead', 'manual')
     expect(value.setPreference).toHaveBeenCalledWith('startFolder', 'last')

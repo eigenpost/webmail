@@ -2,16 +2,16 @@
  * Settings → Reading (spec 020 R11): how messages are opened and read. This section only
  * stores the choices; their effects are elsewhere (T021/T022).
  */
+import { useId, useState } from 'react'
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { usePreferences } from '@/context/preferences-context'
+import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
 import { ON_OFF, type Choice } from '@/lib/preference-choices'
 import { cn } from '@/lib/utils'
 import { brand } from '@/lib/brand'
-
-const MARK_READ: Array<Choice<'markRead'>> = [
-  { value: 'open', label: 'When opened' },
-  { value: 'delay', label: 'After 3 seconds' },
-  { value: 'manual', label: 'Manually' },
-]
 
 const AFTER_MOVE: Array<Choice<'afterMove'>> = [
   { value: 'next', label: 'Next message' },
@@ -39,6 +39,64 @@ const START_FOLDERS: Array<Choice<'startFolder'>> = [
   { value: 'last', label: 'Last folder' },
 ]
 
+/** A switch (off = only by hand) and how long a message shows first; 0 = as soon as it opens. */
+function MarkReadSetting() {
+  const { preferences, setPreference } = usePreferences()
+  const id = useId()
+  const markRead = preferenceOf(preferences, 'markRead')
+  const seconds = markRead === 'open' ? 0 : preferenceOf(preferences, 'markReadSeconds')
+  // What's being typed; an empty or out-of-range value isn't saved and goes back on blur.
+  const [draft, setDraft] = useState<string | null>(null)
+
+  function change(value: string) {
+    setDraft(value)
+    const next = Number(value)
+    if (value === '' || !Number.isInteger(next) || next < 0 || next > MARK_READ_SECONDS.max) return
+    if (next === 0) {
+      setPreference('markRead', 'open')
+      return
+    }
+    setPreference('markReadSeconds', next)
+    setPreference('markRead', 'delay')
+  }
+
+  return (
+    <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} className="flex flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-sm font-medium">
+        Mark as read
+      </span>
+      <p id={`${id}-description`} className="text-xs text-muted-foreground">
+        Mark a message read once it has shown this long, so skimming past doesn&apos;t. 0 is as soon as it opens.
+      </p>
+      <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm">
+        <Switch
+          aria-label="Mark as read automatically"
+          checked={markRead !== 'manual'}
+          onCheckedChange={(checked) => setPreference('markRead', checked ? 'delay' : 'manual')}
+        />
+        {markRead !== 'manual' && (
+          <>
+            <Label htmlFor={`${id}-seconds`} className="font-normal">
+              After
+            </Label>
+            <Input
+              id={`${id}-seconds`}
+              type="number"
+              min={0}
+              max={MARK_READ_SECONDS.max}
+              className="w-20"
+              value={draft ?? String(seconds)}
+              onChange={(event) => change(event.target.value)}
+              onBlur={() => setDraft(null)}
+            />
+            <span aria-hidden>{seconds === 1 ? 'second' : 'seconds'}</span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ReadingSettingsSection() {
   return (
     <div className="flex max-w-xl flex-col gap-6">
@@ -49,12 +107,7 @@ export function ReadingSettingsSection() {
         description="Group replies into conversations."
         choices={ON_OFF}
       />
-      <PreferenceChoiceGroup
-        field="markRead"
-        label="Mark as read"
-        description="When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."
-        choices={MARK_READ}
-      />
+      <MarkReadSetting />
       <PreferenceChoiceGroup
         field="afterMove"
         label="After archive or delete"

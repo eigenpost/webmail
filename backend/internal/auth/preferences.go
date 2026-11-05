@@ -61,6 +61,7 @@ var preferenceRules = map[string]preferenceRule{
 	"contrast":           oneOf("standard", "high"),
 	"reduceMotion":       oneOf("system", "always"),
 	"markRead":           oneOf("open", "delay", "manual"),
+	"markReadSeconds":    wholeNumberIn(1, 60),
 	"afterMove":          oneOf("next", "previous", "list"),
 	"remoteImages":       oneOf("ask", "always"),
 	"recipientsExpanded": jsonBoolean(),

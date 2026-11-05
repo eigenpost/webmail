@@ -89,7 +89,6 @@ const MESSAGE_PANE_MIN = 384
 const WIDE_LIST_FROM = 1440
 const WIDE_LIST_DEFAULT = 448
 /** Mark as read "after 3 seconds" (spec 020 R11). */
-const MARK_READ_DELAY_MS = 3000
 /** J/K held: the highlighted row opens once the key has repeated no more for this long. */
 const HOLD_SETTLE_MS = 150
 
@@ -836,7 +835,7 @@ function MailboxView({
    *
    * The backend fetches bodies with IMAP's Peek, so reading never sets \Seen on its
    * own. The "mark as read" preference (spec 020 R11) picks when: now (`open`), after
-   * the message has been open 3 s (`delay`, cancelled when another message opens) or
+   * the body has shown for `markReadSeconds` (`delay`, cancelled when another message opens) or
    * never (`manual`). A re-selected open message is not refetched, so this runs once
    * per opening. */
   function handleBodyLoaded(folder: string, uid: number) {
@@ -850,7 +849,7 @@ function MailboxView({
     markReadTimer.current = window.setTimeout(() => {
       markReadTimer.current = null
       void markOpenReadRef.current?.(folder, uid)
-    }, MARK_READ_DELAY_MS)
+    }, preferenceOf(preferences, 'markReadSeconds') * 1000)
   }
 
   function clearMarkReadTimer() {
