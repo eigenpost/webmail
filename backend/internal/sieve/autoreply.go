@@ -189,9 +189,12 @@ func MoveAutoReply(from, to string) (newFrom, newTo string, moved bool) {
 // findAutoReply returns the byte range of script's block: from the start of
 // a header line through the end of the first footer line after it (its line
 // break included). A header with no footer after it is not a block; of
-// several headers before one footer, the last one starts the block.
+// several headers before one footer, the last one starts the block. Inside a
+// block, lines within a quoted string are text, not markers: a body can hold
+// any line.
 func findAutoReply(script string) (start, end int, ok bool) {
 	start = -1
+	inQuote := false
 	for pos := 0; pos < len(script); {
 		next := strings.IndexByte(script[pos:], '\n')
 		lineEnd := len(script)
@@ -200,17 +203,36 @@ func findAutoReply(script string) (start, end int, ok bool) {
 		}
 		line := strings.TrimRight(script[pos:lineEnd], "\r\n")
 		switch {
-		case strings.TrimRight(line, " \t") == autoReplyFooter:
+		case !inQuote && strings.TrimRight(line, " \t") == autoReplyFooter:
 			if start >= 0 {
 				return start, lineEnd, true
 			}
-		case strings.HasPrefix(line, autoReplyHeader) &&
+		case !inQuote && strings.HasPrefix(line, autoReplyHeader) &&
 			strings.HasPrefix(strings.TrimSpace(line[len(autoReplyHeader):]), "{"):
 			start = pos
+		case start >= 0:
+			inQuote = quoteOpenAfter(line, inQuote)
 		}
 		pos = lineEnd
 	}
 	return 0, 0, false
+}
+
+// quoteOpenAfter reports whether a Sieve quoted string is still open after
+// line, given whether one was open before it. A # outside a string starts a
+// comment.
+func quoteOpenAfter(line string, inQuote bool) bool {
+	for i := 0; i < len(line); i++ {
+		switch c := line[i]; {
+		case inQuote && c == '\\':
+			i++
+		case c == '"':
+			inQuote = !inQuote
+		case !inQuote && c == '#':
+			return false
+		}
+	}
+	return inQuote
 }
 
 // insertionPoint returns the offset just after script's leading require

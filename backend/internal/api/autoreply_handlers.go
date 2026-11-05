@@ -227,7 +227,7 @@ func (h *autoReplyHandlers) put(w http.ResponseWriter, r *http.Request) {
 	if errors.As(err, &unsupported) || (err == nil && !ext.Has("vacation")) {
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"error":   "unsupported_extension",
-			"message": "The mail server does not support auto-replies",
+			"message": msgMailUnsupported,
 		})
 		return
 	}
