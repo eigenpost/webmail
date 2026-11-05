@@ -511,3 +511,86 @@ describe('conversation rows (specs/022)', () => {
     })
   })
 })
+
+describe('cached first page (specs/024)', () => {
+  const started = () => apply(initialListState(), { type: 'reset', generation: 1 })
+  const cached = (): ListEvent => ({
+    type: 'cachedPage',
+    generation: 1,
+    rows: [row(30, 30), row(20, 20)],
+    uidValidity: 7,
+  })
+  const server = (rows: ListRow[], uidValidity = 7): ListEvent => ({
+    type: 'pageLoaded',
+    generation: 1,
+    rows,
+    hasMore: true,
+    uidValidity,
+  })
+
+  it('paints until the server answers, with no further pages asked for', () => {
+    const state = apply(started(), cached())
+    expect(keys(state)).toEqual(['INBOX:30', 'INBOX:20'])
+    expect(state.fromCache).toBe(true)
+    expect(state.pages.hasMore).toBe(false)
+  })
+
+  it('never replaces what the server said, even an empty page', () => {
+    expect(apply(started(), server([]), cached()).rows).toEqual([])
+  })
+
+  it('still paints after a failed first page', () => {
+    const failed = apply(started(), { type: 'pageFailed', generation: 1, error: new Error('down') }, cached())
+    expect(keys(failed)).toEqual(['INBOX:30', 'INBOX:20'])
+  })
+
+  it('is dropped when it belongs to an older generation', () => {
+    const state = apply(started(), { type: 'reset', generation: 2 }, cached())
+    expect(state.rows).toEqual([])
+  })
+
+  it('the server page replaces it in place, keeping selection and the active row', () => {
+    const state = apply(
+      started(),
+      cached(),
+      { type: 'selected', targets: [{ folder: 'INBOX', uid: 20 }], checked: true },
+      { type: 'activeSet', key: 'INBOX:30' },
+      server([row(40, 31), row(30, 30), row(20, 20), row(10, 10)]),
+    )
+    expect(keys(state)).toEqual(['INBOX:40', 'INBOX:30', 'INBOX:20', 'INBOX:10'])
+    expect(state.fromCache).toBe(false)
+    expect(state.pages.hasMore).toBe(true)
+    expect([...state.selection.keys()]).toEqual(['INBOX:20'])
+    expect(state.activeKey).toBe('INBOX:30')
+  })
+
+  it("drops a selected row the server's page no longer has", () => {
+    const state = apply(
+      started(),
+      cached(),
+      { type: 'selected', targets: [{ folder: 'INBOX', uid: 20 }], checked: true },
+      server([row(30, 30)]),
+    )
+    expect([...state.selection.keys()]).toEqual([])
+  })
+
+  it('starts over under another UIDVALIDITY, since those UIDs named other messages', () => {
+    const state = apply(
+      started(),
+      cached(),
+      { type: 'selected', targets: [{ folder: 'INBOX', uid: 20 }], checked: true },
+      server([row(20, 20)], 8),
+    )
+    expect(state.uidValidity).toBe(8)
+    expect([...state.selection.keys()]).toEqual([])
+  })
+
+  it('keeps the previews it showed while new ones load', () => {
+    const state = apply(
+      started(),
+      { type: 'cachedPage', generation: 1, rows: [row(30, 30, { snippet: 'Kept' })], uidValidity: 7 },
+      server([row(30, 30, { snippet: '', previewPending: true })]),
+    )
+    expect(displayMessage(state.previews, state.rows[0])).toMatchObject({ snippet: 'Kept', previewPending: false })
+  })
+})
