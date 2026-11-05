@@ -366,7 +366,9 @@ const BASE_STYLE =
   // dark pane, and the frame can't read the app's tokens.
   ':where(html){scrollbar-color:rgb(128 128 128/.5) transparent;scrollbar-width:thin}' +
   'body{overflow:visible!important}' +
-  ':where(body){margin:0;padding:8px;overflow-wrap:anywhere;word-break:break-word}' +
+  // `break-word`, not `anywhere`: `anywhere` lowers a word's minimum width to one letter, so
+  // the columns of an auto-width table collapse around their text.
+  ':where(body){margin:0;padding:8px;overflow-wrap:break-word}' +
   // Mail that sets no font reads in a sans-serif, as in other mail apps, not the
   // browser's Times; the mail's own fonts still win (zero specificity).
   ':where(body){font-family:Arial,Helvetica,sans-serif}' +
@@ -375,6 +377,8 @@ const BASE_STYLE =
   ':where(body:not([bgcolor])){background-color:#fff}' +
   ':where(body:not([text])){color:#000}' +
   'img,video{max-width:100%!important}' +
+  // A percentage lets an auto-width cell shrink its image to nothing; the frame's width doesn't.
+  'td img,td video,th img,th video{max-width:calc(100vw - 16px)!important}' +
   'img[width],img[style*="width"],video{height:auto!important}' +
   'table{max-width:100%!important}' +
   ':where(div,center,p,blockquote,section,article,header,footer,main,aside,figure,h1,h2,h3,h4,h5,h6,ul,ol,dl){max-width:100%}' +

@@ -608,7 +608,7 @@ describe('frame base style (spec 019 R3/R4)', () => {
   })
 
   it('wraps long words and scrolls sideways only as the last resort', () => {
-    expect(rule(':where(body)')).toContain('overflow-wrap:anywhere')
+    expect(rule(':where(body)')).toContain('overflow-wrap:break-word')
     expect(rule('html')).toBe('overflow:auto!important')
     expect(rule(':where(pre)')).toBe('white-space:pre-wrap')
   })
