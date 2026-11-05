@@ -5,7 +5,7 @@
  * `folder-settings-section.test.tsx`.
  */
 import { fireEvent, render as rtlRender, screen, waitFor, within } from '@testing-library/react'
-import { useState, type ComponentProps } from 'react'
+import { useRef, useState, type ComponentProps } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import { NotifyProvider } from '@/components/notice-host'
@@ -135,11 +135,75 @@ describe('DeleteAllDialog', () => {
 
     expect(mockedDeleteAll).toHaveBeenCalledWith('test', 'Receipts', { uidValidity: 4, uidNext: 5000 })
     const dialog = screen.getByRole('alertdialog')
-    expect(within(dialog).getByRole('button', { name: 'Deleting…' })).toBeDisabled()
-    expect(within(dialog).getByRole('button', { name: 'Cancel' })).toBeDisabled()
+    // Disabled, but still focusable: focus must not fall out of the dialog while it runs.
+    for (const name of ['Deleting…', 'Cancel']) {
+      const button = within(dialog).getByRole('button', { name })
+      expect(button).toHaveAttribute('aria-disabled', 'true')
+      expect(button).not.toHaveAttribute('disabled')
+    }
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+    expect(screen.getByRole('alertdialog')).toBeInTheDocument()
 
     finish({ count: 5, result: 'moved' })
     await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+  })
+
+  describe('focus', () => {
+    function WithTrigger() {
+      const [open, setOpen] = useState(false)
+      const target = useRef<HTMLButtonElement>(null)
+      return (
+        <>
+          <button type="button" onClick={() => setOpen(true)}>
+            Open
+          </button>
+          <button ref={target} type="button">
+            Target
+          </button>
+          <DeleteAllDialog
+            open={open}
+            onOpenChange={setOpen}
+            accountId="test"
+            folder={RECEIPTS}
+            specialFolders={SPECIAL}
+            focusAfterDeleted={target}
+          />
+        </>
+      )
+    }
+
+    async function openDialog() {
+      const trigger = screen.getByRole('button', { name: 'Open' })
+      trigger.focus()
+      fireEvent.click(trigger)
+      await screen.findByRole('alertdialog')
+      return trigger
+    }
+
+    it('after a delete, lands on the given element', async () => {
+      mockedDeleteAll.mockResolvedValueOnce({ count: 5, result: 'moved' })
+      rtlRender(<WithTrigger />, { wrapper: NotifyProvider })
+      await openDialog()
+
+      confirm('Delete all')
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole('button', { name: 'Target' })).toHaveFocus())
+    })
+
+    it('Cancel goes back to the trigger, even after an earlier delete', async () => {
+      mockedDeleteAll.mockResolvedValueOnce({ count: 5, result: 'moved' })
+      rtlRender(<WithTrigger />, { wrapper: NotifyProvider })
+      await openDialog()
+      confirm('Delete all')
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+
+      const trigger = await openDialog()
+      confirm('Cancel')
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(trigger).toHaveFocus())
+    })
   })
 
   describe('after success', () => {

@@ -27,7 +27,7 @@
  * (its `exists`, kept current by live events through the folder list), except during a
  * search.
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
@@ -646,6 +646,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }
 
   const searchInputRef = useRef<HTMLInputElement>(null)
+  /** Where focus goes when what held it is gone; a focused input opens a phone's keyboard. */
+  function afterRemovalRef(): RefObject<HTMLElement | null> {
+    return window.matchMedia('(pointer: coarse)').matches ? rootRef : searchInputRef
+  }
 
   // No deps array: the handle reads this render's lists and `folder`.
   useImperativeHandle(ref, () => ({
@@ -696,6 +700,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       reloadList()
     },
     focusSearch: () => searchInputRef.current?.focus(),
+    focusAfterRemoval: () => afterRemovalRef().current?.focus(),
     focusList,
     rowAction: (action, target) => {
       const key = target ? rowKey(target.folder, target.uid) : focusedRowKey()
@@ -1615,7 +1620,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   )
 
   return (
-    <div ref={rootRef} className="flex h-full flex-col">
+    <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col outline-none">
       {/* No folder yet (folders loading or failed): the phone still needs the menu. */}
       {folder === null && menuButton && <div className="flex items-center border-b p-3">{menuButton}</div>}
       {folder !== null && (
@@ -1677,6 +1682,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         specialFolders={specialFolders}
         onDeleted={handleDeletedAll}
         onFoldersChanged={onFoldersChanged}
+        focusAfterDeleted={afterRemovalRef()}
       />
 
       <ConfirmDeleteDialog

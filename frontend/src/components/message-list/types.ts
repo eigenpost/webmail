@@ -97,6 +97,9 @@ export interface MessageListHandle {
   /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
    * is shown. */
   focusSearch: () => void
+  /** After what had focus went away: Search mail, or on touch the list itself, so the on-screen
+   * keyboard stays down. */
+  focusAfterRemoval: () => void
   /** Focuses the open row, else the last focused one, else the first; false when the
    * list shows no rows. */
   focusList: () => boolean

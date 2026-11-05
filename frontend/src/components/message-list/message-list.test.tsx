@@ -1877,7 +1877,7 @@ describe('MessageList', () => {
       { name: 'Trash', delimiter: '/', attributes: [], uidValidity: 4, exists: 2, unseen: 0, uidNext: 10 },
     ]
 
-    it('shows "Empty" only while viewing the folder specialFolders.trash resolves to', () => {
+    it('shows "Empty…" only while viewing the folder specialFolders.trash resolves to', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       const { rerender } = render(
@@ -1890,7 +1890,7 @@ describe('MessageList', () => {
           folders={trashFolders}
         />,
       )
-      expect(screen.queryByRole('button', { name: 'Empty' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Empty…' })).not.toBeInTheDocument()
 
       rerender(
         <MessageList
@@ -1902,7 +1902,7 @@ describe('MessageList', () => {
           folders={trashFolders}
         />,
       )
-      expect(screen.getByRole('button', { name: 'Empty' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Empty…' })).toBeInTheDocument()
     })
 
     it('empties trash on confirm with the folder snapshot, and does nothing on cancel', async () => {
@@ -1924,7 +1924,7 @@ describe('MessageList', () => {
 
       expect(screen.getByText('Newest')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
       expect(await screen.findByText('Empty Trash?')).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -1932,7 +1932,7 @@ describe('MessageList', () => {
       expect(mockedDeleteAll).not.toHaveBeenCalled()
       expect(screen.getByText('Newest')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
       const dialog = await screen.findByRole('alertdialog')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
 
@@ -1958,7 +1958,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
       const dialog = await screen.findByRole('alertdialog')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
 
@@ -3148,8 +3148,8 @@ describe('MessageList', () => {
       )
       expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
       expect(screen.queryByRole('checkbox', { name: 'Select all visible messages' })).not.toBeInTheDocument()
-      expect(screen.getAllByRole('button', { name: 'Empty' })).toHaveLength(1)
-      await userEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      expect(screen.getAllByRole('button', { name: 'Empty…' })).toHaveLength(1)
+      await userEvent.click(screen.getByRole('button', { name: 'Empty…' }))
       expect(await screen.findByText('Empty Trash?')).toBeInTheDocument()
     })
   })
@@ -4549,10 +4549,10 @@ describe('everyday essentials (specs/023)', () => {
   describe('Empty in the list header', () => {
     it('shows in Spam as well as Trash, not elsewhere; opens the permanent confirm', async () => {
       const { rerender } = renderList()
-      expect(screen.queryByRole('button', { name: 'Empty' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Empty…' })).not.toBeInTheDocument()
 
       rerender(<MessageList {...listProps({ folder: 'Bulk' })} />)
-      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
 
       const dialog = await screen.findByRole('alertdialog', { name: 'Empty Spam?' })
       expect(dialog).toHaveAccessibleDescription('2 messages will be deleted permanently.')
@@ -4561,7 +4561,19 @@ describe('everyday essentials (specs/023)', () => {
     it('is disabled when the folder holds nothing', () => {
       renderList({ folder: 'Trash' })
 
-      expect(screen.getByRole('button', { name: 'Empty' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Empty…' })).toBeDisabled()
+    })
+
+    it('after a delete, focus lands on Search mail: Empty is disabled by then', async () => {
+      mockedDeleteAll.mockResolvedValueOnce({ count: 2, result: 'deleted' })
+      renderList({ folder: 'Bulk' })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Empty Spam?' })
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
+
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      await waitFor(() => expect(screen.getByRole('searchbox', { name: 'Search mail' })).toHaveFocus())
     })
 
     it('on success: closes, closes an open message of that folder, refreshes the folders and says what it did', async () => {
@@ -4570,7 +4582,7 @@ describe('everyday essentials (specs/023)', () => {
       const onFoldersChanged = vi.fn()
       renderList({ folder: 'Bulk', selectedKey: rowKey('Bulk', 9), onMessageRemoved, onFoldersChanged })
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
       fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Empty' }))
 
       await waitFor(() => expect(mockedDeleteAll).toHaveBeenCalledWith('test', 'Bulk', { uidValidity: 3, uidNext: 40 }))

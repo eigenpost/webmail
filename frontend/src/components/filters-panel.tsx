@@ -10,6 +10,7 @@ import { Button } from '@/components/ui/button'
 import { FilterEditor } from '@/components/filter-editor'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useSieveScripts } from '@/hooks/use-sieve-scripts'
 
 export interface FiltersPanelProps {
@@ -18,6 +19,10 @@ export interface FiltersPanelProps {
 
 export function FiltersPanel({ accountId }: FiltersPanelProps) {
   const { scripts, status, error, save, activate, remove } = useSieveScripts(accountId)
+  // The auto-reply lives in the active script, hidden from its text (specs/023 R2): the badge
+  // says why a script that looks empty is there.
+  const { data: autoReply } = useAutoReply(accountId)
+  const autoReplyOn = autoReply?.available === true && autoReply.on && !autoReply.ended
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const [isCreatingNew, setIsCreatingNew] = useState(false)
   const [newScriptName, setNewScriptName] = useState('')
@@ -100,7 +105,12 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                     >
                       <span className="min-w-0 truncate">{script.name}</span>
                       {script.active && (
-                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>
+                        <span className="flex shrink-0 gap-1">
+                          {autoReplyOn && (
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">auto-reply</span>
+                          )}
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>
+                        </span>
                       )}
                     </button>
                   </li>
@@ -129,6 +139,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                   name={selectedName}
                   isNew={isCreatingNew || selectedScript === undefined}
                   active={selectedScript?.active ?? false}
+                  autoReplyOn={autoReplyOn}
                   onSave={handleSave}
                   onActivate={activate}
                   onDelete={handleDelete}

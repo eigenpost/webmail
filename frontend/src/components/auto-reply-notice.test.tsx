@@ -36,10 +36,10 @@ function Where() {
   return <span data-testid="location">{useLocation().pathname}</span>
 }
 
-function renderNotice(accountId: string) {
+function renderNotice(accountId: string, onDismissed = vi.fn()) {
   return render(
     <MemoryRouter initialEntries={['/mail/acct/INBOX']}>
-      <AutoReplyNotice accountId={accountId} />
+      <AutoReplyNotice accountId={accountId} onDismissed={onDismissed} />
       <Where />
     </MemoryRouter>,
   )
@@ -61,10 +61,12 @@ describe('AutoReplyNotice', () => {
     mockedGet.mockResolvedValue(reply())
     renderNotice('acct-on')
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/^Auto-reply on/)
+    expect(await screen.findByText('Auto-reply on')).toBeInTheDocument()
     expect(mockedGet.mock.calls[0][0]).toBe('acct-on')
-    expect(screen.getByRole('button', { name: 'Settings' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Auto-reply settings' })).toHaveTextContent(/^Settings$/)
+    expect(screen.getByRole('button', { name: 'Dismiss auto-reply line' })).toHaveTextContent(/^Dismiss$/)
+    // A standing line, not an announcement.
+    expect(screen.queryByRole('status')).not.toBeInTheDocument()
   })
 
   it('reads "Auto-reply from <date>" while scheduled', async () => {
@@ -84,7 +86,6 @@ describe('AutoReplyNotice', () => {
     renderNotice(`acct-${name}`)
 
     await settled()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
     expect(screen.queryByText(/Auto-reply/)).not.toBeInTheDocument()
   })
 
@@ -93,25 +94,27 @@ describe('AutoReplyNotice', () => {
     renderNotice('acct-failed')
 
     await settled()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText(/Auto-reply/)).not.toBeInTheDocument()
   })
 
   it('Settings goes to /settings/auto-reply', async () => {
     mockedGet.mockResolvedValue(reply())
     renderNotice('acct-settings')
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Settings' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Auto-reply settings' }))
 
     expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/auto-reply$/)
   })
 
-  it('Dismiss hides the line, keeps the auto-reply running, and it stays hidden after a remount', async () => {
+  it('Dismiss hides the line, hands focus on, keeps the auto-reply running, and it stays hidden after a remount', async () => {
     mockedGet.mockResolvedValue(reply())
-    const { unmount } = renderNotice('acct-dismissed')
+    const onDismissed = vi.fn()
+    const { unmount } = renderNotice('acct-dismissed', onDismissed)
 
-    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss auto-reply line' }))
 
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText('Auto-reply on')).not.toBeInTheDocument()
+    expect(onDismissed).toHaveBeenCalledTimes(1)
     expect(saveAutoReply).not.toHaveBeenCalled()
 
     unmount()
@@ -119,17 +122,17 @@ describe('AutoReplyNotice', () => {
     renderNotice('acct-dismissed')
 
     await settled()
-    expect(screen.queryByRole('status')).not.toBeInTheDocument()
+    expect(screen.queryByText('Auto-reply on')).not.toBeInTheDocument()
   })
 
   it('Dismiss is per account', async () => {
     mockedGet.mockResolvedValue(reply())
     const { unmount } = renderNotice('acct-dismiss-a')
-    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss' }))
+    fireEvent.click(await screen.findByRole('button', { name: 'Dismiss auto-reply line' }))
     unmount()
 
     renderNotice('acct-dismiss-b')
 
-    expect(await screen.findByRole('status')).toHaveTextContent(/^Auto-reply on/)
+    expect(await screen.findByText('Auto-reply on')).toBeInTheDocument()
   })
 })

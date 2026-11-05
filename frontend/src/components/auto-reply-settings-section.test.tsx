@@ -80,6 +80,7 @@ describe('AutoReplySettingsSection', () => {
       expect(screen.getByLabelText('First day')).toHaveValue('2026-11-02')
       expect(screen.getByLabelText('Last day')).toHaveValue('2026-11-13')
       expect(screen.getByLabelText('Reply to each sender once every')).toHaveValue(7)
+      expect(screen.getByLabelText('Reply to each sender once every')).toHaveAccessibleDescription('days')
       expect(screen.queryByLabelText('Account')).not.toBeInTheDocument()
       expect(screen.queryByText(/^Ended on/)).not.toBeInTheDocument()
     })
@@ -90,6 +91,9 @@ describe('AutoReplySettingsSection', () => {
       render(<AutoReplySettingsSection />)
 
       fireEvent.click(await screen.findByRole('switch', { name: 'Auto-reply' }))
+      // Nothing to send yet: on stays local until the fields are filled in.
+      expect(mockedSave).not.toHaveBeenCalled()
+      expect(screen.getByRole('switch', { name: 'Auto-reply' })).toBeChecked()
       fireEvent.change(screen.getByLabelText('Subject'), { target: { value: '  Out ' } })
       fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Gone' } })
       fireEvent.change(screen.getByLabelText('First day'), { target: { value: '2026-12-01' } })
@@ -119,6 +123,125 @@ describe('AutoReplySettingsSection', () => {
       expect(await screen.findByRole('alert')).toHaveTextContent('Refused by the mail server')
       expect(screen.getByLabelText('Subject')).toHaveValue('Typed')
       expect(screen.queryByText('Auto-reply saved')).not.toBeInTheDocument()
+    })
+
+    describe('the switch saves at once', () => {
+      const toggle = () => screen.findByRole('switch', { name: 'Auto-reply' })
+
+      it('off: sends what is stored, keeps what is typed, no bottom message', async () => {
+        mockedGet.mockResolvedValueOnce(available())
+        mockedSave.mockResolvedValueOnce(available({ on: false }))
+        render(<AutoReplySettingsSection />)
+        const control = await toggle()
+        fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Half typed' } })
+
+        fireEvent.click(control)
+
+        await waitFor(() => expect(mockedSave).toHaveBeenCalledTimes(1))
+        expect(mockedSave).toHaveBeenCalledWith('acct-1', {
+          on: false,
+          subject: 'Away',
+          body: 'Back on the 13th.',
+          start: '2026-11-02',
+          end: '2026-11-13',
+          days: 7,
+        })
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled', 'true'))
+        expect(control).not.toBeChecked()
+        expect(screen.getByLabelText('Subject')).toHaveValue('Half typed')
+        expect(screen.queryByText('Auto-reply saved')).not.toBeInTheDocument()
+      })
+
+      it('on, with valid fields: sends the fields as shown, no bottom message', async () => {
+        mockedGet.mockResolvedValueOnce(available({ on: false }))
+        mockedSave.mockResolvedValueOnce(available({ subject: 'Out' }))
+        render(<AutoReplySettingsSection />)
+        const control = await toggle()
+        fireEvent.change(screen.getByLabelText('Subject'), { target: { value: ' Out ' } })
+
+        fireEvent.click(control)
+
+        await waitFor(() =>
+          expect(mockedSave).toHaveBeenCalledWith('acct-1', {
+            on: true,
+            subject: 'Out',
+            body: 'Back on the 13th.',
+            start: '2026-11-02',
+            end: '2026-11-13',
+            days: 7,
+          }),
+        )
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled', 'true'))
+        expect(control).toBeChecked()
+        expect(screen.queryByText('Auto-reply saved')).not.toBeInTheDocument()
+      })
+
+      it.each([
+        ['an empty subject', { subject: '', body: 'Gone' }],
+        ['an empty message', { subject: 'Out', body: '' }],
+      ])('on, with %s: stays on locally, nothing is sent, off again sends nothing', async (_name, fields) => {
+        mockedGet.mockResolvedValueOnce(available({ on: false, ...fields }))
+        render(<AutoReplySettingsSection />)
+        const control = await toggle()
+
+        fireEvent.click(control)
+        expect(control).toBeChecked()
+        expect(mockedSave).not.toHaveBeenCalled()
+
+        fireEvent.click(control)
+        expect(control).not.toBeChecked()
+        expect(mockedSave).not.toHaveBeenCalled()
+      })
+
+      it('a failed save puts the switch back and shows the error', async () => {
+        mockedGet.mockResolvedValueOnce(available())
+        mockedSave.mockRejectedValueOnce(new ApiError({ status: 502, code: 'imap_unavailable', message: 'Mail server did not respond' }))
+        render(<AutoReplySettingsSection />)
+        const control = await toggle()
+
+        fireEvent.click(control)
+        expect(control).not.toBeChecked()
+
+        expect(await screen.findByRole('alert')).toHaveTextContent('Mail server did not respond')
+        expect(control).toBeChecked()
+      })
+
+      it('a second click while saving is ignored', async () => {
+        let finish: (value: AutoReply) => void = () => {}
+        mockedGet.mockResolvedValueOnce(available())
+        mockedSave.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+        render(<AutoReplySettingsSection />)
+        const control = await toggle()
+
+        fireEvent.click(control)
+        fireEvent.click(control)
+        expect(mockedSave).toHaveBeenCalledTimes(1)
+        expect(control).not.toBeChecked()
+
+        finish(available({ on: false }))
+        await waitFor(() => expect(screen.getByRole('button', { name: 'Save' })).not.toHaveAttribute('aria-disabled', 'true'))
+      })
+    })
+
+    it('Save keeps focus while it runs', async () => {
+      let finish: (value: AutoReply) => void = () => {}
+      mockedGet.mockResolvedValueOnce(available())
+      mockedSave.mockReturnValueOnce(new Promise((resolve) => (finish = resolve)))
+      render(<AutoReplySettingsSection />)
+      await screen.findByLabelText('Subject')
+      const save = screen.getByRole('button', { name: 'Save' })
+      save.focus()
+
+      fireEvent.click(save)
+
+      const saving = await screen.findByRole('button', { name: 'Saving…' })
+      expect(saving).toBe(save)
+      expect(saving).toHaveAttribute('aria-disabled', 'true')
+      expect(saving).not.toHaveAttribute('disabled')
+      expect(saving).toHaveFocus()
+
+      finish(available())
+      await screen.findByText('Auto-reply saved')
     })
 
     it('with several accounts, the picker reads the chosen account', async () => {
@@ -167,6 +290,9 @@ describe('AutoReplySettingsSection', () => {
 
     expect(await screen.findByText(`Ended on ${formatCalendarDay('2026-10-13')}`)).toBeInTheDocument()
     expect(screen.getByRole('switch', { name: 'Auto-reply' })).toBeChecked()
+    expect(screen.getByRole('switch', { name: 'Auto-reply' })).toHaveAccessibleDescription(
+      `Ended on ${formatCalendarDay('2026-10-13')}`,
+    )
   })
 
   it('off, with a past last day: no Ended line', async () => {

@@ -78,7 +78,7 @@ describe('FolderList', () => {
     })
 
     const junk = screen.getByRole('button', { name: 'Spam' })
-    expect(junk.querySelector('svg.lucide-ban')).not.toBeNull()
+    expect(junk.querySelector('svg.lucide-shield-alert')).not.toBeNull()
     expect(junk.querySelector('svg.lucide-mail-warning')).toBeNull()
   })
 

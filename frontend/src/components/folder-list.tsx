@@ -18,11 +18,11 @@
  */
 import {
   ArchiveIcon,
-  BanIcon,
   FileTextIcon,
   FolderIcon,
   InboxIcon,
   SendIcon,
+  ShieldAlertIcon,
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
@@ -52,7 +52,7 @@ const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
   sent: SendIcon,
   drafts: FileTextIcon,
   trash: Trash2Icon,
-  junk: BanIcon,
+  junk: ShieldAlertIcon,
   archive: ArchiveIcon,
 }
 

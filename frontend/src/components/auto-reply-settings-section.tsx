@@ -3,7 +3,7 @@
  * kept by the mail server in the account's filter script, so it answers while Imapio is
  * closed. The account is picked as in Folders: the shown mailbox's account, else the primary.
  */
-import { useId, useState, type FormEvent } from 'react'
+import { useId, useRef, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -104,35 +104,76 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
   const [start, setStart] = useState(initial.start ?? '')
   const [end, setEnd] = useState(initial.end ?? '')
   const [days, setDays] = useState(String(initial.days))
-  const [saving, setSaving] = useState(false)
+  // Which control's save is running; there is one at a time.
+  const [pending, setPending] = useState<'switch' | 'save' | null>(null)
   const [formError, setFormError] = useState<string | null>(null)
+  const formRef = useRef<HTMLFormElement>(null)
+  const endedId = `${id}-ended`
+  const ended = initial.on && initial.ended && initial.end
 
-  async function handleSubmit(event: FormEvent) {
-    event.preventDefault()
-    const input: AutoReplyInput = { on, subject: subject.trim(), body, days: Number(days) }
+  /** The fields as shown. */
+  function fields(nextOn: boolean): AutoReplyInput {
+    const input: AutoReplyInput = { on: nextOn, subject: subject.trim(), body, days: Number(days) }
     if (initial.dates && start) input.start = start
     if (initial.dates && end) input.end = end
-    setSaving(true)
+    return input
+  }
+
+  /** What's stored, turned off: half-typed text neither goes out nor stops the switch. */
+  function storedOff(): AutoReplyInput {
+    const input: AutoReplyInput = { on: false, subject: initial.subject, body: initial.body, days: initial.days }
+    if (initial.start) input.start = initial.start
+    if (initial.end) input.end = initial.end
+    return input
+  }
+
+  async function save(kind: 'switch' | 'save', input: AutoReplyInput): Promise<boolean> {
+    setPending(kind)
     setFormError(null)
     try {
       onSaved(await saveAutoReply(accountId, input))
-      notify({ tone: 'success', text: 'Auto-reply saved' })
+      return true
     } catch (err) {
       setFormError(err instanceof ApiError && err.message ? err.message : 'Auto-reply not saved')
+      return false
     } finally {
-      setSaving(false)
+      setPending(null)
     }
   }
 
+  async function handleSwitch(next: boolean) {
+    // Not `disabled`: the switch keeps focus while its save runs.
+    if (pending !== null) return
+    setOn(next)
+    // Already what the server has: on was never saved, for want of valid fields.
+    if (next === initial.on) return
+    // Invalid fields: on stays local, and Save shows what's missing.
+    if (next && !(formRef.current?.checkValidity() && subject.trim() !== '')) return
+    if (!(await save('switch', next ? fields(true) : storedOff()))) setOn(!next)
+  }
+
+  async function handleSubmit(event: FormEvent) {
+    event.preventDefault()
+    if (pending !== null) return
+    if (await save('save', fields(on))) notify({ tone: 'success', text: 'Auto-reply saved' })
+  }
+
   return (
-    <form onSubmit={(event) => void handleSubmit(event)} className="flex max-w-lg flex-col gap-4">
+    <form ref={formRef} onSubmit={(event) => void handleSubmit(event)} className="flex max-w-lg flex-col gap-4">
       <div className="flex flex-col gap-1">
         <div className="flex items-center gap-2">
-          <Switch id={`${id}-on`} checked={on} onCheckedChange={setOn} />
+          <Switch
+            id={`${id}-on`}
+            checked={on}
+            aria-describedby={ended ? endedId : undefined}
+            onCheckedChange={(checked) => void handleSwitch(checked)}
+          />
           <Label htmlFor={`${id}-on`}>Auto-reply</Label>
         </div>
-        {initial.on && initial.ended && initial.end && (
-          <p className="text-xs text-muted-foreground">Ended on {formatCalendarDay(initial.end)}</p>
+        {ended && (
+          <p id={endedId} className="text-xs text-muted-foreground">
+            Ended on {formatCalendarDay(ended)}
+          </p>
         )}
       </div>
 
@@ -151,7 +192,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
         <Label htmlFor={`${id}-body`}>Message</Label>
         <Textarea
           id={`${id}-body`}
-          rows={8}
+          className="min-h-48"
           value={body}
           maxLength={BODY_MAX}
           required
@@ -194,11 +235,12 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
           min={1}
           max={30}
           required
-          className="w-20"
+          className="w-16"
+          aria-describedby={`${id}-days-unit`}
           value={days}
           onChange={(event) => setDays(event.target.value)}
         />
-        <span aria-hidden>days</span>
+        <span id={`${id}-days-unit`}>{days === '1' ? 'day' : 'days'}</span>
       </div>
 
       {formError && (
@@ -208,8 +250,8 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
       )}
 
       <div>
-        <Button type="submit" disabled={saving}>
-          {saving ? 'Saving…' : 'Save'}
+        <Button type="submit" disabled={pending !== null} focusableWhenDisabled>
+          {pending === 'save' ? 'Saving…' : 'Save'}
         </Button>
       </div>
     </form>

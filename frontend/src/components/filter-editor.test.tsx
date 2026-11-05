@@ -198,7 +198,23 @@ describe('FilterEditor', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: /activate/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /activate/i })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled()
+  })
+
+  it('Activate and Delete are disabled on the active script', async () => {
+    vi.mocked(getScript).mockResolvedValueOnce({ name: 'a', content: 'x', active: true })
+    const onActivate = vi.fn()
+
+    render(
+      <FilterEditor accountId="test" name="a" isNew={false} active onSave={vi.fn()} onActivate={onActivate} onDelete={vi.fn()} />,
+    )
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('x'))
+
+    const activate = screen.getByRole('button', { name: /activate/i })
+    expect(activate).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(activate)
+    expect(onActivate).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled()
   })
 })

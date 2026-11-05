@@ -1538,10 +1538,10 @@ function MailboxView({
                 !listShown && 'invisible',
               )}
             >
-              <AutoReplyNotice accountId={accountId} />
+              <AutoReplyNotice accountId={accountId} onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
               {folderNotice && (
-                <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
-                  <span className="min-w-0 wrap-break-word">{folderNotice}</span>
+                <div role="status" className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
+                  <span className="min-w-0 pl-1 wrap-break-word">{folderNotice}</span>
                   <Button
                     type="button"
                     variant="ghost"

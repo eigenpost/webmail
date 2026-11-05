@@ -28,7 +28,10 @@ import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
 // The signed-in user's saved preferences (spec 020); a test sets them with `savePreferences`.
-const prefs = vi.hoisted(() => ({ saved: {} as Record<string, unknown> }))
+const prefs = vi.hoisted(() => ({
+  saved: {} as Record<string, unknown>,
+  autoReply: { available: false } as Record<string, unknown>,
+}))
 
 vi.mock('@/context/session-context', async () => {
   const actual = await vi.importActual<typeof import('@/context/session-context')>('@/context/session-context')
@@ -51,7 +54,7 @@ vi.mock('@/lib/api', async () => {
     // PreferencesProvider loads the signed-in user's preferences: `prefs.saved`.
     getPreferences: () => Promise.resolve({ preferences: prefs.saved, updatedAt: null }),
     // The mail screen's auto-reply line (specs/023) reads the account's auto-reply.
-    getAutoReply: () => Promise.resolve({ available: false }),
+    getAutoReply: () => Promise.resolve(prefs.autoReply),
   }
 })
 
@@ -147,6 +150,7 @@ vi.mock('@/components/message-list', () => ({
         failedListReloads += 1
       },
       focusSearch: () => listFocusSearch(),
+      focusAfterRemoval: () => listFocusSearch(),
       focusList: () => false,
       rowAction: (action, target) => listRowAction(action, target),
       applyLive: {
@@ -1602,6 +1606,22 @@ describe('App floating Compose (spec 019 R8)', () => {
     await screen.findByRole('list', { name: 'List INBOX' })
 
     expect(fab()).not.toBeInTheDocument()
+  })
+})
+
+describe('App auto-reply line (specs/023)', () => {
+  it('Dismiss moves focus to Search mail', async () => {
+    prefs.autoReply = { available: true, dates: true, on: true, ended: false, scheduled: false, subject: 'Away', body: 'Back', days: 7 }
+    try {
+      render(<App />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Dismiss auto-reply line' }))
+
+      expect(listFocusSearch).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Auto-reply on')).not.toBeInTheDocument()
+    } finally {
+      prefs.autoReply = { available: false }
+    }
   })
 })
 

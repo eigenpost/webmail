@@ -34,15 +34,14 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { formatCount, formatMessages } from '@/lib/format-count'
 import { displayFolderName } from './helpers'
 import type { BulkActionKind } from './types'
 
-const COUNT_FORMAT = new Intl.NumberFormat()
-
-/** A message count as shown: "1,234" (in the browser's locale). */
-function formatCount(count: number): string {
-  return COUNT_FORMAT.format(count)
-}
+/** Read, flag, spam and move stay out while the bar is narrow, and at 28rem rather than 22rem on
+ * a coarse pointer, where six 44px actions would crush the count. */
+const SHOWN_WHEN_ROOMY = 'hidden not-pointer-coarse:@min-[22rem]:inline-flex pointer-coarse:@min-[28rem]:inline-flex'
+const HIDDEN_WHEN_ROOMY = 'not-pointer-coarse:@min-[22rem]:hidden pointer-coarse:@min-[28rem]:hidden'
 
 /** Icon-only button with a hover tooltip carrying its accessible name. */
 function ToolbarIconButton({
@@ -113,8 +112,8 @@ interface FoldableAction {
 
 /** Replaces the header's title row while one or more rows are ticked: select all (with
  * everything ticked, a click clears the selection), the count and the bulk actions. Archive, delete (or restore) always show; read,
- * flag, spam and move show while the bar's own container is at least 22rem wide and fold
- * into More below that (spec 015, contracts/layout.md). */
+ * flag, spam and move show while the bar's own container is at least 22rem wide (28rem on a
+ * coarse pointer) and fold into More below that (spec 015, contracts/layout.md). */
 export function SelectionBar({
   specialFolders,
   folders,
@@ -183,7 +182,7 @@ export function SelectionBar({
             label={action.label}
             disabled={bulkPending}
             onClick={action.run}
-            className="hidden @min-[22rem]:inline-flex"
+            className={SHOWN_WHEN_ROOMY}
           >
             {action.icon}
           </ToolbarIconButton>
@@ -201,7 +200,7 @@ export function SelectionBar({
                         size="icon-sm"
                         aria-label="Move to folder"
                         disabled={bulkPending}
-                        className="hidden @min-[22rem]:inline-flex"
+                        className={SHOWN_WHEN_ROOMY}
                       />
                     }
                   />
@@ -257,7 +256,7 @@ export function SelectionBar({
                       variant="ghost"
                       size="icon-sm"
                       aria-label="More"
-                      className="@min-[22rem]:hidden"
+                      className={HIDDEN_WHEN_ROOMY}
                     />
                   }
                 />
@@ -364,7 +363,7 @@ export function MessageListHeader({
                 // Read as "1,234 messages"; a generic span can't carry an aria-label.
                 <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
                   <span aria-hidden="true">{formatCount(total)}</span>
-                  <span className="sr-only">{`${formatCount(total)} ${total === 1 ? 'message' : 'messages'}`}</span>
+                  <span className="sr-only">{formatMessages(total)}</span>
                 </span>
               )}
               {liveReconnecting && (
@@ -384,7 +383,7 @@ export function MessageListHeader({
                 onClick={onEmpty}
               >
                 <Trash2Icon />
-                Empty
+                Empty…
               </Button>
             )}
           </>

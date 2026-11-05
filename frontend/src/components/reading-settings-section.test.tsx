@@ -138,9 +138,50 @@ describe('ReadingSettingsSection', () => {
       expect(off.setPreference).toHaveBeenCalledWith('markRead', 'delay')
     })
 
+    it('typing saves nothing until blur: 61 never stores 6', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '6' } })
+      fireEvent.change(seconds(), { target: { value: '61' } })
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+    })
+
+    it('Enter commits and keeps the field', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '7' } })
+      fireEvent.keyDown(seconds(), { key: 'Enter' })
+      expect(prefs.setPreference).toHaveBeenCalledWith('markReadSeconds', 7)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'delay')
+    })
+
+    it('Enter on an invalid value keeps it, marked', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '61' } })
+      fireEvent.keyDown(seconds(), { key: 'Enter' })
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+      expect(seconds()).toHaveDisplayValue('61')
+      expect(seconds()).toHaveAttribute('aria-invalid', 'true')
+    })
+
+    it('an unchanged value saves nothing', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '5' } })
+      fireEvent.blur(seconds())
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+    })
+
+    it('the unit follows the draft and is in the field\'s name', () => {
+      renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      expect(seconds()).toHaveAccessibleName('Mark as read After seconds')
+      fireEvent.change(seconds(), { target: { value: '1' } })
+      expect(seconds()).toHaveAccessibleName('Mark as read After second')
+      fireEvent.change(seconds(), { target: { value: '' } })
+      expect(seconds()).toHaveAccessibleName('Mark as read After seconds')
+    })
+
     it.each([1, 7, 60])('%i sets markReadSeconds and delay', (value) => {
       const prefs = renderSection({ markRead: 'open' })
       fireEvent.change(seconds(), { target: { value: String(value) } })
+      fireEvent.blur(seconds())
       expect(prefs.setPreference).toHaveBeenCalledTimes(2)
       expect(prefs.setPreference).toHaveBeenCalledWith('markReadSeconds', value)
       expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'delay')
@@ -149,6 +190,7 @@ describe('ReadingSettingsSection', () => {
     it('0 sets open and leaves markReadSeconds', () => {
       const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
       fireEvent.change(seconds(), { target: { value: '0' } })
+      fireEvent.blur(seconds())
       expect(prefs.setPreference).toHaveBeenCalledTimes(1)
       expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'open')
     })
@@ -159,10 +201,12 @@ describe('ReadingSettingsSection', () => {
       fireEvent.change(seconds(), { target: { value } })
       expect(prefs.setPreference).not.toHaveBeenCalled()
       expect(seconds()).toHaveDisplayValue(value)
+      expect(seconds()).toHaveAttribute('aria-invalid', 'true')
 
       fireEvent.blur(seconds())
       expect(prefs.setPreference).not.toHaveBeenCalled()
       expect(seconds()).toHaveValue(5)
+      expect(seconds()).not.toHaveAttribute('aria-invalid')
     })
   })
 })

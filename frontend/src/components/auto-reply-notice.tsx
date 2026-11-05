@@ -14,7 +14,13 @@ import { formatCalendarDay } from '@/lib/format-date'
  * remounts (Settings and back, switching account); a page refresh brings it back. */
 const dismissed = new Set<string>()
 
-export function AutoReplyNotice({ accountId }: { accountId: string }) {
+export interface AutoReplyNoticeProps {
+  accountId: string
+  /** The line is gone, with the button that had focus: the caller moves focus on. */
+  onDismissed: () => void
+}
+
+export function AutoReplyNotice({ accountId, onDismissed }: AutoReplyNoticeProps) {
   const { data } = useAutoReply(accountId)
   const navigate = useNavigate()
   const [hidden, setHidden] = useState(() => dismissed.has(accountId))
@@ -22,16 +28,17 @@ export function AutoReplyNotice({ accountId }: { accountId: string }) {
   if (hidden || !data || !data.available || !data.on || data.ended) return null
 
   return (
-    <div role="status" className="flex items-center justify-between gap-1 border-b p-2 text-xs text-muted-foreground">
-      <span className="min-w-0 flex-1 wrap-break-word">
+    <div className="flex items-center justify-between gap-1 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
+      <span className="min-w-0 flex-1 pl-1 wrap-break-word">
         {data.scheduled && data.start ? `Auto-reply from ${formatCalendarDay(data.start)}` : 'Auto-reply on'}
       </span>
       <Button
         type="button"
         variant="ghost"
         size="xs"
+        aria-label="Auto-reply settings"
         onClick={() => void navigate('/settings/auto-reply')}
-        className="shrink-0 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
+        className="shrink-0 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary dark:hover:bg-primary/20"
       >
         Settings
       </Button>
@@ -39,9 +46,11 @@ export function AutoReplyNotice({ accountId }: { accountId: string }) {
         type="button"
         variant="ghost"
         size="xs"
+        aria-label="Dismiss auto-reply line"
         onClick={() => {
           dismissed.add(accountId)
           setHidden(true)
+          onDismissed()
         }}
         className="shrink-0 text-muted-foreground hover:text-foreground"
       >

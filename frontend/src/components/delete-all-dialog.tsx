@@ -10,7 +10,7 @@
  * `AlertDialogAction` is a plain button here and doesn't close the dialog: `open` is the
  * caller's, closed through `onOpenChange` on success.
  */
-import { useState } from 'react'
+import { useRef, useState, type RefObject } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -26,14 +26,8 @@ import { useNotify } from '@/context/notify-context'
 import { deleteAll, isUidValidityChanged, moveUids } from '@/lib/api'
 import type { Folder, MovedUids, SpecialFolders } from '@/lib/api-types'
 import { folderDisplayName, folderEmpties, folderRole } from '@/lib/folder-role'
+import { formatCount, formatMessages } from '@/lib/format-count'
 import { describeActionError } from '@/components/message-list/helpers'
-
-const COUNT_FORMAT = new Intl.NumberFormat()
-
-/** "1 message" / "1,234 messages". */
-function messages(count: number): string {
-  return `${COUNT_FORMAT.format(count)} ${count === 1 ? 'message' : 'messages'}`
-}
 
 export interface DeleteAllDialogProps {
   open: boolean
@@ -47,6 +41,9 @@ export interface DeleteAllDialogProps {
   /** The folder's numbering changed: the folder list is fetched again, so Retry takes
    * the new snapshot. */
   onFoldersChanged?: () => void
+  /** Where focus lands after a delete: its trigger may just have been disabled at 0 messages.
+   * Cancel still goes back to the trigger. */
+  focusAfterDeleted?: RefObject<HTMLElement | null>
 }
 
 export function DeleteAllDialog({
@@ -57,10 +54,12 @@ export function DeleteAllDialog({
   specialFolders,
   onDeleted,
   onFoldersChanged,
+  focusAfterDeleted,
 }: DeleteAllDialogProps) {
   const notify = useNotify()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  const deleted = useRef(false)
   // The folder stays named while the dialog animates closed after its caller let go.
   const [kept, setKept] = useState(folder)
   if (folder !== null && folder !== kept) setKept(folder)
@@ -77,10 +76,11 @@ export function DeleteAllDialog({
   const name = folderDisplayName(target.name, folderRole(target.name, target.attributes))
   const empties = folderEmpties(target, specialFolders)
   const permanent = empties || !specialFolders?.trash
-  const count = messages(target.exists)
+  const count = formatMessages(target.exists)
 
   function handleOpenChange(next: boolean) {
     if (pending) return
+    deleted.current = false
     onOpenChange(next)
   }
 
@@ -115,11 +115,12 @@ export function DeleteAllDialog({
         uidValidity: target.uidValidity,
         uidNext: target.uidNext,
       })
+      deleted.current = true
       onOpenChange(false)
       onDeleted?.()
       notify({
         tone: 'neutral',
-        text: result === 'moved' ? `Moved ${COUNT_FORMAT.format(done)} to Trash` : `Deleted ${messages(done)}`,
+        text: result === 'moved' ? `Moved ${formatCount(done)} to Trash` : `Deleted ${formatMessages(done)}`,
         startedAt,
         action: moved && done > 0 ? { label: 'Undo', onAction: () => undo(moved, folderName) } : undefined,
       })
@@ -133,7 +134,7 @@ export function DeleteAllDialog({
 
   return (
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
-      <AlertDialogContent>
+      <AlertDialogContent finalFocus={() => (deleted.current ? (focusAfterDeleted?.current ?? true) : true)}>
         <AlertDialogHeader>
           <AlertDialogTitle>{empties ? `Empty ${name}?` : `Delete all in ${name}?`}</AlertDialogTitle>
           <AlertDialogDescription>
@@ -143,7 +144,7 @@ export function DeleteAllDialog({
         {error && <Notice tone="danger">{error}</Notice>}
         <AlertDialogFooter>
           <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
-          <AlertDialogAction variant="destructive" disabled={pending} onClick={() => void handleConfirm()}>
+          <AlertDialogAction variant="destructive" disabled={pending} focusableWhenDisabled onClick={() => void handleConfirm()}>
             {pending ? 'Deleting…' : error ? 'Retry' : empties ? 'Empty' : 'Delete all'}
           </AlertDialogAction>
         </AlertDialogFooter>

@@ -28,6 +28,8 @@ export interface FilterEditorProps {
   isNew: boolean
   /** Whether this script is the currently-active one, per the `FiltersPanel` list. */
   active: boolean
+  /** The account's auto-reply is on; it lives in the active script. */
+  autoReplyOn?: boolean
   onSave: (name: string, content: string) => Promise<void>
   onActivate: (name: string) => Promise<void>
   onDelete: (name: string) => Promise<void>
@@ -36,7 +38,16 @@ export interface FilterEditorProps {
 type LoadStatus = 'loading' | 'loaded' | 'error'
 type OperationName = 'save' | 'activate' | 'delete'
 
-export function FilterEditor({ accountId, name, isNew, active, onSave, onActivate, onDelete }: FilterEditorProps) {
+export function FilterEditor({
+  accountId,
+  name,
+  isNew,
+  active,
+  autoReplyOn = false,
+  onSave,
+  onActivate,
+  onDelete,
+}: FilterEditorProps) {
   const [content, setContent] = useState('')
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(isNew ? 'loaded' : 'loading')
   const [loadError, setLoadError] = useState<ApiError | null>(null)
@@ -108,12 +119,14 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
       <div className="flex flex-col gap-1.5">
         <label htmlFor={textareaId} className="text-sm font-medium break-all">
           {name}
+          {active && autoReplyOn && (
+            <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">auto-reply</span>
+          )}
           {active && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>}
         </label>
         <Textarea
           id={textareaId}
-          rows={16}
-          className="font-mono"
+          className="min-h-80 font-mono"
           value={content}
           onChange={(event) => setContent(event.target.value)}
           disabled={loadStatus === 'loading' || anyOperationInFlight}
@@ -131,7 +144,9 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
         <Button
           type="button"
           variant="secondary"
-          disabled={isNew || activating || anyOperationInFlight}
+          // Focusable: on success this button, still focused, stays disabled.
+          focusableWhenDisabled
+          disabled={isNew || active || activating || anyOperationInFlight}
           onClick={() => runOperation('activate', () => onActivate(name))}
         >
           {activating ? 'Activating…' : 'Activate'}
@@ -139,7 +154,8 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
         <Button
           type="button"
           variant="destructive"
-          disabled={isNew || deleting || anyOperationInFlight}
+          // The server refuses to delete its active script (RFC 5804), and it holds the auto-reply.
+          disabled={isNew || active || deleting || anyOperationInFlight}
           onClick={() => setConfirmDelete(true)}
         >
           {deleting ? 'Deleting…' : 'Delete'}
