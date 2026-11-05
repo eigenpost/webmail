@@ -82,6 +82,7 @@ import {
   type ListEvent,
   type ListRow,
   type ListState,
+  conversationListRow,
   knownPreviews,
 } from './list-state'
 import { MessageListBody } from './list'
@@ -110,23 +111,6 @@ type ConversationListRow = ListRow & { conversation: ConversationInfo }
 
 function isConversationRow(row: ListRow | undefined): row is ConversationListRow {
   return row?.conversation !== undefined
-}
-
-/** A conversation page's row: its latest member in `folder` leads it (and keys it). */
-function conversationListRow(folder: string, row: ConversationRow, uidValidity: number | undefined): ListRow {
-  return {
-    folder,
-    message: row.latest,
-    uidValidity,
-    conversation: {
-      count: row.count,
-      participants: row.participants,
-      unread: row.unread,
-      flagged: row.flagged,
-      hasAttachments: row.hasAttachments,
-      members: row.members,
-    },
-  }
 }
 
 /** A conversation move made from the list, kept only in its bottom message's Undo: each

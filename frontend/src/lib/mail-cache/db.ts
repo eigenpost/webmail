@@ -1,8 +1,9 @@
 /**
  * The local mail cache's database (specs/024 contracts/cache.md): one IndexedDB database
  * per Imapio user, deleted whole on sign-out. The cache is disposable, so all access goes
- * through `withCache`: without IndexedDB, without a user, or on any failure, the caller gets
- * its fallback (a miss or a no-op), and the failure is logged once.
+ * through `withCache`: without IndexedDB, without a user, with keeping turned off on this
+ * device, or on any failure, the caller gets its fallback (a miss or a no-op), and the
+ * failure is logged once.
  */
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
@@ -77,6 +78,8 @@ export type CacheDatabase = IDBPDatabase<CacheSchema>
 
 const DATABASE_PREFIX = 'imapio-cache-'
 const DATABASE_VERSION = 1
+/** Per device, not a synced preference: a shared computer's choice stays on that computer. */
+const KEEP_MAIL_KEY = 'imapio.keepMail'
 /** A read slower than this counts as a miss, so a stuck database can't hold up mail. */
 const READ_TIMEOUT_MS = 1000
 /** Sign-out waits this long at most for the wipe before showing the sign-in screen. */
@@ -103,8 +106,18 @@ function forgetConnection() {
   void closing?.then((db) => db?.close())
 }
 
+/** Whether this device keeps mail. Read each time, so another tab's change holds here too. */
+export function keepsMail(): boolean {
+  try {
+    return window.localStorage.getItem(KEEP_MAIL_KEY) !== 'off'
+  } catch (err) {
+    logOnce(err)
+    return true
+  }
+}
+
 function connect(): Promise<CacheDatabase | null> {
-  if (userId === null || broken || typeof indexedDB === 'undefined') return Promise.resolve(null)
+  if (userId === null || broken || typeof indexedDB === 'undefined' || !keepsMail()) return Promise.resolve(null)
   connection ??= openDB<CacheSchema>(`${DATABASE_PREFIX}${userId}`, DATABASE_VERSION, {
     upgrade(db) {
       db.createObjectStore('folders', { keyPath: 'accountId' }).createIndex('size', 'size')
@@ -154,7 +167,7 @@ export function nextCacheEpoch() {
 
 /** Whether a read could hit: otherwise there is nothing worth waiting for. */
 export function cacheAvailable(): boolean {
-  return userId !== null && !broken && typeof indexedDB !== 'undefined'
+  return userId !== null && !broken && typeof indexedDB !== 'undefined' && keepsMail()
 }
 
 /** Runs `work` on the database, or answers `fallback` when that isn't possible. */
@@ -195,10 +208,8 @@ async function deleteDatabases(): Promise<void> {
   await Promise.all([...names].map((name) => deleteDB(name)))
 }
 
-/** Deletes every user's cache: nobody is signed in now, so none of it may stay. Never
- * rejects, and gives up after `WIPE_TIMEOUT_MS`. */
-export async function wipeCaches(): Promise<void> {
-  setCacheUser(null)
+/** Never rejects, and gives up after `WIPE_TIMEOUT_MS`. */
+async function deleteDatabasesInTime(): Promise<void> {
   if (typeof indexedDB === 'undefined') return
   await new Promise<void>((resolve) => {
     const timer = setTimeout(() => {
@@ -212,4 +223,24 @@ export async function wipeCaches(): Promise<void> {
         resolve()
       })
   })
+}
+
+/** Deletes every user's cache: nobody is signed in now, so none of it may stay. */
+export async function wipeCaches(): Promise<void> {
+  setCacheUser(null)
+  await deleteDatabasesInTime()
+}
+
+/** Turns keeping mail on or off on this device; off deletes what it holds. */
+export async function setKeepsMail(on: boolean): Promise<void> {
+  try {
+    if (on) window.localStorage.removeItem(KEEP_MAIL_KEY)
+    else window.localStorage.setItem(KEEP_MAIL_KEY, 'off')
+  } catch (err) {
+    logOnce(err)
+  }
+  if (on) return
+  forgetConnection()
+  nextCacheEpoch()
+  await deleteDatabasesInTime()
 }

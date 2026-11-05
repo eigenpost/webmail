@@ -64,6 +64,7 @@ import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
+import { useWarmFolders } from '@/hooks/use-warm-folders'
 import {
   ApiError,
   deleteDraft,
@@ -612,7 +613,8 @@ function MailboxView({
   // conversation. Search lists messages, but a result opens its conversation too (spec
   // edge case), judged by the result's own folder.
   const conversationsOn = usePreference('conversations')
-  const listGroups = conversationsOn && folderGroupsConversations(selectedFolder, folders)
+  useWarmFolders(accountId, folders, conversationsOn)
+  const listGroups =conversationsOn && folderGroupsConversations(selectedFolder, folders)
   const conversationPane =
     route.query.trim() === ''
       ? listGroups

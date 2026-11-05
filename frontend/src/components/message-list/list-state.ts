@@ -24,7 +24,7 @@
  * own cursor comes first. A different UIDVALIDITY in that page drops the cached rows and
  * whatever was selected among them.
  */
-import type { BulkTarget, MessageRef, MessageSummary } from '@/lib/api-types'
+import type { BulkTarget, ConversationRow, MessageRef, MessageSummary } from '@/lib/api-types'
 import type { AfterMove } from '@/lib/preferences'
 import type { MessageSelection } from './types'
 
@@ -150,6 +150,23 @@ function changesUidValidity(state: ListState, uidValidity: number | undefined): 
 /** The list emptied and marked for a reload, on the same generation. */
 function staleList(state: ListState): ListState {
   return { ...initialListState(state.generation, state.folder), stale: true }
+}
+
+/** A conversation page's row: its latest member in `folder` leads it (and keys it). */
+export function conversationListRow(folder: string, row: ConversationRow, uidValidity: number | undefined): ListRow {
+  return {
+    folder,
+    message: row.latest,
+    uidValidity,
+    conversation: {
+      count: row.count,
+      participants: row.participants,
+      unread: row.unread,
+      flagged: row.flagged,
+      hasAttachments: row.hasAttachments,
+      members: row.members,
+    },
+  }
 }
 
 /** The row's message with its preview state (`ListState.previews`) applied. */

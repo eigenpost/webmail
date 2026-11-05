@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { usePreferences } from '@/context/preferences-context'
+import { keepsMail, setKeepsMail } from '@/lib/mail-cache/db'
 import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
 import { formatBytes } from '@/lib/mime'
 import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
@@ -127,9 +128,11 @@ function MarkReadSetting() {
   )
 }
 
-/** The local mail cache's size (specs/024) and Empty; no confirm, since nothing is lost. */
+/** Whether this device keeps mail (specs/024), its size and Empty; no confirm, since nothing
+ * is lost. */
 function OfflineStorageSetting() {
   const id = useId()
+  const [keep, setKeep] = useState(keepsMail)
   const [size, setSize] = useState<number | null>(null)
   const [emptying, setEmptying] = useState(false)
 
@@ -150,6 +153,12 @@ function OfflineStorageSetting() {
     setEmptying(false)
   }
 
+  async function changeKeep(on: boolean) {
+    setKeep(on)
+    await setKeepsMail(on)
+    setSize(await cacheSize())
+  }
+
   return (
     <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} className="flex flex-col gap-1.5">
       <span id={`${id}-label`} className="text-sm font-medium">
@@ -159,10 +168,18 @@ function OfflineStorageSetting() {
         Mail kept on this device so it opens faster. Removed when you sign out.
       </p>
       <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm pointer-coarse:min-h-11">
-        {size !== null && <span className="tabular-nums">{formatBytes(size)}</span>}
-        <Button type="button" variant="outline" size="sm" disabled={emptying || size === 0} onClick={() => void empty()}>
-          Empty
-        </Button>
+        <Switch id={`${id}-keep`} checked={keep} onCheckedChange={(on) => void changeKeep(on)} />
+        <Label htmlFor={`${id}-keep`} className="font-normal">
+          Keep mail on this device
+        </Label>
+        {keep && (
+          <>
+            {size !== null && <span className="tabular-nums text-muted-foreground">{formatBytes(size)}</span>}
+            <Button type="button" variant="outline" size="sm" disabled={emptying || size === 0} onClick={() => void empty()}>
+              Empty
+            </Button>
+          </>
+        )}
       </div>
     </div>
   )

@@ -782,7 +782,7 @@ export async function moveUids(
 export async function listMessages(
   accountId: string,
   folder: string,
-  window: { limit?: number; before?: number; beforeDate?: string; deferPreviews?: boolean },
+  window: { limit?: number; before?: number; beforeDate?: string; deferPreviews?: boolean } & ReadRequestOptions,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<MessageListResponse> {
   const params = new URLSearchParams()
@@ -801,7 +801,7 @@ export async function listMessages(
   const query = params.toString()
   const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages${query ? `?${query}` : ''}`
 
-  const response = await authorizedFetch(url, {}, baseUrl)
+  const response = await readRequest(url, window, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -814,7 +814,7 @@ export async function listMessages(
 export async function listConversations(
   accountId: string,
   folder: string,
-  window: { limit?: number; before?: string; deferPreviews?: boolean } = {},
+  window: { limit?: number; before?: string; deferPreviews?: boolean } & ReadRequestOptions = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<ConversationListResponse> {
   const params = new URLSearchParams()
@@ -823,7 +823,7 @@ export async function listConversations(
   if (window.deferPreviews) params.set('previews', 'deferred')
   const query = params.toString()
   const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/conversations${query ? `?${query}` : ''}`
-  const response = await authorizedFetch(url, {}, baseUrl)
+  const response = await readRequest(url, window, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }

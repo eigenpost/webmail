@@ -43,7 +43,7 @@ function triedKey({ accountId, folder, uidValidity, uid }: CachedMessage): strin
   return JSON.stringify([accountId, folder, uidValidity, uid])
 }
 
-function saveDataOn(): boolean {
+export function saveDataOn(): boolean {
   const { connection } = navigator as Navigator & { connection?: { saveData?: boolean } }
   return connection?.saveData === true
 }
@@ -87,7 +87,7 @@ async function fetchAhead(message: CachedMessage, signal: AbortSignal): Promise<
 }
 
 /** Settles after `ms`, or at once when `signal` aborts. */
-function pause(ms: number, signal: AbortSignal): Promise<void> {
+export function pause(ms: number, signal: AbortSignal): Promise<void> {
   return new Promise((resolve) => {
     if (signal.aborted) {
       resolve()
@@ -104,7 +104,7 @@ function pause(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** Waits for a quiet moment that lasts `ms`, however long that takes. */
-async function quietFor(ms: number, signal: AbortSignal): Promise<void> {
+export async function quietFor(ms: number, signal: AbortSignal): Promise<void> {
   for (;;) {
     if (signal.aborted) return
     if (!backgroundMayRun()) {
@@ -117,7 +117,7 @@ async function quietFor(ms: number, signal: AbortSignal): Promise<void> {
 }
 
 /** The server can't serve anything now, or its numbering moved: the next page starts over. */
-function stopsTheRun(err: unknown): boolean {
+export function stopsTheRun(err: unknown): boolean {
   if (isUidValidityChanged(err) || err instanceof TypeError) return true
   return err instanceof ApiError && (err.code === 'imap_unavailable' || err.code === 'reauth_required')
 }
@@ -144,7 +144,7 @@ async function work(run: Run, queue: CachedMessage[]): Promise<void> {
   for (;;) {
     await quietFor(BETWEEN_MESSAGES_MS, signal)
     const message = queue.shift()
-    if (signal.aborted || message === undefined) return
+    if (signal.aborted || message === undefined || !cacheAvailable()) return
     const key = triedKey(message)
     if (tried.has(key)) continue
     tried.add(key)
@@ -193,6 +193,11 @@ export function prefetchFirstPage(accountId: string, folder: string, messages: C
   const run: Run = { accountId, folder, controller: new AbortController(), next: null, logged: false }
   current = run
   void runFrom(run, messages).catch((err: unknown) => logOnce(run, err))
+}
+
+/** Whether messages are being fetched ahead now. */
+export function prefetchRunning(): boolean {
+  return current !== null
 }
 
 /** Another folder or account, or the list went away: what's queued goes, and what's in
