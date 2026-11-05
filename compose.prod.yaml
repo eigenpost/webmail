@@ -4,8 +4,15 @@
 # single-file mount can't take.
 name: imapio-prod
 
+# Docker keeps logs forever by default, which fills a small server's disk.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "5"}
+
 services:
   postgres:
+    <<: *logging
     image: postgres:16-alpine
     env_file: .env.prod
     volumes:
@@ -26,6 +33,7 @@ services:
       postgres: {condition: service_healthy}
 
   backend:
+    <<: *logging
     build: {context: ., dockerfile: docker/backend.Dockerfile}
     image: imapio-backend
     env_file: .env.prod
@@ -51,6 +59,7 @@ services:
     user: "0:0"
 
   web:
+    <<: *logging
     build: {context: ., dockerfile: docker/web.Dockerfile}
     image: imapio-web
     env_file: .env.prod

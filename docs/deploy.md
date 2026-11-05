@@ -6,7 +6,9 @@ sessions and encrypted mailbox passwords.
 
 ## First run
 
-1. Point a DNS name (e.g. `mail.example.com`) at the machine; open ports 80 and 443.
+1. Point a DNS name (e.g. `mail.example.com`) at the machine; open ports 80 and 443 (443 over UDP
+   too, for HTTP/3). Caddy needs both free. If something else already uses them, see
+   [Sharing the machine](#sharing-the-machine).
 2. Clone the repository on the machine.
 3. `cp .env.prod.example .env.prod` and fill it in:
    - `IMAPIO_SITE` and `IMAPIO_ALLOWED_ORIGINS` (`https://` + the same name);
@@ -20,6 +22,22 @@ sessions and encrypted mailbox passwords.
    `config/imapio.yaml` to the Docker network Caddy talks from, so failed sign-ins are counted per real
    client: `docker network inspect imapio-prod_default` shows the subnet (e.g. `172.18.0.0/16`).
 6. `docker compose -f compose.prod.yaml up -d --build`. Open `https://mail.example.com`.
+7. Check it: `curl -I https://mail.example.com` shows a `content-security-policy` header and a
+   certificate your browser trusts; sign in, open a message, and send yourself one.
+
+## Sharing the machine
+
+Imapio's Caddy normally owns ports 80 and 443. To run it behind a proxy you already have, set
+`IMAPIO_HTTP_PORT` and `IMAPIO_HTTPS_PORT` and pass the file to Compose, since Compose reads port
+settings from the shell or `--env-file`, not from `env_file`:
+
+```sh
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
+```
+
+Your proxy then has to pass the site through to those ports, and the certificate needs a plan: Caddy
+can't complete its usual challenge on other ports. Keep a stream (TLS passthrough) proxy so Caddy still
+holds the certificate, and don't compress or buffer `/api/.../events`, the live update stream.
 
 ## Day to day
 
@@ -46,8 +64,14 @@ docker compose -f compose.prod.yaml exec -T postgres \
   pg_dump -U imapio -d imapio --format=custom > imapio-$(date +%F).dump
 ```
 
-Run it on a schedule (cron) and copy the files off the machine. Mail itself lives on the mail
-server and is backed up there.
+Run it on a schedule and copy the files off the machine. For example, nightly at 03:00 from the
+repository's folder (`%` must be escaped in a crontab):
+
+```sh
+0 3 * * * cd /path/to/imapio && docker compose -f compose.prod.yaml exec -T postgres pg_dump -U imapio -d imapio --format=custom > backups/imapio-$(date +\%F).dump
+```
+
+Mail itself lives on the mail server and is backed up there.
 
 **Restore:** start only Postgres, then
 `docker compose -f compose.prod.yaml exec -T postgres pg_restore -U imapio -d imapio --clean < file.dump`,
@@ -60,7 +84,8 @@ git pull
 docker compose -f compose.prod.yaml up -d --build
 ```
 
-Migrations run before the backend starts. Sessions survive; users stay signed in.
+Migrations run before the backend starts. Sessions survive; users stay signed in. A tab left open
+across an update keeps working, and asks for a reload if it needs a file the update replaced.
 
 ## Optional: behind Cloudflare
 
