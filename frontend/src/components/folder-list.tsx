@@ -27,7 +27,8 @@ import {
   type LucideIcon,
 } from 'lucide-react'
 import type { MouseEvent } from 'react'
-import { ApiError } from '@/lib/api'
+import type { ApiError } from '@/lib/api'
+import { loadFailureCode } from '@/lib/load-failure'
 import type { Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -88,7 +89,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
     }
 
     if (error) {
-      const code = error instanceof ApiError ? error.code : undefined
+      const code = loadFailureCode(error)
       let message = 'Something went wrong loading folders.'
       if (code === 'imap_unavailable') {
         message = 'Server unreachable'

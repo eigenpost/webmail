@@ -9,6 +9,7 @@ import {
 } from '@/context/connection-context'
 import { setImapioReporter } from '@/lib/api'
 import { reconnectLiveNow } from '@/lib/event-stream'
+import { setConnectionDown } from '@/lib/mail-cache/request-activity'
 
 function subscribeOnline(onChange: () => void): () => void {
   window.addEventListener('online', onChange)
@@ -42,6 +43,7 @@ export function ConnectionProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (wasShowing.current && !showing) reconnectLiveNow()
     wasShowing.current = showing
+    setConnectionDown(showing)
   }, [showing])
 
   const value = useMemo<AppConnectionValue>(

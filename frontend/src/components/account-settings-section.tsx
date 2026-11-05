@@ -34,6 +34,7 @@ import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, removeAccount, setSignatureDefaults } from '@/lib/api'
+import { dropAccount } from '@/lib/mail-cache/store'
 import type { AccountListItem, Signature } from '@/lib/api-types'
 import { cn } from '@/lib/utils'
 
@@ -137,6 +138,7 @@ function AccountRow({ account, accounts, signatures, isActive, expanded, onToggl
     setRemoving(true)
     try {
       await removeAccount(account.id)
+      void dropAccount(account.id)
       const primary = accounts.find((a) => a.isPrimary && a.id !== account.id)
       onRemoved(primary?.id ?? null)
     } catch (err) {

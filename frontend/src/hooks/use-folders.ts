@@ -1,7 +1,8 @@
 /**
  * `useFolders` fetches the live folder list for an account via `listFolders` from
- * `@/lib/api`. Per SC-001 (spec.md), this hook never caches stale data across renders —
- * each mount/dependency-change/`refetch()` call issues a fresh live request.
+ * `@/lib/api`: each mount/dependency-change/`refetch()` call issues a fresh live request.
+ * A first load also reads the local cache (specs/024), which paints until the server's
+ * reply replaces it; with the server down the cached list stays and retries go on.
  *
  * `specialFolders` (message-actions plan) is surfaced alongside `data` from the same
  * live call — callers that need to know whether Archive/Delete actions are available
@@ -29,6 +30,7 @@ import { useCallback, useEffect, useRef, useState } from 'react'
 import { listFolders } from '@/lib/api'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { ApiError } from '@/lib/api'
+import { readFolders, saveFolders } from '@/lib/mail-cache/store'
 
 /** How long after an unreachable-server failure the folder list is fetched again. */
 export const FOLDER_RETRY_MS = 10_000
@@ -62,6 +64,8 @@ export function useFolders(accountId: string): UseFoldersResult {
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
   const [version, setVersion] = useState<number>(0)
+  // `data` came from the local cache and the server hasn't confirmed it yet.
+  const [fromCache, setFromCache] = useState<boolean>(false)
   // Tracks whether *this* accountId has completed a fetch yet, so a fresh accountId
   // (a genuinely new subject) still gets a loading state on its first fetch, while a
   // `refetch()` of the same account doesn't. Kept in one ref (not two effects) so
@@ -83,10 +87,13 @@ export function useFolders(accountId: string): UseFoldersResult {
       setSpecialFolders(null)
       setSubscriptionKnown(false)
       setError(null)
+      setFromCache(false)
       setLoading(true)
       return
     }
     let cancelled = false
+    let answered = false
+    let painted = false
     if (fetchStateRef.current.accountId !== accountId) {
       fetchStateRef.current = { accountId, hasLoaded: false }
     }
@@ -94,11 +101,24 @@ export function useFolders(accountId: string): UseFoldersResult {
     if (!wasAlreadyLoaded) {
       setLoading(true)
       setError(null)
+      void readFolders(accountId).then((cached) => {
+        if (cancelled || answered || cached === null) return
+        painted = true
+        fetchStateRef.current.hasLoaded = true
+        setData(cached.folders)
+        setSpecialFolders(cached.specialFolders)
+        setSubscriptionKnown(cached.subscriptionKnown)
+        setFromCache(true)
+        setLoading(false)
+      })
     }
 
     listFolders(accountId)
       .then((response) => {
         if (cancelled) return
+        answered = true
+        void saveFolders(accountId, response)
+        setFromCache(false)
         setData(response.folders)
         setSpecialFolders(response.specialFolders)
         setSubscriptionKnown(response.subscriptionKnown)
@@ -108,7 +128,7 @@ export function useFolders(accountId: string): UseFoldersResult {
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        if (!wasAlreadyLoaded) {
+        if (!wasAlreadyLoaded && !painted) {
           setData(null)
           setSpecialFolders(null)
           setSubscriptionKnown(false)
@@ -123,13 +143,13 @@ export function useFolders(accountId: string): UseFoldersResult {
     }
   }, [accountId, version])
 
-  // No folders because the server was unreachable: try again after a pause. A new
+  // No folders (or only cached ones) because the server was unreachable: try again after a pause. A new
   // outcome (success, or another failure's new error) clears this timer.
   useEffect(() => {
-    if (!accountId || data !== null || error === null || !isRetryable(error)) return
+    if (!accountId || (data !== null && !fromCache) || error === null || !isRetryable(error)) return
     const timer = setTimeout(() => setVersion((v) => v + 1), FOLDER_RETRY_MS)
     return () => clearTimeout(timer)
-  }, [accountId, data, error])
+  }, [accountId, data, fromCache, error])
 
   const setFolderCounts = useCallback((name: string, counts: { exists: number; unseen?: number }) => {
     const isInbox = name.toUpperCase() === 'INBOX'

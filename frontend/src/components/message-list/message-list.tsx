@@ -53,8 +53,10 @@ import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-contex
 import { usePreference } from '@/hooks/use-preference'
 import { ConfirmDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { folderIgnoresReadState, inboxFolderName, junkFolderName } from '@/lib/folder-role'
+import { folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { searchOf, withSearch } from '@/lib/mail-route'
+import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
+import { dropFolderIfRenumbered, readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
 import {
   buildBulkRequest,
   clearJunkKeyword,
@@ -80,6 +82,8 @@ import {
   type ListEvent,
   type ListRow,
   type ListState,
+  conversationListRow,
+  knownPreviews,
 } from './list-state'
 import { MessageListBody } from './list'
 import { MessageListHeader, SelectionBar } from './toolbar'
@@ -107,23 +111,6 @@ type ConversationListRow = ListRow & { conversation: ConversationInfo }
 
 function isConversationRow(row: ListRow | undefined): row is ConversationListRow {
   return row?.conversation !== undefined
-}
-
-/** A conversation page's row: its latest member in `folder` leads it (and keys it). */
-function conversationListRow(folder: string, row: ConversationRow, uidValidity: number | undefined): ListRow {
-  return {
-    folder,
-    message: row.latest,
-    uidValidity,
-    conversation: {
-      count: row.count,
-      participants: row.participants,
-      unread: row.unread,
-      flagged: row.flagged,
-      hasAttachments: row.hasAttachments,
-      members: row.members,
-    },
-  }
 }
 
 /** A conversation move made from the list, kept only in its bottom message's Undo: each
@@ -320,6 +307,22 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return closeNotice
   }, [accountId, folder, conversations, resetList, resetSearch, closeNotice])
 
+  // The cached first page paints until the server's replaces it (specs/024), on the
+  // generation the effect above just started; a server page that got here first has
+  // moved on from it, and this one is dropped.
+  useEffect(() => {
+    if (folder === null) return
+    const generation = listGeneration.current
+    let cancelled = false
+    void readFirstPage(accountId, folder, conversations ? 'conversations' : 'messages').then((cached) => {
+      if (cancelled || cached === null || cached.rows.length === 0) return
+      listDispatch({ type: 'cachedPage', generation, rows: cached.rows, uidValidity: cached.uidValidity })
+    })
+    return () => {
+      cancelled = true
+    }
+  }, [accountId, folder, conversations])
+
   const { data, uidValidity: dataUidValidity, error, dataFor, loading, refetch } = useMessages(
     accountId,
     grouped ? null : folder,
@@ -393,6 +396,39 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onMessagesChanged?.(orderShown, isShowingSearchResults, orderLoading)
   }, [orderShown, isShowingSearchResults, orderLoading, onMessagesChanged])
 
+  // What the folder's first page shows now (flags and previews included) is what the next
+  // visit paints. Only once the server has answered, and with its previews in.
+  const listUidValidity = list.uidValidity
+  const listSettled =
+    list.folder === folder && !list.fromCache && !list.stale && !list.pages.loading && list.pages.error === null
+  useEffect(() => {
+    if (folder === null || !listSettled || listUidValidity === null) return
+    const firstPage = listShown.slice(0, PAGE_SIZE)
+    if (firstPage.some((row) => row.message.previewPending)) return
+    void saveFirstPage(accountId, folder, conversations ? 'conversations' : 'messages', listUidValidity, firstPage)
+  }, [accountId, folder, conversations, listSettled, listUidValidity, listShown])
+
+  // The server's first page is in: the newest messages get fetched ahead (specs/024 R4), not
+  // in Drafts, whose messages get replaced. Once per first page, whatever pages follow it. It
+  // waits for the folder list, since Drafts can't be told before that.
+  const canFetchAhead =
+    folders != null &&
+    folder !== null &&
+    folderRole(folder, folders.find((candidate) => candidate.name === folder)?.attributes ?? []) !== 'drafts'
+  const fetchedAheadFor = useRef<number | null>(null)
+  useEffect(() => cancelPrefetch, [accountId, folder])
+  useEffect(() => {
+    if (folder === null || !listSettled || !canFetchAhead || fetchedAheadFor.current === list.generation) return
+    fetchedAheadFor.current = list.generation
+    prefetchFirstPage(
+      accountId,
+      folder,
+      latest.current.list.rows.flatMap(({ folder: rowFolder, message, uidValidity }) =>
+        uidValidity === undefined ? [] : [{ accountId, folder: rowFolder, uid: message.uid, uidValidity }],
+      ),
+    )
+  }, [accountId, folder, listSettled, canFetchAhead, list.generation])
+
   // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
   // page (a new folder, or a reload) starts a fresh list. A failed page keeps the
   // loaded rows and shows a retry row (F5). Each page arrives without previews
@@ -418,8 +454,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
     if (data === null) return
     const pageFolder = dataFor.folder
-    const generation = pageKind.current === 'more' ? listGeneration.current : resetList(pageFolder)
+    const onCached = pageKind.current === 'first' && latest.current.list.fromCache
+    // Under another UIDVALIDITY the cached rows' previews belong to other messages.
+    const known =
+      onCached && latest.current.list.uidValidity === dataUidValidity
+        ? knownPreviews(latest.current.list)
+        : new Map<string, string>()
+    const generation = pageKind.current === 'more' || onCached ? listGeneration.current : resetList(pageFolder)
     const pageUidValidity = dataUidValidity ?? undefined
+    if (dataUidValidity !== null) void dropFolderIfRenumbered(dataFor.accountId, pageFolder, dataUidValidity)
     listDispatch({
       type: 'pageLoaded',
       generation,
@@ -428,7 +471,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       uidValidity: pageUidValidity,
     })
 
-    const pending = data.filter((m) => m.previewPending).map((m) => m.uid)
+    const pending = data.filter((m) => m.previewPending && !known.has(rowKey(pageFolder, m.uid))).map((m) => m.uid)
     if (pending.length === 0) return
     fetchAllPreviews(dataFor.accountId, pageFolder, pending)
       .catch(() => ({}) as Record<number, string>) // keep the rows, with empty previews
@@ -454,8 +497,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
     if (convData === null) return
     const pageFolder = convFor.folder
-    const generation = pageKind.current === 'more' ? listGeneration.current : resetList(pageFolder)
+    const onCached = pageKind.current === 'first' && latest.current.list.fromCache
+    const known =
+      onCached && latest.current.list.uidValidity === convUidValidity
+        ? knownPreviews(latest.current.list)
+        : new Map<string, string>()
+    const generation = pageKind.current === 'more' || onCached ? listGeneration.current : resetList(pageFolder)
     const pageUidValidity = convUidValidity ?? undefined
+    if (convUidValidity !== null) void dropFolderIfRenumbered(convFor.accountId, pageFolder, convUidValidity)
     listDispatch({
       type: 'pageLoaded',
       generation,
@@ -465,7 +514,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       cursor: convNextBefore ?? undefined,
     })
 
-    const pending = convData.filter((row) => row.latest.previewPending).map((row) => row.latest.uid)
+    const pending = convData
+      .filter((row) => row.latest.previewPending && !known.has(rowKey(pageFolder, row.latest.uid)))
+      .map((row) => row.latest.uid)
     if (pending.length === 0) return
     fetchAllPreviews(convFor.accountId, pageFolder, pending)
       .catch(() => ({}) as Record<number, string>) // keep the rows, with empty previews
@@ -696,8 +747,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       if (isShowingSearchResults) searchDispatch({ type: 'uidValidityChanged', generation: gens.search })
     },
     reloadIfFailed: () => {
-      if (folder === null || pageBusy.current || list.pages.error === null || list.rows.length > 0) return
-      reloadList()
+      if (folder === null || pageBusy.current || list.pages.error === null) return
+      // Cached rows are still waiting for the server's first page: they stay until it lands.
+      if (list.fromCache) requestFirstPage()
+      else if (list.rows.length === 0) reloadList()
     },
     focusSearch: () => searchInputRef.current?.focus(),
     focusAfterRemoval: () => afterRemovalRef().current?.focus(),

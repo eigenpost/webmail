@@ -218,7 +218,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
 
   return (
     <>
-      {state.status === 'loading' && (
+      {state.status === 'loading' && !state.checking && (
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
           <span className="sr-only">Loading message…</span>
           {/* Two loose "paragraphs" of varied-width bars — reads as body text still

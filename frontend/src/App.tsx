@@ -45,7 +45,7 @@ import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-han
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
-import { useMailConnection } from '@/context/connection-context'
+import { useConnection, useMailConnection } from '@/context/connection-context'
 import { DEFAULT_NOTICE_MS, useNotify, useUndoKey } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
@@ -64,6 +64,7 @@ import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
+import { useWarmFolders } from '@/hooks/use-warm-folders'
 import {
   ApiError,
   deleteDraft,
@@ -80,6 +81,7 @@ import { accountAddress } from '@/lib/account-address'
 import { readLastFolder, storeLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl, storeLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
+import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
 
@@ -376,11 +378,24 @@ function MailboxView({
       return
     }
     let cancelled = false
+    let answered = false
+    let painted = false
+    // A reload opens the message from its cached row, without waiting for the reply below
+    // (specs/024); the reply still decides whether it exists.
+    void readCachedRow(accountId, urlFolder, urlUid, urlUidValidity).then((cached) => {
+      if (cancelled || answered || cached === null) return
+      painted = true
+      setSelectedMessage(cached)
+      selectedRef.current = cached
+    })
     listMessagesByUid(accountId, urlFolder, [urlUid])
       .then(({ messages, uidValidity }) => {
         if (cancelled) return
+        answered = true
         const message = messages.find((m) => m.uid === urlUid)
         if (uidValidity !== urlUidValidity || !message) {
+          setSelectedMessage(null)
+          selectedRef.current = null
           setMissingMessage(MESSAGE_NOT_FOUND)
           return
         }
@@ -391,7 +406,8 @@ function MailboxView({
       .catch((err: unknown) => {
         if (cancelled) return
         console.warn('Opening the message in the URL failed', err)
-        setMissingMessage(openErrorText(err))
+        answered = true
+        if (!painted) setMissingMessage(openErrorText(err))
       })
     return () => {
       cancelled = true
@@ -597,7 +613,8 @@ function MailboxView({
   // conversation. Search lists messages, but a result opens its conversation too (spec
   // edge case), judged by the result's own folder.
   const conversationsOn = usePreference('conversations')
-  const listGroups = conversationsOn && folderGroupsConversations(selectedFolder, folders)
+  useWarmFolders(accountId, folders, conversationsOn)
+  const listGroups =conversationsOn && folderGroupsConversations(selectedFolder, folders)
   const conversationPane =
     route.query.trim() === ''
       ? listGroups
@@ -651,20 +668,24 @@ function MailboxView({
   }
 
 
-  // The mail server came back (013): folder counts are stale, and a first page that
-  // failed during the outage shows no rows. Folders still missing are already being
-  // retried by `useFolders` (its success is what cleared `mailDown`), so they aren't
-  // fetched twice. A list with rows is left to the live stream's own reload.
-  const wasMailDown = useRef(mailDown)
+  // The mail server came back (013), or the connection did: folder counts are stale, and a
+  // first page that failed during the outage shows no rows, or the local cache's (specs/024).
+  // Folders still missing are already being retried by `useFolders` (its success is what
+  // cleared `mailDown`), so they aren't fetched twice. A list with the server's rows is left
+  // to the live stream's own reload.
+  const { offline, imapioDown } = useConnection()
+  const cutOff = offline || imapioDown
+  const wasDown = useRef(mailDown || cutOff)
   const hadFolders = useRef(folders !== null)
   useEffect(() => {
-    const recovered = wasMailDown.current && !mailDown
-    wasMailDown.current = mailDown
+    const down = mailDown || cutOff
+    const recovered = wasDown.current && !down
+    wasDown.current = down
     if (mailDown) hadFolders.current = folders !== null
     if (!recovered) return
     if (hadFolders.current) refetchFolders()
     messageListRef.current?.reloadIfFailed()
-  }, [mailDown, folders, refetchFolders])
+  }, [mailDown, cutOff, folders, refetchFolders])
 
   // Live updates for the open folder (specs/010 US4–US6): applied to the list in
   // place, so new mail appears without a refresh and the scroll position and the

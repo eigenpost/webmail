@@ -26,6 +26,9 @@
 	}
 
 	handle {
+		# specs/024 contracts/cache.md. Mail frames inherit this, so remote images and styles stay
+		# allowed for "Load images"; each frame's own CSP blocks them until then.
+		header Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: https: http:; font-src 'self' data: https: http:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
 		root * /srv
 		try_files {path} /index.html
 		file_server

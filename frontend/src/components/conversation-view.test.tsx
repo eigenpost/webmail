@@ -344,6 +344,32 @@ describe('ConversationView cards', () => {
   })
 })
 
+describe('ConversationView from the local cache (specs/024)', () => {
+  const envelope = member(3, 3).envelope
+
+  it('shows the anchor card from its row before the lookup answers', async () => {
+    serve(thread())
+    vi.mocked(fetchConversation).mockReturnValue(new Promise(() => {}))
+    renderView({ envelope })
+    expect(cards()).toEqual(['open'])
+    expect(await screen.findByText('Body 3')).toBeInTheDocument()
+  })
+
+  it('the members join around the anchor card once the lookup answers', async () => {
+    serve(thread())
+    renderView({ envelope })
+    expect(cards()).toEqual(['open'])
+    await waitFor(() => expect(document.querySelector('ol')?.children).toHaveLength(3))
+  })
+
+  it('without a row waits for the lookup', () => {
+    serve(thread())
+    vi.mocked(fetchConversation).mockReturnValue(new Promise(() => {}))
+    renderView()
+    expect(cards()).toEqual([])
+  })
+})
+
 describe('ConversationView repeated quotes (research R5)', () => {
   const REPLY = 'Sure, Thursday.\n\nOn Mon, Bob wrote:\n> Thursday works?'
 

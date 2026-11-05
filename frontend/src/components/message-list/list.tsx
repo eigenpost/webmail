@@ -22,7 +22,7 @@
  */
 import type React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
-import { ApiError } from '@/lib/api'
+import { loadFailureCode } from '@/lib/load-failure'
 import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
 import { ScrollArea } from '@/components/ui/scroll-area'
@@ -503,7 +503,7 @@ export function MessageListBody({
 }
 
 function describeLoadError(error: Error): string {
-  const code = error instanceof ApiError ? error.code : undefined
+  const code = loadFailureCode(error)
   if (code === 'imap_unavailable') return 'Server unreachable'
   if (code === 'reauth_required') return 'Sign in again'
   if (code === 'not_found') return 'Folder not found.'

@@ -193,7 +193,7 @@ export function preferenceOf<K extends PreferenceField>(
 
 // --- This device's copy ----------------------------------------------------------
 
-/** Keep in sync with the pre-paint script in `frontend/index.html`. */
+/** Keep in sync with the pre-paint script, `frontend/public/theme-init.js`. */
 export const LOCAL_KEY = 'imapio-preferences'
 /** Before 020 the theme lived alone here. Read once into the copy, then removed. */
 export const LEGACY_THEME_KEY = 'imapio-theme'

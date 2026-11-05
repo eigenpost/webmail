@@ -28,6 +28,8 @@ export function describeActionError(err: unknown): string {
         return err.message || 'Something went wrong performing that action'
     }
   }
+  // `fetch` got no answer (offline, Imapio down): its own message reads "Failed to fetch".
+  if (err instanceof TypeError) return 'Server unreachable'
   return err instanceof Error ? err.message : 'Something went wrong performing that action'
 }
 

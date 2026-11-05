@@ -1,19 +1,16 @@
 /**
  * One message's content (spec 017), for the reading pane and a conversation card
- * (specs/022): fetches `GET .../structure`, then only the part to show (the HTML body,
- * else the text body) and the embedded images that HTML references, and holds the
- * per-message actions (reply, forward, download, print, raw source, attachments).
+ * (specs/022): reads `GET .../structure`, then only the part to show (the HTML body,
+ * else the text body) and the embedded images that HTML references, each through the
+ * local cache (specs/024), and holds the per-message actions (reply, forward, download, print, raw source, attachments).
  * `components/message-content.tsx` renders it.
  */
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import {
-  ApiError,
-  downloadAuthorizedFile,
-  fetchMessagePart,
-  fetchStructure,
-  isUidValidityChanged,
-  messagePartUrl,
-} from '@/lib/api'
+import { downloadAuthorizedFile, fetchMessagePart, isUidValidityChanged, messagePartUrl } from '@/lib/api'
+import { loadFailureCode } from '@/lib/load-failure'
+import { cacheAvailable } from '@/lib/mail-cache/db'
+import { cachedPart, cachedStructure, type MessageIdentity, type ReadOptions } from '@/lib/mail-cache/read-through'
+import { beginAsking } from '@/lib/mail-cache/request-activity'
 import { charsetOf, dataUrlBytes, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
 import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
 import type { MailTheme } from '@/lib/sanitize-mail'
@@ -82,28 +79,29 @@ type MailBody =
   | { kind: 'none' }
 
 export type ViewState =
-  | { status: 'loading' }
+  /** `checking`: the local cache hasn't answered yet, so nothing shows; a hit never flashes
+   * a skeleton (specs/024). */
+  | { status: 'loading'; checking?: boolean }
   | { status: 'done'; structure: MessageStructure; body: MailBody }
   | { status: 'error'; code: ApiErrorCode | undefined; message: string }
+
+/** A message just opened: `checking` while the cache could still have it. */
+function openingView(uidValidity: number | undefined): ViewState {
+  return { status: 'loading', checking: uidValidity !== undefined && cacheAvailable() }
+}
 
 /** How long a `blob:` URL opened in a tab stays valid. */
 const OPEN_URL_LIFETIME_MS = 60_000
 
-/** Fetches the part `structure` names to show (HTML, else text), decoded with its
- * charset, and for HTML the embedded images it references (research R2, R4). A
- * missing or failing image stays blank. */
-async function loadBody(
-  accountId: string,
-  folder: string,
-  uid: number,
-  uidValidity: number | undefined,
-  structure: MessageStructure,
-  signal: AbortSignal,
-): Promise<MailBody> {
+/** Reads the part `structure` names to show (HTML, else text), decoded with its charset,
+ * and for HTML the embedded images it references (research R2, R4), through the local cache.
+ * A missing or failing image stays blank. */
+async function loadBody(message: MessageIdentity, structure: MessageStructure, options: ReadOptions): Promise<MailBody> {
+  const { signal } = options
   const path = structure.html ?? structure.text
   if (path === undefined) return { kind: 'none' }
   const part = structure.parts.find((candidate) => candidate.path === path)
-  const fetched = await fetchMessagePart(accountId, folder, uid, path, uidValidity, { signal })
+  const fetched = await cachedPart(message, path, part, options)
   const text = decodePartText(fetched.bytes, part?.charset ?? charsetOf(fetched.contentType))
   if (path !== structure.html) return { kind: 'text', text }
 
@@ -111,10 +109,10 @@ async function loadBody(
   const cidImages = new Map<string, string>()
   await eachLimited(pickInlineImages(structure.parts, referenced), INLINE_CONCURRENCY, async (image) => {
     try {
-      const { bytes } = await fetchMessagePart(accountId, folder, uid, image.path, uidValidity, { signal })
+      const { bytes } = await cachedPart(message, image.path, image, options)
       cidImages.set(normalizeCid(image.contentId ?? ''), await imageDataUrl(bytes, image.type))
     } catch (err) {
-      if (signal.aborted) return
+      if (signal?.aborted) return
       console.warn(`embedded image ${image.path} failed`, err)
     }
   })
@@ -175,7 +173,7 @@ export function useMessageContent({
   // shown only while its message is the open one, never for a later message (R5).
   const [body, setBody] = useState<{ key: string | null; view: ViewState }>({ key: null, view: { status: 'loading' } })
   const openKey = folder === null || uid === null ? null : rowKey(folder, uid)
-  const state: ViewState = body.key !== null && body.key === openKey ? body.view : { status: 'loading' }
+  const state: ViewState = body.key !== null && body.key === openKey ? body.view : openingView(uidValidity)
   const reportLoaded = useEffectEvent((loadedFolder: string, loadedUid: number) => onLoaded?.(loadedFolder, loadedUid))
   const reportNotFound = useEffectEvent((loadedFolder: string, loadedUid: number) =>
     onNotFound?.(loadedFolder, loadedUid),
@@ -212,20 +210,34 @@ export function useMessageContent({
     const controller = new AbortController()
     const signal = controller.signal
     abortRef.current = controller
-    setBody({ key, view: { status: 'loading' } })
+    const opened = openingView(uidValidity)
+    setBody({ key, view: opened })
+    const message = { accountId, folder: requestFolder, uid: requestUid, uidValidity }
+    // The cache didn't have something: this one will take a while, so say so, once.
+    let checking = opened.status === 'loading' && opened.checking === true
+    const options: ReadOptions = {
+      signal,
+      onRequest: () => {
+        if (!checking || signal.aborted) return
+        checking = false
+        setBody({ key, view: { status: 'loading' } })
+      },
+    }
 
     async function run() {
+      // A part's headers are in long before its bytes: fetching ahead waits for those too.
+      const finished = beginAsking()
       try {
-        const structure = await fetchStructure(accountId, requestFolder, requestUid, uidValidity, { signal })
+        const structure = await cachedStructure(message, options)
         if (signal.aborted) return
-        const mailBody = await loadBody(accountId, requestFolder, requestUid, uidValidity, structure, signal)
+        const mailBody = await loadBody(message, structure, options)
         if (signal.aborted) return
         setBody({ key, view: { status: 'done', structure, body: mailBody } })
         // The body is on screen: mark-as-read's clock starts here, not while it still loads.
         reportLoaded(requestFolder, requestUid)
       } catch (err) {
         if (signal.aborted) return
-        const code = err instanceof ApiError ? err.code : undefined
+        const code = loadFailureCode(err)
         setBody({
           key,
           view: {
@@ -236,6 +248,8 @@ export function useMessageContent({
         })
         if (code === 'not_found') reportNotFound(requestFolder, requestUid)
         if (isUidValidityChanged(err)) reportUidValidityChanged()
+      } finally {
+        finished()
       }
     }
 
@@ -297,8 +311,8 @@ export function useMessageContent({
     const textPath = structure.text
     if (textPath !== undefined) {
       try {
-        const fetched = await fetchMessagePart(accountId, folder, uid, textPath, uidValidity)
         const part = structure.parts.find((candidate) => candidate.path === textPath)
+        const fetched = await cachedPart({ accountId, folder, uid, uidValidity }, textPath, part)
         return decodePartText(fetched.bytes, part?.charset ?? charsetOf(fetched.contentType))
       } catch (err) {
         console.warn(`quote: could not fetch text part ${textPath}`, err)
