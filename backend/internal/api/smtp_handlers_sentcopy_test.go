@@ -84,8 +84,9 @@ func TestSendMessage_SentCopy(t *testing.T) {
 		if rec.Code != http.StatusOK || got["sentCopy"] != "failed" {
 			t.Fatalf("status %d body %v, want 200 sentCopy=failed", rec.Code, got)
 		}
-		if reason, _ := got["sentCopyError"].(string); reason == "" || !bytes.Contains([]byte(reason), []byte("OVERQUOTA")) {
-			t.Fatalf("sentCopyError = %q, want the server's refusal text", reason)
+		// specs/023 contracts/essentials.md §6: the server's text stays in the log.
+		if reason, _ := got["sentCopyError"].(string); reason != msgSentNotSaved {
+			t.Fatalf("sentCopyError = %q, want %q", reason, msgSentNotSaved)
 		}
 	})
 
@@ -96,8 +97,8 @@ func TestSendMessage_SentCopy(t *testing.T) {
 		rec := doDraftRequest(t, sendHandler(acceptingSender(), resolve), http.MethodPost, "/api/v1/accounts/acct1/messages", sendWithBccJSON)
 		got := decodeBody(t, rec)
 		reason, _ := got["sentCopyError"].(string)
-		if rec.Code != http.StatusOK || got["sentCopy"] != "failed" || !bytes.HasPrefix([]byte(reason), []byte("mail server unavailable")) {
-			t.Fatalf("status %d body %v, want 200 failed with 'mail server unavailable' reason", rec.Code, got)
+		if rec.Code != http.StatusOK || got["sentCopy"] != "failed" || reason != msgSentNotSaved {
+			t.Fatalf("status %d body %v, want 200 failed with %q", rec.Code, got, msgSentNotSaved)
 		}
 	})
 

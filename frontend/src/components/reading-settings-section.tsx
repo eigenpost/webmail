@@ -2,16 +2,16 @@
  * Settings → Reading (spec 020 R11): how messages are opened and read. This section only
  * stores the choices; their effects are elsewhere (T021/T022).
  */
+import { useId, useState } from 'react'
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Switch } from '@/components/ui/switch'
+import { usePreferences } from '@/context/preferences-context'
+import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
 import { ON_OFF, type Choice } from '@/lib/preference-choices'
 import { cn } from '@/lib/utils'
 import { brand } from '@/lib/brand'
-
-const MARK_READ: Array<Choice<'markRead'>> = [
-  { value: 'open', label: 'When opened' },
-  { value: 'delay', label: 'After 3 seconds' },
-  { value: 'manual', label: 'Manually' },
-]
 
 const AFTER_MOVE: Array<Choice<'afterMove'>> = [
   { value: 'next', label: 'Next message' },
@@ -39,6 +39,91 @@ const START_FOLDERS: Array<Choice<'startFolder'>> = [
   { value: 'last', label: 'Last folder' },
 ]
 
+/** The whole seconds typed, or `null` when they can't be stored. */
+function parseSeconds(value: string): number | null {
+  const seconds = Number(value)
+  if (value === '' || !Number.isInteger(seconds) || seconds < 0 || seconds > MARK_READ_SECONDS.max) return null
+  return seconds
+}
+
+/** A switch (off = only by hand) and how long a message shows first; 0 = as soon as it opens. */
+function MarkReadSetting() {
+  const { preferences, setPreference } = usePreferences()
+  const id = useId()
+  const markRead = preferenceOf(preferences, 'markRead')
+  const seconds = markRead === 'open' ? 0 : preferenceOf(preferences, 'markReadSeconds')
+  // What's being typed: saved on blur or Enter, so typing 61 never stores 6 on the way.
+  const [draft, setDraft] = useState<string | null>(null)
+  const shown = draft ?? String(seconds)
+  const invalid = parseSeconds(shown) === null
+
+  function save(next: number) {
+    if (next === seconds) return
+    if (next === 0) {
+      setPreference('markRead', 'open')
+      return
+    }
+    setPreference('markReadSeconds', next)
+    setPreference('markRead', 'delay')
+  }
+
+  /** Enter: an invalid value stays in the field, marked, to be corrected. */
+  function commit() {
+    const next = parseSeconds(shown)
+    if (next === null) return
+    save(next)
+    setDraft(null)
+  }
+
+  /** Blur: an invalid or empty value goes back to what's stored. */
+  function commitOrRevert() {
+    const next = parseSeconds(shown)
+    if (next !== null) save(next)
+    setDraft(null)
+  }
+
+  return (
+    <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} className="flex flex-col gap-1.5">
+      <span id={`${id}-label`} className="text-sm font-medium">
+        Mark as read
+      </span>
+      <p id={`${id}-description`} className="text-xs text-muted-foreground">
+        Mark a message read once it has shown this long, so skimming past doesn&apos;t. 0 is as soon as it opens.
+      </p>
+      <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm pointer-coarse:min-h-11">
+        <Switch
+          aria-label="Mark as read automatically"
+          checked={markRead !== 'manual'}
+          onCheckedChange={(checked) => setPreference('markRead', checked ? 'delay' : 'manual')}
+        />
+        {markRead !== 'manual' && (
+          <>
+            <Label id={`${id}-after`} htmlFor={`${id}-seconds`} className="font-normal">
+              After
+            </Label>
+            <Input
+              id={`${id}-seconds`}
+              type="number"
+              min={0}
+              max={MARK_READ_SECONDS.max}
+              className="w-20"
+              aria-labelledby={`${id}-label ${id}-after ${id}-unit`}
+              aria-invalid={invalid || undefined}
+              value={shown}
+              onChange={(event) => setDraft(event.target.value)}
+              onBlur={commitOrRevert}
+              onKeyDown={(event) => {
+                if (event.key === 'Enter') commit()
+              }}
+            />
+            <span id={`${id}-unit`}>{Number(shown) === 1 ? 'second' : 'seconds'}</span>
+          </>
+        )}
+      </div>
+    </div>
+  )
+}
+
 export function ReadingSettingsSection() {
   return (
     <div className="flex max-w-xl flex-col gap-6">
@@ -49,12 +134,7 @@ export function ReadingSettingsSection() {
         description="Group replies into conversations."
         choices={ON_OFF}
       />
-      <PreferenceChoiceGroup
-        field="markRead"
-        label="Mark as read"
-        description="When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."
-        choices={MARK_READ}
-      />
+      <MarkReadSetting />
       <PreferenceChoiceGroup
         field="afterMove"
         label="After archive or delete"

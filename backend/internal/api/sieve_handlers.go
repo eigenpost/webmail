@@ -4,6 +4,7 @@ import (
 	"context"
 	"errors"
 	"io"
+	"log/slog"
 	"net/http"
 
 	"github.com/imapio/imapio/backend/internal/config"
@@ -98,7 +99,9 @@ func handleGetScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 			return
 		}
 
-		writeJSON(w, http.StatusOK, scriptResponse{Name: script.Name, Content: script.Content, Active: script.Active})
+		// The auto-reply block is Imapio's, not part of the person's
+		// filters (specs/023 R2): hidden here, kept by PUT and activate.
+		writeJSON(w, http.StatusOK, scriptResponse{Name: script.Name, Content: sieve.RemoveAutoReply(script.Content), Active: script.Active})
 	}
 }
 
@@ -123,7 +126,19 @@ func handlePutScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 			return
 		}
 
-		if err := manager.PutScript(r.Context(), cfg, name, string(content)); err != nil {
+		// The active script keeps its auto-reply block (specs/023 R2): the
+		// Filters panel never sees it, so it is put back here.
+		script := string(content)
+		block, err := activeAutoReplyBlock(r.Context(), manager, cfg, name)
+		if err != nil {
+			writeSieveError(w, r, err, false)
+			return
+		}
+		if block != "" {
+			script = sieve.InsertAutoReply(script, block)
+		}
+
+		if err := manager.PutScript(r.Context(), cfg, name, script); err != nil {
 			writeSieveError(w, r, err, false)
 			return
 		}
@@ -157,16 +172,89 @@ func handleActivateScript(manager sieve.Manager, resolveConfig SieveConfigResolv
 		}
 		name := r.PathValue("name")
 		if name == deactivateAllName {
+			// No active script: the auto-reply reads as off and stays in
+			// the old script, inert.
 			name = ""
 		}
 
-		if err := manager.SetActive(r.Context(), cfg, name); err != nil {
+		if name == "" {
+			err = manager.SetActive(r.Context(), cfg, name)
+		} else {
+			err = activateWithAutoReply(r.Context(), manager, cfg, name)
+		}
+		if err != nil {
 			writeSieveError(w, r, err, false)
 			return
 		}
 
 		w.WriteHeader(http.StatusNoContent)
 	}
+}
+
+// activeScript returns the name of the account's active script, or "".
+func activeScript(ctx context.Context, manager sieve.Manager, cfg sieve.SieveConfig) (string, error) {
+	scripts, err := manager.ListScripts(ctx, cfg)
+	if err != nil {
+		return "", err
+	}
+	for _, s := range scripts {
+		if s.Active {
+			return s.Name, nil
+		}
+	}
+	return "", nil
+}
+
+// activeAutoReplyBlock returns the auto-reply block of script name when it
+// is the active script, else "".
+func activeAutoReplyBlock(ctx context.Context, manager sieve.Manager, cfg sieve.SieveConfig, name string) (string, error) {
+	active, err := activeScript(ctx, manager, cfg)
+	if err != nil || active == "" || active != name {
+		return "", err
+	}
+	current, err := manager.GetScript(ctx, cfg, active)
+	if err != nil {
+		return "", err
+	}
+	block, _, _ := sieve.ExtractAutoReply(current.Content)
+	return block, nil
+}
+
+// activateWithAutoReply activates script name, moving the auto-reply block
+// from the active script into it (specs/023 R2). The block is written into
+// name before it is activated; removing it from the old script comes last,
+// and a failure there only leaves an inert copy in a script that is no
+// longer active, so it is logged rather than failing the activation.
+func activateWithAutoReply(ctx context.Context, manager sieve.Manager, cfg sieve.SieveConfig, name string) error {
+	active, err := activeScript(ctx, manager, cfg)
+	if err != nil {
+		return err
+	}
+	if active == "" || active == name {
+		return manager.SetActive(ctx, cfg, name)
+	}
+	old, err := manager.GetScript(ctx, cfg, active)
+	if err != nil {
+		return err
+	}
+	block, rest, ok := sieve.ExtractAutoReply(old.Content)
+	if !ok {
+		return manager.SetActive(ctx, cfg, name)
+	}
+	target, err := manager.GetScript(ctx, cfg, name)
+	if err != nil {
+		return err
+	}
+	if err := manager.PutScript(ctx, cfg, name, sieve.InsertAutoReply(target.Content, block)); err != nil {
+		return err
+	}
+	if err := manager.SetActive(ctx, cfg, name); err != nil {
+		return err
+	}
+	if err := manager.PutScript(ctx, cfg, active, rest); err != nil {
+		slog.Default().WarnContext(ctx, "api: removing the auto-reply from the previously active script failed", "accountID", cfg.AccountID, "error", err)
+	}
+	return nil
 }
 
 // resolveSieveConfig resolves {accountID} to a sieve.SieveConfig, writing
@@ -182,7 +270,7 @@ func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig Si
 		if errors.Is(err, config.ErrSieveNotConfigured) {
 			writeJSON(w, http.StatusNotFound, map[string]any{
 				"error":   "sieve_not_configured",
-				"message": err.Error(),
+				"message": "No filter server for this account",
 			})
 			return sieve.SieveConfig{}, err
 		}
@@ -208,30 +296,22 @@ func writeSieveError(w http.ResponseWriter, r *http.Request, err error, notFound
 
 	switch {
 	case errors.As(err, &reauth):
-		writeJSON(w, http.StatusConflict, map[string]any{
-			"error":   "reauth_required",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusConflict, "reauth_required", msgMailSignIn, err)
 	case errors.As(err, &unsupported):
-		writeJSON(w, http.StatusNotFound, map[string]any{
-			"error":   "unsupported_extension",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusNotFound, "unsupported_extension", msgMailUnsupported, err)
 	case errors.As(err, &rejected) && (notFoundOnReject || rejected.Code == "NONEXISTENT"):
-		writeJSON(w, http.StatusNotFound, map[string]any{
-			"error":   "not_found",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusNotFound, "not_found", msgNotFound, err)
 	case errors.As(err, &rejected):
+		// The server's reason is about the script and is what the person
+		// needs to fix it (the editor shows it verbatim); it is the
+		// script's error, not the server's identity.
+		logMailError(r, "script_rejected", err)
 		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
 			"error":   "script_rejected",
-			"message": err.Error(),
+			"message": scriptRejectedMessage(rejected),
 		})
 	case isUnavailable(err):
-		writeJSON(w, http.StatusBadGateway, map[string]any{
-			"error":   "imap_unavailable",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusBadGateway, "imap_unavailable", msgMailUnavailable, err)
 	default:
 		writeInternalError(w, r, err)
 	}

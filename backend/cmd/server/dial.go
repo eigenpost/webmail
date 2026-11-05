@@ -8,7 +8,7 @@ import (
 
 // dialPolicy decides how every mail-server connection is dialled (specs/016
 // R3): a host the operator configuration names (a `servers` entry's or the
-// `default`'s IMAP or SMTP host) directly, so it may be on a private network
+// `default`'s IMAP, SMTP or Sieve host) directly, so it may be on a private network
 // like the dev Greenmail; every other host through guarded, which refuses
 // loopback, private and link-local addresses at connect time, whether the
 // host was discovered or typed into the add-account form. It is the one

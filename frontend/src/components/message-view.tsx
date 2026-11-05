@@ -26,6 +26,8 @@ import {
   PrinterIcon,
   ReplyAllIcon,
   ReplyIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
   Trash2Icon,
 } from 'lucide-react'
 import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
@@ -50,10 +52,22 @@ import { cn } from '@/lib/utils'
 import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
-import { folderDisplayName, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
+import {
+  folderDisplayName,
+  folderIgnoresReadState,
+  folderRole,
+  inboxFolderName,
+  junkFolderName,
+} from '@/lib/folder-role'
 import { rowKey } from '@/components/message-list/list-state'
 import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
-import { describeActionError, describeMove, isComposeOnlyFolder } from '@/components/message-list/helpers'
+import {
+  clearJunkKeyword,
+  describeActionError,
+  describeMove,
+  isComposeOnlyFolder,
+  markOneSpam,
+} from '@/components/message-list/helpers'
 import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
@@ -70,6 +84,8 @@ export interface MessageViewHandle {
   delete: () => void
   /** U, when the message is read: Mark unread. */
   markUnread: () => void
+  /** !: Spam (Not spam in Spam), where the account has a Spam folder (specs/023). */
+  spam: () => void
 }
 
 export interface MessageViewProps {
@@ -320,6 +336,9 @@ export function MessageView({
       markUnread: () => {
         if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
       },
+      spam: () => {
+        if (acts) handleSpam()
+      },
     }
   })
 
@@ -376,6 +395,23 @@ export function MessageView({
   // already reads from (research.md §3's "derive from the server, don't guess").
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
 
+  // Spam / Not spam (specs/023): only with a Spam folder; in Spam it is Not spam, back
+  // to Inbox.
+  const spamFolder = junkFolderName(folders)
+  const isViewingSpam = spamFolder !== null && currentFolder === spamFolder
+  const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
+    spamFolder === null
+      ? null
+      : isViewingSpam
+        ? inboxFolderName(folders) === null
+          ? null
+          : { destFolder: 'INBOX', kind: 'not_spam' }
+        : { destFolder: spamFolder, kind: 'spam' }
+
+  function handleSpam() {
+    if (spamMove) void moveOpenMessage(spamMove.destFolder, spamMove.kind)
+  }
+
   async function handleArchiveToggle() {
     const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
     if (!destFolder) return
@@ -390,7 +426,11 @@ export function MessageView({
     const startedAt = Date.now()
     const undoable = undoKey?.startUndoable()
     try {
-      const moved = await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
+      // Spam and Not spam go through the bulk route's own actions (specs/023).
+      const moved =
+        kind === 'spam' || kind === 'not_spam'
+          ? await markOneSpam(accountId, currentFolder, currentUid, uidValidity, kind === 'spam')
+          : await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
       onMessageMoved?.(currentFolder, currentUid)
       onFoldersChanged?.()
       reportMoved(
@@ -441,6 +481,11 @@ export function MessageView({
         move.sourceFolder,
         move.destUidValidity,
       )
+      if (move.kind === 'spam' && restored.newUid !== null) {
+        clearJunkKeyword(move.accountId, [
+          { folder: move.sourceFolder, uid: restored.newUid, uidValidity: restored.uidValidity },
+        ])
+      }
       onMessageRestored?.(move.sourceFolder, move.uid, restored.newUid, restored.uidValidity)
       onFoldersChanged?.()
     } catch (err) {
@@ -611,6 +656,15 @@ export function MessageView({
       disabled: actionPending,
       fold: 'flag',
     }),
+    spamMove
+      ? command(
+          'spam',
+          spamMove.kind === 'spam' ? 'Spam' : 'Not spam',
+          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
+          handleSpam,
+          { disabled: actionPending, fold: 'spam' },
+        )
+      : null,
   ].filter((action) => action !== null)
   const toolbarGroups: PaneAction[][] = listSelecting
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]

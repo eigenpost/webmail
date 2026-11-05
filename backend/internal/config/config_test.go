@@ -66,9 +66,10 @@ func TestLoadExampleFile(t *testing.T) {
 	want := Server{
 		IMAP:     Endpoint{Host: "mail.example.com", Port: 993, TLS: TLS},
 		SMTP:     Endpoint{Host: "mail.example.com", Port: 465, TLS: TLS},
+		Sieve:    &Endpoint{Host: "mail.example.com", Port: 4190, TLS: StartTLS},
 		Username: UsernameEmail,
 	}
-	if !ok || s != want {
+	if !ok || !reflect.DeepEqual(s, want) {
 		t.Errorf("ServerFor(sales.example.net) = %+v, %v; want %+v", s, ok, want)
 	}
 	s, ok = c.ServerFor("example.org")
@@ -78,7 +79,7 @@ func TestLoadExampleFile(t *testing.T) {
 		Username:  UsernameEmail,
 		IsDefault: true,
 	}
-	if !ok || s != wantDef {
+	if !ok || !reflect.DeepEqual(s, wantDef) {
 		t.Errorf("ServerFor(example.org) = %+v, %v; want default %+v", s, ok, wantDef)
 	}
 	if got := c.Limits(); got != defaultLimits {
@@ -104,9 +105,10 @@ func TestLoadDevFile(t *testing.T) {
 	want := Server{
 		IMAP:     Endpoint{Host: "greenmail", Port: 3143, TLS: NoTLS},
 		SMTP:     Endpoint{Host: "greenmail", Port: 3025, TLS: NoTLS},
+		Sieve:    &Endpoint{Host: "dovecot", Port: 4190, TLS: NoTLS},
 		Username: UsernameLocalPart,
 	}
-	if !ok || s != want {
+	if !ok || !reflect.DeepEqual(s, want) {
 		t.Errorf("dev ServerFor(example.com) = %+v, %v; want %+v", s, ok, want)
 	}
 	if _, ok := c.ServerFor("example.org"); ok {

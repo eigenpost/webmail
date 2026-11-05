@@ -31,8 +31,10 @@ function row(uid: number, flags: string[] = [], date = '2026-10-11T10:00:00Z'): 
 describe('useLiveFolder', () => {
   let options: LiveFolderConnectionOptions | undefined
   let stop: ReturnType<typeof vi.fn<() => void>>
-  // The required handlers; `onServer` is optional and passed where a test needs it.
-  let handlers: { [K in keyof Omit<LiveFolderHandlers, 'onServer'>]: ReturnType<typeof vi.fn<LiveFolderHandlers[K]>> }
+  // The required handlers; `onServer` and `onExists` are optional and passed where a test needs them.
+  let handlers: {
+    [K in keyof Omit<LiveFolderHandlers, 'onServer' | 'onExists'>]: ReturnType<typeof vi.fn<LiveFolderHandlers[K]>>
+  }
 
   beforeEach(() => {
     stop = vi.fn<() => void>()
@@ -214,5 +216,44 @@ describe('useLiveFolder', () => {
     expect(result.current.reconnecting).toBe(true)
     act(() => options!.onStatus!('open'))
     expect(result.current.reconnecting).toBe(false)
+  })
+
+  describe('the folder total (specs/023 contracts/essentials.md §4)', () => {
+    function mountWithExists() {
+      vi.mocked(listMessagesByUid).mockResolvedValue({ messages: [], uidValidity: 7 })
+      const onExists = vi.fn<(exists: number) => void>()
+      renderHook(() => useLiveFolder('acct', 'Receipts', { ...handlers, onExists }))
+      return onExists
+    }
+
+    it('`new` and `removed` report the count after the change', () => {
+      const onExists = mountWithExists()
+
+      emit('new', { uids: [], exists: 1235 })
+      expect(onExists).toHaveBeenLastCalledWith(1235)
+
+      emit('removed', { uids: [], exists: 1234 })
+      expect(onExists).toHaveBeenLastCalledWith(1234)
+      expect(onExists).toHaveBeenCalledTimes(2)
+    })
+
+    it.each([[{ uids: [] }], [{ uids: [], exists: -1 }], [{ uids: [], exists: 1.5 }], [{ uids: [], exists: '7' }]])(
+      'ignores a missing or invalid count: %j',
+      (data) => {
+        const onExists = mountWithExists()
+
+        emit('new', data)
+
+        expect(onExists).not.toHaveBeenCalled()
+      },
+    )
+
+    it('other events carry no total', () => {
+      const onExists = mountWithExists()
+
+      emit('flags', { changes: [], exists: 9 })
+
+      expect(onExists).not.toHaveBeenCalled()
+    })
   })
 })

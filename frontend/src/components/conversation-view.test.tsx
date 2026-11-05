@@ -88,6 +88,7 @@ const folders: Folder[] = ['INBOX', 'Archive', 'Sent', 'Trash'].map((name) => ({
   uidValidity: 1,
   exists: 0,
   unseen: 0,
+  uidNext: 1,
 }))
 
 function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}, preferences: Preferences = {}) {
@@ -499,5 +500,112 @@ describe('ConversationView keys and actions', () => {
       remove: [],
     })
     expect(screen.getByRole('button', { name: 'Unflag' })).toBeInTheDocument()
+  })
+})
+
+describe('ConversationView Spam / Not spam (specs/023)', () => {
+  const withSpam: Folder[] = [
+    ...folders,
+    { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+  ]
+
+  it('Spam takes the members in the folder read, with Undo that also removes $Junk', async () => {
+    serve([member(1, 1), member(4, 2, { folder: 'Sent', uidValidity: 3 }), member(3, 3)])
+    vi.mocked(bulkMessageAction)
+      .mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 1, error: null, newUid: 50, uidValidity: 9 },
+          { folder: 'INBOX', uid: 3, error: null, newUid: 51, uidValidity: 9 },
+        ],
+      })
+      .mockResolvedValueOnce({
+        results: [
+          { folder: 'Bulk', uid: 50, error: null, newUid: 60, uidValidity: 7 },
+          { folder: 'Bulk', uid: 51, error: null, newUid: 61, uidValidity: 7 },
+        ],
+      })
+      .mockResolvedValueOnce({ results: [] })
+    const onMoved = vi.fn()
+    const onRestored = vi.fn()
+    renderView({ folders: withSpam, onMoved, onRestored })
+    await waitFor(() => expect(cards()).toHaveLength(3))
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+
+    await waitFor(() => expect(onMoved).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3']))
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', {
+      action: 'spam',
+      targets: [
+        { folder: 'INBOX', uid: 1, uidValidity: 7 },
+        { folder: 'INBOX', uid: 3, uidValidity: 7 },
+      ],
+    })
+    expect(screen.getByText('Marked as spam')).toBeInTheDocument()
+
+    fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(onRestored).toHaveBeenCalled())
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', {
+      action: 'move',
+      targets: [
+        { folder: 'Bulk', uid: 50, uidValidity: 9 },
+        { folder: 'Bulk', uid: 51, uidValidity: 9 },
+      ],
+      destFolder: 'INBOX',
+    })
+    expect(bulkMessageAction).toHaveBeenLastCalledWith('test', {
+      action: 'set_flags',
+      targets: [
+        { folder: 'INBOX', uid: 60, uidValidity: 7 },
+        { folder: 'INBOX', uid: 61, uidValidity: 7 },
+      ],
+      add: [],
+      remove: ['$Junk'],
+    })
+  })
+
+  it('in Spam it is Not spam, to Inbox', async () => {
+    serve([member(1, 1, { folder: 'Bulk' })])
+    vi.mocked(bulkMessageAction).mockResolvedValueOnce({
+      results: [{ folder: 'Bulk', uid: 1, error: null, newUid: 50, uidValidity: 9 }],
+    })
+    renderView({ folder: 'Bulk', anchor: { folder: 'Bulk', uid: 1, uidValidity: 7 }, folders: withSpam })
+    await waitFor(() => expect(cards()).toHaveLength(1))
+
+    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Not spam' }))
+
+    expect(await screen.findByText('Moved to Inbox')).toBeInTheDocument()
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', {
+      action: 'not_spam',
+      targets: [{ folder: 'Bulk', uid: 1, uidValidity: 7 }],
+    })
+  })
+
+  it('! (through the handle) marks it too; a failed target reports "{n} not moved"', async () => {
+    serve([member(1, 1)])
+    vi.mocked(bulkMessageAction).mockResolvedValueOnce({
+      results: [{ folder: 'INBOX', uid: 1, error: 'Refused by the mail server' }],
+    })
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref, folders: withSpam, anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
+    await waitFor(() => expect(cards()).toHaveLength(1))
+
+    act(() => ref.current?.spam())
+
+    expect(await screen.findByText('1 not moved')).toBeInTheDocument()
+  })
+
+  it('without a Spam folder there is no button, and ! does nothing', async () => {
+    serve([member(1, 1)])
+    const ref = createRef<MessageViewHandle>()
+    renderView({ ref, anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
+    await waitFor(() => expect(cards()).toHaveLength(1))
+
+    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
+    act(() => ref.current?.spam())
+
+    expect(bulkMessageAction).not.toHaveBeenCalled()
   })
 })

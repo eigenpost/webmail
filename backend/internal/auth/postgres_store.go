@@ -28,9 +28,22 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-var _ Store = (*PostgresStore)(nil)
+var (
+	_ Store              = (*PostgresStore)(nil)
+	_ SieveSettingsStore = (*PostgresStore)(nil)
+)
 
 func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error) {
+	return s.createUser(ctx, account, nil)
+}
+
+func (s *PostgresStore) CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error) {
+	return s.createUser(ctx, account, &address)
+}
+
+// createUser creates a User, with signInAddress when given, and its primary
+// account in one transaction.
+func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, signInAddress *string) (User, MailAccount, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: begin: %w", err)
@@ -39,8 +52,12 @@ func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, accoun
 
 	var userID string
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO users (is_administrator) VALUES (false) RETURNING id`,
+		`INSERT INTO users (is_administrator, sign_in_address) VALUES (false, $1) RETURNING id`, signInAddress,
 	).Scan(&userID); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateUniqueViolation && pgErr.ConstraintName == signInAddressIndex {
+			return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: %w", ErrSignInAddressTaken)
+		}
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: %w", err)
 	}
 
@@ -333,6 +350,28 @@ func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserI
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("auth: postgres: update mail account servers: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+// SetMailAccountSieve implements SieveSettingsStore (specs/023 R1). An
+// account that already has Sieve settings keeps them.
+func (s *PostgresStore) SetMailAccountSieve(ctx context.Context, ownerUserID, accountID string, account MailAccount) error {
+	// Username and secret may be nil: the account then logs in to Sieve with
+	// its IMAP login (SieveLogin).
+	if account.SieveHost == nil || account.SievePort == nil || account.SieveTLSMode == nil {
+		return errors.New("auth: postgres: set mail account sieve: host, port and TLS mode are required")
+	}
+	_, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			sieve_host = $1, sieve_port = $2, sieve_tls_mode = $3, sieve_username = $4,
+			sieve_secret_encrypted = $5, updated_at = now()
+		 WHERE owner_user_id = $6 AND id = $7 AND sieve_host IS NULL`,
+		*account.SieveHost, *account.SievePort, string(*account.SieveTLSMode), account.SieveUsername, account.SieveSecretEncrypted,
+		ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set mail account sieve: %w", err)
 	}
 	return nil
 }

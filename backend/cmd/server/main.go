@@ -8,6 +8,7 @@ import (
 	"net/http"
 	"os"
 	"os/signal"
+	"strings"
 	"syscall"
 	"time"
 
@@ -114,7 +115,9 @@ func main() {
 		logger.Info("imap connection pool off: one connection per request (IMAPIO_IMAP_POOL=off)")
 	}
 
-	dbPool, authService, store, encryptor, ok := setupAuth(logger, authOpts...)
+	// sieveFinder fills in missing Sieve settings at sign-in, add-account
+	// and an account's first Sieve request (specs/023 R1).
+	dbPool, authService, store, encryptor, sieveFinder, ok := setupAuth(logger, resolver, authOpts...)
 	if ok {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
@@ -357,9 +360,19 @@ func main() {
 		sender := &smtp.Client{Logger: logger}
 		mux.Handle("POST /api/v1/accounts/{accountID}/messages", requireAuth(api.NewSmtpHandlers(sender, resolveSMTPConfig, resolveIMAPEngine, draftLocks)))
 
-		resolveSieveConfig := sieveConfigResolver(encryptor, dialFor)
+		resolveSieveConfig := sieveConfigResolver(encryptor, dialFor, sieveSources{
+			operator: operatorConfig,
+			finder:   sieveFinder,
+			user:     store.GetUserByID,
+		})
 		manager := &sieve.Client{Logger: logger}
 		mux.Handle("/api/v1/accounts/{accountID}/sieve/", requireAuth(api.NewSieveHandlers(manager, resolveSieveConfig)))
+
+		// specs/023: the auto-reply, a block Imapio owns in the active Sieve
+		// script, behind the same checks as the script routes.
+		autoReplyHandler := requireAuth(api.NewAutoReplyHandlers(manager, resolveSieveConfig, authService))
+		mux.Handle("GET /api/v1/accounts/{accountID}/auto-reply", autoReplyHandler)
+		mux.Handle("PUT /api/v1/accounts/{accountID}/auto-reply", autoReplyHandler)
 	}
 
 	addr := os.Getenv("IMAPIO_ADDR")
@@ -442,11 +455,11 @@ func secureCookies() bool {
 	return os.Getenv("IMAPIO_COOKIE_SECURE") != "false"
 }
 
-func setupAuth(logger *slog.Logger, opts ...auth.ServiceOption) (pool *pgxpool.Pool, service auth.Service, store auth.Store, encryptor *auth.Encryptor, ok bool) {
+func setupAuth(logger *slog.Logger, locateSieve auth.SieveLocator, opts ...auth.ServiceOption) (pool *pgxpool.Pool, service auth.Service, store auth.Store, encryptor *auth.Encryptor, sieveFinder *auth.SieveFinder, ok bool) {
 	dbURL := os.Getenv("IMAPIO_DATABASE_URL")
 	if dbURL == "" {
 		logger.Warn("IMAPIO_DATABASE_URL not set; auth/account/IMAP/SMTP/Sieve routes will not be mounted")
-		return nil, nil, nil, nil, false
+		return nil, nil, nil, nil, nil, false
 	}
 
 	encryptor, err := auth.NewEncryptorFromEnv()
@@ -455,7 +468,7 @@ func setupAuth(logger *slog.Logger, opts ...auth.ServiceOption) (pool *pgxpool.P
 		// detail beyond auth.NewEncryptorFromEnv's own already-safe
 		// message (it never includes the key/plaintext itself).
 		logger.Warn("could not construct secret encryptor from IMAPIO_MASTER_KEY; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
-		return nil, nil, nil, nil, false
+		return nil, nil, nil, nil, nil, false
 	}
 
 	connectCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -463,19 +476,20 @@ func setupAuth(logger *slog.Logger, opts ...auth.ServiceOption) (pool *pgxpool.P
 	pool, err = pgxpool.New(connectCtx, dbURL)
 	if err != nil {
 		logger.Warn("could not open database connection pool; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
-		return nil, nil, nil, nil, false
+		return nil, nil, nil, nil, nil, false
 	}
 	if err := pool.Ping(connectCtx); err != nil {
 		pool.Close()
 		logger.Warn("database not reachable; auth/account/IMAP/SMTP/Sieve routes will not be mounted", "error", err)
-		return nil, nil, nil, nil, false
+		return nil, nil, nil, nil, nil, false
 	}
 
 	pgStore := auth.NewPostgresStore(pool)
-	svc := auth.NewService(pgStore, encryptor, opts...)
+	finder := auth.NewSieveFinder(pgStore, locateSieve)
+	svc := auth.NewService(pgStore, encryptor, append(opts, auth.WithSieveFinder(finder))...)
 
 	logger.Info("connected to auth database")
-	return pool, svc, pgStore, encryptor, true
+	return pool, svc, pgStore, encryptor, finder, true
 }
 
 // requestAccount returns the Mail Account RequireAccountOwnership resolved
@@ -591,18 +605,83 @@ func smtpConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy) api.
 	}
 }
 
-// sieveConfigResolver builds the Sieve endpoints' settings from the account
-// the ownership middleware put in the request context.
-func sieveConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy) api.SieveConfigResolver {
+// sieveSources is where sieveConfigResolver finds Sieve settings besides
+// the account's stored ones (specs/023 R1). Every field may be nil.
+type sieveSources struct {
+	// operator's `servers` entry for the account's domain, when it names a
+	// sieve server, overrides the stored settings, as for IMAP and SMTP.
+	operator *config.Config
+	// finder looks up and stores settings for an account that has none.
+	finder *auth.SieveFinder
+	// user reads the stored User: a primary account's address is the
+	// User's sign-in address.
+	user func(ctx context.Context, userID string) (auth.User, error)
+}
+
+// address is the account's address: the User's sign-in address for the
+// primary account, else the IMAP username (which may not be an address).
+func (src sieveSources) address(ctx context.Context, account auth.MailAccount) (string, error) {
+	if account.IsPrimary && src.user != nil {
+		if u, ok := api.UserFromContext(ctx); ok {
+			stored, err := src.user(ctx, u.ID)
+			if err != nil {
+				return "", err
+			}
+			if stored.SignInAddress != nil {
+				return *stored.SignInAddress, nil
+			}
+		}
+	}
+	return account.IMAPUsername, nil
+}
+
+// sieveConfigResolver builds the Sieve endpoints' settings for the account
+// the ownership middleware put in the request context: a matching
+// `servers` entry's sieve, else the stored settings, else settings found
+// now (src.finder, at most once an hour per account). With none,
+// config.ErrSieveNotConfigured (404 sieve_not_configured). The configured
+// and found servers log in with the IMAP username and password.
+func sieveConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy, src sieveSources) api.SieveConfigResolver {
 	return func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 		account, ok := requestAccount(ctx, accountID)
 		if !ok {
 			return sieve.SieveConfig{}, errAccountNotResolved(accountID)
 		}
-		if account.SieveHost == nil || account.SieveUsername == nil || account.SieveSecretEncrypted == nil {
-			return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+		address := ""
+		if src.operator != nil || (src.finder != nil && !auth.HasSieve(account)) {
+			a, err := src.address(ctx, account)
+			if err != nil {
+				return sieve.SieveConfig{}, err
+			}
+			address = a
 		}
-		secret, err := encryptor.Decrypt(account.SieveSecretEncrypted)
+		if src.operator != nil {
+			_, domain, _ := strings.Cut(address, "@")
+			if s, ok := src.operator.ServerFor(domain); ok && !s.IsDefault && s.Sieve != nil {
+				secret, err := encryptor.Decrypt(account.IMAPSecretEncrypted)
+				if err != nil {
+					return sieve.SieveConfig{}, err
+				}
+				return sieve.SieveConfig{
+					AccountID: account.ID,
+					Host:      s.Sieve.Host,
+					Port:      s.Sieve.Port,
+					TLSMode:   imap.TLSMode(s.Sieve.TLS),
+					Username:  account.IMAPUsername,
+					Secret:    string(secret),
+					Dial:      dialFor(s.Sieve.Host),
+				}, nil
+			}
+		}
+		if !auth.HasSieve(account) {
+			found, ok := src.finder.Fill(ctx, account, address)
+			if !ok {
+				return sieve.SieveConfig{}, config.ErrSieveNotConfigured
+			}
+			account = found
+		}
+		username, encrypted := auth.SieveLogin(account)
+		secret, err := encryptor.Decrypt(encrypted)
 		if err != nil {
 			return sieve.SieveConfig{}, err
 		}
@@ -619,7 +698,7 @@ func sieveConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy) api
 			Host:      *account.SieveHost,
 			Port:      port,
 			TLSMode:   tlsMode,
-			Username:  *account.SieveUsername,
+			Username:  username,
 			Secret:    string(secret),
 			Dial:      dialFor(*account.SieveHost),
 		}, nil

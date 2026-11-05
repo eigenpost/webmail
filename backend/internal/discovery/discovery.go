@@ -88,6 +88,7 @@ type Resolver struct {
 	dns         DNS
 	fetch       Fetcher
 	probe       Prober
+	sieveProbe  SieveProbe
 	now         func() time.Time
 	log         *slog.Logger
 	stepTimeout time.Duration
@@ -134,7 +135,8 @@ func WithLogger(l *slog.Logger) Option { return func(r *Resolver) { r.log = l } 
 
 // New returns a Resolver for cfg (nil means no configured servers). Unless
 // replaced by options, discovery uses the system resolver, and both the
-// autoconfig fetch and the probes connect through a SafeDialer.
+// autoconfig fetch and the probes (IMAP, SMTP and ManageSieve) connect
+// through a SafeDialer.
 func New(cfg *config.Config, opts ...Option) *Resolver {
 	r := &Resolver{
 		cfg:         cfg,
@@ -151,13 +153,16 @@ func New(cfg *config.Config, opts ...Option) *Resolver {
 	if r.dns == nil {
 		r.dns = net.DefaultResolver
 	}
-	if r.fetch == nil || r.probe == nil {
+	if r.fetch == nil || r.probe == nil || r.sieveProbe == nil {
 		d := NewSafeDialer(r.dns)
 		if r.fetch == nil {
 			r.fetch = newHTTPFetcher(d.DialContext, nil)
 		}
 		if r.probe == nil {
 			r.probe = mailProber{dial: d.DialContext}
+		}
+		if r.sieveProbe == nil {
+			r.sieveProbe = guardedSieveProbe(d.DialContext)
 		}
 	}
 	if r.log == nil {

@@ -320,6 +320,44 @@ func capsFromData(lines []string) map[string]bool {
 	return caps
 }
 
+// Extensions is the server's SIEVE capability: the Sieve extensions it
+// supports (RFC 5804 §1.7), e.g. "fileinto", "vacation", "date",
+// "relational", in the order advertised.
+type Extensions []string
+
+// Has reports whether the server supports extension name. Sieve extension
+// names compare without regard to case (RFC 5228 §2.10.5).
+func (e Extensions) Has(name string) bool {
+	for _, x := range e {
+		if strings.EqualFold(x, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// extensionsFromData returns the SIEVE capability's value, split on spaces,
+// from greeting data lines: `"SIEVE" "fileinto vacation"`. The value may
+// also arrive as a literal, which readLine has already put in place of its
+// {n} marker unquoted.
+func extensionsFromData(lines []string) Extensions {
+	for _, line := range lines {
+		if !strings.EqualFold(firstToken(line), "SIEVE") {
+			continue
+		}
+		_, rest, ok := parseQuotedToken(line)
+		if !ok {
+			return nil
+		}
+		value := rest
+		if v, _, ok := parseQuotedToken(rest); ok {
+			value = v
+		}
+		return Extensions(strings.Fields(value))
+	}
+	return nil
+}
+
 // awaitConn runs fn(c) in a goroutine and blocks until either it completes
 // or ctx is done, per research.md §14 and mirroring
 // internal/imap/session.go's awaitLocked / internal/smtp/send.go's
@@ -444,8 +482,16 @@ func dialTLS(ctx context.Context, cfg SieveConfig, addr string) (net.Conn, error
 // failure (research.md §17); a dial/network/TLS failure is ErrUnavailable;
 // an AUTHENTICATE rejection is ErrReauthRequired (research.md §18).
 func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, error) {
+	c, caps, _, err := connectWithExtensions(ctx, cfg)
+	return c, caps, err
+}
+
+// connectWithExtensions is connect that also returns the SIEVE
+// capability's extension list (from the post-STARTTLS greeting when
+// STARTTLS applies).
+func connectWithExtensions(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, Extensions, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	port := cfg.Port
@@ -457,21 +503,21 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 	switch cfg.TLSMode {
 	case imap.TLSModeTLS, imap.TLSModeStartTLS, imap.TLSModeNone:
 	default:
-		return nil, nil, fmt.Errorf("sieve: connect: unknown TLS mode %q", cfg.TLSMode)
+		return nil, nil, nil, fmt.Errorf("sieve: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
 	nc, err := dialTLS(ctx, cfg, addr)
 	if err != nil {
 		if isCtxErr(err) && ctx.Err() != nil {
-			return nil, nil, fmt.Errorf("sieve: connect: %w", err)
+			return nil, nil, nil, fmt.Errorf("sieve: connect: %w", err)
 		}
-		return nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: err})
+		return nil, nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: err})
 	}
 
 	// Bound the whole handshake; cleared once connected so later commands
 	// are governed by their own ctx only.
 	if err := nc.SetDeadline(time.Now().Add(connectTimeout)); err != nil {
 		closeErr := nc.Close()
-		return nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: errors.Join(err, closeErr)})
+		return nil, nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: errors.Join(err, closeErr)})
 	}
 
 	c := newConn(nc)
@@ -482,28 +528,29 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 	if err != nil {
 		closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 		if isCtxErr(err) {
-			return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", err)
+			return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", err)
 		}
 		if isTimeout(err) {
-			return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnavailable{Err: err})
+			return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnavailable{Err: err})
 		}
 		slog.Default().Debug("sieve: greeting failed", "accountID", cfg.AccountID, "err", err)
-		return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
+		return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
 	}
 	if greet.Status != "OK" {
 		closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
-		return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
+		return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
 	}
 
 	caps := capsFromData(greet.Data)
+	ext := extensionsFromData(greet.Data)
 
 	if cfg.TLSMode == imap.TLSModeStartTLS {
 		if err := starttls(ctx, c, cfg.Host); err != nil {
 			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
-				return nil, nil, fmt.Errorf("sieve: connect: starttls: %w", err)
+				return nil, nil, nil, fmt.Errorf("sieve: connect: starttls: %w", err)
 			}
-			return nil, nil, fmt.Errorf("sieve: connect: starttls: %w", &ErrUnavailable{Err: err})
+			return nil, nil, nil, fmt.Errorf("sieve: connect: starttls: %w", &ErrUnavailable{Err: err})
 		}
 
 		// RFC 5804 §2.2: capabilities MUST be re-read after STARTTLS since
@@ -514,38 +561,39 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 		if err != nil {
 			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
-				return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", err)
+				return nil, nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", err)
 			}
-			return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: err})
+			return nil, nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: err})
 		}
 		if greet2.Status != "OK" {
 			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
-			return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: errors.New(greet2.Human)})
+			return nil, nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: errors.New(greet2.Human)})
 		}
 		caps = capsFromData(greet2.Data)
+		ext = extensionsFromData(greet2.Data)
 	}
 
 	if cfg.Username != "" {
 		if err := authenticate(ctx, c, cfg); err != nil {
 			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
-				return nil, nil, fmt.Errorf("sieve: connect: auth: %w", err)
+				return nil, nil, nil, fmt.Errorf("sieve: connect: auth: %w", err)
 			}
 			if isTimeout(err) {
-				return nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrUnavailable{Err: err})
+				return nil, nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrUnavailable{Err: err})
 			}
-			return nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrReauthRequired{Err: err})
+			return nil, nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrReauthRequired{Err: err})
 		}
 	}
 
 	if err := c.nc.SetDeadline(time.Time{}); err != nil {
 		closeErr := c.Close()
-		return nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: errors.Join(err, closeErr)})
+		return nil, nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: errors.Join(err, closeErr)})
 	}
 
 	slog.Default().Debug("sieve: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port)
 
-	return c, caps, nil
+	return c, caps, ext, nil
 }
 
 // starttls issues STARTTLS, awaits the server's OK, then performs the TLS

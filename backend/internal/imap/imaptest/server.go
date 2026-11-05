@@ -58,6 +58,8 @@ type Server struct {
 	appendFails bool
 	// copyFails makes COPY/UID COPY respond NO (WithCopyFailure).
 	copyFails bool
+	// copyUIDSets makes COPYUID cover multi-message moves (WithCopyUIDSets).
+	copyUIDSets bool
 	// fromSearchQuirk makes SEARCH respond BAD when a FROM value contains a
 	// space, ":", ",", ";" or "(" (WithGreenmailFromSearchQuirk).
 	fromSearchQuirk bool
@@ -125,6 +127,9 @@ type Folder struct {
 	UIDValidity uint32
 	Exists      uint32
 	Unseen      uint32
+	// StatusUIDNext, when non-zero, is added to STATUS answers as UIDNEXT.
+	// Zero leaves it out, as a server that doesn't answer it would.
+	StatusUIDNext uint32
 	// Messages configures this folder's FETCH/UID FETCH responses (T010:
 	// Session.ListMessages tests). When nil/empty, handleFetch falls back to
 	// the harness's original hard-coded single-message behavior so existing
@@ -226,6 +231,13 @@ func WithGreenmailHeaderQuirk() Option {
 	return func(s *Server) {
 		s.headerFieldsQuirk = true
 	}
+}
+
+// WithCopyUIDSets makes UID COPY and UID MOVE of several messages answer
+// COPYUID with UID sets, as real servers do. Without it only single-message
+// commands carry COPYUID.
+func WithCopyUIDSets() Option {
+	return func(s *Server) { s.copyUIDSets = true }
 }
 
 // WithGreeting replaces the server's greeting line, e.g. to identify as
@@ -781,8 +793,12 @@ func (s *Server) handleStatus(w *bufio.Writer, tag, rest string) {
 			}
 		}
 	}
-	writeLine(w, fmt.Sprintf(`* STATUS %q (MESSAGES %d UNSEEN %d UIDVALIDITY %d)`,
-		folder.Name, exists, unseen, folder.UIDValidity))
+	uidNext := ""
+	if folder.StatusUIDNext != 0 {
+		uidNext = fmt.Sprintf(" UIDNEXT %d", folder.StatusUIDNext)
+	}
+	writeLine(w, fmt.Sprintf(`* STATUS %q (MESSAGES %d UNSEEN %d UIDVALIDITY %d%s)`,
+		folder.Name, exists, unseen, folder.UIDValidity, uidNext))
 	writeLine(w, tag+" OK STATUS completed")
 	w.Flush()
 }
@@ -1011,6 +1027,13 @@ func (s *Server) handleSearch(cs *connState, w *bufio.Writer, tag string, isUID 
 		}
 	}
 
+	// RETURN (COUNT), RFC 4731: the only ESEARCH form any caller sends.
+	const returnCount = "RETURN (COUNT)"
+	countOnly := strings.HasPrefix(strings.ToUpper(strings.TrimSpace(rest)), returnCount)
+	if countOnly {
+		rest = strings.TrimSpace(rest)[len(returnCount):]
+	}
+
 	tokens := tokenizeSearchKeys(rest)
 	pred, _, err := parseSearchKeySeq(tokens, 0)
 	if err != nil {
@@ -1032,6 +1055,17 @@ func (s *Server) handleSearch(cs *connState, w *bufio.Writer, tag string, isUID 
 		} else {
 			matches = append(matches, uint32(i+1))
 		}
+	}
+
+	if countOnly {
+		uidTag := ""
+		if isUID {
+			uidTag = " UID"
+		}
+		writeLine(w, fmt.Sprintf(`* ESEARCH (TAG %q)%s COUNT %d`, tag, uidTag, len(matches)))
+		writeLine(w, tag+" OK SEARCH completed")
+		w.Flush()
+		return
 	}
 
 	var b strings.Builder
@@ -1516,6 +1550,7 @@ func (s *Server) handleCopyOrMove(cs *connState, w *bufio.Writer, tag string, is
 		s.folders[srcIdx].Messages = kept
 	}
 	uidplus := containsFold(s.effectiveCapabilitiesLocked(), "UIDPLUS")
+	copyUIDSets := s.copyUIDSets
 	s.mu.Unlock()
 
 	verb := "COPY"
@@ -1524,17 +1559,35 @@ func (s *Server) handleCopyOrMove(cs *connState, w *bufio.Writer, tag string, is
 	}
 	// RFC 4315 COPYUID response code: only emitted for a UID-addressed
 	// command against a UIDPLUS-advertising server, and only meaningful for
-	// exactly the single-message case Session.Move issues -- this harness
-	// doesn't attempt to model COPYUID's multi-range compaction syntax for
-	// larger sets, since nothing in this package's tests needs that.
-	if isUID && uidplus && len(srcUIDs) == 1 {
-		writeLine(w, fmt.Sprintf("%s OK [COPYUID %d %d %d] %s completed",
-			tag, s.folders[destIdx].UIDValidity, srcUIDs[0], destUIDs[0], verb))
+	// exactly the single-message case Session.Move issues, unless the test
+	// asks for sets (WithCopyUIDSets).
+	if isUID && uidplus && (len(srcUIDs) == 1 || (copyUIDSets && len(srcUIDs) > 1)) {
+		writeLine(w, fmt.Sprintf("%s OK [COPYUID %d %s %s] %s completed",
+			tag, s.folders[destIdx].UIDValidity, uidSetString(srcUIDs), uidSetString(destUIDs), verb))
 		w.Flush()
 		return
 	}
 	writeLine(w, tag+" OK "+verb+" completed")
 	w.Flush()
+}
+
+// uidSetString renders ascending uids as an IMAP set, consecutive runs as
+// first:last.
+func uidSetString(uids []uint32) string {
+	var parts []string
+	for i := 0; i < len(uids); {
+		j := i
+		for j+1 < len(uids) && uids[j+1] == uids[j]+1 {
+			j++
+		}
+		if i == j {
+			parts = append(parts, strconv.FormatUint(uint64(uids[i]), 10))
+		} else {
+			parts = append(parts, fmt.Sprintf("%d:%d", uids[i], uids[j]))
+		}
+		i = j + 1
+	}
+	return strings.Join(parts, ",")
 }
 
 // nextUIDLocked returns the next UID to assign within folders[idx] (max

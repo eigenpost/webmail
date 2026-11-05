@@ -1,4 +1,4 @@
-import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
@@ -161,9 +161,28 @@ describe('AccountSettingsSection', () => {
 
     renderSection('acct-2')
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(removeAccount).toHaveBeenCalledWith('acct-2'))
     await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-1'))
+  })
+
+  it('Remove asks first (specs/023): "Remove <address>?", and Cancel removes nothing', async () => {
+    mockedUseAccounts.mockReturnValue(makeAccountsResult({ data: twoAccounts }))
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
+
+    renderSection('acct-2')
+    fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Remove alice@example.org?' })
+    expect(dialog).toHaveAccessibleDescription('Its mail stays on the server.')
+    expect(removeAccount).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(removeAccount).not.toHaveBeenCalled()
+    expect(screen.getByRole('button', { name: 'Remove' })).toBeEnabled()
   })
 
   it('reports a failed removal in the bottom message and stays put', async () => {
@@ -175,6 +194,7 @@ describe('AccountSettingsSection', () => {
 
     renderSection('acct-2')
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await expectBottomMessage('alert', 'danger', 'boom')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
@@ -188,6 +208,7 @@ describe('AccountSettingsSection', () => {
 
     renderSection('acct-2')
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await expectBottomMessage('alert', 'danger', 'Could not remove this account')
   })
@@ -317,6 +338,7 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
     renderWithLocation('/settings/accounts/acct-2')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/))
     expect(refetch).toHaveBeenCalled()
@@ -329,6 +351,7 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
     renderWithLocation('/settings/accounts/acct-2')
 
     fireEvent.click(screen.getByRole('button', { name: 'Remove' }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Remove' }))
 
     await waitFor(() => expect(removeAccount).toHaveBeenCalledWith('acct-2'))
     await waitFor(() => expect(screen.getByTestId('location')).toHaveTextContent(/^\/settings\/accounts$/))

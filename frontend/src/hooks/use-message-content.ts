@@ -218,11 +218,11 @@ export function useMessageContent({
       try {
         const structure = await fetchStructure(accountId, requestFolder, requestUid, uidValidity, { signal })
         if (signal.aborted) return
-        // The message exists: App marks it read.
-        reportLoaded(requestFolder, requestUid)
         const mailBody = await loadBody(accountId, requestFolder, requestUid, uidValidity, structure, signal)
         if (signal.aborted) return
         setBody({ key, view: { status: 'done', structure, body: mailBody } })
+        // The body is on screen: mark-as-read's clock starts here, not while it still loads.
+        reportLoaded(requestFolder, requestUid)
       } catch (err) {
         if (signal.aborted) return
         const code = err instanceof ApiError ? err.code : undefined

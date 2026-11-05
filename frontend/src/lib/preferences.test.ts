@@ -54,6 +54,9 @@ describe('contract test vectors (contracts/preferences.md)', () => {
     ['{"previewLine":"no"}', 'previewLine', 'no'],
     ['{"undoSeconds":7}', 'undoSeconds', 7],
     ['{"confirmDelete":"sometimes"}', 'confirmDelete', 'sometimes'],
+    ['{"markReadSeconds":0}', 'markReadSeconds', 0],
+    ['{"markReadSeconds":61}', 'markReadSeconds', 61],
+    ['{"markReadSeconds":1.5}', 'markReadSeconds', 1.5],
   ])('%s is invalid for %s and dropped when parsed', (_body, field, value) => {
     expect(isValidPreference(field, value)).toBe(false)
     expect(parsePreferences({ [field]: value })).toEqual({})
@@ -62,6 +65,11 @@ describe('contract test vectors (contracts/preferences.md)', () => {
   it.each([288, 640])('{"listWidth":%i} is valid', (width) => {
     expect(isValidPreference('listWidth', width)).toBe(true)
     expect(patched({}, { listWidth: width })).toEqual({ listWidth: width })
+  })
+
+  it.each([1, 60])('{"markReadSeconds":%i} is valid', (seconds) => {
+    expect(isValidPreference('markReadSeconds', seconds)).toBe(true)
+    expect(patched({}, { markReadSeconds: seconds })).toEqual({ markReadSeconds: seconds })
   })
 
   it('{"future":{"x":1}} is kept as sent', () => {
@@ -167,6 +175,7 @@ describe('defaults (data-model.md)', () => {
       contrast: 'standard',
       reduceMotion: 'system',
       markRead: 'delay',
+      markReadSeconds: 1,
       afterMove: 'next',
       remoteImages: 'ask',
       recipientsExpanded: false,

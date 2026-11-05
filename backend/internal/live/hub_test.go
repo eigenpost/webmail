@@ -167,6 +167,9 @@ func TestHub_SubscribersShareOneWatch(t *testing.T) {
 		if ev.Type != EventNew || !reflect.DeepEqual(ev.Data.(UIDsData).UIDs, []uint32{uid}) {
 			t.Fatalf("subscriber %s got %+v, want new [%d]", name, ev, uid)
 		}
+		if got := ev.Data.(UIDsData).Exists; got != 3 {
+			t.Fatalf("subscriber %s: exists = %d, want 3", name, got)
+		}
 	}
 }
 
@@ -259,6 +262,50 @@ func TestHub_RemovedFromOutside(t *testing.T) {
 	if ev.Type != EventRemoved || !reflect.DeepEqual(ev.Data.(UIDsData).UIDs, []uint32{1}) {
 		t.Fatalf("event = %+v, want removed [1]", ev)
 	}
+	if got := ev.Data.(UIDsData).Exists; got != 1 {
+		t.Fatalf("exists = %d, want 1", got)
+	}
+}
+
+// TestHub_ExistsIsTheCountAfterTheChange (contracts/essentials.md §4): each
+// new and removed event carries the folder's count in step with the changes.
+func TestHub_ExistsIsTheCountAfterTheChange(t *testing.T) {
+	e := newEnv(t)
+	sub := e.subscribe(t, "INBOX", "")
+	steps := []struct {
+		name string
+		act  func() string // changes the folder; returns the unilateral line
+		want string
+		n    uint32
+	}{
+		{"new", func() string {
+			e.srv.AppendFromOutside("INBOX", imaptest.Message{Body: "c"})
+			return "* 3 EXISTS"
+		}, EventNew, 3},
+		{"another new", func() string {
+			e.srv.AppendFromOutside("INBOX", imaptest.Message{Body: "d"})
+			return "* 4 EXISTS"
+		}, EventNew, 4},
+		{"removed", func() string {
+			e.srv.RemoveFromOutside("INBOX", 1)
+			return "* 1 EXPUNGE"
+		}, EventRemoved, 3},
+		{"removed again", func() string {
+			e.srv.RemoveFromOutside("INBOX", 2)
+			return "* 1 EXPUNGE"
+		}, EventRemoved, 2},
+	}
+	for _, step := range steps {
+		e.waitIdle(t)
+		e.srv.PushUnilateral(step.act())
+		ev := next(t, sub, EventFlagsMayHaveChanged, EventInbox)
+		if ev.Type != step.want {
+			t.Fatalf("%s: event = %+v, want %s", step.name, ev, step.want)
+		}
+		if got := ev.Data.(UIDsData).Exists; got != step.n {
+			t.Fatalf("%s: exists = %d, want %d", step.name, got, step.n)
+		}
+	}
 }
 
 func TestHub_FlagsWithCondstore(t *testing.T) {
@@ -343,6 +390,11 @@ func TestHub_ReplaysMissedEvents(t *testing.T) {
 	}
 	if got[0].ID <= seen.ID || got[1].ID <= got[0].ID {
 		t.Fatalf("event ids %d, %d after %d are not increasing", got[0].ID, got[1].ID, seen.ID)
+	}
+	// A replayed event keeps the count it was sent with: 2 + 2 - 1 after the
+	// removal. The two changes can land in one delta, and then both carry it.
+	if a, b := got[0].Data.(UIDsData).Exists, got[1].Data.(UIDsData).Exists; b != 3 || (a != 3 && a != 4) {
+		t.Fatalf("replayed exists = %d then %d, want 3 or 4 then 3", a, b)
 	}
 }
 

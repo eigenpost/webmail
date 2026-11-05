@@ -65,6 +65,7 @@ func (s *Session) ListFolders(ctx context.Context) (folders []Folder, subscripti
 					NumMessages: true,
 					NumUnseen:   true,
 					UIDValidity: true,
+					UIDNext:     true,
 				}).Wait()
 				if err != nil {
 					return err
@@ -109,7 +110,7 @@ func (s *Session) ListFolders(ctx context.Context) (folders []Folder, subscripti
 // listMailboxes issues the single LIST behind ListFolders and
 // ResolveSpecialFolder: names, delimiters and attributes (including
 // \Subscribed and SPECIAL-USE roles where the server supports asking for
-// them), plus MESSAGES/UNSEEN/UIDVALIDITY when withStatus is set and the
+// them), plus MESSAGES/UNSEEN/UIDVALIDITY/UIDNEXT when withStatus is set and the
 // server supports LIST-STATUS. Resolving a special folder needs no counts,
 // so it passes withStatus=false and costs one round trip (specs/009: draft
 // autosave resolves Drafts on every save). subscribed reports whether
@@ -146,7 +147,7 @@ func (s *Session) listMailboxes(ctx context.Context, withStatus bool) (listData 
 	}
 
 	if withStatus && listOptions != nil {
-		listOptions.ReturnStatus = &imap.StatusOptions{NumMessages: true, NumUnseen: true, UIDValidity: true}
+		listOptions.ReturnStatus = &imap.StatusOptions{NumMessages: true, NumUnseen: true, UIDValidity: true, UIDNext: true}
 	}
 
 	if err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
@@ -203,6 +204,7 @@ func folderFromListData(ld *imap.ListData) (f Folder, noSelect bool) {
 // applyStatus copies STATUS (or LIST-STATUS) counts onto f.
 func applyStatus(f *Folder, st *imap.StatusData) {
 	f.UIDValidity = st.UIDValidity
+	f.UIDNext = uint32(st.UIDNext)
 	if st.NumMessages != nil {
 		f.Exists = *st.NumMessages
 	}

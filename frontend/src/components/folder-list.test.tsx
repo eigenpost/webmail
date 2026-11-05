@@ -24,8 +24,8 @@ function renderFolderList(props: Partial<FolderListProps>) {
 }
 
 const folders: Folder[] = [
-  { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3 },
-  { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
+  { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3, uidNext: 1 },
+  { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
 ]
 
 describe('FolderList', () => {
@@ -45,7 +45,7 @@ describe('FolderList', () => {
   })
 
   it('shows unread counts only on Inbox and the person\'s own folders', () => {
-    const f = (name: string, unseen: number, attributes: string[] = []) => ({ name, delimiter: '/', attributes, unseen, exists: 10, uidValidity: 1 })
+    const f = (name: string, unseen: number, attributes: string[] = []) => ({ name, delimiter: '/', attributes, unseen, exists: 10, uidValidity: 1, uidNext: 1 })
     renderFolderList({
       folders: [
         f('INBOX', 5),
@@ -66,19 +66,19 @@ describe('FolderList', () => {
     }
     // Drafts shows how many there are, never unread (spec 021).
     expect(screen.getByRole('button', { name: 'Drafts, 10 drafts' })).toBeInTheDocument()
-    // "Bulk" is \Junk, so it shows as Junk too.
-    expect(screen.getAllByRole('button', { name: 'Junk' })).toHaveLength(2)
+    // "Bulk" is \Junk, so it shows as Spam too (specs/023).
+    expect(screen.getAllByRole('button', { name: 'Spam' })).toHaveLength(2)
     expect(screen.queryByText('22')).not.toBeInTheDocument()
     expect(screen.queryByText('4')).not.toBeInTheDocument()
   })
 
   it('marks Junk with the ban icon, not a warning (spec 019 R17)', () => {
     renderFolderList({
-      folders: [{ name: 'Junk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 1, unseen: 0 }],
+      folders: [{ name: 'Junk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 1, unseen: 0, uidNext: 1 }],
     })
 
-    const junk = screen.getByRole('button', { name: 'Junk' })
-    expect(junk.querySelector('svg.lucide-ban')).not.toBeNull()
+    const junk = screen.getByRole('button', { name: 'Spam' })
+    expect(junk.querySelector('svg.lucide-shield-alert')).not.toBeNull()
     expect(junk.querySelector('svg.lucide-mail-warning')).toBeNull()
   })
 
@@ -129,7 +129,7 @@ describe('FolderList', () => {
   it('excludes \\Noselect folders (pure hierarchy nodes, e.g. Gmail\'s "[Gmail]" container) from the rail entirely', () => {
     const withNoSelect: Folder[] = [
       ...folders,
-      { name: '[Gmail]', delimiter: '/', attributes: ['\\Noselect', '\\HasChildren'], uidValidity: 0, exists: 0, unseen: 0 },
+      { name: '[Gmail]', delimiter: '/', attributes: ['\\Noselect', '\\HasChildren'], uidValidity: 0, exists: 0, unseen: 0, uidNext: 1 },
     ]
 
     renderFolderList({ folders: withNoSelect })
@@ -141,7 +141,7 @@ describe('FolderList', () => {
 
   it('renders the empty state when every folder is \\Noselect', () => {
     const allNoSelect: Folder[] = [
-      { name: '[Gmail]', delimiter: '/', attributes: ['\\Noselect'], uidValidity: 0, exists: 0, unseen: 0 },
+      { name: '[Gmail]', delimiter: '/', attributes: ['\\Noselect'], uidValidity: 0, exists: 0, unseen: 0, uidNext: 1 },
     ]
 
     renderFolderList({ folders: allNoSelect })

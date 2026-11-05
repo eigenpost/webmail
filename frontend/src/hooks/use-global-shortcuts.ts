@@ -20,6 +20,8 @@ export interface GlobalShortcutHandlers {
   onToggleRead?: () => void
   /** `x`: tick the open message's row (else the focused row) */
   onToggleSelect?: () => void
+  /** `!`: Spam (Not spam in Spam) for the open message, else the focused row (specs/023) */
+  onSpam?: () => void
   /** `z`: the bottom message's Undo */
   onUndo?: () => void
   /** `/` (Shift allowed where the layout needs it) */
@@ -136,6 +138,8 @@ function letterAction(handlers: GlobalShortcutHandlers, key: string): (() => voi
       return handlers.onToggleRead
     case 'x':
       return handlers.onToggleSelect
+    case '!':
+      return handlers.onSpam
     case 'z':
       return handlers.onUndo
     case '/':

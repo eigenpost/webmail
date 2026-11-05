@@ -10,6 +10,7 @@ import {
   useParams,
   useSearchParams,
 } from 'react-router'
+import { AutoReplyNotice } from '@/components/auto-reply-notice'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ConnectionBanner } from '@/components/connection-banner'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
@@ -88,7 +89,6 @@ const MESSAGE_PANE_MIN = 384
 const WIDE_LIST_FROM = 1440
 const WIDE_LIST_DEFAULT = 448
 /** Mark as read "after 3 seconds" (spec 020 R11). */
-const MARK_READ_DELAY_MS = 3000
 /** J/K held: the highlighted row opens once the key has repeated no more for this long. */
 const HOLD_SETTLE_MS = 150
 
@@ -698,6 +698,12 @@ function MailboxView({
       messageListRef.current?.applyLive.reload()
       refreshConversation()
     },
+    // The header's total follows the folder's count after each change (specs/023).
+    // INBOX's comes with the `inbox` event that follows: taking it here first would move
+    // the new-mail notifications' baseline past the mail they are about.
+    onExists: (exists) => {
+      if (selectedFolder.toUpperCase() !== 'INBOX') setFolderCounts(selectedFolder, { exists })
+    },
     onInbox: ({ messages, unseen }) => {
       setFolderCounts('INBOX', { exists: messages, unseen })
       onInboxCount(messages)
@@ -829,7 +835,7 @@ function MailboxView({
    *
    * The backend fetches bodies with IMAP's Peek, so reading never sets \Seen on its
    * own. The "mark as read" preference (spec 020 R11) picks when: now (`open`), after
-   * the message has been open 3 s (`delay`, cancelled when another message opens) or
+   * the body has shown for `markReadSeconds` (`delay`, cancelled when another message opens) or
    * never (`manual`). A re-selected open message is not refetched, so this runs once
    * per opening. */
   function handleBodyLoaded(folder: string, uid: number) {
@@ -843,7 +849,7 @@ function MailboxView({
     markReadTimer.current = window.setTimeout(() => {
       markReadTimer.current = null
       void markOpenReadRef.current?.(folder, uid)
-    }, MARK_READ_DELAY_MS)
+    }, preferenceOf(preferences, 'markReadSeconds') * 1000)
   }
 
   function clearMarkReadTimer() {
@@ -1202,6 +1208,9 @@ function MailboxView({
         case 'toggleSelect':
           messageListRef.current?.rowAction('toggleSelect', target)
           return
+        case 'spam':
+          view?.spam()
+          return
       }
     }
     if (listShown) messageListRef.current?.rowAction(action)
@@ -1465,6 +1474,7 @@ function MailboxView({
     onDelete: () => actOnMessage('delete'),
     onToggleRead: () => actOnMessage('toggleRead'),
     onToggleSelect: () => actOnMessage('toggleSelect'),
+    onSpam: () => actOnMessage('spam'),
     onUndo: undoKey ? () => void undoKey.undoCurrent() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
     onShowShortcuts: showShortcuts ?? undefined,
@@ -1484,7 +1494,6 @@ function MailboxView({
         style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
       >
         <AppSidebar
-          accountId={accountId}
           folders={folders}
           foldersLoading={foldersLoading}
           foldersError={foldersError}
@@ -1529,9 +1538,10 @@ function MailboxView({
                 !listShown && 'invisible',
               )}
             >
+              <AutoReplyNotice accountId={accountId} onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
               {folderNotice && (
-                <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
-                  <span className="min-w-0 wrap-break-word">{folderNotice}</span>
+                <div role="status" className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
+                  <span className="min-w-0 pl-1 wrap-break-word">{folderNotice}</span>
                   <Button
                     type="button"
                     variant="ghost"

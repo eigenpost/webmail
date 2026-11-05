@@ -28,14 +28,20 @@ addAccount:
 # Mail servers per domain; the first entry whose domains match wins. A
 # matching entry overrides the account's stored server settings at sign-in,
 # so moving a domain to another mail server is an edit here plus a restart.
+# sieve (filters and auto-reply, ManageSieve) is optional and logs in with the
+# IMAP username and password. Without it, Imapio looks for the domain's
+# _sieve._tcp SRV record, then tries the IMAP host on port 4190 (starttls);
+# if neither answers, the account has no filters.
 servers:
   - domains: ["example.com", "*.example.net"]
     imap: {host: "mail.example.com", port: 993, tls: "tls"}    # tls: tls | starttls | none
     smtp: {host: "mail.example.com", port: 465, tls: "tls"}
+    sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}
     username: "email"        # log in with the full address, or "localpart"
 
 # Used when no servers entry matches (optional). Without it, unmatched
 # domains are discovered automatically. Logs in with the full address.
+# Takes an optional sieve endpoint too.
 default:
   imap: {host: "mail.example.com", port: 993, tls: "tls"}
   smtp: {host: "mail.example.com", port: 587, tls: "starttls"}

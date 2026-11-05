@@ -52,7 +52,8 @@ func bodyLimitRoutes() map[string]http.Handler {
 		},
 	}
 	manager := &fakeManager{
-		PutScriptFunc: func(cfg sieve.SieveConfig, name, content string) error { return nil },
+		ListScriptsFunc: noActiveScript,
+		PutScriptFunc:   func(cfg sieve.SieveConfig, name, content string) error { return nil },
 	}
 	return map[string]http.Handler{
 		"imap":     NewImapHandlers(fixedImapResolver(engine)),

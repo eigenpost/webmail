@@ -17,6 +17,7 @@ function handlers(): Handlers {
     onDelete: vi.fn(),
     onToggleRead: vi.fn(),
     onToggleSelect: vi.fn(),
+    onSpam: vi.fn(),
     onUndo: vi.fn(),
     onFocusSearch: vi.fn(),
     onShowShortcuts: vi.fn(),
@@ -56,6 +57,24 @@ function called(h: Handlers): string[] {
 }
 
 describe('useGlobalShortcuts (spec 020 R13)', () => {
+  it('! is typed with Shift on most layouts and still runs onSpam (specs/023)', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(document.body, { key: '!', shiftKey: true })
+
+    expect(called(h)).toEqual(['onSpam'])
+  })
+
+  it('! does nothing while typing in a field', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(element('<input />'), { key: '!', shiftKey: true })
+
+    expect(called(h)).toEqual([])
+  })
+
   it.each([
     ['c', 'onCompose'],
     ['r', 'onReply'],
@@ -65,6 +84,7 @@ describe('useGlobalShortcuts (spec 020 R13)', () => {
     ['#', 'onDelete'],
     ['u', 'onToggleRead'],
     ['x', 'onToggleSelect'],
+    ['!', 'onSpam'],
     ['z', 'onUndo'],
     ['/', 'onFocusSearch'],
   ])('%s runs %s once and nothing else', (key, name) => {

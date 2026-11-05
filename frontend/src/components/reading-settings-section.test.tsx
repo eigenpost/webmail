@@ -1,5 +1,5 @@
 /** Settings → Reading (specs/020 R11; contracts/ui.md "Settings copy"). */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
@@ -25,7 +25,7 @@ function choices(label: string) {
 describe('ReadingSettingsSection', () => {
   it.each([
     ['Conversations', 'Group replies into conversations.'],
-    ['Mark as read', "When an opened message counts as read. After 3 seconds: skimming past doesn't mark it."],
+    ['Mark as read', "Mark a message read once it has shown this long, so skimming past doesn't. 0 is as soon as it opens."],
     ['After archive or delete', 'What opens after you move a message away.'],
     ['Remote images', 'Load images from the web in every email, or ask each time. Trusted senders always load.'],
     ['Recipients', 'Show the full To and Cc list when a message opens.'],
@@ -42,11 +42,6 @@ describe('ReadingSettingsSection', () => {
     expect(choices('Conversations')).toEqual([
       ['On', 'true'],
       ['Off', 'false'],
-    ])
-    expect(choices('Mark as read')).toEqual([
-      ['When opened', 'false'],
-      ['After 3 seconds', 'true'],
-      ['Manually', 'false'],
     ])
     expect(choices('After archive or delete')).toEqual([
       ['Next message', 'true'],
@@ -83,10 +78,10 @@ describe('ReadingSettingsSection', () => {
 
   it('presses stored values and sets a choice', () => {
     const value = renderSection({ markRead: 'open', recipientsExpanded: true })
-    expect(screen.getByRole('button', { name: 'When opened' })).toHaveAttribute('aria-pressed', 'true')
+    expect(screen.getByLabelText('After')).toHaveValue(0)
     expect(screen.getByRole('button', { name: 'Expanded' })).toHaveAttribute('aria-pressed', 'true')
 
-    fireEvent.click(screen.getByRole('button', { name: 'Manually' }))
+    fireEvent.click(screen.getByRole('switch', { name: 'Mark as read automatically' }))
     fireEvent.click(screen.getByRole('button', { name: 'Last folder' }))
     expect(value.setPreference).toHaveBeenCalledWith('markRead', 'manual')
     expect(value.setPreference).toHaveBeenCalledWith('startFolder', 'last')
@@ -105,5 +100,113 @@ describe('ReadingSettingsSection', () => {
     const value = renderSection()
     fireEvent.click(within(screen.getByRole('group', { name: 'Conversations' })).getByRole('button', { name: 'Off' }))
     expect(value.setPreference).toHaveBeenCalledWith('conversations', false)
+  })
+
+  describe('Mark as read (specs/023 contracts/ui.md)', () => {
+    const toggle = () => screen.getByRole('switch', { name: 'Mark as read automatically' })
+    const seconds = () => screen.getByLabelText('After')
+
+    it('by default is on, after 1 second', () => {
+      renderSection()
+      expect(toggle()).toBeChecked()
+      expect(seconds()).toHaveValue(1)
+      expect(screen.getByText('second')).toBeInTheDocument()
+    })
+
+    it('shows the stored seconds, in the plural', () => {
+      renderSection({ markRead: 'delay', markReadSeconds: 12 })
+      expect(seconds()).toHaveValue(12)
+      expect(screen.getByText('seconds')).toBeInTheDocument()
+    })
+
+    it('off is manual: the switch is off and there is no number', () => {
+      renderSection({ markRead: 'manual', markReadSeconds: 12 })
+      expect(toggle()).not.toBeChecked()
+      expect(screen.queryByLabelText('After')).not.toBeInTheDocument()
+    })
+
+    it('turning it off stores manual; turning it on stores delay', () => {
+      const on = renderSection({ markRead: 'delay' })
+      fireEvent.click(toggle())
+      expect(on.setPreference).toHaveBeenCalledTimes(1)
+      expect(on.setPreference).toHaveBeenCalledWith('markRead', 'manual')
+      cleanup()
+
+      const off = renderSection({ markRead: 'manual' })
+      fireEvent.click(toggle())
+      expect(off.setPreference).toHaveBeenCalledTimes(1)
+      expect(off.setPreference).toHaveBeenCalledWith('markRead', 'delay')
+    })
+
+    it('typing saves nothing until blur: 61 never stores 6', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '6' } })
+      fireEvent.change(seconds(), { target: { value: '61' } })
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+    })
+
+    it('Enter commits and keeps the field', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '7' } })
+      fireEvent.keyDown(seconds(), { key: 'Enter' })
+      expect(prefs.setPreference).toHaveBeenCalledWith('markReadSeconds', 7)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'delay')
+    })
+
+    it('Enter on an invalid value keeps it, marked', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '61' } })
+      fireEvent.keyDown(seconds(), { key: 'Enter' })
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+      expect(seconds()).toHaveDisplayValue('61')
+      expect(seconds()).toHaveAttribute('aria-invalid', 'true')
+    })
+
+    it('an unchanged value saves nothing', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '5' } })
+      fireEvent.blur(seconds())
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+    })
+
+    it('the unit follows the draft and is in the field\'s name', () => {
+      renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      expect(seconds()).toHaveAccessibleName('Mark as read After seconds')
+      fireEvent.change(seconds(), { target: { value: '1' } })
+      expect(seconds()).toHaveAccessibleName('Mark as read After second')
+      fireEvent.change(seconds(), { target: { value: '' } })
+      expect(seconds()).toHaveAccessibleName('Mark as read After seconds')
+    })
+
+    it.each([1, 7, 60])('%i sets markReadSeconds and delay', (value) => {
+      const prefs = renderSection({ markRead: 'open' })
+      fireEvent.change(seconds(), { target: { value: String(value) } })
+      fireEvent.blur(seconds())
+      expect(prefs.setPreference).toHaveBeenCalledTimes(2)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markReadSeconds', value)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'delay')
+    })
+
+    it('0 sets open and leaves markReadSeconds', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '0' } })
+      fireEvent.blur(seconds())
+      expect(prefs.setPreference).toHaveBeenCalledTimes(1)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'open')
+    })
+
+    it.each(['', '61', '-1', '1.5'])('%j is not saved and reverts on blur', (value) => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+
+      fireEvent.change(seconds(), { target: { value } })
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+      expect(seconds()).toHaveDisplayValue(value)
+      expect(seconds()).toHaveAttribute('aria-invalid', 'true')
+
+      fireEvent.blur(seconds())
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+      expect(seconds()).toHaveValue(5)
+      expect(seconds()).not.toHaveAttribute('aria-invalid')
+    })
   })
 })

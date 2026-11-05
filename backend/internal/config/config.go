@@ -44,8 +44,12 @@ type Endpoint struct {
 
 // Server is the incoming and outgoing server for a domain.
 type Server struct {
-	IMAP     Endpoint
-	SMTP     Endpoint
+	IMAP Endpoint
+	SMTP Endpoint
+	// Sieve is the ManageSieve server, nil when the configuration names
+	// none: the account's Sieve server is then discovered (specs/023 R1).
+	// It logs in with the IMAP username and password.
+	Sieve    *Endpoint
 	Username UsernameForm
 	// IsDefault is true when the server came from `default`, not from a
 	// `servers` entry. Only a `servers` entry overrides an account's stored
@@ -194,8 +198,8 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 	return Server{}, false
 }
 
-// TrustedHost reports whether host is named in the configuration: the IMAP or
-// SMTP host of any `servers` entry or of `default`. Connections to a trusted
+// TrustedHost reports whether host is named in the configuration: the IMAP,
+// SMTP or Sieve host of any `servers` entry or of `default`. Connections to a trusted
 // host may reach private addresses (e.g. a mail server on the same network);
 // every other host is dialled through the guarded dialer (specs/016 R3).
 // The comparison ignores case, surrounding space and a trailing dot. A nil
@@ -209,6 +213,9 @@ func (c *Config) TrustedHost(host string) bool {
 		return false
 	}
 	named := func(s Server) bool {
+		if s.Sieve != nil && strings.TrimSuffix(s.Sieve.Host, ".") == h {
+			return true
+		}
 		return strings.TrimSuffix(s.IMAP.Host, ".") == h || strings.TrimSuffix(s.SMTP.Host, ".") == h
 	}
 	for _, e := range c.servers {
@@ -290,12 +297,14 @@ type rawServer struct {
 	Domains  []yString    `yaml:"domains"`
 	IMAP     *rawEndpoint `yaml:"imap"`
 	SMTP     *rawEndpoint `yaml:"smtp"`
+	Sieve    *rawEndpoint `yaml:"sieve"`
 	Username yString      `yaml:"username"`
 }
 
 type rawDefault struct {
-	IMAP *rawEndpoint `yaml:"imap"`
-	SMTP *rawEndpoint `yaml:"smtp"`
+	IMAP  *rawEndpoint `yaml:"imap"`
+	SMTP  *rawEndpoint `yaml:"smtp"`
+	Sieve *rawEndpoint `yaml:"sieve"`
 }
 
 type rawLimits struct {
@@ -342,7 +351,11 @@ func (r rawConfig) build() (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.def = &Server{IMAP: imap, SMTP: smtp, Username: UsernameEmail, IsDefault: true}
+		sieve, err := buildOptionalEndpoint("default.sieve", r.Default.Sieve)
+		if err != nil {
+			return nil, err
+		}
+		c.def = &Server{IMAP: imap, SMTP: smtp, Sieve: sieve, Username: UsernameEmail, IsDefault: true}
 	}
 	var rl rawLimits
 	if r.Limits != nil {
@@ -424,6 +437,9 @@ func buildServer(key string, r rawServer) (serverEntry, error) {
 	if e.server.SMTP, err = buildEndpoint(key+".smtp", r.SMTP); err != nil {
 		return serverEntry{}, err
 	}
+	if e.server.Sieve, err = buildOptionalEndpoint(key+".sieve", r.Sieve); err != nil {
+		return serverEntry{}, err
+	}
 	switch UsernameForm(r.Username.val) {
 	case "":
 		if r.Username.set {
@@ -464,6 +480,19 @@ func buildEndpoint(key string, r *rawEndpoint) (Endpoint, error) {
 		return Endpoint{}, fieldErr(key+".tls", r.TLS.line, "%q must be tls, starttls or none", r.TLS.val)
 	}
 	return Endpoint{Host: strings.ToLower(r.Host.val), Port: r.Port.val, TLS: mode}, nil
+}
+
+// buildOptionalEndpoint is buildEndpoint for a key that may be left out
+// (nil). Once given, it is validated like imap and smtp.
+func buildOptionalEndpoint(key string, r *rawEndpoint) (*Endpoint, error) {
+	if r == nil {
+		return nil, nil
+	}
+	e, err := buildEndpoint(key, r)
+	if err != nil {
+		return nil, err
+	}
+	return &e, nil
 }
 
 func buildLimit(key string, r *rawLimit) (Limit, error) {

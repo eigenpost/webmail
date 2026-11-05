@@ -27,8 +27,8 @@
  *
  * System folders (spec 020 R14): Inbox, Sent, Drafts, Trash, Junk and Archive (by
  * `folderRole`, plus the account's `specialFolders.trash`/`.archive`) can't be renamed or
- * deleted. Their rows say "System folder" instead of offering the actions. Any other folder
- * the backend still protects surfaces its `409 protected_folder` rejection verbatim.
+ * deleted, so their rows don't offer those. Any other folder the backend still protects surfaces
+ * its `409 protected_folder` rejection verbatim.
  *
  * The loading skeleton shows as many rows as the account had last time (this page load),
  * else a fixed six, so the rows don't jump when the list arrives.
@@ -39,6 +39,10 @@
  * control. `useFolderActions.createFolder`'s `parent` argument still accepts a nested
  * parent, so a parent picker can be added here later without any hook/API change.
  *
+ * Every folder, system ones included, shows its message count and offers "Delete all…"
+ * ("Empty…" in Trash and Spam; specs/023), disabled while it holds no messages; it opens
+ * `DeleteAllDialog`.
+ *
  * Rows show `folderDisplayName` ("INBOX" → "Inbox"); the server name stays the key, the
  * row's `title` and the rename field's starting value, since rename takes a server name.
  *
@@ -47,7 +51,7 @@
  * reply then says `subscriptionKnown: false` and no toggles are shown, since every one
  * would wrongly read "off" (spec 020).
  */
-import { useEffect, useId, useState, type FormEvent } from 'react'
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -59,6 +63,7 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import {
   Dialog,
   DialogContent,
@@ -77,7 +82,8 @@ import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
-import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
+import { folderDisplayName, folderEmpties, folderRole, type FolderRole } from '@/lib/folder-role'
+import { formatMessages } from '@/lib/format-count'
 import type { AccountListItem, Folder, SpecialFolders } from '@/lib/api-types'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
@@ -133,12 +139,16 @@ export function FolderSettingsSection() {
   const skeletonRows = lastFolderCount.get(accountId) || DEFAULT_SKELETON_ROWS
   const formId = useId()
   const notify = useNotify()
+  const addFolderRef = useRef<HTMLButtonElement>(null)
 
   const [addOpen, setAddOpen] = useState(false)
   const [newFolderName, setNewFolderName] = useState('')
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
+  // The folder Delete all / Empty is confirming (specs/023).
+  const [deleteAllTarget, setDeleteAllTarget] = useState<string | null>(null)
+  const deleteAllFolder = folders?.find((folder) => folder.name === deleteAllTarget) ?? null
   const deleteFolderEntry = folders?.find((folder) => folder.name === deleteTarget)
   const deleteLabel = deleteFolderEntry ? displayName(deleteFolderEntry) : deleteTarget
 
@@ -227,7 +237,7 @@ export function FolderSettingsSection() {
       </header>
 
       {accounts && accounts.length > 0 && (
-        <div className="flex max-w-lg flex-col gap-1.5">
+        <div className="flex max-w-2xl flex-col gap-1.5">
           <Label htmlFor={`${formId}-account`}>Account</Label>
           <Select
             value={accountId}
@@ -259,7 +269,7 @@ export function FolderSettingsSection() {
       {accountId && (
         <>
           {loading && (
-            <div className="flex max-w-lg flex-col gap-1" role="status">
+            <div className="flex max-w-2xl flex-col gap-1" role="status">
               <span className="sr-only">Loading folders…</span>
               {Array.from({ length: skeletonRows }).map((_, i) => (
                 <Skeleton key={i} className="h-11 rounded-lg" />
@@ -274,7 +284,7 @@ export function FolderSettingsSection() {
           )}
 
           {folders && !loading && (
-            <ul className="flex max-w-lg flex-col gap-1">
+            <ul className="flex max-w-2xl flex-col gap-1">
               {folders.map((folder, index) => {
                 const systemFolder = isSystemFolder(folder, specialFolders)
                 const isSubscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
@@ -285,15 +295,34 @@ export function FolderSettingsSection() {
                 const nameId = `${formId}-folder-${index}`
                 const subscribedLabelId = `${switchId}-label`
                 const label = displayName(folder)
+                const empties = folderEmpties(folder, specialFolders)
+                const deleteAllButton = (
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="sm"
+                    onClick={() => setDeleteAllTarget(folder.name)}
+                    disabled={rowPending || folder.exists === 0}
+                    aria-label={empties ? `Empty ${label}` : `Delete all in ${label}`}
+                    className="min-w-22"
+                  >
+                    {empties ? 'Empty…' : 'Delete all…'}
+                  </Button>
+                )
 
                 return (
                   <li
                     key={folder.name}
                     className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-1.5 text-sm sm:flex"
                   >
-                    <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
-                      {label}
-                    </span>
+                    <div className="flex min-w-0 flex-col sm:contents">
+                      <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
+                        {label}
+                      </span>
+                      <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:min-w-24 sm:text-right">
+                        {formatMessages(folder.exists)}
+                      </span>
+                    </div>
 
                     {subscriptionKnown && (
                       <div className="flex shrink-0 items-center gap-1.5 max-sm:col-span-2 max-sm:row-start-2">
@@ -315,10 +344,16 @@ export function FolderSettingsSection() {
                     )}
 
                     {systemFolder ? (
-                      <span className="shrink-0 text-xs text-muted-foreground">System folder</span>
-                    ) : (
-                      // Named per row: "Rename"/"Delete" alone would repeat down the list.
                       <div className="flex shrink-0 items-center gap-1">
+                        {/* The widths of Rename and Delete…, so the columns line up down the list. */}
+                        <span aria-hidden className="w-18 max-sm:hidden" />
+                        {deleteAllButton}
+                        <span aria-hidden className="w-18 max-sm:hidden" />
+                      </div>
+                    ) : (
+                      // Named per row: "Rename"/"Delete" alone would repeat down the list. Three of them
+                      // take a line of their own on a phone, so the name and count keep theirs.
+                      <div className="flex shrink-0 items-center gap-1 max-sm:col-span-2 max-sm:justify-end">
                         <Button
                           type="button"
                           variant="ghost"
@@ -326,18 +361,21 @@ export function FolderSettingsSection() {
                           onClick={() => openRenameDialog(folder)}
                           disabled={rowPending}
                           aria-label={`Rename ${label}`}
+                          className="min-w-18"
                         >
                           Rename
                         </Button>
+                        {deleteAllButton}
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
                           onClick={() => setDeleteTarget(folder.name)}
                           disabled={rowPending}
-                          aria-label={`Delete ${label}`}
+                          aria-label={`Delete folder ${label}`}
+                          className="min-w-18"
                         >
-                          Delete
+                          Delete…
                         </Button>
                       </div>
                     )}
@@ -348,7 +386,7 @@ export function FolderSettingsSection() {
             </ul>
           )}
 
-          <Button type="button" variant="outline" onClick={() => setAddOpen(true)} className="self-start">
+          <Button ref={addFolderRef} type="button" variant="outline" onClick={() => setAddOpen(true)} className="self-start">
             Add folder
           </Button>
         </>
@@ -423,6 +461,19 @@ export function FolderSettingsSection() {
           </DialogFooter>
         </DialogContent>
       </Dialog>
+
+      <DeleteAllDialog
+        open={deleteAllFolder !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleteAllTarget(null)
+        }}
+        accountId={accountId}
+        folder={deleteAllFolder}
+        specialFolders={specialFolders}
+        onDeleted={refetch}
+        onFoldersChanged={refetch}
+        focusAfterDeleted={addFolderRef}
+      />
 
       <AlertDialog open={deleteTarget !== null} onOpenChange={closeDeleteDialog}>
         <AlertDialogContent>

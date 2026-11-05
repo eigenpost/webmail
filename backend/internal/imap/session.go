@@ -43,17 +43,18 @@ type Session struct {
 	// AccountID, TLSMode, Username) are logged, never the whole struct.
 	Logger *slog.Logger
 
+	// Quirks is what is known about the server, shared with the pool's
+	// other sessions to it (conversations.go). Nil: the session keeps its
+	// own.
+	Quirks *ServerQuirks
+
 	mu   sync.Mutex
 	conn *imapclient.Client
 	// wire is conn's socket wrapper, which holds the command deadline
 	// (awaitLocked arms it for each command).
-	wire         *setupConn
-	capabilities map[string]bool
-	// headerFieldsBroken: this server answered BODY[HEADER.FIELDS (…)] with
-	// nothing (Greenmail does), so the conversation index reads whole header
-	// blocks instead (specs/022).
-	headerFieldsBroken bool
-	selectedFolder     string
+	wire           *setupConn
+	capabilities   map[string]bool
+	selectedFolder string
 	// selectedUIDValidity is selectedFolder's UIDVALIDITY as its SELECT
 	// reported it; 0 when no folder is selected. It is set and cleared
 	// together with selectedFolder (specs/012 research.md R4).

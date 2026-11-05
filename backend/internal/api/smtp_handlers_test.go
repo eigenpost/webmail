@@ -210,8 +210,9 @@ func TestSendMessage_OK_PartialRejection(t *testing.T) {
 	if len(got.Accepted) != 1 || got.Accepted[0] != "good@example.com" {
 		t.Errorf("accepted = %v, want [good@example.com]", got.Accepted)
 	}
-	if reason, ok := got.Rejected["bad@example.com"]; !ok || reason != "550 no such user" {
-		t.Errorf("rejected = %v, want {bad@example.com: \"550 no such user\"}", got.Rejected)
+	// specs/023 contracts/essentials.md §6: the recipient stays, the server's reason doesn't.
+	if reason, ok := got.Rejected["bad@example.com"]; !ok || reason != msgMailRefused {
+		t.Errorf("rejected = %v, want {bad@example.com: %q}", got.Rejected, msgMailRefused)
 	}
 }
 
@@ -293,7 +294,7 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 			},
 			wantStatus:   http.StatusUnprocessableEntity,
 			wantCode:     "send_rejected",
-			wantRejected: map[string]string{"bad@example.com": "550 no such user"},
+			wantRejected: map[string]string{"bad@example.com": msgMailRefused},
 		},
 		{
 			name:       "over-cap ErrInvalidMessage maps to 413 payload_too_large",

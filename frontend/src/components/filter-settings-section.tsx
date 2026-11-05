@@ -1,0 +1,67 @@
+/**
+ * Settings → Filters: one account's server-side filter scripts (`FiltersPanel`), moved
+ * here from the sidebar, which kept them a click from every mail screen though few people
+ * ever set one up. The account is picked as in Auto-reply: the shown mailbox's account,
+ * else the primary.
+ */
+import { useId, useState } from 'react'
+import { FiltersPanel } from '@/components/filters-panel'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useAccounts } from '@/hooks/use-accounts'
+import { useSession } from '@/hooks/use-session'
+import { accountAddress } from '@/lib/account-address'
+
+export function FilterSettingsSection() {
+  const { activeAccountId } = useSession()
+  const { data: accounts, error: accountsError } = useAccounts()
+  const [pickedAccountId, setPickedAccountId] = useState<string | null>(null)
+  const accountId =
+    (pickedAccountId !== null && accounts?.some((a) => a.id === pickedAccountId) ? pickedAccountId : null) ??
+    activeAccountId ??
+    accounts?.find((a) => a.isPrimary)?.id ??
+    accounts?.[0]?.id ??
+    ''
+  const formId = useId()
+
+  return (
+    <div className="flex flex-col gap-4">
+      <header className="flex flex-col gap-0.5">
+        <h2 className="text-lg font-semibold">Filters</h2>
+        <p className="text-xs text-muted-foreground">Rules the mail server runs on new mail.</p>
+      </header>
+
+      {accounts && accounts.length > 1 && (
+        <div className="flex max-w-lg flex-col gap-1.5">
+          <Label htmlFor={`${formId}-account`}>Account</Label>
+          <Select
+            value={accountId}
+            onValueChange={(value) => {
+              if (value) setPickedAccountId(value)
+            }}
+            items={accounts.map((account) => ({ value: account.id, label: accountAddress(account) }))}
+          >
+            <SelectTrigger id={`${formId}-account`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {accounts.map((account) => (
+                <SelectItem key={account.id} value={account.id}>
+                  <span className="truncate">{accountAddress(account)}</span>
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      )}
+
+      {!accountId && accountsError && (
+        <div role="alert" className="max-w-lg rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          {accountsError.message}
+        </div>
+      )}
+
+      {accountId && <FiltersPanel key={accountId} accountId={accountId} />}
+    </div>
+  )
+}

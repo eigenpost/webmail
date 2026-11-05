@@ -11,6 +11,9 @@ export interface Folder {
   uidValidity: number
   exists: number
   unseen: number
+  /** The folder's UIDNEXT; 0 when the server didn't answer it (specs/023
+   * contracts/essentials.md §4). Bounds Delete all to what was there. */
+  uidNext: number
 }
 
 /**
@@ -176,6 +179,10 @@ export type BulkActionRequest =
   | { action: 'set_flags'; targets: BulkTarget[]; add: string[]; remove: string[] }
   | { action: 'move'; targets: BulkTarget[]; destFolder: string }
   | { action: 'delete'; targets: BulkTarget[] }
+  /** Keywords where the server allows them, then a move to the junk-role folder
+   * (`spam`) or INBOX (`not_spam`) (specs/023 contracts/essentials.md §2). */
+  | { action: 'spam'; targets: BulkTarget[] }
+  | { action: 'not_spam'; targets: BulkTarget[] }
 
 /** One entry of `POST .../messages/bulk`'s `200 OK` `results` array — per-target
  * outcome, never inferred from the overall HTTP status (a `200 OK` is returned even
@@ -190,6 +197,25 @@ export interface BulkActionResultItem {
   newUid?: number | null
   /** The destination's UIDVALIDITY, next to a non-null `newUid` (specs/012). */
   uidValidity?: number
+  /** `spam`/`not_spam` only (specs/023): whether this target moved, and where to. */
+  ok?: boolean
+  destFolder?: string
+}
+
+/** Mirrors `POST .../folders/{folder}/delete-all`'s `200 OK` (specs/023 contracts/essentials.md §3). */
+export interface DeleteAllResponse {
+  count: number
+  result: 'moved' | 'deleted'
+  /** Where a move put the messages, as `[first, last]` UID ranges; absent when the server
+   * reported no COPYUID. What Undo moves back. */
+  moved?: MovedUids
+}
+
+/** A set of messages in `folder` (specs/023 contracts/essentials.md §3). */
+export interface MovedUids {
+  folder: string
+  uidValidity: number
+  uids: [number, number][]
 }
 
 /** Mirrors `POST .../messages/bulk`'s full `200 OK` response shape. */
@@ -217,6 +243,7 @@ export type ApiErrorCode =
   | 'smtp_not_configured'
   | 'imap_unavailable'
   | 'internal_error'
+  | 'no_junk_folder'
   // Auth and account routes
   | 'invalid_credentials'
   | 'invalid_account'
@@ -557,3 +584,27 @@ export interface ConversationResponse {
   /** Only the newest 200 members came back. */
   truncated?: boolean
 }
+
+/** What an auto-reply sends (specs/023 contracts/essentials.md §1). Days are `YYYY-MM-DD`. */
+export interface AutoReplyInput {
+  on: boolean
+  subject: string
+  body: string
+  start?: string
+  end?: string
+  /** Each sender is answered at most once in this many days, 1–30. */
+  days: number
+}
+
+/** `GET`/`PUT .../auto-reply`. Unavailable: the account has no Sieve server, or no vacation. */
+export type AutoReply =
+  | { available: false }
+  | (AutoReplyInput & {
+      available: true
+      /** First and last days are supported. */
+      dates: boolean
+      /** On, but its last day has passed (UTC, Imapio's clock). */
+      ended: boolean
+      /** On, but its first day is still ahead. */
+      scheduled: boolean
+    })

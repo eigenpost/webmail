@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"slices"
 	"strings"
+	"sync"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
@@ -99,26 +100,43 @@ func (s *Session) ConversationEntries(ctx context.Context, folder string, uidVal
 	if err := s.selectChecked(ctx, folder, uidValidity, "conversation entries"); err != nil {
 		return nil, err
 	}
+	quirks := s.quirks()
 	out := make([]conversation.Entry, 0, len(uids))
-	for chunk := range slices.Chunk(uids, conversationFetchChunk) {
+	rest := uids
+	// While the server's HEADER.FIELDS is untested, the first message goes
+	// alone: on Greenmail a wasted 500-message HEADER.FIELDS fetch of a
+	// big folder costs seconds.
+	probe := quirks.headerFields() == headerFieldsUnknown
+	for len(rest) > 0 {
+		n := conversationFetchChunk
+		if probe {
+			n, probe = 1, false
+		}
+		chunk := rest[:min(n, len(rest))]
+		rest = rest[len(chunk):]
+
 		var set imap.UIDSet
 		for _, uid := range chunk {
 			set.AddNum(imap.UID(uid))
 		}
 		section := replyHeadersSection
-		if s.headerFieldsBroken {
+		if quirks.headerFields() == headerFieldsEmpty {
 			section = wholeHeaderSection
 		}
 		buffers, err := s.fetchEntries(ctx, set, section)
 		if err != nil {
 			return nil, s.readFailure("conversation entries: fetch", folder, err)
 		}
-		if section == replyHeadersSection && headerFieldsMissing(buffers) {
-			s.headerFieldsBroken = true
-			s.logger().Info("imap: HEADER.FIELDS returned nothing; reading whole headers for conversations", "accountID", s.AccountID)
-			section = wholeHeaderSection
-			if buffers, err = s.fetchEntries(ctx, set, section); err != nil {
-				return nil, s.readFailure("conversation entries: fetch", folder, err)
+		if section == replyHeadersSection && quirks.headerFields() == headerFieldsUnknown {
+			if missing, decided := headerFieldsVerdict(buffers); decided {
+				quirks.setHeaderFields(missing)
+				if missing {
+					s.logger().Info("imap: HEADER.FIELDS returned nothing; reading whole headers for conversations", "accountID", s.AccountID)
+					section = wholeHeaderSection
+					if buffers, err = s.fetchEntries(ctx, set, section); err != nil {
+						return nil, s.readFailure("conversation entries: fetch", folder, err)
+					}
+				}
 			}
 		}
 		for _, b := range buffers {
@@ -147,17 +165,61 @@ func (s *Session) fetchEntries(ctx context.Context, set imap.UIDSet, section *im
 	return buffers, err
 }
 
-// headerFieldsMissing reports a server that answered HEADER.FIELDS with
-// nothing: a message whose envelope has a subject came back without its
-// Subject line.
-func headerFieldsMissing(buffers []*imapclient.FetchMessageBuffer) bool {
+// headerFieldsVerdict tells from a HEADER.FIELDS fetch whether the server
+// answers it with nothing (missing): a message whose envelope has a
+// subject came back without its Subject line. decided is false when no
+// message had a subject to tell by.
+func headerFieldsVerdict(buffers []*imapclient.FetchMessageBuffer) (missing, decided bool) {
 	for _, b := range buffers {
 		if b.Envelope == nil || b.Envelope.Subject == "" {
 			continue
 		}
-		return parseHeaderValue(string(b.FindBodySection(replyHeadersSection)), "subject") == ""
+		return parseHeaderValue(string(b.FindBodySection(replyHeadersSection)), "subject") == "", true
 	}
-	return false
+	return false, false
+}
+
+// ServerQuirks is what sessions have learnt about one server. The pool
+// gives every session to the same server one value, so a new connection
+// doesn't learn it again; a session without one keeps its own.
+type ServerQuirks struct {
+	mu sync.Mutex
+	// fields is whether HEADER.FIELDS works on this server (specs/022).
+	fields headerFieldsState
+}
+
+type headerFieldsState int
+
+const (
+	headerFieldsUnknown headerFieldsState = iota
+	headerFieldsWork
+	// headerFieldsEmpty: the server answers HEADER.FIELDS with nothing
+	// (Greenmail), so the index reads whole header blocks.
+	headerFieldsEmpty
+)
+
+func (q *ServerQuirks) headerFields() headerFieldsState {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	return q.fields
+}
+
+func (q *ServerQuirks) setHeaderFields(missing bool) {
+	q.mu.Lock()
+	defer q.mu.Unlock()
+	q.fields = headerFieldsWork
+	if missing {
+		q.fields = headerFieldsEmpty
+	}
+}
+
+// quirks returns the session's ServerQuirks, making its own when it was
+// given none.
+func (s *Session) quirks() *ServerQuirks {
+	if s.Quirks == nil {
+		s.Quirks = &ServerQuirks{}
+	}
+	return s.Quirks
 }
 
 // MessageFlags returns the current flags of uids in folder (one UID FETCH

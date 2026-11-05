@@ -184,6 +184,13 @@ type Store interface {
 	// User.PrimaryAccountID set.
 	CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error)
 
+	// CreateSignedInUser is CreateUserWithPrimaryAccount for a first
+	// sign-in: the User's sign-in address is recorded in the same
+	// transaction, so two first sign-ins for one address leave one User
+	// (specs/023 R6). When another User already holds the address it creates
+	// nothing and returns an error wrapping ErrSignInAddressTaken.
+	CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error)
+
 	// GetUserByID returns the User identified by id.
 	GetUserByID(ctx context.Context, id string) (User, error)
 

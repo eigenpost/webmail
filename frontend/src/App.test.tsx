@@ -28,7 +28,10 @@ import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
 // The signed-in user's saved preferences (spec 020); a test sets them with `savePreferences`.
-const prefs = vi.hoisted(() => ({ saved: {} as Record<string, unknown> }))
+const prefs = vi.hoisted(() => ({
+  saved: {} as Record<string, unknown>,
+  autoReply: { available: false } as Record<string, unknown>,
+}))
 
 vi.mock('@/context/session-context', async () => {
   const actual = await vi.importActual<typeof import('@/context/session-context')>('@/context/session-context')
@@ -50,6 +53,8 @@ vi.mock('@/lib/api', async () => {
     saveDraft: vi.fn(),
     // PreferencesProvider loads the signed-in user's preferences: `prefs.saved`.
     getPreferences: () => Promise.resolve({ preferences: prefs.saved, updatedAt: null }),
+    // The mail screen's auto-reply line (specs/023) reads the account's auto-reply.
+    getAutoReply: () => Promise.resolve(prefs.autoReply),
   }
 })
 
@@ -145,6 +150,7 @@ vi.mock('@/components/message-list', () => ({
         failedListReloads += 1
       },
       focusSearch: () => listFocusSearch(),
+      focusAfterRemoval: () => listFocusSearch(),
       focusList: () => false,
       rowAction: (action, target) => listRowAction(action, target),
       applyLive: {
@@ -391,6 +397,7 @@ function makeViewHandle(): { [K in keyof MessageViewHandle]: Mock<MessageViewHan
     archive: vi.fn(),
     delete: vi.fn(),
     markUnread: vi.fn(),
+    spam: vi.fn(),
   }
 }
 
@@ -480,8 +487,8 @@ beforeEach(() => {
   })
   vi.mocked(useFolders).mockReturnValue({
     data: [
-      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
-      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
+      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
     ],
     specialFolders: { trash: null, archive: null },
     error: null,
@@ -542,6 +549,31 @@ describe('App connection banner', () => {
     })
   }
   const liveHandlers = () => vi.mocked(useLiveFolder).mock.calls.filter(([id]) => id === 'acct-1').at(-1)?.[2]
+
+  it('a live count in the open folder updates its total (specs/023)', async () => {
+    const setFolderCounts = vi.fn()
+    vi.mocked(useFolders).mockReturnValue({ ...vi.mocked(useFolders)(''), setFolderCounts })
+    window.history.pushState({}, '', '/mail/acct-1/Work')
+    render(<App />)
+    await screen.findByRole('list', { name: 'List Work' })
+
+    act(() => vi.mocked(useLiveFolder).mock.lastCall?.[2]?.onExists?.(1235))
+
+    expect(setFolderCounts).toHaveBeenCalledWith('Work', { exists: 1235 })
+  })
+
+  it("INBOX's total waits for the inbox event, which brings the unread count too", async () => {
+    const setFolderCounts = vi.fn()
+    vi.mocked(useFolders).mockReturnValue({ ...vi.mocked(useFolders)(''), setFolderCounts })
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    act(() => liveHandlers()?.onExists?.(9))
+    expect(setFolderCounts).not.toHaveBeenCalled()
+
+    act(() => liveHandlers()?.onInbox?.({ messages: 9, unseen: 2 }))
+    expect(setFolderCounts).toHaveBeenCalledWith('INBOX', { exists: 9, unseen: 2 })
+  })
 
   it('a server event false shows "Server not responding" and true clears it', async () => {
     render(<App />)
@@ -643,7 +675,7 @@ describe('App connection banner', () => {
       // The folders' own retry succeeds; its ok clears the banner in the same render.
       vi.mocked(useFolders).mockReturnValue({
         ...failed,
-        data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 }],
+        data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 }],
         specialFolders: { trash: null, archive: null },
         error: null,
       })
@@ -777,7 +809,7 @@ describe('App position label (019 R19)', () => {
 
   it("counts against the open folder's message count, not the rows loaded", async () => {
     vi.mocked(useFolders).mockReturnValue(
-      foldersWith([{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 300, unseen: 0 }]),
+      foldersWith([{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 300, unseen: 0, uidNext: 1 }]),
     )
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
@@ -814,8 +846,8 @@ describe('App auto-mark-read on open', () => {
     vi.mocked(setMessageFlags).mockResolvedValue(undefined)
     vi.mocked(useFolders).mockReturnValue({
       data: [
-        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1 },
-        { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 3, unseen: 1 },
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1, uidNext: 1 },
+        { name: 'Outbox', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 3, unseen: 1, uidNext: 1 },
       ],
       specialFolders: { trash: null, archive: null },
       error: null,
@@ -874,8 +906,8 @@ describe('App account switch', () => {
 
   const foldersA = {
     data: [
-      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 },
-      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 },
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0, uidNext: 1 },
+      { name: 'Work', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0, uidNext: 1 },
     ],
     specialFolders: { trash: null, archive: null },
     error: null,
@@ -887,7 +919,7 @@ describe('App account switch', () => {
   // B has no "Work" folder.
   const foldersB = {
     ...foldersA,
-    data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0 }],
+    data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 0, uidNext: 1 }],
   }
 
   beforeEach(() => {
@@ -1046,10 +1078,10 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
     vi.mocked(setMessageFlags).mockResolvedValue(undefined)
     vi.mocked(useFolders).mockReturnValue({
       data: [
-        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1 },
-        { name: 'Archive', delimiter: '/', attributes: ['\\Archive'], uidValidity: 1, exists: 1, unseen: 1 },
-        { name: 'Sent', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 1, unseen: 1 },
-        { name: 'Trash', delimiter: '/', attributes: ['\\Trash'], uidValidity: 1, exists: 0, unseen: 0 },
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 3, unseen: 1, uidNext: 1 },
+        { name: 'Archive', delimiter: '/', attributes: ['\\Archive'], uidValidity: 1, exists: 1, unseen: 1, uidNext: 1 },
+        { name: 'Sent', delimiter: '/', attributes: ['\\Sent'], uidValidity: 1, exists: 1, unseen: 1, uidNext: 1 },
+        { name: 'Trash', delimiter: '/', attributes: ['\\Trash'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
       ],
       specialFolders: { trash: 'Trash', archive: 'Archive' },
       error: null,
@@ -1262,7 +1294,7 @@ describe('App new mail (014 US3)', () => {
   it('shows the INBOX unread count in the tab title', async () => {
     vi.mocked(useFolders).mockReturnValue({
       ...vi.mocked(useFolders)(''),
-      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3 }],
+      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3, uidNext: 1 }],
     })
     const { unmount } = render(<App />)
 
@@ -1307,7 +1339,7 @@ describe('App new mail (014 US3)', () => {
   it('the first inbox event after load is compared with the folder list (INBOX exists=5)', async () => {
     vi.mocked(useFolders).mockReturnValue({
       ...vi.mocked(useFolders)(''),
-      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 0 }],
+      data: [{ name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 0, uidNext: 1 }],
     })
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
@@ -1577,6 +1609,22 @@ describe('App floating Compose (spec 019 R8)', () => {
   })
 })
 
+describe('App auto-reply line (specs/023)', () => {
+  it('Dismiss moves focus to Search mail', async () => {
+    prefs.autoReply = { available: true, dates: true, on: true, ended: false, scheduled: false, subject: 'Away', body: 'Back', days: 7 }
+    try {
+      render(<App />)
+
+      fireEvent.click(await screen.findByRole('button', { name: 'Dismiss auto-reply line' }))
+
+      expect(listFocusSearch).toHaveBeenCalledTimes(1)
+      expect(screen.queryByText('Auto-reply on')).not.toBeInTheDocument()
+    } finally {
+      prefs.autoReply = { available: false }
+    }
+  })
+})
+
 describe('App review follow-up (spec 019 R12, R13, R15)', () => {
   const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
 
@@ -1749,6 +1797,22 @@ describe('App shortcuts (spec 020 R13)', () => {
     expect(listRowAction).toHaveBeenCalledWith('toggleRead', { folder: 'INBOX', uid: 2 })
     expect(viewHandle.markUnread).toHaveBeenCalledTimes(1)
     expect(listRowAction).toHaveBeenCalledWith('toggleSelect', { folder: 'INBOX', uid: 2 })
+  })
+
+  it('! acts on the open message, else the focused row (specs/023)', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    press('!', { shiftKey: true })
+    expect(listRowAction).toHaveBeenCalledWith('spam', undefined)
+    expect(viewHandle.spam).not.toHaveBeenCalled()
+
+    listRowAction.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
+    press('!', { shiftKey: true })
+
+    expect(viewHandle.spam).toHaveBeenCalledTimes(1)
+    expect(listRowAction).not.toHaveBeenCalled()
   })
 
   it('U on an open message the list shows toggles its row only', async () => {
@@ -1940,8 +2004,8 @@ describe('App URLs (spec 020 R9)', () => {
     vi.mocked(useFolders).mockReturnValue({
       ...vi.mocked(useFolders)(''),
       data: [
-        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0 },
-        { name: 'Lists/News', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 },
+        { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
+        { name: 'Lists/News', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
       ],
     })
     render(<App />)
@@ -2042,8 +2106,9 @@ describe('App options (spec 020 R11)', () => {
       await waitFor(() => expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7))
     })
 
-    it('"after 3 seconds" (default) marks it read only after 3 s open', async () => {
+    it('after a delay: marks it read only after that long open', async () => {
       unreadInbox()
+      savePreferences({ markReadSeconds: 3 })
       render(<App />)
       await screen.findByRole('list', { name: 'List INBOX' })
       vi.useFakeTimers()
@@ -2061,9 +2126,9 @@ describe('App options (spec 020 R11)', () => {
       expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7)
     })
 
-    it('"after 3 seconds": moving on before then marks nothing (skimming)', async () => {
+    it('after a delay: moving on before then marks nothing (skimming)', async () => {
       unreadInbox()
-      savePreferences({ markRead: 'delay' })
+      savePreferences({ markRead: 'delay', markReadSeconds: 3 })
       render(<App />)
       await screen.findByRole('list', { name: 'List INBOX' })
       vi.useFakeTimers()
@@ -2085,6 +2150,54 @@ describe('App options (spec 020 R11)', () => {
       })
       expect(setMessageFlags).toHaveBeenCalledTimes(1)
       expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 2, ['\\Seen'], [], 7)
+    })
+
+    it('after a delay: counts from when the body has loaded, not from opening', async () => {
+      unreadInbox()
+      savePreferences({ markRead: 'delay', markReadSeconds: 3 })
+      let bodyArrives: (text: string) => void = () => {}
+      fetchBody = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            bodyArrives = resolve
+          }),
+      )
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      vi.useFakeTimers()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      await act(async () => {
+        vi.advanceTimersByTime(10_000)
+      })
+      expect(setMessageFlags).not.toHaveBeenCalled()
+
+      await act(async () => bodyArrives('Body'))
+      act(() => {
+        vi.advanceTimersByTime(2_999)
+      })
+      expect(setMessageFlags).not.toHaveBeenCalled()
+
+      await act(async () => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7)
+    })
+
+    it.each(['open', 'delay'] as const)('a body that fails marks nothing (%s)', async (markRead) => {
+      unreadInbox()
+      savePreferences({ markRead, markReadSeconds: 1 })
+      fetchBody = vi.fn(() => Promise.reject(new Error('failed')))
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      vi.useFakeTimers()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      await act(async () => {
+        vi.advanceTimersByTime(10_000)
+      })
+
+      expect(setMessageFlags).not.toHaveBeenCalled()
     })
 
     it('"manually" never marks it read', async () => {
@@ -2506,6 +2619,7 @@ describe('App conversations (specs/022)', () => {
     uidValidity: 1,
     exists: 2,
     unseen: 0,
+    uidNext: 1,
   })
 
   beforeEach(() => {

@@ -76,6 +76,10 @@ func (f *fakeManager) Capabilities(ctx context.Context, cfg sieve.SieveConfig) (
 	panic("fakeManager: CapabilitiesFunc not set")
 }
 
+// noActiveScript is a ListScriptsFunc for PUT and activate, which read the
+// active script first to keep the auto-reply block (specs/023 R2).
+func noActiveScript(sieve.SieveConfig) ([]sieve.ScriptSummary, error) { return nil, nil }
+
 var testAccountSieveConfig = sieve.SieveConfig{
 	AccountID: "acct1",
 	Host:      "sieve.example.com",
@@ -201,6 +205,7 @@ func TestGetScript_NotFound(t *testing.T) {
 
 func TestPutScript_NoContent(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
 			return nil
 		},
@@ -223,6 +228,7 @@ func TestPutScript_NoContent(t *testing.T) {
 
 func TestPutScript_ScriptRejected(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
 			return &sieve.ScriptRejected{Name: name, Reason: "line 3: syntax error"}
 		},
@@ -287,6 +293,7 @@ func TestDeleteScript_ActiveScriptRejected(t *testing.T) {
 
 func TestActivateScript_NoContent(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {
 			return nil
 		},
@@ -326,6 +333,7 @@ func TestActivateScript_Deactivate(t *testing.T) {
 
 func TestActivateScript_Rejected(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {
 			return &sieve.ScriptRejected{Name: name, Reason: "internal error"}
 		},
@@ -433,6 +441,7 @@ func TestSieveEndpoints_ErrorMapping(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			manager := &fakeManager{
+				ListScriptsFunc: noActiveScript,
 				PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
 					return tt.err
 				},

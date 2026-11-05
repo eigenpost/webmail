@@ -11,7 +11,7 @@ export type TextSize = 'small' | 'default' | 'large'
 export type ReadingPane = 'right' | 'off'
 export type Contrast = 'standard' | 'high'
 export type ReduceMotion = 'system' | 'always'
-/** `delay` = after 3 seconds. */
+/** `delay` = after `markReadSeconds`. */
 export type MarkRead = 'open' | 'delay' | 'manual'
 export type AfterMove = 'next' | 'previous' | 'list'
 export type RemoteImages = 'ask' | 'always'
@@ -39,6 +39,8 @@ export interface KnownPreferences {
   contrast?: Contrast
   reduceMotion?: ReduceMotion
   markRead?: MarkRead
+  /** Whole seconds, 1–60. */
+  markReadSeconds?: number
   afterMove?: AfterMove
   remoteImages?: RemoteImages
   recipientsExpanded?: boolean
@@ -68,6 +70,8 @@ export const WIDTH_BOUNDS = {
   listWidth: { min: 288, max: 640 },
 } as const
 
+export const MARK_READ_SECONDS = { min: 1, max: 60 } as const
+
 /** Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide (T008). */
 export const DEFAULT_PREFERENCES = {
   theme: 'system',
@@ -82,6 +86,7 @@ export const DEFAULT_PREFERENCES = {
   contrast: 'standard',
   reduceMotion: 'system',
   markRead: 'delay',
+  markReadSeconds: 1,
   afterMove: 'next',
   remoteImages: 'ask',
   recipientsExpanded: false,
@@ -99,7 +104,7 @@ export const DEFAULT_PREFERENCES = {
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
 
-type Rule = 'boolean' | 'width' | readonly (string | number)[]
+type Rule = 'boolean' | 'width' | 'seconds' | readonly (string | number)[]
 
 /** Each known field's rule (the contract's, same as the backend's). */
 const RULES: { [K in PreferenceField]-?: Rule } = {
@@ -115,6 +120,7 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   contrast: ['standard', 'high'],
   reduceMotion: ['system', 'always'],
   markRead: ['open', 'delay', 'manual'],
+  markReadSeconds: 'seconds',
   afterMove: ['next', 'previous', 'list'],
   remoteImages: ['ask', 'always'],
   recipientsExpanded: 'boolean',
@@ -144,6 +150,9 @@ export function isValidPreference(field: PreferenceField, value: unknown): boole
   const rule = RULES[field]
   if (rule === 'boolean') return typeof value === 'boolean'
   if (rule === 'width') return (field === 'sidebarWidth' || field === 'listWidth') && isWidth(value, field)
+  if (rule === 'seconds') {
+    return typeof value === 'number' && Number.isInteger(value) && value >= MARK_READ_SECONDS.min && value <= MARK_READ_SECONDS.max
+  }
   return (typeof value === 'string' || typeof value === 'number') && rule.includes(value)
 }
 

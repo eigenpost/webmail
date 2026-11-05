@@ -49,9 +49,10 @@ export interface UseFoldersResult {
   error: ApiError | Error | null
   loading: boolean
   refetch: () => void
-  /** Sets one folder's counts in place, for live updates (specs/010's `inbox`
-   * event) — no request. */
-  setFolderCounts: (name: string, counts: { exists: number; unseen: number }) => void
+  /** Sets one folder's counts in place, for live updates (specs/010's `inbox` event;
+   * the open folder's `exists` from `new`/`removed`, specs/023) — no request. INBOX
+   * matches in any case; other names exactly. */
+  setFolderCounts: (name: string, counts: { exists: number; unseen?: number }) => void
 }
 
 export function useFolders(accountId: string): UseFoldersResult {
@@ -130,9 +131,14 @@ export function useFolders(accountId: string): UseFoldersResult {
     return () => clearTimeout(timer)
   }, [accountId, data, error])
 
-  const setFolderCounts = useCallback((name: string, counts: { exists: number; unseen: number }) => {
-    setData((folders) =>
-      folders?.map((f) => (f.name.toLowerCase() === name.toLowerCase() ? { ...f, ...counts } : f)) ?? folders,
+  const setFolderCounts = useCallback((name: string, counts: { exists: number; unseen?: number }) => {
+    const isInbox = name.toUpperCase() === 'INBOX'
+    const matches = (f: Folder) => (isInbox ? f.name.toUpperCase() === 'INBOX' : f.name === name)
+    setData(
+      (folders) =>
+        folders?.map((f) =>
+          matches(f) ? { ...f, exists: counts.exists, unseen: counts.unseen ?? f.unseen } : f,
+        ) ?? folders,
     )
   }, [])
 

@@ -1,4 +1,4 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { FilterEditor } from '@/components/filter-editor'
 import { ApiError } from '@/lib/api'
@@ -152,7 +152,37 @@ describe('FilterEditor', () => {
     await waitFor(() => expect(onActivate).toHaveBeenCalledWith('a'))
 
     fireEvent.click(screen.getByRole('button', { name: /delete/i }))
+    fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete' }))
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith('a'))
+  })
+
+  it('Delete asks first (specs/023): "Delete <name>?", and Cancel deletes nothing', async () => {
+    vi.mocked(getScript).mockResolvedValueOnce({ name: 'vacation', content: 'x', active: false })
+    const onDelete = vi.fn().mockResolvedValue(undefined)
+
+    render(
+      <FilterEditor
+        accountId="test"
+        name="vacation"
+        isNew={false}
+        active={false}
+        onSave={vi.fn()}
+        onActivate={vi.fn()}
+        onDelete={onDelete}
+      />,
+    )
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('x'))
+
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }))
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete vacation?' })
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    expect(onDelete).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(onDelete).not.toHaveBeenCalled()
   })
 
   it('disables Activate and Delete for a new (unsaved) script', () => {
@@ -168,7 +198,23 @@ describe('FilterEditor', () => {
       />,
     )
 
-    expect(screen.getByRole('button', { name: /activate/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /activate/i })).toHaveAttribute('aria-disabled', 'true')
+    expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled()
+  })
+
+  it('Activate and Delete are disabled on the active script', async () => {
+    vi.mocked(getScript).mockResolvedValueOnce({ name: 'a', content: 'x', active: true })
+    const onActivate = vi.fn()
+
+    render(
+      <FilterEditor accountId="test" name="a" isNew={false} active onSave={vi.fn()} onActivate={onActivate} onDelete={vi.fn()} />,
+    )
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('x'))
+
+    const activate = screen.getByRole('button', { name: /activate/i })
+    expect(activate).toHaveAttribute('aria-disabled', 'true')
+    fireEvent.click(activate)
+    expect(onActivate).not.toHaveBeenCalled()
     expect(screen.getByRole('button', { name: /delete/i })).toBeDisabled()
   })
 })

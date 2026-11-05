@@ -57,10 +57,12 @@ type Event struct {
 	Data any
 }
 
-// UIDsData is the payload of "new" and "removed".
+// UIDsData is the payload of "new" and "removed". Exists is the folder's
+// message count after the change (specs/023 contracts/essentials.md §4).
 type UIDsData struct {
 	Folder string   `json:"folder"`
 	UIDs   []uint32 `json:"uids"`
+	Exists uint32   `json:"exists"`
 }
 
 // FlagChange is one entry of FlagsData.
@@ -818,27 +820,28 @@ func (w *watch) watchOn(ctx context.Context, sess *imap.Session, inbox *inboxPol
 			return true, err
 		}
 		state = next
-		if w.emitDelta(delta, woken) && inbox != nil && strings.EqualFold(w.folder, "INBOX") {
+		if w.emitDelta(delta, uint32(len(state.UIDs)), woken) && inbox != nil && strings.EqualFold(w.folder, "INBOX") {
 			inbox.pollNow()
 		}
 	}
 }
 
 // emitDelta sends delta's events and reports whether anything changed.
-// Without CONDSTORE a hint is sent only after an actual wake-up, not after
-// the periodic IDLE refresh.
-func (w *watch) emitDelta(d imap.FolderDelta, woken bool) bool {
+// exists is the folder's message count in the state the delta led to; it
+// rides on "new" and "removed". Without CONDSTORE a hint is sent only after
+// an actual wake-up, not after the periodic IDLE refresh.
+func (w *watch) emitDelta(d imap.FolderDelta, exists uint32, woken bool) bool {
 	if d.Reset {
 		w.emit(EventReload, ReloadData{Folder: w.folder, Reason: "folder reset"})
 		return true
 	}
 	changed := false
 	if len(d.New) > 0 {
-		w.emit(EventNew, UIDsData{Folder: w.folder, UIDs: d.New})
+		w.emit(EventNew, UIDsData{Folder: w.folder, UIDs: d.New, Exists: exists})
 		changed = true
 	}
 	if len(d.Removed) > 0 {
-		w.emit(EventRemoved, UIDsData{Folder: w.folder, UIDs: d.Removed})
+		w.emit(EventRemoved, UIDsData{Folder: w.folder, UIDs: d.Removed, Exists: exists})
 		changed = true
 	}
 	if len(d.Flags) > 0 {

@@ -1,7 +1,7 @@
 /** A folder's role: its special-use attribute (RFC 6154), else a guess from its name
  * (many servers, Greenmail included, report no attributes). `null` is a folder of the
  * person's own. */
-import type { Folder } from '@/lib/api-types'
+import type { Folder, SpecialFolders } from '@/lib/api-types'
 
 export type FolderRole = 'inbox' | 'sent' | 'drafts' | 'trash' | 'junk' | 'archive' | 'all' | 'flagged'
 
@@ -38,7 +38,8 @@ const DISPLAY_NAMES: Record<FolderRole, string> = {
   sent: 'Sent',
   drafts: 'Drafts',
   trash: 'Trash',
-  junk: 'Junk',
+  // Shown as Spam everywhere (specs/023 contracts/ui.md; amends 019's table).
+  junk: 'Spam',
   archive: 'Archive',
   all: 'All mail',
   flagged: 'Flagged',
@@ -69,4 +70,25 @@ export function folderGroupsConversations(name: string, folders: Folder[] | null
   const folder = folders?.find((candidate) => candidate.name === name)
   const role = folderRole(name, folder?.attributes ?? [])
   return role !== 'drafts' && role !== 'trash' && role !== 'junk'
+}
+
+/** The account's junk-role folder, shown as Spam (specs/023): one marked `\Junk`, else
+ * one whose name says so; `null` when there is none, and Spam / Not spam are hidden. */
+export function junkFolderName(folders: Folder[] | null | undefined): string | null {
+  if (!folders) return null
+  const marked = folders.find((folder) => folder.attributes.includes('\\Junk'))
+  if (marked) return marked.name
+  return folders.find((folder) => folderRole(folder.name, folder.attributes) === 'junk')?.name ?? null
+}
+
+/** The folder Not spam moves to, when the account lists it. */
+export function inboxFolderName(folders: Folder[] | null | undefined): string | null {
+  return folders?.find((folder) => folder.name.toUpperCase() === 'INBOX')?.name ?? null
+}
+
+/** Trash and Spam are emptied by Delete all (permanently), never moved to Trash
+ * (specs/023 contracts/essentials.md §3). */
+export function folderEmpties(folder: Folder, specialFolders: SpecialFolders | null | undefined): boolean {
+  const role = folderRole(folder.name, folder.attributes)
+  return role === 'trash' || role === 'junk' || folder.name === specialFolders?.trash
 }

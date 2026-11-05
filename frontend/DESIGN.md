@@ -45,6 +45,28 @@ Contrast, measured (WCAG 2 relative luminance from the oklch values):
 | `--ring` on `--muted` | 0.205 on 0.97: 16.42 | 0.922 on 0.269: 12.00 | 3 |
 | `--brand-foreground` on `--brand` | 17.16 | 14.22 | 4.5 |
 
+Destructive, measured in the running app (the browser's own colours, layered on a canvas, so the
+tint is composited on its surface; the dialog action, the Settings alert and Empty… also on the
+real element, hovered, with the same numbers). `--destructive` is light
+`oklch(0.5 0.22 27)`, dark `oklch(0.75 0.17 22)`. The button tints are lower than shadcn's default
+(light 10/15, dark 15/20; hover at 20/30 measured 4.18 light and 3.82 dark on a dialog footer), so
+a hover never drops under the minimum.
+
+| Destructive text on | Light | Dark | Minimum |
+|---|---|---|---|
+| `--background` / `--card` / `--popover` (inline errors) | 6.38 / 6.38 / 6.38 | 7.94 / 7.19 / 7.19 | 4.5 |
+| `--muted` (ghost hover in light) / `--sidebar` | 5.85 / 6.11 | 6.07 / 7.19 | 4.5 |
+| Alert and danger notice (`/10`) on `--background` / `--popover` | 5.26 / 5.26 | 7.08 / 6.19 | 4.5 |
+| Button rest (light `/10`, dark `/15`) on `--background` / `--popover` | 5.26 / 5.26 | 6.49 / 5.65 | 4.5 |
+| Button rest on the dialog footer (`--muted`/50 on `--popover`) | 5.07 | 5.20 | 4.5 |
+| Button hover (light `/15`, dark `/20`) on `--background` / `--popover` | 4.81 / 4.81 | 5.86 / 5.11 | 4.5 |
+| Button hover on the dialog footer | 4.63 | 4.68 | 4.5 |
+| Ghost hover (Empty…: `--muted`, dark `--muted`/50) on `--background` | 5.85 | 7.12 | 4.5 |
+| Menu item focus (light `/10`, dark `/20`) on `--popover` | 5.26 | 5.11 | 4.5 |
+| Ring and invalid border (full `--destructive`) on every surface above | ≥ 5.85 | ≥ 6.07 | 3 |
+
+No destructive button sits on full `--muted`: a hover there would measure 4.41 light, 4.28 dark.
+
 Rings and outlines use the full `ring` colour, never `ring/50`.
 
 ## Typography

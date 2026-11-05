@@ -1,6 +1,7 @@
 /**
- * `FiltersPanel` is a `Sheet` listing an account's Sieve scripts, with a "New script"
- * affordance and, once a script is selected/created, a `FilterEditor` for its content.
+ * `FiltersPanel` lists an account's Sieve scripts, with a "New script" affordance and,
+ * once a script is selected/created, a `FilterEditor` for its content. It is the body of
+ * Settings → Filters (`filter-settings-section.tsx`).
  * `not-configured`/`unsupported`/`error` statuses from `useSieveScripts` are each
  * rendered distinctly in the panel body rather than as a blank list.
  */
@@ -9,23 +10,19 @@ import { Button } from '@/components/ui/button'
 import { FilterEditor } from '@/components/filter-editor'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
-import {
-  Sheet,
-  SheetContent,
-  SheetDescription,
-  SheetHeader,
-  SheetTitle,
-} from '@/components/ui/sheet'
+import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useSieveScripts } from '@/hooks/use-sieve-scripts'
 
 export interface FiltersPanelProps {
   accountId: string
-  open: boolean
-  onOpenChange: (open: boolean) => void
 }
 
-export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProps) {
+export function FiltersPanel({ accountId }: FiltersPanelProps) {
   const { scripts, status, error, save, activate, remove } = useSieveScripts(accountId)
+  // The auto-reply lives in the active script, hidden from its text (specs/023 R2): the badge
+  // says why a script that looks empty is there.
+  const { data: autoReply } = useAutoReply(accountId)
+  const autoReplyOn = autoReply?.available === true && autoReply.on && !autoReply.ended
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const [isCreatingNew, setIsCreatingNew] = useState(false)
   const [newScriptName, setNewScriptName] = useState('')
@@ -71,14 +68,7 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
   const selectedScript = selectedName ? scripts.find((script) => script.name === selectedName) : undefined
 
   return (
-    <Sheet open={open} onOpenChange={onOpenChange}>
-      <SheetContent side="right" className="w-full sm:max-w-md">
-        <SheetHeader>
-          <SheetTitle>Filters</SheetTitle>
-          <SheetDescription>Manage Sieve scripts for this account.</SheetDescription>
-        </SheetHeader>
-
-        <div className="flex min-h-0 flex-1 flex-col gap-4 overflow-y-auto px-4 pb-4">
+        <div className="flex max-w-lg flex-col gap-4">
           {status === 'loading' && (
             <div className="flex flex-col gap-1.5" role="status">
               <span className="sr-only">Loading filters…</span>
@@ -89,7 +79,7 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
           )}
 
           {status === 'not-configured' && (
-            <p className="text-sm text-muted-foreground">Filters not configured</p>
+            <p className="text-sm text-muted-foreground">Not available for this account.</p>
           )}
 
           {status === 'unsupported' && (
@@ -115,7 +105,12 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
                     >
                       <span className="min-w-0 truncate">{script.name}</span>
                       {script.active && (
-                        <span className="shrink-0 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>
+                        <span className="flex shrink-0 gap-1">
+                          {autoReplyOn && (
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">auto-reply</span>
+                          )}
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>
+                        </span>
                       )}
                     </button>
                   </li>
@@ -144,6 +139,7 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
                   name={selectedName}
                   isNew={isCreatingNew || selectedScript === undefined}
                   active={selectedScript?.active ?? false}
+                  autoReplyOn={autoReplyOn}
                   onSave={handleSave}
                   onActivate={activate}
                   onDelete={handleDelete}
@@ -152,7 +148,5 @@ export function FiltersPanel({ accountId, open, onOpenChange }: FiltersPanelProp
             </>
           )}
         </div>
-      </SheetContent>
-    </Sheet>
   )
 }

@@ -334,7 +334,7 @@ func handleAddAccount(service auth.Service) http.HandlerFunc {
 			return
 		}
 		if err != nil {
-			writeAddAccountError(w, err)
+			writeAddAccountError(w, r, err)
 			return
 		}
 
@@ -362,7 +362,7 @@ func (b addAccountRequestBody) accountConfigRequestBody() accountConfigRequestBo
 
 // writeAddAccountError maps an AddAccount/AddAccountByAddress error to its
 // response.
-func writeAddAccountError(w http.ResponseWriter, err error) {
+func writeAddAccountError(w http.ResponseWriter, r *http.Request, err error) {
 	var invalid *auth.ErrInvalidAccount
 	switch {
 	case errors.Is(err, auth.ErrAccountNotAllowed):
@@ -381,10 +381,7 @@ func writeAddAccountError(w http.ResponseWriter, err error) {
 			"message": "email is not an email address",
 		})
 	case errors.As(err, &invalid):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"error":   "invalid_account",
-			"message": err.Error(),
-		})
+		writeMailError(w, r, http.StatusUnprocessableEntity, "invalid_account", publicMailMessage(invalid.Err), err)
 	default:
 		writeJSON(w, http.StatusInternalServerError, map[string]any{
 			"error":   "internal_error",
@@ -419,10 +416,7 @@ func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
 		if err != nil {
 			var invalid *auth.ErrInvalidAccount
 			if errors.As(err, &invalid) {
-				writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-					"error":   "invalid_account",
-					"message": err.Error(),
-				})
+				writeMailError(w, r, http.StatusUnprocessableEntity, "invalid_account", publicMailMessage(invalid.Err), err)
 				return
 			}
 			writeJSON(w, http.StatusNotFound, map[string]any{
