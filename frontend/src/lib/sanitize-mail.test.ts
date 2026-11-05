@@ -602,9 +602,9 @@ describe('frame base style (spec 019 R3/R4)', () => {
   const rule = (selector: string) => baseRules().find((candidate) => candidate.selector === selector)?.body
 
   it('keeps images, video and tables inside the frame', () => {
-    expect(rule('img,video')).toContain('max-width:100%!important')
+    expect(rule(':where(img,video)')).toBe('max-width:100%')
     expect(rule('img[width],img[style*="width"],video')).toContain('height:auto!important')
-    expect(rule('table')).toContain('max-width:100%!important')
+    expect(rule(':where(table)')).toBe('max-width:100%')
   })
 
   it('wraps long words and scrolls sideways only as the last resort', () => {

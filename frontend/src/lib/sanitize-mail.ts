@@ -67,6 +67,9 @@ const FORBIDDEN_ATTRS = ['ping', 'action', 'formaction', 'srcdoc']
 /** Attributes that load a resource, on any element. `href` is handled separately. */
 const RESOURCE_ATTRS = ['src', 'poster', 'background']
 
+/** The frame's width less the body's 8 px padding on each side. */
+const FRAME_WIDTH = 'calc(100vw - 16px)'
+
 const LINK_SCHEMES = /^(?:https?:|mailto:|tel:)/i
 
 const REMOTE = /^(?:https?:)?\/\//i
@@ -290,10 +293,17 @@ function hardenElement(node: Element) {
     const rewritten = rewriteCss(style)
     active.blocked += rewritten.remote
     if (rewritten.remote > 0 && !active.allowRemote) node.setAttribute(`${HELD}style`, style)
-    node.setAttribute('style', rewritten.css)
+    // Not in a quote being sent: other mail apps get the sender's own value.
+    const sized = !active.keepCid && (tag === 'img' || tag === 'video' || tag === 'table')
+    node.setAttribute('style', sized ? capInlineMaxWidth(rewritten.css) : rewritten.css)
   }
 
   if (tag === 'img') blankBlockedImage(node)
+}
+
+/** A `max-width` in pixels stays the mail's limit but never exceeds the frame. */
+function capInlineMaxWidth(css: string): string {
+  return css.replace(/(^|[;\s])max-width\s*:\s*([\d.]+px)/gi, `$1max-width:min($2,${FRAME_WIDTH})`)
 }
 
 /** A blocked remote image becomes an empty box of its own size: no broken-image icon
@@ -354,9 +364,9 @@ export function buildCsp({ remote }: { remote: boolean }): string {
  * canvas stays transparent; no root background, and a transparent root image stops the body's
  * background from spreading to the canvas, so the white sheet ends where the mail ends. Sheet,
  * text and spacing are `:where()` (no specificity) and skip `bgcolor`/`text` hints, so the
- * mail's own colours win. The size limits are `!important`: images, video and tables never get
- * wider than the frame, long words wrap, and whatever is still wider scrolls sideways. Unfetched
- * embedded images stay hidden. */
+ * mail's own colours win. Images, video and tables stay inside the frame unless the mail's
+ * stylesheet says otherwise, long words wrap, and whatever is still wider scrolls sideways.
+ * Unfetched embedded images stay hidden. */
 const BASE_STYLE =
   '<style>' +
   ':root{color-scheme:light}' +
@@ -376,11 +386,13 @@ const BASE_STYLE =
   ':where(blockquote[type=cite]){margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex}' +
   ':where(body:not([bgcolor])){background-color:#fff}' +
   ':where(body:not([text])){color:#000}' +
-  'img,video{max-width:100%!important}' +
+  // Size limits are `:where()` too: a `max-width` the mail sets wins (`capInlineMaxWidth` keeps
+  // inline ones inside the frame), so a 100 px logo with `width:100%` stays 100 px.
+  ':where(img,video){max-width:100%}' +
   // A percentage lets an auto-width cell shrink its image to nothing; the frame's width doesn't.
-  'td img,td video,th img,th video{max-width:calc(100vw - 16px)!important}' +
+  `:where(td img,td video,th img,th video){max-width:${FRAME_WIDTH}}` +
   'img[width],img[style*="width"],video{height:auto!important}' +
-  'table{max-width:100%!important}' +
+  ':where(table){max-width:100%}' +
   ':where(div,center,p,blockquote,section,article,header,footer,main,aside,figure,h1,h2,h3,h4,h5,h6,ul,ol,dl){max-width:100%}' +
   ':where(pre){white-space:pre-wrap}' +
   `img[${MISSING}]{visibility:hidden}` +
