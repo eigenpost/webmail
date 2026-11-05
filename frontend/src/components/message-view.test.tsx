@@ -24,10 +24,12 @@ vi.mock('@/lib/api', async () => {
     downloadAuthorizedFile: vi.fn(),
     listTrustedSenders: vi.fn(),
     trustSender: vi.fn(),
+    bulkMessageAction: vi.fn(),
   }
 })
 
 import {
+  bulkMessageAction,
   copyMessage,
   downloadAuthorizedFile,
   listTrustedSenders,
@@ -70,6 +72,7 @@ const mockedPermanentlyDeleteMessage = vi.mocked(permanentlyDeleteMessage)
 const mockedDownloadAuthorizedFile = vi.mocked(downloadAuthorizedFile)
 const mockedListTrustedSenders = vi.mocked(listTrustedSenders)
 const mockedTrustSender = vi.mocked(trustSender)
+const mockedBulkMessageAction = vi.mocked(bulkMessageAction)
 
 const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' }
 
@@ -310,7 +313,7 @@ describe('MessageView', () => {
       expect(screen.queryByText('Body.')).not.toBeInTheDocument()
     })
 
-    it('marks the message read through onLoaded once the structure is found, setting no flag itself', async () => {
+    it('marks the message read through onLoaded once the body has loaded, setting no flag itself', async () => {
       serve(textMessage('Body.'))
       const onLoaded = vi.fn()
 
@@ -319,6 +322,41 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       expect(onLoaded).toHaveBeenCalledTimes(1)
       expect(onLoaded).toHaveBeenCalledWith('INBOX', 42)
+      expect(mockedSetMessageFlags).not.toHaveBeenCalled()
+    })
+
+    // Mark-as-read's delay counts from here (specs/023 contracts/ui.md).
+    it('fires no onLoaded while the body is still loading, only once it has arrived', async () => {
+      let releaseBody: () => void = () => {}
+      const bodyHeld = new Promise<void>((resolve) => {
+        releaseBody = resolve
+      })
+      serve(textMessage('Body.'), (path) => (path === 'parts/1' ? bodyHeld : Promise.resolve()))
+      const onLoaded = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} onLoaded={onLoaded} />)
+
+      // The structure has answered and the body has been asked for.
+      await waitFor(() => expect(requested()).toEqual(['structure', 'parts/1']))
+      await act(async () => {})
+      expect(onLoaded).not.toHaveBeenCalled()
+      expect(screen.queryByText('Body.')).not.toBeInTheDocument()
+
+      await act(async () => releaseBody())
+
+      await waitFor(() => expect(onLoaded).toHaveBeenCalledTimes(1))
+      expect(screen.getByText('Body.')).toBeInTheDocument()
+    })
+
+    it('fires no onLoaded when the body fails', async () => {
+      serve({ headers: {}, text: '1', parts: [textPart('1', 'Body.', { status: 500 })] })
+      const onLoaded = vi.fn()
+
+      render(<MessageView accountId="test" folder="INBOX" uid={42} onLoaded={onLoaded} />)
+
+      await waitFor(() => expect(requested()).toEqual(['structure', 'parts/1']))
+      await screen.findByRole('alert')
+      expect(onLoaded).not.toHaveBeenCalled()
       expect(mockedSetMessageFlags).not.toHaveBeenCalled()
     })
   })
@@ -2707,5 +2745,159 @@ describe('MessageView preferences (spec 020 R11)', () => {
       vi.advanceTimersByTime(1_500)
     })
     expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+  })
+})
+
+describe('MessageView Spam / Not spam (specs/023)', () => {
+  const spamFolders: Folder[] = [folder('INBOX'), folder('Trash'), { ...folder('Bulk'), attributes: ['\\Junk'] }]
+
+  beforeEach(() => {
+    vi.stubGlobal('fetch', vi.fn())
+    serve(textMessage('Body.', { subject: 'Hi' }))
+    mockedBulkMessageAction.mockReset()
+    mockedMoveMessage.mockReset()
+    mockedListTrustedSenders.mockReset().mockResolvedValue([])
+  })
+
+  afterEach(() => {
+    vi.unstubAllGlobals()
+  })
+
+  async function open(props: Partial<ComponentProps<typeof MessageView>> = {}) {
+    const ref = createRef<MessageViewHandle>()
+    render(
+      <MessageView
+        ref={ref}
+        accountId="test"
+        folder="INBOX"
+        uid={42}
+        uidValidity={7}
+        specialFolders={bothSpecialFolders}
+        folders={spamFolders}
+        {...props}
+      />,
+    )
+    await screen.findByText('Body.')
+    return ref
+  }
+
+  it('offers Spam outside Spam, and marks with Undo', async () => {
+    mockedBulkMessageAction
+      .mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 42, error: null, newUid: 501, uidValidity: 9 }] })
+      .mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 77, error: null }] })
+    mockedMoveMessage.mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+    const onMessageMoved = vi.fn()
+    const onMessageRestored = vi.fn()
+    await open({ onMessageMoved, onMessageRestored })
+
+    expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+
+    const message = await findBottomMessage('status')
+    expect(message).toHaveTextContent(/^Marked as spam/)
+    expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+      action: 'spam',
+      targets: [{ folder: 'INBOX', uid: 42, uidValidity: 7 }],
+    })
+    expect(onMessageMoved).toHaveBeenCalledWith('INBOX', 42)
+
+    fireEvent.click(within(message).getByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Bulk', 501, 'INBOX', 9))
+    await waitFor(() => expect(onMessageRestored).toHaveBeenCalledWith('INBOX', 42, 77, 7))
+    // Undo of Spam takes `$Junk` off again.
+    expect(mockedBulkMessageAction).toHaveBeenLastCalledWith('test', {
+      action: 'set_flags',
+      targets: [{ folder: 'INBOX', uid: 77, uidValidity: 7 }],
+      add: [],
+      remove: ['$Junk'],
+    })
+  })
+
+  it('offers Not spam in Spam, which moves to Inbox; its Undo leaves $NotJunk', async () => {
+    mockedBulkMessageAction.mockResolvedValueOnce({
+      results: [{ folder: 'Bulk', uid: 42, error: null, newUid: 501, uidValidity: 9 }],
+    })
+    mockedMoveMessage.mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+    const onMessageRestored = vi.fn()
+    await open({ folder: 'Bulk', onMessageRestored })
+
+    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    fireEvent.click(screen.getByRole('button', { name: 'Not spam' }))
+
+    const message = await findBottomMessage('status')
+    expect(message).toHaveTextContent(/^Moved to Inbox/)
+    expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+      action: 'not_spam',
+      targets: [{ folder: 'Bulk', uid: 42, uidValidity: 7 }],
+    })
+
+    fireEvent.click(within(message).getByRole('button', { name: 'Undo' }))
+
+    await waitFor(() => expect(onMessageRestored).toHaveBeenCalledWith('Bulk', 42, 77, 7))
+    expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 501, 'Bulk', 9)
+    expect(mockedBulkMessageAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('narrow: folds into More, which runs the same action', async () => {
+    // jsdom has no container queries: hiding `.hidden` is what a narrow pane does.
+    const narrow = document.createElement('style')
+    narrow.textContent = '.hidden { display: none; }'
+    document.head.appendChild(narrow)
+    try {
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 42, error: null, newUid: 501, uidValidity: 9 }],
+      })
+      await open()
+      expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'More' }))
+      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Spam' }))
+
+      expect(await findBottomMessage('status')).toHaveTextContent(/^Marked as spam/)
+    } finally {
+      narrow.remove()
+    }
+  })
+
+  it('! (through the handle) does the same as the button', async () => {
+    mockedBulkMessageAction.mockResolvedValueOnce({
+      results: [{ folder: 'INBOX', uid: 42, error: null, newUid: 501, uidValidity: 9 }],
+    })
+    const ref = await open()
+
+    act(() => ref.current?.spam())
+
+    expect(await findBottomMessage('status')).toHaveTextContent(/^Marked as spam/)
+    expect(mockedBulkMessageAction).toHaveBeenCalledTimes(1)
+  })
+
+  it('without a Spam folder there is neither button, and ! does nothing', async () => {
+    const ref = await open({ folders: [folder('INBOX'), folder('Trash')] })
+
+    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
+    act(() => ref.current?.spam())
+
+    expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+  })
+
+  it('goes while rows are ticked: the selection owns the actions', async () => {
+    await open({ listSelecting: true })
+
+    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+  })
+
+  it('a refused target reports the error and keeps the message', async () => {
+    mockedBulkMessageAction.mockResolvedValueOnce({
+      results: [{ folder: 'INBOX', uid: 42, error: 'Refused by the mail server' }],
+    })
+    const onMessageMoved = vi.fn()
+    await open({ onMessageMoved })
+
+    fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+
+    expect(await findBottomMessage('alert')).toHaveTextContent(/^Refused by the mail server/)
+    expect(onMessageMoved).not.toHaveBeenCalled()
   })
 })

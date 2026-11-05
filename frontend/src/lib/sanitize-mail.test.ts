@@ -631,6 +631,52 @@ describe('frame base style (spec 019 R3/R4)', () => {
   })
 })
 
+describe("a mail's own max-width in the frame (specs/023)", () => {
+  const FRAME = 'calc(100vw - 16px)'
+  const styleOf = (html: string, selector: string) => parse(sanitizeMail(html).html).querySelector(selector)?.getAttribute('style')
+
+  it.each([
+    ['img', '<img src="data:image/png;base64,AA" style="max-width:100px">'],
+    ['video', '<video style="max-width:100px"></video>'],
+    ['table', '<table style="max-width:100px"><tr><td>x</td></tr></table>'],
+  ])('%s keeps its limit but never exceeds the frame', (tag, html) => {
+    expect(styleOf(html, tag)).toBe(`max-width:min(100px,${FRAME})`)
+  })
+
+  it('caps it among other declarations, whatever its spacing or case', () => {
+    expect(styleOf('<table style="width:100%;MAX-WIDTH : 600.5px;color:red"><tr><td>x</td></tr></table>', 'table')).toBe(
+      `width:100%;max-width:min(600.5px,${FRAME});color:red`,
+    )
+  })
+
+  it('leaves a max-width that is not in pixels', () => {
+    expect(styleOf('<table style="max-width:50%"><tr><td>x</td></tr></table>', 'table')).toBe('max-width:50%')
+  })
+
+  it('leaves min-width and width alone', () => {
+    expect(styleOf('<table style="min-width:100px;width:200px"><tr><td>x</td></tr></table>', 'table')).toBe(
+      'min-width:100px;width:200px',
+    )
+  })
+
+  it.each([
+    ['div', '<div style="max-width:100px">x</div>'],
+    ['p', '<p style="max-width:100px">x</p>'],
+    ['td', '<table><tr><td style="max-width:100px">x</td></tr></table>'],
+  ])("another element's stays as written: %s", (tag, html) => {
+    expect(styleOf(html, tag)).toBe('max-width:100px')
+  })
+
+  it("quoteForSending keeps the sender's own value", () => {
+    expect(quoteForSending('<img src="https://example.com/a.png" style="max-width:100px">')).toBe(
+      '<img src="https://example.com/a.png" style="max-width:100px">',
+    )
+    expect(quoteForSending('<table style="max-width:100px"><tbody><tr><td>x</td></tr></tbody></table>')).toBe(
+      '<table style="max-width:100px"><tbody><tr><td>x</td></tr></tbody></table>',
+    )
+  })
+})
+
 // specs/021-rich-compose/contracts/ui.md "Outgoing quote vectors". `restoreRemote` was not
 // built: `quoteForSending` sanitizes again with remote and `cid:` references kept (R3).
 describe('quoteForSending (contract vectors)', () => {

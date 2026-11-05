@@ -314,4 +314,42 @@ describe('MessageList with conversations', () => {
     expect(screen.queryByText('Re: Plan')).not.toBeInTheDocument()
     expect(screen.getByText('3 messages moved')).toBeInTheDocument()
   })
+
+  describe('Spam (specs/023)', () => {
+    const withSpam: Folder[] = [
+      ...folders,
+      { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
+    ]
+
+    it('a ticked conversation goes to Spam by the members in the folder read; Sent copies stay', async () => {
+      mockedBulk.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 25, error: null, newUid: 90, uidValidity: 9 },
+          { folder: 'INBOX', uid: 30, error: null, newUid: 91, uidValidity: 9 },
+        ],
+      })
+      render(
+        <MessageList
+          accountId="test"
+          folder="INBOX"
+          selectedKey={null}
+          onSelectMessage={vi.fn()}
+          specialFolders={{ trash: 'Trash', archive: 'Archive' }}
+          folders={withSpam}
+          conversations
+          ownAddresses={['alice@example.com']}
+        />,
+        { wrapper: Providers },
+      )
+      await screen.findByText('Re: Plan')
+
+      fireEvent.click(planCheckbox())
+      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+
+      await screen.findByText('Marked as spam')
+      expect(mockedBulk).toHaveBeenCalledWith('test', { action: 'spam', targets: [ref('INBOX', 25), ref('INBOX', 30)] })
+      await waitFor(() => expect(screen.queryByText('Re: Plan')).not.toBeInTheDocument())
+      expect(screen.getByRole('button', { name: 'Undo' })).toBeInTheDocument()
+    })
+  })
 })

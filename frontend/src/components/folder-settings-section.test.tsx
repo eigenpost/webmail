@@ -39,13 +39,14 @@ vi.mock('@/lib/api', async () => {
     deleteFolder: vi.fn(),
     subscribeFolder: vi.fn(),
     unsubscribeFolder: vi.fn(),
+    deleteAll: vi.fn(),
   }
 })
 
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
-import { createFolder, deleteFolder, renameFolder, subscribeFolder, unsubscribeFolder } from '@/lib/api'
+import { createFolder, deleteAll, deleteFolder, renameFolder, subscribeFolder, unsubscribeFolder } from '@/lib/api'
 
 const mockedUseFolders = vi.mocked(useFolders)
 
@@ -141,6 +142,69 @@ describe('FolderSettingsSection', () => {
     expect(switches).toHaveLength(3)
     expect(switches[0]).not.toBeChecked()
     expect(switches[2]).toBeChecked()
+  })
+
+  describe('Delete all (specs/023)', () => {
+    const rows: Folder[] = [
+      { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 0, uidNext: 6 },
+      { name: 'Trash', delimiter: '/', attributes: ['\\Trash'], uidValidity: 2, exists: 3, unseen: 0, uidNext: 9 },
+      { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 3, exists: 2, unseen: 0, uidNext: 4 },
+      { name: 'Receipts', delimiter: '/', attributes: [], uidValidity: 4, exists: 7, unseen: 0, uidNext: 80 },
+      { name: 'Empty one', delimiter: '/', attributes: [], uidValidity: 5, exists: 0, unseen: 0, uidNext: 1 },
+    ]
+
+    beforeEach(() => {
+      vi.mocked(deleteAll).mockReset()
+    })
+
+    function renderRows(refetch = vi.fn()) {
+      mockedUseFolders.mockReturnValue(
+        makeFoldersResult({ data: rows, specialFolders: { trash: 'Trash', archive: null }, refetch }),
+      )
+      render(<FolderSettingsSection />)
+      return refetch
+    }
+
+    it('names each row\'s button: "Empty…" in Trash and Spam, "Delete all…" elsewhere', () => {
+      renderRows()
+
+      expect(screen.getByRole('button', { name: 'Delete all in Inbox' })).toHaveTextContent('Delete all…')
+      expect(screen.getByRole('button', { name: 'Empty Trash' })).toHaveTextContent('Empty…')
+      expect(screen.getByRole('button', { name: 'Empty Spam' })).toHaveTextContent('Empty…')
+      expect(screen.getByRole('button', { name: 'Delete all in Receipts' })).toHaveTextContent('Delete all…')
+    })
+
+    it('is disabled at 0 messages', () => {
+      renderRows()
+
+      expect(screen.getByRole('button', { name: 'Delete all in Empty one' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: 'Delete all in Receipts' })).toBeEnabled()
+    })
+
+    it('confirms, runs on that row\'s snapshot, and refetches the folders', async () => {
+      vi.mocked(deleteAll).mockResolvedValueOnce({ count: 7, result: 'moved' })
+      const refetch = renderRows()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Delete all in Receipts' }))
+      const dialog = await screen.findByRole('alertdialog', { name: 'Delete all in Receipts?' })
+      expect(dialog).toHaveAccessibleDescription('7 messages will move to Trash.')
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all' }))
+
+      await waitFor(() => expect(deleteAll).toHaveBeenCalledWith('acct-1', 'Receipts', { uidValidity: 4, uidNext: 80 }))
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(refetch).toHaveBeenCalled()
+      await expectBottomMessage('status', 'neutral', 'Moved 7 to Trash')
+    })
+
+    it('Empty on Spam: the permanent wording', async () => {
+      renderRows()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Empty Spam' }))
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Empty Spam?' })
+      expect(dialog).toHaveAccessibleDescription('2 messages will be deleted permanently.')
+      expect(within(dialog).getByRole('button', { name: 'Empty' })).toBeInTheDocument()
+    })
   })
 
   it('shows loading skeletons while the initial fetch is pending', () => {

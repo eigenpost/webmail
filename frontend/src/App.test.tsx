@@ -546,6 +546,31 @@ describe('App connection banner', () => {
   }
   const liveHandlers = () => vi.mocked(useLiveFolder).mock.calls.filter(([id]) => id === 'acct-1').at(-1)?.[2]
 
+  it('a live count in the open folder updates its total (specs/023)', async () => {
+    const setFolderCounts = vi.fn()
+    vi.mocked(useFolders).mockReturnValue({ ...vi.mocked(useFolders)(''), setFolderCounts })
+    window.history.pushState({}, '', '/mail/acct-1/Work')
+    render(<App />)
+    await screen.findByRole('list', { name: 'List Work' })
+
+    act(() => vi.mocked(useLiveFolder).mock.lastCall?.[2]?.onExists?.(1235))
+
+    expect(setFolderCounts).toHaveBeenCalledWith('Work', { exists: 1235 })
+  })
+
+  it("INBOX's total waits for the inbox event, which brings the unread count too", async () => {
+    const setFolderCounts = vi.fn()
+    vi.mocked(useFolders).mockReturnValue({ ...vi.mocked(useFolders)(''), setFolderCounts })
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    act(() => liveHandlers()?.onExists?.(9))
+    expect(setFolderCounts).not.toHaveBeenCalled()
+
+    act(() => liveHandlers()?.onInbox?.({ messages: 9, unseen: 2 }))
+    expect(setFolderCounts).toHaveBeenCalledWith('INBOX', { exists: 9, unseen: 2 })
+  })
+
   it('a server event false shows "Server not responding" and true clears it', async () => {
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
@@ -1754,6 +1779,22 @@ describe('App shortcuts (spec 020 R13)', () => {
     expect(listRowAction).toHaveBeenCalledWith('toggleSelect', { folder: 'INBOX', uid: 2 })
   })
 
+  it('! acts on the open message, else the focused row (specs/023)', async () => {
+    render(<App />)
+    await screen.findByRole('list', { name: 'List INBOX' })
+
+    press('!', { shiftKey: true })
+    expect(listRowAction).toHaveBeenCalledWith('spam', undefined)
+    expect(viewHandle.spam).not.toHaveBeenCalled()
+
+    listRowAction.mockClear()
+    fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
+    press('!', { shiftKey: true })
+
+    expect(viewHandle.spam).toHaveBeenCalledTimes(1)
+    expect(listRowAction).not.toHaveBeenCalled()
+  })
+
   it('U on an open message the list shows toggles its row only', async () => {
     listRowAction.mockReturnValue(true)
     render(<App />)
@@ -2089,6 +2130,54 @@ describe('App options (spec 020 R11)', () => {
       })
       expect(setMessageFlags).toHaveBeenCalledTimes(1)
       expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 2, ['\\Seen'], [], 7)
+    })
+
+    it('after a delay: counts from when the body has loaded, not from opening', async () => {
+      unreadInbox()
+      savePreferences({ markRead: 'delay', markReadSeconds: 3 })
+      let bodyArrives: (text: string) => void = () => {}
+      fetchBody = vi.fn(
+        () =>
+          new Promise<string>((resolve) => {
+            bodyArrives = resolve
+          }),
+      )
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      vi.useFakeTimers()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      await act(async () => {
+        vi.advanceTimersByTime(10_000)
+      })
+      expect(setMessageFlags).not.toHaveBeenCalled()
+
+      await act(async () => bodyArrives('Body'))
+      act(() => {
+        vi.advanceTimersByTime(2_999)
+      })
+      expect(setMessageFlags).not.toHaveBeenCalled()
+
+      await act(async () => {
+        vi.advanceTimersByTime(1)
+      })
+      expect(setMessageFlags).toHaveBeenCalledWith('acct-1', 'INBOX', 1, ['\\Seen'], [], 7)
+    })
+
+    it.each(['open', 'delay'] as const)('a body that fails marks nothing (%s)', async (markRead) => {
+      unreadInbox()
+      savePreferences({ markRead, markReadSeconds: 1 })
+      fetchBody = vi.fn(() => Promise.reject(new Error('failed')))
+      render(<App />)
+      await screen.findByRole('list', { name: 'List INBOX' })
+      vi.useFakeTimers()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Open message 1' }))
+      await act(async () => {
+        vi.advanceTimersByTime(10_000)
+      })
+
+      expect(setMessageFlags).not.toHaveBeenCalled()
     })
 
     it('"manually" never marks it read', async () => {

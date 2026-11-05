@@ -156,6 +156,35 @@ describe('FilterEditor', () => {
     await waitFor(() => expect(onDelete).toHaveBeenCalledWith('a'))
   })
 
+  it('Delete asks first (specs/023): "Delete <name>?", and Cancel deletes nothing', async () => {
+    vi.mocked(getScript).mockResolvedValueOnce({ name: 'vacation', content: 'x', active: false })
+    const onDelete = vi.fn().mockResolvedValue(undefined)
+
+    render(
+      <FilterEditor
+        accountId="test"
+        name="vacation"
+        isNew={false}
+        active={false}
+        onSave={vi.fn()}
+        onActivate={vi.fn()}
+        onDelete={onDelete}
+      />,
+    )
+    await waitFor(() => expect(screen.getByRole('textbox')).toHaveValue('x'))
+
+    fireEvent.click(screen.getByRole('button', { name: /delete/i }))
+
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete vacation?' })
+    expect(within(dialog).getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+    expect(onDelete).not.toHaveBeenCalled()
+
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Cancel' }))
+
+    await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+    expect(onDelete).not.toHaveBeenCalled()
+  })
+
   it('disables Activate and Delete for a new (unsaved) script', () => {
     render(
       <FilterEditor

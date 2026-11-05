@@ -364,7 +364,7 @@ export function MessageListHeader({
                 // Read as "1,234 messages"; a generic span can't carry an aria-label.
                 <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
                   <span aria-hidden="true">{formatCount(total)}</span>
-                  <span className="sr-only">{`${formatCount(total)} messages`}</span>
+                  <span className="sr-only">{`${formatCount(total)} ${total === 1 ? 'message' : 'messages'}`}</span>
                 </span>
               )}
               {liveReconnecting && (

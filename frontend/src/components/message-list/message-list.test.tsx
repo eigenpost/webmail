@@ -54,7 +54,7 @@ function render(ui: ReactElement, options?: RenderOptions) {
   return { ...result, rerender: (next: ReactElement) => result.rerender(withHandle(next)) }
 }
 
-const SHORTCUT_ACTIONS = { e: 'archive', '#': 'delete', u: 'toggleRead', x: 'toggleSelect' } as const
+const SHORTCUT_ACTIONS = { e: 'archive', '#': 'delete', u: 'toggleRead', x: 'toggleSelect', '!': 'spam' } as const
 
 /** Presses E, #, U or X on the focused row: the global shortcut's call into the list. */
 function pressShortcut(row: HTMLElement, key: keyof typeof SHORTCUT_ACTIONS) {
@@ -4323,6 +4323,330 @@ describe('mail design pass (spec 019)', () => {
 
         expect(screen.queryByText('First words here')).not.toBeInTheDocument()
       })
+    })
+  })
+})
+
+describe('everyday essentials (specs/023)', () => {
+  const box = (name: string, exists: number, uidNext: number, attributes: string[] = [], uidValidity = 1): Folder => ({
+    name,
+    delimiter: '/',
+    attributes,
+    uidValidity,
+    exists,
+    unseen: 0,
+    uidNext,
+  })
+  const count = (n: number) => new Intl.NumberFormat().format(n)
+
+  const INBOX = box('INBOX', 1234, 2000)
+  const SPAM = box('Bulk', 2, 40, ['\\Junk'], 3)
+  const withSpam = [INBOX, box('Archive', 0, 1), box('Trash', 0, 1), SPAM]
+  const noSpam = [INBOX, box('Archive', 0, 1), box('Trash', 0, 1)]
+
+  beforeEach(() => {
+    mockedMoveMessage.mockReset()
+    mockedDeleteAll.mockReset()
+    mockedBulkMessageAction.mockReset()
+    mockedSearchMessages.mockReset()
+    mockedUseMessages.mockReset().mockReturnValue(makeResult({ data: page1 }))
+    FakeIntersectionObserver.instances = []
+    vi.stubGlobal('IntersectionObserver', FakeIntersectionObserver)
+  })
+
+  function listProps(props: Partial<ComponentProps<typeof MessageList>> = {}): ComponentProps<typeof MessageList> {
+    return {
+      accountId: 'test',
+      folder: 'INBOX',
+      selectedKey: null,
+      onSelectMessage: vi.fn(),
+      specialFolders: bothSpecialFolders,
+      folders: withSpam,
+      ...props,
+    }
+  }
+  const renderList = (props: Partial<ComponentProps<typeof MessageList>> = {}) => render(<MessageList {...listProps(props)} />)
+
+  const rowBox = (subject: string) =>
+    screen.getByRole('checkbox', { name: `Select message from a@example.com: ${subject}` })
+  const rowOpen = (subject: string) => screen.getByText(subject).closest('button') as HTMLButtonElement
+
+  const middle = { folder: 'INBOX', uid: 9, uidValidity: 7 }
+
+  describe('Spam in the selection bar', () => {
+    it('sends the spam action for the ticked rows, says "Marked as spam", and Undo moves back and removes $Junk', async () => {
+      mockedBulkMessageAction
+        .mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 900, uidValidity: 9 }] })
+        .mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 77, error: null }] })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+      expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+
+      await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+      expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', { action: 'spam', targets: [middle] })
+      await screen.findByText('Marked as spam')
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Bulk', 900, 'INBOX', 9))
+      await waitFor(() => expect(screen.getByText('Middle')).toBeInTheDocument())
+      expect(mockedBulkMessageAction).toHaveBeenLastCalledWith('test', {
+        action: 'set_flags',
+        targets: [{ folder: 'INBOX', uid: 77, uidValidity: 7 }],
+        add: [],
+        remove: ['$Junk'],
+      })
+    })
+
+    it('in Spam it is Not spam: "Moved to Inbox", and Undo leaves $NotJunk', async () => {
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'Bulk', uid: 9, error: null, newUid: 900, uidValidity: 9 }],
+      })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+      renderList({ folder: 'Bulk' })
+
+      fireEvent.click(rowBox('Middle'))
+      expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Not spam' }))
+
+      await screen.findByText('Moved to Inbox')
+      expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+        action: 'not_spam',
+        targets: [{ folder: 'Bulk', uid: 9, uidValidity: 7 }],
+      })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 900, 'Bulk', 9))
+      await waitFor(() => expect(screen.getByText('Middle')).toBeInTheDocument())
+      expect(mockedBulkMessageAction).toHaveBeenCalledTimes(1)
+    })
+
+    it('folds into More, which runs the same action', async () => {
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 900, uidValidity: 9 }],
+      })
+      renderList()
+
+      fireEvent.click(rowBox('Middle'))
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Spam' }))
+
+      await screen.findByText('Marked as spam')
+      expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', { action: 'spam', targets: [middle] })
+    })
+
+    it('without a Spam folder it is hidden, in More too', async () => {
+      renderList({ folders: noSpam })
+
+      fireEvent.click(rowBox('Middle'))
+      expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+      await userEvent.click(screen.getByRole('button', { name: 'More' }))
+      expect(await screen.findByRole('menuitem', { name: 'Flag' })).toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Spam' })).not.toBeInTheDocument()
+    })
+
+    it('a large selection has no confirm', async () => {
+      mockedUseMessages.mockReturnValue(
+        makeResult({ data: [summary(10, 'Newest', true), summary(9, 'Middle', true), summary(8, 'Oldest', true)] }),
+      )
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [10, 9, 8].map((uid) => ({ folder: 'INBOX', uid, error: null, newUid: uid + 900, uidValidity: 9 })),
+      })
+      renderList()
+
+      selectAllVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+
+      await screen.findByText('Marked as spam')
+      expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
+    })
+
+    it('a refused target reads "{n} not moved"', async () => {
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [
+          { folder: 'INBOX', uid: 10, error: null, newUid: 900, uidValidity: 9 },
+          { folder: 'INBOX', uid: 9, error: 'Refused by the mail server' },
+        ],
+      })
+      renderList()
+
+      selectAllVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+
+      expect(await screen.findByText('1 not moved')).toBeInTheDocument()
+      expect(screen.getByText('Middle')).toBeInTheDocument()
+    })
+  })
+
+  describe('! on a focused row', () => {
+    it('marks that row as spam with Undo, which removes $Junk again', async () => {
+      mockedBulkMessageAction
+        .mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 900, uidValidity: 9 }] })
+        .mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 77, error: null }] })
+      mockedMoveMessage.mockResolvedValueOnce({ newUid: 77, uidValidity: 7 })
+      renderList()
+
+      pressShortcut(rowOpen('Middle'), '!')
+
+      await screen.findByText('Marked as spam')
+      expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', { action: 'spam', targets: [middle] })
+      expect(screen.queryByText('Middle')).not.toBeInTheDocument()
+
+      fireEvent.click(screen.getByRole('button', { name: 'Undo' }))
+
+      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Bulk', 900, 'INBOX', 9))
+      await waitFor(() =>
+        expect(mockedBulkMessageAction).toHaveBeenLastCalledWith('test', {
+          action: 'set_flags',
+          targets: [{ folder: 'INBOX', uid: 77, uidValidity: 7 }],
+          add: [],
+          remove: ['$Junk'],
+        }),
+      )
+    })
+
+    it('in Spam, moves to Inbox as not spam', async () => {
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'Bulk', uid: 9, error: null, newUid: 900, uidValidity: 9 }],
+      })
+      renderList({ folder: 'Bulk' })
+
+      pressShortcut(rowOpen('Middle'), '!')
+
+      await screen.findByText('Moved to Inbox')
+      expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+        action: 'not_spam',
+        targets: [{ folder: 'Bulk', uid: 9, uidValidity: 7 }],
+      })
+    })
+
+    it('does nothing without a Spam folder', () => {
+      renderList({ folders: noSpam })
+
+      pressShortcut(rowOpen('Middle'), '!')
+
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      expect(screen.getByText('Middle')).toBeInTheDocument()
+    })
+
+    it('a refused target shows the error and keeps the row', async () => {
+      mockedBulkMessageAction.mockResolvedValueOnce({
+        results: [{ folder: 'INBOX', uid: 9, error: 'Refused by the mail server' }],
+      })
+      renderList()
+
+      pressShortcut(rowOpen('Middle'), '!')
+
+      expect(await screen.findByRole('alert')).toHaveTextContent(/^Refused by the mail server/)
+      expect(screen.getByText('Middle')).toBeInTheDocument()
+    })
+  })
+
+  describe('Empty in the list header', () => {
+    it('shows in Spam as well as Trash, not elsewhere; opens the permanent confirm', async () => {
+      const { rerender } = renderList()
+      expect(screen.queryByRole('button', { name: 'Empty' })).not.toBeInTheDocument()
+
+      rerender(<MessageList {...listProps({ folder: 'Bulk' })} />)
+      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Empty Spam?' })
+      expect(dialog).toHaveAccessibleDescription('2 messages will be deleted permanently.')
+    })
+
+    it('is disabled when the folder holds nothing', () => {
+      renderList({ folder: 'Trash' })
+
+      expect(screen.getByRole('button', { name: 'Empty' })).toBeDisabled()
+    })
+
+    it('on success: closes, closes an open message of that folder, refreshes the folders and says what it did', async () => {
+      mockedDeleteAll.mockResolvedValueOnce({ count: 2, result: 'deleted' })
+      const onMessageRemoved = vi.fn()
+      const onFoldersChanged = vi.fn()
+      renderList({ folder: 'Bulk', selectedKey: rowKey('Bulk', 9), onMessageRemoved, onFoldersChanged })
+
+      fireEvent.click(screen.getByRole('button', { name: 'Empty' }))
+      fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Empty' }))
+
+      await waitFor(() => expect(mockedDeleteAll).toHaveBeenCalledWith('test', 'Bulk', { uidValidity: 3, uidNext: 40 }))
+      expect(await screen.findByText('Deleted 2 messages')).toBeInTheDocument()
+      await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
+      expect(onMessageRemoved).toHaveBeenCalledWith(null)
+      expect(onFoldersChanged).toHaveBeenCalled()
+      expect(screen.queryByRole('button', { name: 'Undo' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('the select-all prompt', () => {
+    it('its link runs Delete all on the folder snapshot, not on the selection', async () => {
+      mockedUseMessages.mockReturnValue(makeResult({ data: fullPage }))
+      mockedDeleteAll.mockResolvedValueOnce({ count: 1234, result: 'moved' })
+      renderList()
+
+      selectAllVisible()
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete all in Inbox' }))
+
+      const dialog = await screen.findByRole('alertdialog', { name: 'Delete all in Inbox?' })
+      expect(dialog).toHaveAccessibleDescription(`${count(1234)} messages will move to Trash.`)
+      fireEvent.click(within(dialog).getByRole('button', { name: 'Delete all' }))
+
+      await waitFor(() => expect(mockedDeleteAll).toHaveBeenCalledWith('test', 'INBOX', { uidValidity: 1, uidNext: 2000 }))
+      expect(await screen.findByText(`Moved ${count(1234)} to Trash`)).toBeInTheDocument()
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      // The ticks went with the messages.
+      expect(screen.queryByRole('checkbox', { name: 'Deselect all visible messages' })).not.toBeInTheDocument()
+    })
+  })
+
+  describe('the header total', () => {
+    const heading = (name: string) => screen.getByRole('heading', { name })
+
+    it('follows the name in muted text, the number hidden from screen readers and read as "<n> messages"', () => {
+      renderList()
+
+      const title = heading(`Inbox ${count(1234)} messages`)
+      const number = within(title).getByText(count(1234))
+      expect(number).toHaveAttribute('aria-hidden', 'true')
+      expect(number.parentElement).toHaveClass('text-muted-foreground')
+      expect(within(title).getByText(`${count(1234)} messages`)).toHaveClass('sr-only')
+    })
+
+    it('reads "1 message" for one', () => {
+      renderList({ folders: [box('INBOX', 1, 2)] })
+
+      expect(heading('Inbox 1 message')).toBeInTheDocument()
+    })
+
+    it('follows the folder list as live events change the count', () => {
+      const { rerender } = renderList()
+
+      rerender(<MessageList {...listProps({ folders: [box('INBOX', 1235, 2001), ...withSpam.slice(1)] })} />)
+
+      expect(heading(`Inbox ${count(1235)} messages`)).toBeInTheDocument()
+    })
+
+    it('is hidden during a search and back when it clears', async () => {
+      mockedSearchMessages.mockResolvedValueOnce({ results: [] })
+      renderList()
+      const input = screen.getByRole('searchbox', { name: 'Search mail' })
+
+      fireEvent.change(input, { target: { value: 'nomatch' } })
+      await waitFor(() => expect(heading('Inbox')).toBeInTheDocument())
+
+      fireEvent.change(input, { target: { value: '' } })
+      await waitFor(() => expect(heading(`Inbox ${count(1234)} messages`)).toBeInTheDocument())
+    })
+
+    it('shows no number before the folder list has loaded', () => {
+      renderList({ folders: undefined })
+
+      expect(heading('Inbox')).toBeInTheDocument()
     })
   })
 })

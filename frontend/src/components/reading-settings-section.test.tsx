@@ -1,5 +1,5 @@
 /** Settings → Reading (specs/020 R11; contracts/ui.md "Settings copy"). */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { cleanup, fireEvent, render, screen, within } from '@testing-library/react'
 import { describe, expect, it, vi } from 'vitest'
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
@@ -100,5 +100,69 @@ describe('ReadingSettingsSection', () => {
     const value = renderSection()
     fireEvent.click(within(screen.getByRole('group', { name: 'Conversations' })).getByRole('button', { name: 'Off' }))
     expect(value.setPreference).toHaveBeenCalledWith('conversations', false)
+  })
+
+  describe('Mark as read (specs/023 contracts/ui.md)', () => {
+    const toggle = () => screen.getByRole('switch', { name: 'Mark as read automatically' })
+    const seconds = () => screen.getByLabelText('After')
+
+    it('by default is on, after 1 second', () => {
+      renderSection()
+      expect(toggle()).toBeChecked()
+      expect(seconds()).toHaveValue(1)
+      expect(screen.getByText('second')).toBeInTheDocument()
+    })
+
+    it('shows the stored seconds, in the plural', () => {
+      renderSection({ markRead: 'delay', markReadSeconds: 12 })
+      expect(seconds()).toHaveValue(12)
+      expect(screen.getByText('seconds')).toBeInTheDocument()
+    })
+
+    it('off is manual: the switch is off and there is no number', () => {
+      renderSection({ markRead: 'manual', markReadSeconds: 12 })
+      expect(toggle()).not.toBeChecked()
+      expect(screen.queryByLabelText('After')).not.toBeInTheDocument()
+    })
+
+    it('turning it off stores manual; turning it on stores delay', () => {
+      const on = renderSection({ markRead: 'delay' })
+      fireEvent.click(toggle())
+      expect(on.setPreference).toHaveBeenCalledTimes(1)
+      expect(on.setPreference).toHaveBeenCalledWith('markRead', 'manual')
+      cleanup()
+
+      const off = renderSection({ markRead: 'manual' })
+      fireEvent.click(toggle())
+      expect(off.setPreference).toHaveBeenCalledTimes(1)
+      expect(off.setPreference).toHaveBeenCalledWith('markRead', 'delay')
+    })
+
+    it.each([1, 7, 60])('%i sets markReadSeconds and delay', (value) => {
+      const prefs = renderSection({ markRead: 'open' })
+      fireEvent.change(seconds(), { target: { value: String(value) } })
+      expect(prefs.setPreference).toHaveBeenCalledTimes(2)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markReadSeconds', value)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'delay')
+    })
+
+    it('0 sets open and leaves markReadSeconds', () => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+      fireEvent.change(seconds(), { target: { value: '0' } })
+      expect(prefs.setPreference).toHaveBeenCalledTimes(1)
+      expect(prefs.setPreference).toHaveBeenCalledWith('markRead', 'open')
+    })
+
+    it.each(['', '61', '-1', '1.5'])('%j is not saved and reverts on blur', (value) => {
+      const prefs = renderSection({ markRead: 'delay', markReadSeconds: 5 })
+
+      fireEvent.change(seconds(), { target: { value } })
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+      expect(seconds()).toHaveDisplayValue(value)
+
+      fireEvent.blur(seconds())
+      expect(prefs.setPreference).not.toHaveBeenCalled()
+      expect(seconds()).toHaveValue(5)
+    })
   })
 })
