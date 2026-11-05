@@ -45,7 +45,7 @@ import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-han
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
-import { useMailConnection } from '@/context/connection-context'
+import { useConnection, useMailConnection } from '@/context/connection-context'
 import { DEFAULT_NOTICE_MS, useNotify, useUndoKey } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
@@ -666,20 +666,24 @@ function MailboxView({
   }
 
 
-  // The mail server came back (013): folder counts are stale, and a first page that
-  // failed during the outage shows no rows. Folders still missing are already being
-  // retried by `useFolders` (its success is what cleared `mailDown`), so they aren't
-  // fetched twice. A list with rows is left to the live stream's own reload.
-  const wasMailDown = useRef(mailDown)
+  // The mail server came back (013), or the connection did: folder counts are stale, and a
+  // first page that failed during the outage shows no rows, or the local cache's (specs/024).
+  // Folders still missing are already being retried by `useFolders` (its success is what
+  // cleared `mailDown`), so they aren't fetched twice. A list with the server's rows is left
+  // to the live stream's own reload.
+  const { offline, imapioDown } = useConnection()
+  const cutOff = offline || imapioDown
+  const wasDown = useRef(mailDown || cutOff)
   const hadFolders = useRef(folders !== null)
   useEffect(() => {
-    const recovered = wasMailDown.current && !mailDown
-    wasMailDown.current = mailDown
+    const down = mailDown || cutOff
+    const recovered = wasDown.current && !down
+    wasDown.current = down
     if (mailDown) hadFolders.current = folders !== null
     if (!recovered) return
     if (hadFolders.current) refetchFolders()
     messageListRef.current?.reloadIfFailed()
-  }, [mailDown, folders, refetchFolders])
+  }, [mailDown, cutOff, folders, refetchFolders])
 
   // Live updates for the open folder (specs/010 US4–US6): applied to the list in
   // place, so new mail appears without a refresh and the scroll position and the

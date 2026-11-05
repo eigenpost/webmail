@@ -6,6 +6,7 @@
  * Base URL defaults to `import.meta.env.VITE_API_BASE_URL` (see frontend/.env.development)
  * but can be overridden per-call, primarily for tests.
  */
+import { beginAsking } from '@/lib/mail-cache/request-activity'
 import type {
   AccountConfigRequest,
   AccountListItem,
@@ -174,6 +175,17 @@ export async function authorizedFetch(
   init: RequestInit = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<Response> {
+  // Fetching ahead gives way to this (specs/024 R4); the stream never ends, so it can't count.
+  const finished = mailRouteAccount(url) !== null && !isEventsRoute(url) ? beginAsking() : null
+  try {
+    return await backgroundFetch(url, init, baseUrl)
+  } finally {
+    finished?.()
+  }
+}
+
+/** `authorizedFetch` for a request nobody is waiting on, which nothing gives way to. */
+async function backgroundFetch(url: string, init: RequestInit, baseUrl: string): Promise<Response> {
   const response = await fetchWithRefresh(url, init, baseUrl)
   reportConnection(url, response)
   return response
@@ -1275,6 +1287,16 @@ export function messagePartUrl(
   return `${messageUrl(accountId, folder, uid, baseUrl)}/parts/${resolvedPartPath}${uidValidityQuery(uidValidity)}`
 }
 
+/** How a message's structure or part is asked for; `background`: fetching ahead (specs/024). */
+export interface ReadRequestOptions {
+  signal?: AbortSignal
+  background?: boolean
+}
+
+function readRequest(url: string, { signal, background }: ReadRequestOptions, baseUrl: string): Promise<Response> {
+  return background ? backgroundFetch(url, { signal, priority: 'low' }, baseUrl) : authorizedFetch(url, { signal }, baseUrl)
+}
+
 /**
  * GET .../messages/{uid}/structure?uidValidity= — headers and the MIME tree, never
  * the content (specs/017 contracts/message-parts.md). Never sets `\Seen`. 409
@@ -1285,11 +1307,11 @@ export async function fetchStructure(
   folder: string,
   uid: number,
   uidValidity?: number,
-  options: { signal?: AbortSignal } = {},
+  options: ReadRequestOptions = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<MessageStructure> {
   const url = `${messageUrl(accountId, folder, uid, baseUrl)}/structure${uidValidityQuery(uidValidity)}`
-  const response = await authorizedFetch(url, { signal: options.signal }, baseUrl)
+  const response = await readRequest(url, options, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -1309,11 +1331,11 @@ export async function fetchMessagePart(
   uid: number,
   partPath: string,
   uidValidity?: number,
-  options: { signal?: AbortSignal } = {},
+  options: ReadRequestOptions = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<FetchedPart> {
   const url = messagePartUrl(accountId, folder, uid, partPath, uidValidity, baseUrl)
-  const response = await authorizedFetch(url, { signal: options.signal }, baseUrl)
+  const response = await readRequest(url, options, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }

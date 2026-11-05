@@ -18,6 +18,8 @@ export interface ReadOptions {
   signal?: AbortSignal
   /** The cache didn't have it: a request is about to go out. */
   onRequest?: () => void
+  /** Fetching ahead: it isn't someone reading, and it gives way to those who are. */
+  background?: boolean
 }
 
 function cacheKey({ accountId, folder, uid, uidValidity }: MessageIdentity): CachedMessage | null {
@@ -26,11 +28,11 @@ function cacheKey({ accountId, folder, uid, uidValidity }: MessageIdentity): Cac
 
 export async function cachedStructure(message: MessageIdentity, options: ReadOptions = {}): Promise<MessageStructure> {
   const key = cacheKey(message)
-  const hit = key === null ? null : await readStructure(key)
+  const hit = key === null ? null : await readStructure(key, { touch: !options.background })
   if (hit !== null) return hit
   options.onRequest?.()
   const { accountId, folder, uid, uidValidity } = message
-  const structure = await fetchStructure(accountId, folder, uid, uidValidity, { signal: options.signal })
+  const structure = await fetchStructure(accountId, folder, uid, uidValidity, options)
   if (key !== null) void saveStructure(key, structure)
   return structure
 }
@@ -44,11 +46,11 @@ export async function cachedPart(
   options: ReadOptions = {},
 ): Promise<FetchedPart> {
   const key = cacheKey(message)
-  const hit = key === null ? null : await readPart(key, path)
+  const hit = key === null ? null : await readPart(key, path, { touch: !options.background })
   if (hit !== null) return hit
   options.onRequest?.()
   const { accountId, folder, uid, uidValidity } = message
-  const fetched = await fetchMessagePart(accountId, folder, uid, path, uidValidity, { signal: options.signal })
+  const fetched = await fetchMessagePart(accountId, folder, uid, path, uidValidity, options)
   if (key !== null && part?.role !== 'attachment') void savePart(key, path, fetched)
   return fetched
 }

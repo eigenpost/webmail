@@ -79,6 +79,7 @@ import {
 } from '@/components/message-list/helpers'
 import { rowKey } from '@/components/message-list/list-state'
 import type { MoveKind } from '@/components/message-list/types'
+import { loadFailureCode } from '@/lib/load-failure'
 import { readConversation, saveConversation } from '@/lib/mail-cache/store'
 import { Button } from '@/components/ui/button'
 import {
@@ -433,7 +434,7 @@ export function ConversationView({
       .catch((err: unknown) => {
         if (cancelled) return
         console.warn('Opening the conversation failed', err)
-        setLoadError({ key: anchorKey, code: err instanceof ApiError ? err.code : undefined })
+        setLoadError({ key: anchorKey, code: loadFailureCode(err) })
         if (isUidValidityChanged(err)) reportUidValidityChanged()
       })
     return () => {

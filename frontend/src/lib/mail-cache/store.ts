@@ -9,7 +9,7 @@
 import type { FetchedPart } from '@/lib/api'
 import type { ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
 import type { ListRow } from '@/components/message-list/list-state'
-import { inTransaction, readCache, withCache, type CacheDatabase, type RowsEntry, type RowsView } from './db'
+import { inTransaction, nextCacheEpoch, readCache, withCache, type CacheDatabase, type RowsEntry, type RowsView } from './db'
 
 /** Stored bytes past which the oldest-read messages go, and where that stops. */
 export const CACHE_LIMIT_BYTES = 500 * 1024 * 1024
@@ -174,12 +174,20 @@ function touchPart(key: [string, string, number, number, string]) {
   })
 }
 
-export function readStructure({ accountId, folder, uidValidity, uid }: CachedMessage): Promise<MessageStructure | null> {
+/** `touch: false` is a look that isn't someone reading: eviction's order stays. */
+export interface CacheReadOptions {
+  touch?: boolean
+}
+
+export function readStructure(
+  { accountId, folder, uidValidity, uid }: CachedMessage,
+  { touch = true }: CacheReadOptions = {},
+): Promise<MessageStructure | null> {
   return readCache(null, async (db) => {
     const key: [string, string, number, number] = [accountId, folder, uidValidity, uid]
     const entry = await db.get('structures', key)
     if (entry === undefined) return null
-    touchStructure(key)
+    if (touch) touchStructure(key)
     return entry.reply
   })
 }
@@ -191,13 +199,17 @@ export function saveStructure(message: CachedMessage, reply: MessageStructure): 
   })
 }
 
-export function readPart({ accountId, folder, uidValidity, uid }: CachedMessage, path: string): Promise<FetchedPart | null> {
+export function readPart(
+  { accountId, folder, uidValidity, uid }: CachedMessage,
+  path: string,
+  { touch = true }: CacheReadOptions = {},
+): Promise<FetchedPart | null> {
   if (isWholeMessage(path)) return Promise.resolve(null)
   return readCache(null, async (db) => {
     const key: [string, string, number, number, string] = [accountId, folder, uidValidity, uid, path]
     const entry = await db.get('parts', key)
     if (entry === undefined) return null
-    touchPart(key)
+    if (touch) touchPart(key)
     return { bytes: entry.bytes, contentType: entry.contentType }
   })
 }
@@ -228,6 +240,17 @@ async function storedBytes(db: CacheDatabase): Promise<number> {
 /** What the cache holds, in bytes. */
 export function cacheSize(): Promise<number> {
   return withCache(0, storedBytes)
+}
+
+/** Deletes everything cached for this user. Nothing is lost: the server has it all. */
+export function emptyCache(): Promise<void> {
+  return withCache(undefined, async (db) => {
+    const tx = db.transaction(STORES, 'readwrite')
+    await inTransaction(tx.done, async () => {
+      await Promise.all(STORES.map((store) => tx.objectStore(store).clear()))
+    })
+    nextCacheEpoch()
+  })
 }
 
 /** Deletes one message's structure, parts and conversation; answers the bytes freed. */

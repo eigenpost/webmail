@@ -53,8 +53,9 @@ import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-contex
 import { usePreference } from '@/hooks/use-preference'
 import { ConfirmDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { folderIgnoresReadState, inboxFolderName, junkFolderName } from '@/lib/folder-role'
+import { folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { searchOf, withSearch } from '@/lib/mail-route'
+import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
 import { dropFolderIfRenumbered, readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
 import {
   buildBulkRequest,
@@ -422,6 +423,27 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (firstPage.some((row) => row.message.previewPending)) return
     void saveFirstPage(accountId, folder, conversations ? 'conversations' : 'messages', listUidValidity, firstPage)
   }, [accountId, folder, conversations, listSettled, listUidValidity, listShown])
+
+  // The server's first page is in: the newest messages get fetched ahead (specs/024 R4), not
+  // in Drafts, whose messages get replaced. Once per first page, whatever pages follow it. It
+  // waits for the folder list, since Drafts can't be told before that.
+  const canFetchAhead =
+    folders != null &&
+    folder !== null &&
+    folderRole(folder, folders.find((candidate) => candidate.name === folder)?.attributes ?? []) !== 'drafts'
+  const fetchedAheadFor = useRef<number | null>(null)
+  useEffect(() => cancelPrefetch, [accountId, folder])
+  useEffect(() => {
+    if (folder === null || !listSettled || !canFetchAhead || fetchedAheadFor.current === list.generation) return
+    fetchedAheadFor.current = list.generation
+    prefetchFirstPage(
+      accountId,
+      folder,
+      latest.current.list.rows.flatMap(({ folder: rowFolder, message, uidValidity }) =>
+        uidValidity === undefined ? [] : [{ accountId, folder: rowFolder, uid: message.uid, uidValidity }],
+      ),
+    )
+  }, [accountId, folder, listSettled, canFetchAhead, list.generation])
 
   // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
   // page (a new folder, or a reload) starts a fresh list. A failed page keeps the

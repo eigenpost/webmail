@@ -88,6 +88,8 @@ let lastUserId: string | null = null
 let connection: Promise<CacheDatabase | null> | null = null
 let broken = false
 let logged = false
+/** Changes whenever the cache was emptied or changed hands. */
+let epoch = 0
 
 function logOnce(err: unknown) {
   if (logged) return
@@ -137,6 +139,17 @@ export function setCacheUser(next: string | null) {
   userId = next
   if (next !== null) lastUserId = next
   broken = false
+  epoch += 1
+}
+
+/** Whatever was remembered about the cache's contents holds only within one epoch. */
+export function cacheEpoch(): number {
+  return epoch
+}
+
+/** The cache was just emptied. */
+export function nextCacheEpoch() {
+  epoch += 1
 }
 
 /** Whether a read could hit: otherwise there is nothing worth waiting for. */

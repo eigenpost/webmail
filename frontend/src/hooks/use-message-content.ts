@@ -6,9 +6,11 @@
  * `components/message-content.tsx` renders it.
  */
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
-import { ApiError, downloadAuthorizedFile, fetchMessagePart, isUidValidityChanged, messagePartUrl } from '@/lib/api'
+import { downloadAuthorizedFile, fetchMessagePart, isUidValidityChanged, messagePartUrl } from '@/lib/api'
+import { loadFailureCode } from '@/lib/load-failure'
 import { cacheAvailable } from '@/lib/mail-cache/db'
 import { cachedPart, cachedStructure, type MessageIdentity, type ReadOptions } from '@/lib/mail-cache/read-through'
+import { beginAsking } from '@/lib/mail-cache/request-activity'
 import { charsetOf, dataUrlBytes, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
 import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
 import type { MailTheme } from '@/lib/sanitize-mail'
@@ -223,6 +225,8 @@ export function useMessageContent({
     }
 
     async function run() {
+      // A part's headers are in long before its bytes: fetching ahead waits for those too.
+      const finished = beginAsking()
       try {
         const structure = await cachedStructure(message, options)
         if (signal.aborted) return
@@ -233,7 +237,7 @@ export function useMessageContent({
         reportLoaded(requestFolder, requestUid)
       } catch (err) {
         if (signal.aborted) return
-        const code = err instanceof ApiError ? err.code : undefined
+        const code = loadFailureCode(err)
         setBody({
           key,
           view: {
@@ -244,6 +248,8 @@ export function useMessageContent({
         })
         if (code === 'not_found') reportNotFound(requestFolder, requestUid)
         if (isUidValidityChanged(err)) reportUidValidityChanged()
+      } finally {
+        finished()
       }
     }
 
