@@ -5,7 +5,7 @@
 
 @custom-variant dark (&:is(.dark *));
 /* Density (spec 020 R3): `data-density` on <html>, set by the preferences provider and
-   index.html's pre-paint script. Spacing only. */
+   public/theme-init.js, the pre-paint script. Spacing only. */
 @custom-variant compact (:where([data-density=compact]) &);
 /* Less motion (spec 019 R16, 020 R11): the system setting, or `data-motion=always` on
    <html> (set like `data-density`). */

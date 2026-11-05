@@ -71,6 +71,7 @@ Imapio doesn't need Cloudflare. If you put it in front:
 2. Keep `trustProxy` pointing at Caddy's network (step 5 above); the backend trusts Caddy, and
    Caddy trusts Cloudflare.
 3. Use Cloudflare's "Full (strict)" TLS mode, since Caddy has a real certificate.
+   Leave Rocket Loader, Web Analytics and other script injection off: the page's CSP blocks them.
 4. Suggested rate-limiting rule: requests to `/api/v1/auth/*` with method `POST`, per IP, e.g. 20
    per minute. It stops floods before they reach the server; Imapio's own limits
    (`limits` in `config/imapio.yaml`) still catch slow guessing of one client's password or 2FA code.

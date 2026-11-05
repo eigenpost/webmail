@@ -12,7 +12,7 @@ import { PreferencesProvider } from '@/context/preferences-provider'
 import { SessionContext, type SessionContextValue, type SessionState } from '@/context/session-context'
 import { ApiError } from '@/lib/api'
 import { LOCAL_KEY, type LocalCopy, type Preferences } from '@/lib/preferences'
-import indexHtml from '../../index.html?raw'
+import themeInit from '../../public/theme-init.js?raw'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -399,13 +399,11 @@ describe('PreferencesProvider attributes on <html>', () => {
   })
 })
 
-describe('index.html pre-paint script', () => {
-  /** Runs the inline script of index.html against the current localStorage. In the
+describe('pre-paint script', () => {
+  /** Runs public/theme-init.js against the current localStorage. In the
    * test's own realm: jsdom's script realm doesn't see the `matchMedia` stub. */
   function runPrePaint() {
-    const match = /<script>([\s\S]*?)<\/script>/.exec(indexHtml)
-    if (match === null) throw new Error('no inline script in index.html')
-    const prePaint = new Function(match[1]) as () => void
+    const prePaint = new Function(themeInit) as () => void
     prePaint()
   }
 
