@@ -444,6 +444,29 @@ func TestService_Integration_UpdateCredentialsKeepsOmittedSecrets(t *testing.T) 
 	}
 }
 
+// TestService_Integration_SignInRace runs the first sign-in race
+// (sign_in_race_test.go) against the real unique index, a few times since
+// one round can go either way, and counts the rows it left.
+func TestService_Integration_SignInRace(t *testing.T) {
+	store := integrationStore(t)
+	ctx := context.Background()
+	for round := range 5 {
+		addr := fmt.Sprintf("alice-race-%d-%d@example.com", time.Now().UnixNano(), round)
+		checkSignInRace(t, integrationService(t, store, nil), store, addr)
+
+		var users, accounts int
+		if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM users WHERE sign_in_address = $1`, addr).Scan(&users); err != nil {
+			t.Fatalf("count users: %v", err)
+		}
+		if err := store.pool.QueryRow(ctx, `SELECT count(*) FROM mail_accounts WHERE imap_username = $1`, addr).Scan(&accounts); err != nil {
+			t.Fatalf("count accounts: %v", err)
+		}
+		if users != 1 || accounts != 1 {
+			t.Fatalf("round %d: %d users and %d accounts, want one of each", round, users, accounts)
+		}
+	}
+}
+
 // TestPostgresStore_Integration_SignInAddress runs the sign-in address
 // Store contract (sign_in_address_test.go) against the real schema: set,
 // find, a clash on the unique index, and unset users never clashing.

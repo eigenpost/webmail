@@ -139,6 +139,12 @@ func TestEvents_StreamsEvents(t *testing.T) {
 	if got := readBlock(t, r); got != want {
 		t.Fatalf("event block = %q, want %q", got, want)
 	}
+
+	fake.events <- live.Event{ID: 43, Type: live.EventRemoved, Data: live.UIDsData{Folder: "INBOX", UIDs: []uint32{7}, Exists: 0}}
+	want = "id: 43\nevent: removed\ndata: {\"folder\":\"INBOX\",\"uids\":[7],\"exists\":0}\n"
+	if got := readBlock(t, r); got != want {
+		t.Fatalf("event block = %q, want %q", got, want)
+	}
 }
 
 // TestEvents_StreamOpensWhileUnreachable is the contract vector "Stream

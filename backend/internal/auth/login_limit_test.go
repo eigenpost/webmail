@@ -327,3 +327,64 @@ func TestTwoFactorLimitDisabled(t *testing.T) {
 		t.Fatalf("right code: %v", err)
 	}
 }
+
+// TestIPKey is contracts/essentials.md §5's table, plus what can't be a key.
+func TestIPKey(t *testing.T) {
+	tests := []struct {
+		client string
+		want   string
+	}{
+		{client: "192.0.2.7", want: "ip:192.0.2.7"},
+		{client: "::ffff:192.0.2.7", want: "ip:192.0.2.7"},
+		{client: "2001:db8:1:2:aaaa::1", want: "ip:2001:db8:1:2::/64"},
+		{client: "2001:db8:1:2:bbbb::9", want: "ip:2001:db8:1:2::/64"},
+		{client: "2001:db8:1:3::1", want: "ip:2001:db8:1:3::/64"},
+		{client: "fe80::1%eth0", want: "ip:fe80::/64"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.client, func(t *testing.T) {
+			if got := ipKey(netip.MustParseAddr(tt.client)); got != tt.want {
+				t.Fatalf("ipKey(%s) = %q, want %q", tt.client, got, tt.want)
+			}
+		})
+	}
+	t.Run("no address", func(t *testing.T) {
+		if got := ipKey(netip.Addr{}); got != "" {
+			t.Fatalf("ipKey(zero) = %q, want none", got)
+		}
+	})
+}
+
+// TestLoginLimitSharedAcrossThePrefix: one IPv6 /64 is one client; another
+// /64, and an IPv4 address in its mapped and plain forms, are counted apart.
+func TestLoginLimitSharedAcrossThePrefix(t *testing.T) {
+	tests := []struct {
+		name    string
+		failing []string
+		next    string
+		refused bool
+	}{
+		{name: "same /64", failing: []string{"2001:db8:1:2:aaaa::1", "2001:db8:1:2:bbbb::9"}, next: "2001:db8:1:2:cccc::3", refused: true},
+		{name: "another /64", failing: []string{"2001:db8:1:2:aaaa::1", "2001:db8:1:2:bbbb::9"}, next: "2001:db8:1:3::1"},
+		{name: "IPv4 and its mapped form are one client", failing: []string{"192.0.2.7", "::ffff:192.0.2.7"}, next: "192.0.2.7", refused: true},
+		{name: "IPv4 stays per address", failing: []string{"192.0.2.7", "192.0.2.7"}, next: "192.0.2.8"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			l := newLimitedService(t, limits(2, 2))
+			l.conn.err = errRejected
+			for i, client := range tt.failing {
+				email := fmt.Sprintf("user%d@example.com", i)
+				if err := l.login(email, netip.MustParseAddr(client)); !errors.Is(err, ErrInvalidCredentials) {
+					t.Fatalf("%s from %s: %v", email, client, err)
+				}
+			}
+			err := l.login("bob@example.com", netip.MustParseAddr(tt.next))
+			if tt.refused {
+				wantTooMany(t, err, 15*time.Minute)
+			} else if !errors.Is(err, ErrInvalidCredentials) {
+				t.Fatalf("from %s: error = %v, want it to reach the server", tt.next, err)
+			}
+		})
+	}
+}

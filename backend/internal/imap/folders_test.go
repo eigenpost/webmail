@@ -918,3 +918,25 @@ func TestListFolders_SubscriptionKnown(t *testing.T) {
 		})
 	}
 }
+
+// TestListFolders_UIDNext (specs/023 contracts/essentials.md §4): UIDNEXT
+// from STATUS reaches the folder; 0 when the server didn't answer it.
+func TestListFolders_UIDNext(t *testing.T) {
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	_, s := connectFakeSession(t, ctx, withFolders([]fakeFolder{
+		{Name: "INBOX", Delimiter: "/", UIDValidity: 1, StatusUIDNext: 42},
+		{Name: "Work", Delimiter: "/", UIDValidity: 2},
+	}))
+	folders, _, err := s.ListFolders(ctx)
+	if err != nil {
+		t.Fatalf("ListFolders() error = %v", err)
+	}
+	got := map[string]uint32{}
+	for _, f := range folders {
+		got[f.Name] = f.UIDNext
+	}
+	if got["INBOX"] != 42 || got["Work"] != 0 {
+		t.Fatalf("uidNext = %v, want INBOX 42 and Work 0", got)
+	}
+}
