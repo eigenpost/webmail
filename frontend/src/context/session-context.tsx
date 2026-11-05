@@ -15,6 +15,7 @@
  */
 import { createContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@/lib/api'
+import { setCacheUser, wipeCaches } from '@/lib/mail-cache/db'
 
 export type SessionState =
   | { status: 'loading' }
@@ -53,6 +54,20 @@ export interface SessionContextValue {
 
 export const SessionContext = createContext<SessionContextValue | undefined>(undefined)
 
+/** Nobody is signed in: the local mail cache goes before the sign-in screen shows (specs/024
+ * SC-006). Without IndexedDB there is nothing to wait for. */
+function endSession(setSession: (update: (previous: SessionState) => SessionState) => void) {
+  if (typeof indexedDB === 'undefined') {
+    setCacheUser(null)
+    setSession(() => ({ status: 'unauthenticated' }))
+    return
+  }
+  setSession(() => ({ status: 'loading' }))
+  void wipeCaches().then(() => {
+    setSession((previous) => (previous.status === 'loading' ? { status: 'unauthenticated' } : previous))
+  })
+}
+
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ status: 'loading' })
   const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
@@ -80,7 +95,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       onExpired: () => {
         setAccessToken(null)
-        setSession({ status: 'unauthenticated' })
+        endSession(setSession)
         setActiveAccountId(null)
       },
     })
@@ -97,6 +112,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       .then((response) => {
         if (cancelled) return
         setAccessToken(response.accessToken)
+        setCacheUser(response.userId)
         setSession({
           status: 'authenticated',
           userId: response.userId,
@@ -108,7 +124,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (cancelled) return
         setAccessToken(null)
         if (err instanceof ApiError && err.status === 401) {
-          setSession({ status: 'unauthenticated' })
+          endSession(setSession)
           return
         }
         // Any other failure (offline, 5xx) says nothing about the session: protected
@@ -133,6 +149,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       session,
       activeAccountId,
       setAuthenticated: (userId, isAdministrator, twoFactorEnabled) => {
+        setCacheUser(userId)
         setSession({ status: 'authenticated', userId, isAdministrator, twoFactorEnabled })
       },
       setTwoFactorPending: (pendingLoginToken) => {
@@ -140,7 +157,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       },
       setUnauthenticated: () => {
         setAccessToken(null)
-        setSession({ status: 'unauthenticated' })
+        endSession(setSession)
         setActiveAccountId(null)
       },
       setActiveAccountId: (id) => {

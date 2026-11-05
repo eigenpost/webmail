@@ -13,6 +13,11 @@
  * card replying to another member hides its trailing quote behind `•••` (research R5). The
  * toolbar acts on the conversation (contracts/conversations.md "Actions"): Archive, Delete
  * and Move take the members in the folder read; read state and flags take them all.
+ *
+ * A message doesn't wait for its conversation (specs/024 R6): the row's envelope is enough
+ * for the anchor's card, which loads at once. The lookup runs beside it, from the local cache
+ * and then the server, and the other members join without moving the anchor. Reading marks
+ * and actions wait for the members they apply to.
  */
 import {
   Fragment,
@@ -20,6 +25,7 @@ import {
   useEffect,
   useEffectEvent,
   useImperativeHandle,
+  useLayoutEffect,
   useRef,
   useState,
   type Ref,
@@ -53,7 +59,7 @@ import {
   isUidValidityChangedResult,
   setMessageFlags,
 } from '@/lib/api'
-import type { ApiErrorCode, ConversationMember, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import type { ApiErrorCode, ConversationMember, Envelope, Folder, MessageRef, SpecialFolders } from '@/lib/api-types'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
@@ -73,6 +79,7 @@ import {
 } from '@/components/message-list/helpers'
 import { rowKey } from '@/components/message-list/list-state'
 import type { MoveKind } from '@/components/message-list/types'
+import { readConversation, saveConversation } from '@/lib/mail-cache/store'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -129,14 +136,32 @@ function lastReference(references: string | undefined): string {
 /** The open conversation: its members, which cards are expanded, which members it has
  * shown before (a refetch expands only new ones by the opening rule), how many of the
  * newest show, and the collapsed cards "N more" revealed. `key` is the message it was
- * opened for. */
+ * opened for; `source` is where the members came from (`row`: only the anchor, from the
+ * list's row). */
 interface OpenConversation {
   key: string
+  source: 'row' | 'cache' | 'server'
   members: ConversationMember[]
   expanded: ReadonlySet<string>
   known: ReadonlySet<string>
   shown: number
   revealed: ReadonlySet<string>
+}
+
+/** The conversation as far as the list's row knows it: the anchor alone. Its flags aren't
+ * known here, so it counts as read until the members arrive. */
+function rowConversation(key: string, anchor: MessageRef, envelope: Envelope): OpenConversation {
+  const member: ConversationMember = {
+    ...anchor,
+    envelope,
+    flags: ['\\Seen'],
+    snippet: '',
+    hasAttachments: false,
+    messageId: '',
+    inReplyTo: '',
+  }
+  const only = new Set([memberKey(member)])
+  return { key, source: 'row', members: [member], expanded: only, known: only, shown: CARDS_SHOWN, revealed: new Set<string>() }
 }
 
 /** One entry of the card list: a card, or a run of collapsed cards folded into "N more". */
@@ -263,6 +288,17 @@ export function ConversationView({
 
   const [conversation, setConversation] = useState<OpenConversation | null>(null)
   const [loadError, setLoadError] = useState<{ key: string; code: ApiErrorCode | undefined } | null>(null)
+  // The row is here: the anchor's card shows in this very render, before any answer.
+  if (
+    anchorKey !== null &&
+    conversation?.key !== anchorKey &&
+    envelope !== undefined &&
+    anchorFolder !== null &&
+    anchorUid !== null &&
+    anchorUidValidity !== undefined
+  ) {
+    setConversation(rowConversation(anchorKey, { folder: anchorFolder, uid: anchorUid, uidValidity: anchorUidValidity }, envelope))
+  }
   const open = conversation !== null && conversation.key === anchorKey ? conversation : null
   const error = loadError !== null && loadError.key === anchorKey ? loadError : null
 
@@ -310,6 +346,12 @@ export function ConversationView({
   const scrollerRef = useRef<HTMLDivElement>(null)
   const focusCard = useRef<string | null>(null)
   const scrolledFor = useRef<string | null>(null)
+  // The anchor's body showed, for this conversation: from then on it is being read.
+  const anchorRead = useRef<string | null>(null)
+  // Where the anchor's card stood before members joined, to put it back.
+  const pinnedTop = useRef<number | null>(null)
+  // Cards whose bodies loaded before the server named the members and their flags.
+  const loadedEarly = useRef(new Set<string>())
 
   const isUnread = useCallback(
     (member: ConversationMember) =>
@@ -318,10 +360,28 @@ export function ConversationView({
   )
 
   const reportUidValidityChanged = useEffectEvent(() => onUidValidityChanged?.())
-  const opening = useEffectEvent((key: string, members: ConversationMember[]) => {
-    setLoadError(null)
+  /** The anchor's card, measured from the top of the card list; null when it isn't shown. */
+  function anchorTop(): number | null {
+    const item = anchorFolder === null || anchorUid === null ? undefined : cardItems.current.get(rowKey(anchorFolder, anchorUid))
+    const scroller = scrollerRef.current
+    return item === undefined || scroller === null ? null : item.getBoundingClientRect().top - scroller.getBoundingClientRect().top
+  }
+
+  const opening = useEffectEvent((key: string, members: ConversationMember[], source: 'cache' | 'server') => {
+    // The cache only fills in for what hasn't been answered yet.
+    const shown = latest.current
+    if (source === 'cache' && shown !== null && shown.key === key && shown.source !== 'row') return
+    if (source === 'server') setLoadError(null)
+    // Someone is reading (the anchor's body showed, or they scrolled): it stays where it is,
+    // and the opening scroll is off. Before that, the card to start at can still be chosen.
+    const reading = anchorRead.current === key || (scrollerRef.current?.scrollTop ?? 0) > 0 || scrolledFor.current === key
+    if (reading) {
+      pinnedTop.current = anchorTop()
+      scrolledFor.current = key
+    }
     setConversation((previous) => {
       const same = previous !== null && previous.key === key
+      if (source === 'cache' && same && previous.source !== 'row') return previous
       const present = new Set(members.map(memberKey))
       const expanded = new Set(same ? [...previous.expanded].filter((k) => present.has(k)) : [])
       members.forEach((member, index) => {
@@ -331,6 +391,7 @@ export function ConversationView({
       })
       return {
         key,
+        source,
         members,
         expanded,
         known: present,
@@ -343,6 +404,8 @@ export function ConversationView({
   // Another message opened: what was set for the last one goes.
   useEffect(() => {
     keptUnread.current = false
+    loadedEarly.current.clear()
+    anchorRead.current = null
     setActionPending(false)
     setConfirmDeleteOpen(false)
     const timers = readTimers.current
@@ -355,9 +418,17 @@ export function ConversationView({
   useEffect(() => {
     if (anchorKey === null || anchorFolder === null || anchorUid === null) return
     let cancelled = false
+    let answered = false
+    if (anchorUidValidity !== undefined) {
+      void readConversation(accountId, anchorFolder, anchorUid, anchorUidValidity).then((cached) => {
+        if (!cancelled && !answered && cached !== null) opening(anchorKey, cached.members, 'cache')
+      })
+    }
     fetchConversation(accountId, anchorFolder, anchorUid, anchorUidValidity)
       .then((response) => {
-        if (!cancelled) opening(anchorKey, response.members)
+        answered = true
+        if (anchorUidValidity !== undefined) void saveConversation(accountId, anchorFolder, anchorUid, anchorUidValidity, response)
+        if (!cancelled) opening(anchorKey, response.members, 'server')
       })
       .catch((err: unknown) => {
         if (cancelled) return
@@ -369,6 +440,24 @@ export function ConversationView({
       cancelled = true
     }
   }, [accountId, anchorKey, anchorFolder, anchorUid, anchorUidValidity, refreshKey])
+
+  // Members joined: the anchor's card goes back to where it was.
+  useLayoutEffect(() => {
+    const before = pinnedTop.current
+    const scroller = scrollerRef.current
+    if (before === null || scroller === null) return
+    pinnedTop.current = null
+    const now = anchorTop()
+    if (now !== null && now !== before) scroller.scrollTop += now - before
+  })
+
+  // The server has named the members: cards that loaded before that count as loaded now.
+  useEffect(() => {
+    if (open?.source !== 'server' || loadedEarly.current.size === 0) return
+    const early = loadedEarly.current
+    loadedEarly.current = new Set()
+    for (const member of open.members) if (early.has(memberKey(member))) handleCardLoaded(member)
+  })
 
   const members = open?.members ?? []
   const memberKeys = members.map(memberKey)
@@ -400,6 +489,10 @@ export function ConversationView({
     const next = patch(now.members)
     // Seen at once by another change landing before the next render.
     latest.current = { ...now, members: next }
+    // The next visit starts from these flags, not the ones it was opened with.
+    if (anchorFolder !== null && anchorUid !== null && anchorUidValidity !== undefined) {
+      void saveConversation(accountId, anchorFolder, anchorUid, anchorUidValidity, { members: next })
+    }
     setConversation((previous) =>
       previous !== null && previous.key === now.key ? { ...previous, members: patch(previous.members) } : previous,
     )
@@ -413,6 +506,11 @@ export function ConversationView({
 
   /** A card's body loaded: mark it read now, after `markReadSeconds`, or never (spec 020 R11). */
   function handleCardLoaded(member: ConversationMember) {
+    if (anchorKey !== null && member.folder === anchorFolder && member.uid === anchorUid) anchorRead.current = anchorKey
+    if (latest.current?.source !== 'server') {
+      loadedEarly.current.add(memberKey(member))
+      return
+    }
     if (markRead === 'manual' || !isUnread(member)) return
     const key = memberKey(member)
     if (markRead === 'open') {
@@ -670,7 +768,8 @@ export function ConversationView({
   // expanded one, scrolls to the top of the card list. At once, never smoothly.
   useEffect(() => {
     const scroller = scrollerRef.current
-    if (open === null || scroller === null || scrolledFor.current === open.key) return
+    // The row's one card is at the top already; the members decide once they are in.
+    if (open === null || open.source === 'row' || scroller === null || scrolledFor.current === open.key) return
     scrolledFor.current = open.key
     const target = visible.find(isUnread) ?? visible.findLast((member) => expanded.has(memberKey(member)))
     const item = target === undefined ? undefined : cardItems.current.get(memberKey(target))
@@ -681,7 +780,7 @@ export function ConversationView({
 
   // Here, above the early returns, as hooks must be.
   useImperativeHandle(ref, () => {
-    const acts = open !== null && !isGone && !listSelecting && !actionPending
+    const acts = open !== null && open.source !== 'row' && !isGone && !listSelecting && !actionPending
     return {
       reply: () => newestExpanded()?.reply(),
       replyAll: () => newestExpanded()?.replyAll(),
@@ -743,7 +842,7 @@ export function ConversationView({
       value: candidate.name,
       label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
     }))
-  const disabled = actionPending || open === null
+  const disabled = actionPending || open === null || open.source === 'row'
   const conversationGroup: PaneAction[] = [
     specialFolders?.archive
       ? paneCommand(

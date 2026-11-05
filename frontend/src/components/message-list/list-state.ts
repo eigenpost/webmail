@@ -17,6 +17,12 @@
  * page or a row inserted under a different value, or an action answered with
  * `uid_validity_changed`, empties the list and sets `stale`: the UIDs it held no
  * longer name the same messages, and the owner reloads the list (a new generation).
+ *
+ * `cachedPage` paints what the local cache held (specs/024) until the first server page
+ * replaces it on the same generation, so selection and the active row carry over for the
+ * rows still there. Until then nothing loads on (`hasMore` is false): the server page's
+ * own cursor comes first. A different UIDVALIDITY in that page drops the cached rows and
+ * whatever was selected among them.
  */
 import type { BulkTarget, MessageRef, MessageSummary } from '@/lib/api-types'
 import type { AfterMove } from '@/lib/preferences'
@@ -72,6 +78,8 @@ export interface ListState {
   /** The folder the rows belong to, set by `reset`; `null` for search results. Until
    * the owner resets on a folder change, the rows are the previous folder's. */
   folder: string | null
+  /** `rows` are the local cache's, waiting for the server's first page. */
+  fromCache: boolean
 }
 
 export type ListEvent =
@@ -82,6 +90,8 @@ export type ListEvent =
    * from the response. */
   | { type: 'pageLoaded'; generation: number; rows: ListRow[]; hasMore: boolean; uidValidity?: number; cursor?: string }
   | { type: 'pageFailed'; generation: number; error: Error }
+  /** The local cache's first page, shown unless the server has answered. */
+  | { type: 'cachedPage'; generation: number; rows: ListRow[]; uidValidity: number }
   /** Previews for `uids` of `folder`; a uid missing from `previews` gets an empty one. */
   | { type: 'previewsLoaded'; generation: number; folder: string; previews: Record<number, string>; uids: number[] }
   /** Rows to insert at their sorted position (live inserts, undo restores). Dropped
@@ -128,6 +138,7 @@ export function initialListState(generation = 0, folder: string | null = null): 
     uidValidity: null,
     stale: false,
     folder,
+    fromCache: false,
   }
 }
 
@@ -211,6 +222,48 @@ function normalize(state: ListState): ListState {
   return { ...state, selection, activeKey }
 }
 
+/** The previews already known for the rows shown, by key: they never change for a UID, so
+ * a server page's pending rows keep them instead of flashing back to pending. */
+export function knownPreviews(state: ListState): Map<string, string> {
+  const known = new Map<string, string>()
+  for (const row of state.rows) {
+    const { previewPending, snippet } = displayMessage(state.previews, row)
+    if (!previewPending && snippet !== '') known.set(keyOf(row), snippet)
+  }
+  return known
+}
+
+/** The first server page over cached rows: its rows replace them all. */
+function replaceCachedPage(state: ListState, event: Extract<ListEvent, { type: 'pageLoaded' }>): ListState {
+  if (changesUidValidity(state, event.uidValidity)) {
+    return listReducer(initialListState(state.generation, state.folder), event)
+  }
+  const known = knownPreviews(state)
+  const rows = [...new Map(event.rows.map((row) => [keyOf(row), row])).values()]
+  const previews: ListState['previews'] = {}
+  for (const row of rows) {
+    const key = keyOf(row)
+    const preview = known.get(key)
+    if (row.message.previewPending) previews[key] = preview ?? null
+  }
+  const last = event.rows[event.rows.length - 1]
+  return normalize({
+    ...state,
+    rows,
+    previews,
+    fromCache: false,
+    uidValidity: event.uidValidity ?? state.uidValidity,
+    pages: {
+      before: last ? last.message.uid : null,
+      beforeDate: last ? last.message.envelope.date : null,
+      hasMore: event.hasMore,
+      loading: false,
+      error: null,
+      ...(event.cursor !== undefined ? { cursor: event.cursor } : {}),
+    },
+  })
+}
+
 function markPending(previews: Record<string, string | null>, rows: ListRow[]): Record<string, string | null> {
   const pending = rows.filter((row) => row.message.previewPending)
   if (pending.length === 0) return previews
@@ -250,6 +303,7 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
 
     case 'pageLoaded': {
       if (event.generation !== state.generation) return state
+      if (state.fromCache) return replaceCachedPage(state, event)
       if (changesUidValidity(state, event.uidValidity)) return staleList(state)
       const present = new Set(state.rows.map(keyOf))
       const added: ListRow[] = []
@@ -279,6 +333,19 @@ export function listReducer(state: ListState, event: ListEvent): ListState {
     case 'pageFailed':
       if (event.generation !== state.generation) return state
       return { ...state, pages: { ...state.pages, loading: false, error: event.error } }
+
+    case 'cachedPage':
+      if (event.generation !== state.generation || state.rows.length > 0) return state
+      // Answered already: a page (even an empty one) outranks the cache; a failure doesn't.
+      if (!state.pages.loading && state.pages.error === null) return state
+      return normalize({
+        ...state,
+        rows: event.rows,
+        previews: markPending({}, event.rows),
+        uidValidity: event.uidValidity,
+        fromCache: true,
+        pages: { ...state.pages, hasMore: false },
+      })
 
     case 'previewsLoaded': {
       if (event.generation !== state.generation) return state

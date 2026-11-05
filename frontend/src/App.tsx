@@ -80,6 +80,7 @@ import { accountAddress } from '@/lib/account-address'
 import { readLastFolder, storeLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl, storeLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
+import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
 
@@ -376,11 +377,24 @@ function MailboxView({
       return
     }
     let cancelled = false
+    let answered = false
+    let painted = false
+    // A reload opens the message from its cached row, without waiting for the reply below
+    // (specs/024); the reply still decides whether it exists.
+    void readCachedRow(accountId, urlFolder, urlUid, urlUidValidity).then((cached) => {
+      if (cancelled || answered || cached === null) return
+      painted = true
+      setSelectedMessage(cached)
+      selectedRef.current = cached
+    })
     listMessagesByUid(accountId, urlFolder, [urlUid])
       .then(({ messages, uidValidity }) => {
         if (cancelled) return
+        answered = true
         const message = messages.find((m) => m.uid === urlUid)
         if (uidValidity !== urlUidValidity || !message) {
+          setSelectedMessage(null)
+          selectedRef.current = null
           setMissingMessage(MESSAGE_NOT_FOUND)
           return
         }
@@ -391,7 +405,8 @@ function MailboxView({
       .catch((err: unknown) => {
         if (cancelled) return
         console.warn('Opening the message in the URL failed', err)
-        setMissingMessage(openErrorText(err))
+        answered = true
+        if (!painted) setMissingMessage(openErrorText(err))
       })
     return () => {
       cancelled = true
