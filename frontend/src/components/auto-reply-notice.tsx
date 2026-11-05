@@ -1,72 +1,51 @@
 /**
  * The mail screen's "Auto-reply on" line (specs/023 FR-003, contracts/ui.md): shown at the top
- * of the list pane while the open account's auto-reply is on and not ended, with Turn off.
- * It is a setting the person chose, not a 014 condition, so it never goes in the top banner.
+ * of the list pane while the open account's auto-reply is on and not ended, with a way to its
+ * settings. It is a setting the person chose, not a 014 condition, so it never goes in the top
+ * banner.
  */
 import { useState } from 'react'
+import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
-import { useNotify } from '@/context/notify-context'
 import { useAutoReply } from '@/hooks/use-auto-reply'
-import { saveAutoReply } from '@/lib/api'
-import type { AutoReply, AutoReplyInput } from '@/lib/api-types'
 import { formatCalendarDay } from '@/lib/format-date'
 
-function inputOf(reply: Extract<AutoReply, { available: true }>, on: boolean): AutoReplyInput {
-  const input: AutoReplyInput = { on, subject: reply.subject, body: reply.body, days: reply.days }
-  if (reply.start) input.start = reply.start
-  if (reply.end) input.end = reply.end
-  return input
-}
+/** Accounts whose line was dismissed. Outside the component so it stays hidden when the mailbox
+ * remounts (Settings and back, switching account); a page refresh brings it back. */
+const dismissed = new Set<string>()
 
 export function AutoReplyNotice({ accountId }: { accountId: string }) {
-  const { data, setData } = useAutoReply(accountId)
-  const notify = useNotify()
-  const [pending, setPending] = useState(false)
+  const { data } = useAutoReply(accountId)
+  const navigate = useNavigate()
+  const [hidden, setHidden] = useState(() => dismissed.has(accountId))
 
-  if (!data || !data.available || !data.on || data.ended) return null
-  const reply = data
-
-  async function turnOff() {
-    setPending(true)
-    try {
-      setData(await saveAutoReply(accountId, inputOf(reply, false)))
-      notify({
-        tone: 'neutral',
-        text: 'Auto-reply off',
-        action: {
-          label: 'Undo',
-          onAction: () => {
-            saveAutoReply(accountId, inputOf(reply, true))
-              .then(setData)
-              .catch((err: unknown) => {
-                console.warn('auto-reply not turned back on', err)
-                notify({ tone: 'danger', text: 'Auto-reply not turned back on' })
-              })
-          },
-        },
-      })
-    } catch (err) {
-      console.warn('auto-reply not turned off', err)
-      notify({ tone: 'danger', text: 'Auto-reply not turned off' })
-    } finally {
-      setPending(false)
-    }
-  }
+  if (hidden || !data || !data.available || !data.on || data.ended) return null
 
   return (
-    <div role="status" className="flex items-center justify-between gap-2 border-b p-2 text-xs text-muted-foreground">
-      <span className="min-w-0 wrap-break-word">
-        {reply.scheduled && reply.start ? `Auto-reply from ${formatCalendarDay(reply.start)}` : 'Auto-reply on'}
+    <div role="status" className="flex items-center justify-between gap-1 border-b p-2 text-xs text-muted-foreground">
+      <span className="min-w-0 flex-1 wrap-break-word">
+        {data.scheduled && data.start ? `Auto-reply from ${formatCalendarDay(data.start)}` : 'Auto-reply on'}
       </span>
       <Button
         type="button"
         variant="ghost"
         size="xs"
-        disabled={pending}
-        onClick={() => void turnOff()}
+        onClick={() => void navigate('/settings/auto-reply')}
+        className="shrink-0 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary"
+      >
+        Settings
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="xs"
+        onClick={() => {
+          dismissed.add(accountId)
+          setHidden(true)
+        }}
         className="shrink-0 text-muted-foreground hover:text-foreground"
       >
-        Turn off
+        Dismiss
       </Button>
     </div>
   )
