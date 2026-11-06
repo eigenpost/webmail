@@ -1,5 +1,7 @@
-# Production site (spec 016, T014). IMAPIO_SITE is the public address, e.g. mail.example.com;
-# Caddy gets and renews its certificate. "localhost" uses Caddy's own CA for local trials.
+# Optional HTTPS in front of the backend, for a server with no proxy of its own
+# (compose.prod.yaml's `caddy` profile; docs/deploy.md). The backend serves the app and sets the
+# page's headers; Caddy only gets the certificate, adds HSTS and compresses API replies.
+# IMAPIO_SITE is the public address, e.g. mail.example.com; "localhost" uses Caddy's own CA.
 {
 	# Optional: behind Cloudflare. Uncomment and paste Cloudflare's current ranges
 	# (https://www.cloudflare.com/ips/) so Caddy passes the real client IP on.
@@ -14,35 +16,9 @@
 
 	header {
 		Strict-Transport-Security "max-age=31536000"
-		X-Content-Type-Options nosniff
-		Referrer-Policy no-referrer
-		X-Frame-Options DENY
 		-Server
 	}
 
-	# specs/024 contracts/cache.md. API replies keep their own. Mail frames inherit this, so remote
-	# images and styles stay allowed for "Load images"; each frame's own CSP blocks them until then.
-	@page not path /api/*
-	header @page Content-Security-Policy "default-src 'none'; script-src 'self'; connect-src 'self'; style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: https: http:; font-src 'self' data: https: http:; frame-src 'self' blob:; object-src 'none'; base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
-
-	handle /api/* {
-		# Caddy replaces any X-Forwarded-For from untrusted clients with the real one.
-		reverse_proxy backend:8080
-	}
-
-	# Build output: names carry a content hash, so a file never changes. Missing is a 404, not
-	# index.html, which a browser would then keep for a year under that name.
-	handle /assets/* {
-		header Cache-Control "public, max-age=31536000, immutable"
-		root * /srv
-		file_server
-	}
-
-	# Everything else checks back, so an update reaches a browser on its next load.
-	handle {
-		header Cache-Control "no-cache"
-		root * /srv
-		try_files {path} /index.html
-		file_server
-	}
+	# Caddy replaces any X-Forwarded-For from untrusted clients with the real one.
+	reverse_proxy backend:8080
 }
