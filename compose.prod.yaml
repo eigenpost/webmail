@@ -50,6 +50,10 @@ services:
     # Loopback by default: Docker-published ports skip the host firewall.
     ports:
       - "${IMAPIO_PUBLISH:-127.0.0.1:8090}:8080"
+    # A mail server on this same machine: its name often maps to 127.0.1.1 in the host's
+    # /etc/hosts, and Docker's DNS hands that to the container, which then dials itself.
+    extra_hosts:
+      - "${IMAPIO_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: unless-stopped

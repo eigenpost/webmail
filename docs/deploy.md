@@ -48,6 +48,15 @@ mail.example.com {
 Other proxies must not buffer `/api/.../events`, the live update stream (nginx:
 `proxy_buffering off` for that path), and must pass the client address in `X-Forwarded-For`.
 
+## Mail server on the same machine
+
+The machine's name often maps to `127.0.1.1` in its own `/etc/hosts`, and Docker's DNS passes that
+on, so the backend ends up dialing itself: sign-in fails with `imap_unavailable` and the log says
+`dial tcp 127.0.1.1:993: connection refused`. Set `IMAPIO_LOCAL_MAIL_HOST` to the mail server's name
+in `.env.prod`, and the backend reaches it through the Docker host. The mail server must accept
+connections from Docker's networks. It then sees every Imapio user coming from one address, so
+exempt that address from any automatic ban on failed logins.
+
 ## Day to day
 
 | Task | Command |
