@@ -1,4 +1,4 @@
-import { useCallback, useContext, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useLayoutEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { createPortal } from 'react-dom'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
@@ -34,7 +34,8 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   // The message shown, for the Z shortcut, and the ids whose action already ran (an
   // action runs once, from its button or from Z).
   const shownRef = useRef<NoticeSlotMessage | null>(null)
-  useEffect(() => {
+  // During commit, so a message on screen is always one Z can act on.
+  useLayoutEffect(() => {
     shownRef.current = shown
   }, [shown])
   const ran = useRef(new Set<number>())
