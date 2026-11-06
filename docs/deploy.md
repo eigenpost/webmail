@@ -102,11 +102,25 @@ Imapio doesn't need Cloudflare. If you put it in front:
 
 1. Make your proxy trust Cloudflare's current ranges (<https://www.cloudflare.com/ips/>) and take the
    client address from `CF-Connecting-IP`. With the bundled Caddy, uncomment the `servers` block in
-   `docker/Caddyfile` and paste the ranges there.
+   `docker/Caddyfile` and paste the ranges there. With your own Caddy, one site can do it without
+   touching the others; refusing everyone else is what makes the header safe to believe:
+
+   ```caddyfile
+   mail.example.com {
+   	@not_cloudflare not remote_ip 173.245.48.0/20 2400:cb00::/32 # every current range
+   	abort @not_cloudflare
+   	reverse_proxy 127.0.0.1:8090 {
+   		header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+   	}
+   }
+   ```
+
+   Cloudflare's ranges change rarely, but a new one would be refused until it's added.
 2. Keep `trustProxy` pointing at your proxy (step 5 above); the backend trusts the proxy, and the
    proxy trusts Cloudflare.
 3. Use Cloudflare's "Full (strict)" TLS mode, since the proxy has a real certificate.
    Leave Rocket Loader, Web Analytics and other script injection off: the page's CSP blocks them.
+   Cloudflare ends HTTPS at its edge, so it can read what passes through, passwords and mail included.
 4. Suggested rate-limiting rule: requests to `/api/v1/auth/*` with method `POST`, per IP, e.g. 20
    per minute. It stops floods before they reach the server; Imapio's own limits
    (`limits` in `config/imapio.yaml`) still catch slow guessing of one client's password or 2FA code.
