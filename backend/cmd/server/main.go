@@ -21,6 +21,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/live"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/imapio/backend/internal/web"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -380,7 +381,19 @@ func main() {
 		addr = ":8080"
 	}
 
-	srv := api.NewServer(addr, api.WithCORS(mux))
+	// The built frontend, when IMAPIO_WEB_DIR names it (the production image); in development
+	// Vite serves it instead. Registered last as the catch-all, so every API route above wins.
+	if webDir := os.Getenv("IMAPIO_WEB_DIR"); webDir != "" {
+		site, err := web.Handler(webDir)
+		if err != nil {
+			logger.Error("cannot serve the frontend (IMAPIO_WEB_DIR)", "error", err)
+			os.Exit(1)
+		}
+		mux.Handle("/", site)
+		logger.Info("serving the frontend", "dir", webDir)
+	}
+
+	srv := api.NewServer(addr, web.SecurityHeaders(api.WithCORS(mux)))
 
 	if hub != nil {
 		// Live-event streams never finish by themselves, so Shutdown would
