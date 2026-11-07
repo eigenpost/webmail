@@ -23,8 +23,8 @@ Prereqs: Go 1.25+, Node 22+, [pnpm](https://pnpm.io/).
 pnpm install
 
 # run backend and frontend dev servers (separate terminals)
-make dev-backend    # http://localhost:8080
-make dev-frontend   # http://localhost:5173
+make dev-backend    # open http://localhost:8080
+make dev-frontend   # Vite, behind the backend
 ```
 
 Other common tasks:
@@ -46,8 +46,9 @@ make down    # stop everything except the database (make db-down stops it)
 ```
 
 Each stack is its own compose project (`database/`, `mail/`, `backend/`, `frontend/`),
-joined on the `imapio` network. Frontend at http://localhost:5173, backend at
-http://localhost:8080; both hot-reload. Greenmail, a disposable IMAP server, is on
+joined on the `imapio` network. Open http://localhost:8080: the backend answers the API
+and proxies the page to Vite, which keeps `:5173` only for its hot reload socket. Both
+hot-reload. Greenmail, a disposable IMAP server, is on
 `localhost:3143` (`test` / `testpass`); in the app, sign in with host `greenmail`,
 port 3143, no TLS. `make test-integration` runs the integration tests in their own
 stack (`backend/compose.test.yaml`), which publishes no ports.

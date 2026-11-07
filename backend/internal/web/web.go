@@ -39,7 +39,7 @@ func Handler(dir string) (http.Handler, error) {
 		return nil, err
 	}
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		if r.URL.Path == "/api" || strings.HasPrefix(r.URL.Path, "/api/") {
+		if isAPIPath(r.URL.Path) {
 			http.NotFound(w, r)
 			return
 		}
@@ -66,6 +66,11 @@ func Handler(dir string) (http.Handler, error) {
 			http.Error(w, "not found", http.StatusNotFound)
 		}
 	}), nil
+}
+
+// isAPIPath reports whether p belongs to the API. An unknown API path is a 404, never the app's page.
+func isAPIPath(p string) bool {
+	return p == "/api" || strings.HasPrefix(p, "/api/")
 }
 
 // serveFile serves name from root, or its gzipped copy (name.gz, made at build time) when the

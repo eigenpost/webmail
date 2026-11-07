@@ -23,6 +23,8 @@ services:
       IMAPIO_COOKIE_SECURE: "false"
       # Access lists and mail servers (spec 016); read at start.
       IMAPIO_CONFIG: /src/imapio.dev.yaml
+      # The page and its modules come from Vite, through this server (internal/web/devproxy.go).
+      IMAPIO_DEV_FRONTEND: http://frontend:5173
     volumes:
       - .:/src
       - go-mod:/go/pkg/mod

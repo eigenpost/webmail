@@ -381,9 +381,15 @@ func main() {
 		addr = ":8080"
 	}
 
-	// The built frontend, when IMAPIO_WEB_DIR names it (the production image); in development
-	// Vite serves it instead. Registered last as the catch-all, so every API route above wins.
-	if webDir := os.Getenv("IMAPIO_WEB_DIR"); webDir != "" {
+	// The frontend, registered last as the catch-all so every API route above wins: the built files
+	// when IMAPIO_WEB_DIR names them (the production image), or the Vite dev server when
+	// IMAPIO_DEV_FRONTEND names it (the dev stack).
+	webDir, devFrontend := os.Getenv("IMAPIO_WEB_DIR"), os.Getenv("IMAPIO_DEV_FRONTEND")
+	switch {
+	case webDir != "" && devFrontend != "":
+		logger.Error("IMAPIO_WEB_DIR and IMAPIO_DEV_FRONTEND cannot both be set")
+		os.Exit(1)
+	case webDir != "":
 		site, err := web.Handler(webDir)
 		if err != nil {
 			logger.Error("cannot serve the frontend (IMAPIO_WEB_DIR)", "error", err)
@@ -391,6 +397,14 @@ func main() {
 		}
 		mux.Handle("/", site)
 		logger.Info("serving the frontend", "dir", webDir)
+	case devFrontend != "":
+		site, err := web.DevProxy(devFrontend, logger)
+		if err != nil {
+			logger.Error("cannot proxy the frontend (IMAPIO_DEV_FRONTEND)", "error", err)
+			os.Exit(1)
+		}
+		mux.Handle("/", site)
+		logger.Info("proxying the frontend", "target", devFrontend)
 	}
 
 	srv := api.NewServer(addr, web.SecurityHeaders(api.WithCORS(api.WithClientAddress(operatorConfig.TrustedProxies(), mux))))
