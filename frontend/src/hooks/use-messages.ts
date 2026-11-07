@@ -5,8 +5,8 @@
  *
  * Rows are requested without preview text (`deferPreviews`), so they show as soon as
  * the server has the envelopes (specs/010 research.md §9). Rows come back with
- * `previewPending`; the caller fills them in with `fetchAllPreviews` and
- * `mergePreviews`. That is deliberately not done here: this hook drops a request
+ * `previewPending`; the caller fills them in with `fetchAllPreviews`. That is
+ * deliberately not done here: this hook drops a request
  * when the window changes (the next page), and a page's previews must still land
  * after the user has scrolled on.
  */
@@ -41,22 +41,6 @@ export interface UseMessagesResult {
 
 /** The most UIDs one `fetchPreviews` request may carry (the backend's limit). */
 const PREVIEW_BATCH = 100
-
-/**
- * Fills in the previews of `uids` from `previews`, clearing `previewPending`. A UID
- * missing from `previews` gets an empty preview: it no longer exists, or the request
- * for it failed. Rows not in `uids` are returned unchanged.
- */
-export function mergePreviews(
-  rows: MessageSummary[],
-  previews: Record<number, string>,
-  uids: number[],
-): MessageSummary[] {
-  const wanted = new Set(uids)
-  return rows.map((row) =>
-    wanted.has(row.uid) ? { ...row, snippet: previews[row.uid] ?? '', previewPending: false } : row,
-  )
-}
 
 /**
  * Fetches the previews of `uids` in batches the backend accepts, merged into one map.

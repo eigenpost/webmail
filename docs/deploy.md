@@ -13,7 +13,6 @@ from there, not from the services' `env_file`. The `make ... PROD=1` targets do 
 1. Point a DNS name (e.g. `mail.example.com`) at the machine.
 2. Clone the repository on the machine.
 3. `cp .env.prod.example .env.prod` and fill it in:
-   - `IMAPIO_ALLOWED_ORIGINS`: `https://` + the name;
    - a long random `POSTGRES_PASSWORD`, repeated inside `IMAPIO_DATABASE_URL`;
    - `IMAPIO_MASTER_KEY` from `openssl rand -base64 32`;
    - HTTPS: with a proxy already on the machine, set `IMAPIO_PUBLISH` to a free loopback port and

@@ -9,7 +9,9 @@ include_ext = ["go"]
 exclude_dir = ["tmp", "migrations"]
 exclude_regex = ["_test\\.go$"]
 delay = 300
-stop_on_error = true
+# The dev page comes through this server, so a compile error restarts the last good binary
+# instead of leaving nothing listening.
+stop_on_error = false
 
 [log]
 time = false

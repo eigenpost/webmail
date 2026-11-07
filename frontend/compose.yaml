@@ -1,5 +1,5 @@
-# Vite dev server on :5173. The browser calls the backend on its published port,
-# so this stack needs no network of its own.
+# Vite dev server. The browser gets the page and its modules through the backend on :8080
+# (IMAPIO_DEV_FRONTEND), so open that. :5173 is published only for the hot reload socket.
 name: imapio-frontend
 
 services:
@@ -8,7 +8,8 @@ services:
     working_dir: /app/frontend
     environment:
       COREPACK_ENABLE_DOWNLOAD_PROMPT: "0"
-      VITE_API_BASE_URL: http://localhost:8080
+      # Same origin as the API, as in production: requests go to /api/... on the site itself.
+      VITE_API_BASE_URL: ""
     volumes:
       # The workspace root holds the lockfile.
       - ..:/app
@@ -19,6 +20,12 @@ services:
     command: ["sh", "-c", "corepack enable && pnpm install --frozen-lockfile --store-dir /pnpm-store && exec pnpm exec vite --host 0.0.0.0"]
     ports:
       - "5173:5173"
+    networks: [imapio]
+
+networks:
+  imapio:
+    name: imapio
+    external: true
 
 volumes:
   node-modules:

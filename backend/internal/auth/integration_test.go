@@ -150,6 +150,15 @@ func TestService_Integration(t *testing.T) {
 		t.Fatalf("Login (first-time) returned an empty Session.Token")
 	}
 
+	// The database keeps a hash of the token, never the token.
+	var rawStored bool
+	if err := store.pool.QueryRow(ctx, `SELECT EXISTS (SELECT 1 FROM sessions WHERE token_hash = $1)`, loginResult.Session.Token).Scan(&rawStored); err != nil {
+		t.Fatalf("look for the raw session token: %v", err)
+	}
+	if rawStored {
+		t.Fatalf("the sessions table holds the raw session token")
+	}
+
 	user, err := svc.CurrentUser(ctx, loginResult.Session.Token)
 	if err != nil {
 		t.Fatalf("CurrentUser error = %v, want nil", err)
@@ -229,7 +238,7 @@ func TestService_Integration(t *testing.T) {
 	// pquerna/otp, not oathtool -- see this file's package comment and
 	// tasks.md T049's note), and confirm login now requires a second
 	// factor. ---
-	enrollment, err := svc.EnrollTwoFactor(ctx, user.ID)
+	enrollment, err := svc.EnrollTwoFactor(ctx, user.ID, TwoFactorProof{Password: loginReq.Password})
 	if err != nil {
 		t.Fatalf("EnrollTwoFactor error = %v, want nil", err)
 	}
@@ -272,12 +281,12 @@ func TestService_Integration(t *testing.T) {
 		t.Fatalf("CurrentUser (admin) error = %v, want nil", err)
 	}
 
-	promoted, err := store.PromoteAdministratorByIMAPUsername(ctx, adminUsername)
+	promoted, err := store.PromoteAdministratorByAddress(ctx, adminUsername)
 	if err != nil {
-		t.Fatalf("PromoteAdministratorByIMAPUsername error = %v, want nil", err)
+		t.Fatalf("PromoteAdministratorByAddress error = %v, want nil", err)
 	}
 	if !promoted {
-		t.Fatalf("PromoteAdministratorByIMAPUsername(%q) = false, want true", adminUsername)
+		t.Fatalf("PromoteAdministratorByAddress(%q) = false, want true", adminUsername)
 	}
 
 	// A non-administrator (alice) cannot perform the admin action.

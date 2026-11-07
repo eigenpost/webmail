@@ -28,7 +28,6 @@ var (
 	withGreenmailFromSearchQuirk = imaptest.WithGreenmailFromSearchQuirk
 	withStallMidBody             = imaptest.WithStallMidBody
 	defaultFakeCapabilities      = imaptest.DefaultCapabilities
-	matchesSet                   = imaptest.MatchesSet
 )
 
 // containsFold reports whether list contains value, case-insensitively.

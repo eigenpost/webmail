@@ -17,7 +17,13 @@ import { listMessages } from '@/lib/api'
 import { formatAddressName } from '@/lib/format-address'
 import { decodeEncodedWords } from '@/lib/mime'
 import { notificationsActive } from '@/lib/notification-setting'
-import type { OpenMessageApi } from '@/context/open-message-context'
+
+/** Opens what a notification points at; asks "Discard draft?" first when compose has content. */
+export interface OpenMessageApi {
+  /** Opens `folder` and the message `uid` in it, if the folder still has `uidValidity`. */
+  openMessage: (folder: string, uid: number, uidValidity: number) => void
+  openFolder: (folder: string) => void
+}
 
 export const NEW_MAIL_BURST_MS = 2000
 const INBOX = 'INBOX'

@@ -132,7 +132,7 @@ type completeTwoFactorLoginRequestBody struct {
 
 // handleCompleteTwoFactorLogin implements POST /api/v1/auth/login/2fa
 // (contracts/auth-api.md): completes a login that returned
-// two_factor_required. Deliberately does NOT sit behind RequireSession --
+// two_factor_required. Deliberately does NOT sit behind any session check --
 // it authenticates via the pendingLoginToken carried in the request body
 // instead of a session cookie (tasks.md T040), exactly like
 // POST /api/v1/auth/login itself.

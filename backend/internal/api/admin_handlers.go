@@ -12,7 +12,7 @@ import (
 // account-recovery endpoints from contracts/auth-api.md:
 // POST /api/v1/admin/users/{userID}/2fa/disable and
 // GET /api/v1/admin/recovery-actions (FR-017-FR-020). Every handler here
-// requires an authenticated caller (UserFromContext, set by RequireSession
+// requires an authenticated caller (UserFromContext, set by RequireAccessToken
 // -- see cmd/server/main.go's wiring, tasks.md T045); whether that caller
 // is actually an administrator is re-verified inside auth.Service itself
 // (contracts/auth-engine.go.md, ErrNotAdministrator), never trusted from

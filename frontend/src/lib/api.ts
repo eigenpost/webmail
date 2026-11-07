@@ -1538,8 +1538,7 @@ export async function activateScript(
  * GET /api/v1/auth/session
  *
  * Per `specs/004-account-management-frontend/contracts/frontend-api.md`'s Auth
- * section — `credentials: 'include'` is required for the `HttpOnly` session cookie to
- * be sent cross-origin (`frontend/.env.development`'s `VITE_API_BASE_URL`). Throws
+ * section — `credentials: 'include'` sends the `HttpOnly` session cookie. Throws
  * `ApiError` with `status: 401` when unauthenticated; callers (`use-session.ts`) catch
  * this specifically to transition to `'unauthenticated'` rather than treating it as an
  * unexpected error.
@@ -1739,10 +1738,21 @@ export async function updateAccountCredentials(
  * Starts 2FA enrollment (FR-011) — resolves with the `otpauth://` `provisioningUri`
  * to be rendered client-side as a QR code (research.md §4). Goes through
  * `authorizedFetch` — bearer-token-authenticated, per the access-token hardening
- * amendment.
+ * amendment. Needs the mail password, so a stolen session can't turn it on.
  */
-export async function enrollTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Promise<TwoFactorEnrollResponse> {
-  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/2fa/enroll`, { method: 'POST' }, baseUrl)
+export async function enrollTwoFactor(
+  password: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<TwoFactorEnrollResponse> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/2fa/enroll`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
+    },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -1778,10 +1788,19 @@ export async function verifyTwoFactor(
 /**
  * POST /api/v1/auth/2fa/disable
  *
- * Disables 2FA for the caller's own account (FR-013). Resolves on `204`.
+ * Disables 2FA for the caller's own account (FR-013). Resolves on `204`. Needs an
+ * authenticator or recovery code, so a stolen session can't remove it.
  */
-export async function disableTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/2fa/disable`, { method: 'POST' }, baseUrl)
+export async function disableTwoFactor(code: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/2fa/disable`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    },
+    baseUrl,
+  )
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -1791,14 +1810,20 @@ export async function disableTwoFactor(baseUrl: string = DEFAULT_BASE_URL): Prom
  * POST /api/v1/auth/2fa/recovery-codes/regenerate
  *
  * Replaces the caller's recovery codes (FR-013), resolving with the new set —
- * displayed exactly once (SC-009), same as `verifyTwoFactor`'s response.
+ * displayed exactly once (SC-009), same as `verifyTwoFactor`'s response. Needs an
+ * authenticator or recovery code.
  */
 export async function regenerateRecoveryCodes(
+  code: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<RecoveryCodesResponse> {
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/auth/2fa/recovery-codes/regenerate`,
-    { method: 'POST' },
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    },
     baseUrl,
   )
   if (!response.ok) {

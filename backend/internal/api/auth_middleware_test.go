@@ -24,68 +24,6 @@ func middlewareTestKey(t *testing.T) []byte {
 	return key
 }
 
-func TestRequireSession_MissingCookie(t *testing.T) {
-	svc := &fakeAuthService{}
-	handler := RequireSession(svc, false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("inner handler must not be called without a valid session")
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestRequireSession_InvalidCookie(t *testing.T) {
-	svc := &fakeAuthService{
-		CurrentUserFunc: func(token string) (auth.User, error) {
-			return auth.User{}, auth.ErrUnauthenticated
-		},
-	}
-	handler := RequireSession(svc, false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		t.Fatalf("inner handler must not be called with an invalid session")
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "bogus"})
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusUnauthorized)
-	}
-}
-
-func TestRequireSession_ValidCookieAttachesUser(t *testing.T) {
-	svc := &fakeAuthService{
-		CurrentUserFunc: func(token string) (auth.User, error) {
-			return auth.User{ID: "user-1"}, nil
-		},
-	}
-
-	var gotUser auth.User
-	var gotOK bool
-	handler := RequireSession(svc, false)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		gotUser, gotOK = UserFromContext(r.Context())
-		w.WriteHeader(http.StatusOK)
-	}))
-
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/accounts/acct1/folders", nil)
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "good-token"})
-	rec := httptest.NewRecorder()
-	handler.ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusOK {
-		t.Fatalf("status = %d, want %d", rec.Code, http.StatusOK)
-	}
-	if !gotOK || gotUser.ID != "user-1" {
-		t.Fatalf("expected the authenticated User to be attached to context, got %+v ok=%v", gotUser, gotOK)
-	}
-}
-
 func TestRequireAccountOwnership_NotOwned_404(t *testing.T) {
 	checkOwnership := func(ctx context.Context, ownerUserID, accountID string) (auth.MailAccount, error) {
 		return auth.MailAccount{}, errNotOwned
@@ -321,9 +259,9 @@ type notOwnedError struct{}
 func (e *notOwnedError) Error() string { return "not owned" }
 
 // withUser wraps h in a middleware that injects user into the request
-// context exactly as RequireSession would, so RequireAccountOwnership's
+// context exactly as RequireAccessToken would, so RequireAccountOwnership's
 // unit tests can exercise it standalone without going through a real
-// RequireSession(svc) call.
+// RequireAccessToken call.
 func withUser(user auth.User, h http.Handler) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		ctx := context.WithValue(r.Context(), userContextKey{}, user)

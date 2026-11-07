@@ -583,21 +583,17 @@ func (f *fakeStore) ListRecoveryActionRecords(ctx context.Context) ([]RecoveryAc
 	return append([]RecoveryActionRecord(nil), f.recoveryLog...), nil
 }
 
-func (f *fakeStore) PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (bool, error) {
+func (f *fakeStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {
 	if err := ctx.Err(); err != nil {
 		return false, err
 	}
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	for _, account := range f.mailAccounts {
-		if account.IsPrimary && account.IMAPUsername == imapUsername {
-			u, ok := f.users[account.OwnerUserID]
-			if !ok {
-				continue
-			}
+	for id, u := range f.users {
+		if u.SignInAddress != nil && *u.SignInAddress == address {
 			u.IsAdministrator = true
-			f.users[account.OwnerUserID] = u
+			f.users[id] = u
 			return true, nil
 		}
 	}

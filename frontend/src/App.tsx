@@ -44,7 +44,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-handle'
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
-import { OpenMessageContext, type OpenMessageApi } from '@/context/open-message-context'
 import { useConnection, useMailConnection } from '@/context/connection-context'
 import { DEFAULT_NOTICE_MS, useNotify, useUndoKey } from '@/context/notify-context'
 import { ConnectionProvider, MailConnectionProvider } from '@/context/connection-provider'
@@ -60,7 +59,7 @@ import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { useLiveFolder } from '@/hooks/use-live-folder'
-import { useNewMailNotifications } from '@/hooks/use-new-mail-notifications'
+import { useNewMailNotifications, type OpenMessageApi } from '@/hooks/use-new-mail-notifications'
 import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
@@ -1507,7 +1506,6 @@ function MailboxView({
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
-      <OpenMessageContext value={openFromOutside}>
       <SidebarProvider
         ref={appRef}
         defaultOpen={sidebarOpenFromCookie()}
@@ -1867,7 +1865,6 @@ function MailboxView({
           <NoticeSlot />
         </SidebarInset>
       </SidebarProvider>
-      </OpenMessageContext>
     </AccountSwitchContext>
   )
 }

@@ -120,7 +120,7 @@ func (f *fakeAuthService) UpdateCredentials(ctx context.Context, userID string, 
 	panic("fakeAuthService: UpdateCredentialsFunc not set")
 }
 
-func (f *fakeAuthService) EnrollTwoFactor(ctx context.Context, userID string) (auth.TwoFactorEnrollment, error) {
+func (f *fakeAuthService) EnrollTwoFactor(ctx context.Context, userID string, _ auth.TwoFactorProof) (auth.TwoFactorEnrollment, error) {
 	if f.EnrollTwoFactorFunc != nil {
 		return f.EnrollTwoFactorFunc(userID)
 	}
@@ -134,14 +134,14 @@ func (f *fakeAuthService) VerifyTwoFactor(ctx context.Context, userID string, co
 	panic("fakeAuthService: VerifyTwoFactorFunc not set")
 }
 
-func (f *fakeAuthService) DisableTwoFactor(ctx context.Context, userID string) error {
+func (f *fakeAuthService) DisableTwoFactor(ctx context.Context, userID string, _ auth.TwoFactorProof) error {
 	if f.DisableTwoFactorFunc != nil {
 		return f.DisableTwoFactorFunc(userID)
 	}
 	panic("fakeAuthService: DisableTwoFactorFunc not set")
 }
 
-func (f *fakeAuthService) RegenerateRecoveryCodes(ctx context.Context, userID string) ([]string, error) {
+func (f *fakeAuthService) RegenerateRecoveryCodes(ctx context.Context, userID string, _ auth.TwoFactorProof) ([]string, error) {
 	if f.RegenerateRecoveryCodesFunc != nil {
 		return f.RegenerateRecoveryCodesFunc(userID)
 	}

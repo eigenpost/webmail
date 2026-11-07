@@ -12,7 +12,7 @@ import (
 // endpoints from contracts/auth-api.md: GET/POST /api/v1/accounts,
 // DELETE /api/v1/accounts/{accountID}, and
 // PUT /api/v1/accounts/{accountID}/credentials. Every handler requires an
-// authenticated caller (UserFromContext, set by RequireSession -- see
+// authenticated caller (UserFromContext, set by RequireAccessToken -- see
 // cmd/server/main.go's wiring, tasks.md T027/T033); userID scoping for all
 // four is enforced by auth.Service itself (research.md §7), not
 // re-derived here.

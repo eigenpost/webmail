@@ -163,21 +163,3 @@ export function zoneAt(rect: Rect, x: number, y: number): DropZone {
   ]
   return edges.reduce((best, edge) => (edge[1] < best[1] ? edge : best))[0]
 }
-
-/** The part of `rect` a drop in `zone` would take. */
-export function zoneRect(rect: Rect, zone: DropZone): Rect {
-  const halfW = rect.width / 2
-  const halfH = rect.height / 2
-  switch (zone) {
-    case 'left':
-      return { ...rect, width: halfW }
-    case 'right':
-      return { ...rect, left: rect.left + halfW, width: halfW }
-    case 'top':
-      return { ...rect, height: halfH }
-    case 'bottom':
-      return { ...rect, top: rect.top + halfH, height: halfH }
-    case 'center':
-      return rect
-  }
-}

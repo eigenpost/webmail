@@ -71,6 +71,17 @@ function makeSessionResult(overrides: Partial<SessionContextValue>): SessionCont
   }
 }
 
+/** Turning two-factor on takes the password. */
+function startEnrolment() {
+  fireEvent.change(screen.getByLabelText('Password'), { target: { value: 'testpass' } })
+  fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+}
+
+/** Changes while two-factor is on take a code. */
+function enterProofCode() {
+  fireEvent.change(screen.getByLabelText('Authenticator or recovery code'), { target: { value: '123456' } })
+}
+
 describe('TwoFactorSettings', () => {
   beforeEach(() => {
     vi.mocked(enrollTwoFactor).mockReset()
@@ -111,7 +122,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
 
     render(<TwoFactorSettings />)
-    fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+    startEnrolment()
 
     await waitFor(() => expect(screen.getByRole('img', { name: /qr code/i })).toBeInTheDocument())
     expect(screen.getByDisplayValue(provisioningUri)).toBeInTheDocument()
@@ -127,7 +138,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({ setTwoFactorEnabled }))
 
     render(<TwoFactorSettings />)
-    fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+    startEnrolment()
     await waitFor(() => expect(screen.getByLabelText('Verification code')).toBeInTheDocument())
 
     fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: '000000' } })
@@ -148,7 +159,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({ setTwoFactorEnabled }))
 
     const { unmount } = render(<TwoFactorSettings />)
-    fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+    startEnrolment()
     await waitFor(() => expect(screen.getByLabelText('Verification code')).toBeInTheDocument())
 
     fireEvent.change(screen.getByLabelText('Verification code'), { target: { value: '123456' } })
@@ -176,6 +187,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({ session: { status: 'authenticated', userId: 'user-1', isAdministrator: false, twoFactorEnabled: true } }))
 
     render(<TwoFactorSettings />)
+    enterProofCode()
     fireEvent.click(screen.getByRole('button', { name: /regenerate recovery codes/i }))
 
     await waitFor(() => expect(screen.getByText('WXYZ-9999')).toBeInTheDocument())
@@ -194,6 +206,7 @@ describe('TwoFactorSettings', () => {
     render(<TwoFactorSettings />)
     expect(screen.getByRole('button', { name: /disable two-factor authentication/i })).toBeInTheDocument()
 
+    enterProofCode()
     fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
 
     await waitFor(() => expect(setTwoFactorEnabled).toHaveBeenCalledWith(false))
@@ -207,7 +220,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
 
     render(<TwoFactorSettings />)
-    fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+    startEnrolment()
 
     await expectBottomMessage('alert', 'danger', 'enrolment unavailable')
     expect(screen.getAllByRole('alert')).toHaveLength(1)
@@ -219,7 +232,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
 
     render(<TwoFactorSettings />)
-    fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+    startEnrolment()
 
     await expectBottomMessage('alert', 'danger', 'Could not start two-factor enrollment')
   })
@@ -229,6 +242,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
 
     render(<TwoFactorSettings />)
+    enterProofCode()
     fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
 
     await expectBottomMessage('alert', 'danger', 'Could not disable two-factor authentication')
@@ -242,6 +256,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
 
     render(<TwoFactorSettings />)
+    enterProofCode()
     fireEvent.click(screen.getByRole('button', { name: /regenerate recovery codes/i }))
 
     await expectBottomMessage('alert', 'danger', 'session expired')
@@ -252,9 +267,44 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
 
     render(<TwoFactorSettings />)
+    enterProofCode()
     fireEvent.click(screen.getByRole('button', { name: /regenerate recovery codes/i }))
 
     await expectBottomMessage('alert', 'danger', 'Could not regenerate recovery codes')
+  })
+
+  it('needs a code before disable or regenerate, and shows a rejected one inline', async () => {
+    vi.mocked(disableTwoFactor).mockRejectedValueOnce(
+      new ApiError({ status: 422, code: 'invalid_code', message: 'wrong code' }),
+    )
+    const setTwoFactorEnabled = vi.fn()
+    mockedUseSession.mockReturnValue(makeSessionResult({ ...activeSession, setTwoFactorEnabled }))
+
+    render(<TwoFactorSettings />)
+    expect(screen.getByRole('button', { name: /disable two-factor authentication/i })).toBeDisabled()
+    expect(screen.getByRole('button', { name: /regenerate recovery codes/i })).toBeDisabled()
+
+    enterProofCode()
+    fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/wasn't accepted/i))
+    expect(disableTwoFactor).toHaveBeenCalledWith('123456')
+    expect(setTwoFactorEnabled).not.toHaveBeenCalled()
+    expect(screen.getByText('Two-factor authentication is on.')).toBeInTheDocument()
+  })
+
+  it('shows a rejected password inline and stays off', async () => {
+    vi.mocked(enrollTwoFactor).mockRejectedValueOnce(
+      new ApiError({ status: 422, code: 'invalid_password', message: 'wrong password' }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+
+    render(<TwoFactorSettings />)
+    startEnrolment()
+
+    await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('Wrong password.'))
+    expect(enrollTwoFactor).toHaveBeenCalledWith('testpass')
+    expect(screen.queryByRole('img', { name: /qr code/i })).not.toBeInTheDocument()
   })
 
   it('keeps recovery codes inline, not in the bottom message', async () => {
@@ -262,6 +312,7 @@ describe('TwoFactorSettings', () => {
     mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
 
     render(<TwoFactorSettings />)
+    enterProofCode()
     fireEvent.click(screen.getByRole('button', { name: /regenerate recovery codes/i }))
 
     await waitFor(() => expect(screen.getByText('WXYZ-9999')).toBeInTheDocument())
