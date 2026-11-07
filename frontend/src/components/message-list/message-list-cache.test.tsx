@@ -1,4 +1,4 @@
-/** The list's first paint from the local cache (specs/024): the server's page replaces the
+/** The list's first paint from the local cache: the server's page replaces the
  * cached one without remounting rows, so scroll and selection stay. */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'

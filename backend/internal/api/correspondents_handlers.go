@@ -13,7 +13,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// Correspondent sources and limits (specs/021 contracts/compose-api.md).
+// Correspondent sources and limits.
 const (
 	correspondentsPerFolder = 500
 	maxCorrespondents       = 1000
@@ -74,7 +74,7 @@ func (c *CorrespondentsCache) Forget(accountID string) {
 }
 
 // NewCorrespondentsHandlers serves GET /api/v1/accounts/{accountID}/
-// correspondents (specs/021 research.md R8).
+// correspondents.
 func NewCorrespondentsHandlers(service auth.Service, resolve ImapResolver, cache *CorrespondentsCache) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/correspondents", handleCorrespondents(service, resolve, cache))

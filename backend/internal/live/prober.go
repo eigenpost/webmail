@@ -17,7 +17,7 @@ import (
 //     stream of the account, without an id and outside the replay ring;
 //   - when the server answers again it restarts the account's watches at
 //     once, skipping their backoff, so each sends "reload" and the open
-//     folders catch up (FR-007).
+//     folders catch up.
 //
 // It starts with the account's first watch and stops with its last.
 type prober struct {
@@ -102,7 +102,7 @@ func (p *prober) run(ctx context.Context) {
 			continue
 		}
 		// The pool records the result in the account's health and tells
-		// changed; failures are logged there (T008), not per round here.
+		// changed; failures are logged there, not per round here.
 		if err := p.h.pool.Probe(ctx, userID, cfg); err != nil && ctx.Err() == nil {
 			p.h.logger.Debug("live: probe", "accountID", p.accountID, "error", err)
 		}

@@ -280,7 +280,7 @@ func (h *harness) testFolderList(t *testing.T) {
 // whole folder and never finished on a ~12,000-message inbox). Rows come
 // first (previews=deferred) and the previews follow; with kept-open
 // connections each is timed against specs/010 SC-001, and a cold load (a new
-// pool) must be no slower than a connection-per-request load (SC-003).
+// pool) must be no slower than a connection-per-request load.
 func (h *harness) testInboxPages(t *testing.T) {
 	type page struct {
 		msgs           []any
@@ -345,7 +345,7 @@ func (h *harness) testInboxPages(t *testing.T) {
 		return // the targets below are for kept-open connections
 	}
 	// Earlier checks already used the pool, so rows come from a kept-open
-	// connection on both pages (SC-001). Page 1's previews may still run on
+	// connection on both pages. Page 1's previews may still run on
 	// a single session while the pool opens more; page 2's run warm.
 	for i, p := range []page{first, second} {
 		if p.rows >= 1500*time.Millisecond {
@@ -526,7 +526,7 @@ func (h *harness) testDraftLifecycle(t *testing.T) {
 }
 
 // testConcurrentAutosave: two simultaneous replaces of one draft leave one
-// copy (FR-007, SC-004) against a real server's latency.
+// copy against a real server's latency.
 func (h *harness) testConcurrentAutosave(t *testing.T) {
 	subject := h.runTag + " concurrent"
 	st, saved := h.call(t, "POST", "/drafts", h.draftBody(subject))
@@ -558,7 +558,7 @@ func (h *harness) testConcurrentAutosave(t *testing.T) {
 
 // testSendResumedDraft: send a saved draft with a Bcc. The draft goes away,
 // Sent holds exactly one copy (whether Imapio or the provider files it), and
-// no delivered copy exposes the Bcc (US4, US5, FR-012–FR-019, SC-007, SC-008).
+// no delivered copy exposes the Bcc.
 func (h *harness) testSendResumedDraft(t *testing.T) {
 	if h.p.smtp.Host == "" {
 		t.Skip("SMTP not configured")
@@ -610,7 +610,7 @@ func (h *harness) testSendResumedDraft(t *testing.T) {
 	}
 
 	// The To recipient's copy must not reveal the Bcc address anywhere --
-	// not as a Bcc header, not in any other header (SC-007).
+	// not as a Bcc header, not in any other header.
 	folders := []string{"INBOX"}
 	if junk := h.folderWithAttr(t, h.recipient.imap, `\Junk`); junk != "" {
 		folders = append(folders, junk) // a first-time sender may be filtered as spam

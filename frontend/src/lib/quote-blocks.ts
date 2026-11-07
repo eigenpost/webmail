@@ -1,5 +1,5 @@
 /**
- * Plain-text mail split into runs of lines by quote depth (specs/021), so the reading
+ * Plain-text mail split into runs of lines by quote depth, so the reading
  * pane can draw `>` quotes as bars like other mail apps: `> ` is depth 1, `>> ` or
  * `> > ` depth 2, and so on. The markers and the one space after them are removed.
  */

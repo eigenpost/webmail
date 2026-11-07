@@ -1,4 +1,4 @@
-/** Settings → Auto-reply (specs/023 contracts/ui.md, contracts/essentials.md §1). */
+/** Settings → Auto-reply. */
 import { fireEvent, render as rtlRender, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import type { ReactElement } from 'react'

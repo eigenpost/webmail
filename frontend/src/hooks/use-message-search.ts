@@ -18,7 +18,7 @@ import { ApiError } from '@/lib/api'
 import type { SearchResult, SearchScope } from '@/lib/api-types'
 
 /** ~300ms, matching research.md §4's recommendation — long enough that ordinary
- * typing speed doesn't fire a request per keystroke (FR-021), short enough to still
+ * typing speed doesn't fire a request per keystroke, short enough to still
  * feel responsive. */
 const DEFAULT_DEBOUNCE_MS = 300
 

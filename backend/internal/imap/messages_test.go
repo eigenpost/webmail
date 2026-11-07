@@ -307,7 +307,7 @@ var sortCapableFakeServerCapabilities = append(append([]string{}, defaultFakeCap
 // TestListMessages_SortPath_Pagination mirrors
 // TestListMessages_FetchWindowPagination exactly, but against a server that
 // advertises SORT, proving the cheap-enumerate-then-bounded-fetch path
-// (research.md §20) produces the identical paginated result the full-scan
+// produces the identical paginated result the full-scan
 // path already did.
 func TestListMessages_SortPath_Pagination(t *testing.T) {
 	sharedDate := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
@@ -432,7 +432,7 @@ func TestListMessages_SortPath_SurvivesUIDDateMismatch(t *testing.T) {
 }
 
 // TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound exercises
-// windowSortedUIDs' ok=false branch (research.md §20): the requested cursor
+// windowSortedUIDs' ok=false branch: the requested cursor
 // (window.Before) no longer corresponds to any UID the server's fresh SORT
 // response reports -- as if that message were moved/expunged between two
 // page loads. ListMessages must still return the page that follows the
@@ -492,7 +492,7 @@ func TestListMessages_SortPath_FallsBackWhenCursorUIDNotFound(t *testing.T) {
 }
 
 // assertNoWholeFolderFetch fails if srv received any FETCH of "1:*" -- a
-// page must FETCH only its own messages (specs/011 research.md R4, B9).
+// page must FETCH only its own messages.
 func assertNoWholeFolderFetch(t *testing.T, srv *fakeIMAPServer) {
 	t.Helper()
 	for _, line := range srv.Lines() {
@@ -503,7 +503,7 @@ func assertNoWholeFolderFetch(t *testing.T, srv *fakeIMAPServer) {
 }
 
 // TestListMessages_SortPath_MissingCursorResumes: the cursor message is
-// deleted between two page loads (B9). The next page continues where that
+// deleted between two page loads. The next page continues where that
 // message stood -- no gap, no repeat -- and nothing FETCHes "1:*".
 func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
@@ -581,7 +581,7 @@ func TestListMessages_SortPath_MissingCursorResumes(t *testing.T) {
 
 // TestListMessages_WithoutUsableSORTIsBounded: with no SORT, or a SORT the
 // server advertises but fails, a page FETCHes only window.Limit messages,
-// never "1:*" (B9).
+// never "1:*".
 func TestListMessages_WithoutUsableSORTIsBounded(t *testing.T) {
 	var messages []fakeMessage
 	base := time.Date(2024, 3, 15, 9, 30, 0, 0, time.UTC)
@@ -647,7 +647,7 @@ func summaryUIDs(summaries []MessageSummary) []uint32 {
 
 // TestWindowSortedUIDs is a table-driven unit test for windowSortedUIDs in
 // isolation -- no IMAP server needed, since it's a pure function over an
-// already-ordered UID list (research.md §20).
+// already-ordered UID list.
 func TestWindowSortedUIDs(t *testing.T) {
 	tests := []struct {
 		name        string

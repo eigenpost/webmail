@@ -10,13 +10,13 @@ import (
 
 // gmailCapability is advertised only by Gmail / Google Workspace IMAP. Gmail
 // stores every message submitted over authenticated SMTP in "[Gmail]/Sent
-// Mail" itself (specs/009-drafts-backend research.md §9).
+// Mail" itself.
 const gmailCapability = "X-GM-EXT-1"
 
 // microsoftSentFilingHosts are IMAP hosts whose provider (Microsoft 365 /
 // Outlook.com) saves mail submitted over authenticated SMTP to Sent Items by
 // itself. Microsoft advertises no capability for this, so a host list is the
-// only reliable signal (research.md §9); extend it here if another such
+// only reliable signal; extend it here if another such
 // provider turns up. Matched case-insensitively against Session.Host.
 var microsoftSentFilingHosts = []string{
 	"outlook.office365.com",

@@ -19,7 +19,7 @@ import (
 )
 
 // FetchBodyPart streams one message's body straight from the IMAP
-// literal, never buffering it (research.md §4; specs/017 research.md R2):
+// literal, never buffering it:
 //
 //   - partPath "" or "-": the whole message, BODY.PEEK[], as stored
 //     (message/rfc822, the literal's size);
@@ -273,7 +273,7 @@ func (r *decodedPartReader) Close() error {
 
 // streamSection issues the streaming FETCH of uid's section (nil: the
 // whole message) with s.mu held, reconnecting once when the connection
-// had dropped (specs/010 research.md §4). On success the returned reader
+// had dropped. On success the returned reader
 // owns s.mu.
 func (s *Session) streamSection(ctx context.Context, folder string, uid uint32, section []int) (*bodyPartReader, error) {
 	s.mu.Lock()

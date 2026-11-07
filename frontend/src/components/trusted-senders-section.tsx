@@ -1,5 +1,5 @@
 /**
- * Settings → Trusted senders (spec 017 FR-008): the addresses whose mail loads remote
+ * Settings → Trusted senders: the addresses whose mail loads remote
  * content at once, each with Remove. The list comes from `TrustedSendersProvider`.
  */
 import { useState } from 'react'

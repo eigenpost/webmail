@@ -185,7 +185,7 @@ func goroutineCountSettled(t *testing.T) int {
 
 // TestSend_FullAccept proves that when every recipient is accepted by the
 // server, Client.Send returns a non-error SendResult listing every recipient
-// in Accepted and an empty Rejected map (research.md §12).
+// in Accepted and an empty Rejected map.
 func TestSend_FullAccept(t *testing.T) {
 	srv := newFakeSMTPServer(t)
 	defer srv.Close()
@@ -338,7 +338,7 @@ func testSMTPConfig(addr string) SMTPConfig {
 // TestSend_InvalidAttachmentRejectedBeforeMailFrom proves an attachment
 // whose base64 content is invalid fails the send as an invalid message
 // before any SMTP command is issued: the server never sees MAIL FROM, so
-// nothing can be delivered (B6).
+// nothing can be delivered.
 func TestSend_InvalidAttachmentRejectedBeforeMailFrom(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -484,7 +484,7 @@ func (zeroReader) Read(p []byte) (int, error) {
 
 // TestSendData_WriteFailureNeverEndsData proves that when writing the
 // message fails partway through DATA, the connection is dropped without the
-// terminating ".", so the server never accepts a truncated message (B6).
+// terminating ".", so the server never accepts a truncated message.
 func TestSendData_WriteFailureNeverEndsData(t *testing.T) {
 	srv := newFakeSMTPServer(t)
 	defer srv.Close()
@@ -611,7 +611,7 @@ func silentServer(t *testing.T) string {
 
 // TestSend_SilentServerFailsWithinHandshakeDeadline proves dial, greeting
 // and STARTTLS are bounded by handshakeTimeout even when ctx has no
-// deadline (B17).
+// deadline.
 func TestSend_SilentServerFailsWithinHandshakeDeadline(t *testing.T) {
 	old := handshakeTimeout
 	handshakeTimeout = 200 * time.Millisecond

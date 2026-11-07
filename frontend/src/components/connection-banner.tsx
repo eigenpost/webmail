@@ -10,7 +10,7 @@ function setOffset(px: number) {
 }
 
 /**
- * A bar across the top, in flow above the app (FR-006). While shown it publishes its
+ * A bar across the top, in flow above the app. While shown it publishes its
  * height as `--app-top-offset` on the document root, which the fixed sidebar and every
  * full-height screen (`h-app`, `min-h-app` in index.css) subtract, so it pushes the app
  * down instead of covering it. Hidden, it renders nothing and the offset is 0.

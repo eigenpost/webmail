@@ -122,7 +122,7 @@ func (c *Client) GetScript(ctx context.Context, cfg SieveConfig, name string) (S
 // PutScript implements Manager by issuing PUTSCRIPT (RFC 5804 §2.6) with
 // content sent as a synchronizing string literal. The server re-validates
 // Sieve syntax on every PUTSCRIPT; content is never parsed or linted
-// client-side (research.md §15) — a NO response surfaces verbatim as
+// client-side — a NO response surfaces verbatim as
 // ScriptRejected.
 func (c *Client) PutScript(ctx context.Context, cfg SieveConfig, name string, content string) error {
 	cn, _, err := connect(ctx, cfg)

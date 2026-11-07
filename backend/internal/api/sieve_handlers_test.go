@@ -77,7 +77,7 @@ func (f *fakeManager) Capabilities(ctx context.Context, cfg sieve.SieveConfig) (
 }
 
 // noActiveScript is a ListScriptsFunc for PUT and activate, which read the
-// active script first to keep the auto-reply block (specs/023 R2).
+// active script first to keep the auto-reply block.
 func noActiveScript(sieve.SieveConfig) ([]sieve.ScriptSummary, error) { return nil, nil }
 
 var testAccountSieveConfig = sieve.SieveConfig{

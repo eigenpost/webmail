@@ -16,7 +16,7 @@ import (
 )
 
 // MessageStructure is one message's headers and MIME parts, the body of
-// GET .../messages/{uid}/structure (specs/017 contracts/message-parts.md).
+// GET .../messages/{uid}/structure.
 type MessageStructure struct {
 	Headers MessageHeaders
 	// Size is the message's RFC822.SIZE.
@@ -42,7 +42,7 @@ type MessageHeaders struct {
 	References string
 	ReplyTo    string
 	// Bcc is only ever present on stored copies (drafts, Sent), never on
-	// delivered mail; a reopened draft needs it (specs/021 R6).
+	// delivered mail; a reopened draft needs it.
 	Bcc string
 }
 
@@ -67,7 +67,7 @@ type MessagePart struct {
 	Role      PartRole
 }
 
-// PartRole is how a part is presented (contracts/message-parts.md).
+// PartRole is how a part is presented.
 type PartRole string
 
 const (

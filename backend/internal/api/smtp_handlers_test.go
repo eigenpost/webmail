@@ -175,7 +175,7 @@ func TestSendMessage_OK_FullAccept(t *testing.T) {
 
 func TestSendMessage_OK_PartialRejection(t *testing.T) {
 	// contracts/rest-api.md: 200 OK even for a partial per-recipient
-	// rejection (research.md §12) — not an HTTP-level failure.
+	// rejection — not an HTTP-level failure.
 	reqBody, err := json.Marshal(sendMessageRequest{
 		From:     "me@example.com",
 		To:       []string{"good@example.com", "bad@example.com"},
@@ -452,7 +452,7 @@ func newTestSmtpHandler(sender smtp.Sender) http.Handler {
 }
 
 // TestSendMessage_SMTPNotConfigured: an account without an outgoing server
-// answers 409 smtp_not_configured (specs/016 contracts/client-sign-in.md)
+// answers 409 smtp_not_configured
 // without calling the Sender.
 func TestSendMessage_SMTPNotConfigured(t *testing.T) {
 	sender := &fakeSender{} // SendFunc intentionally unset: must not be called.

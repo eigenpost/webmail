@@ -6,10 +6,10 @@
  *   rooted on the scroll viewport, 600 px ahead of its end. Each landed page mounts a
  *   fresh sentinel (and loads on if it is still within reach); `onLoadMore` itself is
  *   single-flight.
- *   A failed page shows a retry row under the loaded rows, which stay (F5).
+ *   A failed page shows a retry row under the loaded rows, which stay.
  * - Keyboard: roving tabindex; ArrowUp/Down/Home/End move real focus and scroll the
  *   whole row into view, never opening it (Enter or a click opens); Shift + ↑/↓ ticks
- *   a range and Delete deletes the row (spec 020 R13). The single letters (E # U X)
+ *   a range and Delete deletes the row. The single letters (E # U X)
  *   are global shortcuts (`App.tsx`), not row keys. Only a key press moves focus, never
  *   a data change.
  * - Scroll anchoring: rows inserted or removed above the first visible row keep the

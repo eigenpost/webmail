@@ -1,5 +1,5 @@
 /**
- * The local mail cache's stores (specs/024 contracts/cache.md): reads and writes per store,
+ * The local mail cache's stores: reads and writes per store,
  * size accounting and eviction. Every function answers a miss or does nothing when the
  * cache can't be used (`db.ts`).
  *

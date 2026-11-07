@@ -19,7 +19,7 @@ import (
 // created by backend/migrations/ (0001_account_management,
 // 0002_sign_in_address, 0003_trusted_senders, 0004_user_preferences). Every
 // query touching a User-owned table is parameterized by that owning User's
-// ID as part of the SQL itself (research.md §7) -- never fetched unscoped
+// ID as part of the SQL itself -- never fetched unscoped
 // and filtered in Go.
 type PostgresStore struct {
 	pool *pgxpool.Pool
@@ -356,7 +356,7 @@ func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserI
 	return nil
 }
 
-// SetMailAccountSieve implements SieveSettingsStore (specs/023 R1). An
+// SetMailAccountSieve implements SieveSettingsStore. An
 // account that already has Sieve settings keeps them.
 func (s *PostgresStore) SetMailAccountSieve(ctx context.Context, ownerUserID, accountID string, account MailAccount) error {
 	// Username and secret may be nil: the account then logs in to Sieve with

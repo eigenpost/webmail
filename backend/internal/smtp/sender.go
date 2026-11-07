@@ -28,7 +28,7 @@ type Sender interface {
 	//
 	// Returns a SendResult on any outcome where the server engaged with the
 	// message (data-model.md "SendResult") — including a partial-rejection
-	// outcome, which is NOT an error (research.md §12). Returns an error
+	// outcome, which is NOT an error. Returns an error
 	// (ErrReauthRequired / ErrUnavailable / ErrUnsupported / SendRejected)
 	// only when delivery could not proceed at all.
 	Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) (SendResult, error)
@@ -53,13 +53,13 @@ type SMTPConfig struct {
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
-	// host the operator's configuration doesn't name (specs/016 R3). TLS
+	// host the operator's configuration doesn't name. TLS
 	// still verifies the certificate for Host, never the address dialled.
 	Dial imap.DialFunc
 }
 
 // OutgoingMessage is the caller-supplied message to send, before MIME
-// composition (research.md §10).
+// composition.
 type OutgoingMessage struct {
 	From        string
 	To, Cc, Bcc []string
@@ -72,13 +72,13 @@ type OutgoingMessage struct {
 	// brackets). When empty, Send generates one. Either way the composed
 	// header and SendResult.MessageID report the same value. Callers set it
 	// (with Date) when they also store a copy via ComposeStored, so the
-	// delivered message and its Sent copy match (specs/009 research.md §7).
+	// delivered message and its Sent copy match.
 	MessageID string
 	// Date optionally fixes the Date header; the zero value means "now".
 	Date time.Time
 
 	// InReplyTo and References are the threading headers of a reply or
-	// forward (specs/018 contracts/reply-forward.md), each a message-id
+	// forward, each a message-id
 	// with its angle brackets, written as given and omitted when empty.
 	// The API layer validates and trims them; the header writer refuses
 	// CR/LF in any value, so they cannot inject another header.

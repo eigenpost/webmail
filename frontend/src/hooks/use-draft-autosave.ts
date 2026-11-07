@@ -43,7 +43,7 @@ export interface DraftAutosaveOptions {
   items: () => DraftAttachmentItem[]
   /** False while sending or after a send: nothing saves. */
   enabled: boolean
-  /** The draft this compose was opened from (specs/021 R6), and its folder. */
+  /** The draft this compose was opened from, and its folder. */
   initialDraftUid?: number
   initialDraftFolder?: string
 }

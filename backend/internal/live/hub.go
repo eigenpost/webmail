@@ -5,7 +5,7 @@
 // One watch runs per (account, folder), shared by every stream open on it,
 // and an account has at most the pool's MaxWatches watches: opening one
 // more folder ends a watch in its grace period (no streams), else the
-// oldest one (specs/011 research.md R7).
+// oldest one.
 // It holds a dedicated pooled session, idles on the folder (or polls, on a
 // server without IDLE), and on each wake-up works out the delta itself
 // (imap.Session.FolderDelta) -- the server's own notifications are only
@@ -32,7 +32,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap/pool"
 )
 
-// Event types (contracts/live-events.md).
+// Event types.
 const (
 	EventNew                 = "new"
 	EventRemoved             = "removed"
@@ -58,7 +58,7 @@ type Event struct {
 }
 
 // UIDsData is the payload of "new" and "removed". Exists is the folder's
-// message count after the change (specs/023 contracts/essentials.md §4).
+// message count after the change.
 type UIDsData struct {
 	Folder string   `json:"folder"`
 	UIDs   []uint32 `json:"uids"`
@@ -448,7 +448,7 @@ func (h *Hub) unref(w *watch) {
 }
 
 // Reachable reports whether accountID's mail server answers, as far as the
-// pool knows (specs/013): a stream that opens while it does not is told so
+// pool knows: a stream that opens while it does not is told so
 // at once.
 func (h *Hub) Reachable(accountID string) bool {
 	return h.pool.Reachable(accountID)
@@ -741,7 +741,7 @@ func (w *watch) run(ctx context.Context) {
 			return
 		}
 		// While the account is unreachable the pool has logged why, once;
-		// a retry per backoff would only repeat it (specs/013 T008).
+		// a retry per backoff would only repeat it.
 		level := slog.LevelInfo
 		if !h.pool.Reachable(w.accountID) {
 			level = slog.LevelDebug

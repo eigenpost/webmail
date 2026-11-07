@@ -3,7 +3,7 @@
  * `two-factor-pending` (FR-006's second step), `LoginForm` otherwise — including
  * while `authenticated` (a person navigating back to `/login` mid-session sees the
  * form rather than a blank screen; `ProtectedRoute` is what actually keeps them out
- * of protected content, not this screen) (FR-002, FR-003).
+ * of protected content, not this screen).
  *
  * When the second step is cancelled server-side (429 `too_many_attempts`, spec 016),
  * its message is carried back to the password step.

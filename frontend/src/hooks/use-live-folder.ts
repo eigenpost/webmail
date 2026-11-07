@@ -1,19 +1,19 @@
 /**
  * `useLiveFolder` keeps a live stream open on the folder being shown and turns its
- * events (specs/010 contracts/live-events.md) into calls on `handlers`, which apply
+ * events into calls on `handlers`, which apply
  * them to the list without disturbing the user's place:
  *
  * - `new`: the announced UIDs are fetched by UID, 100 per request (without previews,
  *   which follow), and inserted;
  * - `removed`, `flags`: applied as sent;
- * - `new` and `removed` carry the folder's `exists` after the change (specs/023), which
+ * - `new` and `removed` carry the folder's `exists` after the change, which
  *   goes to `onExists` for the header's total;
  * - `flagsMayHaveChanged` (servers without CONDSTORE): the first page's flags are
  *   refetched and applied;
  * - `reload`: the list reloads from its first page;
  * - `inbox`: the inbox count is updated;
  * - `folderGone`: the folder was deleted or renamed elsewhere;
- * - `server`: the account's mail server stopped or started answering (spec 013).
+ * - `server`: the account's mail server stopped or started answering.
  *
  * `reconnecting` turns true once the stream has been down for 10 s, so the list can
  * say it may be out of date.
@@ -30,11 +30,11 @@ export interface LiveFlagChange {
 }
 
 export interface LiveFolderHandlers {
-  /** `uidValidity` is the folder's, reported with `rows` (specs/012). */
+  /** `uidValidity` is the folder's, reported with `rows`. */
   onInsert: (rows: MessageSummary[], uidValidity: number) => void
   onPreviews: (previews: Record<number, string>, uids: number[]) => void
   onRemoved: (uids: number[]) => void
-  /** The folder's message count after a `new` or `removed` event (specs/023). */
+  /** The folder's message count after a `new` or `removed` event. */
   onExists?: (exists: number) => void
   onFlags: (changes: LiveFlagChange[]) => void
   onReload: () => void
@@ -107,7 +107,7 @@ export function useLiveFolder(
         console.warn(`Live event "${event.event}" dropped: malformed data`)
         return
       }
-      // `exists` on `new`/`removed` (specs/023 contracts/essentials.md §4): the latest wins.
+      // `exists` on `new`/`removed`: the latest wins.
       if ((event.event === 'new' || event.event === 'removed') && typeof data.exists === 'number') {
         if (Number.isSafeInteger(data.exists) && data.exists >= 0) h().onExists?.(data.exists)
       }

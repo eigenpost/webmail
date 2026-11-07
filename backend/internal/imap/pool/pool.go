@@ -8,7 +8,7 @@
 //     returns the session to its account's slot, unless the session is no
 //     longer usable (a transport error or cancellation happened), the slot
 //     is closing, or the pool is shut down; then the session is logged out.
-//   - Freshness (research.md §3): every lease calls Session.ResetSelection,
+//   - Freshness: every lease calls Session.ResetSelection,
 //     so the request's first folder operation issues a fresh SELECT and sees
 //     every change committed before the request began -- by other requests,
 //     other connections or other mail clients. A selected folder's view is
@@ -350,7 +350,7 @@ func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.Session
 		p.giveBackLocked(sl, watching)
 		if errors.As(err, &reauth) {
 			// The server rejected the credentials: every other session
-			// of this account is suspect too (FR-008).
+			// of this account is suspect too.
 			idle := p.closeSlotsLocked(func(o *accountSlot) bool { return o.accountID == sl.accountID })
 			p.mu.Unlock()
 			p.closeAll(idle, "reauth")

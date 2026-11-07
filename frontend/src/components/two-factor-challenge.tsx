@@ -1,6 +1,6 @@
 /**
  * `TwoFactorChallenge` is the second login step shown once `session-context.tsx`'s
- * `session` is `two-factor-pending` (FR-006) — collects a verification (or recovery)
+ * `session` is `two-factor-pending` — collects a verification (or recovery)
  * code and calls `completeTwoFactorLogin` with the `pendingLoginToken` already held
  * in session state. On success, transitions to `authenticated` (fetching the full
  * `SessionResponse` first, for the same reason documented in `login-form.tsx`'s
@@ -13,7 +13,7 @@
  * like unauthenticated" behavior and `App.tsx`'s "start over" affordance rather than
  * an automatic transition on every failed attempt, since a mistyped code should not
  * discard the person's already-validated first factor. The exception is a 429
- * `too_many_attempts` (spec 016): the server has cancelled the pending sign-in, so the
+ * `too_many_attempts`: the server has cancelled the pending sign-in, so the
  * person goes back to the password step with the retry message.
  */
 import { safeReturnTo } from '@/lib/mail-route'

@@ -106,7 +106,7 @@ interface Generations {
   search: number
 }
 
-/** A row of the folder list that is a conversation (specs/022). */
+/** A row of the folder list that is a conversation. */
 type ConversationListRow = ListRow & { conversation: ConversationInfo }
 
 function isConversationRow(row: ListRow | undefined): row is ConversationListRow {
@@ -119,7 +119,7 @@ interface ConversationUndo {
   generation: number
   sourceFolder: string
   destFolder: string
-  /** A Spam: Undo also removes `$Junk` from what it moves back (specs/023). */
+  /** A Spam: Undo also removes `$Junk` from what it moves back. */
   spam: boolean
   rows: { row: ConversationListRow; moves: { member: MessageRef; newUid: number; destUidValidity?: number }[] }[]
 }
@@ -176,7 +176,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   ref,
 ) {
   const [win, setWin] = useState<MessageWindow>({ limit: PAGE_SIZE })
-  // The folder lists conversations (specs/022): their pages come from `useConversations`
+  // The folder lists conversations: their pages come from `useConversations`
   // with their own cursor, and actions on a row act on its members.
   const grouped = conversations && folder !== null
   const [convWin, setConvWin] = useState<ConversationWindow>({ limit: PAGE_SIZE })
@@ -194,7 +194,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // search results. Each holds its own rows, previews, selection and active row; the
   // one shown is the one the toolbar and keyboard act on. Every update is an event
   // applied to the current state, so handlers that resume after an `await` never
-  // write back a list they read before it (F4).
+  // write back a list they read before it.
   const [listState, listDispatch] = useReducer(listReducer, 0, initialListState)
   const [search, searchDispatch] = useReducer(listReducer, 0, initialListState)
   // Between a folder change and the reset effect below, `listState` still holds the
@@ -225,11 +225,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     showingSearch: false,
   })
 
-  // Results go to the bottom message (spec 014). An Undo lives only in its message's
+  // Results go to the bottom message. An Undo lives only in its message's
   // action, so a replaced, dismissed or timed-out message takes its Undo with it.
   // `closeNotice` closes this list's last message, if it still shows.
   const notify = useNotify()
-  // Z pressed while a move is in flight undoes it once its reply arrives (R14).
+  // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
   const lastNotice = useRef<(() => void) | null>(null)
   // Rows the reading pane moved away (`removeMessage`), kept for its Undo
@@ -262,13 +262,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // Spec 020 R11: which message opens after a move, when moves to Trash ask first, and
   // how long a move's Undo stays.
   const afterMove = usePreference('afterMove')
-  // Spam / Not spam show only when the account has a Spam (junk-role) folder (specs/023).
+  // Spam / Not spam show only when the account has a Spam (junk-role) folder.
   const spamFolder = junkFolderName(folders)
   const inboxFolder = inboxFolderName(folders)
   const confirmDelete = usePreference('confirmDelete')
   const undoSeconds = usePreference('undoSeconds')
 
-  // Delete all / Empty for the open folder (specs/023).
+  // Delete all / Empty for the open folder.
   const [deleteAllOpen, setDeleteAllOpen] = useState(false)
 
   // User Story 5 (bulk actions). The last row toggled via checkbox (its
@@ -290,7 +290,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   } | null>(null)
 
   // Reset both lists, the fetch window and the search results whenever the account
-  // or folder changes — none of this view-scoped state survives a switch (F11), nor
+  // or folder changes — none of this view-scoped state survives a switch, nor
   // does the list's bottom message (and its Undo). The query itself is in the URL; a
   // folder's link carries none.
   useEffect(() => {
@@ -307,7 +307,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return closeNotice
   }, [accountId, folder, conversations, resetList, resetSearch, closeNotice])
 
-  // The cached first page paints until the server's replaces it (specs/024), on the
+  // The cached first page paints until the server's replaces it, on the
   // generation the effect above just started; a server page that got here first has
   // moved on from it, and this one is dropped.
   useEffect(() => {
@@ -351,7 +351,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     searchDispatch({ type: 'pageLoaded', generation, rows: searchResultsData, hasMore: false })
   }, [searchResultsData, resetSearch])
 
-  // A changed query or scope clears the selection in both lists (F11), so a bulk
+  // A changed query or scope clears the selection in both lists, so a bulk
   // action never acts on messages that are no longer shown.
   function clearSelections() {
     listDispatch({ type: 'selectionCleared' })
@@ -386,7 +386,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // Mirrors the order shown out to `App.tsx`, each row with its folder, so
   // `message-view.tsx`'s Previous/Next step through it and open each neighbour in its
-  // own folder (012 US1).
+  // own folder.
   // `loading`: the shown list's first rows haven't arrived (a folder just opened).
   const orderLoading = isShowingSearchResults
     ? searchLoading && search.rows.length === 0
@@ -408,7 +408,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     void saveFirstPage(accountId, folder, conversations ? 'conversations' : 'messages', listUidValidity, firstPage)
   }, [accountId, folder, conversations, listSettled, listUidValidity, listShown])
 
-  // The server's first page is in: the newest messages get fetched ahead (specs/024 R4), not
+  // The server's first page is in: the newest messages get fetched ahead, not
   // in Drafts, whose messages get replaced. Once per first page, whatever pages follow it. It
   // waits for the folder list, since Drafts can't be told before that.
   const canFetchAhead =
@@ -431,7 +431,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // Feeds `useMessages`' pages into the list. A load-more page is appended; a first
   // page (a new folder, or a reload) starts a fresh list. A failed page keeps the
-  // loaded rows and shows a retry row (F5). Each page arrives without previews
+  // loaded rows and shows a retry row. Each page arrives without previews
   // (deferred, specs/010); they are fetched here, per page, and merged by key — so a
   // page's previews still land after the next page has loaded. Results tagged with an
   // older generation (the folder or list changed since) are dropped.
@@ -480,7 +480,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       })
   }, [data, dataUidValidity, error, dataFor, accountId, folder, resetList])
 
-  // The same for conversation pages (specs/022): the page's cursor is the server's
+  // The same for conversation pages: the page's cursor is the server's
   // opaque `nextBefore`, and previews are those of each row's latest message.
   const appliedConv = useRef<{ data: ConversationRow[] | null; error: Error | null }>({ data: null, error: null })
   useEffect(() => {
@@ -547,7 +547,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }, [resetList, requestFirstPage])
 
   // The folder's numbering changed under the list (a page, live row or action reported
-  // a different UIDVALIDITY): its UIDs no longer name the same messages (specs/012).
+  // a different UIDVALIDITY): its UIDs no longer name the same messages.
   useEffect(() => {
     if (list.stale) reloadList()
   }, [list.stale, reloadList])
@@ -762,7 +762,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       runRowAction(row.message, row.folder, isShowingSearchResults, action)
       return true
     },
-    // Conversations (specs/022) take any live change by reloading their first page: a
+    // Conversations take any live change by reloading their first page: a
     // new, removed or changed message can join, leave or change any row.
     applyLive: {
       insert: (rows, rowsUidValidity) => {
@@ -883,7 +883,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const startedAt = Date.now()
     const undoable = undoKey?.startUndoable()
     try {
-      // Spam and Not spam go through the bulk route's own actions (specs/023).
+      // Spam and Not spam go through the bulk route's own actions.
       const moved = isSpam
         ? await markOneSpam(accountId, messageFolder, message.uid, uidValidity, kind === 'spam')
         : await moveMessage(accountId, messageFolder, message.uid, destFolder, uidValidity)
@@ -1290,7 +1290,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
-  /** Delete all finished in the open folder (specs/023): the list reloads from its first
+  /** Delete all finished in the open folder: the list reloads from its first
    * page, and an open message of that folder closes. */
   function handleDeletedAll() {
     if (folder === null) return
@@ -1303,7 +1303,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onFoldersChanged?.()
   }
 
-  // "Select all visible" (FR-016) means exactly what's currently rendered — the
+  // "Select all visible" means exactly what's currently rendered — the
   // folder's loaded rows, or the search results when a search is actually showing
   // (not errored) — never every message the folder holds (spec.md's Edge Cases).
   const shown = isShowingSearchResults ? search : list
@@ -1399,7 +1399,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     }
   }
 
-  /** Where Spam / Not spam takes a message of `rowFolder` (specs/023): Not spam to Inbox
+  /** Where Spam / Not spam takes a message of `rowFolder`: Not spam to Inbox
    * in Spam, else Spam; `null` without a Spam folder (or, in Spam, without an Inbox). */
   function spamMove(rowFolder: string): { destFolder: string; kind: 'spam' | 'not_spam' } | null {
     if (spamFolder === null) return null
@@ -1407,7 +1407,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return { destFolder: spamFolder, kind: 'spam' }
   }
 
-  /** Shift + ↑/↓ (spec 020 R12): ticks every row from the anchor (the last toggled
+  /** Shift + ↑/↓: ticks every row from the anchor (the last toggled
    * row, else `fromKey`, the row the move started on) through `toKey`, like
    * Shift-click. The anchor stays put, so further moves extend from it. */
   function selectRange(fromKey: string, toKey: string) {
@@ -1432,7 +1432,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   /** Applies a bulk request's *successful* per-target results to whichever list(s)
    * hold each affected message, reading the lists as they are now (after the request)
-   * through `latest`. Failed targets are left untouched (FR-018). */
+   * through `latest`. Failed targets are left untouched. */
   function applyBulkSuccess(
     kind: BulkActionKind,
     succeeded: BulkActionResultItem[],
@@ -1510,11 +1510,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return null
   }
 
-  /** Runs one bulk action against the whole current selection (FR-017). Enforces the
-   * client-side batch-cap guard (FR-019, research.md §5) BEFORE ever calling
+  /** Runs one bulk action against the whole current selection. Enforces the
+   * client-side batch-cap guard BEFORE ever calling
    * `bulkMessageAction`. On a fully-successful response the selection clears
    * (FR-017); on any per-target failure it's left alone so the person can see exactly
-   * what failed and retry (FR-018). */
+   * what failed and retry. */
   async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
     if (folder === null) return
     if (grouped && !isShowingSearchResults) {
@@ -1540,7 +1540,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       const { results } = await bulkMessageAction(accountId, request)
       const succeeded = results.filter((r) => r.error === null)
       const failed = results.filter((r) => r.error !== null)
-      // A target refused for a changed folder numbering: reload once (specs/012).
+      // A target refused for a changed folder numbering: reload once.
       const staleTargets = failed.filter(isUidValidityChangedResult)
       if (staleTargets.length > 0) {
         reloadStale(
@@ -1591,7 +1591,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * ('move' — including Archive — and 'delete'): above `LARGE_BULK_ACTION_THRESHOLD`
    * targets, this asks first via `pendingLargeBulkAction`. */
   function requestBulkAction(kind: 'move' | 'delete', destFolder?: string) {
-    // Confirm delete (spec 020 R11): "several" is the size rule, "always" asks for every
+    // Confirm delete: "several" is the size rule, "always" asks for every
     // delete, "never" asks for none. Moves keep the size rule.
     const confirm =
       kind === 'delete' && confirmDelete !== 'several'

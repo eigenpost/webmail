@@ -71,7 +71,7 @@ func integrationSieveConfig(t *testing.T) SieveConfig {
 // TestManager_Integration exercises the full upload/list/fetch/activate/
 // delete-after-deactivate flow (quickstart.md Sieve Amendment §9) against a
 // live Dovecot Pigeonhole server, proving the hand-rolled RFC 5804 client
-// interoperates with a real, standard-compliant server (SC-003) rather than
+// interoperates with a real, standard-compliant server rather than
 // only the in-process fake.
 func TestManager_Integration(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)

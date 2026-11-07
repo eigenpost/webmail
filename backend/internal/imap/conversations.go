@@ -13,7 +13,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/conversation"
 )
 
-// The conversation index's reads (specs/022 research.md R2): a folder's
+// The conversation index's reads: a folder's
 // state, its UID list, and per message the envelope ids, flags, dates,
 // attachment role and the References header. Never a body.
 
@@ -184,7 +184,7 @@ func headerFieldsVerdict(buffers []*imapclient.FetchMessageBuffer) (missing, dec
 // doesn't learn it again; a session without one keeps its own.
 type ServerQuirks struct {
 	mu sync.Mutex
-	// fields is whether HEADER.FIELDS works on this server (specs/022).
+	// fields is whether HEADER.FIELDS works on this server.
 	fields headerFieldsState
 }
 

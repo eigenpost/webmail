@@ -1,5 +1,5 @@
 /** The list header: the folder name and search, or, while rows are ticked, the selection
- * bar with the bulk actions in its place (spec 019 R7). */
+ * bar with the bulk actions in its place. */
 import type React from 'react'
 import type { ReactNode, Ref } from 'react'
 import {
@@ -94,7 +94,7 @@ export interface SelectionBarProps {
   toolbarIsFlagged: boolean
   isViewingArchive: boolean
   isViewingTrash: boolean
-  /** Spam (or Not spam, in Spam) for the folder shown; `null` hides it (specs/023). */
+  /** Spam (or Not spam, in Spam) for the folder shown; `null` hides it. */
   spam: { destFolder: string; kind: 'spam' | 'not_spam' } | null
   moveDestinations: Folder[]
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
@@ -113,7 +113,7 @@ interface FoldableAction {
 /** Replaces the header's title row while one or more rows are ticked: select all (with
  * everything ticked, a click clears the selection), the count and the bulk actions. Archive, delete (or restore) always show; read,
  * flag, spam and move show while the bar's own container is at least 22rem wide (28rem on a
- * coarse pointer) and fold into More below that (spec 015, contracts/layout.md). */
+ * coarse pointer) and fold into More below that. */
 export function SelectionBar({
   specialFolders,
   folders,
@@ -314,12 +314,12 @@ export interface MessageListHeaderProps {
   onEmpty?: () => void
   /** The folder holds nothing: Empty is not offered. */
   emptyDisabled?: boolean
-  /** The folder's message count, after its name; absent during a search (specs/023). */
+  /** The folder's message count, after its name; absent during a search. */
   total?: number
   searchQuery: string
   setSearchQuery: (value: string) => void
   searchInputRef?: Ref<HTMLInputElement>
-  /** Escape in the search field (spec 020 R14). */
+  /** Escape in the search field. */
   onSearchEscape?: () => void
   trimmedSearchQuery: string
   searchScope: SearchScope
@@ -367,7 +367,7 @@ export function MessageListHeader({
                 </span>
               )}
               {liveReconnecting && (
-                // Live updates are down: the list may be out of date (FR-018).
+                // Live updates are down: the list may be out of date.
                 <span role="status" className="shrink-0 text-xs font-normal text-muted-foreground">
                   Reconnecting…
                 </span>

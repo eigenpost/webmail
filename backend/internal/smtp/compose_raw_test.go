@@ -48,7 +48,7 @@ func rawAttachment(t *testing.T, composed []byte) (mail.AttachmentHeader, []byte
 
 // TestComposeStored_RawAttachment: a Raw message/rfc822 attachment is
 // written as is (no base64), labelled 7bit or 8bit by its content, and
-// decodes to the original's bytes (specs/018 T004).
+// decodes to the original's bytes.
 func TestComposeStored_RawAttachment(t *testing.T) {
 	tests := []struct {
 		name, original, wantEncoding string

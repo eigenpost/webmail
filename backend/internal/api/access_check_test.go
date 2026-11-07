@@ -67,7 +67,7 @@ func accessTokenFor(t *testing.T, enc *auth.Encryptor, userID, signIn string) st
 
 // TestRequireAccessToken_SignInLists checks each request's User against the
 // lists loaded at start, without the database: a refused User gets 401
-// unauthenticated, every session ended and the cookie expired (specs/016 R5).
+// unauthenticated, every session ended and the cookie expired.
 func TestRequireAccessToken_SignInLists(t *testing.T) {
 	tests := []struct {
 		name    string

@@ -11,7 +11,7 @@
  * WITHOUT touching `scripts` or `status`: a rejected operation on an already-working
  * panel shouldn't blank the list.
  *
- * Results are scoped to `accountId` (spec 012 FR-003, F17): a change of account or an
+ * Results are scoped to `accountId`: a change of account or an
  * unmount aborts the in-flight list request, and any response for an account that is no
  * longer current is dropped. State records the account it was loaded for, so the
  * previous account's scripts are never returned for the next one.
@@ -72,7 +72,7 @@ export function useSieveScripts(accountId: string): UseSieveScriptsResult {
       }
       setState({ accountId, scripts: result, status: 'ready', error: null })
     } catch (err) {
-      // An aborted or superseded request belongs to an account no longer shown (FR-003).
+      // An aborted or superseded request belongs to an account no longer shown.
       if (!isCurrent()) {
         return
       }

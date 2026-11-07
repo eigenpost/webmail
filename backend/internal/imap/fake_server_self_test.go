@@ -55,7 +55,7 @@ func TestFakeServer_Capability(t *testing.T) {
 }
 
 // TestFakeServer_RejectLogin proves the reject-login mode returns a tagged
-// NO for LOGIN, for future ErrReauthRequired-path tests (T008) to build on.
+// NO for LOGIN, for future ErrReauthRequired-path tests to build on.
 func TestFakeServer_RejectLogin(t *testing.T) {
 	srv := newFakeIMAPServer(t, withRejectLogin())
 	defer srv.Close()

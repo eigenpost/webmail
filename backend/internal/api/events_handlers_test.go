@@ -104,7 +104,7 @@ func readBlock(t *testing.T, r *bufio.Reader) string {
 }
 
 // readPreamble reads the blocks every stream opens with: ": connected", then
-// the account's server state (specs/013 contracts/server-state.md).
+// the account's server state.
 func readPreamble(t *testing.T, r *bufio.Reader, reachable bool) {
 	t.Helper()
 	if got := readBlock(t, r); got != ": connected\n" {
@@ -148,7 +148,7 @@ func TestEvents_StreamsEvents(t *testing.T) {
 }
 
 // TestEvents_StreamOpensWhileUnreachable is the contract vector "Stream
-// opens while unreachable" (specs/013 contracts/server-state.md): the
+// opens while unreachable": the
 // server event follows ": connected", without an id.
 func TestEvents_StreamOpensWhileUnreachable(t *testing.T) {
 	fake := newFakeLiveEvents()

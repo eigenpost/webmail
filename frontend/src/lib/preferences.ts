@@ -1,5 +1,5 @@
 /**
- * The person's preferences (specs/020 data-model.md, contracts/preferences.md) and this
+ * The person's preferences and this
  * device's copy of them (research R2). Pure rules plus the `localStorage` copy; the
  * server sync lives in `context/preferences-provider.tsx`.
  */
@@ -21,7 +21,7 @@ export type StartFolder = 'inbox' | 'last'
 export type ConfirmDelete = 'always' | 'several' | 'never'
 export type UndoSeconds = 5 | 10 | 20
 export type SwipeAction = 'none' | 'archive' | 'delete' | 'read' | 'flag'
-/** How compose writes (specs/021 R10): formatted, or plain text as before. */
+/** How compose writes: formatted, or plain text as before. */
 export type ComposeFormat = 'rich' | 'plain'
 
 export interface KnownPreferences {
@@ -53,7 +53,7 @@ export interface KnownPreferences {
   swipeRight?: SwipeAction
   shortcuts?: boolean
   composeFormat?: ComposeFormat
-  /** Group replies into conversations (specs/022); off is one row per message. */
+  /** Group replies into conversations; off is one row per message. */
   conversations?: boolean
 }
 
@@ -72,7 +72,7 @@ export const WIDTH_BOUNDS = {
 
 export const MARK_READ_SECONDS = { min: 1, max: 60 } as const
 
-/** Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide (T008). */
+/** Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide. */
 export const DEFAULT_PREFERENCES = {
   theme: 'system',
   density: 'comfortable',
@@ -325,7 +325,7 @@ export function applyDensity(density: Density): void {
   document.documentElement.dataset.density = density
 }
 
-// --- Text size, contrast and motion on <html> (spec 020 R11) ---------------------
+// --- Text size, contrast and motion on <html> ---------------------
 
 /** Sets `data-text-size` on `<html>`; `index.css` scales the root font size from it. */
 export function applyTextSize(textSize: TextSize): void {

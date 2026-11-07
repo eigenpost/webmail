@@ -1,8 +1,8 @@
 /**
  * Decoding for what the backend hands over as text: RFC 2047 encoded-words in headers
  * and fetched text parts in their declared charset. The backend parses the MIME
- * structure (spec 017). Never rely on a `TextDecoder` `iso-8859-1` label for raw bytes:
- * the Encoding Standard maps it to windows-1252 (spec 017, R1).
+ * structure. Never rely on a `TextDecoder` `iso-8859-1` label for raw bytes:
+ * the Encoding Standard maps it to windows-1252.
  */
 
 const BINARY_CHUNK = 0x8000
@@ -86,7 +86,7 @@ function normalizeCharset(charset: string | undefined): string | null {
 }
 
 /**
- * Decodes one fetched text part's bytes with its declared charset (spec 017, R1).
+ * Decodes one fetched text part's bytes with its declared charset.
  * `us-ascii` counts as undeclared: it is the IMAP default when a part names none, so
  * the bytes get strict UTF-8, then windows-1252.
  */

@@ -24,7 +24,7 @@ import (
 const clientHelloName = "localhost"
 
 // Client is the concrete Sender implementation backed by go-smtp's client
-// mode (research.md §9). It is stateless between calls: per data-model.md's
+// mode. It is stateless between calls: per data-model.md's
 // "State transitions (SMTPConfig connection)", SMTP has no long-lived
 // selected-mailbox-equivalent state (unlike IMAP's SELECT), so connecting
 // fresh per Send/Capabilities call is the simplest correct implementation
@@ -145,7 +145,7 @@ func (c *Client) Capabilities(ctx context.Context, cfg SMTPConfig) (map[string]b
 
 // handshakeTimeout bounds dial, greeting, EHLO, STARTTLS and AUTH even
 // when ctx has no deadline, so a server that accepts TCP and goes silent
-// cannot hang a send (FR-006; specs/011 research.md R5, B17). A var so
+// cannot hang a send. A var so
 // tests can shorten it.
 var handshakeTimeout = 15 * time.Second
 

@@ -11,7 +11,7 @@ func inboxFolder() fakeFolder {
 }
 
 // TestResolveSpecialFolder_DraftsAndSent covers the Drafts/Sent kinds added
-// for specs/009 (research.md §10): SPECIAL-USE first, then names.
+// for specs/009: SPECIAL-USE first, then names.
 func TestResolveSpecialFolder_DraftsAndSent(t *testing.T) {
 	tests := []struct {
 		name    string

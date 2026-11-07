@@ -146,7 +146,7 @@ func (c *call) endBulk(results []imap.BulkResult) []imap.BulkResult {
 }
 
 // check closes every session of the account when the server demanded
-// re-authentication (FR-008).
+// re-authentication.
 func (l *Lease) check(err error) {
 	var reauth *imap.ErrReauthRequired
 	if err != nil && errors.As(err, &reauth) {

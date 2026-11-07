@@ -69,7 +69,7 @@ export interface UndoableMove {
   done: () => void
 }
 
-/** The Z shortcut (spec 020 R13, R14): undoes the latest move, waiting for its reply if
+/** The Z shortcut: undoes the latest move, waiting for its reply if
  * it is still in flight, else runs the shown message's Undo. */
 export interface UndoKey {
   /** Marks the latest move in flight for Undo, else runs the shown message's action

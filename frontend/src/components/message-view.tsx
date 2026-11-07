@@ -1,11 +1,11 @@
 /**
- * `MessageView` shows one message from its structure (spec 017): it fetches
+ * `MessageView` shows one message from its structure: it fetches
  * `GET .../structure`, then only the part to show (the HTML body, else the text body)
  * and the embedded images that HTML references. Attachments are listed from the
  * structure and fetched one at a time when opened or saved; "Download original" and
  * "View raw source" fetch the whole message (`parts/-`). The content and its
  * per-message actions live in `message-content.tsx`, shared with the conversation's
- * cards (specs/022); the toolbar in `pane-toolbar.tsx`.
+ * cards; the toolbar in `pane-toolbar.tsx`.
  *
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
@@ -72,7 +72,7 @@ import type { MoveKind } from '@/components/message-list/types'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 
-/** The toolbar's actions for `App.tsx`'s keyboard shortcuts (spec 020 R6, R13): its
+/** The toolbar's actions for `App.tsx`'s keyboard shortcuts: its
  * own handlers, doing nothing while the toolbar has the action disabled or hidden. */
 export interface MessageViewHandle {
   reply: () => void
@@ -84,7 +84,7 @@ export interface MessageViewHandle {
   delete: () => void
   /** U, when the message is read: Mark unread. */
   markUnread: () => void
-  /** !: Spam (Not spam in Spam), where the account has a Spam folder (specs/023). */
+  /** !: Spam (Not spam in Spam), where the account has a Spam folder. */
   spam: () => void
 }
 
@@ -142,7 +142,7 @@ export interface MessageViewProps {
    * `App.tsx` puts the row back into the list. */
   onMessageRestored?: (folder: string, uid: number, newUid: number | null, uidValidity?: number) => void
   /** Called just before the archive/delete/permanent-delete request for `folder:uid`,
-   * so `App.tsx` can note the message to open next while the list still has it (F10). */
+   * so `App.tsx` can note the message to open next while the list still has it. */
   onMoveStart?: (folder: string, uid: number) => void
   /** Called after a successful "Mark unread" — `App.tsx` uses this to sync
    * `message-list.tsx`'s accumulated row state, which this action has no other way
@@ -169,7 +169,7 @@ export interface MessageViewProps {
    * update, specs/010 US5): show that instead of the message. */
   gone?: boolean
   /** The message a URL names couldn't be opened (not found, or the folder's numbering
-   * changed): this text shows instead, with "Back to the list" (spec 020 R9). */
+   * changed): this text shows instead, with "Back to the list". */
   missing?: string
   /** "Back to the list" in the `gone` and `missing` states. */
   onBackToList?: () => void
@@ -190,7 +190,7 @@ export interface MessageViewProps {
    * 2026-10-27: Esc was the only way to close it). */
   onClose?: () => void
   /** Rows are ticked in the list: the selection bar owns the message actions, so the
-   * toolbar keeps only Back, Previous/Next and the reply group (019 R12). */
+   * toolbar keeps only Back, Previous/Next and the reply group. */
   listSelecting?: boolean
 }
 
@@ -248,10 +248,10 @@ export function MessageView({
   onClose,
   listSelecting = false,
 }: MessageViewProps) {
-  // Results go to the bottom message (spec 014). The pane's last message, and its
+  // Results go to the bottom message. The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
   const notify = useNotify()
-  // Z pressed while a move is in flight undoes it once its reply arrives (R14).
+  // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
   const lastNotice = useRef<(() => void) | null>(null)
   function report(input: NotifyInput) {
@@ -289,14 +289,14 @@ export function MessageView({
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
   // The message whose archive/delete is in flight: its own move answers a live
-  // "removed" for it, so `gone` is not shown meanwhile (F10).
+  // "removed" for it, so `gone` is not shown meanwhile.
   const [movingKey, setMovingKey] = useState<string | null>(null)
   // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
   // off, spec 020 R11).
   const layoutMode = useLayoutMode()
   const singlePane = useSinglePane()
   const showBack = onBack !== undefined && singlePane
-  // Phones get the compact header (019 R15): the mail keeps most of the screen.
+  // Phones get the compact header: the mail keeps most of the screen.
   const compact = layoutMode === 'phone'
   // Flag/Unflag's result for a message, until another message opens.
   const [flagOverride, setFlagOverride] = useState<{ key: string; flagged: boolean } | null>(null)
@@ -395,7 +395,7 @@ export function MessageView({
   // already reads from (research.md §3's "derive from the server, don't guess").
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
 
-  // Spam / Not spam (specs/023): only with a Spam folder; in Spam it is Not spam, back
+  // Spam / Not spam: only with a Spam folder; in Spam it is Not spam, back
   // to Inbox.
   const spamFolder = junkFolderName(folders)
   const isViewingSpam = spamFolder !== null && currentFolder === spamFolder
@@ -426,7 +426,7 @@ export function MessageView({
     const startedAt = Date.now()
     const undoable = undoKey?.startUndoable()
     try {
-      // Spam and Not spam go through the bulk route's own actions (specs/023).
+      // Spam and Not spam go through the bulk route's own actions.
       const moved =
         kind === 'spam' || kind === 'not_spam'
           ? await markOneSpam(accountId, currentFolder, currentUid, uidValidity, kind === 'spam')
@@ -537,7 +537,7 @@ export function MessageView({
     await moveOpenMessage(specialFolders.trash, 'deleted')
   }
 
-  /** Permanently removes the open message from Trash (FR-014/FR-015) — distinct from
+  /** Permanently removes the open message from Trash — distinct from
    * `handleDelete` above, which only ever moves a message *into* Trash. The caller
    * (the AlertDialog confirmation below) is responsible for the confirmation step
    * BEFORE this runs. Uses its own pending/error state (rather than the header's shared
@@ -629,9 +629,9 @@ export function MessageView({
         }
       : null
 
-  // The toolbar, in groups, left to right (019 R14). `fold` actions move into the top of
+  // The toolbar, in groups, left to right. `fold` actions move into the top of
   // More as the header narrows, from the right end; Reply stays. While rows are ticked
-  // in the list only the reply group shows, unfolded, since More is gone (019 R12).
+  // in the list only the reply group shows, unfolded, since More is gone.
   const replyGroup: PaneAction[] = [
     command('reply', 'Reply', <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
     command('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), {
@@ -674,7 +674,7 @@ export function MessageView({
   const toolbarGroups: PaneAction[][] = listSelecting
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
     : [replyGroup, messageGroup]
-  // Always in More; Move and Copy to folder first, side by side (spec 020 R13).
+  // Always in More; Move and Copy to folder first, side by side.
   const copyAction = command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))
   const menuGroups: PaneAction[][] = [
     moveAction ? [moveAction, copyAction] : [copyAction],

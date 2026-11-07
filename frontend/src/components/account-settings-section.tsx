@@ -1,13 +1,13 @@
 /**
  * `AccountSettingsSection` is the Accounts section of Settings (`settings-view.tsx`):
- * every account with its primary/active/needs-update badges (FR-009), and Add account.
+ * every account with its primary/active/needs-update badges, and Add account.
  * A row expands in place at `/settings/accounts/:accountId` (spec 020 R10; the sidebar's
  * account card links there, and the old `/accounts/:id` redirects there) to Switch to,
- * Update password, Remove and the account's default signatures (spec 021).
+ * Update password, Remove and the account's default signatures.
  *
  * Removal: never for the primary account (FR-012; the backend also refuses with
  * `primary_account_immutable`), and removing the active account switches to the
- * primary one (FR-013). A failed removal goes to the bottom message (spec 014).
+ * primary one. A failed removal goes to the bottom message.
  */
 import { useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
@@ -247,7 +247,7 @@ interface SignatureDefaultProps {
   onUpdated: () => void
 }
 
-/** The account's default signature for new messages or for replies and forwards (specs/021). */
+/** The account's default signature for new messages or for replies and forwards. */
 function SignatureDefault({ account, kind, signatures, onUpdated }: SignatureDefaultProps) {
   const notify = useNotify()
   const id = `account-${account.id}-signature-${kind}`

@@ -64,9 +64,9 @@ describe('FolderList', () => {
     for (const name of ['Archive', 'Trash', 'Sent']) {
       expect(screen.getByRole('button', { name })).toBeInTheDocument()
     }
-    // Drafts shows how many there are, never unread (spec 021).
+    // Drafts shows how many there are, never unread.
     expect(screen.getByRole('button', { name: 'Drafts, 10 drafts' })).toBeInTheDocument()
-    // "Bulk" is \Junk, so it shows as Spam too (specs/023).
+    // "Bulk" is \Junk, so it shows as Spam too.
     expect(screen.getAllByRole('button', { name: 'Spam' })).toHaveLength(2)
     expect(screen.queryByText('22')).not.toBeInTheDocument()
     expect(screen.queryByText('4')).not.toBeInTheDocument()

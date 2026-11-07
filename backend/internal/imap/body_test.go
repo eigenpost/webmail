@@ -119,7 +119,7 @@ func TestFetchBodyPart_Streaming(t *testing.T) {
 		t.Errorf("BodyPartMeta.MIMEType = %q, want %q (whole-body default; see test comment)", meta.MIMEType, "message/rfc822")
 	}
 
-	// Assumption (Size): RFC822.SIZE is available from this harness (T010)
+	// Assumption (Size): RFC822.SIZE is available from this harness
 	// and FetchBodyPart requests it, so Size should reflect the actual body
 	// length rather than falling back to the -1 "unknown" sentinel
 	// documented on BodyPartMeta.Size for the case where BODYSTRUCTURE

@@ -261,7 +261,7 @@ func TestMove_UIDMove(t *testing.T) {
 
 // TestMove_CopyStoreExpungeFallback proves Session.Move falls back to
 // COPY + STORE \Deleted + EXPUNGE when the connected server does not
-// advertise MOVE (contracts/engine.go.md).
+// advertise MOVE.
 func TestMove_CopyStoreExpungeFallback(t *testing.T) {
 	folders := []fakeFolder{
 		{
@@ -389,7 +389,7 @@ func assertFolderMessageUIDs(t *testing.T, srv *fakeIMAPServer, folder string, w
 	}
 }
 
-// Capability sets for the move-fallback tests (specs/011 research.md R1).
+// Capability sets for the move-fallback tests.
 var (
 	capsNoMove          = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE", "UIDPLUS"}
 	capsNoMoveNoUIDPlus = []string{"IMAP4rev1", "AUTH=PLAIN", "IDLE"}

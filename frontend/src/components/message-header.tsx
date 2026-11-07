@@ -1,10 +1,10 @@
 /**
- * The open message's header (spec 019 R6): the subject first, then the sender with avatar
+ * The open message's header: the subject first, then the sender with avatar
  * and name (address on hover and in the details), recipients on one line ("to me",
  * "to Alice, +2") and the friendly date beside the name. One disclosure reveals the full
  * From/To/Cc. `compact` (phones, R15) clamps the subject to two lines and uses a smaller
  * avatar, so the mail keeps most of the screen. In a conversation card the person's own
- * messages are from `me` (specs/022).
+ * messages are from `me`.
  */
 import { useId, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
@@ -24,7 +24,7 @@ export interface HeaderAddress {
 }
 
 export interface MessageHeaderProps {
-  /** Absent in a conversation card (specs/022): the conversation's header carries it. */
+  /** Absent in a conversation card: the conversation's header carries it. */
   subject?: string
   /** `null` while the sender is not known yet (no envelope, structure still loading). */
   from: HeaderAddress[] | null
@@ -33,9 +33,9 @@ export interface MessageHeaderProps {
   date: string
   /** Lower-cased addresses of every connected mailbox. */
   ownAddresses: string[]
-  /** The phone header (019 R15). */
+  /** The phone header. */
   compact?: boolean
-  /** An expanded conversation card's header (specs/022): the sender line collapses the
+  /** An expanded conversation card's header: the sender line collapses the
    * card, and the recipients line alone opens the details. */
   onCollapse?: () => void
 }
@@ -79,7 +79,7 @@ export function MessageHeader({
   compact = false,
   onCollapse,
 }: MessageHeaderProps) {
-  // Recipients expanded (spec 020 R11): the details start open.
+  // Recipients expanded: the details start open.
   const recipientsExpanded = usePreference('recipientsExpanded')
   const [expanded, setExpanded] = useState(recipientsExpanded)
   const detailsId = useId()

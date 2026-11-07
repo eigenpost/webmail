@@ -33,7 +33,7 @@ export interface FoldersResponse {
   folders: Folder[]
   specialFolders: SpecialFolders
   /** True when the server reported subscription state; when false, a missing
-   * `\Subscribed` does not mean "not subscribed" (specs/020 contracts/preferences.md). */
+   * `\Subscribed` does not mean "not subscribed". */
   subscriptionKnown: boolean
 }
 
@@ -79,7 +79,7 @@ export interface SetFlagsRequest {
   add: string[]
   remove: string[]
   /** The folder's UIDVALIDITY when the UID was listed; a mismatch is a 409
-   * `uid_validity_changed` and nothing changes (specs/012 contracts/message-identity.md). */
+   * `uid_validity_changed` and nothing changes. */
   uidValidity?: number
 }
 
@@ -92,7 +92,7 @@ export interface SetFlagsRequest {
  */
 export interface MoveMessageResult {
   newUid: number | null
-  /** `destFolder`'s UIDVALIDITY, present when `newUid` is not null (specs/012). */
+  /** `destFolder`'s UIDVALIDITY, present when `newUid` is not null. */
   uidValidity?: number
 }
 
@@ -117,12 +117,12 @@ export interface SearchParams {
  * meaningful, but only rendered in the UI when `scope: 'all_folders'`). */
 export interface SearchResult {
   folder: string
-  /** `folder`'s UIDVALIDITY (specs/012 contracts/message-identity.md). */
+  /** `folder`'s UIDVALIDITY. */
   uidValidity: number
   message: MessageSummary
 }
 
-/** `GET .../folders/{folder}/messages`'s `200 OK` body (specs/012 contracts/message-identity.md). */
+/** `GET .../folders/{folder}/messages`'s `200 OK` body. */
 export interface MessageListResponse {
   messages: MessageSummary[]
   uidValidity: number
@@ -144,7 +144,7 @@ export interface SearchResponse {
  */
 export interface CopyMessageResponse {
   newUid: number | null
-  /** The destination's UIDVALIDITY, present when `newUid` is not null (specs/012). */
+  /** The destination's UIDVALIDITY, present when `newUid` is not null. */
   uidValidity?: number
 }
 
@@ -161,7 +161,7 @@ export interface BulkTarget {
   folder: string
   uid: number
   /** `folder`'s UIDVALIDITY when the UID was listed; a mismatch fails this target with
-   * an `error` starting `uid_validity_changed` (specs/012). Omitted when unknown. */
+   * an `error` starting `uid_validity_changed`. Omitted when unknown. */
   uidValidity?: number
 }
 
@@ -173,7 +173,7 @@ export type BulkActionRequest =
   | { action: 'move'; targets: BulkTarget[]; destFolder: string }
   | { action: 'delete'; targets: BulkTarget[] }
   /** Keywords where the server allows them, then a move to the junk-role folder
-   * (`spam`) or INBOX (`not_spam`) (specs/023 contracts/essentials.md §2). */
+   * (`spam`) or INBOX (`not_spam`). */
   | { action: 'spam'; targets: BulkTarget[] }
   | { action: 'not_spam'; targets: BulkTarget[] }
 
@@ -188,14 +188,14 @@ export interface BulkActionResultItem {
   uid: number
   error: string | null
   newUid?: number | null
-  /** The destination's UIDVALIDITY, next to a non-null `newUid` (specs/012). */
+  /** The destination's UIDVALIDITY, next to a non-null `newUid`. */
   uidValidity?: number
-  /** `spam`/`not_spam` only (specs/023): whether this target moved, and where to. */
+  /** `spam`/`not_spam` only: whether this target moved, and where to. */
   ok?: boolean
   destFolder?: string
 }
 
-/** Mirrors `POST .../folders/{folder}/delete-all`'s `200 OK` (specs/023 contracts/essentials.md §3). */
+/** Mirrors `POST .../folders/{folder}/delete-all`'s `200 OK`. */
 export interface DeleteAllResponse {
   count: number
   result: 'moved' | 'deleted'
@@ -204,7 +204,7 @@ export interface DeleteAllResponse {
   moved?: MovedUids
 }
 
-/** A set of messages in `folder` (specs/023 contracts/essentials.md §3). */
+/** A set of messages in `folder`. */
 export interface MovedUids {
   folder: string
   uidValidity: number
@@ -261,7 +261,7 @@ export interface SendMessageAttachment {
   filename: string
   mimeType: string
   contentBase64: string
-  /** Makes it an inline part the HTML references as `cid:` (specs/021 contracts/compose-api.md). */
+  /** Makes it an inline part the HTML references as `cid:`. */
   contentId?: string
 }
 
@@ -276,7 +276,7 @@ export interface SendMessageRequest {
   attachments?: SendMessageAttachment[]
   /** UID of the draft this send replaces; removed from Drafts after a successful send. */
   draftUid?: number
-  /** The original's Message-Id, for a reply or forward (specs/018 contracts/reply-forward.md). */
+  /** The original's Message-Id, for a reply or forward. */
   inReplyTo?: string
   /** The conversation chain: the original's References, then its Message-Id. */
   references?: string[]
@@ -284,7 +284,7 @@ export interface SendMessageRequest {
   origin?: MessageOrigin
   /** Send and drafts: the original attached whole as `message/rfc822` (forward as attachment). */
   attachOriginal?: MessageRef
-  /** PUT /drafts/{uid}, or send with `draftUid`: part paths of that draft to keep (specs/021). */
+  /** PUT /drafts/{uid}, or send with `draftUid`: part paths of that draft to keep. */
   keepAttachments?: string[]
 }
 
@@ -303,17 +303,17 @@ export interface MessageOrigin extends MessageRef {
 }
 
 /** Mirrors `SendResult` — note `rejected` may be non-empty on a 200 (partial success). */
-/** `POST /api/v1/accounts/{accountID}/drafts` 201 (specs/009-drafts-backend). */
+/** `POST /api/v1/accounts/{accountID}/drafts` 201. */
 export interface SavedDraftResponse {
   uid: number
   folder: string
   /** PUT only: whether the replaced draft was removed. */
   previousRemoved?: boolean
-  /** The saved draft's attachment and inline parts, for the next save's `keepAttachments` (specs/021). */
+  /** The saved draft's attachment and inline parts, for the next save's `keepAttachments`. */
   attachments: DraftAttachment[]
 }
 
-/** One attachment or inline part of a saved draft (specs/021 contracts/compose-api.md). */
+/** One attachment or inline part of a saved draft. */
 export interface DraftAttachment {
   path: string
   filename: string
@@ -322,7 +322,7 @@ export interface DraftAttachment {
   contentId: string | null
 }
 
-/** One person from the account's recent mail, for address suggestions (specs/021). */
+/** One person from the account's recent mail, for address suggestions. */
 export interface Correspondent {
   name: string
   address: string
@@ -382,7 +382,7 @@ export interface SessionResponse {
  * write-only: it is never echoed back in any response type, and it is held only in
  * transient component-local form state, never persisted client-side.
  */
-/** Mirrors `POST /api/v1/auth/login`'s body (specs/016-client-sign-in/contracts/client-sign-in.md). */
+/** Mirrors `POST /api/v1/auth/login`'s body. */
 export interface LoginRequest {
   email: string
   password: string
@@ -405,11 +405,11 @@ export type LoginResult =
 export interface AccountListItem {
   id: string
   imapUsername: string
-  /** The account's email address, omitted when unknown (specs/018 contracts/reply-forward.md). */
+  /** The account's email address, omitted when unknown. */
   address?: string
   isPrimary: boolean
   credentialStatus: 'ok' | 'needs_update'
-  /** The account's default signature for new messages, `null` for none (specs/021). */
+  /** The account's default signature for new messages, `null` for none. */
   newSignatureId?: string | null
   /** The account's default signature for replies and forwards, `null` for none. */
   replySignatureId?: string | null
@@ -439,7 +439,7 @@ export interface AccountConfigRequest {
 }
 
 /**
- * `POST /api/v1/accounts` by address (specs/016-client-sign-in/contracts/client-sign-in.md):
+ * `POST /api/v1/accounts` by address:
  * the backend finds the servers. 403 `account_not_allowed`, 422 `discovery_failed`.
  */
 export interface AddAccountByEmailRequest {
@@ -450,7 +450,7 @@ export interface AddAccountByEmailRequest {
 /**
  * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
  * Two-factor section — the response shape of `POST /api/v1/auth/2fa/enroll`. The
- * `otpauth://` URI is rendered client-side into a QR code (research.md §4) — never
+ * `otpauth://` URI is rendered client-side into a QR code — never
  * sent anywhere but this app's own backend.
  */
 export interface TwoFactorEnrollResponse {
@@ -461,7 +461,7 @@ export interface TwoFactorEnrollResponse {
  * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
  * Two-factor section — the response shape of both `POST /api/v1/auth/2fa/verify` and
  * `POST /api/v1/auth/2fa/recovery-codes/regenerate`. Recovery codes are displayed
- * exactly once (SC-009) — never persisted client-side.
+ * exactly once — never persisted client-side.
  */
 export interface RecoveryCodesResponse {
   recoveryCodes: string[]
@@ -471,7 +471,7 @@ export interface RecoveryCodesResponse {
  * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s Admin
  * section / data-model.md's `RecoveryActionRow` — one entry of
  * `GET /api/v1/admin/recovery-actions`'s list. Read-only from the interface's
- * perspective (FR-021) — no edit/delete UI exists or is needed for this type.
+ * perspective — no edit/delete UI exists or is needed for this type.
  */
 export interface RecoveryActionRow {
   id: string
@@ -482,7 +482,7 @@ export interface RecoveryActionRow {
 }
 
 /** Decoded (RFC 2047) headers of `GET .../messages/{uid}/structure`; absent headers are
- * omitted (specs/017 contracts/message-parts.md). */
+ * omitted. */
 export interface MessageStructureHeaders {
   from?: string
   to?: string
@@ -493,7 +493,7 @@ export interface MessageStructureHeaders {
   inReplyTo?: string
   references?: string
   replyTo?: string
-  /** Only on stored copies (drafts, Sent): a reopened draft keeps its Bcc (specs/021). */
+  /** Only on stored copies (drafts, Sent): a reopened draft keeps its Bcc. */
   bcc?: string
 }
 
@@ -516,7 +516,7 @@ export interface MessagePart {
   role: MessagePartRole
 }
 
-/** `GET .../messages/{uid}/structure`'s `200` body (specs/017). */
+/** `GET .../messages/{uid}/structure`'s `200` body. */
 export interface MessageStructure {
   headers: MessageStructureHeaders
   size: number
@@ -527,7 +527,7 @@ export interface MessageStructure {
   parts: MessagePart[]
 }
 
-/** One entry of `GET /api/v1/trusted-senders` (specs/017 contracts/message-parts.md): a
+/** One entry of `GET /api/v1/trusted-senders`: a
  * sender whose remote content the signed-in user always loads. */
 export interface TrustedSender {
   /** Lower-cased. */
@@ -535,7 +535,7 @@ export interface TrustedSender {
   createdAt: string
 }
 
-/** `GET`/`PATCH /api/v1/preferences`'s `200` body (specs/020 contracts/preferences.md). The
+/** `GET`/`PATCH /api/v1/preferences`'s `200` body. The
  * document is as stored; `lib/preferences.ts` parses it. */
 export interface PreferencesResponse {
   preferences: Record<string, unknown>
@@ -543,7 +543,7 @@ export interface PreferencesResponse {
   updatedAt: string | null
 }
 
-/** One row of `GET .../conversations` (specs/022). */
+/** One row of `GET .../conversations`. */
 export interface ConversationRow {
   /** The newest member in the folder read, as `GET .../messages` returns it. */
   latest: MessageSummary
@@ -563,7 +563,7 @@ export interface ConversationListResponse {
   nextBefore?: string
 }
 
-/** One member of `GET .../messages/{uid}/conversation` (specs/022). */
+/** One member of `GET .../messages/{uid}/conversation`. */
 export interface ConversationMember extends MessageRef {
   envelope: Envelope
   flags: string[]
@@ -579,7 +579,7 @@ export interface ConversationResponse {
   truncated?: boolean
 }
 
-/** What an auto-reply sends (specs/023 contracts/essentials.md §1). Days are `YYYY-MM-DD`. */
+/** What an auto-reply sends. Days are `YYYY-MM-DD`. */
 export interface AutoReplyInput {
   on: boolean
   subject: string

@@ -8,7 +8,7 @@ import (
 // ErrInvalidCredentials is returned by Login/AddAccount/UpdateCredentials
 // when a live connect attempt fails for a credentials reason (bad username
 // or bad password) rather than an infrastructure reason. Deliberately
-// generic across "bad username" and "bad password" (FR-015) -- callers must
+// generic across "bad username" and "bad password" -- callers must
 // not attempt to distinguish the two from this error alone.
 var ErrInvalidCredentials = fmt.Errorf("auth: invalid credentials")
 
@@ -27,7 +27,7 @@ func (e *ErrTwoFactorRequired) Error() string {
 }
 
 // ErrPrimaryAccountImmutable is returned by RemoveAccount when accountID is
-// the caller's primary Mail Account (FR-008). Unconditional -- there is no
+// the caller's primary Mail Account. Unconditional -- there is no
 // force/override path.
 var ErrPrimaryAccountImmutable = fmt.Errorf("auth: primary mail account cannot be removed")
 
@@ -36,14 +36,14 @@ var ErrPrimaryAccountImmutable = fmt.Errorf("auth: primary mail account cannot b
 var ErrMailAccountNotFound = fmt.Errorf("auth: mail account not found")
 
 // ErrSignatureNotFound means the signature doesn't exist or isn't the
-// caller's (specs/021 contracts/compose-api.md).
+// caller's.
 var ErrSignatureNotFound = fmt.Errorf("auth: signature not found")
 
 // ErrTooManySignatures means the User already has MaxSignatures.
 var ErrTooManySignatures = fmt.Errorf("auth: at most %d signatures", MaxSignatures)
 
 // SignatureFieldError names the request field holding a signature id that
-// isn't one of the caller's (specs/021 contracts/compose-api.md).
+// isn't one of the caller's.
 type SignatureFieldError struct {
 	Field string
 }
@@ -56,7 +56,7 @@ func (e *SignatureFieldError) Unwrap() error { return ErrSignatureNotFound }
 
 // ErrNotAdministrator is returned by AdminDisableTwoFactor/
 // ListRecoveryActions when the calling User does not have the
-// administrator role (FR-019).
+// administrator role.
 var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 
 // ErrUnauthenticated is returned by CurrentUser (and, by extension, any
@@ -66,7 +66,7 @@ var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 var ErrUnauthenticated = fmt.Errorf("auth: unauthenticated")
 
 // ErrSignInRefused is CurrentUser's answer for a live Session whose User the
-// sign-in lists no longer allow (specs/016 R5); the User's Sessions are
+// sign-in lists no longer allow; the User's Sessions are
 // already deleted. It wraps ErrUnauthenticated, so callers that only know
 // "not logged in" treat it the same.
 var ErrSignInRefused = fmt.Errorf("%w: refused by the sign-in lists", ErrUnauthenticated)
@@ -150,10 +150,10 @@ func (e *ErrTooManyAttempts) Error() string {
 }
 
 // ErrAccountNotAllowed is returned by AddAccount and AddAccountByAddress
-// when the add-account lists refuse the mailbox (specs/016). Nothing was
+// when the add-account lists refuse the mailbox. Nothing was
 // looked up or dialled.
 var ErrAccountNotAllowed = fmt.Errorf("auth: the add-account lists do not allow the mailbox")
 
 // ErrDiscoveryFailed is returned by AddAccountByAddress when no servers were
-// found for the address (specs/016 R3): the client asks for them instead.
+// found for the address: the client asks for them instead.
 var ErrDiscoveryFailed = fmt.Errorf("auth: no mail servers found for the address")

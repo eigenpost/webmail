@@ -19,7 +19,7 @@ export interface LinkDialogProps {
   returnFocus: () => HTMLElement | null
 }
 
-/** Adds, changes or removes a link (specs/021 contracts/ui.md). */
+/** Adds, changes or removes a link. */
 export function LinkDialog({ open, onOpenChange, initialHref, hasSelection, onApply, onRemove, returnFocus }: LinkDialogProps) {
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>

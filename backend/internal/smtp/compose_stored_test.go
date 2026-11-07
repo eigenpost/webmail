@@ -98,7 +98,7 @@ func TestComposeStored(t *testing.T) {
 }
 
 // TestComposeStored_Golden writes the stored form of a full draft to
-// testdata/stored_draft.eml and compares against it (specs/009 tasks.md T029).
+// testdata/stored_draft.eml and compares against it.
 // Regenerate with: go test ./internal/smtp -run Golden -update
 func TestComposeStored_Golden(t *testing.T) {
 	raw, err := ComposeStored(fullDraft(), "golden@imapio.local", fixedDate)
@@ -127,7 +127,7 @@ func TestComposeStored_Golden(t *testing.T) {
 
 // TestSend_DeliveredMessageHasNoBccButStoredCopyDoes covers SC-007 at the
 // wire: what the SMTP server receives never names Bcc recipients, while
-// the stored copy for the same Message-Id does (tasks.md T039).
+// the stored copy for the same Message-Id does.
 func TestSend_DeliveredMessageHasNoBccButStoredCopyDoes(t *testing.T) {
 	srv := newFakeSMTPServer(t)
 	defer srv.Close()

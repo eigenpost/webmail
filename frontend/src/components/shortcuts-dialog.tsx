@@ -1,5 +1,5 @@
 /**
- * The keyboard shortcuts list (spec 020 R13): four small groups, keys only. One dialog
+ * The keyboard shortcuts list: four small groups, keys only. One dialog
  * for the whole app, owned by `ShortcutsProvider`; Shift + / on the mail screens and
  * "Keyboard shortcuts" in the user menu open it.
  */
@@ -24,7 +24,7 @@ interface Shortcut {
 
 const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
-// Spec 020 R13: one small set, plus compose's own keys (spec 021). Arrow keys, Delete and the compose dock's keys work but
+// Spec 020 R13: one small set, plus compose's own keys. Arrow keys, Delete and the compose dock's keys work but
 // are not listed.
 const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
   {

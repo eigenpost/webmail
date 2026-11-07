@@ -49,7 +49,7 @@ const (
 // sendMessageResponseBody mirrors the 200 OK JSON response shape
 // (SendResult), extended by specs/009 with the Sent-copy and draft-removal
 // outcomes. DraftRemoved is a pointer so it encodes as null when the
-// request had no draftUid. OriginMarked (specs/018) is present only when the
+// request had no draftUid. OriginMarked is present only when the
 // request had an origin.
 type sendMessageResponseBody struct {
 	Accepted      []string          `json:"accepted"`
@@ -89,7 +89,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 
 		cfg, err := resolveConfig(r.Context(), accountID)
 		if errors.Is(err, config.ErrSMTPNotConfigured) {
-			// No outgoing server stored: nothing is sent (specs/016 R7).
+			// No outgoing server stored: nothing is sent.
 			writeJSON(w, http.StatusConflict, map[string]any{
 				"error":   "smtp_not_configured",
 				"message": "this account has no outgoing server",
@@ -132,7 +132,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 		result, err := sender.Send(r.Context(), cfg, msg)
 		if err != nil {
 			// No recipient accepted (or delivery never started): nothing is
-			// written to Sent and any draft is left untouched (FR-012).
+			// written to Sent and any draft is left untouched.
 			if extras.err() != nil {
 				// A streamed part failed while composing, before any SMTP
 				// command: answer with that failure.
@@ -189,7 +189,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 }
 
 // saveSentCopy stores the sent message in Sent unless the provider does
-// that itself (FR-016–FR-019, research.md §9), returning the sentCopy
+// that itself, returning the sentCopy
 // outcome and, for "failed", a short reason for the client to show. It
 // never fails the send.
 //

@@ -1,6 +1,6 @@
 /**
  * The address of a decoded From header ("Alice Example <alice@example.com>" or a bare
- * address), lower-cased, for matching trusted senders (spec 017 FR-008). The first
+ * address), lower-cased, for matching trusted senders. The first
  * address when there are several; `null` when there is none.
  */
 export function senderAddress(from: string | undefined): string | null {

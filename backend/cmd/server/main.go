@@ -34,11 +34,11 @@ func main() {
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
-	// --- Operator configuration (specs/016 R1) ---
+	// --- Operator configuration ---
 	//
 	// Read once, before anything else: an invalid file stops start-up.
 	// operatorConfig is immutable; the resolver, the dial policy and the
-	// access checks take it (specs/016 T005, T008).
+	// access checks take it.
 	operatorConfig, err := loadOperatorConfig(logger, os.Getenv("IMAPIO_CONFIG"))
 	if err != nil {
 		logger.Error("invalid operator configuration (IMAPIO_CONFIG)", "error", err)
@@ -74,22 +74,22 @@ func main() {
 		}
 	})
 
-	// --- Account Management wiring (tasks.md T022) ---
+	// --- Account Management wiring ---
 	//
 	// Every IMAP/SMTP/Sieve route below is backed by a per-authenticated-
 	// person, per-account resolver over the auth store; IMAP connections come
-	// from the connection pool (specs/010) unless IMAPIO_IMAP_POOL=off.
+	// from the connection pool unless IMAPIO_IMAP_POOL=off.
 	//
 	// Failure to set up the database/encryption prerequisites degrades
 	// gracefully: a warning is logged, and only the auth-dependent routes are
 	// left unmounted -- /healthz keeps working either way.
-	// --- Persistent IMAP connections (specs/010) ---
+	// --- Persistent IMAP connections ---
 	//
 	// With the pool on (the default), resolveIMAPEngine below lends a
 	// logged-in session per request instead of connecting and logging in
 	// every time, and the auth service closes an account's sessions when its
 	// credentials change, it is removed, or its user logs out.
-	// IMAPIO_IMAP_POOL=off keeps the connection-per-request path (FR-010).
+	// IMAPIO_IMAP_POOL=off keeps the connection-per-request path.
 	poolCfg, err := pool.ConfigFromEnv()
 	if err != nil {
 		logger.Warn("invalid IMAP pool settings; using the defaults", "error", err)
@@ -103,10 +103,10 @@ func main() {
 	authOpts := []auth.ServiceOption{
 		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig),
 		// Adding a mailbox checks the add-account lists; mailboxes already
-		// added are not checked again (specs/016).
+		// added are not checked again.
 		auth.WithAddAccountLists(operatorConfig),
 		// Failed sign-ins and wrong two-factor codes are slowed per address
-		// and per client IP (specs/016 R6); a limit with attempts 0 is off
+		// and per client IP; a limit with attempts 0 is off
 		// and was warned about when the configuration loaded.
 		auth.WithLimits(operatorConfig.Limits()),
 	}
@@ -130,7 +130,7 @@ func main() {
 	}
 
 	// sieveFinder fills in missing Sieve settings at sign-in, add-account
-	// and an account's first Sieve request (specs/023 R1).
+	// and an account's first Sieve request.
 	dbPool, authService, store, encryptor, sieveFinder, ok := setupAuth(logger, resolver, authOpts...)
 	healthDB = dbPool
 	if ok {
@@ -147,19 +147,19 @@ func main() {
 		// R5). Session lookups get the same check inside the auth service.
 		accessCheck := api.AccessCheck{Lists: operatorConfig, Service: authService, SecureCookies: secureCookies()}
 
-		// --- Two-factor authentication wiring (tasks.md T040) ---
+		// --- Two-factor authentication wiring ---
 		//
 		// Every 2FA endpoint the caller manages for their own account
 		// (enroll/verify/disable/regenerate) requires RequireAccessToken,
 		// same as GET/POST /api/v1/accounts above -- auth.Service's own
-		// methods are scoped to the authenticated userID (research.md §7).
+		// methods are scoped to the authenticated userID.
 		// GET /api/v1/auth/session checks the session cookie itself
 		// (registered inside NewAuthHandlers) -- the two-tier auth design's
 		// deliberate exception, since that endpoint is the sole means of
 		// refreshing an access token and so must stay cookie-authenticated.
 		// POST /api/v1/auth/login/2fa is deliberately NOT wrapped here: it
 		// authenticates via the pending-login token carried in its own
-		// request body (contracts/auth-api.md), not a session cookie, and
+		// request body, not a session cookie, and
 		// is registered inside NewAuthHandlers alongside login/logout/
 		// session instead.
 		twoFactorHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTwoFactorHandlers(authService, operatorConfig.TrustedProxies()...))
@@ -168,7 +168,7 @@ func main() {
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/recovery-codes/regenerate", twoFactorHandler)
 
-		// --- Account management wiring (tasks.md T027) ---
+		// --- Account management wiring ---
 		//
 		// GET/POST /api/v1/accounts and DELETE /api/v1/accounts/{accountID}
 		// need only RequireAccessToken, not the RequireAccountOwnership check
@@ -183,7 +183,7 @@ func main() {
 		// exact literal path, and "DELETE /api/v1/accounts/{accountID}" is
 		// a distinct method+pattern from every GET pattern the IMAP subtree
 		// registers one level deeper, so none of these collide.
-		// PUT .../credentials (tasks.md T033) needs no
+		// PUT .../credentials needs no
 		// RequireAccountOwnership wrapping either -- Service.
 		// UpdateCredentials is itself scoped to (userID, accountID)
 		// (contracts/auth-engine.go.md), exactly like AddAccount/
@@ -201,7 +201,7 @@ func main() {
 		mux.Handle("PUT /api/v1/accounts/{accountID}/credentials", accountsHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/signature-defaults", accountsHandler)
 
-		// --- Administrator recovery wiring (tasks.md T045) ---
+		// --- Administrator recovery wiring ---
 		//
 		// Both admin endpoints need only RequireAccessToken, same reasoning
 		// as the account-management routes above: auth.Service.
@@ -215,7 +215,7 @@ func main() {
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
 
-		// --- Trusted senders (spec 017) ---
+		// --- Trusted senders ---
 		//
 		// Per signed-in User, not per mail account, so RequireAccessToken
 		// alone: the Store methods are scoped to the token's User.
@@ -224,7 +224,7 @@ func main() {
 		mux.Handle("POST /api/v1/trusted-senders", trustedSendersHandler)
 		mux.Handle("DELETE /api/v1/trusted-senders/{address}", trustedSendersHandler)
 
-		// --- Signatures (spec 021) ---
+		// --- Signatures ---
 		//
 		// Per signed-in User like trusted senders: RequireAccessToken alone,
 		// the Store methods are scoped to the token's User.
@@ -234,7 +234,7 @@ func main() {
 		mux.Handle("PUT /api/v1/signatures/{id}", signaturesHandler)
 		mux.Handle("DELETE /api/v1/signatures/{id}", signaturesHandler)
 
-		// --- Preferences (spec 020) ---
+		// --- Preferences ---
 		//
 		// Per signed-in User like trusted senders: RequireAccessToken alone,
 		// the Store methods are scoped to the token's User.
@@ -242,7 +242,7 @@ func main() {
 		mux.Handle("GET /api/v1/preferences", preferencesHandler)
 		mux.Handle("PATCH /api/v1/preferences", preferencesHandler)
 
-		// --- First-administrator bootstrap (tasks.md T046) ---
+		// --- First-administrator bootstrap ---
 		//
 		// FR-017 deliberately leaves IsAdministrator non-self-service --
 		// plan.md's Complexity Tracking / data-model.md's "User" notes this
@@ -359,7 +359,7 @@ func main() {
 
 		// specs/009-drafts-backend: one AccountLocks shared by the draft
 		// endpoints and the send endpoint's draft removal, so a send and a
-		// concurrent autosave of the same draft are ordered (research.md §5).
+		// concurrent autosave of the same draft are ordered.
 		draftLocks := api.NewAccountLocks()
 		draftsHandler := requireAuth(api.NewDraftHandlers(resolveIMAPEngine, draftLocks))
 		mux.Handle("POST /api/v1/accounts/{accountID}/drafts", draftsHandler)
@@ -651,7 +651,7 @@ func smtpConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy) api.
 }
 
 // sieveSources is where sieveConfigResolver finds Sieve settings besides
-// the account's stored ones (specs/023 R1). Every field may be nil.
+// the account's stored ones. Every field may be nil.
 type sieveSources struct {
 	// operator's `servers` entry for the account's domain, when it names a
 	// sieve server, overrides the stored settings, as for IMAP and SMTP.

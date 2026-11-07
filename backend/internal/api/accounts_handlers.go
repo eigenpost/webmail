@@ -14,7 +14,7 @@ import (
 // PUT /api/v1/accounts/{accountID}/credentials. Every handler requires an
 // authenticated caller (UserFromContext, set by RequireAccessToken -- see
 // cmd/server/main.go's wiring, tasks.md T027/T033); userID scoping for all
-// four is enforced by auth.Service itself (research.md §7), not
+// four is enforced by auth.Service itself, not
 // re-derived here.
 func NewAccountsHandlers(service auth.Service, opts ...AccountsOption) http.Handler {
 	var o accountsOptions
@@ -84,7 +84,7 @@ type accountSummaryResponse struct {
 	// when unknown. Only GET /api/v1/accounts sets it.
 	Address string `json:"address,omitempty"`
 	// NewSignatureID and ReplySignatureID are the account's default
-	// signatures, null for none (specs/021 contracts/compose-api.md).
+	// signatures, null for none.
 	NewSignatureID   *string `json:"newSignatureId"`
 	ReplySignatureID *string `json:"replySignatureId"`
 }
@@ -234,7 +234,7 @@ type accountConfigRequestBody struct {
 // accountConfigRequestBody from r's body into an auth.AccountConfig, shared
 // by handleAddAccount and handleUpdateCredentials since
 // PUT /api/v1/accounts/{accountID}/credentials uses "the same request shape
-// as POST /api/v1/accounts" (contracts/auth-api.md). On failure it writes
+// as POST /api/v1/accounts". On failure it writes
 // the 400 invalid_request (or, for an oversized body, 413
 // payload_too_large) response itself and returns ok=false so the caller can
 // simply return.
@@ -450,7 +450,7 @@ func handleRemoveAccount(service auth.Service) http.HandlerFunc {
 				return
 			}
 			// Not the caller's account, or doesn't exist -- same 404 for
-			// both (research.md §9), so a mismatched accountID never
+			// both, so a mismatched accountID never
 			// confirms existence to a non-owner.
 			writeJSON(w, http.StatusNotFound, map[string]any{
 				"error":   "not_found",

@@ -9,7 +9,7 @@ import (
 // account. While the account is unreachable it lowers their lines above
 // Debug to Debug: the pool's Warn at the transition says the server is
 // not answering, and each failing probe, trial lease or watch restart
-// repeating it would only add noise (specs/013 T008). The line that
+// repeating it would only add noise. The line that
 // caused the transition is logged before it, at its own level.
 type quietHandler struct {
 	inner     slog.Handler

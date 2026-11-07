@@ -16,7 +16,7 @@ import (
 )
 
 // fakeAuthService is a test double implementing auth.Service, used by
-// auth_handlers_test.go (tasks.md T016) and auth_middleware_test.go. Each
+// auth_handlers_test.go and auth_middleware_test.go. Each
 // *Func field, when non-nil, backs the corresponding method; calling a
 // method whose Func is unset panics, surfacing accidental/unexpected
 // invocations, mirroring fakeEngine/fakeSender/fakeManager's convention in

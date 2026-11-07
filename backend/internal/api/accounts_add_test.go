@@ -24,7 +24,7 @@ import (
 
 // These tests run POST /api/v1/accounts against the real auth service (a
 // memory store, a fake resolver, the in-process IMAP server), so they show
-// what is looked up and dialled, not only how errors map (specs/016 T012).
+// what is looked up and dialled, not only how errors map.
 
 // memAccountStore keeps mail accounts in memory. Only the methods adding,
 // listing and updating an account need are implemented; any other call

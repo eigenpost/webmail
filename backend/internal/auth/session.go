@@ -17,7 +17,7 @@ const SessionCookieName = "imapio_session"
 const DefaultSessionDuration = 30 * 24 * time.Hour
 
 // sessionTokenBytes is chosen so the resulting base64-encoded token carries
-// at least 128 bits of entropy (research.md §4); 32 raw bytes = 256 bits,
+// at least 128 bits of entropy; 32 raw bytes = 256 bits,
 // comfortably over the minimum.
 const sessionTokenBytes = 32
 

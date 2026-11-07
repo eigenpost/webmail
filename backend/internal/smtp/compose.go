@@ -111,7 +111,7 @@ func (b *boundedBuffer) relabelEightBit(start, end int) error {
 //   - The returned []string is the full SMTP envelope recipient list
 //     (To ∪ Cc ∪ Bcc) the caller should RCPT TO. Bcc addresses are included
 //     here but are never written into the composed headers, so recipients
-//     can't see each other's Bcc (data-model.md).
+//     can't see each other's Bcc.
 //   - Both TextBody and HTMLBody present composes a multipart/alternative
 //     message; only one present composes a single non-multipart part.
 //
@@ -135,7 +135,7 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 }
 
 // ComposeStored composes msg as a complete message for storing in a mail
-// folder -- a draft or a Sent copy (specs/009 research.md §7) -- rather
+// folder -- a draft or a Sent copy -- rather
 // than delivering it. It differs from composeMIME in three ways:
 //
 //   - the Bcc header IS written, so a resumed draft keeps its Bcc and the
@@ -143,7 +143,7 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 //     never carries it);
 //   - messageID and date are fixed by the caller, so a Sent copy matches the
 //     delivered message exactly;
-//   - msg is not validated: a draft may have every field empty (FR-005).
+//   - msg is not validated: a draft may have every field empty.
 //
 // The result is a []byte because IMAP APPEND needs the literal's length up
 // front. It is bounded like a delivered message: past maxMessageBytes the
@@ -438,7 +438,7 @@ func (s *eightBitScanner) Read(p []byte) (int, error) {
 
 // splitInline separates msg's inline attachments (those with a ContentID)
 // from the rest. Inline parts only exist next to an HTML body; without one
-// every attachment is ordinary (specs/021 contracts/compose-api.md).
+// every attachment is ordinary.
 func splitInline(msg OutgoingMessage) (inline, regular []Attachment) {
 	if msg.HTMLBody == "" {
 		return nil, msg.Attachments

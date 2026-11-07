@@ -201,7 +201,7 @@ function Sidebar({
   }
 
   // Changed from shadcn: no width/left/right/margin/padding transitions here or in the
-  // rail, group label and menu button, so the sidebar collapses at once (spec 019 R16).
+  // rail, group label and menu button, so the sidebar collapses at once.
   return (
     <div
       className="group peer hidden text-sidebar-foreground md:block"

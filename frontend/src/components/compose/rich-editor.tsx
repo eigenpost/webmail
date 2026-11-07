@@ -37,7 +37,7 @@ import { SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { LinkDialog } from './link-dialog'
 import { QuotedOriginalNode } from './quoted-original'
 
-/** The account's signature as one block (specs/021 R7): editable like any text, and
+/** The account's signature as one block: editable like any text, and
  * written as `div.imapio-signature` so the plain-text part puts `-- ` above it. */
 const SignatureNode = Node.create({
   name: 'signature',
@@ -58,7 +58,7 @@ const PICTURE_SRC = /^data:image\/(?:png|jpeg|gif);base64,[A-Za-z0-9+/=\s]+$/
 /** The widest a picture starts, in CSS pixels; a larger one is scaled down. */
 const PICTURE_MAX_WIDTH = 320
 
-/** A picture over this many bytes is refused (contracts/ui.md). */
+/** A picture over this many bytes is refused. */
 const PICTURE_MAX_BYTES = 200 * 1024
 
 /** An embedded picture (specs/021 R7: signature logos). `cid` is the Content-ID a reopened

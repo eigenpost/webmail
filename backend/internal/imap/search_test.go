@@ -172,7 +172,7 @@ func TestSearch_AllFoldersScope(t *testing.T) {
 
 // TestSearch_WindowAppliedBeforeFetch confirms q.Window's cursor/limit is
 // applied to the cheap UID-search result before the expensive envelope
-// FETCH (research.md §3): FETCH must only be issued for the windowed subset
+// FETCH: FETCH must only be issued for the windowed subset
 // of matches, not the full match set, even though every message here
 // matches the search keyword.
 func TestSearch_WindowAppliedBeforeFetch(t *testing.T) {
@@ -367,7 +367,7 @@ func searchPositions(results []SearchResult) []string {
 }
 
 // TestSearch_AllFolders_LimitAppliesToTotal: with scope=all_folders the
-// limit caps the whole result, not each folder (specs/011 R4, B18). Folders
+// limit caps the whole result, not each folder. Folders
 // are searched INBOX first, then by name; each newest UID first.
 func TestSearch_AllFolders_LimitAppliesToTotal(t *testing.T) {
 	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
@@ -409,7 +409,7 @@ func TestSearch_AllFolders_SkipsUnselectableFolder(t *testing.T) {
 
 // TestSearch_AllFolders_CursorPages: paging with the last result as the
 // folder:uid cursor visits every match exactly once, in order, including
-// across folder boundaries (specs/011 R4, B18).
+// across folder boundaries.
 func TestSearch_AllFolders_CursorPages(t *testing.T) {
 	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
 	defer srv.Close()

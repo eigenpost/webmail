@@ -214,11 +214,11 @@ func applyStatus(f *Folder, st *imap.StatusData) {
 }
 
 // CreateFolder creates a new mailbox, optionally nested under parent.
-// Implements Engine.CreateFolder (contracts/search-folder-engine.go.md).
+// Implements Engine.CreateFolder.
 // Validation is deliberately minimal (non-empty name, sensible length,
 // research.md §4/Clarifications) -- deeper naming rules are left to the
 // server; a rejection surfaces as a plain wrapped error (no sentinel type),
-// which the API layer maps to 409 conflict (contracts/search-folder-api.md).
+// which the API layer maps to 409 conflict.
 func (s *Session) CreateFolder(ctx context.Context, parent, name string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -260,7 +260,7 @@ func (s *Session) CreateFolder(ctx context.Context, parent, name string) error {
 // live LIST (no counts) -- this package models multiple delimiter
 // conventions per folder (e.g. "/" vs ".", see folders_test.go's
 // "Archive.2024" fixture), so a fixed delimiter cannot be assumed when
-// nesting a new folder under an existing one (research.md §4). Falls back
+// nesting a new folder under an existing one. Falls back
 // to "/" when parent isn't found in the current listing, rather than
 // failing CreateFolder outright -- consistent with this method's
 // "minimal validation, defer to server" contract (Clarifications): the
@@ -284,7 +284,7 @@ func (s *Session) parentDelimiter(ctx context.Context, parent string) (string, e
 // RenameFolder renames folder to newName. Implements Engine.RenameFolder
 // (contracts/search-folder-engine.go.md): returns ErrProtectedFolder without
 // issuing any IMAP command when IsProtectedFolder(folder's current Folder
-// value) is true (FR-008).
+// value) is true.
 func (s *Session) RenameFolder(ctx context.Context, folder, newName string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -315,9 +315,9 @@ func (s *Session) RenameFolder(ctx context.Context, folder, newName string) erro
 
 // DeleteFolder deletes folder. Implements Engine.DeleteFolder
 // (contracts/search-folder-engine.go.md): same ErrProtectedFolder guard as
-// RenameFolder (FR-008). Deleting a folder that still contains messages or
+// RenameFolder. Deleting a folder that still contains messages or
 // has subfolders is permitted at this layer -- FR-017's warn-before-delete
-// requirement is a frontend confirmation-copy concern (research.md §9), not
+// requirement is a frontend confirmation-copy concern, not
 // an engine-level restriction.
 func (s *Session) DeleteFolder(ctx context.Context, folder string) error {
 	if err := ctx.Err(); err != nil {
@@ -371,7 +371,7 @@ func (s *Session) isFolderProtected(ctx context.Context, folder string) (bool, e
 }
 
 // SubscribeFolder marks folder as subscribed. Implements
-// Engine.SubscribeFolder (contracts/search-folder-engine.go.md, FR-009).
+// Engine.SubscribeFolder.
 func (s *Session) SubscribeFolder(ctx context.Context, folder string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -393,7 +393,7 @@ func (s *Session) SubscribeFolder(ctx context.Context, folder string) error {
 }
 
 // UnsubscribeFolder marks folder as unsubscribed. Implements
-// Engine.UnsubscribeFolder (contracts/search-folder-engine.go.md, FR-009).
+// Engine.UnsubscribeFolder.
 func (s *Session) UnsubscribeFolder(ctx context.Context, folder string) error {
 	if err := ctx.Err(); err != nil {
 		return err

@@ -32,7 +32,7 @@ function Providers({ children }: { children: ReactNode }) {
 }
 
 /** The rendered list's handle, for the E # U X shortcuts, which `App.tsx` runs through
- * it (spec 020 R13). */
+ * it. */
 let listHandle: MessageListHandle | null = null
 
 /** `ui` with the list's handle also kept in `listHandle` (alongside the test's own ref). */
@@ -171,7 +171,7 @@ class FakeIntersectionObserver {
   thresholds: number[] = []
 }
 
-/** With nothing ticked the list header has no actions (spec 019 R7): a single message
+/** With nothing ticked the list header has no actions: a single message
  * is acted on from its own row. Presses `key` ("e", "#", "u") on the open row. */
 function pressOnOpenRow(key: keyof typeof SHORTCUT_ACTIONS) {
   const row = document.querySelector<HTMLElement>('button[aria-current="true"]')
@@ -569,7 +569,7 @@ describe('MessageList', () => {
       const initials = checkbox.querySelector('span')
       expect(initials?.textContent).toBe('A@')
       // Hidden while the avatar is hovered with a fine pointer only; keyboard focus keeps
-      // them (spec 019 R16).
+      // them.
       expect(initials?.className).toContain('pointer-fine:group-hover/avatar:opacity-0')
       expect(initials?.className).not.toContain('group-focus-within:opacity-0')
     })
@@ -581,10 +581,10 @@ describe('MessageList', () => {
 
       const openCheckbox = screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' })
       expect(openCheckbox.className).toContain('rounded-full')
-      // The list toolbar no longer acts on the open message (spec 019 R7), so no ring.
+      // The list toolbar no longer acts on the open message, so no ring.
       expect(openCheckbox.className).not.toContain('ring-primary/50')
 
-      // The open row keeps its initials (spec 019); only hovering the avatar hides them.
+      // The open row keeps its initials; only hovering the avatar hides them.
       const initials = openCheckbox.querySelector('span')
       expect(initials?.className).not.toMatch(/(^|\s)opacity-0(\s|$)/)
     })
@@ -1870,7 +1870,7 @@ describe('MessageList', () => {
     })
   })
 
-  // Empty replaced Empty trash (specs/023): Delete all on the open folder's snapshot.
+  // Empty replaced Empty trash: Delete all on the open folder's snapshot.
   describe('empty trash', () => {
     const trashFolders: Folder[] = [
       { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 3 },
@@ -2105,7 +2105,7 @@ describe('MessageList', () => {
           remove: [],
         }),
       )
-      // Full success clears the selection (FR-017) — the bar collapses back to its
+      // Full success clears the selection — the bar collapses back to its
       // resting (nothing-checked) state.
       await waitFor(() => expect(screen.queryByText(/selected/)).not.toBeInTheDocument())
       expect(onFoldersChanged).toHaveBeenCalled()
@@ -2689,7 +2689,7 @@ describe('MessageList', () => {
     })
   })
 
-  // specs/012 US4 (B24): every action carries the folder's uidValidity, and a
+  // specs/012 US4: every action carries the folder's uidValidity, and a
   // uid_validity_changed answer reloads the list once.
   describe('uidValidity (012 US4)', () => {
     const staleError = () =>
@@ -3341,7 +3341,7 @@ describe('mail design pass (spec 019)', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       renderList()
 
-      // The folder's total follows its name (specs/023).
+      // The folder's total follows its name.
       expect(screen.getByRole('heading', { name: 'Inbox 0 messages' })).toHaveAttribute('title', 'INBOX')
       expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
       for (const name of ['Archive', 'Delete', 'More', 'Mark read', 'Flag']) {

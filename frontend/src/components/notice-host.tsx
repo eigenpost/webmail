@@ -43,7 +43,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   const [undoKeyScreens, setUndoKeyScreens] = useState(0)
   // The message whose action is running (an Undo waiting on the server).
   const [busyId, setBusyId] = useState<number | null>(null)
-  // Moves in flight, oldest first: Z waits for the latest one's reply (R14).
+  // Moves in flight, oldest first: Z waits for the latest one's reply.
   const inFlight = useRef<{ undoRequested: boolean }[]>([])
 
   const close = useCallback((id: number) => {
@@ -51,7 +51,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
   }, [])
 
   /** Runs `message`'s action once. One that returns a promise keeps the message, busy,
-   * until it settles: it closes on success; a failure reports itself (spec 014). */
+   * until it settles: it closes on success; a failure reports itself. */
   const runAction = useCallback(
     (message: NoticeSlotMessage) => {
       if (!message.action || ran.current.has(message.id)) return

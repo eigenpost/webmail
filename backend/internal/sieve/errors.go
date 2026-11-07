@@ -15,7 +15,7 @@ import (
 // taxonomy) works identically against one canonical set of sentinel types
 // instead of needing to check a third independent set. A bare *ErrUnsupported
 // (no Capability set beyond "ManageSieve") at connect time means the server
-// has no ManageSieve support at all (research.md §17). Type aliases (rather
+// has no ManageSieve support at all. Type aliases (rather
 // than `var ErrX = imap.ErrX`, which isn't valid for these struct types
 // anyway) keep errors.As matching against *imap.ErrReauthRequired etc.
 // working unchanged for callers on either side.
@@ -37,7 +37,7 @@ type ScriptRejected struct {
 	// SETACTIVE "" deactivate-all form).
 	Name string
 	// Reason is the server's own human-readable NO response text, passed
-	// through verbatim — never client-reparsed (research.md §15).
+	// through verbatim — never client-reparsed.
 	Reason string
 	// Code is the NO response's code, upper-cased, if the server sent one
 	// (RFC 5804 §1.3), e.g. "NONEXISTENT" for a script that does not

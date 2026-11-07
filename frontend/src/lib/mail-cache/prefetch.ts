@@ -1,5 +1,5 @@
 /**
- * Fetching ahead (specs/024 R4): once a list's first server page is in, the newest messages
+ * Fetching ahead: once a list's first server page is in, the newest messages
  * not yet cached are read the way an open reads them (structure, body, the `cid:` images the
  * body shows), so opening one asks the server nothing. Only GET structure and parts, which
  * use Peek, so nothing is marked read.

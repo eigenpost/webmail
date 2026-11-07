@@ -18,7 +18,7 @@ const MaxPreviewUIDs = 100
 // exists in folder, keyed by UID; missing UIDs are left out. It is the
 // second half of a list fetched with FetchWindow.DeferPreviews and uses
 // the same snippet pipeline as ListMessages (snippet.go), so a preview
-// reads the same either way (specs/010 research.md §9).
+// reads the same either way.
 func (s *Session) FetchPreviews(ctx context.Context, folder string, uids []uint32) (map[uint32]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err

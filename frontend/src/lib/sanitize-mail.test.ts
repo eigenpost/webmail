@@ -678,7 +678,7 @@ describe("a mail's own max-width in the frame (specs/023)", () => {
 })
 
 // specs/021-rich-compose/contracts/ui.md "Outgoing quote vectors". `restoreRemote` was not
-// built: `quoteForSending` sanitizes again with remote and `cid:` references kept (R3).
+// built: `quoteForSending` sanitizes again with remote and `cid:` references kept.
 describe('quoteForSending (contract vectors)', () => {
   it.each([
     ['<html><head><style>p{color:red}</style></head><body><p>Hi</p></body></html>', '<p>Hi</p>'],

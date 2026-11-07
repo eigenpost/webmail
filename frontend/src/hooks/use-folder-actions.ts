@@ -1,7 +1,7 @@
 /**
  * `useFolderActions` wraps the five folder-mutation `api.ts` functions
  * (`createFolder`/`renameFolder`/`deleteFolder`/`subscribeFolder`/`unsubscribeFolder`)
- * behind `FolderMutationState` (data-model.md): `idle -> pending -> (idle | error)`,
+ * behind `FolderMutationState`: `idle -> pending -> (idle | error)`,
  * with `error -> pending` on retry and `error -> idle` via `reset()` (user dismisses).
  *
  * On success, this hook calls the caller-supplied `refetch` (the one shared
@@ -48,7 +48,7 @@ export interface UseFolderActionsResult {
   deleteFolder: (folder: string) => Promise<FolderMutationOutcome>
   subscribeFolder: (folder: string) => Promise<FolderMutationOutcome>
   unsubscribeFolder: (folder: string) => Promise<FolderMutationOutcome>
-  /** `error -> idle` (data-model.md) — the user dismisses an error without retrying. */
+  /** `error -> idle` — the user dismisses an error without retrying. */
   reset: () => void
 }
 

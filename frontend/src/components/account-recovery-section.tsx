@@ -1,6 +1,6 @@
 /**
  * `AccountRecoverySection` is the Recovery section of `/settings` (`settings-view.tsx`)
- * — administrator-only (FR-019–FR-021), rendered conditionally by that page based on
+ * — administrator-only, rendered conditionally by that page based on
  * `session.isAdministrator` rather than behind a dedicated route/guard, since it's now
  * one section of the single settings page rather than its own destination (the former
  * `/admin` route and rail icon, both named "Admin recovery," are gone — this section
@@ -10,7 +10,7 @@
  * own `administrator_required` check on every request here); the conditional render is
  * UX, not security.
  *
- * "Locate a specific person" (FR-020): the only recovery endpoint this feature's
+ * "Locate a specific person": the only recovery endpoint this feature's
  * contract defines (`POST /api/v1/admin/users/{userID}/2fa/disable`) takes a `userID`
  * path parameter directly — there is no search-by-name/email endpoint in this feature's
  * contract (contracts/auth-api.md, contracts/frontend-api.md's Admin section).
@@ -18,10 +18,10 @@
  * from a support ticket) that person's known `userID` here before disabling their
  * two-factor authentication.
  *
- * Below the disable-2FA action, a reviewable audit history (FR-021) lists every
+ * Below the disable-2FA action, a reviewable audit history lists every
  * recovery action recorded so far, via `use-recovery-actions.ts`.
  *
- * The disable result goes to the bottom message (spec 014), except "no such person",
+ * The disable result goes to the bottom message, except "no such person",
  * which is about the User ID field and stays next to it.
  */
 import { useId, useState, type FormEvent } from 'react'

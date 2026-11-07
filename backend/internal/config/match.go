@@ -8,7 +8,7 @@ import (
 )
 
 // ErrInvalidAddress reports an address that is not exactly one "@" between a
-// non-empty local part and a non-empty domain (specs/016 data-model.md).
+// non-empty local part and a non-empty domain.
 var ErrInvalidAddress = errors.New("config: not an email address")
 
 // NormalizeAddress trims and lower-cases an address and checks it has exactly
@@ -23,7 +23,7 @@ func NormalizeAddress(address string) (string, error) {
 	return a, nil
 }
 
-// Pattern is one access-list entry (specs/016 R2): a domain or local@domain,
+// Pattern is one access-list entry: a domain or local@domain,
 // where "*" matches any run of characters (including none) within the part it
 // is in. A bare domain stands for "*@domain", so "*" alone matches every
 // address.
@@ -102,7 +102,7 @@ func glob(pattern, s string) bool {
 	return px == len(pattern)
 }
 
-// AccessList is an allow list and a block list (specs/016 R2): the block list
+// AccessList is an allow list and a block list: the block list
 // wins, and an empty allow list allows every address not blocked.
 type AccessList struct {
 	allow []Pattern

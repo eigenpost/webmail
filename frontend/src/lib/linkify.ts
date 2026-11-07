@@ -1,5 +1,5 @@
 /**
- * Splits a plain-text body into text and links (spec 017): `http(s)://` URLs and email
+ * Splits a plain-text body into text and links: `http(s)://` URLs and email
  * addresses. The pieces are rendered as React text and `<a>` elements, never as HTML,
  * so nothing in the body is ever parsed as markup.
  */

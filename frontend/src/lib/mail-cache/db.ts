@@ -1,5 +1,5 @@
 /**
- * The local mail cache's database (specs/024 contracts/cache.md): one IndexedDB database
+ * The local mail cache's database: one IndexedDB database
  * per Imapio user, deleted whole on sign-out. The cache is disposable, so all access goes
  * through `withCache`: without IndexedDB, without a user, with keeping turned off on this
  * device, or on any failure, the caller gets its fallback (a miss or a no-op), and the
@@ -9,7 +9,7 @@ import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
 import type { ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
 import type { ListRow } from '@/components/message-list/list-state'
 
-/** The two kinds of first page a folder has (specs/022). */
+/** The two kinds of first page a folder has. */
 export type RowsView = 'conversations' | 'messages'
 
 /** `size` is the entry's stored bytes (approximate outside `parts`), indexed so the total

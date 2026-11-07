@@ -10,7 +10,7 @@ import (
 // STATUS, SEARCH, SORT, FETCH). If the connection fails underneath one --
 // a transport error, not a NO/BAD answer and not a cancellation -- it
 // reconnects with the last Connect's config, re-selects the folder that was
-// selected, and runs fn once more (specs/010 research.md §4, FR-005).
+// selected, and runs fn once more.
 //
 // Commands that change mail (APPEND, STORE, COPY, MOVE, EXPUNGE, CREATE,
 // RENAME, DELETE, SUBSCRIBE) must keep using runCommand: the server may

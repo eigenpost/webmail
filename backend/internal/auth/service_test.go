@@ -20,7 +20,7 @@ import (
 
 // newTestService builds a *service directly (bypassing NewService) so
 // tests can inject connectIMAP and now, per research.md §6's "injectable
-// fake IMAP-connect function" requirement (tasks.md T014). Being in package
+// fake IMAP-connect function" requirement. Being in package
 // auth, this test file may construct the unexported service type directly.
 func newTestService(t *testing.T, connect imapConnectFunc) (*service, *fakeStore) {
 	t.Helper()
@@ -1110,7 +1110,7 @@ func TestServiceRegenerateRecoveryCodes_NotEnabled(t *testing.T) {
 // field, standing in for the operator-driven bootstrap mechanism
 // (cmd/server/main.go, tasks.md T046) that is the only real way this ever
 // happens outside of tests -- there is deliberately no self-service Service
-// method for it (FR-017).
+// method for it.
 func promoteToAdministrator(fs *fakeStore, userID string) {
 	fs.mu.Lock()
 	defer fs.mu.Unlock()

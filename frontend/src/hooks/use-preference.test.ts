@@ -1,4 +1,4 @@
-/** `usePreference` (specs/020 R11): one preference, or its default outside the provider. */
+/** `usePreference`: one preference, or its default outside the provider. */
 import { renderHook } from '@testing-library/react'
 import { createElement, type ReactNode } from 'react'
 import { describe, expect, it, vi } from 'vitest'

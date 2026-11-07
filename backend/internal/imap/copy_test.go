@@ -9,8 +9,8 @@ import (
 
 // TestCopy_UIDPLUS proves Session.Copy surfaces the destination UID from the
 // server's COPYUID response code when the connected server advertises
-// UIDPLUS (contracts/engine.go.md, research.md §6), and that the original
-// message is left in place in the source folder (FR-010).
+// UIDPLUS, and that the original
+// message is left in place in the source folder.
 func TestCopy_UIDPLUS(t *testing.T) {
 	folders := []fakeFolder{
 		{

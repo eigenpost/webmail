@@ -5,7 +5,7 @@
  * count: on the collapsed rail a small count under the icon (never over it) plus a hover
  * tooltip for the name, expanded the name and the count beside it. Names are display
  * names (`folderDisplayName`); the server name stays the key, the value selected and,
- * when it differs, the label's `title`. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
+ * when it differs, the label's `title`. Error states are distinguished per `ApiErrorCode`
  * rather than shown as one generic message, since "server unreachable" and "please
  * sign in again" call for different user reactions.
  *
@@ -68,7 +68,7 @@ function showsUnreadCount(role: FolderRole | null): boolean {
 
 export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder }: FolderListProps) {
   const iconOnly = useIconRail()
-  // Unread counts off (spec 020 R11): no badge and no count in the name.
+  // Unread counts off: no badge and no count in the name.
   const unreadCounts = usePreference('unreadCounts')
 
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list

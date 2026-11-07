@@ -12,7 +12,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// Request body limits (specs/011-review-fixes research.md R5, B19). The
+// Request body limits. The
 // compose limit (maxComposeRequestBytes) lives with the compose body type.
 const (
 	// maxJSONBodyBytes caps every JSON request body except compose/send and
@@ -24,7 +24,7 @@ const (
 
 // bodyErrorStyle is the 400 a handler group answers a malformed JSON body
 // with. The mail and folder routes use bad_request, the auth and account
-// routes invalid_request (contracts/error-codes.md); decodeJSON keeps each
+// routes invalid_request; decodeJSON keeps each
 // group's existing code and message prefix.
 type bodyErrorStyle struct {
 	code   string
@@ -150,7 +150,7 @@ func closeEngine(ctx context.Context, engine imap.Engine) {
 	}
 }
 
-// Message list page size (specs/011-review-fixes research.md R4, B9).
+// Message list page size.
 const (
 	defaultListLimit = 50
 	maxListLimit     = 200

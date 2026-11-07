@@ -1,5 +1,5 @@
 /**
- * Helpers for showing a message from its structure (spec 017): which parts are
+ * Helpers for showing a message from its structure: which parts are
  * attachments, what an attachment is called, which types may open in a tab, and the
  * embedded images the HTML references.
  */

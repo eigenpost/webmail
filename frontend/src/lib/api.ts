@@ -175,7 +175,7 @@ export async function authorizedFetch(
   init: RequestInit = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<Response> {
-  // Fetching ahead gives way to this (specs/024 R4); the stream never ends, so it can't count.
+  // Fetching ahead gives way to this; the stream never ends, so it can't count.
   const finished = mailRouteAccount(url) !== null && !isEventsRoute(url) ? beginAsking() : null
   try {
     return await backgroundFetch(url, init, baseUrl)
@@ -326,7 +326,7 @@ let refreshInFlight: Promise<boolean> | null = null
  * answers `401` (after telling the session context the session is gone); rejects with
  * the underlying error on any other failure, leaving the session in place. Used by
  * `authorizedFetch`'s retry-on-401 and by the live-events stream when the server
- * reports its token expired (specs/010 research.md §11).
+ * reports its token expired.
  */
 export function refreshAccessToken(baseUrl: string = DEFAULT_BASE_URL): Promise<boolean> {
   if (refreshInFlight === null) {
@@ -440,7 +440,7 @@ function folderUrl(accountId: string, folder: string, baseUrl: string): string {
  * search-folder-api.md`). Resolves with the created `Folder` (same shape `listFolders`
  * returns per-item) on `201 Created`. Throws `ApiError` with code `bad_request`
  * (empty/oversized name) or `conflict` (server-rejected name, e.g. already exists) —
- * `err.message` carries the server's own explanation verbatim (FR-009/FR-012).
+ * `err.message` carries the server's own explanation verbatim.
  */
 export async function createFolder(
   accountId: string,
@@ -470,7 +470,7 @@ export async function createFolder(
  * `useFolders` to see the change rather than this function returning an updated
  * `Folder` itself. Throws `ApiError` with code `protected_folder` (system/special-use
  * folder — FR-010) or `conflict` (server-rejected new name); `err.message` carries the
- * server's own explanation verbatim (FR-009/FR-012).
+ * server's own explanation verbatim.
  */
 export async function renameFolder(
   accountId: string,
@@ -497,7 +497,7 @@ export async function renameFolder(
  *
  * Deletes `folder`. Resolves on `204 No Content`. Throws `ApiError` with code
  * `protected_folder` the same way `renameFolder` does. The caller (`folder-list.tsx`)
- * is responsible for the confirmation step (FR-009/FR-020) BEFORE calling this — this
+ * is responsible for the confirmation step BEFORE calling this — this
  * function itself performs no confirmation of its own.
  */
 export async function deleteFolder(
@@ -555,7 +555,7 @@ export async function unsubscribeFolder(
 }
 
 /** The action named a UID under a folder numbering that has since changed: nothing was
- * done, and the folder must be reloaded (specs/012 contracts/message-identity.md). */
+ * done, and the folder must be reloaded. */
 export function isUidValidityChanged(err: unknown): boolean {
   return err instanceof ApiError && err.code === 'uid_validity_changed'
 }
@@ -565,7 +565,7 @@ export function isUidValidityChangedResult(result: BulkActionResultItem): boolea
   return result.error !== null && result.error.startsWith('uid_validity_changed')
 }
 
-/** `body` with `uidValidity` added when it is known (specs/012 contracts/message-identity.md). */
+/** `body` with `uidValidity` added when it is known. */
 function withUidValidity<T extends object>(body: T, uidValidity: number | undefined): T & { uidValidity?: number } {
   return uidValidity === undefined ? body : { ...body, uidValidity }
 }
@@ -686,7 +686,7 @@ export async function copyMessage(
  * nested under `.../folders/{folder}/...` (no `folder` parameter): the underlying
  * `Engine` method always targets the account's resolved Trash folder, so `{uid}` is
  * the message's UID *within Trash*. Callers (`message-view.tsx`) MUST only ever offer
- * this while the currently-open folder resolves to `specialFolders.trash` (FR-015) —
+ * this while the currently-open folder resolves to `specialFolders.trash` —
  * this function itself performs no such check. Resolves on `204 No Content`. Throws
  * `ApiError` with code `unsupported_extension` if Trash can't be resolved for this
  * account.
@@ -808,7 +808,7 @@ export async function listMessages(
   return (await response.json()) as MessageListResponse
 }
 
-/** GET .../folders/{folder}/conversations (specs/022): conversation rows, newest first.
+/** GET .../folders/{folder}/conversations: conversation rows, newest first.
  * With `deferPreviews` each row's `latest` comes with `previewPending` and no snippet, for
  * `fetchPreviews` to fill in (023). */
 export async function listConversations(
@@ -830,7 +830,7 @@ export async function listConversations(
   return (await response.json()) as ConversationListResponse
 }
 
-/** GET .../folders/{folder}/messages/{uid}/conversation (specs/022): its members, oldest first. */
+/** GET .../folders/{folder}/messages/{uid}/conversation: its members, oldest first. */
 export async function fetchConversation(
   accountId: string,
   folder: string,
@@ -847,7 +847,7 @@ export async function fetchConversation(
   return (await response.json()) as ConversationResponse
 }
 
-/** The most UIDs one `listMessagesByUid` call may ask for (specs/012 contracts/message-identity.md). */
+/** The most UIDs one `listMessagesByUid` call may ask for. */
 export const LIST_BY_UID_MAX = 100
 
 /**
@@ -888,7 +888,7 @@ export async function listMessagesByUid(
  * POST /api/v1/accounts/{accountID}/folders/{folder}/previews
  *
  * The preview text of up to 100 messages, keyed by UID: the second half of a
- * `listMessages` call made with `deferPreviews` (specs/010 research.md §9). UIDs that
+ * `listMessages` call made with `deferPreviews`. UIDs that
  * no longer exist are absent from the result.
  */
 export async function fetchPreviews(
@@ -973,15 +973,15 @@ export const BULK_ACTION_MAX_TARGETS = 500
  * POST /api/v1/accounts/{accountID}/messages/bulk
  *
  * Backed by `specs/005-search-and-folder-management`'s `Engine.BulkSetFlags`/
- * `BulkMove`/`BulkDelete` (FR-013–FR-015, FR-018). A single account-level endpoint
+ * `BulkMove`/`BulkDelete`. A single account-level endpoint
  * (not nested under one folder) since `request.targets` may each live in a different
  * folder (e.g. all-folders search results). Resolves with `{ results }` on `200 OK`
- * even when every individual target's `error` is non-null (FR-015) — callers MUST
+ * even when every individual target's `error` is non-null — callers MUST
  * inspect each `BulkActionResultItem.error`, never infer overall success from the HTTP
  * status alone. Throws `ApiError` otherwise, including `400 bad_request` with code
  * `batch_too_large` as a defense-in-depth fallback if a caller skips the
  * `BULK_ACTION_MAX_TARGETS` check above or the constant ever drifts from the backend's.
- * A target's `uidValidity` is sent when set and left out when undefined (specs/012).
+ * A target's `uidValidity` is sent when set and left out when undefined.
  */
 export async function bulkMessageAction(
   accountId: string,
@@ -1023,7 +1023,7 @@ export interface OutgoingComposeMessage {
   textBody?: string
   htmlBody?: string | null
   attachments?: { filename: string; mimeType: string; content: Blob | File; contentId?: string }[]
-  /** Part paths of the draft being replaced or sent to keep (specs/021). */
+  /** Part paths of the draft being replaced or sent to keep. */
   keepAttachments?: string[]
   /** Send only: the draft this send replaces, removed after delivery. */
   draftUid?: number
@@ -1114,7 +1114,7 @@ async function composeRequestBody(
 }
 
 /**
- * POST /api/v1/accounts/{accountID}/drafts (specs/009-drafts-backend)
+ * POST /api/v1/accounts/{accountID}/drafts
  *
  * Saves a new draft to the account's Drafts folder; the body has the same shape as
  * `sendMessage`'s.
@@ -1166,7 +1166,7 @@ export async function replaceDraft(
   return (await response.json()) as SavedDraftResponse
 }
 
-/** DELETE /api/v1/accounts/{accountID}/drafts/{uid} (specs/009): discards a draft. */
+/** DELETE /api/v1/accounts/{accountID}/drafts/{uid}: discards a draft. */
 export async function deleteDraft(accountId: string, uid: number, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/drafts/${uid}`,
@@ -1178,7 +1178,7 @@ export async function deleteDraft(accountId: string, uid: number, baseUrl: strin
   }
 }
 
-/** GET /api/v1/accounts/{accountID}/correspondents (specs/021): people for address suggestions. */
+/** GET /api/v1/accounts/{accountID}/correspondents: people for address suggestions. */
 export async function fetchCorrespondents(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Correspondent[]> {
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/correspondents`,
@@ -1204,7 +1204,7 @@ async function signatureRequest<T>(path: string, init: RequestInit, baseUrl: str
   return (response.status === 204 ? undefined : await response.json()) as T
 }
 
-/** GET /api/v1/signatures (specs/021): the person's signatures, oldest first. */
+/** GET /api/v1/signatures: the person's signatures, oldest first. */
 export async function listSignatures(baseUrl: string = DEFAULT_BASE_URL): Promise<Signature[]> {
   const reply = await signatureRequest<{ signatures: Signature[] }>('/api/v1/signatures', {}, baseUrl)
   return reply.signatures
@@ -1236,7 +1236,7 @@ export async function deleteSignature(id: string, baseUrl: string = DEFAULT_BASE
   await signatureRequest(`/api/v1/signatures/${encodeURIComponent(id)}`, { method: 'DELETE' }, baseUrl)
 }
 
-/** PUT /api/v1/accounts/{accountID}/signature-defaults (specs/021); `null` is none. */
+/** PUT /api/v1/accounts/{accountID}/signature-defaults; `null` is none. */
 export async function setSignatureDefaults(
   accountId: string,
   defaults: { newSignatureId: string | null; replySignatureId: string | null },
@@ -1264,7 +1264,7 @@ function messageUrl(accountId: string, folder: string, uid: number, baseUrl: str
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}`
 }
 
-/** `?uidValidity=` when known (specs/012), else nothing. */
+/** `?uidValidity=` when known, else nothing. */
 function uidValidityQuery(uidValidity: number | undefined): string {
   return uidValidity === undefined ? '' : `?uidValidity=${uidValidity}`
 }
@@ -1287,7 +1287,7 @@ export function messagePartUrl(
   return `${messageUrl(accountId, folder, uid, baseUrl)}/parts/${resolvedPartPath}${uidValidityQuery(uidValidity)}`
 }
 
-/** How a message's structure or part is asked for; `background`: fetching ahead (specs/024). */
+/** How a message's structure or part is asked for; `background`: fetching ahead. */
 export interface ReadRequestOptions {
   signal?: AbortSignal
   background?: boolean
@@ -1299,7 +1299,7 @@ function readRequest(url: string, { signal, background }: ReadRequestOptions, ba
 
 /**
  * GET .../messages/{uid}/structure?uidValidity= — headers and the MIME tree, never
- * the content (specs/017 contracts/message-parts.md). Never sets `\Seen`. 409
+ * the content. Never sets `\Seen`. 409
  * `uid_validity_changed` when `uidValidity` no longer matches.
  */
 export async function fetchStructure(
@@ -1395,7 +1395,7 @@ function autoReplyUrl(accountId: string, baseUrl: string): string {
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/auto-reply`
 }
 
-/** GET /api/v1/accounts/{accountID}/auto-reply (specs/023 contracts/essentials.md §1). */
+/** GET /api/v1/accounts/{accountID}/auto-reply. */
 export async function getAutoReply(
   accountId: string,
   baseUrl: string = DEFAULT_BASE_URL,
@@ -1662,7 +1662,7 @@ export async function addAccount(
 
 /**
  * POST /api/v1/accounts with `{email, password}`: the backend finds the servers using
- * the add-account lists (spec 016). Throws `ApiError` 403 `account_not_allowed`,
+ * the add-account lists. Throws `ApiError` 403 `account_not_allowed`,
  * 422 `discovery_failed` (resend with `addAccount`'s full shape) or 422 `invalid_account`.
  */
 export async function addAccountByEmail(
@@ -1735,8 +1735,8 @@ export async function updateAccountCredentials(
 /**
  * POST /api/v1/auth/2fa/enroll
  *
- * Starts 2FA enrollment (FR-011) — resolves with the `otpauth://` `provisioningUri`
- * to be rendered client-side as a QR code (research.md §4). Goes through
+ * Starts 2FA enrollment — resolves with the `otpauth://` `provisioningUri`
+ * to be rendered client-side as a QR code. Goes through
  * `authorizedFetch` — bearer-token-authenticated, per the access-token hardening
  * amendment. Needs the mail password, so a stolen session can't turn it on.
  */
@@ -1763,7 +1763,7 @@ export async function enrollTwoFactor(
  * POST /api/v1/auth/2fa/verify
  *
  * Confirms enrollment with a real code from the authenticator app; activates 2FA and
- * resolves with the one-time-displayed recovery codes (SC-009). Throws
+ * resolves with the one-time-displayed recovery codes. Throws
  * `ApiError{status: 422, code: 'invalid_code'}` on a wrong code.
  */
 export async function verifyTwoFactor(
@@ -1788,7 +1788,7 @@ export async function verifyTwoFactor(
 /**
  * POST /api/v1/auth/2fa/disable
  *
- * Disables 2FA for the caller's own account (FR-013). Resolves on `204`. Needs an
+ * Disables 2FA for the caller's own account. Resolves on `204`. Needs an
  * authenticator or recovery code, so a stolen session can't remove it.
  */
 export async function disableTwoFactor(code: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
@@ -1809,8 +1809,8 @@ export async function disableTwoFactor(code: string, baseUrl: string = DEFAULT_B
 /**
  * POST /api/v1/auth/2fa/recovery-codes/regenerate
  *
- * Replaces the caller's recovery codes (FR-013), resolving with the new set —
- * displayed exactly once (SC-009), same as `verifyTwoFactor`'s response. Needs an
+ * Replaces the caller's recovery codes, resolving with the new set —
+ * displayed exactly once, same as `verifyTwoFactor`'s response. Needs an
  * authenticator or recovery code.
  */
 export async function regenerateRecoveryCodes(
@@ -1835,7 +1835,7 @@ export async function regenerateRecoveryCodes(
 /**
  * POST /api/v1/admin/users/{userID}/2fa/disable
  *
- * Administrator-only recovery action (FR-018, FR-020): disables `userId`'s
+ * Administrator-only recovery action: disables `userId`'s
  * two-factor authentication. Resolves on `204`, recording a Recovery Action Record
  * server-side. Throws `ApiError{status: 403, code: 'administrator_required'}` for a
  * non-administrator caller, or `ApiError{status: 404, code: 'not_found'}` when
@@ -1858,7 +1858,7 @@ export async function adminDisableTwoFactor(
 /**
  * GET /api/v1/admin/recovery-actions
  *
- * Administrator-only audit trail listing (FR-020, FR-021), unwrapping the
+ * Administrator-only audit trail listing, unwrapping the
  * `{ actions: [...] }` envelope. Throws `ApiError{status: 403, code:
  * 'administrator_required'}` for a non-administrator caller.
  */
@@ -1873,7 +1873,7 @@ export async function listRecoveryActions(
   return body.actions
 }
 
-/** `/api/v1/trusted-senders` (specs/017 contracts/message-parts.md), per signed-in user. */
+/** `/api/v1/trusted-senders`, per signed-in user. */
 function trustedSendersUrl(baseUrl: string): string {
   return `${baseUrl}/api/v1/trusted-senders`
 }
@@ -1917,7 +1917,7 @@ export async function untrustSender(address: string, baseUrl: string = DEFAULT_B
   }
 }
 
-/** `/api/v1/preferences` (specs/020 contracts/preferences.md), per signed-in user. */
+/** `/api/v1/preferences`, per signed-in user. */
 function preferencesUrl(baseUrl: string): string {
   return `${baseUrl}/api/v1/preferences`
 }

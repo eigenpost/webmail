@@ -17,7 +17,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
-// LoginRequest is what a person signs in with (specs/016): an address and a
+// LoginRequest is what a person signs in with: an address and a
 // password. The mail servers come from the operator configuration or
 // discovery, never from the request.
 type LoginRequest struct {
@@ -83,7 +83,7 @@ type SieveConnectionConfig struct {
 }
 
 // AccountConfig bundles the (IMAP required, SMTP/Sieve optional) connection
-// settings for one Mail Account (contracts/auth-engine.go.md).
+// settings for one Mail Account.
 type AccountConfig struct {
 	IMAP  IMAPConnectionConfig
 	SMTP  *SMTPConnectionConfig  // nil if not configured for this account
@@ -121,7 +121,7 @@ type Service interface {
 	// the resolver, one password for both) is created. A `servers` entry
 	// for the domain overrides an existing primary account's stored
 	// settings (research R4), and a primary account without SMTP gets the
-	// configured one (R7); both are stored once the password checks out.
+	// configured one; both are stored once the password checks out.
 	// The password is checked live against the IMAP server. If the User has
 	// an active Two-Factor Credential, Login returns ErrTwoFactorRequired
 	// with a PendingLoginToken instead of a Session. Returns
@@ -149,13 +149,13 @@ type Service interface {
 
 	// CurrentUser resolves token to the authenticated User, or
 	// ErrUnauthenticated if token doesn't map to a live Session. A User the
-	// sign-in lists no longer allow (spec 016 R5) has every Session ended
+	// sign-in lists no longer allow has every Session ended
 	// and gets ErrSignInRefused, which wraps ErrUnauthenticated.
 	CurrentUser(ctx context.Context, token string) (User, error)
 
 	// EndSessions deletes every Session of userID and closes the User's
 	// kept-open mail connections: the access checks' answer to a User the
-	// sign-in lists no longer allow (spec 016 R5).
+	// sign-in lists no longer allow.
 	EndSessions(ctx context.Context, userID string) error
 
 	// ListAccounts returns every Mail Account owned by userID (research.md
@@ -163,7 +163,7 @@ type Service interface {
 	ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error)
 
 	// SetAccountSignatureDefaults sets accountID's default signatures for
-	// new messages and replies (specs/021); nil is none. An id that isn't
+	// new messages and replies; nil is none. An id that isn't
 	// one of userID's signatures is a *SignatureFieldError; an account
 	// userID doesn't own is ErrMailAccountNotFound.
 	SetAccountSignatureDefaults(ctx context.Context, userID string, accountID string, newID *string, replyID *string) (AccountSummary, error)
@@ -178,7 +178,7 @@ type Service interface {
 	// as internal/smtp.OutgoingMessage.validate) before creating a new,
 	// non-primary Mail Account owned by userID. When the IMAP username is
 	// refused by the add-account lists it returns ErrAccountNotAllowed
-	// before any connection (specs/016).
+	// before any connection.
 	AddAccount(ctx context.Context, userID string, cfg AccountConfig) (AccountSummary, error)
 
 	// AddAccountByAddress adds a mailbox from its address and password
@@ -191,11 +191,11 @@ type Service interface {
 
 	// RemoveAccount deletes a non-primary Mail Account owned by userID.
 	// Returns ErrPrimaryAccountImmutable if accountID is that User's
-	// primary account (FR-008) -- there is no force/override parameter;
+	// primary account -- there is no force/override parameter;
 	// this rejection is unconditional.
 	RemoveAccount(ctx context.Context, userID string, accountID string) error
 
-	// UpdateCredentials re-validates cfg live (FR-016) before replacing the
+	// UpdateCredentials re-validates cfg live before replacing the
 	// stored, encrypted connection secret(s) for accountID (primary or
 	// additional -- FR-010), and resets CredentialStatus to "ok" on
 	// success.
@@ -221,18 +221,18 @@ type Service interface {
 	DisableTwoFactor(ctx context.Context, userID string, proof TwoFactorProof) error
 
 	// RegenerateRecoveryCodes replaces userID's existing recovery codes
-	// with a fresh set, invalidating the old ones (FR-013). Needs proof.Code:
+	// with a fresh set, invalidating the old ones. Needs proof.Code:
 	// ErrInvalidCode or *ErrTooManyAttempts otherwise.
 	RegenerateRecoveryCodes(ctx context.Context, userID string, proof TwoFactorProof) (recoveryCodes []string, err error)
 
 	// AdminDisableTwoFactor is an administrator-only recovery action
 	// (FR-018): adminUserID disables targetUserID's two-factor
 	// authentication. Returns ErrNotAdministrator if adminUserID doesn't
-	// have the administrator role (FR-019). Records a Recovery Action
-	// Record (FR-020) on success.
+	// have the administrator role. Records a Recovery Action
+	// Record on success.
 	AdminDisableTwoFactor(ctx context.Context, adminUserID string, targetUserID string) error
 
-	// ListRecoveryActions returns the audit trail (FR-020), restricted to
+	// ListRecoveryActions returns the audit trail, restricted to
 	// administrators (ErrNotAdministrator otherwise).
 	ListRecoveryActions(ctx context.Context, adminUserID string) ([]RecoveryActionRecord, error)
 
@@ -248,7 +248,7 @@ type Service interface {
 }
 
 // imapConnectFunc abstracts internal/imap.Session.Connect for test
-// injection (research.md §6, tasks.md T014): Login/AddAccount/
+// injection: Login/AddAccount/
 // UpdateCredentials MUST go through this seam rather than a second,
 // hand-rolled credential-checking path, but unit tests should not need a
 // real IMAP server to exercise the branching logic around it.
@@ -271,7 +271,7 @@ func defaultIMAPConnect(ctx context.Context, cfg imap.SessionConfig) error {
 
 // smtpConnectFunc/sieveConnectFunc are AddAccount/UpdateCredentials's SMTP/
 // Sieve-side counterparts to imapConnectFunc -- same test-injection
-// rationale (research.md §6), same "no parallel credential-checking path"
+// rationale, same "no parallel credential-checking path"
 // rule: both go through internal/smtp/internal/sieve's own existing
 // Capabilities call (a connect-authenticate-then-close round trip with no
 // side effects), never a hand-rolled connectivity check.
@@ -309,7 +309,7 @@ type pendingLogin struct {
 }
 
 // pendingLoginTTL bounds how long a PendingLoginToken remains usable before
-// CompleteTwoFactorLogin (tasks.md T038) must reject it as expired.
+// CompleteTwoFactorLogin must reject it as expired.
 const pendingLoginTTL = 5 * time.Minute
 
 // service is the concrete Service implementation.
@@ -332,7 +332,7 @@ type service struct {
 	connectSieve sieveConnectFunc
 
 	// pendingMu/pending back Login's two-factor-required branch and
-	// CompleteTwoFactorLogin's (tasks.md T038) consumption of it. See
+	// CompleteTwoFactorLogin's consumption of it. See
 	// pendingLogin's doc comment for why this is in-memory, not persisted.
 	pendingMu sync.Mutex
 	pending   map[string]pendingLogin
@@ -342,7 +342,7 @@ type service struct {
 	// (specs/010 FR-008). nil means there is nothing to close.
 	closer ConnectionCloser
 
-	// resolver finds the servers for a sign-in address (specs/016). nil
+	// resolver finds the servers for a sign-in address. nil
 	// finds none, so only Users with a recorded address can sign in.
 	resolver ServerResolver
 
@@ -350,15 +350,15 @@ type service struct {
 	// R3). nil dials every host directly.
 	dialFor DialPolicy
 
-	// lists are the operator's sign-in lists (specs/016 R2, R5). nil lets
+	// lists are the operator's sign-in lists. nil lets
 	// every address sign in.
 	lists SignInLists
 
-	// addAccountLists are the operator's add-account lists (specs/016 R2),
+	// addAccountLists are the operator's add-account lists,
 	// checked only when a mailbox is added. nil lets every mailbox be added.
 	addAccountLists AddAccountLists
 
-	// signInLimit/twoFactorLimit slow repeated failures (specs/016 R6).
+	// signInLimit/twoFactorLimit slow repeated failures.
 	// nil limits nothing.
 	signInLimit    *Limiter
 	twoFactorLimit *Limiter
@@ -369,7 +369,7 @@ type service struct {
 }
 
 // WithSieveFinder makes sign-in and add-account fill in an account's
-// missing Sieve settings (specs/023 R1).
+// missing Sieve settings.
 func WithSieveFinder(f *SieveFinder) ServiceOption {
 	return func(s *service) { s.sieve = f }
 }
@@ -417,7 +417,7 @@ func ipKey(ip netip.Addr) string {
 	return "ip:" + ip.String()
 }
 
-// SignInLists decides who may sign in (specs/016 R2). *config.Config
+// SignInLists decides who may sign in. *config.Config
 // implements it; the answer comes from memory, never the network.
 type SignInLists interface {
 	SignInAllowed(address string) bool
@@ -435,7 +435,7 @@ func (s *service) signInAllowed(subject string) bool {
 	return s.lists == nil || s.lists.SignInAllowed(subject)
 }
 
-// AddAccountLists decides which mailboxes may be added (specs/016 R2).
+// AddAccountLists decides which mailboxes may be added.
 // *config.Config implements it; the answer comes from memory.
 type AddAccountLists interface {
 	AddAccountAllowed(address string) bool
@@ -527,7 +527,7 @@ func NewService(store Store, encryptor *Encryptor, opts ...ServiceOption) Servic
 	return s
 }
 
-// Login implements Service.Login (specs/016 T005).
+// Login implements Service.Login.
 func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, error) {
 	if err := ctx.Err(); err != nil {
 		return LoginResult{}, err
@@ -594,7 +594,7 @@ func (s *service) login(ctx context.Context, addr, password string) (LoginResult
 			return LoginResult{}, ErrInvalidCredentials
 		case errors.As(err, &unavailable):
 			// Infrastructure problem, not a credentials problem --
-			// propagate as-is (contracts/auth-engine.go.md).
+			// propagate as-is.
 			return LoginResult{}, err
 		}
 		// Everything else (ErrReauthRequired, a dial-succeeded-but-login-
@@ -721,7 +721,7 @@ func (s *service) signInTarget(ctx context.Context, addr string) (signIn, error)
 
 // existingSignIn checks the password against the stored IMAP settings,
 // unless a `servers` entry for the domain overrides them (research R4), and
-// fills a missing SMTP server from the configuration (R7).
+// fills a missing SMTP server from the configuration.
 func (s *service) existingSignIn(ctx context.Context, addr string, user User) (signIn, error) {
 	// The User keeps the address they first signed in with (recordSignIn),
 	// so that is what every later request is checked against: an alias of
@@ -922,7 +922,7 @@ func (s *service) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken 
 		return LoginResult{}, ErrInvalidCredentials
 	}
 	// Over the limit, the pending sign-in ends: after the wait the person
-	// signs in with the password again (specs/016 R6).
+	// signs in with the password again.
 	attempt, wait, ok := s.twoFactorLimit.Acquire(addressKey(pending.subject), ipKey(clientIP))
 	if !ok {
 		s.consumePendingLogin(pendingLoginToken)
@@ -950,7 +950,7 @@ func (s *service) completeTwoFactorLogin(ctx context.Context, pendingLoginToken,
 	}
 
 	// The lists are checked again: the User may have been blocked between
-	// the password and the code (specs/016 T008).
+	// the password and the code.
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
 		return LoginResult{}, false, fmt.Errorf("auth: complete two-factor login: %w", err)
@@ -1040,7 +1040,7 @@ func (s *service) verifyTOTPOrRecoveryCode(ctx context.Context, userID string, c
 	return false
 }
 
-// Logout implements Service.Logout (tasks.md T018): idempotent, per
+// Logout implements Service.Logout: idempotent, per
 // contracts/auth-engine.go.md.
 func (s *service) Logout(ctx context.Context, token string) error {
 	if err := ctx.Err(); err != nil {
@@ -1074,7 +1074,7 @@ func (s *service) closeConnections(ctx context.Context, action string, close fun
 	}
 }
 
-// CurrentUser implements Service.CurrentUser (tasks.md T018): missing and
+// CurrentUser implements Service.CurrentUser: missing and
 // expired Sessions are treated identically (data-model.md "Session"
 // validation rules) -- both simply ErrUnauthenticated.
 func (s *service) CurrentUser(ctx context.Context, token string) (User, error) {
@@ -1188,8 +1188,8 @@ func (s *service) GetUser(ctx context.Context, userID string) (User, error) {
 	return user, nil
 }
 
-// ListAccounts implements Service.ListAccounts (tasks.md T025): scoped to
-// userID at the Store query level (research.md §7).
+// ListAccounts implements Service.ListAccounts: scoped to
+// userID at the Store query level.
 func (s *service) ListAccounts(ctx context.Context, userID string) ([]AccountSummary, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
@@ -1207,7 +1207,7 @@ func (s *service) ListAccounts(ctx context.Context, userID string) ([]AccountSum
 	return out, nil
 }
 
-// AddAccount implements Service.AddAccount (tasks.md T025): live-validates
+// AddAccount implements Service.AddAccount: live-validates
 // every configured protocol (IMAP required, SMTP/Sieve optional -- FR-016)
 // via the same imapConnectFunc/smtpConnectFunc/sieveConnectFunc seams
 // Login/research.md §6 established, wrapping any live-check failure in
@@ -1275,7 +1275,7 @@ func (s *service) AddAccountByAddress(ctx context.Context, userID string, email,
 // addAccount checks cfg live and stores it. checkSMTP false stores cfg.SMTP
 // without connecting to it. address is the mailbox's address (or its login
 // when that is not one); without cfg.Sieve, the account's Sieve server is
-// looked up for it (specs/023 R1).
+// looked up for it.
 func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConfig, checkSMTP bool, address string) (AccountSummary, error) {
 	imapCfg := imap.SessionConfig{
 		Host:     cfg.IMAP.Host,
@@ -1369,9 +1369,9 @@ func (s *service) addAccount(ctx context.Context, userID string, cfg AccountConf
 	return toAccountSummary(created), nil
 }
 
-// RemoveAccount implements Service.RemoveAccount (tasks.md T025): the
+// RemoveAccount implements Service.RemoveAccount: the
 // primary-account immutability check is unconditional -- no force/override
-// parameter exists anywhere on this interface (FR-008).
+// parameter exists anywhere on this interface.
 func (s *service) RemoveAccount(ctx context.Context, userID string, accountID string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -1394,7 +1394,7 @@ func (s *service) RemoveAccount(ctx context.Context, userID string, accountID st
 	return nil
 }
 
-// UpdateCredentials implements Service.UpdateCredentials (tasks.md T030):
+// UpdateCredentials implements Service.UpdateCredentials:
 // re-validates the supplied secret(s) live via the same imapConnectFunc/
 // smtpConnectFunc/sieveConnectFunc seams AddAccount uses (FR-016, no
 // parallel credential-checking path) before ever touching Store, so a
@@ -1579,7 +1579,7 @@ func (s *service) checkPassword(ctx context.Context, subject, password string) e
 	return ErrInvalidCredentials
 }
 
-// EnrollTwoFactor implements Service.EnrollTwoFactor (tasks.md T036):
+// EnrollTwoFactor implements Service.EnrollTwoFactor:
 // provisions a new pending TOTP secret (data-model.md's (no row)/Active ->
 // Pending transition) without touching any existing Active credential's
 // TOTPSecretEncrypted -- 2FA remains enforced at login (if it already was)
@@ -1628,9 +1628,9 @@ func (s *service) EnrollTwoFactor(ctx context.Context, userID string, proof TwoF
 	return TwoFactorEnrollment{ProvisioningURI: provisioningURI}, nil
 }
 
-// VerifyTwoFactor implements Service.VerifyTwoFactor (tasks.md T036):
+// VerifyTwoFactor implements Service.VerifyTwoFactor:
 // confirms a pending enrollment with a real code, promoting Pending ->
-// Active (data-model.md) and returning the one-time-displayed recovery
+// Active and returning the one-time-displayed recovery
 // codes.
 func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code string) ([]string, error) {
 	if err := ctx.Err(); err != nil {
@@ -1679,7 +1679,7 @@ func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code strin
 	return plaintextCodes, nil
 }
 
-// DisableTwoFactor implements Service.DisableTwoFactor (tasks.md T037):
+// DisableTwoFactor implements Service.DisableTwoFactor:
 // removes the Two-Factor Credential (and its recovery codes) entirely
 // (FR-013, data-model.md's Active -> (no row) transition). Idempotent, like
 // Logout -- disabling when 2FA isn't enabled simply succeeds.
@@ -1709,7 +1709,7 @@ func (s *service) clearTwoFactor(ctx context.Context, userID string) error {
 
 // RegenerateRecoveryCodes implements Service.RegenerateRecoveryCodes
 // (tasks.md T037): replaces userID's existing recovery codes with a fresh
-// set (FR-013), invalidating the old ones. Requires an Active Two-Factor
+// set, invalidating the old ones. Requires an Active Two-Factor
 // Credential -- ErrTwoFactorNotEnabled otherwise.
 func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string, proof TwoFactorProof) ([]string, error) {
 	if err := ctx.Err(); err != nil {
@@ -1748,7 +1748,7 @@ func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string, pr
 // validation rule ("AdministratorUserID MUST reference a User with
 // IsAdministrator = true at the time of the action, enforced in the service
 // layer, not just the schema") -- re-verified here rather than trusted from
-// the caller (contracts/auth-engine.go.md, FR-019). Any lookup failure is
+// the caller. Any lookup failure is
 // treated the same as "not an administrator", since a caller this package
 // cannot resolve to a real, currently-privileged User has no business
 // performing an administrator-only action.
@@ -1769,7 +1769,7 @@ func (s *service) requireAdministrator(ctx context.Context, adminUserID string) 
 // targetUserID (data-model.md's Session entity note / research.md §4's
 // rationale -- a recovery action should invalidate sessions that might have
 // been established under compromised circumstances) and records a Recovery
-// Action Record (FR-020) as the last step, so the audit trail is only ever
+// Action Record as the last step, so the audit trail is only ever
 // written once the action has actually taken effect.
 func (s *service) AdminDisableTwoFactor(ctx context.Context, adminUserID string, targetUserID string) error {
 	if err := ctx.Err(); err != nil {

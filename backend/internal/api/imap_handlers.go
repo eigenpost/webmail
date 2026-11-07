@@ -19,9 +19,9 @@ import (
 // ImapResolver maps a request's {accountID} path value to the live
 // imap.Engine that should serve it (tasks.md T021, matching
 // NewSmtpHandlers/NewSieveHandlers's existing resolveConfig-closure shape,
-// research.md §9). cmd/server/main.go's real resolver (tasks.md T022)
+// research.md §9). cmd/server/main.go's real resolver
 // decrypts that specific Mail Account's stored connection settings and
-// leases a logged-in session from the connection pool (specs/010). The
+// leases a logged-in session from the connection pool. The
 // resolver returns the imap.Engine interface (not a concrete type) to keep
 // NewImapHandlers testable against a fake, exactly like
 // NewSmtpHandlers/NewSieveHandlers already are against smtp.Sender/
@@ -108,7 +108,7 @@ type folderResponse struct {
 	UIDValidity uint32   `json:"uidValidity"`
 	Exists      uint32   `json:"exists"`
 	Unseen      uint32   `json:"unseen"`
-	// UIDNext is 0 when the server didn't answer it (specs/023).
+	// UIDNext is 0 when the server didn't answer it.
 	UIDNext uint32 `json:"uidNext"`
 }
 
@@ -187,7 +187,7 @@ func handleListFolders(resolve ImapResolver) http.HandlerFunc {
 				})
 			}
 
-			// specialFolders (contracts/rest-api.md): resolved from the LIST
+			// specialFolders: resolved from the LIST
 			// just fetched, by ResolveSpecialFolder's rules, so this request
 			// costs one LIST (specs/011 B22). null when nothing matches.
 			trash := specialFolderOrNil(folders, imap.SpecialFolderTrash)
@@ -279,7 +279,7 @@ func handleMoveMessage(resolve ImapResolver) http.HandlerFunc {
 }
 
 // moveRequest is the body of the move and copy routes. UIDValidity is the
-// source folder's, optional (specs/012 contracts/message-identity.md).
+// source folder's, optional.
 type moveRequest struct {
 	DestFolder  string `json:"destFolder"`
 	UIDValidity uint32 `json:"uidValidity"`
@@ -334,7 +334,7 @@ func handleCopyMessage(resolve ImapResolver) http.HandlerFunc {
 // POST /api/v1/accounts/{accountID}/trash/messages/{uid}/permanent-delete
 // (contracts/search-folder-api.md, FR-011). {uid} is the message's UID
 // *within Trash* -- Engine.PermanentDelete takes no folder argument and
-// always resolves Trash internally (data-model.md), so this endpoint's path
+// always resolves Trash internally, so this endpoint's path
 // itself makes that scoping visible rather than accepting an arbitrary
 // {folder}.
 func handlePermanentDelete(resolve ImapResolver) http.HandlerFunc {
@@ -344,7 +344,7 @@ func handlePermanentDelete(resolve ImapResolver) http.HandlerFunc {
 			return
 		}
 
-		// The body is optional (specs/012): older callers send none.
+		// The body is optional: older callers send none.
 		var body struct {
 			UIDValidity uint32 `json:"uidValidity"`
 		}
@@ -479,7 +479,7 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 		var window imap.FetchWindow
 		if !byUID {
 			// limit defaults to 50 and is at most 200, so no request FETCHes a
-			// whole folder (specs/011 research.md R4, B9).
+			// whole folder.
 			limit, ok := parseListLimit(w, r)
 			if !ok {
 				return
@@ -515,7 +515,7 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 			window.BeforeDate = &beforeDate
 		}
 		// previews=deferred returns rows without preview text, for the client
-		// to fill in with POST .../previews (specs/010 research.md §9).
+		// to fill in with POST .../previews.
 		switch v := q.Get("previews"); v {
 		case "", "inline":
 		case "deferred":
@@ -555,7 +555,7 @@ func handleListMessages(resolve ImapResolver) http.HandlerFunc {
 }
 
 // newMessageResponse is one item of GET .../messages; the conversation
-// list's latest member uses the same shape (specs/022).
+// list's latest member uses the same shape.
 func newMessageResponse(m imap.MessageSummary) messageResponse {
 	return messageResponse{
 		UID: m.UID,
@@ -665,7 +665,7 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 		var after *imap.SearchCursor
 		if v := q.Get("before"); v != "" {
 			if scope == imap.SearchScopeAllFolders {
-				// all_folders pages by "folder:uid" (specs/011 research.md R4).
+				// all_folders pages by "folder:uid".
 				cursor, err := parseSearchCursor(v)
 				if err != nil {
 					writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -890,7 +890,7 @@ func handleFetchBodyPart(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		// "-" or empty denotes the whole body per contracts/rest-api.md; the
-		// Engine's convention (contracts/engine.go.md) is an empty string.
+		// Engine's convention is an empty string.
 		if partPath == "-" {
 			partPath = ""
 		}
@@ -1038,7 +1038,7 @@ func newStructureResponse(st imap.MessageStructure) structureResponse {
 
 // handleFetchStructure implements GET .../messages/{uid}/structure
 // (specs/017 contracts/message-parts.md). The optional uidValidity query
-// parameter is checked like the action routes' body field (specs/012):
+// parameter is checked like the action routes' body field:
 // a mismatch is 409 uid_validity_changed.
 func handleFetchStructure(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -1099,7 +1099,7 @@ type bulkTargetRequest struct {
 // (or BulkSpam for "spam"/"not_spam", specs/023 contracts/essentials.md §2;
 // "spam" without a junk folder is 422 no_junk_folder) and maps each per-target imap.BulkResult to the contract's "results"
 // response shape -- always a 200 OK with a per-item error field, never a
-// single ambiguous request-level success/failure (FR-015), except for the
+// single ambiguous request-level success/failure, except for the
 // request-shape rejections below (empty/oversized targets, unknown action),
 // which are all validated before any Engine/resolve call is made.
 func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
@@ -1279,7 +1279,7 @@ func writeImapError(w http.ResponseWriter, r *http.Request, err error) {
 }
 
 // writeFolderMutationError maps errors from CreateFolder/RenameFolder.
-// Their contract (contracts/search-folder-api.md) treats the server
+// Their contract treats the server
 // refusing the name (already exists, a naming policy) as 409 conflict;
 // those refusals reach here as plain errors. Everything writeImapError
 // classifies -- including a missing source folder (404) and a dead
@@ -1309,7 +1309,7 @@ func isClassifiedImapError(err error) bool {
 }
 
 // uidValidityChangedCode and uidValidityChangedMessage are the error body
-// for imap.ErrUIDValidityChanged (specs/012 contracts/message-identity.md).
+// for imap.ErrUIDValidityChanged.
 const (
 	uidValidityChangedCode    = "uid_validity_changed"
 	uidValidityChangedMessage = "folder changed; reload"
@@ -1317,9 +1317,9 @@ const (
 
 // bulkTargetError renders one bulk target's failure for the "error" field.
 // A stale uidValidity starts with its code, "uid_validity_changed: …", so
-// clients can tell it apart (specs/012 contracts/message-identity.md); a
-// target already in its destination is "already_there" (specs/023); every
-// other failure is a fixed message (specs/023 contracts/essentials.md §6).
+// clients can tell it apart; a
+// target already in its destination is "already_there"; every
+// other failure is a fixed message.
 func bulkTargetError(err error) string {
 	var staleValidity *imap.ErrUIDValidityChanged
 	if errors.As(err, &staleValidity) {

@@ -176,7 +176,7 @@ func TestReplaceDraftHandler(t *testing.T) {
 // racingDraftEngine simulates ReplaceDraft's real check-append-remove
 // sequence against shared state, with a pause between the check and the
 // append, so concurrent replaces of one UID would duplicate the draft if
-// the handler did not serialize them (tasks.md T023, SC-004).
+// the handler did not serialize them.
 type racingDraftEngine struct {
 	fakeEngine
 	mu         sync.Mutex
@@ -265,7 +265,7 @@ func TestDeleteDraftHandler(t *testing.T) {
 	}
 }
 
-// TestDraftRoundTrip covers User Story 3 (tasks.md T028, SC-002): a draft
+// TestDraftRoundTrip covers User Story 3: a draft
 // saved through POST /drafts comes back through the existing whole-message
 // body-part route with every field intact, Bcc included.
 func TestDraftRoundTrip(t *testing.T) {

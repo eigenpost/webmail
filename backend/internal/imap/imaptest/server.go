@@ -138,8 +138,8 @@ type Folder struct {
 	// passing unchanged.
 	Messages []Message
 	// Subscribed tracks this folder's subscription state, toggled by
-	// SUBSCRIBE/UNSUBSCRIBE (tasks.md T009) and surfaced dynamically as a
-	// "\Subscribed" attribute on LIST responses (research.md §4) -- kept
+	// SUBSCRIBE/UNSUBSCRIBE and surfaced dynamically as a
+	// "\Subscribed" attribute on LIST responses -- kept
 	// separate from the static Attributes slice above since it is the one
 	// piece of folder state this harness mutates via a dedicated
 	// SUBSCRIBE/UNSUBSCRIBE command pair, rather than being part of a test's
@@ -162,14 +162,14 @@ type Folder struct {
 	// RealFetch disables handleFetch's hard-coded single-message fallback
 	// for this folder: an empty Messages slice then really means "no
 	// messages" (a FETCH for any UID returns nothing). Set automatically
-	// for folders created via CREATE or written to via APPEND (specs/009),
+	// for folders created via CREATE or written to via APPEND,
 	// where a phantom UID 1 would make a missing draft look present.
 	RealFetch bool
 }
 
 // Message describes one message a fake folder's FETCH/UID FETCH handler
 // can report, carrying just enough envelope/flag/size/body data for
-// Session.ListMessages tests (T010) to assert mapping into MessageSummary.
+// Session.ListMessages tests to assert mapping into MessageSummary.
 type Message struct {
 	// UID is the message's IMAP UID. The message's IMAP sequence number is
 	// implied by its 1-based position within the owning Folder.Messages
@@ -224,7 +224,7 @@ func WithGreenmailFromSearchQuirk() Option {
 }
 
 // WithGreenmailHeaderQuirk reproduces Greenmail 2.1.0 as the conversation
-// index met it (specs/022): every BODY[HEADER.FIELDS (...)] section comes
+// index met it: every BODY[HEADER.FIELDS (...)] section comes
 // back as an empty literal and ENVELOPE's In-Reply-To is always NIL, while
 // BODY[HEADER] still carries the whole header.
 func WithGreenmailHeaderQuirk() Option {
@@ -300,7 +300,7 @@ func WithFailCommand(cmd string) Option {
 
 // WithStallMidBody makes the server send only the first half of every
 // BODY[] literal and then go silent until the server is Close()'d, as a
-// stalled server would mid-download (specs/011 research.md R5).
+// stalled server would mid-download.
 func WithStallMidBody() Option {
 	return func(s *Server) {
 		s.stallBody = true
@@ -717,7 +717,7 @@ func defaultFolder() Folder {
 // the single default INBOX line if no folders were configured), followed by
 // a tagged OK. This harness doesn't parse LIST's own command arguments (the
 // dispatch switch in handleConn discards rest for LIST entirely), so a
-// RETURN (SUBSCRIBED) option (tasks.md T017, research.md §4) has no wire
+// RETURN (SUBSCRIBED) option has no wire
 // effect to detect here -- instead, "\Subscribed" is unconditionally
 // appended for any folder whose Subscribed state is true, which is
 // sufficient for every test this harness serves (none configure a LIST call
@@ -1614,7 +1614,7 @@ func (s *Server) nextUIDLocked(idx int) uint32 {
 }
 
 // handleCreate responds to CREATE <mailbox>, appending a new Folder
-// named per rest to s.folders (research.md §4, tasks.md T009). Responds NO
+// named per rest to s.folders. Responds NO
 // if a folder with that name already exists, mirroring real IMAP server
 // CREATE rejection behavior -- exercised by Session.CreateFolder's "server
 // rejects the name" contract case (contracts/search-folder-api.md's 409
@@ -1644,7 +1644,7 @@ func (s *Server) handleCreate(w *bufio.Writer, tag, rest string) {
 
 // handleRename responds to RENAME <mailbox> <newmailbox>, renaming a
 // Folder in place -- preserving its Messages/Attributes/UIDValidity/
-// Subscribed state under the new name (research.md §4, tasks.md T009).
+// Subscribed state under the new name.
 // Responds NO if mailbox doesn't exist, matching real IMAP server RENAME
 // behavior.
 func (s *Server) handleRename(cs *connState, w *bufio.Writer, tag, rest string) {
@@ -1672,7 +1672,7 @@ func (s *Server) handleRename(cs *connState, w *bufio.Writer, tag, rest string) 
 
 // handleDelete responds to DELETE <mailbox>, removing the matching
 // Folder from s.folders. Responds NO if the folder doesn't exist,
-// matching real IMAP server DELETE behavior (tasks.md T009).
+// matching real IMAP server DELETE behavior.
 func (s *Server) handleDelete(w *bufio.Writer, tag, rest string) {
 	name := unquoteIMAPString(firstToken(rest))
 
@@ -1694,7 +1694,7 @@ func (s *Server) handleDelete(w *bufio.Writer, tag, rest string) {
 // handleSubscribe/handleUnsubscribe respond to SUBSCRIBE/UNSUBSCRIBE
 // <mailbox>, toggling the matching Folder's Subscribed state so a
 // subsequent LIST (RETURN (SUBSCRIBED), tasks.md T017) reports "\Subscribed"
-// accordingly (research.md §4, tasks.md T009). Real IMAP servers permit
+// accordingly. Real IMAP servers permit
 // SUBSCRIBE/UNSUBSCRIBE against a mailbox name the server doesn't otherwise
 // recognize (RFC 3501 §6.3.6/§6.3.7 place no existence requirement on it),
 // so this harness always responds OK, whether or not the named folder is

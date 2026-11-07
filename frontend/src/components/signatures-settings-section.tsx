@@ -13,7 +13,7 @@ import { useSignatures } from '@/hooks/use-signatures'
 import { deleteSignature } from '@/lib/api'
 import type { Signature } from '@/lib/api-types'
 
-/** As many as the backend keeps (contracts/compose-api.md). */
+/** As many as the backend keeps. */
 const MAX_SIGNATURES = 20
 
 export function SignaturesSettingsSection() {

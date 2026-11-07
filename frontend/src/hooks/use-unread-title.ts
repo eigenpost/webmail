@@ -1,5 +1,5 @@
 /**
- * The tab title shows the shown account's INBOX unread count (spec 014 FR-007):
+ * The tab title shows the shown account's INBOX unread count:
  * "(N) Imapio", plain "Imapio" at 0 and once the mailbox unmounts.
  */
 import { useEffect } from 'react'

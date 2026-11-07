@@ -1,7 +1,7 @@
 /**
  * `useAccounts` fetches the caller's own Mail Account list via `listAccounts` from
  * `@/lib/api`, mirroring `use-folders.ts`'s fetch-on-mount + `refetch()` shape exactly.
- * Per SC-004 (spec.md), this hook never caches stale data across renders — each
+ * Per SC-004, this hook never caches stale data across renders — each
  * mount/`refetch()` call issues a fresh live request.
  */
 import { useCallback, useEffect, useState } from 'react'

@@ -79,7 +79,7 @@ func noUIDPlusTrashFolders() []fakeFolder {
 
 // TestPermanentDelete_NoUIDPlus_ErrUnsupported: without UIDPLUS a permanent
 // delete returns ErrUnsupported and removes nothing; it never sends a plain
-// EXPUNGE, which would also remove UID 11 (specs/011 research.md R1).
+// EXPUNGE, which would also remove UID 11.
 func TestPermanentDelete_NoUIDPlus_ErrUnsupported(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
@@ -409,7 +409,7 @@ func TestMovedUIDsFromMoveData(t *testing.T) {
 	}
 }
 
-// TestMoveUIDs covers Undo of Delete all (contracts/essentials.md §3).
+// TestMoveUIDs covers Undo of Delete all.
 func TestMoveUIDs(t *testing.T) {
 	msg := func(uid uint32) fakeMessage { return fakeMessage{UID: uid, Subject: "s", Body: "body"} }
 	folders := func() []fakeFolder {

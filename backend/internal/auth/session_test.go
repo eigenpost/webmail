@@ -19,7 +19,7 @@ func TestGenerateSessionTokenUniquenessAndLength(t *testing.T) {
 			t.Fatalf("token %d is empty", i)
 		}
 		// base64.RawURLEncoding of sessionTokenBytes (32) bytes: >=128 bits
-		// of entropy (research.md §4) -- 32 raw bytes = 256 bits, so the
+		// of entropy -- 32 raw bytes = 256 bits, so the
 		// decoded length must be at least 16 bytes worth of encoded chars;
 		// assert generously on the encoded string length instead of
 		// decoding, since the exact encoding is an implementation detail.

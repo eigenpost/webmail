@@ -5,7 +5,7 @@
  * a month+day+year once the year itself needs disambiguating — never the full verbose
  * date-and-time string `message-list.tsx` used to show via `Date.prototype.toLocaleString`.
  *
- * Deliberately built on `Intl.DateTimeFormat` alone (research.md §6) — no date library —
+ * Deliberately built on `Intl.DateTimeFormat` alone — no date library —
  * since none of this needs timezone conversion, recurrence, or locale-negotiation beyond
  * what the browser already gives for free. "Today" and "this year" are evaluated against
  * the *local* calendar day/year (via `Date`'s local getters), matching what a person
@@ -114,7 +114,7 @@ export function formatFullDate(date: string, locale?: string, clock?: Clock): st
 }
 
 /** A calendar day (`YYYY-MM-DD`, no time or zone) as "13 Nov 2026" in the local format: the
- * auto-reply's first and last days (specs/023). Other input is returned unchanged. */
+ * auto-reply's first and last days. Other input is returned unchanged. */
 export function formatCalendarDay(day: string, locale?: string): string {
   const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
   if (match === null) return day

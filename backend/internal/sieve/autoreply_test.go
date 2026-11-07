@@ -22,7 +22,7 @@ func mustBlock(t *testing.T, a AutoReply, address string) string {
 	return block
 }
 
-// TestAutoReplyBlock is the block's text (contracts/essentials.md §1): the
+// TestAutoReplyBlock is the block's text: the
 // header's JSON, the guards, the two currentdate tests first, `if false` when
 // off, and :from and :addresses when there is an address.
 func TestAutoReplyBlock(t *testing.T) {

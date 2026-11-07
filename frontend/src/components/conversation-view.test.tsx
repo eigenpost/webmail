@@ -385,7 +385,7 @@ describe('ConversationView repeated quotes (research R5)', () => {
 
     fireEvent.click(toggle)
     expect(screen.getByText(/Thursday works\?/)).toBeInTheDocument()
-    // Pressed while the quote shows (contracts/ui.md).
+    // Pressed while the quote shows.
     expect(screen.getByRole('button', { name: 'Hide quoted text' })).toHaveAttribute('aria-expanded', 'true')
     fireEvent.click(screen.getByRole('button', { name: 'Hide quoted text' }))
     expect(screen.queryByText(/Thursday works\?/)).not.toBeInTheDocument()
