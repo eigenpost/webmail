@@ -82,7 +82,7 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
           className="max-w-64"
         />
       </div>
-      <div className="rounded-lg border focus-within:border-ring focus-within:ring-3 focus-within:ring-ring">
+      <div className="rounded-lg border focus-within:border-ring focus-within:ring-2 focus-within:ring-ring">
         <div className="max-h-72 overflow-y-auto p-3">
           <EditorBoundary>
             <Suspense fallback={<div className="min-h-16" />}>

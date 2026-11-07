@@ -9,6 +9,7 @@
  * result lacks `isAdministrator`/`twoFactorEnabled`), transitions to `authenticated` and
  * navigates to the `returnTo` query param if present or `/` otherwise.
  */
+import { safeReturnTo } from '@/lib/mail-route'
 import { useId, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AuthShell } from '@/components/auth-shell'
@@ -72,8 +73,7 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
       setAccessToken(session.accessToken)
       setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled)
 
-      const returnTo = searchParams.get('returnTo')
-      navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/', { replace: true })
+      navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
     } catch (err) {
       setErrorMessage(loginErrorText(err))
     } finally {

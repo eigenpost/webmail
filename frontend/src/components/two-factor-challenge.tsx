@@ -16,6 +16,7 @@
  * `too_many_attempts` (spec 016): the server has cancelled the pending sign-in, so the
  * person goes back to the password step with the retry message.
  */
+import { safeReturnTo } from '@/lib/mail-route'
 import { useId, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AuthShell } from '@/components/auth-shell'
@@ -56,8 +57,7 @@ export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: Two
       setAccessToken(session.accessToken)
       setAuthenticated(session.userId, session.isAdministrator, session.twoFactorEnabled)
 
-      const returnTo = searchParams.get('returnTo')
-      navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/', { replace: true })
+      navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
     } catch (err) {
       if (err instanceof ApiError && err.code === 'too_many_attempts') {
         // The server cancelled the pending sign-in: back to the password step.

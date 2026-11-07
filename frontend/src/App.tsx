@@ -79,7 +79,7 @@ import { cn } from '@/lib/utils'
 import { accountAddress } from '@/lib/account-address'
 import { readLastFolder, storeLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl, storeLastMailUrl } from '@/lib/last-mail-url'
-import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
+import { mailPath, parseMailRoute, type MailRoute, safeReturnTo } from '@/lib/mail-route'
 import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
@@ -1119,7 +1119,7 @@ function MailboxView({
   const currentMessageIndex = openRowKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === openRowKey)
   const hasPreviousMessage = currentMessageIndex > 0
   const hasNextMessage = currentMessageIndex !== -1 && currentMessageIndex < messageOrder.length - 1
-  // The folder's count is of messages; a list of conversations shows the position alone.
+  // The folder's count is of messages, so a list of conversations shows no position.
   const messagePositionLabel = positionLabel(
     currentMessageIndex,
     orderIsSearch
@@ -1870,13 +1870,13 @@ function MailboxView({
 }
 
 /** The header's position readout (019 R19): "4 of 300" with the folder's message count
- * (or the search's result count), just "4" while that count is unknown. `index` is the
+ * (or the search's result count), nothing while that count is unknown, because a lone
+ * "4" means nothing to a reader (lists of conversations have no count). `index` is the
  * open message's place in the loaded order; a total behind the loaded rows (a count not
  * yet refreshed after new mail) is raised to them. */
 function positionLabel(index: number, total: number | undefined, loaded: number): string | undefined {
-  if (index === -1) return undefined
-  const n = index + 1
-  return total === undefined ? `${n}` : `${n} of ${Math.max(total, loaded)}`
+  if (index === -1 || total === undefined) return undefined
+  return `${index + 1} of ${Math.max(total, loaded)}`
 }
 
 
@@ -1952,9 +1952,7 @@ function LoginRoute() {
   const { session } = useSession()
   const [searchParams] = useSearchParams()
   if (session.status === 'authenticated') {
-    const returnTo = searchParams.get('returnTo')
-    const to = returnTo !== null && returnTo.startsWith('/') && !returnTo.startsWith('//') ? returnTo : '/'
-    return <Navigate to={to} replace />
+    return <Navigate to={safeReturnTo(searchParams.get('returnTo'))} replace />
   }
   return <LoginScreen />
 }

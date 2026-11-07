@@ -257,7 +257,7 @@ function ResizeHandle({
               "after:absolute after:inset-y-0 after:inset-x-0 pointer-coarse:after:-inset-x-[18px]",
             ],
         "hover:before:bg-ring focus-visible:before:bg-ring data-dragging:before:bg-ring",
-        "focus-visible:ring-3 focus-visible:ring-ring",
+        "focus-visible:ring-2 focus-visible:ring-ring",
         className
       )}
       onPointerDown={handlePointerDown}
