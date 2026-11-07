@@ -817,13 +817,13 @@ describe('App position label (019 R19)', () => {
     expect(screen.getByText('2 of 300')).toBeInTheDocument()
   })
 
-  it('shows only the position while the count is unknown', async () => {
+  it('shows no position while the count is unknown', async () => {
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
     vi.mocked(useFolders).mockReturnValue(foldersWith(null))
     fireEvent.click(screen.getByRole('button', { name: 'Open message 2' }))
 
-    expect(screen.getByText('2')).toBeInTheDocument()
+    expect(screen.queryByText('2')).not.toBeInTheDocument()
     expect(screen.queryByText(/ of /)).not.toBeInTheDocument()
   })
 })
@@ -2491,7 +2491,7 @@ describe('App review follow-up (spec 020 R14)', () => {
       expect(currentUrl()).toBe('/mail/acct-1/Work')
     })
 
-    it.each(['//example.com/mail', 'https://example.com/', 'mail/acct-1/Work'])(
+    it.each(['//example.com/mail', '/\\example.com/mail', 'https://example.com/', 'mail/acct-1/Work'])(
       '/login while signed in ignores the returnTo %s',
       async (returnTo) => {
         window.history.pushState({}, '', `/login?returnTo=${encodeURIComponent(returnTo)}`)

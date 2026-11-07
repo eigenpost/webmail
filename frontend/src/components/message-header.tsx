@@ -131,7 +131,7 @@ export function MessageHeader({
     </>
   )
   const lineButton =
-    '-mx-1.5 flex max-w-full cursor-pointer min-w-0 rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center'
+    '-mx-1.5 flex max-w-full cursor-pointer min-w-0 rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center'
 
   return (
     <div className={cn('flex flex-col', decodedSubject === null ? 'min-w-0 flex-1' : compact ? 'gap-2' : 'gap-4 pt-3 pb-1')}>
@@ -187,7 +187,7 @@ export function MessageHeader({
                   aria-expanded={expanded}
                   aria-controls={expanded ? detailsId : undefined}
                   onClick={() => setExpanded((open) => !open)}
-                  className="-mx-1.5 flex min-w-0 flex-1 flex-col items-start rounded-md px-1.5 py-0.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:justify-center"
+                  className="-mx-1.5 flex min-w-0 flex-1 flex-col items-start rounded-md px-1.5 py-0.5 text-left text-sm outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:justify-center"
                 >
                   {senderText}
                 </button>

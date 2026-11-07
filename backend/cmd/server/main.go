@@ -53,8 +53,21 @@ func main() {
 	resolver := discovery.New(operatorConfig, discovery.WithLogger(logger))
 	dialFor := dialPolicy(operatorConfig, discovery.NewSafeDialer(nil).DialContext)
 
+	// Set once the database is up, before the server starts. Without a database the
+	// server runs degraded on purpose, so only a database it has can fail this.
+	var healthDB *pgxpool.Pool
+
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /healthz", func(w http.ResponseWriter, r *http.Request) {
+		if healthDB != nil {
+			ctx, cancel := context.WithTimeout(r.Context(), 2*time.Second)
+			defer cancel()
+			if err := healthDB.Ping(ctx); err != nil {
+				logger.Warn("healthz: database not answering", "error", err)
+				http.Error(w, "database not answering", http.StatusServiceUnavailable)
+				return
+			}
+		}
 		w.WriteHeader(http.StatusOK)
 		if _, err := w.Write([]byte("ok")); err != nil {
 			logger.Debug("healthz: write response", "error", err)
@@ -119,6 +132,7 @@ func main() {
 	// sieveFinder fills in missing Sieve settings at sign-in, add-account
 	// and an account's first Sieve request (specs/023 R1).
 	dbPool, authService, store, encryptor, sieveFinder, ok := setupAuth(logger, resolver, authOpts...)
+	healthDB = dbPool
 	if ok {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.

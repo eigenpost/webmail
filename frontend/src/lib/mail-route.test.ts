@@ -1,6 +1,7 @@
 /** The mailbox URLs (specs/020 R9, contracts/ui.md "Routes"). */
 import { describe, expect, it } from 'vitest'
 import { mailPath, NO_SEARCH, parseMailRoute, searchOf, withSearch } from '@/lib/mail-route'
+import { safeReturnTo } from '@/lib/mail-route'
 
 /** `mailPath`'s result split for `parseMailRoute`. */
 function split(url: string): [string, string] {
@@ -105,4 +106,17 @@ describe('searchOf / withSearch', () => {
     expect(withSearch('?v=7&q=old', NO_SEARCH)).toBe('?v=7')
     expect(withSearch('?q=old', NO_SEARCH)).toBe('')
   })
+})
+
+describe('safeReturnTo', () => {
+  it.each(['/', '/mail/acct-1/INBOX', '/settings/security?x=1'])('keeps the path %s', (path) => {
+    expect(safeReturnTo(path)).toBe(path)
+  })
+
+  it.each([null, '', 'mail/acct-1', 'https://example.com/', '//example.com/', '/\\example.com/'])(
+    'refuses %s',
+    (value) => {
+      expect(safeReturnTo(value)).toBe('/')
+    },
+  )
 })

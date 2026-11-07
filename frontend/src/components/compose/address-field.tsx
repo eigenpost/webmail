@@ -136,7 +136,7 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
     >
       <Combobox.Chips
         className={cn(
-          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-sm focus-within:border-ring focus-within:ring-3 focus-within:ring-ring dark:bg-input/30 pointer-coarse:min-h-11',
+          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring dark:bg-input/30 pointer-coarse:min-h-11',
           className,
         )}
       >
@@ -149,7 +149,7 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
             <span className="truncate">{chip.name || chip.email}</span>
             <Combobox.ChipRemove
               aria-label={`Remove ${chip.email}`}
-              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:size-11"
+              className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
             >
               <XIcon className="size-3" />
             </Combobox.ChipRemove>

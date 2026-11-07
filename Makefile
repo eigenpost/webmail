@@ -1,6 +1,6 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
-.PHONY: up down db-down logs seed dev-backend dev-frontend build build-backend build-frontend \
+.PHONY: hooks up down db-down logs seed dev-backend dev-frontend build build-backend build-frontend \
         test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend \
         access domain-add domain-remove allow block unlist
 
@@ -9,6 +9,10 @@ MAIL     = docker compose -f mail/compose.yaml
 BACKEND  = docker compose -f backend/compose.yaml
 FRONTEND = docker compose -f frontend/compose.yaml
 TESTS    = docker compose -f backend/compose.test.yaml
+
+# Runs both test suites before every push (.githooks/pre-push). Once per clone.
+hooks:
+	git config core.hooksPath .githooks
 
 # --- Dev stacks, one compose project each, on the shared `imapio` network ---
 # http://localhost:8080; Greenmail test/testpass on :3143.

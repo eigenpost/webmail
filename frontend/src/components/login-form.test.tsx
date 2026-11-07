@@ -71,14 +71,13 @@ describe('LoginForm', () => {
     mockedGetSession.mockReset()
   })
 
-  // R14: the client's brand above the card, and the theme toggle says what it is.
-  it("shows the brand's name and a labelled theme toggle", () => {
+  // R14: the client's brand above the card, and nothing else to choose.
+  it("shows the brand's name and no theme control", () => {
     stubSession()
     renderAt('/login')
 
     expect(screen.getByText(brand.name)).toBeInTheDocument()
-    const toggle = screen.getByRole('button', { name: /^Theme: / })
-    expect(toggle).toHaveTextContent(/^Theme$/)
+    expect(screen.queryByRole('button', { name: /^Theme/ })).not.toBeInTheDocument()
   })
 
   it("shows the brand's logo when one is set", () => {

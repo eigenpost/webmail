@@ -310,7 +310,7 @@ export function MessageRow({
             // `size-8` never changes. On a coarse pointer an invisible `before:` square
             // 10px out on every side makes the tap target 52px, spec 015 FR-007.
             className={cn(
-              'group/avatar relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,background-color,color] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
+              'group/avatar relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,background-color,color] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-2 focus-visible:ring-ring dark:after:mix-blend-lighten',
               isChecked || selectionSize > 0
                 ? 'rounded-lg after:rounded-lg'
                 : 'rounded-full after:rounded-full pointer-fine:hover:rounded-lg pointer-fine:hover:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
@@ -331,7 +331,7 @@ export function MessageRow({
                   selectionSize > 0 && !isSelected ? 'opacity-0' : 'pointer-fine:group-hover/avatar:opacity-0',
                 )}
               >
-                {formatInitials(from)}
+                {formatInitials((sender && formatAddressName(sender).trim()) || from)}
               </span>
             )}
           </CheckboxPrimitive.Root>
