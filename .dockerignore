@@ -3,8 +3,9 @@
 frontend/dist
 backend/tmp
 bin
-.env
-.env.*
+# Patterns are anchored at the root: without **/ these miss backend/.env and backend/.env.providers.
+**/.env
+**/.env.*
 config
 specs
 docs

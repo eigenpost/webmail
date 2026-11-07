@@ -1,25 +1,61 @@
 # Deploying Imapio
 
-One machine with Docker runs everything: Postgres, the backend, and Caddy, which serves the app
-and gets the HTTPS certificate. Mail stays on your mail server; Imapio stores only its users,
-sessions and encrypted mailbox passwords.
+One machine with Docker runs Postgres and the backend, which serves the app and its API on one
+port. HTTPS comes from the proxy the machine already runs, or from the bundled Caddy on a machine
+with none. Mail stays on your mail server; Imapio stores only its users, sessions and encrypted
+mailbox passwords.
+
+Every command here passes `--env-file .env.prod`: Compose reads the port and profile settings only
+from there, not from the services' `env_file`. The `make ... PROD=1` targets do it for you.
 
 ## First run
 
-1. Point a DNS name (e.g. `mail.example.com`) at the machine; open ports 80 and 443.
+1. Point a DNS name (e.g. `mail.example.com`) at the machine.
 2. Clone the repository on the machine.
 3. `cp .env.prod.example .env.prod` and fill it in:
-   - `IMAPIO_SITE` and `IMAPIO_ALLOWED_ORIGINS` (`https://` + the same name);
+   - `IMAPIO_ALLOWED_ORIGINS`: `https://` + the name;
    - a long random `POSTGRES_PASSWORD`, repeated inside `IMAPIO_DATABASE_URL`;
-   - `IMAPIO_MASTER_KEY` from `openssl rand -base64 32`.
-4. `mkdir config && cp backend/imapio.example.yaml config/imapio.yaml` and set your mail server under `default` (or a
-   `servers` entry) and who may sign in, e.g. `make domain-add DOMAIN=example.com PROD=1` after
-   the first start. Without a `signin.allow` list anyone with a mailbox anywhere can sign in, and
-   the backend says so at start.
-5. If your proxy sits in front of the backend (the stack's Caddy), set `trustProxy` in
-   `config/imapio.yaml` to the Docker network Caddy talks from, so failed sign-ins are counted per real
-   client: `docker network inspect imapio-prod_default` shows the subnet (e.g. `172.18.0.0/16`).
-6. `docker compose -f compose.prod.yaml up -d --build`. Open `https://mail.example.com`.
+   - `IMAPIO_MASTER_KEY` from `openssl rand -base64 32`;
+   - HTTPS: with a proxy already on the machine, set `IMAPIO_PUBLISH` to a free loopback port and
+     see [Behind your own proxy](#behind-your-own-proxy). Without one, uncomment
+     `COMPOSE_PROFILES=caddy`, set `IMAPIO_SITE` to the name and open ports 80 and 443 (443 over
+     UDP too, for HTTP/3).
+4. `mkdir config && cp backend/imapio.example.yaml config/imapio.yaml` and set your mail server under
+   `default` (or a `servers` entry) and who may sign in, e.g.
+   `make domain-add DOMAIN=example.com PROD=1` after the first start. Without a `signin.allow` list
+   anyone with a mailbox anywhere can sign in, and the backend says so at start.
+5. `trustProxy` in `config/imapio.yaml` must cover the address the proxy reaches the backend from,
+   so failed sign-ins are counted per real client. The example's `172.16.0.0/12` covers Docker's
+   networks: the bundled Caddy, and a host proxy through the published loopback port.
+6. `docker compose -f compose.prod.yaml --env-file .env.prod up -d --build`.
+7. Check it: `curl -I https://mail.example.com` shows a `content-security-policy` header and a
+   certificate your browser trusts; sign in, open a message, and send yourself one.
+
+## Behind your own proxy
+
+The backend listens on `IMAPIO_PUBLISH` (default `127.0.0.1:8090`; loopback, since Docker-published
+ports skip the host firewall). Point the site at it and let the proxy handle HTTPS, HSTS and, if you
+like, compression of API replies; the backend sets the page's other headers itself. For Caddy:
+
+```caddyfile
+mail.example.com {
+	encode zstd gzip
+	header Strict-Transport-Security "max-age=31536000"
+	reverse_proxy 127.0.0.1:8090
+}
+```
+
+Other proxies must not buffer `/api/.../events`, the live update stream (nginx:
+`proxy_buffering off` for that path), and must pass the client address in `X-Forwarded-For`.
+
+## Mail server on the same machine
+
+The machine's name often maps to `127.0.1.1` in its own `/etc/hosts`, and Docker's DNS passes that
+on, so the backend ends up dialing itself: sign-in fails with `imap_unavailable` and the log says
+`dial tcp 127.0.1.1:993: connection refused`. Set `IMAPIO_LOCAL_MAIL_HOST` to the mail server's name
+in `.env.prod`, and the backend reaches it through the Docker host. The mail server must accept
+connections from Docker's networks. It then sees every Imapio user coming from one address, so
+exempt that address from any automatic ban on failed logins.
 
 ## Day to day
 
@@ -29,10 +65,10 @@ sessions and encrypted mailbox passwords.
 | Remove it | `make domain-remove DOMAIN=example.com PROD=1` |
 | Block or allow one address or pattern | `make block LIST=signin ENTRY=bob@example.com PROD=1` (`allow`, `unlist`; `LIST=addAccount` for added mailboxes) |
 | Show the lists | `make access PROD=1` |
-| Logs | `docker compose -f compose.prod.yaml logs -f backend` |
+| Logs | `docker compose -f compose.prod.yaml --env-file .env.prod logs -f backend` |
 
 Each change restarts the backend; editing `config/imapio.yaml` by hand works too, followed by
-`docker compose -f compose.prod.yaml restart backend`. An invalid file stops the backend from
+`docker compose -f compose.prod.yaml --env-file .env.prod restart backend`. An invalid file stops the backend from
 starting and the log says which line.
 
 ## Backups
@@ -42,36 +78,58 @@ passwords, so a database backup without it means every user re-enters theirs. Ke
 and `config/imapio.yaml` with them.
 
 ```sh
-docker compose -f compose.prod.yaml exec -T postgres \
+docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres \
   pg_dump -U imapio -d imapio --format=custom > imapio-$(date +%F).dump
 ```
 
-Run it on a schedule (cron) and copy the files off the machine. Mail itself lives on the mail
-server and is backed up there.
+Run it on a schedule and copy the files off the machine. For example, nightly at 03:00 from the
+repository's folder (`%` must be escaped in a crontab):
+
+```sh
+0 3 * * * cd /path/to/imapio && docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_dump -U imapio -d imapio --format=custom > backups/imapio-$(date +\%F).dump
+```
+
+Mail itself lives on the mail server and is backed up there.
 
 **Restore:** start only Postgres, then
-`docker compose -f compose.prod.yaml exec -T postgres pg_restore -U imapio -d imapio --clean < file.dump`,
+`docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_restore -U imapio -d imapio --clean < file.dump`,
 then start the rest with the same `IMAPIO_MASTER_KEY`.
 
 ## Updates
 
 ```sh
 git pull
-docker compose -f compose.prod.yaml up -d --build
+docker compose -f compose.prod.yaml --env-file .env.prod up -d --build
 ```
 
-Migrations run before the backend starts. Sessions survive; users stay signed in.
+Migrations run before the backend starts. Sessions survive; users stay signed in. A tab left open
+across an update keeps working, and asks for a reload if it needs a file the update replaced.
 
 ## Optional: behind Cloudflare
 
 Imapio doesn't need Cloudflare. If you put it in front:
 
-1. In `docker/Caddyfile`, uncomment the `servers` block and paste Cloudflare's current ranges from
-   <https://www.cloudflare.com/ips/>, so Caddy passes on the real client address.
-2. Keep `trustProxy` pointing at Caddy's network (step 5 above); the backend trusts Caddy, and
-   Caddy trusts Cloudflare.
-3. Use Cloudflare's "Full (strict)" TLS mode, since Caddy has a real certificate.
+1. Make your proxy trust Cloudflare's current ranges (<https://www.cloudflare.com/ips/>) and take the
+   client address from `CF-Connecting-IP`. With the bundled Caddy, uncomment the `servers` block in
+   `docker/Caddyfile` and paste the ranges there. With your own Caddy, one site can do it without
+   touching the others; refusing everyone else is what makes the header safe to believe:
+
+   ```caddyfile
+   mail.example.com {
+   	@not_cloudflare not remote_ip 173.245.48.0/20 2400:cb00::/32 # every current range
+   	abort @not_cloudflare
+   	reverse_proxy 127.0.0.1:8090 {
+   		header_up X-Forwarded-For {http.request.header.CF-Connecting-IP}
+   	}
+   }
+   ```
+
+   Cloudflare's ranges change rarely, but a new one would be refused until it's added.
+2. Keep `trustProxy` pointing at your proxy (step 5 above); the backend trusts the proxy, and the
+   proxy trusts Cloudflare.
+3. Use Cloudflare's "Full (strict)" TLS mode, since the proxy has a real certificate.
    Leave Rocket Loader, Web Analytics and other script injection off: the page's CSP blocks them.
+   Cloudflare ends HTTPS at its edge, so it can read what passes through, passwords and mail included.
 4. Suggested rate-limiting rule: requests to `/api/v1/auth/*` with method `POST`, per IP, e.g. 20
    per minute. It stops floods before they reach the server; Imapio's own limits
    (`limits` in `config/imapio.yaml`) still catch slow guessing of one client's password or 2FA code.

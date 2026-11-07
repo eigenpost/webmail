@@ -4,6 +4,7 @@
  * pictures included (bytes, as the backend counts them).
  */
 import { lazy, Suspense, useId, useState } from 'react'
+import { EditorBoundary } from '@/components/compose/editor-boundary'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
@@ -83,20 +84,22 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
       </div>
       <div className="rounded-lg border focus-within:border-ring focus-within:ring-3 focus-within:ring-ring">
         <div className="max-h-72 overflow-y-auto p-3">
-          <Suspense fallback={<div className="min-h-16" />}>
-            <RichEditor
-              label={trimmed ? `Signature ${trimmed}` : 'Signature'}
-              minHeight="small"
-              initialHtml={saved.html}
-              onChange={(next) => {
-                setHtml(next)
-                setError(null)
-              }}
-              editable={!busy}
-              toolbarHost={toolbarHost}
-              pictures={{ onError: setError }}
-            />
-          </Suspense>
+          <EditorBoundary>
+            <Suspense fallback={<div className="min-h-16" />}>
+              <RichEditor
+                label={trimmed ? `Signature ${trimmed}` : 'Signature'}
+                minHeight="small"
+                initialHtml={saved.html}
+                onChange={(next) => {
+                  setHtml(next)
+                  setError(null)
+                }}
+                editable={!busy}
+                toolbarHost={toolbarHost}
+                pictures={{ onError: setError }}
+              />
+            </Suspense>
+          </EditorBoundary>
         </div>
         <div className="@container flex items-center gap-1 border-t p-1.5">
           <div ref={setToolbarHost} className="flex min-w-0 items-center" />

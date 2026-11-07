@@ -48,8 +48,9 @@ seed:
 # LIST is signin or addAccount. PROD=1 edits the production file (compose.prod.yaml).
 
 ifeq ($(PROD),1)
-CONFIG_CMD = docker compose -f compose.prod.yaml run --rm config
-RESTART    = docker compose -f compose.prod.yaml restart backend
+PROD_COMPOSE = docker compose -f compose.prod.yaml --env-file .env.prod
+CONFIG_CMD = $(PROD_COMPOSE) run --rm config
+RESTART    = $(PROD_COMPOSE) restart backend
 else
 CONFIG_CMD = $(BACKEND) exec -T backend go run ./cmd/server config
 RESTART    = $(BACKEND) restart backend

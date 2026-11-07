@@ -60,6 +60,7 @@ import type { MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
 import { plainToHtml } from '@/lib/plain-to-html'
+import { EditorBoundary } from '@/components/compose/editor-boundary'
 import { quoteForSending } from '@/lib/sanitize-mail'
 import {
   QUOTE_CLASS,
@@ -905,24 +906,26 @@ export function ComposeView({
             </div>
             <div className="min-h-0 flex-1 pt-1">
               {rich ? (
-                <Suspense fallback={<div className="min-h-48" />}>
-                  <QuoteContext.Provider value={initialValues?.quote ?? null}>
-                    <RichEditor
-                      initialHtml={initial.html}
-                      onChange={(html) => {
-                        setBodyHtml(html)
-                        setBodyEdited(true)
-                      }}
-                      autoFocus={initial.focus === 'body'}
-                      editable={!sending}
-                      toolbarHost={toolbarHost}
-                      onReady={(editor) => {
-                        editorRef.current = editor
-                        setEditorReady(true)
-                      }}
-                    />
-                  </QuoteContext.Provider>
-                </Suspense>
+                <EditorBoundary>
+                  <Suspense fallback={<div className="min-h-48" />}>
+                    <QuoteContext.Provider value={initialValues?.quote ?? null}>
+                      <RichEditor
+                        initialHtml={initial.html}
+                        onChange={(html) => {
+                          setBodyHtml(html)
+                          setBodyEdited(true)
+                        }}
+                        autoFocus={initial.focus === 'body'}
+                        editable={!sending}
+                        toolbarHost={toolbarHost}
+                        onReady={(editor) => {
+                          editorRef.current = editor
+                          setEditorReady(true)
+                        }}
+                      />
+                    </QuoteContext.Provider>
+                  </Suspense>
+                </EditorBoundary>
               ) : (
                 <Textarea
                   ref={bodyRef}

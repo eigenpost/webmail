@@ -2,10 +2,22 @@
 # access lists from config/imapio.yaml, both next to this file and never committed.
 # The config is mounted as a folder: `imapio config` replaces the file by renaming, which a
 # single-file mount can't take.
+#
+# Run it with `--env-file .env.prod` (as the Makefile's PROD=1 does): Compose reads the port and
+# COMPOSE_PROFILES below only from the shell or --env-file, never from env_file.
+# The backend serves the app on IMAPIO_PUBLISH (default 127.0.0.1:8090) for the server's own
+# proxy. On a server without one, COMPOSE_PROFILES=caddy adds Caddy on 80/443 for HTTPS.
 name: imapio-prod
+
+# Docker keeps logs forever by default, which fills a small server's disk.
+x-logging: &logging
+  logging:
+    driver: json-file
+    options: {max-size: 10m, max-file: "5"}
 
 services:
   postgres:
+    <<: *logging
     image: postgres:16-alpine
     env_file: .env.prod
     volumes:
@@ -26,6 +38,7 @@ services:
       postgres: {condition: service_healthy}
 
   backend:
+    <<: *logging
     build: {context: ., dockerfile: docker/backend.Dockerfile}
     image: imapio-backend
     env_file: .env.prod
@@ -34,6 +47,13 @@ services:
       IMAPIO_CONFIG: /etc/imapio/imapio.yaml
     volumes:
       - ./config:/etc/imapio:ro
+    # Loopback by default: Docker-published ports skip the host firewall.
+    ports:
+      - "${IMAPIO_PUBLISH:-127.0.0.1:8090}:8080"
+    # A mail server on this same machine: its name often maps to 127.0.1.1 in the host's
+    # /etc/hosts, and Docker's DNS hands that to the container, which then dials itself.
+    extra_hosts:
+      - "${IMAPIO_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
     depends_on:
       migrate: {condition: service_completed_successfully}
     restart: unless-stopped
@@ -50,15 +70,18 @@ services:
     entrypoint: ["/imapio", "config"]
     user: "0:0"
 
-  web:
-    build: {context: ., dockerfile: docker/web.Dockerfile}
-    image: imapio-web
+  # Only on a server with no proxy of its own: gets the certificate and forwards to the backend.
+  caddy:
+    <<: *logging
+    profiles: [caddy]
+    image: caddy:2.10.2-alpine
     env_file: .env.prod
     ports:
-      - "${IMAPIO_HTTP_PORT:-80}:80"
-      - "${IMAPIO_HTTPS_PORT:-443}:443"
-      - "${IMAPIO_HTTPS_PORT:-443}:443/udp"
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
     volumes:
+      - ./docker/Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy-data:/data
       - caddy-config:/config
     depends_on: [backend]
