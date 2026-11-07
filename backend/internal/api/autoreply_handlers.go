@@ -61,7 +61,7 @@ func NewAutoReplyHandlers(manager AutoReplyManager, resolve SieveConfigResolver,
 	return mux
 }
 
-// The auto-reply's limits (contracts/essentials.md §1).
+// The auto-reply's limits.
 const (
 	autoReplyMaxSubject  = 200
 	autoReplyMaxBody     = 4000

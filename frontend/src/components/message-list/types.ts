@@ -11,7 +11,7 @@ export interface MessageListProps {
   /** The row opened: its `folder` is the one the message lives in (a search result's
    * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
   onSelectMessage: (row: ListRow) => void
-  /** The row a held J/K has reached (spec 020 R13): drawn as the open row and kept in
+  /** The row a held J/K has reached: drawn as the open row and kept in
    * view until it opens. */
   highlightKey?: string | null
   specialFolders?: SpecialFolders | null
@@ -47,9 +47,9 @@ export interface MessageListProps {
   /** Shown first in the header (the phone's menu button, spec 015). */
   menuButton?: ReactNode
   /** The number of ticked rows in the list shown, whenever it changes: the reading
-   * pane drops the actions the selection bar owns (019 R12). */
+   * pane drops the actions the selection bar owns. */
   onSelectionSizeChanged?: (size: number) => void
-  /** List the folder as conversations (specs/022): the setting is on and the folder is
+  /** List the folder as conversations: the setting is on and the folder is
    * not Drafts, Trash or Spam. Search results stay per message. */
   conversations?: boolean
   /** Every connected mailbox's address, lower-cased: shown as `me` among a
@@ -103,7 +103,7 @@ export interface MessageListHandle {
   /** Focuses the open row, else the last focused one, else the first; false when the
    * list shows no rows. */
   focusList: () => boolean
-  /** The E # U X shortcuts (spec 020 R13) on `target`'s row, else the row that has
+  /** The E # U X shortcuts on `target`'s row, else the row that has
    * focus, through the row's own handlers (confirm delete and Undo apply). False when
    * there is no such row shown. */
   rowAction: (action: RowAction, target?: { folder: string; uid: number }) => boolean
@@ -113,7 +113,7 @@ export interface MessageListHandle {
   /** The reading pane changed the read or flag state of the conversation with these
    * member keys: its row follows. */
   conversationChanged: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
-  /** Applies live changes from `useLiveFolder` (specs/010) to the accumulated list,
+  /** Applies live changes from `useLiveFolder` to the accumulated list,
    * keeping the scroll position (the browser's scroll anchoring holds the visible rows
    * in place when rows are inserted above them) and the selection. */
   applyLive: LiveListActions
@@ -166,7 +166,7 @@ export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | '
 export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam'
 
 /** The kind of a single-message move, which drives the bottom message's wording.
- * `spam` and `not_spam` go through the bulk route's actions of that name (specs/023). */
+ * `spam` and `not_spam` go through the bulk route's actions of that name. */
 export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved' | 'spam' | 'not_spam'
 
 export interface PendingUndo {

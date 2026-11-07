@@ -14,7 +14,7 @@ import (
 	"go.yaml.in/yaml/v3"
 )
 
-// CommandUsage is the help text of `imapio config` (specs/016 R9).
+// CommandUsage is the help text of `imapio config`.
 const CommandUsage = `Usage: imapio config [--file PATH] <command>
 
 Edits the operator configuration file (default: $IMAPIO_CONFIG).

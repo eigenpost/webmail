@@ -5,7 +5,7 @@
 import { describe, expect, it } from 'vitest'
 import css from './index.css?raw'
 
-/** `-high`: with `data-contrast="high"` on <html> (specs/020 R11). */
+/** `-high`: with `data-contrast="high"` on <html>. */
 type Theme = 'light' | 'dark' | 'light-high' | 'dark-high'
 
 /** The custom properties declared directly in the block opened by `selector {`. */

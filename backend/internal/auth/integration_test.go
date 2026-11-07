@@ -135,7 +135,7 @@ func TestService_Integration(t *testing.T) {
 	// Unique per run (rather than a fixed username) so this suite can be
 	// re-run repeatedly against a database that already has rows from a
 	// prior run, without tripping the (owner_user_id, imap_host,
-	// imap_username) uniqueness constraint (data-model.md).
+	// imap_username) uniqueness constraint.
 	runID := time.Now().UnixNano()
 
 	// --- Login (first-time) creates a new User + primary Mail Account. ---
@@ -168,7 +168,7 @@ func TestService_Integration(t *testing.T) {
 	}
 
 	// Repeat login re-validates against the STORED settings rather than
-	// creating a second User (research.md §6).
+	// creating a second User.
 	loginResult2, err := svc.Login(ctx, loginReq)
 	if err != nil {
 		t.Fatalf("Login (repeat) error = %v, want nil", err)

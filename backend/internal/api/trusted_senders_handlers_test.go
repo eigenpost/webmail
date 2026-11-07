@@ -239,7 +239,7 @@ func TestTrustedSenders_Unauthenticated(t *testing.T) {
 }
 
 // TestTrustedSenders_SignInListsApply: the routes sit behind the access
-// token check, so a User the sign-in lists refuse gets 401 (specs/016 R5).
+// token check, so a User the sign-in lists refuse gets 401.
 func TestTrustedSenders_SignInListsApply(t *testing.T) {
 	ended := &endedSessions{}
 	enc, do := trustedSendersServer(t, newMemTrustedSenders(), AccessCheck{

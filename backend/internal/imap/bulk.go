@@ -9,7 +9,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
-// groupByFolder groups targets by folder (research.md §8), collecting each
+// groupByFolder groups targets by folder, collecting each
 // folder's UIDs into one slice so a caller can issue a single batched
 // imap.UIDSet-based command (STORE/MOVE) per folder instead of one round
 // trip per message. Each folder's UID slice preserves the relative order the
@@ -124,7 +124,7 @@ func setResultsErr(results []BulkResult, indices []int, err error) {
 // issues one SELECT + one batched STORE per distinct folder in targets,
 // rather than one STORE round trip per message. A folder group's own
 // SELECT/STORE failure is recorded on every target in that group without
-// aborting the remaining groups (FR-015).
+// aborting the remaining groups.
 func (s *Session) BulkSetFlags(ctx context.Context, targets []BulkTarget, add, remove []string) []BulkResult {
 	results := newResultsForTargets(targets)
 	if len(targets) == 0 {
@@ -180,7 +180,7 @@ func (s *Session) BulkSetFlags(ctx context.Context, targets []BulkTarget, add, r
 // MOVE / checked-COPY / ErrUnsupported branching as Move, specs/011
 // research.md R1), rather than one round trip per message. A folder
 // group's own SELECT/MOVE failure is recorded on every target in that group
-// without aborting the remaining groups (FR-015).
+// without aborting the remaining groups.
 //
 // Each successful target's NewUID/NewUIDKnown is populated from the
 // server's COPYUID response code (RFC 4315 UIDPLUS) when present, via
@@ -245,7 +245,7 @@ func (s *Session) BulkMove(ctx context.Context, targets []BulkTarget, destFolder
 // the existing move-to-Trash delete semantics (FR-011's "every other
 // folder's delete still just moves to Trash"), NOT PermanentDelete/
 // DeleteAll's hard-delete path. Implements Engine.BulkDelete
-// (contracts/search-folder-engine.go.md, research.md §8) as a thin wrapper
+// as a thin wrapper
 // around BulkMove, resolving Trash once via ResolveSpecialFolder (same
 // resolution this package's PermanentDelete already uses,
 // delete.go) rather than duplicating BulkMove's per-folder-group logic. If

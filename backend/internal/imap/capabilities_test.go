@@ -8,12 +8,12 @@ import (
 )
 
 // TestSession_Capabilities_ReflectsServerAdvertisement proves the
-// Capabilities() caching layer (T005) accurately reports whichever
+// Capabilities() caching layer accurately reports whichever
 // capability set the connected server advertised via CAPABILITY, including
 // CONDSTORE when present and its absence when not, since this is exactly
-// what T017's capability-gated fetch branching (research.md §6) will read
+// what T017's capability-gated fetch branching will read
 // from. This part of the file is fully testable today: Session.Connect and
-// Session.Capabilities already exist (T005), and fake_server_test.go's new
+// Session.Capabilities already exist, and fake_server_test.go's new
 // withCapabilities option (added alongside this test) lets a test configure
 // a server that advertises CONDSTORE without disturbing any existing test
 // that doesn't supply the option (they keep observing the harness's
@@ -106,7 +106,7 @@ func hasCapabilityFold(caps map[string]bool, name string) bool {
 // (T017: baseline FETCH instead of CONDSTORE CHANGEDSINCE) rather than an
 // error surfaced to the caller.
 //
-// NOTE (2026-07-25): Session.ListMessages does not exist yet (T015), and the
+// NOTE (2026-07-25): Session.ListMessages does not exist yet, and the
 // capability-gated branching itself does not exist yet (T017,
 // backend/internal/imap/capabilities.go, called from messages.go). Per
 // tasks.md's TDD instruction ("Write these first; they should fail until

@@ -1,4 +1,4 @@
-/** `PreferenceChoiceGroup` (specs/020 R7, R11, R14): one preference as pressed toggle buttons. */
+/** `PreferenceChoiceGroup`: one preference as pressed toggle buttons. */
 import { fireEvent, render, screen } from '@testing-library/react'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { ChoiceGroup, PreferenceChoiceGroup } from '@/components/preference-choice-group'

@@ -7,7 +7,7 @@
  * subscribe/unsubscribe has no dialog to sit in, so it goes to the bottom message
  * (spec 014); create/rename/delete failures stay in their dialogs.
  *
- * User Story 3 (specs/006-search-and-folder-management-frontend) originally put these
+ * User Story 3 originally put these
  * controls into the icon-only sidebar rail (`folder-list.tsx`) via a hover-revealed
  * per-folder context menu — that placement was rejected as too confusing for a rail
  * meant only for folder *selection*, and `folder-list.tsx` has been reverted back to
@@ -15,7 +15,7 @@
  * always-visible buttons, not hidden behind hover, on the app's default shadcn tokens
  * (DESIGN.md) with the same visual density as the Accounts section beside it.
  *
- * The account is picked here (spec 020): the shown mailbox's account, else the primary,
+ * The account is picked here: the shown mailbox's account, else the primary,
  * changeable with the picker without touching the mailbox's `activeAccountId`.
  *
  * Fetches its own live `useFolders(accountId)` rather than reaching into
@@ -25,7 +25,7 @@
  * consumer app-wide) — `account-settings-section.tsx` similarly makes its own
  * independent `useAccounts()` call rather than sharing the mailbox shell's.
  *
- * System folders (spec 020 R14): Inbox, Sent, Drafts, Trash, Junk and Archive (by
+ * System folders: Inbox, Sent, Drafts, Trash, Junk and Archive (by
  * `folderRole`, plus the account's `specialFolders.trash`/`.archive`) can't be renamed or
  * deleted, so their rows don't offer those. Any other folder the backend still protects surfaces
  * its `409 protected_folder` rejection verbatim.
@@ -49,7 +49,7 @@
  * The subscribed toggle reflects `folder.attributes` for `\Subscribed` (RFC 5258).
  * Servers without LIST-EXTENDED (e.g. the dev Greenmail) never report it; the folders
  * reply then says `subscriptionKnown: false` and no toggles are shown, since every one
- * would wrongly read "off" (spec 020).
+ * would wrongly read "off".
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
@@ -146,7 +146,7 @@ export function FolderSettingsSection() {
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
   const [renameValue, setRenameValue] = useState('')
   const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
-  // The folder Delete all / Empty is confirming (specs/023).
+  // The folder Delete all / Empty is confirming.
   const [deleteAllTarget, setDeleteAllTarget] = useState<string | null>(null)
   const deleteAllFolder = folders?.find((folder) => folder.name === deleteAllTarget) ?? null
   const deleteFolderEntry = folders?.find((folder) => folder.name === deleteTarget)

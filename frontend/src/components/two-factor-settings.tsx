@@ -2,7 +2,7 @@
  * `TwoFactorSettings` is the Security section of `/settings` (`settings-view.tsx`) —
  * no longer a rail-icon-triggered `Sheet` (moved off the rail per the account-menu
  * overhaul; see `app-sidebar.tsx`/`nav-user.tsx`). It manages the caller's own
- * two-factor authentication (FR-016–FR-018) and is always "open": there is no
+ * two-factor authentication and is always "open": there is no
  * trigger/panel state to own now, just the state machine below rendered inline.
  *
  * State machine mirrors data-model.md's `TwoFactorEnrollmentState`:
@@ -20,7 +20,7 @@
  *   "Regenerate recovery codes", which need a current code.
  *
  * Recovery codes returned by a successful `verifyTwoFactor`/`regenerateRecoveryCodes`
- * call are held only in this component's local state, shown exactly once (SC-009),
+ * call are held only in this component's local state, shown exactly once,
  * and are never logged to the console, written to `localStorage`/`sessionStorage`, or
  * refetchable after leaving this screen. Since there's no "close" affordance anymore,
  * the codes stay visible until superseded by a fresh `handleVerify`/`handleRegenerate`

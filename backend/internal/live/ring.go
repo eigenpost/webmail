@@ -3,7 +3,7 @@ package live
 import "time"
 
 // ring keeps one watch's events from the last window, for Last-Event-ID
-// replay (specs/010 research.md §11, FR-017). It is not safe for concurrent
+// replay. It is not safe for concurrent
 // use; the watch guards it.
 type ring struct {
 	window time.Duration

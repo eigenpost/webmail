@@ -1,0 +1,223 @@
+# Imapio architecture notes
+
+How each area works and the traps in it, one section per area.
+
+## Message list
+
+The list (`frontend/src/components/message-list/`) runs on one reducer (`list-state.ts`,
+see `specs/011-review-fixes/data-model.md`) and scrolls inside the shadcn `ScrollArea`
+with an IntersectionObserver for load-more (spec 011, T016/T017). Keep state changes
+going through the reducer; don't write back a list read before an `await`.
+
+**Don't use `useEffectEvent` in a `forwardRef` component.** In React 19.2.8 its function is
+only refreshed for plain function components, so inside `forwardRef` it keeps the first
+render's props forever (this left the list stuck on "Loading messages…"; fixed during 011's
+browser check). Data that belongs to a request carries what it was requested for
+(`useMessages`' `dataFor`), and effects compare that instead of reading "current" props.
+
+**A message is its folder plus its UID** (spec 012). Rows, selection, the open message,
+Prev/Next and Undo carry `{folder, uid, uidValidity}`, keyed by `rowKey(folder, uid)`; never
+compare bare UIDs. Every action sends the folder's `uidValidity`, and a 409
+`uid_validity_changed` reloads the list (or re-runs the search). The mailbox is keyed by
+account, so switching account remounts it instead of resetting state piece by piece.
+
+## Connection health (spec 013)
+
+Each account's health lives in the IMAP pool (`imap/pool/health.go`): a server-caused failure
+marks it unreachable and requests then fail at once with 502 `imap_unavailable`; only a reply
+from the server to an attempt made during the outage ends it. While a mailbox is open the hub
+probes every 30 s (`live/prober.go`), and a command silent for 5 s starts an early probe
+(`imap/pool/probe.go`). Streams send a `server` event with the state at start and on every
+change. The frontend's one `ConnectionBanner` (on the shared `ui/notice.tsx`) pushes the app
+down via `--app-top-offset`; use `h-app`/`min-h-app` instead of `h-svh` for full-height screens.
+
+## Telling the user something (spec 014)
+
+Report the result of an action with `useNotify()` (`context/notify-context.ts`): one bottom
+message at a time, tones danger/warning/success/neutral, optional action (Undo, Retry); it
+returns a close function. Errors inside an open dialog, form field errors, loading and empty
+states, and anything the user must read or copy in place (recovery codes, 2FA secret) stay
+inline. No green message for a result the user can already see. Conditions (offline, server
+down) belong to the top `ConnectionBanner`, not to `notify()`. The table of every message is
+`specs/014-notifications/contracts/notices.md`.
+
+## Layout by width (spec 015)
+
+`useLayoutMode()` (`hooks/use-layout-mode.ts`) gives `phone` (< 768), `tablet` (768–1023) or
+`desktop` (≥ 1024); use it only to decide *what* renders, and Tailwind breakpoints or container
+queries for sizing. Below 1024 one pane shows at a time (list, message or compose) and the hidden
+one stays mounted (`invisible` + `inert`, never `display: none`, so the list keeps its scroll).
+Opening a message or compose there pushes a history entry (`state.pane`); Back and the browser's
+back pop it. Phones reach folders through the sidebar sheet from the Menu button (014's phone
+rail is gone). Toolbars fold extra actions into More by their own pane's width (`@container`),
+never the viewport; each action is defined once. On coarse pointers targets are 44 px
+(`pointer-coarse:` in `ui/button.tsx`/`ui/checkbox.tsx`). Tests set widths with
+`test-utils/match-media.ts`; the default jsdom stub matches nothing, i.e. phone.
+
+## Sign-in and the operator config (spec 016)
+
+Clients sign in with email and password only. The operator's YAML file (`IMAPIO_CONFIG`;
+`backend/imapio.example.yaml`, dev `backend/imapio.dev.yaml`) is read **once at start**; edits
+apply on restart, and an invalid file stops start-up. It holds the sign-in and add-account
+allow/block lists (domains or addresses, `*` wildcards, block wins, empty allow = open), mail
+servers per domain plus a default, `limits` (0 = off, warned) and `trustProxy`. Edit it with
+`make domain-add|domain-remove|allow|block|unlist|access` (`PROD=1` for production), which run
+`imapio config` and restart the backend. Servers come from a matching `servers` entry, then
+`default`, then discovery (`internal/discovery`); a `servers` entry overrides an account's stored
+settings, so moving a domain to another mail server is a config edit. Lists are checked before any
+lookup or connection and on every authenticated request. Session tokens are stored only as SHA-256
+hashes, and changing 2FA needs a code (or the password to turn it on), not just a session. **Every connection to a host not named in
+the config goes through the guarded dialer** (no private/loopback addresses); keep it that way for
+any new protocol code. 5xx bodies carry generic messages; details go to the log only. Production:
+`compose.prod.yaml`, `docker/`, `docs/deploy.md` (Cloudflare optional). The backend image carries the
+built frontend and serves it itself (`internal/web`, `IMAPIO_WEB_DIR`) on one loopback port behind the
+server's own proxy; the bundled Caddy (`COMPOSE_PROFILES=caddy`) only adds HTTPS on a bare server. All screens use the
+dashboard's shadcn look (`frontend/DESIGN.md`).
+
+## Reading mail (spec 017)
+
+Never download a whole message to show it. The pane reads `GET .../structure` (headers and parts
+with roles text/html/inline/attachment; the list's paperclip uses the same backend role rule),
+then fetches the body part and the `cid:` images it references through `parts/{path}`, which the
+backend decodes while streaming. `parts/-` (the whole message) is only for "Download original",
+"View raw source" and drafts. HTML is safe in two layers: `lib/sanitize-mail.ts` moves every
+remote reference aside and removes anything executable, and the frame's CSP forbids remote loads
+until "Load images" (per message) or a trusted sender (`/api/v1/trusted-senders`, per user).
+Embedded images are `data:` URLs (the pane's sandboxed frame has an opaque origin; a conversation card's
+frame adds `allow-same-origin` to measure its height, and no mail frame ever gets `allow-scripts`). Attachments open in a
+tab only for safe types; HTML, SVG and anything unknown are downloaded, never shown as Imapio.
+Text parts decode through `decodePartText` (`lib/mime.ts`), never a bare `TextDecoder` label:
+browsers read `iso-8859-1` as windows-1252.
+
+## Reply and forward (spec 018)
+
+Every reply and forward sends `inReplyTo`/`references` (the backend validates and trims them) so
+it threads in other mail apps, and `origin {folder, uid, uidValidity, action}` so the original is
+marked `\Answered`/`$Forwarded` after delivery (best effort, read back; never fails the send).
+Recipients, subjects, the attribution line and the conversation chain come only from
+`lib/reply.ts`; "own addresses" are every account's `address` (fallback `imapUsername`) —
+a `username: localpart` server logs in as `alice`, so the login alone isn't an address. Forward
+as attachment sends `attachOriginal`, which the backend streams from IMAP into the message (and
+into drafts); the browser never downloads the original for it.
+
+## Mail design (spec 019)
+
+The only brand inputs are the `--brand`/`--brand-foreground` pair in `index.css` (always set
+together, ≥ 4.5:1) and `lib/brand.ts` (`name`, optional `logoUrl`, shown through `BrandLogo` and
+used as the tab icon); the default stays black and white. Contrast minimums are in
+`specs/019-mail-design-pass/contracts/ui.md` (muted text 4.5:1 on every surface, rings 3:1, full
+`ring`, never `ring/50`), measured in `frontend/DESIGN.md`. Folder names on screen go through
+`folderDisplayName` (the server name stays the key). Every displayed time goes through
+`lib/format-date.ts`, which takes an optional `Clock` for the planned 12/24-hour setting; don't
+format times elsewhere. Selection has no clear button: select-all ticks everything, unticking
+clears every selection. While rows are ticked the selection owns the actions: the open message's
+toolbar keeps only navigation and the reply group. The message fills the pane like Gmail (an HTML
+mail centres itself; no reading column of our own; plain text keeps 72ch). A list whose loaded rows
+are all removed reloads from its first page. `prefers-reduced-motion` stops all motion
+(`index.css`). Animate with `transform`, `opacity` or `clip-path`, never layout properties
+(width, height, top, left), so nothing is laid out per frame (019 design review; the compose tiles'
+FLIP motion in `hooks/use-tile-motion.ts` follows it).
+
+## Settings and preferences (spec 020)
+
+Each person's choices live in one JSON document per Imapio user (`user_preferences`,
+`GET/PATCH /api/v1/preferences`; PATCH merges, `null` removes, unknown fields are kept, 4 KiB,
+known fields validated on both sides per `specs/020-settings-preferences/contracts/preferences.md`).
+The frontend keeps a local copy (`imapio-preferences`: `prefs`, `pending`, `owner`) for the first
+paint (`index.html` sets theme, density, text size, contrast and motion before React) and for
+changes made offline; a person's own pending wins at sign-in, a signed-out choice only fills gaps,
+another user's is dropped; saves retry 5/15/60 s even while Imapio is marked down. Read options
+with `usePreferences()` / `usePreference(field)`; defaults are the old behaviour. Every screen and
+selection is in the URL (`/settings/:section`, `/mail/:account/:folder/:uid?v=`, `?q=`); compose
+and dialogs are not. Keyboard: J/K move, single keys work anywhere on the mail screen and act on
+the open message (else the focused row), Esc closes the topmost thing, Z undoes, Shift + / lists
+them; arrows only move list focus. An Undo pressed while its move is still in flight waits for it,
+and the notice closes only once the message is back (Retry on failure). The router runs without
+transitions so keys and typing land on the screen the URL shows. The resize handle is `ui/resize-handle.tsx` (WAI-ARIA splitter;
+it disables iframe pointer events while dragging). Settings options carry a one-line description
+(owner's exception to the minimal-copy rule). Hard-reload before any hands-on browser check: hot
+reload can leave a page half on old code.
+
+## Rich compose (spec 021)
+
+Compose is TipTap (`components/compose/rich-editor.tsx`, loaded lazily); the editor schema is the
+safety boundary (paragraphs, marks, lists, quotes, http/https/mailto links, `data:` PNG/JPEG/GIF
+pictures). Every formatted message is HTML plus a text part from `lib/html-to-text.ts`; Settings →
+Actions → Compose format `plain` sends text only. An HTML reply or forward shows the original in a
+framed, read-only quote node and sends it as `blockquote.imapio-quote type=cite`; its `cid:`
+pictures and any `data:` picture in the body go out as inline parts (`contentId`,
+`multipart/related`). Drafts autosave (`hooks/use-draft-autosave.ts`: 3 s debounce, 30 s cap, one
+save in flight, 409 saves as new) and reopen from Drafts through `lib/draft-loader.ts`; kept
+attachments travel by part path (`keepAttachments`), never re-uploaded. Signatures are named per
+Imapio user (`/api/v1/signatures`), each account has a default for new messages and one for
+replies; compose's Signature menu swaps the `signature` node, and changing From swaps to the new
+account's default unless the person picked or edited one. Suggestions come from the account's
+recent ENVELOPEs (`.../correspondents`, cached 10 min). On desktop up to three composes tile
+with the message (`lib/tiling.ts`: the first goes below the open message, later ones dwindle; drag with a ghost, resize handles, FLIP motion in
+`hooks/use-tile-motion.ts`); below 1024 px compose fills the pane. The editor reports each live
+instance through `onReady` (StrictMode destroys the first), so keep editor commands on that ref.
+
+## Conversation view (spec 022)
+
+With Settings → Reading → Conversations on (the default), the list shows one row per
+conversation and the pane a stack of message cards; Drafts, Trash and Spam always stay per
+message, and off is the old list unchanged. The backend links messages by `Message-ID`,
+`In-Reply-To` and `References` only (never subjects) in `internal/conversation/`, over an
+in-memory index per account and folder (`api/conversations_handlers.go`: the newest 2,000 of the
+folder and of Sent, grown by 500 as the list pages, updated incrementally, dropped after 10
+minutes). Servers whose `HEADER.FIELDS` fetch returns nothing (Greenmail) are detected once per
+server with a one-message probe (`imap.ServerQuirks`, shared by the pool's sessions) and read whole
+headers instead, still never bodies. A row's actions expand to its members: moves
+take the members in the folder read (Sent copies stay), read and flag take all. Cards reuse the
+message view's pieces (`message-content.tsx`, `pane-toolbar.tsx`); a reply's trailing quote hides
+when its parent is a member (`lib/quoted-history.ts`). In dark mode, HTML that sets no colours
+(`setsColours`) draws in the theme; designed mail keeps its white page. `make seed ONLY=022` adds
+the test threads without reseeding everything.
+
+## Everyday essentials (spec 023)
+
+The auto-reply is a Sieve vacation rule the mail server runs, so it answers while Imapio is closed;
+Imapio only writes it. It's one marked block (`# imapio:auto-reply`, `internal/sieve/autoreply.go`) in
+the account's active script: the script routes hide it from the editor, re-insert it on save and move
+it on activate, and off keeps the text under `if false`. Markers count only outside quoted strings.
+The mail screen's line (`auto-reply-notice.tsx`) only reminds: Settings opens the section, Dismiss
+hides it until a refresh. Dev mail arrives in Greenmail, so a dev auto-reply never fires;
+`make test-integration` delivers over Dovecot's LMTP and counts replies in Mailpit. Spam and Not spam
+are bulk actions (keywords where allowed, then a move); the junk-role folder shows as Spam. Delete all
+and Empty work from a snapshot (`uidValidity`, `uidNext`), so mail arriving meanwhile survives; Undo of
+a move to Trash uses `move-uids`. Mark as read is a switch and seconds (`markRead`,
+`markReadSeconds`), counted from when the body has loaded. Error bodies never name a mail server
+(`api/public_errors.go`); any 5xx is generic. `make seed ONLY=023` adds Spam mail and 5,000 in Bulk.
+
+## Local mail cache (spec 024)
+
+Mail seen in the browser stays there, so opening it asks nothing (`lib/mail-cache/`,
+`specs/024-local-mail-cache/contracts/cache.md`). One IndexedDB database per Imapio user, disposable:
+every access goes through `withCache`/`readCache` (`db.ts`), so a failure, no IndexedDB or a read over
+1 s is a miss and never shows. Structure and parts never change for folder + UIDVALIDITY + UID, so a hit
+needs no check (`read-through.ts`); folders, first-page rows and conversations paint, then the server
+replaces them. Attachments, `parts/-` and parts over 1 MB are never kept; past 500 MB the oldest-read
+messages go. Every `imapio-cache-*` database is deleted when a session ends. "Keep mail on this device"
+(Settings → Reading) is per device in `localStorage`, not a synced preference. Background work gives way
+to the person: requests through `authorizedFetch` count as asking, `background: true` ones don't
+(`request-activity.ts`). A first page fetches its newest 20 messages ahead, 2 at a time
+(`prefetch.ts`), then Sent, Drafts, Archive, Spam and Trash get their first pages, one at a time
+(`warm-folders.ts`); only GETs and Peek, so nothing is marked read. Measure with a production build: dev
+is 3–4 times slower.
+
+Production's page has a CSP (`internal/web`, set by the backend): scripts and requests only to Imapio, so no inline
+script (the pre-paint script is `public/theme-init.js`). The dev server sends none, so check new
+third-party scripts, workers or request hosts against it. Mail frames inherit it, which is why `img-src`,
+`style-src` and `font-src` stay open for "Load images"; the frame's own CSP blocks them until then.
+Playwright's `wait_for_function` needs `eval` and fails under it; poll with `evaluate`.
+
+## Client address at the mail server (spec 025)
+
+Without this the mail server sees every Imapio user as the backend, so one ban locks out everyone. A
+`servers[]`/`default` entry with `proxyProtocol: true` makes every connection to its hosts start with
+a PROXY protocol v2 header (`internal/proxyproto`, added in `dialPolicy`, the one place dialers are
+chosen). The address comes from `ClientIP` through the request context (`api.WithClientAddress`);
+a context with no client, such as the pool's background work and live watches, sends LOCAL. A host named both
+with and without it stops start-up. The mail server trusts `IMAPIO_SUBNET` and then refuses connections
+without the header, so both sides switch together (`docs/deploy.md`). Bans are proven by Stalwart's
+`BlockedIp`, since its default log level shows no auth events.

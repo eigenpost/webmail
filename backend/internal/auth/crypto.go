@@ -56,7 +56,7 @@ func NewEncryptor(key []byte) (*Encryptor, error) {
 }
 
 // NewEncryptorFromEnv constructs an Encryptor using the master key sourced
-// from IMAPIO_MASTER_KEY (research.md §3).
+// from IMAPIO_MASTER_KEY.
 func NewEncryptorFromEnv() (*Encryptor, error) {
 	key, err := loadMasterKey()
 	if err != nil {

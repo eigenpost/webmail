@@ -8,7 +8,7 @@ import (
 
 // loadOperatorConfig loads the operator configuration at path (IMAPIO_CONFIG;
 // empty = the open configuration) and logs each start-up warning: open
-// sign-in and every limit that is off (specs/016 R1, R6).
+// sign-in and every limit that is off.
 func loadOperatorConfig(logger *slog.Logger, path string) (*config.Config, error) {
 	cfg, err := config.Load(path)
 	if err != nil {

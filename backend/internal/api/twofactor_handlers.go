@@ -15,7 +15,7 @@ import (
 // /recovery-codes/regenerate. Every handler here requires an authenticated
 // caller (UserFromContext, set by RequireAccessToken -- see
 // cmd/server/main.go's wiring, tasks.md T040); userID scoping is enforced
-// by auth.Service itself (research.md §7), not re-derived here. Unlike
+// by auth.Service itself, not re-derived here. Unlike
 // these, POST /api/v1/auth/login/2fa authenticates via the pending-login
 // token instead of a session cookie, so it is registered in
 // auth_handlers.go/NewAuthHandlers alongside login/logout/session, not
@@ -32,7 +32,7 @@ func NewTwoFactorHandlers(service auth.Service, trustProxy ...netip.Prefix) http
 }
 
 // twoFactorProofBody is what enroll, disable and regenerate take: the password
-// to turn two-factor on, a current code while it is on (contracts/auth-api.md).
+// to turn two-factor on, a current code while it is on.
 type twoFactorProofBody struct {
 	Password string `json:"password"` // never logged
 	Code     string `json:"code"`

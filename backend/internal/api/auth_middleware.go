@@ -51,7 +51,7 @@ func writeUnauthenticated(w http.ResponseWriter, err error, secureCookies bool) 
 }
 
 // AccessCheck is what RequireAccessToken needs to refuse a User the sign-in
-// lists no longer allow (specs/016 R5). Access tokens are stateless and
+// lists no longer allow. Access tokens are stateless and
 // outlive a restart, so each request is checked against the lists in
 // memory, by the sign-in subject the token carries (no database query).
 type AccessCheck struct {

@@ -1,8 +1,8 @@
 /**
- * One message's content (spec 017), for the reading pane and a conversation card
+ * One message's content, for the reading pane and a conversation card
  * (specs/022): reads `GET .../structure`, then only the part to show (the HTML body,
  * else the text body) and the embedded images that HTML references, each through the
- * local cache (specs/024), and holds the per-message actions (reply, forward, download, print, raw source, attachments).
+ * local cache, and holds the per-message actions (reply, forward, download, print, raw source, attachments).
  * `components/message-content.tsx` renders it.
  */
 import { useEffect, useEffectEvent, useMemo, useRef, useState } from 'react'
@@ -80,7 +80,7 @@ type MailBody =
 
 export type ViewState =
   /** `checking`: the local cache hasn't answered yet, so nothing shows; a hit never flashes
-   * a skeleton (specs/024). */
+   * a skeleton. */
   | { status: 'loading'; checking?: boolean }
   | { status: 'done'; structure: MessageStructure; body: MailBody }
   | { status: 'error'; code: ApiErrorCode | undefined; message: string }
@@ -136,7 +136,7 @@ export interface MessageContentOptions {
   /** The folder the message lives in; `null` (with `uid`) when none is shown. */
   folder: string | null
   uid: number | null
-  /** `folder`'s UIDVALIDITY when `uid` was listed (specs/012). */
+  /** `folder`'s UIDVALIDITY when `uid` was listed. */
   uidValidity?: number
   /** The envelope the list already has; preferred over the structure's headers. */
   envelope?: Envelope
@@ -144,7 +144,7 @@ export interface MessageContentOptions {
   ownAddresses: string[]
   /** Reply, Reply all, Forward and Forward as attachment open compose with these. */
   onReply?: (initialValues: ComposeInitialValues) => void
-  /** Puts a result in the bottom message (spec 014). */
+  /** Puts a result in the bottom message. */
   report: (input: NotifyInput) => void
   /** The structure request for `folder:uid` succeeded (the message exists). */
   onLoaded?: (folder: string, uid: number) => void
@@ -170,7 +170,7 @@ export function useMessageContent({
   onUidValidityChanged,
 }: MessageContentOptions) {
   // The body and the message (`rowKey(folder, uid)`) it was fetched for: a body is
-  // shown only while its message is the open one, never for a later message (R5).
+  // shown only while its message is the open one, never for a later message.
   const [body, setBody] = useState<{ key: string | null; view: ViewState }>({ key: null, view: { status: 'loading' } })
   const openKey = folder === null || uid === null ? null : rowKey(folder, uid)
   const state: ViewState = body.key !== null && body.key === openKey ? body.view : openingView(uidValidity)
@@ -183,12 +183,12 @@ export function useMessageContent({
   // The whole message as text for "View raw source", fetched only when asked.
   const [raw, setRaw] = useState<{ key: string; text: string | null; failed: boolean } | null>(null)
   // The message whose remote content the user chose to load ("Load images", or
-  // "Always from" once saved); a trusted sender's mail loads it at once (017 FR-008).
+  // "Always from" once saved); a trusted sender's mail loads it at once.
   const [remoteFor, setRemoteFor] = useState<string | null>(null)
   const trustedSenders = useTrustedSenders()
   const sender = state.status === 'done' ? senderAddress(state.structure.headers.from) : null
   const senderTrusted = isTrusted(trustedSenders.state, sender)
-  // Remote images "always" (spec 020 R11) loads them for every sender, as "Load images" does.
+  // Remote images "always" loads them for every sender, as "Load images" does.
   const remoteImages = usePreference('remoteImages')
   const allowRemote = remoteImages === 'always' || (remoteFor !== null && remoteFor === openKey) || senderTrusted
   // The message whose "Always from" is being saved.
@@ -263,7 +263,7 @@ export function useMessageContent({
   // The sanitized document for the frame (and Print); "Load images" re-sanitizes the
   // same HTML with remote content allowed, without refetching.
   const htmlBody = state.status === 'done' && state.body.kind === 'html' ? state.body : null
-  // In dark mode, mail that sets no colours of its own takes the theme's (specs/022 R6).
+  // In dark mode, mail that sets no colours of its own takes the theme's.
   const mailTheme = useMailTheme()
   const sanitized = useMemo(() => {
     if (htmlBody === null) return null
@@ -353,7 +353,7 @@ export function useMessageContent({
     }
   }
 
-  /** The HTML original for formatted compose to quote (specs/021 R3) with `header` above
+  /** The HTML original for formatted compose to quote with `header` above
    * it, and its shown embedded pictures as files to send inline; null for a text body. */
   async function htmlQuote(header: string): Promise<ComposeQuote | null> {
     if (state.status !== 'done' || state.body.kind !== 'html') return null
@@ -372,13 +372,13 @@ export function useMessageContent({
     return { html: shown.html, allowRemote, cidImages: shown.cidImages, header, inlineFiles }
   }
 
-  /** A plain-text original for formatted compose to quote folded (specs/022), as plain
+  /** A plain-text original for formatted compose to quote folded, as plain
    * compose writes it (`text`), with `header` above it. */
   function plainQuote(header: string, text: string): ComposeQuote {
     return { html: '', text, allowRemote: false, cidImages: new Map(), header, inlineFiles: [] }
   }
 
-  /** Reply and Reply all (specs/018 R3/R4): recipients from `lib/reply.ts`, the
+  /** Reply and Reply all: recipients from `lib/reply.ts`, the
    * attribution line in the browser's locale and time zone, the text quoted. */
   async function reply(mode: ReplyMode) {
     const original = replyOriginal()
@@ -404,7 +404,7 @@ export function useMessageContent({
     })
   }
 
-  /** Forward (FR-003/FR-004): the forward header block, the original text, and each
+  /** Forward: the forward header block, the original text, and each
    * listed attachment fetched by its part path, repackaged as `File`s for
    * `ComposeView`'s attachments (research R6). An attachment that fails to fetch is
    * left out; one warning covers the forward. */
@@ -447,7 +447,7 @@ export function useMessageContent({
     }
   }
 
-  /** Forward as attachment (specs/018 R5): the server attaches the original whole, so
+  /** Forward as attachment: the server attaches the original whole, so
    * nothing is fetched here; compose starts empty but for the subject. */
   function forwardAsAttachment() {
     if (state.status !== 'done' || uidValidity === undefined || folder === null || uid === null) return
@@ -465,7 +465,7 @@ export function useMessageContent({
     })
   }
 
-  /** Download (FR-005): the whole message, through `downloadAuthorizedFile` (a bare
+  /** Download: the whole message, through `downloadAuthorizedFile` (a bare
    * `<a href download>` can't carry the `Authorization` header). */
   async function download() {
     if (folder === null || uid === null) return
@@ -548,7 +548,7 @@ export function useMessageContent({
     }
   }
 
-  /** Print (FR-006, F7): writes only this message (never the app shell) into a hidden
+  /** Print: writes only this message (never the app shell) into a hidden
    * iframe in this page and prints that frame, so no pop-up is needed. The frame is
    * removed after printing. Header text goes in through `textContent`, never
    * `innerHTML`; an HTML body gets the same sanitized document and sandboxed frame

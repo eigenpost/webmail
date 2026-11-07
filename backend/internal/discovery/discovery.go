@@ -23,7 +23,7 @@ var ErrNotFound = errors.New("discovery: no mail servers found")
 // Source says where a Result came from.
 type Source string
 
-// The sources, in the order Resolve tries them (specs/016 R3).
+// The sources, in the order Resolve tries them.
 const (
 	SourceConfigured Source = "configured" // a `servers` entry
 	SourceDefault    Source = "default"    // the `default` server
@@ -44,7 +44,7 @@ type Result struct {
 
 // Overrides reports whether the result must replace an account's stored
 // settings at sign-in: only a `servers` entry does, not `default` and not
-// discovery (specs/016 R4).
+// discovery.
 func (r Result) Overrides() bool { return r.Source == SourceConfigured }
 
 // Discovered reports whether the result came from discovery rather than the
@@ -72,7 +72,7 @@ func (p mailProber) ProbeSMTP(ctx context.Context, e config.Endpoint) error {
 	return smtp.Probe(ctx, p.dial, e.Host, e.Port, imap.TLSMode(e.TLS))
 }
 
-// Defaults (specs/016 R3). A failure is cached briefly so a burst of
+// Defaults. A failure is cached briefly so a burst of
 // sign-ins for an unknown domain costs one round of lookups, not one each.
 const (
 	DefaultStepTimeout = 5 * time.Second
@@ -174,7 +174,7 @@ func New(cfg *config.Config, opts ...Option) *Resolver {
 // ConfiguredOnly returns the operator's server for the address's domain (a
 // `servers` entry, then `default`) without any network access, or
 // ErrNotFound. Callers use it when discovery must not run, e.g. a domain
-// outside a non-empty sign-in allow list (FR-007).
+// outside a non-empty sign-in allow list.
 func (r *Resolver) ConfiguredOnly(address string) (Result, error) {
 	addr, err := config.NormalizeAddress(address)
 	if err != nil {
@@ -339,7 +339,7 @@ func (r *Resolver) autoconfigStep(ctx context.Context, u string) (found, bool) {
 	return r.pickBoth(stepCtx, imapC, smtpC, SourceAutoconfig)
 }
 
-// guesses are the conventional host names, in order (specs/016 R3).
+// guesses are the conventional host names, in order.
 func guesses(domain string) (imapC, smtpC []candidate) {
 	ep := func(host string, port int, mode config.TLSMode) candidate {
 		return candidate{endpoint: config.Endpoint{Host: host + "." + domain, Port: port, TLS: mode}, username: config.UsernameEmail}

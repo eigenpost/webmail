@@ -8,7 +8,7 @@ import (
 	"strings"
 )
 
-// AutoReply is a person's out-of-office reply (specs/023 R2). It lives as a
+// AutoReply is a person's out-of-office reply. It lives as a
 // block Imapio owns inside the active script; the JSON of these fields on
 // the block's header line is the source of truth, and the Sieve under it is
 // regenerated on every save.
@@ -23,7 +23,7 @@ type AutoReply struct {
 	Days  int    `json:"days"`
 }
 
-// The block's marker lines (specs/023 contracts/essentials.md §1).
+// The block's marker lines.
 const (
 	autoReplyHeader = "# imapio:auto-reply "
 	autoReplyFooter = "# imapio:auto-reply end"

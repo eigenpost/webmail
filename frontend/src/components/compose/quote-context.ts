@@ -10,7 +10,7 @@ export interface QuotedOriginal {
   /** The original's HTML as received (or as a reopened draft stored it); untrusted. Empty
    * for a plain-text original (`text`). */
   html: string
-  /** A plain-text original (specs/022): the quote as plain compose writes it (`> ` lines
+  /** A plain-text original: the quote as plain compose writes it (`> ` lines
    * for a reply, the text for a forward), sent as editor HTML in place of the
    * placeholder, exactly as a plain quote opened in the editor would be. */
   text?: string

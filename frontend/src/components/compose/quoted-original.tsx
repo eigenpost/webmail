@@ -38,7 +38,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
   const quote = useContext(QuoteContext)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(0)
-  // Folded until asked for (specs/022 R7); sent whole either way.
+  // Folded until asked for; sent whole either way.
   const [open, setOpen] = useState(false)
   // Half the height of the compose body the quote scrolls in, followed as the tile resizes.
   const [cap, setCap] = useState<number | null>(null)
@@ -52,7 +52,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
     observer.observe(scroller)
     return () => observer.disconnect()
   }, [open])
-  // In dark mode, an original that sets no colours takes the theme's (specs/022 R6).
+  // In dark mode, an original that sets no colours takes the theme's.
   const mailTheme = useMailTheme()
   const { srcDoc, dark } = useMemo(() => {
     if (quote === null || quote.text !== undefined) return { srcDoc: '', dark: false }

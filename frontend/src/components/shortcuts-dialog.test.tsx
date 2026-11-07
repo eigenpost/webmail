@@ -43,7 +43,7 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
     // Esc's legend is "Esc", spoken "Escape".
     expect(rows(group('Move'))).toEqual(['J K → Next, previous message', 'EscEscape → Close'])
     expect(rows(group('Write'))).toEqual(['C → New message', 'R → Reply', 'A → Reply all', 'F → Forward'])
-    // Compose's own keys (spec 021).
+    // Compose's own keys.
     expect(rows(group('Compose'))).toEqual([
       'Ctrl Enter → Send',
       'EscEscape → Minimise',
@@ -73,7 +73,7 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
 
     const dialog = screen.getByRole('dialog')
     expect(dialog).not.toHaveTextContent(/long press|tap|swipe|touch/i)
-    // Arrow keys and Enter appear only in the Compose group (spec 021).
+    // Arrow keys and Enter appear only in the Compose group.
     const others = screen
       .getAllByRole('region')
       .filter((region) => region.getAttribute('aria-labelledby') !== 'shortcuts-compose')

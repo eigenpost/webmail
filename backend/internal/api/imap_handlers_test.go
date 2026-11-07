@@ -47,7 +47,7 @@ type addressJSON struct {
 //	GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}
 //
 // Per-account Engine resolution (accountID -> live Session/Engine) is a
-// real, per-request concern wired in cmd/server/main.go (tasks.md T022); at
+// real, per-request concern wired in cmd/server/main.go; at
 // this handler-test layer, fixedImapResolver wraps a single fakeEngine so
 // existing tests can ignore accountID entirely, while
 // TestImapResolverError_MapsThroughWriteImapError exercises the resolver's
@@ -55,7 +55,7 @@ type addressJSON struct {
 
 // fixedImapResolver returns an ImapResolver that always resolves to engine,
 // regardless of accountID -- the account-ownership/ID-to-Engine mapping
-// itself is cmd/server/main.go's concern (T022), not this handler layer's.
+// itself is cmd/server/main.go's concern, not this handler layer's.
 func fixedImapResolver(engine imap.Engine) ImapResolver {
 	return func(ctx context.Context, accountID string) (imap.Engine, error) {
 		return engine, nil
@@ -94,7 +94,7 @@ type fakeEngine struct {
 	BulkDeleteFunc        func(targets []imap.BulkTarget) []imap.BulkResult
 	BulkSpamFunc          func(targets []imap.BulkTarget, spam bool, destFolder string) []imap.BulkResult
 
-	// specs/009-drafts-backend additions (contracts/drafts-api.md).
+	// specs/009-drafts-backend additions.
 	EnsureSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
 	SaveDraftFunc           func(raw []byte, messageID string) (string, uint32, error)
 	ReplaceDraftFunc        func(oldUID uint32, raw []byte, messageID string) (string, uint32, bool, error)
@@ -200,7 +200,7 @@ func (f *fakeEngine) FetchBodyPart(ctx context.Context, folder string, uid, uidV
 
 func (f *fakeEngine) FetchStructure(ctx context.Context, folder string, uid, uidValidity uint32) (imap.MessageStructure, error) {
 	if f.FetchStructureFunc == nil {
-		// Draft saves read the new draft's attachments back (specs/021);
+		// Draft saves read the new draft's attachments back;
 		// a fake that sets nothing has a message with none, and the read
 		// isn't recorded over the call a test checks.
 		return imap.MessageStructure{}, nil
@@ -776,7 +776,7 @@ func TestFetchBodyPart_OK_UnknownSizeOmitsContentLength(t *testing.T) {
 }
 
 // TestFetchBodyPart_OK_WholeMessage is specs/007-message-raw-download's
-// regression test (T002): proves, at the HTTP handler layer, the
+// regression test: proves, at the HTTP handler layer, the
 // whole-message-case guarantees contracts/rest-api-amendment.md documents
 // (Content-Type, full byte-identical content, and no flag mutation) --
 // previously only exercised at the internal/imap engine layer by
@@ -2146,7 +2146,7 @@ func TestBulkAction_Delete_OK_MovesToTrash(t *testing.T) {
 func TestBulkAction_PerTargetError_StillReturns200(t *testing.T) {
 	// contracts/search-folder-api.md: "A 200 OK is returned even when every
 	// individual target failed -- the per-item error field is how failure is
-	// represented, not the HTTP status" (FR-015).
+	// represented, not the HTTP status".
 	engine := &fakeEngine{
 		BulkSetFlagsFunc: func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
 			return []imap.BulkResult{
@@ -2405,7 +2405,7 @@ func (f *fakeEngine) FetchPreviews(ctx context.Context, folder string, uids []ui
 	panic("fakeEngine: FetchPreviewsFunc not set")
 }
 
-// The conversation index's reads (specs/022) are not exercised through
+// The conversation index's reads are not exercised through
 // this fake.
 
 func (f *fakeEngine) MailboxState(ctx context.Context, folder string) (imap.MailboxState, error) {
@@ -2730,7 +2730,7 @@ func TestListFolders_OneList(t *testing.T) {
 
 // TestSearch_AllFoldersCursor: with scope=all_folders, before is
 // "folder:uid" (split at the last colon); anything else is 400
-// bad_request. scope=folder keeps its numeric UID cursor (specs/011 R4).
+// bad_request. scope=folder keeps its numeric UID cursor.
 func TestSearch_AllFoldersCursor(t *testing.T) {
 	tests := []struct {
 		name       string
@@ -2851,7 +2851,7 @@ func uidList(from, n int) string {
 }
 
 // TestListMessages_ByUIDs: the contract's `uids` test vectors
-// (specs/012 contracts/message-identity.md) plus the validation edges,
+// plus the validation edges,
 // through the handler against the fake IMAP server.
 func TestListMessages_ByUIDs(t *testing.T) {
 	srv := uidsTestServer(t, true)

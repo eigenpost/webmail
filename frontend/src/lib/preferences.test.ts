@@ -1,5 +1,5 @@
 /**
- * The frontend's preference rules (specs/020 data-model.md, contracts/preferences.md):
+ * The frontend's preference rules:
  * the contract's test vectors, defaults, and this device's copy.
  */
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

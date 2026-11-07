@@ -25,7 +25,7 @@ import (
 // server sent no APPENDUID.
 //
 // raw is a size-bounded []byte rather than an io.Reader because APPEND's
-// literal needs its exact length up front (research.md §8).
+// literal needs its exact length up front.
 func (s *Session) appendMessage(ctx context.Context, folder string, raw []byte, flags []imap.Flag, messageID string) (uint32, error) {
 	if err := ctx.Err(); err != nil {
 		return 0, err

@@ -12,7 +12,7 @@ import (
 // Config tunes a Pool (data-model.md "Pool", "Configuration").
 type Config struct {
 	// Enabled is false when IMAPIO_IMAP_POOL=off: callers then keep the
-	// connection-per-request path and disable live events (FR-010).
+	// connection-per-request path and disable live events.
 	Enabled bool
 	// PerAccount is the most sessions one account may hold at once, normal
 	// and watching together.
@@ -74,7 +74,7 @@ const (
 	DefaultMaxBackoff    = 30 * time.Second
 	// DefaultUnreachableRecheck lets one trial lease per unwatched account
 	// through every 15 s, so with the frontend's 10 s retries it recovers
-	// within about 25 s (specs/013 research.md R1).
+	// within about 25 s.
 	DefaultUnreachableRecheck = 15 * time.Second
 	// DefaultProbedRecently is the live prober's 30 s period plus the
 	// 10 s DefaultProbeTimeout plus a 5 s margin.

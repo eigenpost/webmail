@@ -1,5 +1,5 @@
 /**
- * The signed-in user's trusted senders (spec 017 FR-008): mail from them renders with
+ * The signed-in user's trusted senders: mail from them renders with
  * remote content allowed. `TrustedSendersProvider` (trusted-senders-provider.tsx) holds
  * the list, fetched once per session when first used and again after each change.
  */

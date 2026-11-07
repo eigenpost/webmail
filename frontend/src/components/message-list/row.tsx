@@ -25,11 +25,11 @@ import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import type { ConversationInfo } from './list-state'
 
-/** A touch held this long ticks the row (spec 019 R8). */
+/** A touch held this long ticks the row. */
 const LONG_PRESS_MS = 500
 /** Moving further than this before then cancels the long press. */
 const LONG_PRESS_SLOP_PX = 10
-/** A swipe (spec 020 R11) is horizontal once it moves this far sideways before moving
+/** A swipe is horizontal once it moves this far sideways before moving
  * this far up or down; otherwise the list scrolls. */
 const SWIPE_LOCK_PX = 10
 /** A swipe past this share of the row's width runs its action on release. */
@@ -45,7 +45,7 @@ export interface MessageRowProps {
   /** `rowKey(rowFolder, message.uid)`. */
   rowKey: string
   message: MessageSummary
-  /** Set on a conversation row (specs/022): its people, count and states lead; `message`
+  /** Set on a conversation row: its people, count and states lead; `message`
    * is its latest member. */
   conversation?: ConversationInfo
   /** Every connected mailbox's address, lower-cased: shown as `me` among the people. */
@@ -71,7 +71,7 @@ export interface MessageRowProps {
   onFocusRow: (rowKey: string) => void
   onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void
   onSelectMessage: (message: MessageSummary, folder: string) => void
-  /** A touch swipe to the left/right (spec 020 R11); `null` = no swipe that side. */
+  /** A touch swipe to the left/right; `null` = no swipe that side. */
   swipeLeft?: RowSwipe | null
   swipeRight?: RowSwipe | null
 }
@@ -107,7 +107,7 @@ export function MessageRow({
   const hasAttachments = conversation ? conversation.hasAttachments : message.hasAttachments
   const flags = message.flags.map((flag) => flag.toLowerCase())
   const isAnswered = flags.includes('\\answered')
-  // Imapio sets `$Forwarded`; other clients use either keyword (spec 018 R6).
+  // Imapio sets `$Forwarded`; other clients use either keyword.
   const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
   const sender = message.envelope.from[0]
   // No name (or a blank one) → the address.
@@ -117,7 +117,7 @@ export function MessageRow({
   const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date, clock) : ''
   const subjectLabel = message.envelope.subject || '(no subject)'
 
-  // Long press to select on touch (spec 019 R8): a held touch ticks the row and the
+  // Long press to select on touch: a held touch ticks the row and the
   // click that follows it is dropped; while anything is ticked, a tap toggles instead
   // of opening. The mouse keeps click-to-open; keyboard activation (`detail === 0`)
   // always opens.
@@ -133,7 +133,7 @@ export function MessageRow({
   }
   useEffect(() => cancelPress, [])
 
-  // Swipes (spec 020 R11): touch only, never while rows are ticked. The row follows the
+  // Swipes: touch only, never while rows are ticked. The row follows the
   // finger by transform only and snaps back; the action's icon shows behind it.
   const swipeEnabled = selectionSize === 0 && (swipeLeft !== null || swipeRight !== null)
   const liRef = useRef<HTMLLIElement>(null)
@@ -272,9 +272,9 @@ export function MessageRow({
           card's own hover background as a visually disconnected sibling. */}
       <div
         className={cn(
-          // Compact (spec 020 R3): two lines, no snippet, tighter padding; about 48 px.
+          // Compact: two lines, no snippet, tighter padding; about 48 px.
           'flex items-start gap-2 px-2 py-2 transition-colors compact:py-1',
-          // Keyboard focus (spec 020 R13): a quiet 1 px outline inside the row, only for
+          // Keyboard focus: a quiet 1 px outline inside the row, only for
           // :focus-visible and never on the open row, whose own style already marks it
           // (a key pressed after a click would otherwise outline the clicked row).
           !isSelected && 'outline-ring has-[>button:focus-visible]:outline-1 has-[>button:focus-visible]:-outline-offset-1',
@@ -289,7 +289,7 @@ export function MessageRow({
               : cn('hover:bg-muted/60', isUnread && 'bg-muted/35'),
         )}
       >
-        {/* The avatar doubles as the row's select control (spec 020 R13). Hovering the
+        {/* The avatar doubles as the row's select control. Hovering the
             avatar itself (not the row) turns it into the checkbox: the circle squares and
             the initials fade, so moving the mouse down the list changes nothing and no
             row flickers. Ticked rows, and every row while any are ticked (selection
@@ -336,7 +336,7 @@ export function MessageRow({
             )}
           </CheckboxPrimitive.Root>
         ) : (
-          // Sender pictures off (spec 020 R11): a plain checkbox in the first line's
+          // Sender pictures off: a plain checkbox in the first line's
           // height. Fine pointers show it on hover or focus; coarse pointers tick by
           // long press and show it in selection mode.
           <span
@@ -458,7 +458,7 @@ export function MessageRow({
   )
 }
 
-/** A conversation's people (specs/022 contracts/ui.md): first names, else addresses,
+/** A conversation's people: first names, else addresses,
  * the person's own addresses as `me` and last. */
 function participantsLabel(participants: ConversationInfo['participants'], ownAddresses: string[]): string {
   const own = new Set(ownAddresses)

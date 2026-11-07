@@ -264,7 +264,7 @@ func stringSlicesEqual(a, b []string) bool {
 }
 
 // TestIsProtectedFolder is a table-driven test for the pure IsProtectedFolder
-// helper (tasks.md T010, research.md §5, data-model.md).
+// helper.
 //
 // research.md §5 is explicit that the no-SPECIAL-USE name-fallback list
 // *does* apply to IsProtectedFolder (unlike a stricter "SPECIAL-USE
@@ -381,7 +381,7 @@ func TestIsProtectedFolder(t *testing.T) {
 }
 
 // TestCreateFolder is a table-driven test for Session.CreateFolder against
-// the fake IMAP server harness (tasks.md T010).
+// the fake IMAP server harness.
 func TestCreateFolder(t *testing.T) {
 	tests := []struct {
 		name        string
@@ -462,7 +462,7 @@ func TestCreateFolder(t *testing.T) {
 }
 
 // TestRenameFolder is a table-driven test for Session.RenameFolder against
-// the fake IMAP server harness (tasks.md T010).
+// the fake IMAP server harness.
 func TestRenameFolder(t *testing.T) {
 	tests := []struct {
 		name            string
@@ -575,7 +575,7 @@ func TestRenameFolder(t *testing.T) {
 }
 
 // TestDeleteFolder is a table-driven test for Session.DeleteFolder against
-// the fake IMAP server harness (tasks.md T010).
+// the fake IMAP server harness.
 func TestDeleteFolder(t *testing.T) {
 	tests := []struct {
 		name          string
@@ -666,7 +666,7 @@ func TestDeleteFolder(t *testing.T) {
 // TestSubscribeUnsubscribeFolder covers Session.SubscribeFolder/
 // UnsubscribeFolder end to end against the fake IMAP server harness,
 // confirming subscription state round-trips through a follow-up
-// ListFolders' "\Subscribed" attribute (tasks.md T010, T017). Requires
+// ListFolders' "\Subscribed" attribute. Requires
 // LIST-EXTENDED (capabilities.go's listExtendedAvailable gate) since
 // ListFolders only requests ReturnSubscribed when the server advertises it
 // -- discovered live against Greenmail, which doesn't (see
@@ -919,7 +919,7 @@ func TestListFolders_SubscriptionKnown(t *testing.T) {
 	}
 }
 
-// TestListFolders_UIDNext (specs/023 contracts/essentials.md §4): UIDNEXT
+// TestListFolders_UIDNext: UIDNEXT
 // from STATUS reaches the folder; 0 when the server didn't answer it.
 func TestListFolders_UIDNext(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

@@ -71,7 +71,7 @@ var (
 var literalRe = regexp.MustCompile(`\{(\d+)\+?\}$`)
 
 // conn is the low-level RFC 5804 line/literal framing layer this package's
-// connect/AUTHENTICATE/command logic is built on (research.md §14): a thin
+// connect/AUTHENTICATE/command logic is built on: a thin
 // wrapper over bufio with a bounded line reader plus manual handling of
 // ManageSieve's {n+}-prefixed string literals (net/textproto's ReadLine is
 // unbounded, so it is not used).
@@ -167,7 +167,7 @@ func (c *conn) readLine() (string, error) {
 		return "", err
 	}
 	if m := literalRe.FindStringSubmatch(line); m != nil {
-		// Check the claimed length before allocating anything (B1).
+		// Check the claimed length before allocating anything.
 		n, convErr := strconv.ParseInt(m[1], 10, 64)
 		if convErr != nil {
 			return "", fmt.Errorf("%w: malformed length %q: %w", errLiteralTooLarge, m[1], convErr)
@@ -370,7 +370,7 @@ func extensionsFromData(lines []string) Extensions {
 // and exit even if awaitConn has already returned via the ctx.Done() path.
 // A panic in fn is recovered and returned as an error: this goroutine runs
 // parsing of untrusted server input, and an unrecovered panic here would
-// take down the whole process (B1).
+// take down the whole process.
 func awaitConn[T any](ctx context.Context, c *conn, fn func(*conn) (T, error)) (T, error) {
 	type result struct {
 		val T
@@ -479,8 +479,8 @@ func dialTLS(ctx context.Context, cfg SieveConfig, addr string) (net.Conn, error
 // connect. A missing/malformed greeting (connection reachable but doesn't
 // speak ManageSieve, or the greeting doesn't end in OK) is classified as
 // ErrUnsupported ("no ManageSieve support") rather than a generic connect
-// failure (research.md §17); a dial/network/TLS failure is ErrUnavailable;
-// an AUTHENTICATE rejection is ErrReauthRequired (research.md §18).
+// failure; a dial/network/TLS failure is ErrUnavailable;
+// an AUTHENTICATE rejection is ErrReauthRequired.
 func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, error) {
 	c, caps, _, err := connectWithExtensions(ctx, cfg)
 	return c, caps, err
@@ -626,7 +626,7 @@ func starttls(ctx context.Context, c *conn, host string) error {
 
 // authenticate performs RFC 5804 §2.1's AUTHENTICATE command via go-sasl,
 // mirroring internal/imap/session.go's and internal/smtp/send.go's AUTH
-// sequence (research.md §16). Only the mechanism go-sasl's client selects
+// sequence. Only the mechanism go-sasl's client selects
 // (PLAIN, matching the SMTP/IMAP sides of this codebase) is exercised by an
 // initial response; a server that instead issues a mid-exchange challenge
 // (a non-status data line) is still handled generically via client.Next, so

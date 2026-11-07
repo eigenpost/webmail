@@ -289,7 +289,7 @@ func TestLogin_ExistingUserByHostAndUsernameGetsAddress(t *testing.T) {
 	if userCount(fs) != 1 {
 		t.Errorf("users = %d, want 1 (no new user)", userCount(fs))
 	}
-	// Discovered servers never fill or replace stored settings (R4, R7).
+	// Discovered servers never fill or replace stored settings.
 	if s := smtpOf(primaryOf(t, fs, alice.ID)); s != "" {
 		t.Errorf("SMTP = %q, want none from discovery", s)
 	}

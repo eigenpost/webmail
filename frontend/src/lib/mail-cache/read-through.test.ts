@@ -1,4 +1,4 @@
-/** Structure and parts through the cache (specs/024 contracts/cache.md). */
+/** Structure and parts through the cache. */
 import 'fake-indexeddb/auto'
 import { IDBFactory } from 'fake-indexeddb'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

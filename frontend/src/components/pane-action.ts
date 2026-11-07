@@ -49,7 +49,7 @@ export const FOLDS: Record<FoldSlot, string> = {
   archive: 'hidden not-pointer-coarse:@min-[33rem]:inline-flex pointer-coarse:@min-[33rem]:inline-flex',
   delete: 'hidden not-pointer-coarse:@min-[37rem]:inline-flex pointer-coarse:@min-[48rem]:inline-flex',
   flag: 'hidden not-pointer-coarse:@min-[41rem]:inline-flex pointer-coarse:@min-[53rem]:inline-flex',
-  // Spam / Not spam (specs/023): after Flag, so it folds first and the others keep their
+  // Spam / Not spam: after Flag, so it folds first and the others keep their
   // widths on accounts without a Spam folder.
   spam: 'hidden not-pointer-coarse:@min-[45rem]:inline-flex pointer-coarse:@min-[58rem]:inline-flex',
 }

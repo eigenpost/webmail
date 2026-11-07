@@ -4,12 +4,12 @@
  * `specs/006-search-and-folder-management-frontend`). Follows the same
  * `Dialog`-wrapping-a-small-form-with-pending/error-state pattern as
  * `add-account-dialog.tsx`. A successful copy closes the dialog and reports "Copied to
- * {folder}" in the bottom message (spec 014, contracts/notices.md); a failure stays in
+ * {folder}" in the bottom message; a failure stays in
  * the open dialog.
  *
  * The destination list is populated from `folders` — the same `Folder[]` `App.tsx`
  * already fetches via its one shared `useFolders` call, passed down as a prop rather
- * than re-fetched here (research.md §8). The folder the message already lives in is
+ * than re-fetched here. The folder the message already lives in is
  * excluded from the destination list: copying a message into the folder it's already
  * in isn't a meaningful action (spec.md's Edge Cases), so this dialog prevents it by
  * construction instead of sending a confusing request.
@@ -38,11 +38,11 @@ export interface CopyToFolderDialogProps {
    * below and passed as `copyMessage`'s source `folder` argument. */
   folder: string
   uid: number
-  /** `folder`'s UIDVALIDITY when `uid` was listed, sent with the copy (specs/012). */
+  /** `folder`'s UIDVALIDITY when `uid` was listed, sent with the copy. */
   uidValidity?: number
   /** The copy was refused with `uid_validity_changed`: the folder needs reloading. */
   onUidValidityChanged?: () => void
-  /** The full account-wide folder list (research.md §8) — `null`/empty is treated as
+  /** The full account-wide folder list — `null`/empty is treated as
    * "no destinations available yet" (e.g. `App.tsx` hasn't threaded this prop through
    * to the caller yet, or the shared `useFolders` call hasn't resolved), not an error. */
   folders: Folder[] | null

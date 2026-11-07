@@ -97,7 +97,7 @@ func TestFetchPreviewsHandler_Validation(t *testing.T) {
 			t.Errorf("%s: status = %d, want 400", name, rec.Code)
 		}
 	}
-	// Over the cap is 413 batch_too_large (specs/011 contracts/error-codes.md).
+	// Over the cap is 413 batch_too_large.
 	if rec, out := postPreviews(t, h, uidsJSON(imap.MaxPreviewUIDs+1)); rec.Code != http.StatusRequestEntityTooLarge || out["error"] != "batch_too_large" {
 		t.Errorf("too many: %d %v, want 413 batch_too_large", rec.Code, out)
 	}

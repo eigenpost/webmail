@@ -19,7 +19,7 @@ var createdSpecialFolderNames = map[SpecialFolder]string{
 	SpecialFolderSent:   "Sent",
 }
 
-// draftFlags are the flags every stored draft carries (FR-002).
+// draftFlags are the flags every stored draft carries.
 var draftFlags = []imap.Flag{imap.FlagDraft, imap.FlagSeen}
 
 // EnsureSpecialFolder resolves kind and, for Drafts/Sent only, creates the
@@ -114,7 +114,7 @@ func (s *Session) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, m
 	//
 	// The new version is saved, so a removal failure (including ctx
 	// cancellation) is reported as oldRemoved=false, never as an error that
-	// would make the caller think the save itself failed (FR-008).
+	// would make the caller think the save itself failed.
 	if err := s.removeDraft(ctx, folder, oldUID, oldFlags); err != nil {
 		s.logger().Warn("imap: replace draft: new version saved but previous copy not removed", "accountID", s.AccountID, "folder", folder, "oldUID", oldUID, "newUID", newUID, "error", err)
 		return folder, newUID, false, nil
@@ -177,7 +177,7 @@ func (s *Session) selectDrafts(ctx context.Context, op string) (string, error) {
 }
 
 // requireDraft returns ErrDraftGone unless uid exists in the selected folder
-// and carries \Draft (FR-007).
+// and carries \Draft.
 func (s *Session) requireDraft(ctx context.Context, folder string, uid uint32) ([]imap.Flag, error) {
 	exists, flags, err := s.uidFlags(ctx, folder, uid)
 	if err != nil {

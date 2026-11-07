@@ -84,7 +84,7 @@ export function SettingsView() {
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
-        {/* Below 768 px the sections are one row that scrolls sideways (spec 020 R14). */}
+        {/* Below 768 px the sections are one row that scrolls sideways. */}
         <nav
           className="shrink-0 overflow-x-auto border-b p-2 md:w-48 md:overflow-x-visible md:border-r md:border-b-0 md:p-3"
           aria-label="Settings sections"

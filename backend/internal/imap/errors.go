@@ -51,8 +51,8 @@ func (e *ErrUnsupported) Error() string {
 }
 
 // ErrProtectedFolder indicates a RenameFolder/DeleteFolder call targeted a
-// system/special-use folder (FR-008). The API layer maps this to 409
-// conflict (contracts/search-folder-api.md).
+// system/special-use folder. The API layer maps this to 409
+// conflict.
 type ErrProtectedFolder struct {
 	// Folder is the protected mailbox name that was targeted.
 	Folder string
@@ -104,7 +104,7 @@ func (e *ErrUIDUnknown) Unwrap() error {
 // not exist: a SELECT the server answered NO (NONEXISTENT), a COPY/MOVE
 // whose destination the server reports missing (TRYCREATE/NONEXISTENT), or
 // a UID with no message behind it. The API layer maps this to 404
-// not_found (specs/011 contracts/error-codes.md); every other server NO is
+// not_found; every other server NO is
 // an unexpected reply, not a not-found.
 type ErrNotFound struct {
 	// Folder is the mailbox that is missing, or that the missing message

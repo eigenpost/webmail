@@ -11,7 +11,7 @@ import (
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
-// Search implements Engine.Search (contracts/search-folder-engine.go.md).
+// Search implements Engine.Search.
 // For SearchScopeFolder it searches only folder, paged by q.Window. For
 // SearchScopeAllFolders see searchAllFolders.
 func (s *Session) Search(ctx context.Context, folder string, q SearchQuery) ([]SearchResult, error) {
@@ -28,14 +28,14 @@ func (s *Session) Search(ctx context.Context, folder string, q SearchQuery) ([]S
 
 // searchAllFolders searches every selectable folder in searchFolderLess
 // order, newest UID first within each, sequentially on this Session's one
-// connection (research.md §2). q.Window.Limit caps the total, and q.After
+// connection. q.Window.Limit caps the total, and q.After
 // resumes after the previous page's last result (specs/011 research.md R4,
 // B18): because the folder order is fixed by name, a cursor whose folder
 // has since been deleted still resumes at the right place. A listed folder
 // the server refuses to SELECT is skipped with a warning instead of
 // failing the whole search; any other failure is returned.
 func (s *Session) searchAllFolders(ctx context.Context, q SearchQuery) ([]SearchResult, error) {
-	// Names only: one LIST, no per-folder STATUS (B22).
+	// Names only: one LIST, no per-folder STATUS.
 	folders, err := s.listFolderNames(ctx)
 	if err != nil {
 		return nil, fmt.Errorf("imap: search: list folders: %w", err)
@@ -120,7 +120,7 @@ func isNoSelectFolder(f Folder) bool {
 // searchFolder performs one folder's worth of Search: SELECT folder, issue
 // a cheap UID SEARCH for q.Keyword (subject/sender/body, research.md §1),
 // apply q.Window to the matched UID set, and only then FETCH envelope data
-// for the windowed subset (research.md §3) -- unlike ListMessages, which
+// for the windowed subset -- unlike ListMessages, which
 // fetches an entire folder and filters client-side afterward, a keyword
 // match can return thousands of UIDs, so windowing happens before the
 // expensive FETCH here.
@@ -130,7 +130,7 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 	}
 
 	// Results carry the folder's UIDVALIDITY, so actions on them can be
-	// checked (specs/012).
+	// checked.
 	_, uidValidity, err := s.selectFolderValidity(ctx, folder)
 	if err != nil {
 		if !isCtxErr(err) {

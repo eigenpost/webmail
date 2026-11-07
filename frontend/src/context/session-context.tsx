@@ -128,7 +128,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           return
         }
         // Any other failure (offline, 5xx) says nothing about the session: protected
-        // content stays closed (FR-008), but the person is offered a retry instead of
+        // content stays closed, but the person is offered a retry instead of
         // being sent to sign in.
         setSession({
           status: 'unreachable',

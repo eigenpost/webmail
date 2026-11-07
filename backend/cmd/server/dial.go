@@ -16,7 +16,7 @@ import (
 // place this decision is made: sign-in, add-account and credential checks
 // (through the auth service), the IMAP pool and live watches, send and
 // Sieve all take their dialer from it. A host marked proxyProtocol also gets
-// the client address first (specs/025).
+// the client address first.
 func dialPolicy(cfg *config.Config, guarded imap.DialFunc) auth.DialPolicy {
 	return func(host string) imap.DialFunc {
 		if cfg.TrustedHost(host) {

@@ -1,7 +1,7 @@
 /**
- * Settings → Actions (spec 020 R11): deleting, Undo, phone swipes, keyboard shortcuts and
- * how compose writes (spec 021 R10).
- * This section only stores the choices; their effects are elsewhere (T022).
+ * Settings → Actions: deleting, Undo, phone swipes, keyboard shortcuts and
+ * how compose writes.
+ * This section only stores the choices; their effects are elsewhere.
  */
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { ON_OFF, type Choice } from '@/lib/preference-choices'

@@ -1,6 +1,6 @@
 /** Confirmation dialogs for row and bulk actions: one message's delete, and the large
  * bulk move/delete confirmation. Results go to the bottom message (`useNotify`). Delete
- * all / Empty is `components/delete-all-dialog.tsx` (specs/023). */
+ * all / Empty is `components/delete-all-dialog.tsx`. */
 import {
   AlertDialog,
   AlertDialogAction,
@@ -27,7 +27,7 @@ export interface LargeBulkActionDialogProps {
   folder?: string | null
   onCancel: () => void
   onConfirm: () => void
-  /** The "loaded only" line's link: Delete all for the folder instead (specs/023). */
+  /** The "loaded only" line's link: Delete all for the folder instead. */
   onDeleteAll?: () => void
 }
 
@@ -102,7 +102,7 @@ export interface ConfirmDeleteDialogProps {
   onConfirm: () => void
 }
 
-/** One message's move to Trash, with confirm delete "always" (spec 020 R11). */
+/** One message's move to Trash, with confirm delete "always". */
 export function ConfirmDeleteDialog({ open, onCancel, onConfirm }: ConfirmDeleteDialogProps) {
   return (
     <AlertDialog

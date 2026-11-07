@@ -347,7 +347,7 @@ type conversationMemberResponse struct {
 }
 
 // NewConversationHandlers serves the conversation list and one message's
-// conversation (specs/022 contracts/conversations.md).
+// conversation.
 func NewConversationHandlers(service auth.Service, resolve ImapResolver, indexes *ConversationIndexes) http.Handler {
 	mux := http.NewServeMux()
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/conversations", handleListConversations(service, resolve, indexes))
@@ -371,7 +371,7 @@ func handleListConversations(service auth.Service, resolve ImapResolver, indexes
 			}
 			before = &c
 		}
-		// previews=deferred as GET .../messages (specs/010 research.md §9).
+		// previews=deferred as GET .../messages.
 		var deferPreviews bool
 		switch v := r.URL.Query().Get("previews"); v {
 		case "", "inline":

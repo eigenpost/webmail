@@ -5,7 +5,7 @@ import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 
 /** The bulk kinds that take messages out of their folder: a move, a delete (to Trash),
- * and Spam / Not spam (specs/023). */
+ * and Spam / Not spam. */
 export function isMoveKind(kind: BulkActionKind): kind is 'move' | 'delete' | 'spam' | 'not_spam' {
   return kind === 'move' || kind === 'delete' || kind === 'spam' || kind === 'not_spam'
 }
@@ -91,7 +91,7 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
 }
 
 /** Spam (to the junk-role folder) or Not spam (to INBOX) for one message, through the
- * bulk route (specs/023 contracts/essentials.md §2); resolves like `moveMessage`. A
+ * bulk route; resolves like `moveMessage`. A
  * refused target throws: `uid_validity_changed` as that code, anything else with the
  * server's text. */
 export async function markOneSpam(
@@ -113,7 +113,7 @@ export async function markOneSpam(
 }
 
 /** After a Spam's Undo moved `targets` back: removes the `$Junk` keyword Spam set, as a
- * best effort (specs/023 R3). A failure is logged; the messages are back either way. */
+ * best effort. A failure is logged; the messages are back either way. */
 export function clearJunkKeyword(accountId: string, targets: BulkTarget[]): void {
   if (targets.length === 0) return
   bulkMessageAction(accountId, { action: 'set_flags', targets, add: [], remove: ['$Junk'] })

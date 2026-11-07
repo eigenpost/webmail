@@ -13,7 +13,7 @@ import (
 
 // TestGroupByFolder proves groupByFolder groups targets' UIDs by folder,
 // preserving each folder's UIDs in the order they appeared in targets
-// (research.md §8) -- same-folder batching, mixed-folder grouping, and the
+// -- same-folder batching, mixed-folder grouping, and the
 // empty-input case.
 func TestGroupByFolder(t *testing.T) {
 	tests := []struct {
@@ -75,7 +75,7 @@ func TestGroupByFolder(t *testing.T) {
 // of groupByFolder(targets)[folder][i] -- which is what lets
 // BulkSetFlags/BulkMove/BulkDelete write per-target results back at the
 // right original position after processing folder groups in an order
-// unrelated to request order (T032, research.md §8).
+// unrelated to request order.
 func TestGroupIndicesByFolder(t *testing.T) {
 	targets := []BulkTarget{
 		{Folder: "INBOX", UID: 101},    // index 0
@@ -649,7 +649,7 @@ func TestBulkDelete_MovesToTrash(t *testing.T) {
 // TestBulkDelete_TrashUnresolvable_AllTargetsCarryError proves that when
 // Trash cannot be resolved for the account, every target's BulkResult
 // carries that error rather than BulkDelete returning a bare nil/empty
-// slice or panicking (T035).
+// slice or panicking.
 func TestBulkDelete_TrashUnresolvable_AllTargetsCarryError(t *testing.T) {
 	folders := []fakeFolder{
 		{

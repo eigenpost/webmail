@@ -422,7 +422,7 @@ export function setsColours(sanitizedHtml: string): boolean {
   return false
 }
 
-/** The app's colours for mail that sets none, in dark mode (specs/022 R6). */
+/** The app's colours for mail that sets none, in dark mode. */
 export interface MailTheme {
   background: string
   foreground: string

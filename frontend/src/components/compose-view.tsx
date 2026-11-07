@@ -4,20 +4,20 @@
  * when the person chose that (`composeFormat`), rendered as a full pane in the mailbox's main content area — the same slot
  * `MessageView` occupies when a message is open — rather than a modal dialog, so
  * composing feels like reading: one page, not a popup on top of one. Submitting calls
- * `useSendMessage`'s `send()`. Outcomes (spec 014, contracts/notices.md): sent and
+ * `useSendMessage`'s `send()`. Outcomes: sent and
  * partially sent are bottom messages, as are send failures (the draft stays open); a
  * full send closes compose;
  * `send_rejected` (every recipient refused) and `invalid_request` stay inline, where the
- * user fixes the fields. `smtp_not_configured` (spec 016) offers the account's settings.
+ * user fixes the fields. `smtp_not_configured` offers the account's settings.
  *
- * Reply/Reply-All/Forward pre-fill (specs/008-message-actions-frontend):
+ * Reply/Reply-All/Forward pre-fill:
  * `initialValues` seeds `to`/`cc`/`subject`/`body`/`attachments` when opened from
  * `message-view.tsx`'s Reply/Reply-All/Forward buttons — `App.tsx` keys `ComposeView`
  * by a fresh compose id per compose/reply/forward action, so this only needs to read
  * `initialValues` once via lazy `useState` initialization, not react to it changing
  * post-mount. `onDirtyChange` reports whether the draft differs from those values, so
  * App can ask before navigating away from it. The header's Close asks "Save draft?"
- * through App (spec 015), whose Save calls this instance's `saveDraft` handle.
+ * through App, whose Save calls this instance's `saveDraft` handle.
  */
 import { lazy, Suspense, useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import type { Editor } from '@tiptap/react'
@@ -71,7 +71,7 @@ import {
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 
-/** Reply/Reply-All/Forward pre-fill seed (specs/008-message-actions-frontend) —
+/** Reply/Reply-All/Forward pre-fill seed —
  * `message-view.tsx` builds this from the open message's envelope/decoded text
  * body/attachments and passes it through `App.tsx`. `cc` is Reply-All-only (Reply and
  * Forward leave it unset); `attachments` is Forward-only, seeded from the original
@@ -80,12 +80,12 @@ const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 export interface ComposeInitialValues {
   to?: string
   cc?: string
-  /** A reopened draft's Bcc (specs/021 R6). */
+  /** A reopened draft's Bcc. */
   bcc?: string
   subject?: string
   body?: string
   attachments?: File[]
-  /** Thread headers of a reply or forward (specs/018): sent and saved with the draft. */
+  /** Thread headers of a reply or forward: sent and saved with the draft. */
   inReplyTo?: string
   references?: string[]
   /** The message this compose answers or forwards: sent with Send only, never with
@@ -143,7 +143,7 @@ export interface OriginalAttachment extends MessageRef {
 export interface FromAccount {
   id: string
   address: string
-  /** Its default signatures (specs/021 R7), `null` for none. */
+  /** Its default signatures, `null` for none. */
   newSignatureId?: string | null
   replySignatureId?: string | null
 }
@@ -166,21 +166,21 @@ export interface ComposeViewProps {
   accountId: string
   /** That account's address, sent as From. */
   fromAddress: string
-  /** The person's signatures (specs/021 R7); `null` while they load. Each account's
+  /** The person's signatures; `null` while they load. Each account's
    * defaults are on `fromAccounts`. */
   signatures?: Signature[] | null
-  /** Every account; with more than one, From is a picker (specs/021). */
+  /** Every account; with more than one, From is a picker. */
   fromAccounts?: FromAccount[]
   onClose: () => void
   initialValues?: ComposeInitialValues
-  /** In a desktop compose window (specs/021 R9): the header is its title bar, with the
+  /** In a desktop compose window: the header is its title bar, with the
    * window's controls in place of Close. */
   chrome?: ComposeChrome
   /** Called with the title (subject, else "New message") and the save status. */
   onSummaryChange?: (summary: { title: string; status?: string }) => void
-  /** Called with whether the draft has changes not yet saved to Drafts (specs/021). */
+  /** Called with whether the draft has changes not yet saved to Drafts. */
   onDirtyChange?: (dirty: boolean) => void
-  /** Close in the header; App saves the draft first (specs/021). Without it, Close
+  /** Close in the header; App saves the draft first. Without it, Close
    * closes. */
   onRequestClose?: () => void
   /** Discard of a saved draft: App offers Undo before deleting it. Without it, Discard
@@ -327,7 +327,7 @@ export function ComposeView({
   const correspondents = useCorrespondents(sender)
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
-  // The signature in the message (specs/021 R7): the From account's default for this kind
+  // The signature in the message: the From account's default for this kind
   // of message until the person picks one. A reopened draft keeps what it has.
   const kind = initialValues?.origin ? 'reply' : 'new'
   const [signatureId, setSignatureId] = useState<string | null>(() =>
@@ -342,7 +342,7 @@ export function ComposeView({
     return {
       form,
       attachments: initialValues?.attachments ?? [],
-      // Where the cursor starts (spec 020 R13): a reply's body, above the quote; else
+      // Where the cursor starts: a reply's body, above the quote; else
       // To while it is empty (new, forward, a draft without recipients), else the body.
       focus: initialValues?.origin?.action === 'reply' || form.to.trim() !== '' ? ('body' as const) : ('to' as const),
       html: initialHtml(initialValues, form.body, signature),
@@ -371,7 +371,7 @@ export function ComposeView({
   }, [initial, rich])
   const [form, setForm] = useState(initial.form)
   const [attachments, setAttachments] = useState<File[]>(initial.attachments)
-  // A reopened draft's attachments, kept on the server by part path (specs/021 R6).
+  // A reopened draft's attachments, kept on the server by part path.
   const [kept, setKept] = useState<DraftAttachmentItem[]>(() => initialValues?.draft?.kept ?? [])
   const [original, setOriginal] = useState<OriginalAttachment | null>(initialValues?.attachOriginal ?? null)
   // Reply-All pre-fills `cc`, so the field should already be visible rather than
@@ -771,7 +771,7 @@ export function ComposeView({
             className="flex h-full flex-col gap-2"
             onSubmit={handleSubmit}
             onKeyDown={(event) => {
-              // Ctrl/⌘ + Enter sends from any field (specs/021 contracts/ui.md).
+              // Ctrl/⌘ + Enter sends from any field.
               if ((event.ctrlKey || event.metaKey) && event.key === 'Enter' && !sending) {
                 event.preventDefault()
                 event.currentTarget.requestSubmit()

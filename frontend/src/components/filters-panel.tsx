@@ -19,7 +19,7 @@ export interface FiltersPanelProps {
 
 export function FiltersPanel({ accountId }: FiltersPanelProps) {
   const { scripts, status, error, save, activate, remove } = useSieveScripts(accountId)
-  // The auto-reply lives in the active script, hidden from its text (specs/023 R2): the badge
+  // The auto-reply lives in the active script, hidden from its text: the badge
   // says why a script that looks empty is there.
   const { data: autoReply } = useAutoReply(accountId)
   const autoReplyOn = autoReply?.available === true && autoReply.on && !autoReply.ended

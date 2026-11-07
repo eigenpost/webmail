@@ -1,5 +1,5 @@
 /**
- * One message's body as the reading pane and a conversation card (specs/022) show it:
+ * One message's body as the reading pane and a conversation card show it:
  * the loading and error states, the remote-content bar, the body (HTML in a sandboxed
  * frame, or plain text), the attachments and the raw source, from `useMessageContent`.
  *
@@ -26,7 +26,7 @@ function PlainTextBody({ text }: { text: string }) {
   const blocks = useMemo(() => quoteBlocks(text), [text])
   const font = usePreference('plainTextFont')
   return (
-    // 15 px in rem so the text size preference scales it (spec 020 R11).
+    // 15 px in rem so the text size preference scales it.
     <div
       className={cn(
         'max-w-[72ch] text-[0.9375rem] leading-relaxed whitespace-pre-wrap wrap-break-word',
@@ -40,7 +40,7 @@ function PlainTextBody({ text }: { text: string }) {
   )
 }
 
-/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links live. */
+/** One run of lines at `depth`: inside one bar per quote level, its links live. */
 function QuotedRun({ depth, text }: { depth: number; text: string }) {
   const pieces = useMemo(() => linkify(text), [text])
   let content: ReactNode = <LinkedText pieces={pieces} />
@@ -108,7 +108,7 @@ function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
   )
 }
 
-/** The frame of a conversation card (specs/022), as tall as its mail: a stack of cards
+/** The frame of a conversation card, as tall as its mail: a stack of cards
  * scrolls as one. Like 021's compose quote it has the app's origin but no scripts
  * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and its height
  * can be read. */
@@ -147,7 +147,7 @@ function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
 }
 
 /** Shown when the sanitizer held back remote content. `trustAction` is the slot for
- * "Always from <sender>" (spec 017 T010). */
+ * "Always from <sender>". */
 function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAction?: ReactNode }) {
   return (
     <Notice
@@ -167,7 +167,7 @@ function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAc
   )
 }
 
-/** The quote toggle under a card's own words (specs/022 contracts/ui.md). */
+/** The quote toggle under a card's own words. */
 function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
   return (
     <Button
@@ -188,10 +188,10 @@ function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void
 export interface MessageBodyProps {
   content: MessageContent
   /** `fill`: the reading pane's frame fills the column and scrolls inside; `fit`: a
-   * card's frame is as tall as its mail (specs/022). */
+   * card's frame is as tall as its mail. */
   frame?: 'fill' | 'fit'
   /** The message's trailing quote repeats another message of its conversation: it
-   * hides behind `•••` (specs/022 R5). */
+   * hides behind `•••`. */
   foldQuote?: boolean
 }
 

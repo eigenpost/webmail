@@ -174,7 +174,7 @@ export function formatAddressList(addresses: Address[]): string {
 }
 
 // ---------------------------------------------------------------------------
-// Recipients (R3)
+// Recipients
 
 const key = (address: Address) => address.email.trim().toLowerCase()
 
@@ -240,7 +240,7 @@ export function forwardSubject(subject: string | undefined): string {
 }
 
 // ---------------------------------------------------------------------------
-// Quoting (R4)
+// Quoting
 
 /** The sender's display name, else address, else the header as written. */
 function senderName(fromHeader: string | undefined): string {

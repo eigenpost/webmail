@@ -1,8 +1,8 @@
 /**
- * The new-mail notification setting (spec 014 FR-008): off by default, per browser.
+ * The new-mail notification setting: off by default, per browser.
  * The browser is asked for permission only when the person turns it on; a refusal
  * leaves it off and shows the browser's answer for a moment. Shown as an On · Off
- * `ChoiceGroup` like every other option (spec 020 R14), though it lives in this browser,
+ * `ChoiceGroup` like every other option, though it lives in this browser,
  * not in the preferences.
  */
 import { useEffect, useState } from 'react'

@@ -34,7 +34,7 @@ type savedDraftResponse struct {
 	Folder          string `json:"folder"`
 	PreviousRemoved *bool  `json:"previousRemoved,omitempty"`
 	// Attachments lists the saved draft's attachment and inline parts for
-	// the next save's keepAttachments (specs/021).
+	// the next save's keepAttachments.
 	Attachments []draftAttachment `json:"attachments"`
 }
 
@@ -81,7 +81,7 @@ func handleReplaceDraft(resolve ImapResolver, locks *AccountLocks) http.HandlerF
 			}
 			// Held from ReplaceDraft's "is oldUID still a draft?" check until
 			// oldUID is removed, so two tabs replacing the same draft run one
-			// after the other and the second gets draft_gone (FR-007, SC-004).
+			// after the other and the second gets draft_gone.
 			unlock := locks.Lock(accountID)
 			folder, newUID, oldRemoved, err := engine.ReplaceDraft(r.Context(), oldUID, raw, messageID)
 			unlock()
@@ -185,7 +185,7 @@ func parseDraftUID(w http.ResponseWriter, r *http.Request) (uint32, bool) {
 	return uid, true
 }
 
-// writeDraftError adds the draft-specific errors (contracts/drafts-api.md)
+// writeDraftError adds the draft-specific errors
 // in front of writeImapError's shared mapping.
 func writeDraftError(w http.ResponseWriter, r *http.Request, err error) {
 	var gone *imap.ErrDraftGone

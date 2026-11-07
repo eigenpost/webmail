@@ -48,15 +48,15 @@ type Server struct {
 	IMAP Endpoint
 	SMTP Endpoint
 	// Sieve is the ManageSieve server, nil when the configuration names
-	// none: the account's Sieve server is then discovered (specs/023 R1).
+	// none: the account's Sieve server is then discovered.
 	// It logs in with the IMAP username and password.
 	Sieve    *Endpoint
 	Username UsernameForm
-	// ProxyProtocol tells these hosts each connection's client address (specs/025).
+	// ProxyProtocol tells these hosts each connection's client address.
 	ProxyProtocol bool
 	// IsDefault is true when the server came from `default`, not from a
 	// `servers` entry. Only a `servers` entry overrides an account's stored
-	// settings at sign-in (specs/016 R4).
+	// settings at sign-in.
 	IsDefault bool
 }
 
@@ -70,7 +70,7 @@ type Limit struct {
 // Enabled reports whether the limit is on.
 func (l Limit) Enabled() bool { return l.Attempts > 0 }
 
-// Limits are the sign-in and two-factor failure limits (specs/016 R6).
+// Limits are the sign-in and two-factor failure limits.
 type Limits struct {
 	SignIn    Limit
 	TwoFactor Limit
@@ -204,7 +204,7 @@ func (c *Config) ServerFor(domain string) (Server, bool) {
 // TrustedHost reports whether host is named in the configuration: the IMAP,
 // SMTP or Sieve host of any `servers` entry or of `default`. Connections to a trusted
 // host may reach private addresses (e.g. a mail server on the same network);
-// every other host is dialled through the guarded dialer (specs/016 R3).
+// every other host is dialled through the guarded dialer.
 // The comparison ignores case, surrounding space and a trailing dot. A nil
 // Config trusts nothing.
 func (c *Config) TrustedHost(host string) bool {
@@ -243,7 +243,7 @@ func (c *Config) Warnings() []string { return append([]string(nil), c.warnings..
 
 // --- decoding ---
 
-// ProxyProtocolHost reports whether connections to host state the client address (specs/025).
+// ProxyProtocolHost reports whether connections to host state the client address.
 func (c *Config) ProxyProtocolHost(host string) bool {
 	if c == nil {
 		return false

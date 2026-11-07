@@ -17,7 +17,7 @@ import (
 type LiveEvents interface {
 	Subscribe(ctx context.Context, userID string, cfg imap.SessionConfig, folder, lastEventID string) (*live.Subscription, error)
 	// Reachable reports whether the account's mail server answers, which
-	// every stream is told when it opens (specs/013).
+	// every stream is told when it opens.
 	Reachable(accountID string) bool
 }
 
@@ -91,7 +91,7 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	defer sub.Close()
 
 	// The stream ends when the access token does; the client refreshes it
-	// and reconnects with Last-Event-ID (research.md §11).
+	// and reconnects with Last-Event-ID.
 	var expired <-chan time.Time
 	if exp, ok := TokenExpiryFromContext(r.Context()); ok {
 		t := time.NewTimer(max(exp.Sub(h.now()), 0))
@@ -108,7 +108,7 @@ func (h *eventsHandler) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		return
 	}
 	// Every stream starts with the account's server state; the hub then
-	// sends only its changes (specs/013 contracts/server-state.md). The
+	// sends only its changes. The
 	// subscription is already open, so no change falls between the two.
 	block, err := encodeEvent(live.Event{Type: live.EventServer, Data: live.ServerData{Reachable: h.events.Reachable(cfg.AccountID)}})
 	if err != nil {

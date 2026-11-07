@@ -83,7 +83,7 @@ type MailAccount struct {
 	CredentialStatus string
 
 	// NewSignatureID and ReplySignatureID are the account's default
-	// signatures for new messages and for replies/forwards (specs/021 R7),
+	// signatures for new messages and for replies/forwards,
 	// nil for none.
 	NewSignatureID   *string
 	ReplySignatureID *string
@@ -152,7 +152,7 @@ type TrustedSender struct {
 	CreatedAt time.Time
 }
 
-// Signature is one of a User's named signatures (specs/021 R7). HTML is
+// Signature is one of a User's named signatures. HTML is
 // stored as sent; pictures are data: URLs inside it.
 type Signature struct {
 	ID        string
@@ -167,10 +167,10 @@ const (
 	RecoveryActionDisableTwoFactor = "disable_two_factor"
 )
 
-// Store is the persistence boundary Service depends on (research.md §10).
+// Store is the persistence boundary Service depends on.
 // Every method that concerns a specific User's data takes that User's ID as
 // an explicit parameter and MUST scope its underlying query by it
-// (research.md §7) -- there is deliberately no unscoped "list all" method
+// -- there is deliberately no unscoped "list all" method
 // anywhere on this interface.
 //
 // Two concrete implementations exist: postgres_store.go (the real,
@@ -196,7 +196,7 @@ type Store interface {
 
 	// FindUserByPrimaryIMAP looks up the User (if any) whose primary Mail
 	// Account matches (imapHost, imapUsername) -- the login-time lookup
-	// key (research.md §6). No match returns an error wrapping
+	// key. No match returns an error wrapping
 	// ErrUserNotFound. This is the one place a query spans across
 	// Users rather than being scoped to a single owner, by necessity: at
 	// login time the caller does not yet know which User (if any) they
@@ -253,13 +253,13 @@ type Store interface {
 	UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
 	// SetMailAccountSignatureDefaults sets accountID's (scoped to
-	// ownerUserID) default signatures (specs/021); nil is none. The ids must
+	// ownerUserID) default signatures; nil is none. The ids must
 	// be ownerUserID's signatures (the caller checks; an id that isn't is
 	// ErrSignatureNotFound). An account the user doesn't own is
 	// ErrMailAccountNotFound.
 	SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error
 
-	// ListSignatures returns userID's signatures, oldest first (specs/021).
+	// ListSignatures returns userID's signatures, oldest first.
 	ListSignatures(ctx context.Context, userID string) ([]Signature, error)
 
 	// CreateSignature adds a signature for userID unless they already have
@@ -342,7 +342,7 @@ type Store interface {
 	// has signed in with this address yet.
 	PromoteAdministratorByAddress(ctx context.Context, address string) (promoted bool, err error)
 
-	// ListTrustedSenders returns userID's trusted senders (spec 017),
+	// ListTrustedSenders returns userID's trusted senders,
 	// sorted by address. A User with none gets an empty list, not an error.
 	ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error)
 
@@ -355,7 +355,7 @@ type Store interface {
 	// Removing an address that isn't there is not an error.
 	RemoveTrustedSender(ctx context.Context, userID string, address string) error
 
-	// GetPreferences returns userID's preferences document (spec 020) and
+	// GetPreferences returns userID's preferences document and
 	// when it was last changed. A User with nothing saved gets an empty,
 	// non-nil document and a nil time.
 	GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error)

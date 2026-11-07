@@ -27,7 +27,7 @@ import type { Folder, MessageSummary, SearchResult, SendMessageResponse } from '
 import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 
-// The signed-in user's saved preferences (spec 020); a test sets them with `savePreferences`.
+// The signed-in user's saved preferences; a test sets them with `savePreferences`.
 const prefs = vi.hoisted(() => ({
   saved: {} as Record<string, unknown>,
   autoReply: { available: false } as Record<string, unknown>,
@@ -53,7 +53,7 @@ vi.mock('@/lib/api', async () => {
     saveDraft: vi.fn(),
     // PreferencesProvider loads the signed-in user's preferences: `prefs.saved`.
     getPreferences: () => Promise.resolve({ preferences: prefs.saved, updatedAt: null }),
-    // The mail screen's auto-reply line (specs/023) reads the account's auto-reply.
+    // The mail screen's auto-reply line reads the account's auto-reply.
     getAutoReply: () => Promise.resolve(prefs.autoReply),
   }
 })
@@ -206,7 +206,7 @@ vi.mock('@/components/conversation-view', () => ({
   ConversationView: (props: ConversationViewProps) => <FakeConversationView {...props} />,
 }))
 
-/** The conversation pane (specs/022): which message it opened, and its Close. */
+/** The conversation pane: which message it opened, and its Close. */
 function FakeConversationView({ anchor, onClose }: ConversationViewProps) {
   if (anchor === null) return null
   return (
@@ -380,7 +380,7 @@ let staleFolders: (string | undefined)[] = []
 let restoredRows: Parameters<MessageListHandle['restoreMessage']>[] = []
 // Calls of the fake list's `reloadIfFailed`.
 let failedListReloads = 0
-// Folders the fake list shows as not loaded yet (spec 020 R14), until "Rows arrive".
+// Folders the fake list shows as not loaded yet, until "Rows arrive".
 let slowFolders = new Map<string, 'loading' | 'stale'>()
 
 // The fake list's `focusSearch`, `rowAction` and its Undo's action; the pane's handle.
@@ -473,7 +473,7 @@ beforeEach(() => {
   listRowAction = vi.fn<MessageListHandle['rowAction']>(() => false)
   listUndo = vi.fn()
   viewHandle = makeViewHandle()
-  // Plain-text compose, as before spec 021; formatted compose is tested after approval (T019).
+  // Plain-text compose, as before spec 021; formatted compose is tested after approval.
   window.localStorage.removeItem('imapio-preferences')
   savePreferences({ composeFormat: 'plain' })
   window.localStorage.removeItem('imapio-last-folder')
@@ -527,7 +527,7 @@ describe('App connection banner', () => {
   it('keeps "Server not responding" for Imapio after leaving the mailbox', async () => {
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Mark Imapio down' }))
-    // Signed out: `/login` while signed in goes back to the mail screen (R14).
+    // Signed out: `/login` while signed in goes back to the mail screen.
     vi.mocked(useSession).mockReturnValue({ ...makeSession(), session: { status: 'unauthenticated' } })
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
 
@@ -692,7 +692,7 @@ describe('App connection banner', () => {
     expect(screen.getAllByRole('status')).toHaveLength(1)
     expect(screen.getByRole('status')).toHaveTextContent(/^Server not responding$/)
 
-    // Signed out: `/login` while signed in goes back to the mail screen (R14).
+    // Signed out: `/login` while signed in goes back to the mail screen.
     vi.mocked(useSession).mockReturnValue({ ...makeSession(), session: { status: 'unauthenticated' } })
     fireEvent.click(screen.getByRole('link', { name: 'Go to login' }))
 
@@ -714,7 +714,7 @@ describe('App compose draft guard', () => {
 
     fireEvent.click(screen.getByRole('button', { name: 'Forward' }))
 
-    // On desktop the forward opens in a second compose window (spec 021).
+    // On desktop the forward opens in a second compose window.
     const subjects = screen.getAllByLabelText('Subject')
     expect(subjects.at(-1)).toHaveValue('Fwd: 1')
   })
@@ -755,7 +755,7 @@ describe('App account addresses (018 T010)', () => {
     vi.mocked(useSendMessage).mockReturnValue({ status: 'idle', result: null, error: null, send, reset: vi.fn() })
     await openReplyToFirstMessage()
 
-    // Two accounts: From is a picker showing the open account (spec 021).
+    // Two accounts: From is a picker showing the open account.
     expect(screen.getByLabelText('From')).toHaveTextContent('Test@Example.com')
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Body text' } })
     fireEvent.click(screen.getByRole('button', { name: /send/i }))
@@ -1497,7 +1497,7 @@ describe('App one pane below 1024 (015 US1)', () => {
     fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'typed text' } })
 
     act(() => media.setWidth(1280))
-    // A compose window on desktop (spec 021), the same compose.
+    // A compose window on desktop, the same compose.
     expect(screen.getByRole('dialog', { name: 'Re: 1' })).toBeInTheDocument()
     expect(screen.getByLabelText('Message')).toHaveValue('typed text')
 
@@ -1664,7 +1664,7 @@ describe('App review follow-up (spec 019 R12, R13, R15)', () => {
 /** Saves `preferences` for the signed-in user, on the server and in this device's copy,
  * so they apply from the first render. */
 function savePreferences(preferences: Record<string, unknown>) {
-  // These tests cover the per-message reading pane: conversations (specs/022) are off.
+  // These tests cover the per-message reading pane: conversations are off.
   const saved = { conversations: false, ...preferences }
   prefs.saved = saved
   window.localStorage.setItem('imapio-preferences', JSON.stringify({ prefs: saved, pending: {}, owner: 'user-1' }))

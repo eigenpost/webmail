@@ -1,5 +1,5 @@
 /**
- * A conversation's subject without reply and forward prefixes (specs/022 contracts/ui.md):
+ * A conversation's subject without reply and forward prefixes:
  * `Re: Re: Plan`, `Fwd: Plan`, `AW: Plan` and `Re[2]: Plan` all read `Plan`.
  */
 

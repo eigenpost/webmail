@@ -100,7 +100,7 @@ func handleGetScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 		}
 
 		// The auto-reply block is Imapio's, not part of the person's
-		// filters (specs/023 R2): hidden here, kept by PUT and activate.
+		// filters: hidden here, kept by PUT and activate.
 		writeJSON(w, http.StatusOK, scriptResponse{Name: script.Name, Content: sieve.RemoveAutoReply(script.Content), Active: script.Active})
 	}
 }
@@ -126,7 +126,7 @@ func handlePutScript(manager sieve.Manager, resolveConfig SieveConfigResolver) h
 			return
 		}
 
-		// The active script keeps its auto-reply block (specs/023 R2): the
+		// The active script keeps its auto-reply block: the
 		// Filters panel never sees it, so it is put back here.
 		script := string(content)
 		block, err := activeAutoReplyBlock(r.Context(), manager, cfg, name)
@@ -221,7 +221,7 @@ func activeAutoReplyBlock(ctx context.Context, manager sieve.Manager, cfg sieve.
 }
 
 // activateWithAutoReply activates script name, moving the auto-reply block
-// from the active script into it (specs/023 R2). The block is written into
+// from the active script into it. The block is written into
 // name before it is activated; removing it from the old script comes last,
 // and a failure there only leaves an inert copy in a script that is no
 // longer active, so it is logged rather than failing the activation.
@@ -283,7 +283,7 @@ func resolveSieveConfig(w http.ResponseWriter, r *http.Request, resolveConfig Si
 }
 
 // writeSieveError maps the Manager's error taxonomy to the shared error
-// body (specs/011 contracts/error-codes.md): reauth 409, unavailable 502,
+// body: reauth 409, unavailable 502,
 // no ManageSieve 404 unsupported_extension, a script that does not exist
 // 404 not_found, any other refusal 422 script_rejected, anything else 500
 // internal_error. notFoundOnReject is set by the GET single-script handler,

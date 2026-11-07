@@ -11,7 +11,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
-// Probes (specs/013 research.md R2): a NOOP that tells whether an
+// Probes: a NOOP that tells whether an
 // account's mail server answers, on an idle session of the account or a
 // fresh connection.
 //

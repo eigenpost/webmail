@@ -33,13 +33,13 @@ type composeRequestBody struct {
 	Attachments []composeAttachmentRequest `json:"attachments,omitempty"`
 	DraftUID    *uint32                    `json:"draftUid,omitempty"`
 
-	// Threading headers (specs/018 contracts/reply-forward.md), checked
+	// Threading headers, checked
 	// and trimmed by validateThreading.
 	InReplyTo  *string  `json:"inReplyTo,omitempty"`
 	References []string `json:"references,omitempty"`
 
 	// Origin is the message being replied to or forwarded, marked after
-	// delivery (specs/018 contracts/reply-forward.md). Send only: the
+	// delivery. Send only: the
 	// draft endpoints reject it (rejectSendOnlyFields).
 	Origin *composeOrigin `json:"origin,omitempty"`
 
@@ -128,7 +128,7 @@ type composeAttachmentRequest struct {
 	Filename      string `json:"filename"`
 	MIMEType      string `json:"mimeType"`
 	ContentBase64 string `json:"contentBase64"`
-	// ContentID makes the attachment an inline part (specs/021 R4),
+	// ContentID makes the attachment an inline part,
 	// checked by validateContentIDs.
 	ContentID *string `json:"contentId,omitempty"`
 }
@@ -138,7 +138,7 @@ const maxContentIDLength = 250
 
 // validateContentIDs returns the field and reason of the first invalid
 // contentId, or "" when all are absent or valid: 1-250 printable ASCII
-// characters without "<", ">" or a space (contracts/compose-api.md).
+// characters without "<", ">" or a space.
 func validateContentIDs(attachments []composeAttachmentRequest) (field, reason string) {
 	for i, a := range attachments {
 		if a.ContentID == nil {

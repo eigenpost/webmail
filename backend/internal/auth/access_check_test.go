@@ -38,7 +38,7 @@ const (
 
 // TestLogin_SignInLists checks the lists right after normalisation: a
 // refused address is invalid_credentials with no store lookup, no resolve
-// and no connection (specs/016 T008, FR-007).
+// and no connection.
 func TestLogin_SignInLists(t *testing.T) {
 	tests := []struct {
 		name    string

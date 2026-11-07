@@ -7,7 +7,7 @@ import (
 )
 
 // Manager is the ManageSieve-facing capability this package exposes. Callers
-// obtain a Manager per authenticated account (research.md §16); all methods
+// obtain a Manager per authenticated account; all methods
 // respect ctx cancellation the same way internal/imap.Engine and
 // internal/smtp.Sender do (research.md §14 — the hand-rolled client applies
 // the identical blocking-call-in-goroutine, select-on-ctx.Done() pattern from
@@ -24,7 +24,7 @@ type Manager interface {
 	GetScript(ctx context.Context, cfg SieveConfig, name string) (SieveScript, error)
 
 	// PutScript uploads (creates or overwrites) a script under name. The
-	// server re-validates Sieve syntax on every PUTSCRIPT (research.md §15);
+	// server re-validates Sieve syntax on every PUTSCRIPT;
 	// a syntactically invalid script returns ScriptRejected, not a generic
 	// error.
 	PutScript(ctx context.Context, cfg SieveConfig, name string, content string) error
@@ -43,13 +43,13 @@ type Manager interface {
 	// last connect (e.g. SASL mechanisms, SIEVE extension list), mirroring
 	// internal/imap.Engine.Capabilities / internal/smtp.Sender.Capabilities
 	// for API-layer diagnostics and for detecting "no ManageSieve support at
-	// all" (research.md §17) before any script operation is attempted.
+	// all" before any script operation is attempted.
 	Capabilities(ctx context.Context, cfg SieveConfig) (map[string]bool, error)
 }
 
 // SieveConfig carries the connection/auth parameters for one account's
 // ManageSieve endpoint, structurally parallel to imap.SessionConfig/
-// smtp.SMTPConfig (research.md §16): same TLSMode enum, same credential
+// smtp.SMTPConfig: same TLSMode enum, same credential
 // shape, so the account-config resolver (cmd/server/main.go) can source all
 // three from one consistent shape.
 type SieveConfig struct {
@@ -61,7 +61,7 @@ type SieveConfig struct {
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
-	// host the operator's configuration doesn't name (specs/016 R3). TLS
+	// host the operator's configuration doesn't name. TLS
 	// still verifies the certificate for Host, never the address dialled.
 	Dial imap.DialFunc
 }

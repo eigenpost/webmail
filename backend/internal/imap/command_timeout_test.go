@@ -125,7 +125,7 @@ func TestSession_CommandTimeout_WarmSession(t *testing.T) {
 }
 
 // TestSession_ConnectionFailed tells a server that went away from every
-// other failure (specs/013 research.md R1): only the former counts.
+// other failure: only the former counts.
 func TestSession_ConnectionFailed(t *testing.T) {
 	connect := func(t *testing.T, opts ...fakeServerOption) (*fakeIMAPServer, *Session, context.Context) {
 		t.Helper()

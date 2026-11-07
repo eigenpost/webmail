@@ -12,7 +12,7 @@ import (
 )
 
 // SieveRetryInterval is how often, at most, Sieve discovery runs for one
-// account that has no Sieve settings (specs/023 R1).
+// account that has no Sieve settings.
 const SieveRetryInterval = time.Hour
 
 // SieveLocator finds an account's ManageSieve server: the operator's

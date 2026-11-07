@@ -10,7 +10,7 @@ import (
 )
 
 // Spam keywords (RFC 9051 §2.3.2, RFC 5788 registry): the signal spam
-// filters train on (specs/023 research.md R3).
+// filters train on.
 const (
 	keywordJunk    = "$Junk"
 	keywordNotJunk = "$NotJunk"

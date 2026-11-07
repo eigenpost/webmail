@@ -5,7 +5,7 @@ import (
 )
 
 // TestRecentEnvelopes: the newest limit messages' addresses, newest
-// first, names RFC 2047-decoded (specs/021 R8).
+// first, names RFC 2047-decoded.
 func TestRecentEnvelopes(t *testing.T) {
 	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
 		Name: "INBOX", Delimiter: "/", UIDValidity: 1, RealFetch: true,

@@ -24,7 +24,7 @@ func listUIDs(t *testing.T, ctx context.Context, l *Lease, folder string) map[ui
 
 // TestFreshness_ReusedSessionSeesOutsideChanges is spec 009's Stalwart
 // bug: a kept-open session must see what another client changed between
-// two requests (FR-004, research.md §3).
+// two requests.
 func TestFreshness_ReusedSessionSeesOutsideChanges(t *testing.T) {
 	srv := imaptest.NewServer(t, imaptest.WithSnapshotViews(), imaptest.WithFolders([]imaptest.Folder{inbox(
 		imaptest.Message{UID: 1, Subject: "one", Body: "a"},

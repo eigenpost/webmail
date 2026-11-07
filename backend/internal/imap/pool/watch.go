@@ -148,7 +148,7 @@ func (p *Pool) releaseWatch(sl *accountSlot, s *imap.Session) {
 
 // MaxWatches is how many watching sessions one account may hold:
 // PerAccount-2, at least one, so requests keep at least one session and
-// usually two (specs/011 research.md R7).
+// usually two.
 func (p *Pool) MaxWatches() int {
 	return max(1, p.cfg.PerAccount-2)
 }

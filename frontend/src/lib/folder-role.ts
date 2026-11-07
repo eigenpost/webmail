@@ -72,7 +72,7 @@ export function folderGroupsConversations(name: string, folders: Folder[] | null
   return role !== 'drafts' && role !== 'trash' && role !== 'junk'
 }
 
-/** The account's junk-role folder, shown as Spam (specs/023): one marked `\Junk`, else
+/** The account's junk-role folder, shown as Spam: one marked `\Junk`, else
  * one whose name says so; `null` when there is none, and Spam / Not spam are hidden. */
 export function junkFolderName(folders: Folder[] | null | undefined): string | null {
   if (!folders) return null

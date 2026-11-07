@@ -1,6 +1,6 @@
 /**
  * `ProtectedRoute` gates any route that requires an authenticated session, reading
- * `useSession` (research.md §2). It performs no network call of its own — it trusts
+ * `useSession`. It performs no network call of its own — it trusts
  * the single bootstrap `SessionProvider` already issued. (The former `AdminRoute`,
  * which additionally required `isAdministrator` for the standalone `/admin` route,
  * is gone along with that route — `settings-view.tsx`'s Recovery tab is now gated
@@ -28,7 +28,7 @@ function SessionLoading() {
 }
 
 /** The session check could not reach the server (offline, 5xx); the session may
- * still be valid, so this offers a retry instead of sign-in (F23). */
+ * still be valid, so this offers a retry instead of sign-in. */
 function SessionUnreachable({ onRetry }: { onRetry: () => void }) {
   return (
     <div className="flex h-app flex-col items-center justify-center gap-4" role="alert">
@@ -42,7 +42,7 @@ function SessionUnreachable({ onRetry }: { onRetry: () => void }) {
 
 /**
  * `loading` renders a neutral loading state; `unreachable` offers a retry; `unauthenticated` redirects to
- * `/login?returnTo=<current path>` (FR-022); `authenticated` renders `children`.
+ * `/login?returnTo=<current path>`; `authenticated` renders `children`.
  * `two-factor-pending` is not sufficient to unlock a protected route (data-model.md's
  * "no mail-viewing or account-management route reads this state as sufficient") — it
  * is treated the same as `unauthenticated` here, redirecting to `/login` so the

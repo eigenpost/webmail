@@ -6,7 +6,7 @@ import "context"
 // ones now, leased and watching ones as soon as they are returned (they are
 // never lent again). The next lease for the account connects afresh. Used
 // when its credentials change, it is removed, or its server demands
-// re-authentication (FR-008).
+// re-authentication.
 func (p *Pool) CloseAccount(ctx context.Context, accountID string) error {
 	p.mu.Lock()
 	idle := p.closeSlotsLocked(func(sl *accountSlot) bool { return sl.accountID == accountID })

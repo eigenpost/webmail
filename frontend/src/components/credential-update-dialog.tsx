@@ -1,6 +1,6 @@
 /**
  * `CredentialUpdateDialog` collects corrected connection details for an account
- * already flagged `credentialStatus: 'needs_update'` (FR-014) and calls
+ * already flagged `credentialStatus: 'needs_update'` and calls
  * `updateAccountCredentials`, mirroring `add-account-dialog.tsx`'s `Dialog` pattern
  * closely — IMAP is required; SMTP and Sieve are each optional, toggled by their own
  * checkbox, matching `AccountConfigRequest`'s shape. Unlike `add-account-dialog.tsx`,
@@ -11,7 +11,7 @@
  * stays open (FR-015: "MUST leave the account flagged if the corrected details still
  * fail live verification") — it does not close, and the caller's flag remains until a
  * successful submission. A successful update closes the dialog and reports
- * "Credentials updated" in the bottom message (spec 014).
+ * "Credentials updated" in the bottom message.
  *
  * No secret (IMAP/SMTP/Sieve password) is ever logged to the console; each is held
  * only in this component's local form state and included solely in the outgoing

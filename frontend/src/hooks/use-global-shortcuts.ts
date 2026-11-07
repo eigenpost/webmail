@@ -1,7 +1,7 @@
 import { useEffect, useEffectEvent } from 'react'
 import { usePreference } from '@/hooks/use-preference'
 
-/** The mail screens' keyboard shortcuts (spec 020 R13). An action left undefined is
+/** The mail screens' keyboard shortcuts. An action left undefined is
  * unavailable, and its key does nothing (`onReply` etc. without an open message). */
 export interface GlobalShortcutHandlers {
   /** `c` */
@@ -20,7 +20,7 @@ export interface GlobalShortcutHandlers {
   onToggleRead?: () => void
   /** `x`: tick the open message's row (else the focused row) */
   onToggleSelect?: () => void
-  /** `!`: Spam (Not spam in Spam) for the open message, else the focused row (specs/023) */
+  /** `!`: Spam (Not spam in Spam) for the open message, else the focused row */
   onSpam?: () => void
   /** `z`: the bottom message's Undo */
   onUndo?: () => void
@@ -66,7 +66,7 @@ function ignored(event: KeyboardEvent, overlayOpen: boolean): boolean {
 }
 
 /** Listens on the document while mounted; mount it only on the mail screens. Single
- * keys do nothing while the shortcuts preference is off (spec 020 R11); Escape still
+ * keys do nothing while the shortcuts preference is off; Escape still
  * closes. */
 export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
   const enabled = usePreference('shortcuts')

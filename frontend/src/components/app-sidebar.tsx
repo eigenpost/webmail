@@ -34,7 +34,7 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   foldersLoading: FolderListProps['loading']
   foldersError: FolderListProps['error']
   selectedFolder: string | null
-  /** Each folder's URL: folders render as links to it (spec 020 R9). */
+  /** Each folder's URL: folders render as links to it. */
   folderHref?: FolderListProps['folderHref']
   onSelectFolder: (folderName: string) => void
   onCompose: () => void

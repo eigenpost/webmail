@@ -1,5 +1,5 @@
 /**
- * The person's signatures (specs/021), fetched on mount like `useAccounts`; `refetch()`
+ * The person's signatures, fetched on mount like `useAccounts`; `refetch()`
  * after a change.
  */
 import { useCallback, useEffect, useState } from 'react'

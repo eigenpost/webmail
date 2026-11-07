@@ -1,5 +1,5 @@
 /**
- * `BrandLogo` is the one logo place (spec 019): the supplied logo when `brand.logoUrl`
+ * `BrandLogo` is the one logo place: the supplied logo when `brand.logoUrl`
  * is set, else the product name. `compact` is the icon rail's form: the logo, or the
  * name's first letter as a square mark. Neutral colours only; the brand pair is for
  * highlights, not the logo.

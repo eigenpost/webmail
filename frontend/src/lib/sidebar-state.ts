@@ -6,7 +6,7 @@ const SIDEBAR_COOKIE_NAME = 'sidebar_state'
 const DESKTOP_QUERY = '(min-width: 1024px)'
 
 /** The remembered sidebar state: the person's last choice if the cookie exists,
- * otherwise expanded on desktop widths and collapsed below (spec 019 R17). */
+ * otherwise expanded on desktop widths and collapsed below. */
 export function sidebarOpenFromCookie(): boolean {
   const prefix = `${SIDEBAR_COOKIE_NAME}=`
   const cookie = document.cookie

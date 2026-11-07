@@ -145,7 +145,7 @@ func movedUIDsFromMoveData(folder string, data *imapclient.MoveData) *MovedUIDs 
 }
 
 // MoveUIDs moves uids of folder to destFolder with one UID MOVE.
-// Implements Engine.MoveUIDs (specs/023 contracts/essentials.md §3).
+// Implements Engine.MoveUIDs.
 func (s *Session) MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, destFolder string) error {
 	if err := ctx.Err(); err != nil {
 		return err
@@ -213,7 +213,7 @@ func (s *Session) countUIDs(ctx context.Context, folder string, uidSet imap.UIDS
 }
 
 // selectTrash resolves the account's Trash folder (ResolveSpecialFolder) and
-// SELECTs it, PermanentDelete's first step (research.md §7). op names the
+// SELECTs it, PermanentDelete's first step. op names the
 // calling operation for error-wrapping context. A non-zero uidValidity is
 // checked against Trash's (selectForAction).
 func (s *Session) selectTrash(ctx context.Context, op string, uidValidity uint32) (string, error) {
@@ -238,7 +238,7 @@ func (s *Session) selectTrash(ctx context.Context, op string, uidValidity uint32
 
 // hardDeleteUIDPlusOnly flags uidSet \Deleted in the currently selected
 // folder and, only when the server advertises UIDPLUS, removes exactly those
-// UIDs with UID EXPUNGE (specs/009-drafts-backend research.md §4). It never
+// UIDs with UID EXPUNGE. It never
 // falls back to a plain EXPUNGE, which would also remove every message
 // another client flagged \Deleted in the same folder; this is the only
 // hard-delete path (Drafts, Trash, and the move fallback; specs/011

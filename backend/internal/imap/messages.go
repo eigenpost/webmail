@@ -39,14 +39,14 @@ import (
 // here would need every message's Date first: the old full-scan fallback did
 // exactly that and never finished on a ~12,000-message Gmail INBOX.
 //
-// No path FETCHes the whole folder (specs/011 research.md R4, B9): when a
+// No path FETCHes the whole folder: when a
 // page's cursor UID is gone from the sorted list (that message was deleted
 // between two page loads), the page resumes where that message stood
 // (resumeAfterMissingCursor); when a capability-advertised SORT fails, the
 // call degrades to arrival order, still bounded by window.Limit.
 //
 // The second result is the folder's UIDVALIDITY under which the returned
-// UIDs are valid (specs/012 research.md R4).
+// UIDs are valid.
 func (s *Session) ListMessages(ctx context.Context, folder string, window FetchWindow) ([]MessageSummary, uint32, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, 0, err
@@ -76,7 +76,7 @@ const MaxFetchUIDs = 100
 // envelope Date descending, then UID descending, when the server has SORT
 // (ListMessages' order there); newest arrival (UID descending) without it.
 // UIDs that don't exist are omitted. The second result is the folder's
-// UIDVALIDITY (specs/012 research.md R3).
+// UIDVALIDITY.
 //
 // With SORT the rows are ordered here rather than by a UID SORT over the
 // set: at most MaxFetchUIDs rows, and the caller inserts them into an
@@ -504,7 +504,7 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 //
 // The preview text is not part of it: which body section to read depends
 // on each message's BODYSTRUCTURE, so fetchSnippets fetches it in a second
-// round, only the text (or HTML) body part, byte-limited (specs/017 T013).
+// round, only the text (or HTML) body part, byte-limited.
 func listMessagesFetchOptions() *imap.FetchOptions {
 	return &imap.FetchOptions{
 		Envelope:   true,
@@ -614,7 +614,7 @@ func (s *Session) selectForAction(ctx context.Context, folder string, uidValidit
 // selectFailure classifies a failed SELECT of folder (not a context
 // error): the server answering NO means the folder does not exist or
 // cannot be opened, so ErrNotFound; anything else (a dropped connection, a
-// BAD) is ErrUnavailable as before (specs/011 research.md R6, B16).
+// BAD) is ErrUnavailable as before.
 func selectFailure(folder string, err error) error {
 	var imapErr *imap.Error
 	if errors.As(err, &imapErr) && imapErr.Type == imap.StatusResponseTypeNo {

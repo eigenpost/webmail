@@ -21,9 +21,9 @@ import (
 
 // Session represents one authenticated IMAP connection for one user, per
 // data-model.md "Session". It implements the connect/close/capability
-// discovery portion of the Engine interface (contracts/engine.go.md); the
+// discovery portion of the Engine interface; the
 // command-serialization and cancellation wrapper described in research.md
-// §2-3 is layered on top of this in a follow-up change (tasks.md T006).
+// §2-3 is layered on top of this in a follow-up change.
 type Session struct {
 	AccountID string
 	Host      string
@@ -34,7 +34,7 @@ type Session struct {
 	secret string
 
 	// Logger receives structured connect/reconnect/degradation/error/
-	// cancellation log events for this session (tasks.md T021). It is
+	// cancellation log events for this session. It is
 	// optional: a nil Logger falls back to slog.Default() via the logger()
 	// helper below, so existing callers constructing &Session{} directly
 	// (as the pre-T021 test suite does throughout this package) keep
@@ -57,7 +57,7 @@ type Session struct {
 	selectedFolder string
 	// selectedUIDValidity is selectedFolder's UIDVALIDITY as its SELECT
 	// reported it; 0 when no folder is selected. It is set and cleared
-	// together with selectedFolder (specs/012 research.md R4).
+	// together with selectedFolder.
 	selectedUIDValidity uint32
 	// greeting is the server's untagged greeting line (e.g. "* OK IMAP4rev1
 	// Server GreenMail v2.1.0 ready"), used only to work around known
@@ -87,7 +87,7 @@ type Session struct {
 	// specialNames caches EnsureSpecialFolder's result per kind for the life
 	// of the connection: folder names only, never mail data. It is not
 	// cleared by ResetSelection, only by (re)connecting, and selectDrafts
-	// re-resolves when a SELECT of a cached name fails (specs/010 T038).
+	// re-resolves when a SELECT of a cached name fails.
 	specialNames map[SpecialFolder]string
 	// stall is called when a command makes no progress for a while
 	// (OnStall).
@@ -107,7 +107,7 @@ type stallHook struct {
 // after progress followed by a new silence, and never between commands or
 // while IDLE waits for news (an IDLE wait is not a command in flight). The
 // pool sets it on the sessions it lends, to probe the server on another
-// connection long before the command timeout (specs/013 research.md R2).
+// connection long before the command timeout.
 // fn must not block and must not call this session. after <= 0 or fn nil
 // turns it off. It takes effect from the next command.
 func (s *Session) OnStall(after time.Duration, fn func()) {
@@ -186,7 +186,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	// The whole setup (dial, TLS, greeting, STARTTLS, LOGIN, CAPABILITY)
 	// must finish by this deadline; s.mu is held throughout, so without it a
 	// server that accepts TCP and goes silent would hold this session (and
-	// its pool slot) for as long as it liked (specs/011 research.md R5).
+	// its pool slot) for as long as it liked.
 	deadline := time.Now().Add(handshakeTimeout)
 	greeting := &greetingRecorder{}
 	client, conn, err := dialRecordingGreeting(ctx, deadline, cfg.Dial, cfg.TLSMode, cfg.Host, addr, greeting, s.unilateralHandler())
@@ -423,7 +423,7 @@ func isCtxErr(err error) bool {
 }
 
 // handshakeTimeout bounds connection setup: dial, TLS, greeting, STARTTLS,
-// LOGIN and CAPABILITY together (specs/011 research.md R5). A variable so
+// LOGIN and CAPABILITY together. A variable so
 // tests can shorten it.
 var handshakeTimeout = 15 * time.Second
 
@@ -853,7 +853,7 @@ func (s *Session) noteResultLocked(conn *imapclient.Client, err error) {
 // connection failed (dropped, refused on reconnect) or the server stopped
 // answering, as opposed to the server answering NO or BAD or the caller
 // cancelling. The pool uses it to tell a server that went away from every
-// other failure (specs/013 research.md R1).
+// other failure.
 func (s *Session) ConnectionFailed() bool {
 	s.mu.Lock()
 	defer s.mu.Unlock()

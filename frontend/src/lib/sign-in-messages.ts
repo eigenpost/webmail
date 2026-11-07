@@ -1,5 +1,5 @@
 /**
- * Sign-in copy shared by `LoginForm` and `TwoFactorChallenge` (specs/016-client-sign-in):
+ * Sign-in copy shared by `LoginForm` and `TwoFactorChallenge`:
  * a 429 `too_many_attempts` at either step reads the same.
  */
 

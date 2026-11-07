@@ -52,7 +52,7 @@ function render(ui: ReactElement, options?: RenderOptions) {
   return rtlRender(ui, { wrapper: Providers, ...options })
 }
 
-/** The bottom message (spec 014): the one notice with a Dismiss button. */
+/** The bottom message: the one notice with a Dismiss button. */
 function bottomMessage(role: 'alert' | 'status'): HTMLElement {
   const found = screen
     .getAllByRole(role)
@@ -91,7 +91,7 @@ function jsonErrorResponse(status: number, body: unknown): Response {
   })
 }
 
-// --- A fake server for `structure` and `parts/{path}` (specs/017 contracts/message-parts.md).
+// --- A fake server for `structure` and `parts/{path}`.
 
 type Content = string | Uint8Array<ArrayBuffer>
 
@@ -325,7 +325,7 @@ describe('MessageView', () => {
       expect(mockedSetMessageFlags).not.toHaveBeenCalled()
     })
 
-    // Mark-as-read's delay counts from here (specs/023 contracts/ui.md).
+    // Mark-as-read's delay counts from here.
     it('fires no onLoaded while the body is still loading, only once it has arrived', async () => {
       let releaseBody: () => void = () => {}
       const bodyHeld = new Promise<void>((resolve) => {
@@ -1535,7 +1535,7 @@ describe('MessageView', () => {
       expect(initialValues.body).toContain('sender@example.com wrote:')
       expect(initialValues.body).toContain('> Original line one.')
       expect(initialValues.body).toContain('> Original line two.')
-      // Formatted compose folds the same quote (specs/022): the attribution above, the
+      // Formatted compose folds the same quote: the attribution above, the
       // `> ` lines as plain compose writes them, no HTML.
       expect(initialValues.quote).toMatchObject({ html: '', header: expect.stringContaining('sender@example.com wrote:') })
       expect(initialValues.body).toBe(`\n\n${initialValues.quote.header}\n${initialValues.quote.text}`)
@@ -2307,7 +2307,7 @@ describe('reply and forward (spec 018)', () => {
         'To: alice@example.com\n' +
         'Cc: carol@example.org\n\nHi there.',
     )
-    // Formatted compose folds the forwarded text (specs/022) below the same header block.
+    // Formatted compose folds the forwarded text below the same header block.
     expect(values.quote).toMatchObject({ html: '', text: 'Hi there.', header: expect.stringContaining('From: Bob <bob@example.net>') })
     expect(values.inReplyTo).toBe('<orig-3@example.net>')
     expect(values.references).toEqual(['<orig-3@example.net>'])

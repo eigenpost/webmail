@@ -1,5 +1,5 @@
 /**
- * The reading pane's toolbar (019 R14, spec 015): navigation on the left (Back, Previous,
+ * The reading pane's toolbar: navigation on the left (Back, Previous,
  * "N of M", Next), action groups on the right, More and Close at the end. Actions are
  * defined once and fold into More from the right end as the pane narrows (container
  * queries on the pane's own width, never the viewport's). Shared by the single message
@@ -135,7 +135,7 @@ export interface PaneToolbarProps {
   hasPrevious?: boolean
   hasNext?: boolean
   positionLabel?: string
-  /** Rows are ticked in the list: navigation stays unfolded (019 R12). */
+  /** Rows are ticked in the list: navigation stays unfolded. */
   listSelecting: boolean
   /** The toolbar's accessible name. */
   label: string

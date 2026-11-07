@@ -1,5 +1,5 @@
 /**
- * The reading pane for a conversation (specs/022 contracts/ui.md): the message the URL
+ * The reading pane for a conversation: the message the URL
  * names opens with every message of its conversation (`GET .../messages/{uid}/conversation`)
  * as cards, oldest first. The newest and the unread start expanded; the rest are one line
  * (sender, preview, date) and expand on click, Enter or Space. Past 20 cards the newest 20
@@ -14,7 +14,7 @@
  * toolbar acts on the conversation (contracts/conversations.md "Actions"): Archive, Delete
  * and Move take the members in the folder read; read state and flags take them all.
  *
- * A message doesn't wait for its conversation (specs/024 R6): the row's envelope is enough
+ * A message doesn't wait for its conversation: the row's envelope is enough
  * for the anchor's card, which loads at once. The lookup runs beside it, from the local cache
  * and then the server, and the other members join without moving the anchor. Reading marks
  * and actions wait for the members they apply to.
@@ -110,7 +110,7 @@ import { cn } from '@/lib/utils'
 
 /** Cards shown at first, and how many more "Show N earlier" adds. */
 const CARDS_SHOWN = 20
-/** Mark as read "after 3 seconds" (spec 020 R11), per card. */
+/** Mark as read "after 3 seconds", per card. */
 /** More collapsed cards than this in a row, between the first card and the last two,
  * fold into one "N more". */
 const MIDDLE_FOLD_AFTER = 4
@@ -200,7 +200,7 @@ function foldMiddle(
 interface ConversationMove {
   sourceFolder: string
   destFolder: string
-  /** A Spam: Undo also removes `$Junk` from what it moves back (specs/023). */
+  /** A Spam: Undo also removes `$Junk` from what it moves back. */
   spam: boolean
   moves: { newUid: number; destUidValidity?: number }[]
 }
@@ -225,7 +225,7 @@ export interface ConversationViewProps {
   refreshKey: number
   specialFolders?: SpecialFolders | null
   folders?: Folder[] | null
-  /** Every connected mailbox's address, lower-cased (specs/018 R3). */
+  /** Every connected mailbox's address, lower-cased. */
   ownAddresses: string[]
   onReply?: (initialValues: ComposeInitialValues) => void
   /** The conversation (all its member keys) moved out of the folder. */
@@ -303,7 +303,7 @@ export function ConversationView({
   const open = conversation !== null && conversation.key === anchorKey ? conversation : null
   const error = loadError !== null && loadError.key === anchorKey ? loadError : null
 
-  // Results go to the bottom message (spec 014); the pane's last one closes with it.
+  // Results go to the bottom message; the pane's last one closes with it.
   const notify = useNotify()
   const undoKey = useUndoKey()
   const lastNotice = useRef<(() => void) | null>(null)
@@ -505,7 +505,7 @@ export function ConversationView({
     onStateChanged?.(next.map(memberKey), state)
   }
 
-  /** A card's body loaded: mark it read now, after `markReadSeconds`, or never (spec 020 R11). */
+  /** A card's body loaded: mark it read now, after `markReadSeconds`, or never. */
   function handleCardLoaded(member: ConversationMember) {
     if (anchorKey !== null && member.folder === anchorFolder && member.uid === anchorUid) anchorRead.current = anchorKey
     if (latest.current?.source !== 'server') {
@@ -619,7 +619,7 @@ export function ConversationView({
     const startedAt = Date.now()
     const undoable = undoKey?.startUndoable()
     try {
-      // Spam and Not spam go through the bulk route's own actions (specs/023).
+      // Spam and Not spam go through the bulk route's own actions.
       const bulkKind = kind === 'spam' || kind === 'not_spam' ? kind : 'move'
       const { results } = await bulkMessageAction(accountId, buildBulkRequest(bulkKind, targets, destFolder))
       const succeeded = results.filter((r) => r.error === null)
@@ -737,7 +737,7 @@ export function ConversationView({
     void moveConversation(specialFolders.trash, 'deleted')
   }
 
-  /** Spam / Not spam (specs/023): only with a Spam folder; in Spam it is Not spam. */
+  /** Spam / Not spam: only with a Spam folder; in Spam it is Not spam. */
   const spamFolder = junkFolderName(folders)
   const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
     spamFolder === null

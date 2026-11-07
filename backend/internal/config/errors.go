@@ -11,5 +11,5 @@ var ErrSieveNotConfigured = errors.New("config: no Sieve configuration for this 
 
 // ErrSMTPNotConfigured reports that an account has no outgoing server.
 // cmd/server/main.go's SMTP resolver returns it, and the send handler maps it
-// to 409 smtp_not_configured without attempting a connection (specs/016 R7).
+// to 409 smtp_not_configured without attempting a connection.
 var ErrSMTPNotConfigured = errors.New("config: no SMTP configuration for this account")

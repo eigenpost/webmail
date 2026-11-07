@@ -267,7 +267,7 @@ func TestHub_RemovedFromOutside(t *testing.T) {
 	}
 }
 
-// TestHub_ExistsIsTheCountAfterTheChange (contracts/essentials.md §4): each
+// TestHub_ExistsIsTheCountAfterTheChange: each
 // new and removed event carries the folder's count in step with the changes.
 func TestHub_ExistsIsTheCountAfterTheChange(t *testing.T) {
 	e := newEnv(t)
@@ -549,7 +549,7 @@ func leaseAtOnce(t *testing.T, e *env) {
 }
 
 // TestHub_TwoFoldersStreamTogether: two tabs on two folders of one account
-// both keep streaming, and requests still get a session (specs/011 R7).
+// both keep streaming, and requests still get a session.
 func TestHub_TwoFoldersStreamTogether(t *testing.T) {
 	e := newEnv(t, fourFolders())
 	inboxSub := e.subscribe(t, "INBOX", "")
@@ -602,7 +602,7 @@ func TestHub_ThirdFolderEndsOldestWhenAllShown(t *testing.T) {
 }
 
 // TestHub_QuickFolderSwitchesLeaveRoom: clicking through four folders
-// within the grace period leaves the account's requests a session (B5).
+// within the grace period leaves the account's requests a session.
 func TestHub_QuickFolderSwitchesLeaveRoom(t *testing.T) {
 	e := newEnv(t, fourFolders())
 	e.hub.stopGrace = time.Minute

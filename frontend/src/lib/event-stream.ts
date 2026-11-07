@@ -1,5 +1,5 @@
 /**
- * Live-update stream for one open folder (specs/010 contracts/live-events.md).
+ * Live-update stream for one open folder.
  *
  * The backend sends Server-Sent Events, but the browser's `EventSource` can't send the
  * `Authorization: Bearer` header every other call uses, so the stream is read with
@@ -8,7 +8,7 @@
  * (so missed events are replayed), refreshes the token when the server says it
  * expired, reconnects at once when the browser comes back online or `reconnectLiveNow`
  * is called, and pauses while the tab has been hidden for a while. It also reports
- * whether Imapio answers (spec 013): a failed connect or 40 s without a byte is down,
+ * whether Imapio answers: a failed connect or 40 s without a byte is down,
  * any byte is up.
  */
 import {
@@ -152,7 +152,7 @@ export const STREAM_SILENCE_MS = 40_000
 const liveConnections = new Set<() => void>()
 
 /**
- * Catch-up after an outage (spec 013): every live connection waiting out its backoff
+ * Catch-up after an outage: every live connection waiting out its backoff
  * reconnects now, with `Last-Event-ID`. An open stream or a connect in flight is left
  * alone.
  */

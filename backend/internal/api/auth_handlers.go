@@ -51,7 +51,7 @@ func WithTrustedProxies(p []netip.Prefix) AuthHandlerOption {
 }
 
 // writeTooManyAttempts writes 429 too_many_attempts with Retry-After in
-// whole seconds, rounded up (specs/016 contracts/client-sign-in.md).
+// whole seconds, rounded up.
 func writeTooManyAttempts(w http.ResponseWriter, e *auth.ErrTooManyAttempts) {
 	seconds := int64(math.Ceil(e.RetryAfter.Seconds()))
 	if seconds < 1 {
@@ -102,7 +102,7 @@ func handleLogin(service auth.Service, secureCookies bool, trustProxy []netip.Pr
 					"message": err.Error(),
 				})
 			default:
-				// Deliberately generic (FR-015): errors.Is(err,
+				// Deliberately generic: errors.Is(err,
 				// auth.ErrInvalidCredentials) and any other non-
 				// infrastructure failure both surface identically.
 				writeJSON(w, http.StatusUnauthorized, map[string]any{
@@ -134,7 +134,7 @@ type completeTwoFactorLoginRequestBody struct {
 // (contracts/auth-api.md): completes a login that returned
 // two_factor_required. Deliberately does NOT sit behind any session check --
 // it authenticates via the pendingLoginToken carried in the request body
-// instead of a session cookie (tasks.md T040), exactly like
+// instead of a session cookie, exactly like
 // POST /api/v1/auth/login itself.
 func handleCompleteTwoFactorLogin(service auth.Service, secureCookies bool, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
@@ -187,7 +187,7 @@ func handleLogout(service auth.Service, secureCookies bool) http.HandlerFunc {
 }
 
 // handleGetSession implements GET /api/v1/auth/session, which deliberately
-// does double duty (contracts/auth-api.md): it's both "am I logged in, and
+// does double duty: it's both "am I logged in, and
 // what's my profile" (the pre-existing cookie-based identity check) AND
 // "give me a fresh access token" (this endpoint is the two-tier auth
 // design's only refresh mechanism -- there is no separate /auth/refresh

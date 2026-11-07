@@ -1,6 +1,6 @@
 /**
- * Settings → Reading (spec 020 R11): how messages are opened and read. This section only
- * stores the choices; their effects are elsewhere (T021/T022).
+ * Settings → Reading: how messages are opened and read. This section only
+ * stores the choices; their effects are elsewhere.
  */
 import { useEffect, useId, useState } from 'react'
 import { Button } from '@/components/ui/button'
@@ -128,7 +128,7 @@ function MarkReadSetting() {
   )
 }
 
-/** Whether this device keeps mail (specs/024), its size and Empty; no confirm, since nothing
+/** Whether this device keeps mail, its size and Empty; no confirm, since nothing
  * is lost. */
 function OfflineStorageSetting() {
   const id = useId()

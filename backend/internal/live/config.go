@@ -15,7 +15,7 @@ type Config struct {
 	// RecoveryWindow is how long events are kept for Last-Event-ID replay.
 	RecoveryWindow time.Duration
 	// ProbeInterval is how often the account of an open folder is probed
-	// for whether its mail server answers (specs/013 research.md R2).
+	// for whether its mail server answers.
 	ProbeInterval time.Duration
 }
 
