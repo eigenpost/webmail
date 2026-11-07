@@ -111,3 +111,38 @@ func containsToken(header, token string) bool {
 	}
 	return false
 }
+
+// The live events stream resumes with a Last-Event-ID header
+// (specs/010-persistent-imap-connections/contracts/live-events.md), so the
+// preflight must allow it or the browser blocks every reconnect.
+func TestWithCORS_PreflightAllowsLastEventID(t *testing.T) {
+	t.Setenv("IMAPIO_ALLOWED_ORIGINS", "http://localhost:5173")
+
+	h := WithCORS(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		w.WriteHeader(http.StatusOK)
+	}))
+
+	req := httptest.NewRequest(http.MethodOptions, "/api/v1/accounts/1/events", nil)
+	req.Header.Set("Origin", "http://localhost:5173")
+	req.Header.Set("Access-Control-Request-Method", http.MethodGet)
+	req.Header.Set("Access-Control-Request-Headers", "authorization, last-event-id")
+	rr := httptest.NewRecorder()
+
+	h.ServeHTTP(rr, req)
+
+	allowed := rr.Header().Get("Access-Control-Allow-Headers")
+	for _, want := range []string{"Authorization", "Content-Type", "Last-Event-ID"} {
+		if !containsTokenFold(allowed, want) {
+			t.Errorf("Access-Control-Allow-Headers = %q, want it to include %q", allowed, want)
+		}
+	}
+}
+
+func containsTokenFold(header, token string) bool {
+	for part := range strings.SplitSeq(header, ",") {
+		if strings.EqualFold(strings.TrimSpace(part), token) {
+			return true
+		}
+	}
+	return false
+}

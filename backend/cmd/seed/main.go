@@ -1,5 +1,5 @@
-// Command seed provisions the disposable dev/test Greenmail server
-// (backend/docker-compose.test.yml) with the folder set and sample messages
+// Command seed provisions the disposable dev Greenmail server
+// (mail/compose.yaml) with the folder set and sample messages
 // used for manually clicking through the frontend during development —
 // Imapio's own backend has no IMAP-folder/message-creation capability by
 // design (it only ever shows whatever a real account's server actually
@@ -9,7 +9,7 @@
 //
 // Most of the volume is generated filler (`generateBulkReceived`/
 // `generateBulkSent`) — a few hundred messages per folder so pagination
-// ("Load more", `PAGE_SIZE` = 50 in `message-list.tsx`), bulk-select, and
+// (load-more, `PAGE_SIZE` = 50 in `message-list/types.ts`), bulk-select, and
 // scrolling can be exercised at something resembling real scale, not just the
 // handful of hand-crafted messages below that each exist to exercise one
 // specific parsing path (HTML, attachments, RFC 2047 encoded-word subjects,
@@ -23,10 +23,12 @@
 //
 // Usage:
 //
-//	docker compose -f backend/docker-compose.test.yml up -d greenmail
-//	go run ./cmd/seed
+//	make seed            # in the mail stack's network
+//	go run ./cmd/seed     # from the host, against localhost:3143
+//	go run ./cmd/seed -only=023        # 023: Bulk (5,000) and 3 in Junk
+//	go run ./cmd/seed -only=023 -new   # 023: one new INBOX message
 //
-// Env vars (all optional, defaults match docker-compose.test.yml's greenmail
+// Env vars (all optional, defaults match mail/compose.yaml's greenmail
 // service):
 //
 //	IMAPIO_SEED_IMAP_HOST (default: localhost)
@@ -38,10 +40,12 @@ package main
 import (
 	"bytes"
 	"encoding/base64"
+	"errors"
 	"flag"
 	"fmt"
 	"log"
 	"mime/quotedprintable"
+	"net"
 	"os"
 	"strings"
 	"time"
@@ -54,7 +58,12 @@ var defaultFolders = []string{"Sent", "Drafts", "Trash", "Junk", "Archive"}
 
 func main() {
 	force := flag.Bool("force", false, "seed messages into a folder even if it already has some")
+	only := flag.String("only", "", `append just one spec's messages to the existing mail (e.g. "022"), without duplicating the rest`)
+	newOnly := flag.Bool("new", false, `with -only=023: append just one new message to INBOX`)
 	flag.Parse()
+	if *newOnly && *only != "023" {
+		log.Fatal("-new needs -only=023")
+	}
 
 	host := getenv("IMAPIO_SEED_IMAP_HOST", "localhost")
 	port := getenv("IMAPIO_SEED_IMAP_PORT", "3143")
@@ -66,14 +75,25 @@ func main() {
 	if err != nil {
 		log.Fatalf("could not connect to %s — is the greenmail container running? (%v)", addr, err)
 	}
-	defer c.Close()
+	defer func() {
+		if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			log.Printf("close connection to %s: %v", addr, err)
+		}
+	}()
 
 	if err := c.Login(user, pass).Wait(); err != nil {
 		log.Fatalf("login failed for %s@%s: %v", user, addr, err)
 	}
 
 	ensureFolders(c, defaultFolders)
-	seedAllMessages(c, *force)
+	switch *only {
+	case "":
+		seedAllMessages(c, *force)
+	case "023":
+		seed023(c, *newOnly)
+	default:
+		seedOnly(c, *only)
+	}
 
 	if err := c.Logout().Wait(); err != nil {
 		log.Printf("logout: %v", err)
@@ -288,8 +308,12 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgInvoiceWithAttachment(now)},
 		seededMessage{folder: "INBOX", flags: []imap.Flag{imap.FlagSeen}, raw: msgRoadmapQuestion(now)},
 	)
+	messages = append(messages, messages017(now)...)
 	messages = append(messages, generateBulkSent(40, now, 5*24*time.Hour, 80*24*time.Hour)...)
 	messages = append(messages, seededMessage{folder: "Sent", flags: []imap.Flag{imap.FlagSeen}, raw: msgSentKickoff(now)})
+	messages = append(messages, messages018(now)...)
+	messages = append(messages, messages022(now)...)
+	messages = append(messages, seededMessage{folder: "Drafts", flags: []imap.Flag{imap.FlagDraft, imap.FlagSeen}, raw: msgDraftBudget(now)})
 	messages = append(messages, generateBulkReceived("Archive", 40, now, 4*24*time.Hour, 120*24*time.Hour, 0.05)...)
 	messages = append(messages, seededMessage{folder: "Archive", flags: []imap.Flag{imap.FlagSeen}, raw: msgArchivedOldUpdate(now)})
 	messages = append(messages, generateBulkReceived("Trash", 30, now, 1*24*time.Hour, 60*24*time.Hour, 0.05)...)
@@ -316,6 +340,21 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 		}
 		fmt.Printf("Seeded %d message(s) into %s\n", len(msgs), folder)
 	}
+}
+
+// seedOnly appends the messages a later spec added to an already-seeded mailbox, so its
+// test mail can be added without reseeding (and duplicating) everything else.
+func seedOnly(c *imapclient.Client, spec string) {
+	sets := map[string]func(time.Time) []seededMessage{"022": messages022}
+	set, ok := sets[spec]
+	if !ok {
+		log.Fatalf("-only %q: no such message set (have: 022, 023)", spec)
+	}
+	msgs := set(time.Now())
+	for _, m := range msgs {
+		appendMessage(c, m)
+	}
+	fmt.Printf("Appended %d message(s) for %s\n", len(msgs), spec)
 }
 
 func appendMessage(c *imapclient.Client, m seededMessage) {
@@ -345,8 +384,14 @@ func encodeWordUTF8B(s string) string {
 func quotedPrintableString(s string) string {
 	var buf bytes.Buffer
 	w := quotedprintable.NewWriter(&buf)
-	_, _ = w.Write([]byte(s))
-	_ = w.Close()
+	// Writes go to a bytes.Buffer, which cannot fail; an error here is a
+	// broken invariant, so the seed stops rather than send a mangled body.
+	if _, err := w.Write([]byte(s)); err != nil {
+		log.Fatalf("quoted-printable encode: %v", err)
+	}
+	if err := w.Close(); err != nil {
+		log.Fatalf("quoted-printable encode: %v", err)
+	}
 	return buf.String()
 }
 
@@ -473,6 +518,25 @@ func msgRoadmapQuestion(now time.Time) []byte {
 			crlf +
 			"Thanks," + crlf +
 			"Sam" + crlf,
+	)
+}
+
+// msgDraftBudget is an unfinished draft (specs/009-drafts-backend
+// quickstart scenario 5), shaped like the drafts Imapio itself stores: a
+// Bcc header and a Message-Id, flagged \Draft \Seen by the caller.
+func msgDraftBudget(now time.Time) []byte {
+	return []byte(
+		"From: test@example.com" + crlf +
+			"To: finance@example.com" + crlf +
+			"Cc: team@example.com" + crlf +
+			"Bcc: manager@example.com" + crlf +
+			"Subject: Budget proposal (draft)" + crlf +
+			"Date: " + rfc2822Date(now.Add(-2*time.Hour)) + crlf +
+			"Message-Id: <seed-draft-budget@imapio.local>" + crlf +
+			"Content-Type: text/plain; charset=utf-8" + crlf +
+			crlf +
+			"Hi all, here is a first pass at next quarter's numbers. Still to do:" + crlf +
+			"- confirm the travel line" + crlf,
 	)
 }
 

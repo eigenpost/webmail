@@ -1,0 +1,253 @@
+/**
+ * One compose session's frame (specs/021 research R9, contracts/ui.md "Windows").
+ *
+ * On desktop (`mode: 'window'`) composes are tiles in the reading pane, laid out with the
+ * open message by `lib/tiling.ts` (App gives each its `tile`): nothing floats or is
+ * dragged. Minimise (or a click on the title bar) takes it out of the tiling into a bar
+ * along the pane's bottom edge (`bar`); Maximise gives it the whole pane. Esc minimises.
+ * Dragging the title bar carries it out of the layout as a ghost that follows the pointer
+ * (App re-tiles the rest and shows where it would land); letting go drops it there. Ctrl +
+ * Alt + an arrow swaps with the neighbouring tile that way.
+ * `role="dialog"` with `aria-modal="false"`: the mail beside it stays usable.
+ *
+ * Below 1024 px (`mode: 'pane'`) the same element fills the content area, so compose
+ * keeps its state when the width crosses the breakpoint.
+ */
+import { useRef, type ReactNode } from 'react'
+import { cn } from '@/lib/utils'
+import { useTileMotion } from '@/hooks/use-tile-motion'
+import type { Rect } from '@/lib/tiling'
+import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+
+/** What compose's header needs to act as the title bar. */
+export interface ComposeChrome {
+  /** Spread on the header row: a click on it (not on a button) minimises; a drag swaps
+   * tiles. */
+  titleBarProps: React.HTMLAttributes<HTMLDivElement>
+  /** Minimise, Maximise and Close, in place of the pane's Close. */
+  controls: ReactNode
+}
+
+export interface ComposeWindowProps {
+  mode: 'pane' | 'window'
+  /** Below 1024 px only the compose in front shows; the others stay mounted, hidden. */
+  hiddenInPane?: boolean
+  title: string
+  status?: string
+  /** Its tile in the pane, while open. */
+  tile: Rect | null
+  /** Its bar along the pane's bottom edge, while minimised. */
+  bar: Rect | null
+  minimised: boolean
+  maximised: boolean
+  /** Glide into a new tile (off while a split is being resized or it is carried). */
+  animate: boolean
+  /** Being carried: drawn as a translucent ghost following the pointer. */
+  ghost?: boolean
+  zIndex: number
+  onFocusWindow: () => void
+  onMinimise: () => void
+  onRestore: () => void
+  onToggleMaximise: () => void
+  onClose: () => void
+  /** A title-bar drag began at (x, y), where the button went down, in viewport coordinates. */
+  onDragStart: (x: number, y: number) => void
+  /** A title-bar drag is under the pointer at (x, y), in viewport coordinates. */
+  onDragMove: (x: number, y: number) => void
+  /** The drag ended at (x, y): swap with the tile there. */
+  onDragEnd: (x: number, y: number) => void
+  /** Ctrl + Alt + an arrow: swap with the neighbouring tile that way. */
+  onSwapToward: (direction: 'left' | 'right' | 'up' | 'down') => void
+  children: (chrome: ComposeChrome | undefined) => ReactNode
+}
+
+/** How far the pointer moves before a press on the title bar is a drag, not a click. */
+const DRAG_THRESHOLD = 4
+const ARROWS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
+  ArrowLeft: 'left',
+  ArrowRight: 'right',
+  ArrowUp: 'up',
+  ArrowDown: 'down',
+}
+
+/** A minimised compose's bar: its width and height in the pane. 44 px tall, so its
+ * restore button's 44 px touch target (015) fits inside it. */
+export const BAR_WIDTH = 240
+export const BAR_HEIGHT = 44
+
+export function ComposeWindow({
+  mode,
+  hiddenInPane = false,
+  title,
+  status,
+  tile,
+  bar,
+  minimised,
+  maximised,
+  animate,
+  ghost = false,
+  zIndex,
+  onFocusWindow,
+  onMinimise,
+  onRestore,
+  onToggleMaximise,
+  onClose,
+  onDragStart,
+  onDragMove,
+  onDragEnd,
+  onSwapToward,
+  children,
+}: ComposeWindowProps) {
+  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const root = useRef<HTMLDivElement>(null)
+  useTileMotion(root, mode === 'window' && !minimised ? tile : null, animate)
+  // A drag ends in a click on the title bar; that click doesn't minimise.
+  const dragged = useRef(false)
+
+  const titleBarProps: React.HTMLAttributes<HTMLDivElement> = {
+    className: maximised ? 'cursor-pointer select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
+    onPointerDown: (event) => {
+      if (maximised || event.button !== 0 || (event.target as HTMLElement).closest('button, a, input')) return
+      drag.current = { x: event.clientX, y: event.clientY, moved: false }
+      event.currentTarget.setPointerCapture(event.pointerId)
+    },
+    onPointerMove: (event) => {
+      const start = drag.current
+      if (start === null) return
+      if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_THRESHOLD) return
+      if (!start.moved) {
+        start.moved = true
+        onDragStart(start.x, start.y)
+        // The open HTML mail's frame would swallow the pointer once it is crossed.
+        document.body.classList.add('[&_iframe]:pointer-events-none')
+      }
+      onDragMove(event.clientX, event.clientY)
+    },
+    onPointerUp: (event) => {
+      const start = drag.current
+      drag.current = null
+      if (start === null) return
+      event.currentTarget.releasePointerCapture(event.pointerId)
+      if (!start.moved) return
+      document.body.classList.remove('[&_iframe]:pointer-events-none')
+      dragged.current = true
+      onDragEnd(event.clientX, event.clientY)
+    },
+    onClick: (event) => {
+      if (dragged.current) {
+        dragged.current = false
+        return
+      }
+      if ((event.target as HTMLElement).closest('button, a, input')) return
+      onMinimise()
+    },
+  }
+
+  const controls = (
+    <>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Minimise"
+        onClick={onMinimise}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <MinusIcon />
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label={maximised ? 'Restore' : 'Maximise'}
+        onClick={onToggleMaximise}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        {maximised ? <Minimize2Icon /> : <Maximize2Icon />}
+      </Button>
+      <Button
+        type="button"
+        variant="ghost"
+        size="icon-sm"
+        aria-label="Close"
+        onClick={onClose}
+        className="text-muted-foreground hover:text-foreground"
+      >
+        <XIcon />
+      </Button>
+    </>
+  )
+
+  // One element shape in both modes, so the compose inside never remounts when the
+  // width crosses 1024 px.
+  const isWindow = mode === 'window'
+
+  return (
+    <>
+      <div
+        ref={root}
+        role={isWindow ? 'dialog' : undefined}
+        aria-modal={isWindow ? 'false' : undefined}
+        aria-label={isWindow ? title : undefined}
+        // Escape closes compose even from its fields below 1024 px (useGlobalShortcuts);
+        // a window handles its own Escape (minimise) and single keys don't leave it.
+        data-compose=""
+        data-compose-window={isWindow ? '' : undefined}
+        hidden={isWindow ? minimised || tile === null : hiddenInPane}
+        // A click on an empty part of the window still puts focus in it, so Esc is its.
+        tabIndex={isWindow ? -1 : undefined}
+        style={isWindow && tile ? { ...tile, zIndex } : undefined}
+        onPointerDownCapture={isWindow ? onFocusWindow : undefined}
+        onFocusCapture={isWindow ? onFocusWindow : undefined}
+        onKeyDown={(event) => {
+          if (!isWindow) return
+          // Ctrl + Alt + an arrow swaps this tile with its neighbour that way.
+          if (event.ctrlKey && event.altKey && !event.shiftKey && !event.metaKey && event.key in ARROWS) {
+            event.preventDefault()
+            onSwapToward(ARROWS[event.key])
+            return
+          }
+          // Esc minimises. Keys from a dialog or menu portalled out of the window are
+          // theirs, and so is Esc in a field whose own popup is open (suggestions).
+          if (event.key !== 'Escape') return
+          const target = event.target as HTMLElement
+          if (!event.currentTarget.contains(target) || target.getAttribute('aria-expanded') === 'true') return
+          event.preventDefault()
+          event.stopPropagation()
+          onMinimise()
+        }}
+        className={
+          isWindow
+            ? cn(
+                // The tile being written in carries the ring: that's where Esc,
+                // Ctrl/⌘ + Enter and Ctrl + Alt + arrows act.
+                'absolute flex flex-col overflow-hidden rounded-lg border bg-background outline-none focus-within:border-ring',
+                ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
+              )
+            : 'absolute inset-0 flex flex-col bg-background'
+        }
+      >
+        {children(isWindow ? { titleBarProps, controls } : undefined)}
+      </div>
+      {isWindow && minimised && bar && (
+        <div
+          style={{ ...bar, zIndex }}
+          className="absolute flex items-center gap-1 rounded-lg border bg-background pr-1 pl-3"
+        >
+          <button
+            type="button"
+            onClick={onRestore}
+            className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-left text-sm font-medium outline-none focus-visible:ring-3 focus-visible:ring-ring pointer-coarse:min-h-11"
+          >
+            <span className="truncate">{title}</span>
+            {status && <span className="shrink-0 text-xs font-normal text-muted-foreground">{status}</span>}
+          </button>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Close ${title}`} onClick={onClose}>
+            <XIcon />
+          </Button>
+        </div>
+      )}
+    </>
+  )
+}

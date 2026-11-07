@@ -20,12 +20,16 @@
  *
  * Below the disable-2FA action, a reviewable audit history (FR-021) lists every
  * recovery action recorded so far, via `use-recovery-actions.ts`.
+ *
+ * The disable result goes to the bottom message (spec 014), except "no such person",
+ * which is about the User ID field and stays next to it.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useNotify } from '@/context/notify-context'
 import { useRecoveryActions } from '@/hooks/use-recovery-actions'
 import { adminDisableTwoFactor, ApiError } from '@/lib/api'
 
@@ -33,33 +37,35 @@ export function AccountRecoverySection() {
   const [userId, setUserId] = useState('')
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
-  const [successMessage, setSuccessMessage] = useState<string | null>(null)
   const formId = useId()
+  const notify = useNotify()
 
   const { data: actions, error: actionsError, loading: actionsLoading, refetch } = useRecoveryActions()
 
   async function handleDisable(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setErrorMessage(null)
-    setSuccessMessage(null)
     const trimmedUserId = userId.trim()
     if (!trimmedUserId) return
 
+    const startedAt = Date.now()
     setBusy(true)
     try {
       await adminDisableTwoFactor(trimmedUserId)
-      setSuccessMessage(`Two-factor authentication disabled for ${trimmedUserId}.`)
+      notify({ tone: 'success', text: `Two-factor authentication disabled for ${trimmedUserId}`, startedAt })
       setUserId('')
       refetch()
     } catch (err) {
-      if (err instanceof ApiError && err.code === 'administrator_required') {
-        setErrorMessage('You do not have administrator privileges to perform this action.')
-      } else if (err instanceof ApiError && err.code === 'not_found') {
+      if (err instanceof ApiError && err.code === 'not_found') {
         setErrorMessage('No such person was found. Please check the user ID and try again.')
+      } else if (err instanceof ApiError && err.code === 'administrator_required') {
+        notify({ tone: 'danger', text: 'Administrator only', startedAt })
       } else {
-        setErrorMessage(
-          err instanceof ApiError ? err.message : 'Could not disable two-factor authentication. Please try again.',
-        )
+        notify({
+          tone: 'danger',
+          text: err instanceof ApiError && err.message ? err.message : 'Could not disable two-factor authentication',
+          startedAt,
+        })
       }
     } finally {
       setBusy(false)
@@ -69,11 +75,7 @@ export function AccountRecoverySection() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h2 className="text-base font-semibold">Recovery</h2>
-        <p className="text-sm text-muted-foreground">
-          Locate a locked-out person by their user ID and disable their two-factor
-          authentication so they can sign in again with just their mailbox password.
-        </p>
+        <h2 className="text-lg font-semibold">Recovery</h2>
       </header>
 
       <section className="flex max-w-lg flex-col gap-3 rounded-lg border p-4">
@@ -85,13 +87,7 @@ export function AccountRecoverySection() {
           </div>
         )}
 
-        {successMessage && (
-          <div role="status" className="rounded-lg bg-emerald-500/10 p-3 text-sm text-emerald-700 dark:text-emerald-400">
-            {successMessage}
-          </div>
-        )}
-
-        <form id={formId} className="flex items-end gap-2" onSubmit={handleDisable}>
+        <form id={formId} className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={handleDisable}>
           <div className="flex flex-1 flex-col gap-1.5">
             <Label htmlFor={`${formId}-user-id`}>User ID</Label>
             <Input
@@ -134,26 +130,28 @@ export function AccountRecoverySection() {
         )}
 
         {actions && actions.length > 0 && (
-          <table className="w-full max-w-2xl border-collapse text-sm">
-            <thead>
-              <tr className="border-b text-left text-muted-foreground">
-                <th className="py-1.5 pr-2 font-medium">Administrator</th>
-                <th className="py-1.5 pr-2 font-medium">Affected person</th>
-                <th className="py-1.5 pr-2 font-medium">Action</th>
-                <th className="py-1.5 pr-2 font-medium">When</th>
-              </tr>
-            </thead>
-            <tbody>
-              {actions.map((action) => (
-                <tr key={action.id} className="border-b last:border-0">
-                  <td className="py-1.5 pr-2">{action.administratorUserId}</td>
-                  <td className="py-1.5 pr-2">{action.affectedUserId}</td>
-                  <td className="py-1.5 pr-2">{action.action}</td>
-                  <td className="py-1.5 pr-2">{action.createdAt}</td>
+          <div className="max-w-2xl overflow-x-auto">
+            <table className="w-full border-collapse text-sm">
+              <thead>
+                <tr className="border-b text-left text-muted-foreground">
+                  <th className="py-1.5 pr-2 font-medium">Administrator</th>
+                  <th className="py-1.5 pr-2 font-medium">Affected person</th>
+                  <th className="py-1.5 pr-2 font-medium">Action</th>
+                  <th className="py-1.5 pr-2 font-medium">When</th>
                 </tr>
-              ))}
-            </tbody>
-          </table>
+              </thead>
+              <tbody>
+                {actions.map((action) => (
+                  <tr key={action.id} className="border-b last:border-0">
+                    <td className="py-1.5 pr-2">{action.administratorUserId}</td>
+                    <td className="py-1.5 pr-2">{action.affectedUserId}</td>
+                    <td className="py-1.5 pr-2">{action.action}</td>
+                    <td className="py-1.5 pr-2">{action.createdAt}</td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
       </section>
     </div>

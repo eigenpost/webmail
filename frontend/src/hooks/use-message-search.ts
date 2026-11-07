@@ -1,6 +1,6 @@
 /**
  * `useMessageSearch` wraps `searchMessages` (`@/lib/api`) with debounced input
- * (`useDebouncedValue`, research.md §4), following `use-folders.ts`'s
+ * (research.md §4), following `use-folders.ts`'s
  * data/loading/error shape. Per data-model.md's `SearchState` validation rule, an
  * empty (or whitespace-only) query is "no active search" — this hook never calls
  * `searchMessages` in that case, matching the backend's own `400 bad_request` on an
@@ -12,11 +12,10 @@
  * state, FR-004) — both look like an empty `results` array from this hook's
  * perspective otherwise.
  */
-import { useEffect, useState } from 'react'
+import { useCallback, useEffect, useState } from 'react'
 import { searchMessages } from '@/lib/api'
 import { ApiError } from '@/lib/api'
 import type { SearchResult, SearchScope } from '@/lib/api-types'
-import { useDebouncedValue } from '@/hooks/use-debounced-value'
 
 /** ~300ms, matching research.md §4's recommendation — long enough that ordinary
  * typing speed doesn't fire a request per keystroke (FR-021), short enough to still
@@ -31,6 +30,9 @@ export interface UseMessageSearchResult {
   results: SearchResult[]
   error: ApiError | Error | null
   loading: boolean
+  /** Runs the current search again (no-op without one); a response for a query that
+   * has since changed is still ignored. */
+  refetch: () => void
 }
 
 export function useMessageSearch(
@@ -40,12 +42,20 @@ export function useMessageSearch(
   folder: string | null,
   debounceMs: number = DEFAULT_DEBOUNCE_MS,
 ): UseMessageSearchResult {
-  const debouncedQuery = useDebouncedValue(query, debounceMs).trim()
+  const trimmed = query.trim()
+  const [debounced, setDebounced] = useState({ query: trimmed, folder })
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced({ query: trimmed, folder }), debounceMs)
+    return () => clearTimeout(timer)
+  }, [trimmed, folder, debounceMs])
+  const debouncedQuery = debounced.folder === folder ? debounced.query : ''
   const hasActiveSearch = debouncedQuery !== ''
 
   const [results, setResults] = useState<SearchResult[]>([])
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [loading, setLoading] = useState<boolean>(false)
+  const [version, setVersion] = useState(0)
+  const refetch = useCallback(() => setVersion((v) => v + 1), [])
 
   useEffect(() => {
     if (!hasActiveSearch) {
@@ -76,7 +86,7 @@ export function useMessageSearch(
     return () => {
       cancelled = true
     }
-  }, [accountId, debouncedQuery, hasActiveSearch, scope, folder])
+  }, [accountId, debouncedQuery, hasActiveSearch, scope, folder, version])
 
-  return { hasActiveSearch, results, error, loading }
+  return { hasActiveSearch, results, error, loading, refetch }
 }

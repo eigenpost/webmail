@@ -1,31 +1,33 @@
 /**
- * `AddAccountDialog` collects a new Mail Account's connection details (FR-010) and
- * calls `addAccount`, using the shadcn `Dialog` pattern. IMAP is
- * required; SMTP and Sieve are each optional, toggled by their own checkbox, matching
- * `AccountConfigRequest`'s `imap` required / `smtp`/`sieve` nullable shape
- * (contracts/frontend-api.md's Accounts section). On `422 invalid_account`, the
- * dialog surfaces the error inline and stays open (FR-010's "MUST NOT add the account"
- * on a failed live check) — it does not close.
+ * `AddAccountDialog` adds a mailbox (specs/016-client-sign-in US3). By default it sends
+ * `{email, password}` and the backend finds the servers. The collapsed Advanced section
+ * holds the server fields; once the incoming host is set the dialog sends the full
+ * `{imap, smtp?}` shape instead, with the same password for both servers and the email
+ * as the username unless one is given. The panel stays mounted while collapsed, so typed
+ * values are kept and sent whether it is open or not.
  *
- * No secret (IMAP/SMTP/Sieve password) is ever logged to the console; each is held
- * only in this component's local form state and included solely in the outgoing
- * `addAccount` request body — never persisted beyond submission, per data-model.md's
- * cross-entity invariant.
+ * Errors stay inline (an open dialog, CLAUDE.md "Telling the user something"):
+ * 422 `discovery_failed` opens Advanced; 403 `account_not_allowed`; 422 `invalid_account`
+ * keeps the server's message. The dialog never closes on an error.
+ *
+ * The password lives only in this component's state and the outgoing request body.
  */
 import { useId, useState, type FormEvent } from 'react'
+import { ChevronRightIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from '@/components/ui/collapsible'
 import {
   Dialog,
   DialogContent,
-  DialogDescription,
   DialogFooter,
   DialogHeader,
   DialogTitle,
 } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Notice } from '@/components/ui/notice'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
-import { addAccount, ApiError } from '@/lib/api'
+import { addAccount, addAccountByEmail, ApiError } from '@/lib/api'
 import type { AccountConfigRequest, AccountListItem } from '@/lib/api-types'
 
 export interface AddAccountDialogProps {
@@ -37,78 +39,189 @@ export interface AddAccountDialogProps {
 
 type TlsMode = 'none' | 'starttls' | 'tls'
 
+const TLS_MODES: readonly TlsMode[] = ['tls', 'starttls', 'none']
+
 const TLS_MODE_LABELS: Record<TlsMode, string> = {
   tls: 'TLS',
   starttls: 'STARTTLS',
   none: 'None',
 }
 
-interface ProtocolFormState {
+function isTlsMode(value: unknown): value is TlsMode {
+  return typeof value === 'string' && (TLS_MODES as readonly string[]).includes(value)
+}
+
+/** Port used when the field is left empty; also its placeholder. */
+const DEFAULT_PORTS: Record<'incoming' | 'outgoing', Record<TlsMode, number>> = {
+  incoming: { tls: 993, starttls: 143, none: 143 },
+  outgoing: { tls: 465, starttls: 587, none: 587 },
+}
+
+interface ServerFields {
   host: string
   port: string
   tlsMode: TlsMode
-  username: string
-  secret: string
 }
-
-const emptyProtocol: ProtocolFormState = { host: '', port: '', tlsMode: 'tls', username: '', secret: '' }
 
 const initialFormState = {
-  imap: { host: '', port: '993', tlsMode: 'tls' as TlsMode, username: '', secret: '' },
-  smtpEnabled: false,
-  smtp: emptyProtocol,
-  sieveEnabled: false,
-  sieve: emptyProtocol,
+  email: '',
+  password: '',
+  incoming: { host: '', port: '', tlsMode: 'tls' } as ServerFields,
+  outgoing: { host: '', port: '', tlsMode: 'tls' } as ServerFields,
+  username: '',
 }
 
-function toConfig(protocol: ProtocolFormState): AccountConfigRequest['imap'] {
+type FormState = typeof initialFormState
+
+function serverConfig(
+  fields: ServerFields,
+  kind: 'incoming' | 'outgoing',
+  username: string,
+  secret: string,
+): AccountConfigRequest['imap'] {
+  const port = fields.port.trim()
   return {
-    host: protocol.host.trim(),
-    port: Number(protocol.port),
-    tlsMode: protocol.tlsMode,
-    username: protocol.username.trim(),
-    secret: protocol.secret,
+    host: fields.host.trim(),
+    port: port === '' ? DEFAULT_PORTS[kind][fields.tlsMode] : Number(port),
+    tlsMode: fields.tlsMode,
+    username,
+    secret,
   }
 }
 
-/** Shared by the IMAP/SMTP/Sieve fieldsets — identical control, different id/value. */
-function TlsModeSelect({
+/** The full shape when the incoming host is set, otherwise null (send by address). */
+function fullConfig(form: FormState): AccountConfigRequest | null {
+  if (form.incoming.host.trim() === '') return null
+  const username = form.username.trim() || form.email.trim()
+  return {
+    imap: serverConfig(form.incoming, 'incoming', username, form.password),
+    smtp:
+      form.outgoing.host.trim() === ''
+        ? null
+        : serverConfig(form.outgoing, 'outgoing', username, form.password),
+  }
+}
+
+function addErrorText(err: unknown): string {
+  if (err instanceof ApiError) {
+    switch (err.code) {
+      case 'discovery_failed':
+        return "Couldn't find this mailbox's servers."
+      case 'account_not_allowed':
+        return "This mailbox can't be added."
+      case 'invalid_account':
+        return err.message || 'Those connection details could not be verified.'
+      case 'imap_unavailable':
+        return 'Server unreachable'
+    }
+  }
+  return 'Could not add this account.'
+}
+
+function ServerFieldset({
   id,
+  legend,
+  kind,
   value,
-  onValueChange,
+  onChange,
+  hostRequired,
   disabled,
 }: {
   id: string
-  value: TlsMode
-  onValueChange: (value: TlsMode) => void
+  legend: string
+  kind: 'incoming' | 'outgoing'
+  value: ServerFields
+  onChange: (next: ServerFields) => void
+  hostRequired: boolean
   disabled: boolean
 }) {
   return (
-    <Select value={value} onValueChange={(next) => onValueChange(next as TlsMode)} disabled={disabled}>
-      <SelectTrigger id={id} className="w-full">
-        <SelectValue>{(v: TlsMode) => TLS_MODE_LABELS[v]}</SelectValue>
-      </SelectTrigger>
-      <SelectContent>
-        <SelectItem value="tls">TLS</SelectItem>
-        <SelectItem value="starttls">STARTTLS</SelectItem>
-        <SelectItem value="none">None</SelectItem>
-      </SelectContent>
-    </Select>
+    <fieldset className="flex flex-col gap-3">
+      <legend className="mb-3 text-sm font-medium">{legend}</legend>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-host`}>Host</Label>
+        <Input
+          id={`${id}-host`}
+          required={hostRequired}
+          value={value.host}
+          onChange={(event) => onChange({ ...value, host: event.target.value })}
+          disabled={disabled}
+          autoComplete="off"
+          spellCheck={false}
+        />
+      </div>
+      <div className="grid grid-cols-2 gap-3">
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-port`}>Port</Label>
+          <Input
+            id={`${id}-port`}
+            type="number"
+            inputMode="numeric"
+            min={1}
+            max={65535}
+            placeholder={String(DEFAULT_PORTS[kind][value.tlsMode])}
+            value={value.port}
+            onChange={(event) => onChange({ ...value, port: event.target.value })}
+            disabled={disabled}
+          />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${id}-security`}>Security</Label>
+          <Select
+            value={value.tlsMode}
+            onValueChange={(next) => {
+              if (isTlsMode(next)) onChange({ ...value, tlsMode: next })
+            }}
+            disabled={disabled}
+          >
+            <SelectTrigger id={`${id}-security`} className="w-full">
+              <SelectValue>{(v: TlsMode) => TLS_MODE_LABELS[v]}</SelectValue>
+            </SelectTrigger>
+            <SelectContent>
+              {TLS_MODES.map((mode) => (
+                <SelectItem key={mode} value={mode}>
+                  {TLS_MODE_LABELS[mode]}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        </div>
+      </div>
+    </fieldset>
   )
 }
 
 export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDialogProps) {
   const [form, setForm] = useState(initialFormState)
+  const [advancedOpen, setAdvancedOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
 
+  // Any advanced field filled means the incoming host is needed to send the full shape.
+  const advancedTouched =
+    form.incoming.host.trim() !== '' ||
+    form.incoming.port.trim() !== '' ||
+    form.outgoing.host.trim() !== '' ||
+    form.outgoing.port.trim() !== '' ||
+    form.username.trim() !== ''
+
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
       setForm(initialFormState)
+      setAdvancedOpen(false)
       setErrorMessage(null)
     }
     onOpenChange(nextOpen)
+  }
+
+  // A required Advanced field can block submit while the panel is collapsed; open it
+  // and re-run validation so the browser points at the field.
+  function handleInvalid(event: FormEvent<HTMLFormElement>) {
+    if (advancedOpen) return
+    const formElement = event.currentTarget
+    setAdvancedOpen(true)
+    requestAnimationFrame(() => formElement.reportValidity())
   }
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
@@ -116,24 +229,18 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
     setErrorMessage(null)
     setSubmitting(true)
 
-    const cfg: AccountConfigRequest = {
-      imap: toConfig(form.imap),
-      smtp: form.smtpEnabled ? toConfig(form.smtp) : null,
-      sieve: form.sieveEnabled ? toConfig(form.sieve) : null,
-    }
-
+    const cfg = fullConfig(form)
     try {
-      const account = await addAccount(cfg)
+      const account = cfg
+        ? await addAccount(cfg)
+        : await addAccountByEmail({ email: form.email.trim(), password: form.password })
       onAdded?.(account)
       handleOpenChange(false)
     } catch (err) {
-      if (err instanceof ApiError) {
-        // FR-010: a clear error, and the account is NOT added — this dialog stays
-        // open (no handleOpenChange(false) call) regardless of error code.
-        setErrorMessage(err.message || 'Those connection details could not be verified.')
-      } else {
-        setErrorMessage('Could not add this account. Please try again.')
+      if (err instanceof ApiError && err.code === 'discovery_failed') {
+        setAdvancedOpen(true)
       }
+      setErrorMessage(addErrorText(err))
     } finally {
       setSubmitting(false)
     }
@@ -141,248 +248,100 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
 
   return (
     <Dialog open={open} onOpenChange={handleOpenChange}>
-      <DialogContent className="sm:max-w-lg">
+      <DialogContent>
         <DialogHeader>
           <DialogTitle>Add account</DialogTitle>
-          <DialogDescription>
-            Enter the mailbox&apos;s connection details — the same settings used in any mail client.
-          </DialogDescription>
         </DialogHeader>
 
-        {errorMessage && (
-          <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-            {errorMessage}
+        <form
+          id={formId}
+          className="-mx-4 flex max-h-[65vh] flex-col gap-3 overflow-y-auto px-4 py-1"
+          onSubmit={handleSubmit}
+          onInvalidCapture={handleInvalid}
+        >
+          {errorMessage && <Notice tone="danger">{errorMessage}</Notice>}
+
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${formId}-email`}>Email</Label>
+            <Input
+              id={`${formId}-email`}
+              type="email"
+              required
+              value={form.email}
+              onChange={(event) => setForm((prev) => ({ ...prev, email: event.target.value }))}
+              disabled={submitting}
+              autoComplete="off"
+              spellCheck={false}
+            />
           </div>
-        )}
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${formId}-password`}>Password</Label>
+            <Input
+              id={`${formId}-password`}
+              type="password"
+              required
+              value={form.password}
+              onChange={(event) => setForm((prev) => ({ ...prev, password: event.target.value }))}
+              disabled={submitting}
+              autoComplete="new-password"
+            />
+          </div>
 
-        <form id={formId} className="flex max-h-[60vh] flex-col gap-4 overflow-y-auto" onSubmit={handleSubmit}>
-          <fieldset className="flex flex-col gap-3">
-            <legend className="text-sm font-medium">IMAP</legend>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-host`}>Host</Label>
-              <Input
-                id={`${formId}-imap-host`}
-                required
-                value={form.imap.host}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, imap: { ...prev.imap, host: event.target.value } }))
-                }
+          <Collapsible open={advancedOpen} onOpenChange={setAdvancedOpen}>
+            <CollapsibleTrigger
+              render={
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="sm"
+                  className="-ml-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90"
+                />
+              }
+            >
+              <ChevronRightIcon className="transition-transform" />
+              Advanced
+            </CollapsibleTrigger>
+            <CollapsibleContent keepMounted className="flex flex-col gap-5 pt-3">
+              <ServerFieldset
+                id={`${formId}-incoming`}
+                legend="Incoming server"
+                kind="incoming"
+                value={form.incoming}
+                onChange={(incoming) => setForm((prev) => ({ ...prev, incoming }))}
+                hostRequired={advancedTouched}
                 disabled={submitting}
               />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-port`}>Port</Label>
-              <Input
-                id={`${formId}-imap-port`}
-                type="number"
-                required
-                value={form.imap.port}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, imap: { ...prev.imap, port: event.target.value } }))
-                }
+              <ServerFieldset
+                id={`${formId}-outgoing`}
+                legend="Outgoing server"
+                kind="outgoing"
+                value={form.outgoing}
+                onChange={(outgoing) => setForm((prev) => ({ ...prev, outgoing }))}
+                hostRequired={false}
                 disabled={submitting}
               />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-tls-mode`}>Security</Label>
-              <TlsModeSelect
-                id={`${formId}-imap-tls-mode`}
-                value={form.imap.tlsMode}
-                onValueChange={(value) => setForm((prev) => ({ ...prev, imap: { ...prev.imap, tlsMode: value } }))}
-                disabled={submitting}
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-username`}>Username</Label>
-              <Input
-                id={`${formId}-imap-username`}
-                required
-                value={form.imap.username}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, imap: { ...prev.imap, username: event.target.value } }))
-                }
-                disabled={submitting}
-                autoComplete="username"
-              />
-            </div>
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-password`}>Password</Label>
-              <Input
-                id={`${formId}-imap-password`}
-                type="password"
-                required
-                value={form.imap.secret}
-                onChange={(event) =>
-                  setForm((prev) => ({ ...prev, imap: { ...prev.imap, secret: event.target.value } }))
-                }
-                disabled={submitting}
-                autoComplete="new-password"
-              />
-            </div>
-          </fieldset>
-
-          <fieldset className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id={`${formId}-smtp-enabled`}
-                checked={form.smtpEnabled}
-                onChange={(event) => setForm((prev) => ({ ...prev, smtpEnabled: event.target.checked }))}
-                disabled={submitting}
-              />
-              <Label htmlFor={`${formId}-smtp-enabled`}>SMTP (optional)</Label>
-            </div>
-            {form.smtpEnabled && (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-host`}>Host</Label>
-                  <Input
-                    id={`${formId}-smtp-host`}
-                    required
-                    value={form.smtp.host}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, smtp: { ...prev.smtp, host: event.target.value } }))
-                    }
-                    disabled={submitting}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-port`}>Port</Label>
-                  <Input
-                    id={`${formId}-smtp-port`}
-                    type="number"
-                    required
-                    value={form.smtp.port}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, smtp: { ...prev.smtp, port: event.target.value } }))
-                    }
-                    disabled={submitting}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-tls-mode`}>Security</Label>
-                  <TlsModeSelect
-                    id={`${formId}-smtp-tls-mode`}
-                    value={form.smtp.tlsMode}
-                    onValueChange={(value) => setForm((prev) => ({ ...prev, smtp: { ...prev.smtp, tlsMode: value } }))}
-                    disabled={submitting}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-username`}>Username</Label>
-                  <Input
-                    id={`${formId}-smtp-username`}
-                    required
-                    value={form.smtp.username}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, smtp: { ...prev.smtp, username: event.target.value } }))
-                    }
-                    disabled={submitting}
-                    autoComplete="username"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-password`}>Password</Label>
-                  <Input
-                    id={`${formId}-smtp-password`}
-                    type="password"
-                    required
-                    value={form.smtp.secret}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, smtp: { ...prev.smtp, secret: event.target.value } }))
-                    }
-                    disabled={submitting}
-                    autoComplete="new-password"
-                  />
-                </div>
-              </>
-            )}
-          </fieldset>
-
-          <fieldset className="flex flex-col gap-3">
-            <div className="flex items-center gap-2">
-              <input
-                type="checkbox"
-                id={`${formId}-sieve-enabled`}
-                checked={form.sieveEnabled}
-                onChange={(event) => setForm((prev) => ({ ...prev, sieveEnabled: event.target.checked }))}
-                disabled={submitting}
-              />
-              <Label htmlFor={`${formId}-sieve-enabled`}>Sieve filtering (optional)</Label>
-            </div>
-            {form.sieveEnabled && (
-              <>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-host`}>Host</Label>
-                  <Input
-                    id={`${formId}-sieve-host`}
-                    required
-                    value={form.sieve.host}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, sieve: { ...prev.sieve, host: event.target.value } }))
-                    }
-                    disabled={submitting}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-port`}>Port</Label>
-                  <Input
-                    id={`${formId}-sieve-port`}
-                    type="number"
-                    required
-                    value={form.sieve.port}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, sieve: { ...prev.sieve, port: event.target.value } }))
-                    }
-                    disabled={submitting}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-tls-mode`}>Security</Label>
-                  <TlsModeSelect
-                    id={`${formId}-sieve-tls-mode`}
-                    value={form.sieve.tlsMode}
-                    onValueChange={(value) =>
-                      setForm((prev) => ({ ...prev, sieve: { ...prev.sieve, tlsMode: value } }))
-                    }
-                    disabled={submitting}
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-username`}>Username</Label>
-                  <Input
-                    id={`${formId}-sieve-username`}
-                    required
-                    value={form.sieve.username}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, sieve: { ...prev.sieve, username: event.target.value } }))
-                    }
-                    disabled={submitting}
-                    autoComplete="username"
-                  />
-                </div>
-                <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-password`}>Password</Label>
-                  <Input
-                    id={`${formId}-sieve-password`}
-                    type="password"
-                    required
-                    value={form.sieve.secret}
-                    onChange={(event) =>
-                      setForm((prev) => ({ ...prev, sieve: { ...prev.sieve, secret: event.target.value } }))
-                    }
-                    disabled={submitting}
-                    autoComplete="new-password"
-                  />
-                </div>
-              </>
-            )}
-          </fieldset>
+              <div className="flex flex-col gap-1.5">
+                <Label htmlFor={`${formId}-username`}>Username</Label>
+                <Input
+                  id={`${formId}-username`}
+                  placeholder={form.email.trim() || undefined}
+                  value={form.username}
+                  onChange={(event) => setForm((prev) => ({ ...prev, username: event.target.value }))}
+                  disabled={submitting}
+                  autoComplete="off"
+                  spellCheck={false}
+                />
+              </div>
+            </CollapsibleContent>
+          </Collapsible>
         </form>
 
         <DialogFooter>
+          <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
+            Cancel
+          </Button>
           <Button type="submit" form={formId} disabled={submitting}>
-            {submitting ? 'Adding…' : 'Add account'}
+            {submitting ? 'Adding…' : 'Add'}
           </Button>
         </DialogFooter>
       </DialogContent>

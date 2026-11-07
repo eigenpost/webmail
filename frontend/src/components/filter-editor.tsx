@@ -5,6 +5,15 @@
  * is rendered verbatim, exactly as the server sent it.
  */
 import { useEffect, useId, useState } from 'react'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, getScript } from '@/lib/api'
@@ -19,6 +28,8 @@ export interface FilterEditorProps {
   isNew: boolean
   /** Whether this script is the currently-active one, per the `FiltersPanel` list. */
   active: boolean
+  /** The account's auto-reply is on; it lives in the active script. */
+  autoReplyOn?: boolean
   onSave: (name: string, content: string) => Promise<void>
   onActivate: (name: string) => Promise<void>
   onDelete: (name: string) => Promise<void>
@@ -27,11 +38,21 @@ export interface FilterEditorProps {
 type LoadStatus = 'loading' | 'loaded' | 'error'
 type OperationName = 'save' | 'activate' | 'delete'
 
-export function FilterEditor({ accountId, name, isNew, active, onSave, onActivate, onDelete }: FilterEditorProps) {
+export function FilterEditor({
+  accountId,
+  name,
+  isNew,
+  active,
+  autoReplyOn = false,
+  onSave,
+  onActivate,
+  onDelete,
+}: FilterEditorProps) {
   const [content, setContent] = useState('')
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(isNew ? 'loaded' : 'loading')
   const [loadError, setLoadError] = useState<ApiError | null>(null)
   const [pendingOperation, setPendingOperation] = useState<OperationName | null>(null)
+  const [confirmDelete, setConfirmDelete] = useState(false)
   const [operationError, setOperationError] = useState<ApiError | null>(null)
   const textareaId = useId()
 
@@ -96,21 +117,23 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
       )}
 
       <div className="flex flex-col gap-1.5">
-        <label htmlFor={textareaId} className="text-sm font-medium">
+        <label htmlFor={textareaId} className="text-sm font-medium break-all">
           {name}
+          {active && autoReplyOn && (
+            <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">auto-reply</span>
+          )}
           {active && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>}
         </label>
         <Textarea
           id={textareaId}
-          rows={16}
-          className="font-mono"
+          className="min-h-80 font-mono"
           value={content}
           onChange={(event) => setContent(event.target.value)}
           disabled={loadStatus === 'loading' || anyOperationInFlight}
         />
       </div>
 
-      <div className="flex gap-2">
+      <div className="flex flex-wrap gap-2">
         <Button
           type="button"
           disabled={saving || loadStatus !== 'loaded'}
@@ -121,7 +144,9 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
         <Button
           type="button"
           variant="secondary"
-          disabled={isNew || activating || anyOperationInFlight}
+          // Focusable: on success this button, still focused, stays disabled.
+          focusableWhenDisabled
+          disabled={isNew || active || activating || anyOperationInFlight}
           onClick={() => runOperation('activate', () => onActivate(name))}
         >
           {activating ? 'Activating…' : 'Activate'}
@@ -129,12 +154,33 @@ export function FilterEditor({ accountId, name, isNew, active, onSave, onActivat
         <Button
           type="button"
           variant="destructive"
-          disabled={isNew || deleting || anyOperationInFlight}
-          onClick={() => runOperation('delete', () => onDelete(name))}
+          // The server refuses to delete its active script (RFC 5804), and it holds the auto-reply.
+          disabled={isNew || active || deleting || anyOperationInFlight}
+          onClick={() => setConfirmDelete(true)}
         >
           {deleting ? 'Deleting…' : 'Delete'}
         </Button>
       </div>
+
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-all">Delete {name}?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirmDelete(false)
+                runOperation('delete', () => onDelete(name))
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }

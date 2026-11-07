@@ -4,7 +4,9 @@ import (
 	"context"
 	"errors"
 	"fmt"
+	"net/netip"
 	"net/url"
+	"reflect"
 	"sync"
 	"testing"
 	"time"
@@ -37,17 +39,12 @@ func newTestService(t *testing.T, connect imapConnectFunc) (*service, *fakeStore
 		connectSMTP:     func(ctx context.Context, cfg smtp.SMTPConfig) error { return nil },
 		connectSieve:    func(ctx context.Context, cfg sieve.SieveConfig) error { return nil },
 		pending:         make(map[string]pendingLogin),
+		resolver:        &fakeResolver{},
 	}, fs
 }
 
 func sampleLoginRequest() LoginRequest {
-	return LoginRequest{
-		IMAPHost:     "imap.example.com",
-		IMAPPort:     993,
-		IMAPTLSMode:  imap.TLSModeTLS,
-		IMAPUsername: "alice@example.com",
-		IMAPSecret:   "hunter2",
-	}
+	return LoginRequest{Email: "alice@example.com", Password: "hunter2"}
 }
 
 func TestServiceLogin_NewUserCreatedOnFirstLogin(t *testing.T) {
@@ -62,25 +59,20 @@ func TestServiceLogin_NewUserCreatedOnFirstLogin(t *testing.T) {
 	if err != nil {
 		t.Fatalf("Login: %v", err)
 	}
-	if result.Session.Token == "" {
-		t.Fatalf("expected a non-empty Session token on first-ever login")
-	}
-	if result.Session.UserID == "" {
-		t.Fatalf("expected a non-empty Session.UserID")
+	if result.Session.Token == "" || result.Session.UserID == "" {
+		t.Fatalf("expected a Session with a token and user on first-ever login, got %+v", result.Session)
 	}
 
-	if gotCfg.Host != req.IMAPHost || gotCfg.Username != req.IMAPUsername || gotCfg.Secret != req.IMAPSecret {
-		t.Fatalf("connectIMAP got cfg = %+v, want host/username/secret from the submitted request", gotCfg)
+	// The fake resolver discovers imap./smtp.<domain> with the full
+	// address as username.
+	if gotCfg.Host != "imap.example.com" || gotCfg.Username != "alice@example.com" || gotCfg.Secret != req.Password {
+		t.Fatalf("connectIMAP got cfg = %+v, want the resolved host/username and the submitted password", gotCfg)
 	}
 
 	user, err := fs.GetUserByID(context.Background(), result.Session.UserID)
 	if err != nil {
 		t.Fatalf("expected the new User to be persisted: %v", err)
 	}
-	if user.PrimaryAccountID == "" {
-		t.Fatalf("expected the new User to have a PrimaryAccountID set")
-	}
-
 	primary, err := fs.GetMailAccount(context.Background(), user.ID, user.PrimaryAccountID)
 	if err != nil {
 		t.Fatalf("expected the new primary Mail Account to be persisted: %v", err)
@@ -88,63 +80,34 @@ func TestServiceLogin_NewUserCreatedOnFirstLogin(t *testing.T) {
 	if !primary.IsPrimary {
 		t.Fatalf("expected the newly created Mail Account to be IsPrimary")
 	}
-	if primary.IMAPHost != req.IMAPHost || primary.IMAPUsername != req.IMAPUsername {
-		t.Fatalf("primary account = %+v, want host/username matching the login request", primary)
+	if got := decryptSecret(t, svc, primary.IMAPSecretEncrypted); got != req.Password {
+		t.Fatalf("stored secret decrypts to %q, want %q", got, req.Password)
 	}
-
-	decrypted, err := svc.encryptor.Decrypt(primary.IMAPSecretEncrypted)
-	if err != nil {
-		t.Fatalf("Decrypt stored secret: %v", err)
-	}
-	if string(decrypted) != req.IMAPSecret {
-		t.Fatalf("stored secret decrypts to %q, want %q", decrypted, req.IMAPSecret)
-	}
-	if string(primary.IMAPSecretEncrypted) == req.IMAPSecret {
+	if string(primary.IMAPSecretEncrypted) == req.Password {
 		t.Fatalf("stored secret must not be the plaintext password")
 	}
 }
 
-func TestServiceLogin_RepeatLoginRevalidatesStoredSettingsIgnoringResubmittedConnectionDetails(t *testing.T) {
-	svc, _ := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error {
-		return nil
-	})
+func TestServiceLogin_InvalidAddressNoLookupNoConnect(t *testing.T) {
+	for _, email := range []string{"", "alice", "@example.com", "alice@", "alice@b@example.com", "   "} {
+		t.Run(email, func(t *testing.T) {
+			var dials int
+			svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error {
+				dials++
+				return nil
+			})
+			cs := &countingStore{fakeStore: fs}
+			svc.store = cs
+			res := svc.resolver.(*fakeResolver)
 
-	first := sampleLoginRequest()
-	if _, err := svc.Login(context.Background(), first); err != nil {
-		t.Fatalf("first Login: %v", err)
-	}
-
-	var gotCfg imap.SessionConfig
-	svc.connectIMAP = func(ctx context.Context, cfg imap.SessionConfig) error {
-		gotCfg = cfg
-		return nil
-	}
-
-	// Resubmit the same (host, username) -- the lookup key -- but a
-	// different port/TLS mode; research.md §6 requires these resubmitted
-	// values to be ignored in favor of the already-stored primary account's
-	// settings.
-	second := first
-	second.IMAPPort = 9999
-	second.IMAPTLSMode = imap.TLSModeNone
-	second.IMAPSecret = "hunter2-still-the-same-password"
-
-	result, err := svc.Login(context.Background(), second)
-	if err != nil {
-		t.Fatalf("second Login: %v", err)
-	}
-	if result.Session.Token == "" {
-		t.Fatalf("expected a Session on successful repeat login")
-	}
-
-	if gotCfg.Port != first.IMAPPort {
-		t.Errorf("connectIMAP got Port = %d, want the stored port %d (resubmitted port must be ignored)", gotCfg.Port, first.IMAPPort)
-	}
-	if gotCfg.TLSMode != first.IMAPTLSMode {
-		t.Errorf("connectIMAP got TLSMode = %q, want the stored TLS mode %q (resubmitted mode must be ignored)", gotCfg.TLSMode, first.IMAPTLSMode)
-	}
-	if gotCfg.Secret != second.IMAPSecret {
-		t.Errorf("connectIMAP got Secret = %q, want the freshly submitted password %q", gotCfg.Secret, second.IMAPSecret)
+			_, err := svc.Login(context.Background(), LoginRequest{Email: email, Password: "hunter2"})
+			if !errors.Is(err, ErrInvalidCredentials) {
+				t.Fatalf("Login(%q) error = %v, want ErrInvalidCredentials", email, err)
+			}
+			if cs.lookups() != 0 || res.calls() != 0 || dials != 0 {
+				t.Fatalf("Login(%q): %d user lookups, %d resolver calls, %d dials; want none", email, cs.lookups(), res.calls(), dials)
+			}
+		})
 	}
 }
 
@@ -232,13 +195,7 @@ func TestServiceLogin_ConcurrentPendingLoginMap(t *testing.T) {
 	users := make([]userSecret, n)
 
 	for i := 0; i < n; i++ {
-		req := LoginRequest{
-			IMAPHost:     "imap.example.com",
-			IMAPPort:     993,
-			IMAPTLSMode:  imap.TLSModeTLS,
-			IMAPUsername: fmt.Sprintf("concurrent-user-%d@example.com", i),
-			IMAPSecret:   "hunter2",
-		}
+		req := LoginRequest{Email: fmt.Sprintf("concurrent-user-%d@example.com", i), Password: "hunter2"}
 		result, err := svc.Login(context.Background(), req)
 		if err != nil {
 			t.Fatalf("Login (setup user %d): %v", i, err)
@@ -262,13 +219,7 @@ func TestServiceLogin_ConcurrentPendingLoginMap(t *testing.T) {
 		go func(i int) {
 			defer wg.Done()
 
-			req := LoginRequest{
-				IMAPHost:     "imap.example.com",
-				IMAPPort:     993,
-				IMAPTLSMode:  imap.TLSModeTLS,
-				IMAPUsername: fmt.Sprintf("concurrent-user-%d@example.com", i),
-				IMAPSecret:   "hunter2",
-			}
+			req := LoginRequest{Email: fmt.Sprintf("concurrent-user-%d@example.com", i), Password: "hunter2"}
 			_, err := svc.Login(context.Background(), req)
 			var twoFactor *ErrTwoFactorRequired
 			if !errors.As(err, &twoFactor) {
@@ -277,7 +228,7 @@ func TestServiceLogin_ConcurrentPendingLoginMap(t *testing.T) {
 			}
 
 			code := currentTOTPCode(t, users[i].secret)
-			session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, code)
+			session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, code, netip.Addr{})
 			if err != nil {
 				t.Errorf("CompleteTwoFactorLogin (goroutine %d) error = %v, want nil", i, err)
 				return
@@ -382,10 +333,10 @@ func TestServiceCurrentUser_MissingOrExpiredSession(t *testing.T) {
 func sampleAccountConfig() AccountConfig {
 	return AccountConfig{
 		IMAP: IMAPConnectionConfig{
-			Host:     "mail.hobby.example",
+			Host:     "mail.example.org",
 			Port:     993,
 			TLSMode:  imap.TLSModeTLS,
-			Username: "alice@hobby.example",
+			Username: "alice@example.org",
 			Secret:   "hunter3",
 		},
 	}
@@ -399,9 +350,7 @@ func TestServiceListAccounts_ScopedToCaller(t *testing.T) {
 		t.Fatalf("Login (alice): %v", err)
 	}
 
-	bobReq := sampleLoginRequest()
-	bobReq.IMAPHost = "imap.bob.example"
-	bobReq.IMAPUsername = "bob@bob.example"
+	bobReq := LoginRequest{Email: "bob@example.org", Password: "hunter2"}
 	bob, err := svc.Login(context.Background(), bobReq)
 	if err != nil {
 		t.Fatalf("Login (bob): %v", err)
@@ -427,7 +376,7 @@ func TestServiceListAccounts_ScopedToCaller(t *testing.T) {
 		t.Fatalf("len(bob's accounts) = %d, want 1 (primary only) -- must not see alice's accounts", len(bobAccounts))
 	}
 	for _, a := range bobAccounts {
-		if a.IMAPUsername == "alice@hobby.example" {
+		if a.IMAPUsername == "alice@example.org" {
 			t.Fatalf("bob's account list leaked alice's added account: %+v", a)
 		}
 	}
@@ -473,8 +422,8 @@ func TestServiceAddAccount_ValidatesLiveBeforeSaving(t *testing.T) {
 
 		cfg := sampleAccountConfig()
 		cfg.SMTP = &SMTPConnectionConfig{
-			Host: "mail.hobby.example", Port: 587, TLSMode: imap.TLSModeStartTLS,
-			Username: "alice@hobby.example", Secret: "hunter3",
+			Host: "mail.example.org", Port: 587, TLSMode: imap.TLSModeStartTLS,
+			Username: "alice@example.org", Secret: "hunter3",
 		}
 
 		_, err := svc.AddAccount(context.Background(), userID, cfg)
@@ -498,8 +447,8 @@ func TestServiceAddAccount_ValidatesLiveBeforeSaving(t *testing.T) {
 
 		cfg := sampleAccountConfig()
 		cfg.SMTP = &SMTPConnectionConfig{
-			Host: "mail.hobby.example", Port: 587, TLSMode: imap.TLSModeStartTLS,
-			Username: "alice@hobby.example", Secret: "smtp-secret",
+			Host: "mail.example.org", Port: 587, TLSMode: imap.TLSModeStartTLS,
+			Username: "alice@example.org", Secret: "smtp-secret",
 		}
 
 		summary, err := svc.AddAccount(context.Background(), userID, cfg)
@@ -679,6 +628,238 @@ func TestServiceUpdateCredentials_StillIncorrectRejectedNoPartialWrite(t *testin
 	}
 	if string(after.IMAPSecretEncrypted) != string(before.IMAPSecretEncrypted) {
 		t.Fatalf("stored IMAP secret changed despite rejected update -- no partial write allowed")
+	}
+}
+
+// fullAccountConfig is sampleAccountConfig with SMTP and Sieve configured
+// too, so the credentials-update tests can check what happens to the
+// protocols a request leaves out.
+func fullAccountConfig() AccountConfig {
+	cfg := sampleAccountConfig()
+	cfg.SMTP = &SMTPConnectionConfig{
+		Host:     "smtp.example.org",
+		Port:     587,
+		TLSMode:  imap.TLSModeStartTLS,
+		Username: "alice@example.org",
+		Secret:   "smtp-hunter3",
+	}
+	cfg.Sieve = &SieveConnectionConfig{
+		Host:     "sieve.example.org",
+		Port:     4190,
+		TLSMode:  imap.TLSModeStartTLS,
+		Username: "alice@example.org",
+		Secret:   "sieve-hunter3",
+	}
+	return cfg
+}
+
+// decryptSecret decrypts one stored secret, failing the test on error.
+func decryptSecret(t *testing.T, svc *service, encrypted []byte) string {
+	t.Helper()
+	plain, err := svc.encryptor.Decrypt(encrypted)
+	if err != nil {
+		t.Fatalf("Decrypt: %v", err)
+	}
+	return string(plain)
+}
+
+// TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets covers
+// review finding B10: a request that only fixes the IMAP password (the
+// frontend sends smtp: null and sieve: null when those toggles are off)
+// must leave the stored SMTP and Sieve secrets in place.
+func TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets(t *testing.T) {
+	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
+
+	login, err := svc.Login(context.Background(), sampleLoginRequest())
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	userID := login.Session.UserID
+
+	added, err := svc.AddAccount(context.Background(), userID, fullAccountConfig())
+	if err != nil {
+		t.Fatalf("AddAccount: %v", err)
+	}
+
+	smtpCalled, sieveCalled := false, false
+	svc.connectSMTP = func(ctx context.Context, cfg smtp.SMTPConfig) error {
+		smtpCalled = true
+		return nil
+	}
+	svc.connectSieve = func(ctx context.Context, cfg sieve.SieveConfig) error {
+		sieveCalled = true
+		return nil
+	}
+
+	update := sampleAccountConfig() // IMAP only: SMTP and Sieve are nil
+	update.IMAP.Secret = "new-hunter4"
+	if err := svc.UpdateCredentials(context.Background(), userID, added.ID, update); err != nil {
+		t.Fatalf("UpdateCredentials: %v", err)
+	}
+	if smtpCalled || sieveCalled {
+		t.Errorf("omitted protocols were live-checked (smtp=%v, sieve=%v), want no check", smtpCalled, sieveCalled)
+	}
+
+	stored, err := fs.GetMailAccount(context.Background(), userID, added.ID)
+	if err != nil {
+		t.Fatalf("GetMailAccount: %v", err)
+	}
+	if got := decryptSecret(t, svc, stored.IMAPSecretEncrypted); got != "new-hunter4" {
+		t.Errorf("IMAP secret = %q, want %q", got, "new-hunter4")
+	}
+	if stored.SMTPSecretEncrypted == nil {
+		t.Fatalf("SMTP secret was wiped by an IMAP-only update")
+	}
+	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted); got != "smtp-hunter3" {
+		t.Errorf("SMTP secret = %q, want the original %q", got, "smtp-hunter3")
+	}
+	if stored.SieveSecretEncrypted == nil {
+		t.Fatalf("Sieve secret was wiped by an IMAP-only update")
+	}
+	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted); got != "sieve-hunter3" {
+		t.Errorf("Sieve secret = %q, want the original %q", got, "sieve-hunter3")
+	}
+}
+
+// TestServiceUpdateCredentials_ChecksStoredConnectionDetails covers the
+// second half of B10: only the secret is stored, so the live check must
+// dial the STORED host, port, TLS mode and username. A request pointing at
+// a server that accepts any password must not get a junk secret stored.
+func TestServiceUpdateCredentials_ChecksStoredConnectionDetails(t *testing.T) {
+	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
+
+	login, err := svc.Login(context.Background(), sampleLoginRequest())
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	userID := login.Session.UserID
+
+	original := fullAccountConfig()
+	added, err := svc.AddAccount(context.Background(), userID, original)
+	if err != nil {
+		t.Fatalf("AddAccount: %v", err)
+	}
+
+	var gotIMAP imap.SessionConfig
+	var gotSMTP smtp.SMTPConfig
+	var gotSieve sieve.SieveConfig
+	svc.connectIMAP = func(ctx context.Context, cfg imap.SessionConfig) error {
+		gotIMAP = cfg
+		return nil
+	}
+	svc.connectSMTP = func(ctx context.Context, cfg smtp.SMTPConfig) error {
+		gotSMTP = cfg
+		return nil
+	}
+	svc.connectSieve = func(ctx context.Context, cfg sieve.SieveConfig) error {
+		gotSieve = cfg
+		return nil
+	}
+
+	update := AccountConfig{
+		IMAP: IMAPConnectionConfig{
+			Host: "accept-anything.example.net", Port: 143, TLSMode: imap.TLSModeNone,
+			Username: "bob@example.net", Secret: "new-imap",
+		},
+		SMTP: &SMTPConnectionConfig{
+			Host: "accept-anything.example.net", Port: 25, TLSMode: imap.TLSModeNone,
+			Username: "bob@example.net", Secret: "new-smtp",
+		},
+		Sieve: &SieveConnectionConfig{
+			Host: "accept-anything.example.net", Port: 2000, TLSMode: imap.TLSModeNone,
+			Username: "bob@example.net", Secret: "new-sieve",
+		},
+	}
+	if err := svc.UpdateCredentials(context.Background(), userID, added.ID, update); err != nil {
+		t.Fatalf("UpdateCredentials: %v", err)
+	}
+
+	wantIMAP := imap.SessionConfig{
+		AccountID: added.ID, Host: original.IMAP.Host, Port: original.IMAP.Port,
+		TLSMode: original.IMAP.TLSMode, Username: original.IMAP.Username, Secret: "new-imap",
+	}
+	if !reflect.DeepEqual(gotIMAP, wantIMAP) { // Dial is nil: no dial policy here
+		t.Errorf("IMAP check got %+v, want the stored details %+v", gotIMAP, wantIMAP)
+	}
+	wantSMTP := smtp.SMTPConfig{
+		Host: original.SMTP.Host, Port: original.SMTP.Port, TLSMode: original.SMTP.TLSMode,
+		Username: original.SMTP.Username, Secret: "new-smtp",
+	}
+	if !reflect.DeepEqual(gotSMTP, wantSMTP) {
+		t.Errorf("SMTP check got %+v, want the stored details %+v", gotSMTP, wantSMTP)
+	}
+	wantSieve := sieve.SieveConfig{
+		Host: original.Sieve.Host, Port: original.Sieve.Port, TLSMode: original.Sieve.TLSMode,
+		Username: original.Sieve.Username, Secret: "new-sieve",
+	}
+	if !reflect.DeepEqual(gotSieve, wantSieve) {
+		t.Errorf("Sieve check got %+v, want the stored details %+v", gotSieve, wantSieve)
+	}
+
+	stored, err := fs.GetMailAccount(context.Background(), userID, added.ID)
+	if err != nil {
+		t.Fatalf("GetMailAccount: %v", err)
+	}
+	if stored.IMAPHost != original.IMAP.Host || stored.IMAPUsername != original.IMAP.Username {
+		t.Errorf("stored IMAP host/username = %q/%q, want unchanged %q/%q",
+			stored.IMAPHost, stored.IMAPUsername, original.IMAP.Host, original.IMAP.Username)
+	}
+	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted); got != "new-smtp" {
+		t.Errorf("SMTP secret = %q, want %q", got, "new-smtp")
+	}
+	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted); got != "new-sieve" {
+		t.Errorf("Sieve secret = %q, want %q", got, "new-sieve")
+	}
+}
+
+// TestServiceUpdateCredentials_ProtocolNotConfiguredRejected: a secret
+// for a protocol the account has no stored host for can't be checked
+// against stored details, so it is rejected and nothing is written.
+func TestServiceUpdateCredentials_ProtocolNotConfiguredRejected(t *testing.T) {
+	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
+
+	login, err := svc.Login(context.Background(), sampleLoginRequest())
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	userID := login.Session.UserID
+
+	added, err := svc.AddAccount(context.Background(), userID, sampleAccountConfig()) // IMAP only
+	if err != nil {
+		t.Fatalf("AddAccount: %v", err)
+	}
+	before, err := fs.GetMailAccount(context.Background(), userID, added.ID)
+	if err != nil {
+		t.Fatalf("GetMailAccount: %v", err)
+	}
+
+	tests := []struct {
+		name   string
+		update func(*AccountConfig)
+	}{
+		{"smtp", func(c *AccountConfig) { c.SMTP = fullAccountConfig().SMTP }},
+		{"sieve", func(c *AccountConfig) { c.Sieve = fullAccountConfig().Sieve }},
+	}
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			update := sampleAccountConfig()
+			update.IMAP.Secret = "new-hunter4"
+			tc.update(&update)
+
+			err := svc.UpdateCredentials(context.Background(), userID, added.ID, update)
+			var invalid *ErrInvalidAccount
+			if !errors.As(err, &invalid) {
+				t.Fatalf("UpdateCredentials error = %v, want *ErrInvalidAccount", err)
+			}
+			after, err := fs.GetMailAccount(context.Background(), userID, added.ID)
+			if err != nil {
+				t.Fatalf("GetMailAccount: %v", err)
+			}
+			if string(after.IMAPSecretEncrypted) != string(before.IMAPSecretEncrypted) ||
+				after.SMTPSecretEncrypted != nil || after.SieveSecretEncrypted != nil {
+				t.Fatalf("rejected update wrote secrets")
+			}
+		})
 	}
 }
 
@@ -1024,13 +1205,7 @@ func TestServiceListRecoveryActions_RestrictedToAdministrators(t *testing.T) {
 	}
 	promoteToAdministrator(fs, adminLogin.Session.UserID)
 
-	nonAdminLogin, err := svc.Login(context.Background(), LoginRequest{
-		IMAPHost:     "imap.example.com",
-		IMAPPort:     993,
-		IMAPTLSMode:  imap.TLSModeTLS,
-		IMAPUsername: "bob@example.com",
-		IMAPSecret:   "hunter2",
-	})
+	nonAdminLogin, err := svc.Login(context.Background(), LoginRequest{Email: "bob@example.com", Password: "hunter2"})
 	if err != nil {
 		t.Fatalf("Login (non-admin): %v", err)
 	}
@@ -1070,7 +1245,7 @@ func TestServiceCompleteTwoFactorLogin_ValidTOTPCode(t *testing.T) {
 		t.Fatalf("Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret))
+	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{})
 	if err != nil {
 		t.Fatalf("CompleteTwoFactorLogin: %v", err)
 	}
@@ -1093,7 +1268,7 @@ func TestServiceCompleteTwoFactorLogin_WrongCodeRejected(t *testing.T) {
 		t.Fatalf("Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, "000000")
+	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, "000000", netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(wrong code) error = %v, want ErrInvalidCredentials", err)
 	}
@@ -1102,7 +1277,7 @@ func TestServiceCompleteTwoFactorLogin_WrongCodeRejected(t *testing.T) {
 func TestServiceCompleteTwoFactorLogin_UnknownOrExpiredToken(t *testing.T) {
 	svc, _ := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
 
-	_, err := svc.CompleteTwoFactorLogin(context.Background(), "never-issued-token", "123456")
+	_, err := svc.CompleteTwoFactorLogin(context.Background(), "never-issued-token", "123456", netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(unknown token) error = %v, want ErrInvalidCredentials", err)
 	}
@@ -1124,7 +1299,7 @@ func TestServiceCompleteTwoFactorLogin_RecoveryCodeSingleUseConsumption(t *testi
 		t.Fatalf("Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode)
+	session, err := svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode, netip.Addr{})
 	if err != nil {
 		t.Fatalf("CompleteTwoFactorLogin(recovery code): %v", err)
 	}
@@ -1139,7 +1314,7 @@ func TestServiceCompleteTwoFactorLogin_RecoveryCodeSingleUseConsumption(t *testi
 		t.Fatalf("second Login error = %v, want *ErrTwoFactorRequired", err)
 	}
 
-	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode)
+	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, firstCode, netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(reused recovery code) error = %v, want ErrInvalidCredentials", err)
 	}
@@ -1164,8 +1339,32 @@ func TestServiceCompleteTwoFactorLogin_PendingTokenExpires(t *testing.T) {
 
 	svc.now = func() time.Time { return base.Add(pendingLoginTTL + time.Second) }
 
-	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret))
+	_, err = svc.CompleteTwoFactorLogin(context.Background(), twoFactor.PendingLoginToken, currentTOTPCode(t, secret), netip.Addr{})
 	if !errors.Is(err, ErrInvalidCredentials) {
 		t.Fatalf("CompleteTwoFactorLogin(expired token) error = %v, want ErrInvalidCredentials", err)
+	}
+}
+
+func TestServiceGetUser(t *testing.T) {
+	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
+	ctx := context.Background()
+	user, _, err := fs.CreateUserWithPrimaryAccount(ctx, MailAccount{IMAPHost: "imap.example.com", IMAPUsername: "test"})
+	if err != nil {
+		t.Fatalf("CreateUserWithPrimaryAccount: %v", err)
+	}
+	if err := fs.SetSignInAddress(ctx, user.ID, "test@example.com"); err != nil {
+		t.Fatalf("SetSignInAddress: %v", err)
+	}
+
+	got, err := svc.GetUser(ctx, user.ID)
+	if err != nil {
+		t.Fatalf("GetUser: %v", err)
+	}
+	if got.SignInAddress == nil || *got.SignInAddress != "test@example.com" {
+		t.Errorf("SignInAddress = %v, want %q", got.SignInAddress, "test@example.com")
+	}
+
+	if _, err := svc.GetUser(ctx, "no-such-user"); !errors.Is(err, ErrUserNotFound) {
+		t.Errorf("GetUser(unknown) error = %v, want ErrUserNotFound", err)
 	}
 }

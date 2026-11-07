@@ -3,6 +3,8 @@ package sieve
 import (
 	"context"
 	"errors"
+	"fmt"
+	"net"
 	"runtime"
 	"strconv"
 	"strings"
@@ -221,4 +223,250 @@ func goroutineCountSettled(t *testing.T) int {
 		last = current
 	}
 	return last
+}
+
+// TestConnect_HostileGreeting proves the B1 fix: a server-supplied literal
+// length or line length beyond the caps makes connect() return an error
+// instead of allocating the claimed size (which used to crash the whole
+// process with a makeslice panic or a fatal out-of-memory), while a literal
+// or line of exactly the allowed size still connects.
+func TestConnect_HostileGreeting(t *testing.T) {
+	tests := []struct {
+		name    string
+		raw     string
+		wantErr bool
+	}{
+		{
+			name:    "huge literal length",
+			raw:     "\"IMPLEMENTATION\" {99999999999999}\r\n",
+			wantErr: true,
+		},
+		{
+			// Above Go's maximum allocation: make() panics with
+			// "makeslice: len out of range" on the unfixed client.
+			name:    "literal length beyond max allocation",
+			raw:     "\"IMPLEMENTATION\" {999999999999999}\r\n",
+			wantErr: true,
+		},
+		{
+			name:    "literal length overflowing int64",
+			raw:     "\"IMPLEMENTATION\" {999999999999999999999999}\r\n",
+			wantErr: true,
+		},
+		{
+			name:    "literal one byte over the cap",
+			raw:     fmt.Sprintf("\"IMPLEMENTATION\" {%d+}\r\n%s\r\n", maxLiteralSize+1, strings.Repeat("a", maxLiteralSize+1)),
+			wantErr: true,
+		},
+		{
+			name:    "literal of exactly the cap",
+			raw:     fmt.Sprintf("\"IMPLEMENTATION\" {%d+}\r\n%s\r\n", maxLiteralSize, strings.Repeat("a", maxLiteralSize)),
+			wantErr: false,
+		},
+		{
+			name:    "line one byte over the cap",
+			raw:     strings.Repeat("a", maxLineSize+1) + "\r\n",
+			wantErr: true,
+		},
+		{
+			name:    "line far over the cap without a newline",
+			raw:     strings.Repeat("a", 4*maxLineSize),
+			wantErr: true,
+		},
+		{
+			name:    "line of exactly the cap",
+			raw:     `"X-PAD" "` + strings.Repeat("a", maxLineSize-len(`"X-PAD" ""`)) + "\"\r\n",
+			wantErr: false,
+		},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newFakeSieveServer(t, withSieveRawGreeting(tt.raw))
+			defer srv.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			c, caps, err := connect(ctx, testSieveConfig(srv.Addr()))
+			if tt.wantErr {
+				if err == nil {
+					closeErr := c.Close()
+					t.Fatalf("connect() error = nil (close: %v), want an error", closeErr)
+				}
+				if isCtxErr(err) {
+					t.Fatalf("connect() error = %v, want an immediate protocol error, not a timeout", err)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatalf("connect() error = %v, want nil", err)
+			}
+			defer c.Close()
+			if !caps["SIEVE"] {
+				t.Fatalf("connect() caps = %+v, want SIEVE capability present", caps)
+			}
+		})
+	}
+}
+
+// TestConnect_SilentServerTimesOut proves a server that accepts TCP and
+// never greets cannot hold connect() forever, even with a context that has
+// no deadline: the handshake timeout ends it with ErrUnavailable.
+func TestConnect_SilentServerTimesOut(t *testing.T) {
+	old := connectTimeout
+	connectTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { connectTimeout = old })
+
+	srv := newFakeSieveServer(t, withSieveSilent())
+	defer srv.Close()
+
+	type outcome struct {
+		c   *conn
+		err error
+	}
+	done := make(chan outcome, 1)
+	start := time.Now()
+	go func() {
+		c, _, err := connect(context.Background(), testSieveConfig(srv.Addr()))
+		done <- outcome{c, err}
+	}()
+
+	select {
+	case o := <-done:
+		if o.err == nil {
+			closeErr := o.c.Close()
+			t.Fatalf("connect() error = nil (close: %v), want a timeout error", closeErr)
+		}
+		var target *ErrUnavailable
+		if !errors.As(o.err, &target) {
+			t.Fatalf("connect() error = %v, want errors.As match for *ErrUnavailable", o.err)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("connect() took %v, want about the 200ms handshake timeout", elapsed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("connect() still blocked after 5s against a silent server, want it to time out")
+	}
+}
+
+// TestAwaitConn_RecoversPanic proves a panic inside the I/O goroutine comes
+// back to the caller as an error instead of killing the process.
+func TestAwaitConn_RecoversPanic(t *testing.T) {
+	client, server := net.Pipe()
+	defer server.Close()
+	c := newConn(client)
+	defer c.Close()
+
+	_, err := awaitConn(context.Background(), c, func(*conn) (int, error) {
+		panic("boom")
+	})
+	if err == nil {
+		t.Fatalf("awaitConn() error = nil, want the recovered panic as an error")
+	}
+	if !strings.Contains(err.Error(), "boom") {
+		t.Fatalf("awaitConn() error = %v, want it to mention the panic value", err)
+	}
+}
+
+// TestListScripts_ResponseTooLarge proves a whole response is bounded: a
+// server answering LISTSCRIPTS with endless valid data lines (and never a
+// status line) makes the command fail with errResponseTooLarge, by line
+// count for short lines and by total bytes for long ones, instead of
+// growing the client's memory without limit.
+func TestListScripts_ResponseTooLarge(t *testing.T) {
+	tests := []struct {
+		name string
+		line string
+	}{
+		{name: "endless short lines", line: `"script"`},
+		{name: "endless long lines", line: `"` + strings.Repeat("a", maxLineSize-2) + `"`},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			srv := newFakeSieveServer(t, withSieveFloodCommand("LISTSCRIPTS", tt.line))
+			defer srv.Close()
+
+			ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+			defer cancel()
+
+			_, err := (&Client{}).ListScripts(ctx, testSieveConfig(srv.Addr()))
+			if !errors.Is(err, errResponseTooLarge) {
+				t.Fatalf("ListScripts() error = %v, want errors.Is errResponseTooLarge", err)
+			}
+		})
+	}
+}
+
+// TestListScripts_SilentServerTimesOut proves every command after connect
+// carries its own I/O deadline: a server that goes silent after the
+// greeting and AUTHENTICATE makes LISTSCRIPTS fail with ErrUnavailable
+// within commandTimeout, even with a context that has no deadline.
+func TestListScripts_SilentServerTimesOut(t *testing.T) {
+	old := commandTimeout
+	commandTimeout = 200 * time.Millisecond
+	t.Cleanup(func() { commandTimeout = old })
+
+	srv := newFakeSieveServer(t, withSieveHangCommand("LISTSCRIPTS"))
+	defer srv.Close()
+
+	done := make(chan error, 1)
+	start := time.Now()
+	go func() {
+		_, err := (&Client{}).ListScripts(context.Background(), testSieveConfig(srv.Addr()))
+		done <- err
+	}()
+
+	select {
+	case err := <-done:
+		var target *ErrUnavailable
+		if !errors.As(err, &target) {
+			t.Fatalf("ListScripts() error = %v, want errors.As match for *ErrUnavailable", err)
+		}
+		if elapsed := time.Since(start); elapsed > 2*time.Second {
+			t.Fatalf("ListScripts() took %v, want about the 200ms command timeout", elapsed)
+		}
+	case <-time.After(5 * time.Second):
+		t.Fatalf("ListScripts() still blocked after 5s against a silent server, want it to time out")
+	}
+}
+
+// TestGetScript_MaxSizeScriptFits proves the response bounds still admit a
+// script of exactly maxLiteralSize bytes.
+func TestGetScript_MaxSizeScriptFits(t *testing.T) {
+	content := strings.Repeat("a", maxLiteralSize)
+	srv := newFakeSieveServer(t, withSieveScripts(map[string]string{"big": content}, "big"))
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+
+	got, err := (&Client{}).GetScript(ctx, testSieveConfig(srv.Addr()), "big")
+	if err != nil {
+		t.Fatalf("GetScript() error = %v, want nil", err)
+	}
+	if len(got.Content) != maxLiteralSize || !got.Active {
+		t.Fatalf("GetScript() = %d bytes, active %v; want %d bytes, active true", len(got.Content), got.Active, maxLiteralSize)
+	}
+}
+
+// TestResponseCode covers the RFC 5804 §1.3 response code carried into
+// ScriptRejected.Code, so the API can tell a missing script (NONEXISTENT,
+// 404) from any other refusal (422).
+func TestResponseCode(t *testing.T) {
+	for line, want := range map[string]string{
+		`NO (NONEXISTENT) "There is no script by that name"`: "NONEXISTENT",
+		`NO (nonexistent) "lower case"`:                      "NONEXISTENT",
+		`NO (QUOTA/MAXSIZE) "Script too large"`:              "QUOTA/MAXSIZE",
+		`NO (TAG "a1") "tagged"`:                             "TAG",
+		`NO "Syntax error"`:                                  "",
+		`NO`:                                                 "",
+		`OK`:                                                 "",
+		`NO (unterminated`:                                   "",
+	} {
+		if got := responseCode(line); got != want {
+			t.Errorf("responseCode(%q) = %q, want %q", line, got, want)
+		}
+	}
 }

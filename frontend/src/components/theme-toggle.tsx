@@ -29,11 +29,12 @@ export function ThemeToggle() {
     <Button
       type="button"
       variant="ghost"
-      size="icon-sm"
+      size="sm"
       onClick={() => setTheme(next)}
       aria-label={`Theme: ${LABEL[theme]}. Switch to ${LABEL[next]}.`}
     >
       <Icon aria-hidden="true" />
+      Theme
     </Button>
   )
 }

@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { useFolderActions } from '@/hooks/use-folder-actions'
+import { useFolderActions, type FolderMutationOutcome } from '@/hooks/use-folder-actions'
 import { ApiError } from '@/lib/api'
 import type { ApiErrorCode } from '@/lib/api-types'
 
@@ -58,7 +58,7 @@ describe('useFolderActions', () => {
     const refetch = vi.fn()
     const { result } = renderHook(() => useFolderActions('acct-1', refetch))
 
-    let pending: Promise<boolean> = Promise.resolve(false)
+    let pending: Promise<FolderMutationOutcome> = Promise.resolve({ ok: true })
     act(() => {
       pending = result.current.renameFolder('Receipts', 'Receipts 2026')
     })
@@ -86,8 +86,8 @@ describe('useFolderActions', () => {
     const { result } = renderHook(() => useFolderActions('acct-1', refetch))
 
     await act(async () => {
-      const ok = await result.current.renameFolder('INBOX', 'My Inbox')
-      expect(ok).toBe(false)
+      const outcome = await result.current.renameFolder('INBOX', 'My Inbox')
+      expect(outcome.ok).toBe(false)
     })
 
     expect(result.current.state).toEqual({
@@ -118,7 +118,7 @@ describe('useFolderActions', () => {
   it('error -> pending -> idle on retry (e.g. after fixing a conflicting name)', async () => {
     vi.mocked(createFolder)
       .mockRejectedValueOnce(folderApiError('conflict', 'already exists'))
-      .mockResolvedValueOnce({ name: 'Receipts 2', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 })
+      .mockResolvedValueOnce({ name: 'Receipts 2', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 })
     vi.mocked(subscribeFolder).mockResolvedValue(undefined)
     const refetch = vi.fn()
     const { result } = renderHook(() => useFolderActions('acct-1', refetch))
@@ -134,8 +134,8 @@ describe('useFolderActions', () => {
     })
 
     await act(async () => {
-      const ok = await result.current.createFolder('', 'Receipts 2')
-      expect(ok).toBe(true)
+      const outcome = await result.current.createFolder('', 'Receipts 2')
+      expect(outcome.ok).toBe(true)
     })
 
     expect(result.current.state).toEqual({ status: 'idle' })
@@ -166,6 +166,7 @@ describe('useFolderActions', () => {
       uidValidity: 1,
       exists: 0,
       unseen: 0,
+      uidNext: 1,
     })
     vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
     const { result } = renderHook(() => useFolderActions('acct-1', vi.fn()))
@@ -187,14 +188,15 @@ describe('useFolderActions', () => {
       uidValidity: 1,
       exists: 0,
       unseen: 0,
+      uidNext: 1,
     })
     vi.mocked(subscribeFolder).mockRejectedValueOnce(new Error('subscribe unsupported'))
     const refetch = vi.fn()
     const { result } = renderHook(() => useFolderActions('acct-1', refetch))
 
     await act(async () => {
-      const ok = await result.current.createFolder('', 'Receipts')
-      expect(ok).toBe(true)
+      const outcome = await result.current.createFolder('', 'Receipts')
+      expect(outcome.ok).toBe(true)
     })
 
     expect(result.current.state).toEqual({ status: 'idle' })
@@ -207,8 +209,8 @@ describe('useFolderActions', () => {
     const { result } = renderHook(() => useFolderActions('acct-1', refetch))
 
     await act(async () => {
-      const ok = await result.current.subscribeFolder('Receipts')
-      expect(ok).toBe(true)
+      const outcome = await result.current.subscribeFolder('Receipts')
+      expect(outcome.ok).toBe(true)
     })
 
     expect(subscribeFolder).toHaveBeenCalledWith('acct-1', 'Receipts')

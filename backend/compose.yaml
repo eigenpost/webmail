@@ -1,0 +1,49 @@
+# The backend with hot reload (air) on :8080. `make up` runs `migrate` first.
+name: imapio-backend
+
+services:
+  migrate:
+    profiles: [tools]
+    image: migrate/migrate:v4.20.1
+    volumes:
+      - ./migrations:/migrations:ro
+    networks: [imapio]
+    command: ["-path=/migrations", "-database=postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable", "up"]
+
+  backend:
+    image: imapio-go
+    build:
+      context: ../docker
+      dockerfile: go.Dockerfile
+    environment:
+      IMAPIO_ADDR: ":8080"
+      IMAPIO_DATABASE_URL: postgres://imapio:imapio@postgres:5432/imapio?sslmode=disable
+      # Throwaway dev key; it encrypts only this stack's disposable data.
+      IMAPIO_MASTER_KEY: n5GnWrxpKgbQa+8Yr4ji9sCI3LucCFTRj2IibUNGvOU=
+      IMAPIO_COOKIE_SECURE: "false"
+      # Access lists and mail servers (spec 016); read at start.
+      IMAPIO_CONFIG: /src/imapio.dev.yaml
+    volumes:
+      - .:/src
+      - go-mod:/go/pkg/mod
+      - go-build:/root/.cache/go-build
+      - air-tmp:/src/tmp
+    ports:
+      - "8080:8080"
+    networks: [imapio]
+    command: ["air", "-c", ".air.toml"]
+
+networks:
+  imapio:
+    name: imapio
+    external: true
+
+volumes:
+  air-tmp:
+  # Shared Go caches, created by make.
+  go-mod:
+    name: imapio-go-mod
+    external: true
+  go-build:
+    name: imapio-go-build
+    external: true

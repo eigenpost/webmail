@@ -1,19 +1,17 @@
 /**
- * `AppSidebar` is Imapio's one real sidebar: a slim, permanent icon-only rail (no
- * expand/collapse mechanic — every button is always icon-sized, every button carries
- * its own hover tooltip for its name). The earlier "sidebar-09 mail block" adoption
- * nested three `<Sidebar>`s (an outer `collapsible="icon"` wrapper whose collapse
- * state nothing ever read or toggled, plus two inner `collapsible="none"` panels — a
- * generic icon rail and a separate wide folder-name-list panel — that were visually
- * near-identical and both effectively fixed-width): three components doing the work
- * of one, with the outer one not actually doing anything, and folder names taking up
- * their own whole panel. Here, folders (`folder-list.tsx`) are rail icons themselves;
- * `message-list.tsx` shows the selected folder's actual name as its header now that
- * the rail itself never shows text.
+ * `AppSidebar` is Imapio's one sidebar, shadcn's `collapsible="icon"`. From 768 px,
+ * collapsed (the default) it is a slim icon rail whose buttons carry hover tooltips for
+ * their names; expanded (the trigger at the bottom of the rail, or Ctrl/Cmd+B) it shows
+ * each folder's name and unread count and the labels of the other entries, with no
+ * tooltips. Either way it pushes the main area over rather than covering it, and the
+ * primitive remembers the state in its cookie (`lib/sidebar-state.ts` reads it back).
+ * Below 768 px it is the primitive's sheet with labels, opened by the menu button in the
+ * list and message headers and closed again by choosing a folder or compose (spec 015;
+ * Settings and the account menu leave or remount the mailbox). Filters live in Settings.
  */
 import * as React from 'react'
-import { MailIcon, PenSquareIcon } from 'lucide-react'
-import { FiltersButton } from '@/components/filters-button'
+import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'
+import { BrandLogo } from '@/components/brand-logo'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
 import {
@@ -26,42 +24,42 @@ import {
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
+  useSidebar,
 } from '@/components/ui/sidebar'
+import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { cn } from '@/lib/utils'
 
 export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
-  accountId: string
   folders: FolderListProps['folders']
   foldersLoading: FolderListProps['loading']
   foldersError: FolderListProps['error']
   selectedFolder: string | null
+  /** Each folder's URL: folders render as links to it (spec 020 R9). */
+  folderHref?: FolderListProps['folderHref']
   onSelectFolder: (folderName: string) => void
   onCompose: () => void
 }
 
 export function AppSidebar({
-  accountId,
   folders,
   foldersLoading,
   foldersError,
   selectedFolder,
+  folderHref,
   onSelectFolder,
   onCompose,
   ...props
 }: AppSidebarProps) {
+  const { setOpenMobile } = useSidebar()
+  const iconOnly = useIconRail()
+
   return (
-    <Sidebar
-      collapsible="none"
-      className="w-[calc(var(--sidebar-width-icon)+1px)]! border-r"
-      {...props}
-    >
+    <Sidebar collapsible="icon" {...props}>
       <SidebarHeader>
-        <SidebarMenu>
-          <SidebarMenuItem>
-            <SidebarMenuButton size="lg" aria-label="Imapio" className="size-9 cursor-default justify-center p-0">
-              <MailIcon className="size-4" />
-            </SidebarMenuButton>
-          </SidebarMenuItem>
-        </SidebarMenu>
+        {/* Not a button: the logo does nothing, so it takes no tab stop. */}
+        <div className={cn(RAIL_BUTTON, 'flex items-center px-1.5')}>
+          <BrandLogo compact={iconOnly} />
+        </div>
       </SidebarHeader>
 
       <SidebarContent>
@@ -70,12 +68,19 @@ export function AppSidebar({
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  onClick={onCompose}
+                  onClick={() => {
+                    setOpenMobile(false)
+                    onCompose()
+                  }}
                   aria-label="Compose"
-                  tooltip={{ children: 'Compose', hidden: false }}
-                  className="size-9 justify-center bg-primary p-0 text-primary-foreground hover:bg-primary/90"
+                  tooltip={{ children: 'Compose', hidden: !iconOnly }}
+                  className={cn(
+                    RAIL_BUTTON,
+                    'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
+                  )}
                 >
                   <PenSquareIcon />
+                  {!iconOnly && <span>Compose</span>}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -89,25 +94,48 @@ export function AppSidebar({
               loading={foldersLoading}
               error={foldersError}
               selectedFolder={selectedFolder}
-              onSelectFolder={onSelectFolder}
+              folderHref={folderHref}
+              onSelectFolder={(folderName) => {
+                setOpenMobile(false)
+                onSelectFolder(folderName)
+              }}
             />
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupContent>
-            <SidebarMenu>
-              <SidebarMenuItem>
-                <FiltersButton accountId={accountId} />
-              </SidebarMenuItem>
-            </SidebarMenu>
-          </SidebarGroupContent>
-        </SidebarGroup>
       </SidebarContent>
 
       <SidebarFooter>
+        <SidebarToggle />
         <NavUser />
       </SidebarFooter>
     </Sidebar>
+  )
+}
+
+/** The rail's own expand/collapse button. */
+function SidebarToggle() {
+  const { open, isMobile, toggleSidebar } = useSidebar()
+  const iconOnly = useIconRail()
+  if (isMobile) {
+    return null
+  }
+  const label = open ? 'Collapse sidebar' : 'Expand sidebar'
+
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <SidebarMenuButton
+          onClick={toggleSidebar}
+          aria-label={label}
+          aria-expanded={open}
+          tooltip={label}
+          className={cn(RAIL_BUTTON, 'text-sidebar-foreground/70')}
+        >
+          {open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
+          {!iconOnly && <span>Collapse</span>}
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    </SidebarMenu>
   )
 }

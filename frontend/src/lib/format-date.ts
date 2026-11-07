@@ -12,9 +12,40 @@
  * actually sees on their own clock, not UTC.
  */
 
-const TIME_ONLY = new Intl.DateTimeFormat(undefined, { hour: 'numeric', minute: '2-digit' })
-const MONTH_DAY = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric' })
-const MONTH_DAY_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day: 'numeric', year: 'numeric' })
+// A user setting will supply this; until then callers pass nothing.
+/** 12- or 24-hour time; undefined follows the locale. */
+export type Clock = '12h' | '24h'
+
+const formatters = new Map<string, Intl.DateTimeFormat>()
+
+function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const key = `${locale ?? ''}|${JSON.stringify(options)}`
+  let cached = formatters.get(key)
+  if (!cached) {
+    cached = new Intl.DateTimeFormat(locale, options)
+    formatters.set(key, cached)
+  }
+  return cached
+}
+
+/**
+ * The time options every time in this module is printed with. A 24-hour clock pads the
+ * hour ("09:02"), a 12-hour one doesn't ("9:02 AM"). With no clock the locale decides
+ * both the cycle and the padding, as its own short time does (en-GB "09:02", en-US
+ * "9:02 AM"); `hour: 'numeric'` alone would print en-GB as "9:02".
+ */
+export function timeOptions(locale: string | undefined, clock?: Clock): Intl.DateTimeFormatOptions {
+  if (clock) {
+    return {
+      hour: clock === '24h' ? '2-digit' : 'numeric',
+      minute: '2-digit',
+      hourCycle: clock === '24h' ? 'h23' : 'h12',
+    }
+  }
+  const nine = formatter(locale, { timeStyle: 'short' }).formatToParts(new Date(2000, 0, 1, 9))
+  const padded = nine.find((part) => part.type === 'hour')?.value.length === 2
+  return { hour: padded ? '2-digit' : 'numeric', minute: '2-digit' }
+}
 
 /**
  * Formats `dateInput` (a parseable date string, e.g. a message envelope's `date` field)
@@ -23,7 +54,7 @@ const MONTH_DAY_YEAR = new Intl.DateTimeFormat(undefined, { month: 'short', day:
  * fallback behavior for an unparseable envelope date, so a broken/missing date never
  * renders as blank or "Invalid Date".
  */
-export function formatCompactTimestamp(dateInput: string): string {
+export function formatCompactTimestamp(dateInput: string, clock?: Clock): string {
   const parsed = new Date(dateInput)
   if (Number.isNaN(parsed.getTime())) return dateInput
 
@@ -32,8 +63,61 @@ export function formatCompactTimestamp(dateInput: string): string {
     parsed.getFullYear() === now.getFullYear() &&
     parsed.getMonth() === now.getMonth() &&
     parsed.getDate() === now.getDate()
-  if (sameDay) return TIME_ONLY.format(parsed)
+  if (sameDay) return formatter(undefined, timeOptions(undefined, clock)).format(parsed)
 
   const sameYear = parsed.getFullYear() === now.getFullYear()
-  return sameYear ? MONTH_DAY.format(parsed) : MONTH_DAY_YEAR.format(parsed)
+  return sameYear
+    ? formatter(undefined, { month: 'short', day: 'numeric' }).format(parsed)
+    : formatter(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(parsed)
+}
+
+/** Whole local calendar days from `earlier` to `later` (DST-safe). */
+function calendarDaysBetween(earlier: Date, later: Date): number {
+  const a = new Date(earlier.getFullYear(), earlier.getMonth(), earlier.getDate())
+  const b = new Date(later.getFullYear(), later.getMonth(), later.getDate())
+  return Math.round((b.getTime() - a.getTime()) / 86_400_000)
+}
+
+/**
+ * The message pane's date (contract `specs/019-mail-design-pass/contracts/ui.md`):
+ * "Today 11:21", "Yesterday 09:02", weekday and time within the last 6 days ("Tue 14:05"),
+ * day and short month this year ("12 Oct"), else with the year ("12 Oct 2025"). Local
+ * calendar days; times and names per `locale` (default the user's). Unparseable input is
+ * returned unchanged.
+ */
+export function formatMessageDate(date: string, now: Date = new Date(), locale?: string, clock?: Clock): string {
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return date
+
+  const time = formatter(locale, timeOptions(locale, clock)).format(parsed)
+  const days = calendarDaysBetween(parsed, now)
+  if (days === 0) return `Today ${time}`
+  if (days === 1) return `Yesterday ${time}`
+  if (days > 1 && days <= 6) return `${formatter(locale, { weekday: 'short' }).format(parsed)} ${time}`
+  if (parsed.getFullYear() === now.getFullYear()) {
+    return formatter(locale, { day: 'numeric', month: 'short' }).format(parsed)
+  }
+  return formatter(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
+}
+
+/** Full date and time, for a date's `title`. Unparseable input is returned unchanged. */
+export function formatFullDate(date: string, locale?: string, clock?: Clock): string {
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return date
+  return formatter(locale, {
+    weekday: 'long',
+    day: 'numeric',
+    month: 'long',
+    year: 'numeric',
+    ...timeOptions(locale, clock),
+  }).format(parsed)
+}
+
+/** A calendar day (`YYYY-MM-DD`, no time or zone) as "13 Nov 2026" in the local format: the
+ * auto-reply's first and last days (specs/023). Other input is returned unchanged. */
+export function formatCalendarDay(day: string, locale?: string): string {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  if (match === null) return day
+  const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+  return formatter(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
 }

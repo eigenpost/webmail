@@ -76,6 +76,10 @@ func (f *fakeManager) Capabilities(ctx context.Context, cfg sieve.SieveConfig) (
 	panic("fakeManager: CapabilitiesFunc not set")
 }
 
+// noActiveScript is a ListScriptsFunc for PUT and activate, which read the
+// active script first to keep the auto-reply block (specs/023 R2).
+func noActiveScript(sieve.SieveConfig) ([]sieve.ScriptSummary, error) { return nil, nil }
+
 var testAccountSieveConfig = sieve.SieveConfig{
 	AccountID: "acct1",
 	Host:      "sieve.example.com",
@@ -86,15 +90,14 @@ var testAccountSieveConfig = sieve.SieveConfig{
 // fixedSieveConfigResolver always resolves to the same sieve.SieveConfig,
 // regardless of accountID, standing in for G021's real per-account resolver
 // at this handler-test layer.
-func fixedSieveConfigResolver(cfg sieve.SieveConfig) func(accountID string) (sieve.SieveConfig, error) {
-	return func(accountID string) (sieve.SieveConfig, error) {
+func fixedSieveConfigResolver(cfg sieve.SieveConfig) SieveConfigResolver {
+	return func(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 		return cfg, nil
 	}
 }
 
-// notConfiguredResolver simulates config.ResolveSieveAccount finding no
-// Sieve env vars for the account at all.
-func notConfiguredResolver(accountID string) (sieve.SieveConfig, error) {
+// notConfiguredResolver simulates an account that has no Sieve settings.
+func notConfiguredResolver(ctx context.Context, accountID string) (sieve.SieveConfig, error) {
 	return sieve.SieveConfig{}, config.ErrSieveNotConfigured
 }
 
@@ -202,6 +205,7 @@ func TestGetScript_NotFound(t *testing.T) {
 
 func TestPutScript_NoContent(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
 			return nil
 		},
@@ -224,6 +228,7 @@ func TestPutScript_NoContent(t *testing.T) {
 
 func TestPutScript_ScriptRejected(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
 			return &sieve.ScriptRejected{Name: name, Reason: "line 3: syntax error"}
 		},
@@ -288,6 +293,7 @@ func TestDeleteScript_ActiveScriptRejected(t *testing.T) {
 
 func TestActivateScript_NoContent(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {
 			return nil
 		},
@@ -327,6 +333,7 @@ func TestActivateScript_Deactivate(t *testing.T) {
 
 func TestActivateScript_Rejected(t *testing.T) {
 	manager := &fakeManager{
+		ListScriptsFunc: noActiveScript,
 		SetActiveFunc: func(cfg sieve.SieveConfig, name string) error {
 			return &sieve.ScriptRejected{Name: name, Reason: "internal error"}
 		},
@@ -400,9 +407,9 @@ func TestSieveEndpoints_ErrorMapping(t *testing.T) {
 			wantCode:   "imap_unavailable",
 		},
 		{
-			name:       "ErrReauthRequired maps to 401 reauth_required",
+			name:       "ErrReauthRequired maps to 409 reauth_required",
 			err:        &sieve.ErrReauthRequired{Err: errNewForTest("authentication failed")},
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusConflict,
 			wantCode:   "reauth_required",
 		},
 		{
@@ -411,11 +418,30 @@ func TestSieveEndpoints_ErrorMapping(t *testing.T) {
 			wantStatus: http.StatusNotFound,
 			wantCode:   "unsupported_extension",
 		},
+		{
+			name:       "ScriptRejected with NONEXISTENT maps to 404 not_found",
+			err:        &sieve.ScriptRejected{Name: "my-filters", Reason: "no such script", Code: "NONEXISTENT"},
+			wantStatus: http.StatusNotFound,
+			wantCode:   "not_found",
+		},
+		{
+			name:       "other ScriptRejected maps to 422 script_rejected",
+			err:        &sieve.ScriptRejected{Name: "my-filters", Reason: "syntax error"},
+			wantStatus: http.StatusUnprocessableEntity,
+			wantCode:   "script_rejected",
+		},
+		{
+			name:       "unclassified error maps to 500 internal_error",
+			err:        errNewForTest("sieve: connect: unknown TLS mode \"bogus\""),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
+		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			manager := &fakeManager{
+				ListScriptsFunc: noActiveScript,
 				PutScriptFunc: func(cfg sieve.SieveConfig, name string, content string) error {
 					return tt.err
 				},

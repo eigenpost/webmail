@@ -1,121 +1,89 @@
 ---
 name: Imapio
-description: A self-hosted IMAP webmail client — enter your real mailbox, get buzzed straight in.
-colors:
-  patina-teal: "oklch(0.47 0.09 180)"
-  patina-teal-dark: "oklch(0.66 0.10 180)"
-  brass-accent: "oklch(0.64 0.13 58)"
-  brass-accent-dark: "oklch(0.70 0.13 58)"
-  wall-neutral: "oklch(0.965 0.006 180)"
-  wall-neutral-dark: "oklch(0.10 0.008 180)"
-  plate-neutral: "oklch(0.90 0.012 180)"
-  plate-neutral-dark: "oklch(0.17 0.014 180)"
-typography:
-  body:
-    fontFamily: "Geist Variable, sans-serif"
-    fontWeight: 400
-  label:
-    fontFamily: "Geist Variable, sans-serif"
-    fontSize: "0.6875rem"
-    fontWeight: 600
-    letterSpacing: "0.12em"
-  technical:
-    fontFamily: "ui-monospace, monospace"
-    fontWeight: 400
-rounded:
-  panel: "1rem"
-  control: "0.625rem"
-components:
-  button-primary:
-    backgroundColor: "{colors.patina-teal}"
-    textColor: "oklch(0.98 0.006 180)"
-    rounded: "{rounded.control}"
+description: A self-hosted IMAP webmail client.
 ---
 
 # Design System: Imapio
 
 ## Overview
 
-**Creative North Star: "The Buzzer Panel"**
+One look across the whole app, including the signed-out screens: shadcn/ui (`base-nova`
+style, neutral base colour) on its default tokens from `src/index.css`. Light and dark
+follow `use-theme.ts` / `theme-toggle.tsx` everywhere. No per-screen token overrides.
 
-Imapio's entry point is modeled on an apartment building's intercom/buzzer panel, not the centered white SaaS login card the category always ships. The mechanism it's standing in for is real: a person hands over their actual mailbox credentials — host, port, security mode, username, password — with no signup step, and either gets let straight into an inbox they already own, or doesn't. Pressing a buzzer to be let into a building you belong in is a closer, more honest metaphor for that than any "welcome back" card ever was.
+## Colours
 
-This world currently governs the **auth surfaces only** — the login screen and the two-factor step that follows it (`login-form.tsx`, `two-factor-challenge.tsx`, both wrapped in `auth-shell.tsx`). The rest of the app (mailbox shell, sidebar, filters, security settings, admin) still runs on plain default shadcn tokens and has not been redesigned yet; extending this world to those surfaces is a deliberate later pass, not an oversight. Dark/light mode (see `use-theme.ts`, `theme-toggle.tsx`) is app-wide infrastructure and already works everywhere, independent of which visual world a given screen uses.
+Only the default tokens: `background`, `foreground`, `card`, `muted`, `muted-foreground`,
+`border`, `primary` (the brand), `destructive`. Errors use `destructive`; inline messages use
+`ui/notice.tsx` tones.
 
-**Key Characteristics:**
-- A calm, near-neutral "wall" and "plate" — legibility for a real data-entry form always wins over atmosphere.
-- Saturation is spent deliberately on the one thing that matters: the buzzer (primary submit button) and its status LED.
-- Engraved-nameplate labels (small, tracked, uppercase) and monospace numerals on the technical fields (host, port) — a restrained, literal echo of a panel's stamped lettering, not a themed font family.
-- Physical details (corner rivets, a beveled plate edge) are load-bearing signals of "hardware," used once per panel, never repeated as decoration.
+## Brand
 
-## Colors
+A client brand sets three things and nothing else:
 
-Two roles carry the identity: a patinated teal-bronze primary (the panel's own material, aged copper/verdigris) and a warm brass accent (the buzzer's indicator light). Everything else — background, plate surface, borders — stays a very low-chroma neutral tinted toward the same 180° hue, so the two brand colors read as deliberate rather than diluted.
+- **The brand pair** `--brand` / `--brand-foreground` per theme (`src/index.css`; default
+  light `oklch(0.205 0 0)` / `oklch(0.985 0 0)`, dark `oklch(0.922 0 0)` / `oklch(0.205 0 0)`).
+  `--primary`, `--ring`, `--sidebar-primary` (and their foregrounds; `--sidebar-ring` reads
+  `--ring`) read from it, so primary buttons, checked/selected states and focus rings follow.
+  Set the two together: `--brand-foreground` on `--brand` ≥ 4.5:1, and `--brand` ≥ 3:1 on
+  `--background` and `--muted` (it is the focus ring).
+- **The logo slot**: `src/lib/brand.ts` (`name`, optional `logoUrl`), shown only by
+  `BrandLogo` (sidebar header; the rail shows the logo or the name's first letter).
+- **The tab icon**: `public/favicon.svg`, Imapio's neutral mark (black on light, white on dark
+  tab bars); a set `logoUrl` replaces it at start-up (`main.tsx`).
 
-### Primary
-Patina Teal — `oklch(0.47 0.09 180)` light / `oklch(0.66 0.10 180)` dark. The buzzer button fill and the "live" LED state. Always paired with near-white text (mid-luminance saturated fill; white text per the Helmholtz–Kohlrausch rule, dark text would read muddy).
+Contrast, measured (WCAG 2 relative luminance from the oklch values):
 
-### Secondary
-Brass Accent — `oklch(0.64 0.13 58)` light / `oklch(0.70 0.13 58)` dark. Reserved for the status LED's idle-adjacent glow and any future "recovery code / secure" moments elsewhere in the system. Not used for body chrome.
+| Pair | Light | Dark | Minimum |
+|---|---|---|---|
+| `--muted-foreground` on `--background` | 0.5 on 1: 6.00 | 0.708 on 0.145: 7.63 | 4.5 |
+| `--muted-foreground` on `--muted` (row avatar initials) | 0.5 on 0.97: 5.50 | 0.708 on 0.269: 5.83 | 4.5 |
+| `--muted-foreground` on `--sidebar` | 0.5 on 0.985: 5.75 | 0.708 on 0.205: 6.91 | 4.5 |
+| `--foreground` on `--background` / `--card` / `--popover` | 19.79 | 18.96 / 17.16 / 17.16 | 4.5 |
+| `--foreground` on `--muted` / `--sidebar` | 18.15 / 18.96 | 14.48 / 17.16 | 4.5 |
+| `--ring` on `--background` | 0.205 on 1: 17.91 | 0.922 on 0.145: 15.72 | 3 |
+| `--ring` on `--muted` | 0.205 on 0.97: 16.42 | 0.922 on 0.269: 12.00 | 3 |
+| `--brand-foreground` on `--brand` | 17.16 | 14.22 | 4.5 |
 
-### Neutral
-Wall (background) — `oklch(0.965 0.006 180)` light / `oklch(0.10 0.008 180)` dark, chroma 0.006–0.008: deliberately not the warm cream AI default; the tint runs toward the brand's own cool hue.
-Plate (card/panel) — `oklch(0.90 0.012 180)` light / `oklch(0.17 0.014 180)` dark: one step off the wall, just enough to read as a mounted object.
+Destructive, measured in the running app (the browser's own colours, layered on a canvas, so the
+tint is composited on its surface; the dialog action, the Settings alert and Empty… also on the
+real element, hovered, with the same numbers). `--destructive` is light
+`oklch(0.5 0.22 27)`, dark `oklch(0.75 0.17 22)`. The button tints are lower than shadcn's default
+(light 10/15, dark 15/20; hover at 20/30 measured 4.18 light and 3.82 dark on a dialog footer), so
+a hover never drops under the minimum.
 
-### Named Rules
-- Destructive/error states reuse the app's existing default destructive token unchanged — errors should look like errors, not like a themed variant of the world.
-- `--ring` and `--border` stay in the same 180° family at very low chroma; never introduce a third hue outside primary/accent on the auth surfaces.
+| Destructive text on | Light | Dark | Minimum |
+|---|---|---|---|
+| `--background` / `--card` / `--popover` (inline errors) | 6.38 / 6.38 / 6.38 | 7.94 / 7.19 / 7.19 | 4.5 |
+| `--muted` (ghost hover in light) / `--sidebar` | 5.85 / 6.11 | 6.07 / 7.19 | 4.5 |
+| Alert and danger notice (`/10`) on `--background` / `--popover` | 5.26 / 5.26 | 7.08 / 6.19 | 4.5 |
+| Button rest (light `/10`, dark `/15`) on `--background` / `--popover` | 5.26 / 5.26 | 6.49 / 5.65 | 4.5 |
+| Button rest on the dialog footer (`--muted`/50 on `--popover`) | 5.07 | 5.20 | 4.5 |
+| Button hover (light `/15`, dark `/20`) on `--background` / `--popover` | 4.81 / 4.81 | 5.86 / 5.11 | 4.5 |
+| Button hover on the dialog footer | 4.63 | 4.68 | 4.5 |
+| Ghost hover (Empty…: `--muted`, dark `--muted`/50) on `--background` | 5.85 | 7.12 | 4.5 |
+| Menu item focus (light `/10`, dark `/20`) on `--popover` | 5.26 | 5.11 | 4.5 |
+| Ring and invalid border (full `--destructive`) on every surface above | ≥ 5.85 | ≥ 6.07 | 3 |
+
+No destructive button sits on full `--muted`: a hover there would measure 4.41 light, 4.28 dark.
+
+Rings and outlines use the full `ring` colour, never `ring/50`.
 
 ## Typography
 
-One family throughout (Geist Variable, already the app's sans) — per Operate-mode guidance, product UI rarely needs a second display face, and a "buzzer panel" earns its character from material and composition, not from a novelty typeface.
+Geist Variable throughout. Labels are the default `Label`: sentence case, no tracking.
+Monospace only for values the user reads as codes (2FA codes, recovery codes).
 
-### Hierarchy
-- **Title** (`h1`, "Sign in" / "Two-factor verification"): base sans, `text-lg`, `font-semibold`.
-- **Nameplate** ("Imapio" wordmark in the header): `0.6875rem`, `font-semibold`, `uppercase`, `tracking-[0.12em]`, muted-foreground — reads like stamped panel lettering.
-- **Field labels**: same nameplate treatment, scoped to the auth forms only (not a global `Label` change yet).
-- **Technical fields** (mail server host, port): `font-mono tabular-nums` — the one deliberate second-family use, justified because these are literally connection-string values, not decoration.
+## Surfaces
 
-### Named Rules
-- Never use the nameplate/uppercase-tracked treatment outside the auth surfaces without extending this DESIGN.md first.
+- Cards and dialogs: `rounded-xl`, `ring-1 ring-foreground/10`, no drop shadow (`ui/card.tsx`,
+  `ui/dialog.tsx`).
+- Signed-out screens (`auth-shell.tsx`): the brand (`BrandLogo`) above a
+  centred `Card` (`max-w-sm`) titled with the step; the labelled theme toggle ("Theme") top right. Fields stack
+  in one column; the submit `Button` is full width; errors are a danger `Notice` above the
+  fields.
 
-## Layout
+## Rules
 
-Single centered plate on an otherwise empty wall, `max-w-sm`, vertically and horizontally centered in the viewport (`min-h-svh`). The theme toggle sits free on the wall beside the plate (`absolute`, top-right), never inside it — it's a property of the room, not the intercom. Fields stack in a single column; there is no multi-column form on this surface at any breakpoint.
-
-## Elevation & Depth
-
-No floating drop shadows. Depth comes from a beveled plate edge only: a 1px solid border plus two zero-blur inset hairlines (`inset 0 1px 0` highlight, `inset 0 -1px 0` shadow) simulating a stamped metal edge. Explicitly not the "1px border + wide soft drop-shadow" combination — that pattern is banned project-wide.
-
-## Shapes
-
-- Panel radius: `1rem` (`rounded-2xl`) — within the product ceiling (12–16px), reads as a mounted plate rather than a soft SaaS card.
-- Controls (inputs, buttons): unchanged from the app's existing shadcn radius (`--radius: 0.625rem`) — the auth world does not reinvent standard form-control shape.
-- Four 6px corner rivets on the plate only, once per panel — the single permitted "hardware" ornament; never per-field, never repeated as a decorative border pattern.
-
-## Components
-
-### Buttons
-Standard shadcn `Button` component, unmodified. The submit ("Sign in" / "Verify") button uses the `default` variant, which now resolves to the patina-teal primary within the auth scene. No custom button shape or new variant was introduced — the "buzzer" identity comes from the adjacent status LED, not from reshaping the button itself.
-
-### Inputs / Fields
-Standard shadcn `Input`/`Label`, unmodified components. Host/port fields add `font-mono tabular-nums` at the call site. Labels add the nameplate utility classes at the call site (see Typography). No new form-control primitives were created. The login form's identity field is labeled "Email address" (still `type="text"`, not `type="email"` — some real IMAP servers authenticate with a bare non-email username, and the stricter input type would block submitting one), not "Username" — true for the overwhelming majority of IMAP providers by label alone — while the underlying request field stays `imapUsername` per the backend contract.
-
-### Advanced disclosure
-Host/port/security are real, required fields (the backend does a live IMAP connection with exactly what's submitted — no server-side default or autodiscovery exists), but most people never need to see them. They're tucked behind a closed-by-default shadcn `Collapsible` labeled "Advanced" on the login form, using the same nameplate typography as field labels. This is the one place on the auth surface that hides a required field by default; don't extend the pattern to email/password.
-
-### Auth Status LED (signature component)
-`auth-status-led` — an 8px dot beside the submit button reflecting request state: off/idle (border-toned), pulsing patina-teal while a request is in flight (`prefers-reduced-motion` swaps the pulse for a steady lit dot), and destructive-toned briefly on error, timed with the existing error banner. This is the one signature interaction on the surface; it exists to convey real state, not for decoration.
-
-## Do's and Don'ts
-
-### Do:
-- Keep the plate substrate calm and legible; spend saturation only on the buzzer button and its LED.
-- Reuse standard shadcn primitives (`Button`, `Input`, `Label`) everywhere; express the world through layout, tone, and the one signature LED, not through reinvented controls.
-- Extend this exact token set (not a reinterpretation of it) when a later pass brings the mailbox shell, filters, and security screens into the same world.
-
-### Don't:
-- Don't add a second decorative font family beyond the one deliberate monospace use on technical fields.
-- Don't add drop shadows to the plate; the bevel is inset-only.
-- Don't repeat the corner-rivet motif per field or as a border pattern — it is a once-per-panel signature, not a texture.
-- Don't reskin the mailbox/sidebar/filters/security surfaces under this token set without deliberately extending this file first — they are still on default shadcn tokens by choice.
+- Compose from `src/components/ui/`; no reskinned controls or decorative ornaments.
+- Full-height screens use `h-app` / `min-h-app`, not `h-svh` (connection banner offset).

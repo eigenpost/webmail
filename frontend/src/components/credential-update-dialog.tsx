@@ -10,7 +10,8 @@
  * On `422 invalid_account` or `404 not_found`, the dialog surfaces a clear error and
  * stays open (FR-015: "MUST leave the account flagged if the corrected details still
  * fail live verification") — it does not close, and the caller's flag remains until a
- * successful submission.
+ * successful submission. A successful update closes the dialog and reports
+ * "Credentials updated" in the bottom message (spec 014).
  *
  * No secret (IMAP/SMTP/Sieve password) is ever logged to the console; each is held
  * only in this component's local form state and included solely in the outgoing
@@ -29,6 +30,7 @@ import {
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
+import { useNotify } from '@/context/notify-context'
 import { ApiError, updateAccountCredentials } from '@/lib/api'
 import type { AccountConfigRequest } from '@/lib/api-types'
 
@@ -116,6 +118,7 @@ export function CredentialUpdateDialog({
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
+  const notify = useNotify()
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
@@ -127,6 +130,7 @@ export function CredentialUpdateDialog({
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
+    const startedAt = Date.now()
     setErrorMessage(null)
     setSubmitting(true)
 
@@ -140,6 +144,7 @@ export function CredentialUpdateDialog({
       await updateAccountCredentials(accountId, cfg)
       onUpdated?.()
       handleOpenChange(false)
+      notify({ tone: 'success', text: 'Credentials updated', startedAt })
     } catch (err) {
       if (err instanceof ApiError) {
         // FR-015: a clear error, and the account remains flagged — this dialog stays
@@ -158,10 +163,7 @@ export function CredentialUpdateDialog({
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
           <DialogTitle>Update credentials</DialogTitle>
-          <DialogDescription>
-            {imapUsername}&apos;s stored credentials no longer work. Enter the corrected connection
-            details to restore access.
-          </DialogDescription>
+          <DialogDescription className="break-all">{imapUsername}</DialogDescription>
         </DialogHeader>
 
         {errorMessage && (

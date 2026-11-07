@@ -2,6 +2,9 @@ package imap
 
 import (
 	"context"
+	"fmt"
+	"slices"
+	"strings"
 	"testing"
 	"time"
 )
@@ -219,7 +222,8 @@ func TestSearch_WindowAppliedBeforeFetch(t *testing.T) {
 	}
 	assertUint32SlicesEqual(t, gotUIDs, wantUIDs)
 
-	fetched := srv.FetchedUIDs()
+	// Each result is fetched twice: summary, then its preview part.
+	fetched := distinctUIDs(srv.FetchedUIDs())
 	if len(fetched) != 2 {
 		t.Fatalf("server FETCHed %d messages (%v), want exactly 2 -- FETCH must only be issued for the windowed subset, not all 10 matches", len(fetched), fetched)
 	}
@@ -283,5 +287,166 @@ func assertUint32SlicesEqual(t *testing.T, got, want []uint32) {
 		if got[i] != want[i] {
 			t.Errorf("[%d] = %d, want %d (got=%v, want=%v)", i, got[i], want[i], got, want)
 		}
+	}
+}
+
+// TestSearch_FallsBackToPerFieldOnBAD: when the server rejects the combined
+// OR query with BAD because of one field (Greenmail's FROM parser and any
+// keyword containing a space), each field is searched separately and the
+// results merged, skipping only the rejected field.
+func TestSearch_FallsBackToPerFieldOnBAD(t *testing.T) {
+	messages := []fakeMessage{
+		{UID: 1, Subject: "invoice march", From: []string{"a@example.com"}, Body: "x"},
+		{UID: 2, Subject: "other", From: []string{"b@example.com"}, Body: "see the invoice march totals"},
+		{UID: 3, Subject: "unrelated", From: []string{"c@example.com"}, Body: "nothing"},
+	}
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 3, Messages: messages,
+	}}), withGreenmailFromSearchQuirk())
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	results, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice march", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}})
+	if err != nil {
+		t.Fatalf("Search() error = %v, want results from the subject/body fields", err)
+	}
+	var got []uint32
+	for _, r := range results {
+		got = append(got, r.Message.UID)
+	}
+	if fmt.Sprint(got) != fmt.Sprint([]uint32{2, 1}) {
+		t.Fatalf("Search() UIDs = %v, want [2 1]", got)
+	}
+}
+
+// TestSearch_SingleWordUnaffectedByFallback: keywords the server accepts
+// still use the single combined query.
+func TestSearch_SingleWordUnaffectedByFallback(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders([]fakeFolder{{
+		Name: "INBOX", Delimiter: "/", UIDValidity: 1, Exists: 1,
+		Messages: []fakeMessage{{UID: 1, Subject: "invoice", Body: "x"}},
+	}}), withGreenmailFromSearchQuirk())
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	if _, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}}); err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	searches := 0
+	for _, c := range srv.Commands() {
+		if c == "UID SEARCH" {
+			searches++
+		}
+	}
+	if searches != 1 {
+		t.Fatalf("issued %d UID SEARCH commands, want 1", searches)
+	}
+}
+
+// searchTestFolders returns three selectable folders, each holding four
+// messages that all match "shared" (UIDs 1-4).
+func searchTestFolders() []fakeFolder {
+	mk := func(name string) fakeFolder {
+		var msgs []fakeMessage
+		for uid := uint32(4); uid >= 1; uid-- {
+			msgs = append(msgs, fakeMessage{UID: uid, Subject: "shared " + name, Body: "shared body"})
+		}
+		return fakeFolder{Name: name, Delimiter: "/", Attributes: []string{`\HasNoChildren`}, UIDValidity: 1, Exists: 4, Messages: msgs}
+	}
+	// Listed out of order on purpose: the search orders folders itself.
+	return []fakeFolder{mk("Work"), mk("INBOX"), mk("Archive")}
+}
+
+// searchPositions renders results as "folder:uid" for comparison.
+func searchPositions(results []SearchResult) []string {
+	out := make([]string, len(results))
+	for i, r := range results {
+		out[i] = fmt.Sprintf("%s:%d", r.Folder, r.Message.UID)
+	}
+	return out
+}
+
+// TestSearch_AllFolders_LimitAppliesToTotal: with scope=all_folders the
+// limit caps the whole result, not each folder (specs/011 R4, B18). Folders
+// are searched INBOX first, then by name; each newest UID first.
+func TestSearch_AllFolders_LimitAppliesToTotal(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	want := []string{"INBOX:4", "INBOX:3", "INBOX:2", "INBOX:1", "Archive:4"}
+	if !slices.Equal(searchPositions(got), want) {
+		t.Fatalf("Search() = %v, want %v", searchPositions(got), want)
+	}
+	// Work is never reached once the limit is met.
+	if slices.ContainsFunc(srv.Lines(), func(l string) bool { return strings.Contains(l, "SELECT") && strings.Contains(l, "Work") }) {
+		t.Errorf("commands = %v, want Work never selected", srv.Lines())
+	}
+}
+
+// TestSearch_AllFolders_SkipsUnselectableFolder: a listed folder that
+// refuses SELECT is skipped; the other folders still return results.
+func TestSearch_AllFolders_SkipsUnselectableFolder(t *testing.T) {
+	folders := searchTestFolders()
+	folders[2].SelectFails = true // Archive
+	srv := newFakeIMAPServer(t, withFolders(folders))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 6}})
+	if err != nil {
+		t.Fatalf("Search() error = %v, want the unselectable folder skipped", err)
+	}
+	want := []string{"INBOX:4", "INBOX:3", "INBOX:2", "INBOX:1", "Work:4", "Work:3"}
+	if !slices.Equal(searchPositions(got), want) {
+		t.Fatalf("Search() = %v, want %v", searchPositions(got), want)
+	}
+}
+
+// TestSearch_AllFolders_CursorPages: paging with the last result as the
+// folder:uid cursor visits every match exactly once, in order, including
+// across folder boundaries (specs/011 R4, B18).
+func TestSearch_AllFolders_CursorPages(t *testing.T) {
+	srv := newFakeIMAPServer(t, withFolders(searchTestFolders()))
+	defer srv.Close()
+	s, ctx := connectFake(t, srv)
+
+	want := []string{
+		"INBOX:4", "INBOX:3", "INBOX:2", "INBOX:1",
+		"Archive:4", "Archive:3", "Archive:2", "Archive:1",
+		"Work:4", "Work:3", "Work:2", "Work:1",
+	}
+	var all []string
+	var after *SearchCursor
+	for page := 0; page < 10; page++ {
+		got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}, After: after})
+		if err != nil {
+			t.Fatalf("page %d: Search() error = %v", page, err)
+		}
+		if len(got) > 5 {
+			t.Fatalf("page %d: %d results, want at most 5", page, len(got))
+		}
+		if len(got) == 0 {
+			break
+		}
+		all = append(all, searchPositions(got)...)
+		last := got[len(got)-1]
+		after = &SearchCursor{Folder: last.Folder, UID: last.Message.UID}
+	}
+	if !slices.Equal(all, want) {
+		t.Fatalf("paged results = %v, want %v", all, want)
+	}
+
+	// A cursor in a folder that no longer exists resumes at the next name.
+	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 2}, After: &SearchCursor{Folder: "Gone", UID: 7}})
+	if err != nil {
+		t.Fatalf("Search() error = %v", err)
+	}
+	if w := []string{"Work:4", "Work:3"}; !slices.Equal(searchPositions(got), w) {
+		t.Fatalf("after a deleted folder = %v, want %v", searchPositions(got), w)
 	}
 }

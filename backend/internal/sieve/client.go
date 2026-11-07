@@ -10,10 +10,10 @@ import (
 	"io"
 	"log/slog"
 	"net"
-	"net/textproto"
 	"regexp"
 	"strconv"
 	"strings"
+	"time"
 
 	sasl "github.com/emersion/go-sasl"
 
@@ -24,6 +24,46 @@ import (
 // SieveConfig.Port is left as the zero value.
 const defaultPort = 4190
 
+// maxLiteralSize caps a server-supplied {n}/{n+} literal length (B1,
+// research R3). The claimed length is checked before anything is allocated,
+// so a hostile server cannot make the process allocate an arbitrary amount.
+// 1 MiB matches the sieve script PUT body cap.
+const maxLiteralSize = 1 << 20
+
+// maxLineSize caps one response line (excluding CRLF). Without it a server
+// that never sends a newline grows the line buffer without bound.
+const maxLineSize = 64 << 10
+
+// connectTimeout bounds the TCP dial and, as a connection deadline, the
+// whole connect handshake (greeting, STARTTLS, AUTHENTICATE), so a server
+// that accepts TCP and goes silent cannot hold a request open even when the
+// caller's ctx has no deadline. A var so tests can shorten it.
+var connectTimeout = 15 * time.Second
+
+// commandTimeout bounds each command issued after connect (write plus the
+// whole response) as a connection deadline, cleared when the command
+// finishes, so a server that goes silent mid-session cannot hold a request
+// open even when the caller's ctx has no deadline. A var so tests can
+// shorten it.
+var commandTimeout = 30 * time.Second
+
+// maxResponseSize and maxResponseLines bound one whole multi-line response
+// (all data lines before the status line). 2 MiB leaves room for a
+// maxLiteralSize script plus its framing; 10,000 lines is far beyond any
+// real LISTSCRIPTS or capability list.
+const (
+	maxResponseSize  = 2 << 20
+	maxResponseLines = 10000
+)
+
+// errLineTooLong and errLiteralTooLarge report a response that exceeds
+// maxLineSize or maxLiteralSize.
+var (
+	errLineTooLong      = errors.New("sieve: response line too long")
+	errLiteralTooLarge  = errors.New("sieve: literal too large")
+	errResponseTooLarge = errors.New("sieve: response too large")
+)
+
 // literalRe matches a trailing ManageSieve string-literal marker, e.g.
 // `{42+}` (synchronizing literal, always used by this client/server pair
 // since neither side needs the non-synchronizing `{42}` round trip) at the
@@ -32,24 +72,21 @@ var literalRe = regexp.MustCompile(`\{(\d+)\+?\}$`)
 
 // conn is the low-level RFC 5804 line/literal framing layer this package's
 // connect/AUTHENTICATE/command logic is built on (research.md §14): a thin
-// wrapper over net/textproto plus manual handling of ManageSieve's
-// {n+}-prefixed string literals, which textproto has no native support for
-// (unlike IMAP/SMTP's line-only framing).
+// wrapper over bufio with a bounded line reader plus manual handling of
+// ManageSieve's {n+}-prefixed string literals (net/textproto's ReadLine is
+// unbounded, so it is not used).
 type conn struct {
 	nc  net.Conn
 	buf *bufio.Reader
-	tp  *textproto.Reader
 	w   *bufio.Writer
 }
 
 // newConn wraps an established net.Conn (already dialed, TLS negotiated as
 // applicable) in ManageSieve line/literal framing.
 func newConn(nc net.Conn) *conn {
-	buf := bufio.NewReader(nc)
 	return &conn{
 		nc:  nc,
-		buf: buf,
-		tp:  textproto.NewReader(buf),
+		buf: bufio.NewReader(nc),
 		w:   bufio.NewWriter(nc),
 	}
 }
@@ -59,12 +96,21 @@ func (c *conn) Close() error {
 	return c.nc.Close()
 }
 
+// closeConn closes c on a teardown or already-failing path, logging (not
+// returning) a close failure at Debug: the error that led here, if any, is
+// what the caller reports. A connection already closed (awaitConn closes it
+// on cancellation) is not worth a log line.
+func closeConn(log *slog.Logger, c *conn, msg string, attrs ...any) {
+	if err := c.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+		log.Debug(msg, append(attrs[:len(attrs):len(attrs)], "error", err)...)
+	}
+}
+
 // rebind re-wraps c's framing around a new net.Conn (used after a STARTTLS
 // upgrade swaps the underlying transport in place).
 func (c *conn) rebind(nc net.Conn) {
 	c.nc = nc
 	c.buf = bufio.NewReader(nc)
-	c.tp = textproto.NewReader(c.buf)
 	c.w = bufio.NewWriter(nc)
 }
 
@@ -81,27 +127,60 @@ func (c *conn) writeLine(s string) error {
 	return c.w.Flush()
 }
 
+// readRawLine reads one LF- or CRLF-terminated line and returns it without
+// the terminator. A line longer than maxLineSize is an error; at most
+// maxLineSize plus one buffer's worth of bytes is held while detecting that.
+func (c *conn) readRawLine() (string, error) {
+	var line []byte
+	for {
+		chunk, err := c.buf.ReadSlice('\n')
+		if len(line)+len(chunk) > maxLineSize+2 {
+			return "", errLineTooLong
+		}
+		line = append(line, chunk...)
+		if err == nil {
+			break
+		}
+		if errors.Is(err, bufio.ErrBufferFull) {
+			continue
+		}
+		return "", err
+	}
+	line = line[:len(line)-1]
+	if n := len(line); n > 0 && line[n-1] == '\r' {
+		line = line[:n-1]
+	}
+	if len(line) > maxLineSize {
+		return "", errLineTooLong
+	}
+	return string(line), nil
+}
+
 // readLine reads one CRLF-terminated line, resolving a trailing {n+}/{n}
 // literal marker (if present) into its literal byte content appended in
 // place of the marker. Sieve script text and capability/response strings
 // are always textual in this package's usage, so literal content is decoded
 // as-is (UTF-8/ASCII) rather than treated as opaque binary.
 func (c *conn) readLine() (string, error) {
-	line, err := c.tp.ReadLine()
+	line, err := c.readRawLine()
 	if err != nil {
 		return "", err
 	}
 	if m := literalRe.FindStringSubmatch(line); m != nil {
-		n, convErr := strconv.Atoi(m[1])
+		// Check the claimed length before allocating anything (B1).
+		n, convErr := strconv.ParseInt(m[1], 10, 64)
 		if convErr != nil {
-			return "", fmt.Errorf("sieve: malformed literal length in %q: %w", line, convErr)
+			return "", fmt.Errorf("%w: malformed length %q: %w", errLiteralTooLarge, m[1], convErr)
+		}
+		if n > maxLiteralSize {
+			return "", fmt.Errorf("%w: %d bytes exceeds %d", errLiteralTooLarge, n, maxLiteralSize)
 		}
 		data := make([]byte, n)
 		if _, err := io.ReadFull(c.buf, data); err != nil {
 			return "", err
 		}
 		// Consume the CRLF terminating the literal payload.
-		if _, err := c.tp.ReadLine(); err != nil {
+		if _, err := c.readRawLine(); err != nil {
 			return "", err
 		}
 		prefix := line[:len(line)-len(m[0])]
@@ -115,6 +194,7 @@ func (c *conn) readLine() (string, error) {
 // followed by a terminating OK/NO/BYE status line (RFC 5804 §1.3).
 type response struct {
 	Status string   // "OK", "NO", or "BYE"
+	Code   string   // response code, upper-cased (e.g. "NONEXISTENT"), if any
 	Human  string   // human-readable text from the status line, if any
 	Data   []string // data lines preceding the status line
 }
@@ -126,8 +206,12 @@ type response struct {
 // SETACTIVE); AUTHENTICATE's interactive challenge/response exchange reads
 // lines directly instead, since a mid-exchange challenge is deliberately not
 // a status line (see authenticate below).
+//
+// The data collected is bounded by maxResponseLines and maxResponseSize;
+// exceeding either is an error wrapping errResponseTooLarge.
 func (c *conn) readResponse() (*response, error) {
 	var data []string
+	total := 0
 	for {
 		line, err := c.readLine()
 		if err != nil {
@@ -135,7 +219,14 @@ func (c *conn) readResponse() (*response, error) {
 		}
 		status, human, ok := parseStatusLine(line)
 		if ok {
-			return &response{Status: status, Human: human, Data: data}, nil
+			return &response{Status: status, Code: responseCode(line), Human: human, Data: data}, nil
+		}
+		total += len(line)
+		if len(data) >= maxResponseLines {
+			return nil, fmt.Errorf("%w: more than %d lines", errResponseTooLarge, maxResponseLines)
+		}
+		if total > maxResponseSize {
+			return nil, fmt.Errorf("%w: more than %d bytes", errResponseTooLarge, maxResponseSize)
 		}
 		data = append(data, line)
 	}
@@ -163,6 +254,26 @@ func parseStatusLine(line string) (status, human string, ok bool) {
 		}
 	}
 	return "", "", false
+}
+
+// responseCode returns the response code of status line line, upper-cased
+// and without arguments (RFC 5804 §1.3: `NO (NONEXISTENT) "..."` gives
+// "NONEXISTENT"), or "" when it has none.
+func responseCode(line string) string {
+	rest := strings.TrimSpace(line)
+	if i := strings.IndexByte(rest, ' '); i >= 0 {
+		rest = strings.TrimSpace(rest[i+1:])
+	} else {
+		return ""
+	}
+	if !strings.HasPrefix(rest, "(") {
+		return ""
+	}
+	end := strings.IndexAny(rest, " )")
+	if end < 0 {
+		return ""
+	}
+	return strings.ToUpper(rest[1:end])
 }
 
 // unquote strips a single layer of surrounding double quotes, if present.
@@ -209,6 +320,44 @@ func capsFromData(lines []string) map[string]bool {
 	return caps
 }
 
+// Extensions is the server's SIEVE capability: the Sieve extensions it
+// supports (RFC 5804 §1.7), e.g. "fileinto", "vacation", "date",
+// "relational", in the order advertised.
+type Extensions []string
+
+// Has reports whether the server supports extension name. Sieve extension
+// names compare without regard to case (RFC 5228 §2.10.5).
+func (e Extensions) Has(name string) bool {
+	for _, x := range e {
+		if strings.EqualFold(x, name) {
+			return true
+		}
+	}
+	return false
+}
+
+// extensionsFromData returns the SIEVE capability's value, split on spaces,
+// from greeting data lines: `"SIEVE" "fileinto vacation"`. The value may
+// also arrive as a literal, which readLine has already put in place of its
+// {n} marker unquoted.
+func extensionsFromData(lines []string) Extensions {
+	for _, line := range lines {
+		if !strings.EqualFold(firstToken(line), "SIEVE") {
+			continue
+		}
+		_, rest, ok := parseQuotedToken(line)
+		if !ok {
+			return nil
+		}
+		value := rest
+		if v, _, ok := parseQuotedToken(rest); ok {
+			value = v
+		}
+		return Extensions(strings.Fields(value))
+	}
+	return nil
+}
+
 // awaitConn runs fn(c) in a goroutine and blocks until either it completes
 // or ctx is done, per research.md §14 and mirroring
 // internal/imap/session.go's awaitLocked / internal/smtp/send.go's
@@ -219,6 +368,9 @@ func capsFromData(lines []string) map[string]bool {
 //
 // The done channel is buffered so the goroutine can always send its result
 // and exit even if awaitConn has already returned via the ctx.Done() path.
+// A panic in fn is recovered and returned as an error: this goroutine runs
+// parsing of untrusted server input, and an unrecovered panic here would
+// take down the whole process (B1).
 func awaitConn[T any](ctx context.Context, c *conn, fn func(*conn) (T, error)) (T, error) {
 	type result struct {
 		val T
@@ -226,6 +378,12 @@ func awaitConn[T any](ctx context.Context, c *conn, fn func(*conn) (T, error)) (
 	}
 	done := make(chan result, 1)
 	go func() {
+		defer func() {
+			if r := recover(); r != nil {
+				var zero T
+				done <- result{zero, fmt.Errorf("sieve: recovered panic in connection I/O: %v", r)}
+			}
+		}()
 		v, err := fn(c)
 		done <- result{v, err}
 	}()
@@ -234,10 +392,29 @@ func awaitConn[T any](ctx context.Context, c *conn, fn func(*conn) (T, error)) (
 	case r := <-done:
 		return r.val, r.err
 	case <-ctx.Done():
-		_ = c.Close()
+		closeConn(slog.Default(), c, "sieve: close after cancel")
 		var zero T
 		return zero, ctx.Err()
 	}
+}
+
+// runCommand runs one post-connect command exchange fn under a
+// commandTimeout connection deadline, honouring ctx via awaitConn, and
+// clears the deadline afterwards. A deadline expiry surfaces as a net.Error
+// timeout, which callers map to ErrUnavailable.
+func runCommand[T any](ctx context.Context, c *conn, fn func(*conn) (T, error)) (T, error) {
+	var zero T
+	if err := c.nc.SetDeadline(time.Now().Add(commandTimeout)); err != nil {
+		return zero, err
+	}
+	v, err := awaitConn(ctx, c, fn)
+	if err != nil {
+		return zero, err
+	}
+	if err := c.nc.SetDeadline(time.Time{}); err != nil {
+		return zero, err
+	}
+	return v, nil
 }
 
 // awaitConnErr is awaitConn for functions with no meaningful return value
@@ -258,6 +435,42 @@ func isCtxErr(err error) bool {
 	return errors.Is(err, context.Canceled) || errors.Is(err, context.DeadlineExceeded)
 }
 
+// isTimeout reports whether err is a network I/O timeout (connectTimeout's
+// connection deadline expiring), which means the server is unreachable or
+// stuck, not that it lacks ManageSieve or rejected the credentials.
+func isTimeout(err error) bool {
+	var ne net.Error
+	return errors.As(err, &ne) && ne.Timeout()
+}
+
+// dialTLS opens the connection through cfg.Dial (a plain net.Dialer when
+// nil), both bounded by connectTimeout, and completes implicit TLS for
+// TLSModeTLS. The certificate is checked for cfg.Host, whatever address the
+// dialer connected to.
+func dialTLS(ctx context.Context, cfg SieveConfig, addr string) (net.Conn, error) {
+	dctx, cancel := context.WithTimeout(ctx, connectTimeout)
+	defer cancel()
+	dial := cfg.Dial
+	if dial == nil {
+		dial = (&net.Dialer{}).DialContext
+	}
+	nc, err := dial(dctx, "tcp", addr)
+	if err != nil {
+		return nil, err
+	}
+	if cfg.TLSMode != imap.TLSModeTLS {
+		return nc, nil
+	}
+	tc := tls.Client(nc, &tls.Config{ServerName: cfg.Host})
+	if err := tc.HandshakeContext(dctx); err != nil {
+		if cerr := nc.Close(); cerr != nil && !errors.Is(cerr, net.ErrClosed) {
+			err = errors.Join(err, cerr)
+		}
+		return nil, err
+	}
+	return tc, nil
+}
+
 // connect dials cfg's host, negotiates TLS per cfg.TLSMode (research.md
 // §16's shared TLSMode enum), reads the unsolicited capability greeting
 // (RFC 5804 §1.7), and authenticates via AUTHENTICATE when credentials are
@@ -269,8 +482,16 @@ func isCtxErr(err error) bool {
 // failure (research.md §17); a dial/network/TLS failure is ErrUnavailable;
 // an AUTHENTICATE rejection is ErrReauthRequired (research.md §18).
 func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, error) {
+	c, caps, _, err := connectWithExtensions(ctx, cfg)
+	return c, caps, err
+}
+
+// connectWithExtensions is connect that also returns the SIEVE
+// capability's extension list (from the post-STARTTLS greeting when
+// STARTTLS applies).
+func connectWithExtensions(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, Extensions, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, nil, err
+		return nil, nil, nil, err
 	}
 
 	port := cfg.Port
@@ -279,18 +500,24 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 	}
 	addr := net.JoinHostPort(cfg.Host, strconv.Itoa(port))
 
-	var nc net.Conn
-	var err error
 	switch cfg.TLSMode {
-	case imap.TLSModeTLS:
-		nc, err = tls.Dial("tcp", addr, nil)
-	case imap.TLSModeStartTLS, imap.TLSModeNone:
-		nc, err = net.Dial("tcp", addr)
+	case imap.TLSModeTLS, imap.TLSModeStartTLS, imap.TLSModeNone:
 	default:
-		return nil, nil, fmt.Errorf("sieve: connect: unknown TLS mode %q", cfg.TLSMode)
+		return nil, nil, nil, fmt.Errorf("sieve: connect: unknown TLS mode %q", cfg.TLSMode)
 	}
+	nc, err := dialTLS(ctx, cfg, addr)
 	if err != nil {
-		return nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: err})
+		if isCtxErr(err) && ctx.Err() != nil {
+			return nil, nil, nil, fmt.Errorf("sieve: connect: %w", err)
+		}
+		return nil, nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: err})
+	}
+
+	// Bound the whole handshake; cleared once connected so later commands
+	// are governed by their own ctx only.
+	if err := nc.SetDeadline(time.Now().Add(connectTimeout)); err != nil {
+		closeErr := nc.Close()
+		return nil, nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: errors.Join(err, closeErr)})
 	}
 
 	c := newConn(nc)
@@ -299,26 +526,31 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 		return cc.readResponse()
 	})
 	if err != nil {
-		_ = c.Close()
+		closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 		if isCtxErr(err) {
-			return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", err)
+			return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", err)
 		}
-		return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
+		if isTimeout(err) {
+			return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnavailable{Err: err})
+		}
+		slog.Default().Debug("sieve: greeting failed", "accountID", cfg.AccountID, "err", err)
+		return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
 	}
 	if greet.Status != "OK" {
-		_ = c.Close()
-		return nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
+		closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
+		return nil, nil, nil, fmt.Errorf("sieve: connect: greeting: %w", &ErrUnsupported{Capability: "ManageSieve"})
 	}
 
 	caps := capsFromData(greet.Data)
+	ext := extensionsFromData(greet.Data)
 
 	if cfg.TLSMode == imap.TLSModeStartTLS {
 		if err := starttls(ctx, c, cfg.Host); err != nil {
-			_ = c.Close()
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
-				return nil, nil, fmt.Errorf("sieve: connect: starttls: %w", err)
+				return nil, nil, nil, fmt.Errorf("sieve: connect: starttls: %w", err)
 			}
-			return nil, nil, fmt.Errorf("sieve: connect: starttls: %w", &ErrUnavailable{Err: err})
+			return nil, nil, nil, fmt.Errorf("sieve: connect: starttls: %w", &ErrUnavailable{Err: err})
 		}
 
 		// RFC 5804 §2.2: capabilities MUST be re-read after STARTTLS since
@@ -327,32 +559,41 @@ func connect(ctx context.Context, cfg SieveConfig) (*conn, map[string]bool, erro
 			return cc.readResponse()
 		})
 		if err != nil {
-			_ = c.Close()
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
-				return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", err)
+				return nil, nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", err)
 			}
-			return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: err})
+			return nil, nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: err})
 		}
 		if greet2.Status != "OK" {
-			_ = c.Close()
-			return nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: errors.New(greet2.Human)})
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
+			return nil, nil, nil, fmt.Errorf("sieve: connect: post-starttls capability: %w", &ErrUnavailable{Err: errors.New(greet2.Human)})
 		}
 		caps = capsFromData(greet2.Data)
+		ext = extensionsFromData(greet2.Data)
 	}
 
 	if cfg.Username != "" {
 		if err := authenticate(ctx, c, cfg); err != nil {
-			_ = c.Close()
+			closeConn(slog.Default(), c, "sieve: connect: close after failure", "accountID", cfg.AccountID)
 			if isCtxErr(err) {
-				return nil, nil, fmt.Errorf("sieve: connect: auth: %w", err)
+				return nil, nil, nil, fmt.Errorf("sieve: connect: auth: %w", err)
 			}
-			return nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrReauthRequired{Err: err})
+			if isTimeout(err) {
+				return nil, nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrUnavailable{Err: err})
+			}
+			return nil, nil, nil, fmt.Errorf("sieve: connect: auth: %w", &ErrReauthRequired{Err: err})
 		}
+	}
+
+	if err := c.nc.SetDeadline(time.Time{}); err != nil {
+		closeErr := c.Close()
+		return nil, nil, nil, fmt.Errorf("sieve: connect: %w", &ErrUnavailable{Err: errors.Join(err, closeErr)})
 	}
 
 	slog.Default().Debug("sieve: connected", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port)
 
-	return c, caps, nil
+	return c, caps, ext, nil
 }
 
 // starttls issues STARTTLS, awaits the server's OK, then performs the TLS

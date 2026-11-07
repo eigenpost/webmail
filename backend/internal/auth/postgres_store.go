@@ -2,16 +2,20 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"errors"
 	"fmt"
+	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // PostgresStore is the pgx-backed Store implementation against the schema
-// created by backend/migrations/0001_account_management.up.sql. Every
+// created by backend/migrations/ (0001_account_management,
+// 0002_sign_in_address, 0003_trusted_senders, 0004_user_preferences). Every
 // query touching a User-owned table is parameterized by that owning User's
 // ID as part of the SQL itself (research.md §7) -- never fetched unscoped
 // and filtered in Go.
@@ -24,9 +28,22 @@ func NewPostgresStore(pool *pgxpool.Pool) *PostgresStore {
 	return &PostgresStore{pool: pool}
 }
 
-var _ Store = (*PostgresStore)(nil)
+var (
+	_ Store              = (*PostgresStore)(nil)
+	_ SieveSettingsStore = (*PostgresStore)(nil)
+)
 
 func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error) {
+	return s.createUser(ctx, account, nil)
+}
+
+func (s *PostgresStore) CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error) {
+	return s.createUser(ctx, account, &address)
+}
+
+// createUser creates a User, with signInAddress when given, and its primary
+// account in one transaction.
+func (s *PostgresStore) createUser(ctx context.Context, account MailAccount, signInAddress *string) (User, MailAccount, error) {
 	tx, err := s.pool.Begin(ctx)
 	if err != nil {
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: begin: %w", err)
@@ -35,8 +52,12 @@ func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, accoun
 
 	var userID string
 	if err := tx.QueryRow(ctx,
-		`INSERT INTO users (is_administrator) VALUES (false) RETURNING id`,
+		`INSERT INTO users (is_administrator, sign_in_address) VALUES (false, $1) RETURNING id`, signInAddress,
 	).Scan(&userID); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateUniqueViolation && pgErr.ConstraintName == signInAddressIndex {
+			return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: %w", ErrSignInAddressTaken)
+		}
 		return User{}, MailAccount{}, fmt.Errorf("auth: postgres: create user: %w", err)
 	}
 
@@ -76,14 +97,27 @@ func (s *PostgresStore) CreateUserWithPrimaryAccount(ctx context.Context, accoun
 	return user, mailAccount, nil
 }
 
-func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error) {
-	row := s.pool.QueryRow(ctx,
-		`SELECT id, COALESCE(primary_account_id::text, ''), is_administrator, created_at
-		 FROM users WHERE id = $1`, id)
+// userColumns, usersWithPrimary and scanUser keep every users query reading
+// the same fields, so a column added to User is loaded everywhere a User is.
+// The primary account is aliased p; its IMAP username comes with the User
+// (User.PrimaryIMAPUsername, spec 016 R5).
+const (
+	userColumns      = `u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at, u.sign_in_address, COALESCE(p.imap_username, '')`
+	usersWithPrimary = `users u LEFT JOIN mail_accounts p ON p.id = u.primary_account_id`
+)
+
+func scanUser(row pgx.Row) (User, error) {
 	var u User
-	if err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt); err != nil {
+	err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt, &u.SignInAddress, &u.PrimaryIMAPUsername)
+	return u, err
+}
+
+func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM `+usersWithPrimary+` WHERE u.id = $1`, id))
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return User{}, fmt.Errorf("auth: postgres: user %q not found", id)
+			return User{}, fmt.Errorf("auth: postgres: user %q not found: %w", id, ErrUserNotFound)
 		}
 		return User{}, fmt.Errorf("auth: postgres: get user: %w", err)
 	}
@@ -91,21 +125,56 @@ func (s *PostgresStore) GetUserByID(ctx context.Context, id string) (User, error
 }
 
 func (s *PostgresStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error) {
-	row := s.pool.QueryRow(ctx,
-		`SELECT u.id, COALESCE(u.primary_account_id::text, ''), u.is_administrator, u.created_at
+	u, err := scanUser(s.pool.QueryRow(ctx,
+		`SELECT `+userColumns+`
 		 FROM users u
-		 JOIN mail_accounts m ON m.id = u.primary_account_id
-		 WHERE m.imap_host = $1 AND m.imap_username = $2`,
+		 JOIN mail_accounts p ON p.id = u.primary_account_id
+		 WHERE p.imap_host = $1 AND p.imap_username = $2`,
 		imapHost, imapUsername,
-	)
-	var u User
-	if err := row.Scan(&u.ID, &u.PrimaryAccountID, &u.IsAdministrator, &u.CreatedAt); err != nil {
+	))
+	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return User{}, fmt.Errorf("auth: postgres: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, pgx.ErrNoRows)
+			return User{}, fmt.Errorf("auth: postgres: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, errors.Join(ErrUserNotFound, pgx.ErrNoRows))
 		}
 		return User{}, fmt.Errorf("auth: postgres: find user by primary imap: %w", err)
 	}
 	return u, nil
+}
+
+func (s *PostgresStore) FindUserBySignInAddress(ctx context.Context, address string) (User, error) {
+	u, err := scanUser(s.pool.QueryRow(ctx,
+		`SELECT `+userColumns+` FROM `+usersWithPrimary+` WHERE u.sign_in_address = $1`, address))
+	if err != nil {
+		if errors.Is(err, pgx.ErrNoRows) {
+			return User{}, fmt.Errorf("auth: postgres: no user with sign-in address %s: %w", address, errors.Join(ErrUserNotFound, pgx.ErrNoRows))
+		}
+		return User{}, fmt.Errorf("auth: postgres: find user by sign-in address: %w", err)
+	}
+	return u, nil
+}
+
+// signInAddressIndex is the unique index 0002_sign_in_address.up.sql
+// creates; a unique violation (SQLSTATE 23505) naming it means another User
+// has the address.
+const (
+	signInAddressIndex      = "users_sign_in_address_key"
+	sqlstateUniqueViolation = "23505"
+)
+
+func (s *PostgresStore) SetSignInAddress(ctx context.Context, userID string, address string) error {
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE users SET sign_in_address = $2 WHERE id = $1`, userID, address)
+	if err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateUniqueViolation && pgErr.ConstraintName == signInAddressIndex {
+			return fmt.Errorf("auth: postgres: set sign-in address for user %q: %w", userID, ErrSignInAddressTaken)
+		}
+		return fmt.Errorf("auth: postgres: set sign-in address: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set sign-in address: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	return nil
 }
 
 const mailAccountColumns = `
@@ -113,7 +182,7 @@ const mailAccountColumns = `
 	imap_host, imap_port, imap_tls_mode, imap_username, imap_secret_encrypted,
 	smtp_host, smtp_port, smtp_tls_mode, smtp_username, smtp_secret_encrypted,
 	sieve_host, sieve_port, sieve_tls_mode, sieve_username, sieve_secret_encrypted,
-	credential_status, created_at, updated_at`
+	credential_status, created_at, updated_at, new_signature_id, reply_signature_id`
 
 func (s *PostgresStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
 	rows, err := s.pool.Query(ctx,
@@ -150,7 +219,7 @@ func scanMailAccountRow(row pgx.Row) (MailAccount, error) {
 		&m.IMAPHost, &m.IMAPPort, &imapTLS, &m.IMAPUsername, &m.IMAPSecretEncrypted,
 		&m.SMTPHost, &m.SMTPPort, &smtpTLS, &m.SMTPUsername, &m.SMTPSecretEncrypted,
 		&m.SieveHost, &m.SievePort, &sieveTLS, &m.SieveUsername, &m.SieveSecretEncrypted,
-		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt,
+		&m.CredentialStatus, &m.CreatedAt, &m.UpdatedAt, &m.NewSignatureID, &m.ReplySignatureID,
 	); err != nil {
 		return MailAccount{}, err
 	}
@@ -239,8 +308,8 @@ func (s *PostgresStore) UpdateMailAccountCredentials(ctx context.Context, ownerU
 	tag, err := s.pool.Exec(ctx,
 		`UPDATE mail_accounts SET
 			imap_secret_encrypted = $1,
-			smtp_secret_encrypted = $2,
-			sieve_secret_encrypted = $3,
+			smtp_secret_encrypted = COALESCE($2::bytea, smtp_secret_encrypted),
+			sieve_secret_encrypted = COALESCE($3::bytea, sieve_secret_encrypted),
 			credential_status = $4,
 			updated_at = now()
 		 WHERE owner_user_id = $5 AND id = $6`,
@@ -253,6 +322,162 @@ func (s *PostgresStore) UpdateMailAccountCredentials(ctx context.Context, ownerU
 	}
 	if tag.RowsAffected() == 0 {
 		return fmt.Errorf("auth: postgres: update mail account credentials: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+func (s *PostgresStore) UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error {
+	if err := checkSMTPSettings(account); err != nil {
+		return fmt.Errorf("auth: postgres: update mail account servers: %w", err)
+	}
+	// A NULL SMTP parameter keeps the stored column (no SMTP given).
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			imap_host = $1, imap_port = $2, imap_tls_mode = $3, imap_username = $4,
+			smtp_host = COALESCE($5::text, smtp_host),
+			smtp_port = COALESCE($6::integer, smtp_port),
+			smtp_tls_mode = COALESCE($7::text, smtp_tls_mode),
+			smtp_username = COALESCE($8::text, smtp_username),
+			smtp_secret_encrypted = COALESCE($9::bytea, smtp_secret_encrypted),
+			updated_at = now()
+		 WHERE owner_user_id = $10 AND id = $11`,
+		account.IMAPHost, account.IMAPPort, string(account.IMAPTLSMode), account.IMAPUsername,
+		account.SMTPHost, account.SMTPPort, nullableTLSMode(account.SMTPTLSMode), account.SMTPUsername, account.SMTPSecretEncrypted,
+		ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: update mail account servers: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: update mail account servers: no matching account %q for user %q", accountID, ownerUserID)
+	}
+	return nil
+}
+
+// SetMailAccountSieve implements SieveSettingsStore (specs/023 R1). An
+// account that already has Sieve settings keeps them.
+func (s *PostgresStore) SetMailAccountSieve(ctx context.Context, ownerUserID, accountID string, account MailAccount) error {
+	// Username and secret may be nil: the account then logs in to Sieve with
+	// its IMAP login (SieveLogin).
+	if account.SieveHost == nil || account.SievePort == nil || account.SieveTLSMode == nil {
+		return errors.New("auth: postgres: set mail account sieve: host, port and TLS mode are required")
+	}
+	_, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET
+			sieve_host = $1, sieve_port = $2, sieve_tls_mode = $3, sieve_username = $4,
+			sieve_secret_encrypted = $5, updated_at = now()
+		 WHERE owner_user_id = $6 AND id = $7 AND sieve_host IS NULL`,
+		*account.SieveHost, *account.SievePort, string(*account.SieveTLSMode), account.SieveUsername, account.SieveSecretEncrypted,
+		ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set mail account sieve: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error {
+	// The ids are checked again here so a signature of another User can't
+	// slip in between the caller's check and this write.
+	tag, err := s.pool.Exec(ctx,
+		`UPDATE mail_accounts SET new_signature_id = $1, reply_signature_id = $2, updated_at = now()
+		 WHERE owner_user_id = $3 AND id = $4
+		   AND ($1::uuid IS NULL OR EXISTS (SELECT 1 FROM signatures WHERE id = $1 AND user_id = $3))
+		   AND ($2::uuid IS NULL OR EXISTS (SELECT 1 FROM signatures WHERE id = $2 AND user_id = $3))`,
+		newID, replyID, ownerUserID, accountID,
+	)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: set signature defaults: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return fmt.Errorf("auth: postgres: set signature defaults: account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
+	}
+	return nil
+}
+
+const signatureColumns = `id, name, html, created_at, updated_at`
+
+func scanSignature(row pgx.Row) (Signature, error) {
+	var sig Signature
+	err := row.Scan(&sig.ID, &sig.Name, &sig.HTML, &sig.CreatedAt, &sig.UpdatedAt)
+	return sig, err
+}
+
+func (s *PostgresStore) ListSignatures(ctx context.Context, userID string) ([]Signature, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT `+signatureColumns+` FROM signatures WHERE user_id = $1 ORDER BY created_at, id`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list signatures: %w", err)
+	}
+	defer rows.Close()
+
+	signatures := []Signature{}
+	for rows.Next() {
+		sig, err := scanSignature(rows)
+		if err != nil {
+			return nil, fmt.Errorf("auth: postgres: list signatures: scan: %w", err)
+		}
+		signatures = append(signatures, sig)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list signatures: %w", err)
+	}
+	return signatures, nil
+}
+
+func (s *PostgresStore) CreateSignature(ctx context.Context, userID string, name string, html string, max int) (Signature, error) {
+	// The User's row is locked first, so two concurrent creates can't both
+	// pass the count.
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: %w", err)
+	}
+	defer func() { _ = tx.Rollback(ctx) }()
+	if _, err := tx.Exec(ctx, `SELECT 1 FROM users WHERE id = $1 FOR UPDATE`, userID); err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: lock user: %w", err)
+	}
+	sig, err := scanSignature(tx.QueryRow(ctx,
+		`INSERT INTO signatures (user_id, name, html)
+		 SELECT $1, $2, $3 WHERE (SELECT count(*) FROM signatures WHERE user_id = $1) < $4
+		 RETURNING `+signatureColumns,
+		userID, name, html, max,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Signature{}, ErrTooManySignatures
+	}
+	if err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: create signature: %w", err)
+	}
+	return sig, nil
+}
+
+func (s *PostgresStore) UpdateSignature(ctx context.Context, userID string, id string, name string, html string) (Signature, error) {
+	sig, err := scanSignature(s.pool.QueryRow(ctx,
+		`UPDATE signatures SET name = $3, html = $4, updated_at = now()
+		 WHERE user_id = $1 AND id = $2 RETURNING `+signatureColumns,
+		userID, id, name, html,
+	))
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Signature{}, ErrSignatureNotFound
+	}
+	if err != nil {
+		return Signature{}, fmt.Errorf("auth: postgres: update signature: %w", err)
+	}
+	return sig, nil
+}
+
+func (s *PostgresStore) DeleteSignature(ctx context.Context, userID string, id string) error {
+	tag, err := s.pool.Exec(ctx, `DELETE FROM signatures WHERE user_id = $1 AND id = $2`, userID, id)
+	if err != nil {
+		return fmt.Errorf("auth: postgres: delete signature: %w", err)
+	}
+	if tag.RowsAffected() == 0 {
+		return ErrSignatureNotFound
 	}
 	return nil
 }
@@ -467,4 +692,140 @@ func (s *PostgresStore) PromoteAdministratorByIMAPUsername(ctx context.Context, 
 		return false, fmt.Errorf("auth: postgres: promote administrator: %w", err)
 	}
 	return tag.RowsAffected() > 0, nil
+}
+
+func (s *PostgresStore) ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error) {
+	rows, err := s.pool.Query(ctx,
+		`SELECT address, created_at FROM trusted_senders WHERE user_id = $1 ORDER BY address`,
+		userID,
+	)
+	if err != nil {
+		return nil, fmt.Errorf("auth: postgres: list trusted senders: %w", err)
+	}
+	defer rows.Close()
+
+	senders := []TrustedSender{}
+	for rows.Next() {
+		var t TrustedSender
+		if err := rows.Scan(&t.Address, &t.CreatedAt); err != nil {
+			return nil, fmt.Errorf("auth: postgres: list trusted senders: scan: %w", err)
+		}
+		senders = append(senders, t)
+	}
+	if err := rows.Err(); err != nil {
+		return nil, fmt.Errorf("auth: postgres: list trusted senders: %w", err)
+	}
+	return senders, nil
+}
+
+func (s *PostgresStore) AddTrustedSender(ctx context.Context, userID string, address string) error {
+	if _, err := s.pool.Exec(ctx,
+		`INSERT INTO trusted_senders (user_id, address) VALUES ($1, $2)
+		 ON CONFLICT (user_id, address) DO NOTHING`,
+		userID, address,
+	); err != nil {
+		return fmt.Errorf("auth: postgres: add trusted sender: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) RemoveTrustedSender(ctx context.Context, userID string, address string) error {
+	if _, err := s.pool.Exec(ctx,
+		`DELETE FROM trusted_senders WHERE user_id = $1 AND address = $2`,
+		userID, address,
+	); err != nil {
+		return fmt.Errorf("auth: postgres: remove trusted sender: %w", err)
+	}
+	return nil
+}
+
+func (s *PostgresStore) GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error) {
+	var data []byte
+	var updated time.Time
+	err := s.pool.QueryRow(ctx,
+		`SELECT prefs, updated_at FROM user_preferences WHERE user_id = $1`,
+		userID,
+	).Scan(&data, &updated)
+	if errors.Is(err, pgx.ErrNoRows) {
+		return Preferences{}, nil, nil
+	}
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: get preferences: %w", err)
+	}
+	prefs, err := decodePreferences(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: get preferences: %w", err)
+	}
+	return prefs, &updated, nil
+}
+
+// sqlstateForeignKeyViolation is what inserting a user_preferences row for
+// a user_id that isn't in users raises.
+const sqlstateForeignKeyViolation = "23503"
+
+// PatchPreferences makes sure userID has a row, locks it (SELECT ... FOR
+// UPDATE), merges in Go with MergePreferences -- the same code the fake
+// store runs, so validation and the size limit are measured one way -- and
+// writes the result, all in one transaction. A concurrent patch waits for
+// the lock and then merges into this one's result, so patches to different
+// fields both survive. A refused patch rolls back, leaving no row behind.
+func (s *PostgresStore) PatchPreferences(ctx context.Context, userID string, patch map[string]json.RawMessage) (prefs Preferences, updatedAt *time.Time, err error) {
+	if len(patch) == 0 {
+		return s.GetPreferences(ctx, userID)
+	}
+
+	tx, err := s.pool.Begin(ctx)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: begin: %w", err)
+	}
+	defer func() {
+		if rbErr := tx.Rollback(ctx); rbErr != nil && !errors.Is(rbErr, pgx.ErrTxClosed) {
+			err = errors.Join(err, fmt.Errorf("auth: postgres: patch preferences: rollback: %w", rbErr))
+		}
+	}()
+
+	if _, err := tx.Exec(ctx,
+		`INSERT INTO user_preferences (user_id) VALUES ($1) ON CONFLICT (user_id) DO NOTHING`,
+		userID,
+	); err != nil {
+		var pgErr *pgconn.PgError
+		if errors.As(err, &pgErr) && pgErr.Code == sqlstateForeignKeyViolation {
+			return nil, nil, fmt.Errorf("auth: postgres: patch preferences: user %q not found: %w", userID, ErrUserNotFound)
+		}
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: %w", err)
+	}
+
+	var data []byte
+	if err := tx.QueryRow(ctx,
+		`SELECT prefs FROM user_preferences WHERE user_id = $1 FOR UPDATE`,
+		userID,
+	).Scan(&data); err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: lock: %w", err)
+	}
+	stored, err := decodePreferences(data)
+	if err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: %w", err)
+	}
+
+	merged, err := MergePreferences(stored, patch)
+	if err != nil {
+		return nil, nil, err
+	}
+	encoded, err := EncodePreferences(merged)
+	if err != nil {
+		return nil, nil, err
+	}
+
+	var updated time.Time
+	if err := tx.QueryRow(ctx,
+		`UPDATE user_preferences SET prefs = $2::jsonb, updated_at = now()
+		 WHERE user_id = $1 RETURNING updated_at`,
+		userID, string(encoded),
+	).Scan(&updated); err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: update: %w", err)
+	}
+	if err := tx.Commit(ctx); err != nil {
+		return nil, nil, fmt.Errorf("auth: postgres: patch preferences: commit: %w", err)
+	}
+	return merged, &updated, nil
 }

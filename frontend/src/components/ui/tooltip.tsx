@@ -17,8 +17,41 @@ function TooltipProvider({
   )
 }
 
-function Tooltip({ ...props }: TooltipPrimitive.Root.Props) {
-  return <TooltipPrimitive.Root data-slot="tooltip" {...props} />
+// Whether the last key pressed moves focus (Tab, the arrows). Focus that lands on a
+// trigger after anything else (Escape or a click closing a menu or dialog hands focus
+// back to its trigger) opens no tooltip; hover still does.
+let focusMovedByKey = false
+if (typeof document !== "undefined") {
+  document.addEventListener(
+    "keydown",
+    (event) => {
+      focusMovedByKey = event.key === "Tab" || event.key.startsWith("Arrow")
+    },
+    true
+  )
+  document.addEventListener(
+    "pointerdown",
+    () => {
+      focusMovedByKey = false
+    },
+    true
+  )
+}
+
+function Tooltip({ onOpenChange, ...props }: TooltipPrimitive.Root.Props) {
+  return (
+    <TooltipPrimitive.Root
+      data-slot="tooltip"
+      onOpenChange={(open, eventDetails) => {
+        if (open && eventDetails.reason === "trigger-focus" && !focusMovedByKey) {
+          eventDetails.cancel()
+          return
+        }
+        onOpenChange?.(open, eventDetails)
+      }}
+      {...props}
+    />
+  )
 }
 
 function TooltipTrigger({ ...props }: TooltipPrimitive.Trigger.Props) {

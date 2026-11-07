@@ -14,22 +14,27 @@ import (
 // implements the COPY command as specified by RFC 3501/RFC 4315 -- this
 // package does not re-implement that on the wire.
 //
-// newUID/ok surface the destination UID from the server's COPYUID response
-// code (RFC 4315 UIDPLUS), present when the server supports it -- ok is
-// false (newUID meaningless) when it doesn't, since there is then no
-// reliable way to learn the copied message's new identity in destFolder
-// (same "caller must not guess, must re-list destFolder" contract as the
-// existing Move method).
-func (s *Session) Copy(ctx context.Context, folder string, uid uint32, destFolder string) (newUID uint32, ok bool, err error) {
+// The DestUID carries the destination UID and destFolder's UIDVALIDITY from
+// the server's COPYUID response code (RFC 4315 UIDPLUS), present when the
+// server supports it -- Known is false when it doesn't, since there is then
+// no reliable way to learn the copied message's new identity in destFolder
+// (same "caller must not guess, must re-list destFolder" contract as Move).
+// A non-zero uidValidity is checked against folder's first
+// (selectForAction).
+func (s *Session) Copy(ctx context.Context, folder string, uid, uidValidity uint32, destFolder string) (DestUID, error) {
 	if err := ctx.Err(); err != nil {
-		return 0, false, err
+		return DestUID{}, err
 	}
 
-	if _, err := s.selectFolder(ctx, folder); err != nil {
-		if !isCtxErr(err) {
-			s.logger().Error("imap: copy: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
+	selectErr, staleErr := s.selectForAction(ctx, folder, uidValidity)
+	if selectErr != nil {
+		if !isCtxErr(selectErr) {
+			s.logger().Error("imap: copy: select failed", "accountID", s.AccountID, "folder", folder, "error", selectErr)
 		}
-		return 0, false, fmt.Errorf("imap: copy: select %q: %w", folder, err)
+		return DestUID{}, fmt.Errorf("imap: copy: select %q: %w", folder, selectErr)
+	}
+	if staleErr != nil {
+		return DestUID{}, fmt.Errorf("imap: copy: uid %d in %q: %w", uid, folder, staleErr)
 	}
 
 	var uidSet imap.UIDSet
@@ -44,34 +49,31 @@ func (s *Session) Copy(ctx context.Context, folder string, uid uint32, destFolde
 	if copyErr != nil {
 		if isCtxErr(copyErr) {
 			s.logger().Info("imap: copy: canceled", "accountID", s.AccountID, "error", copyErr)
-			return 0, false, copyErr
+			return DestUID{}, copyErr
 		}
 		s.logger().Error("imap: copy: failed", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "error", copyErr)
-		// Per contracts/engine.go.md's Move doc (same taxonomy note applies
-		// here): e.g. a nonexistent destFolder returns a plain wrapped error
-		// (no sentinel type), which writeImapError's default branch maps to
-		// 404 not_found -- same as any other "no such mailbox" NO response
-		// elsewhere in this package.
-		return 0, false, fmt.Errorf("imap: copy: uid %d from %q to %q: %w", uid, folder, destFolder, copyErr)
+		// A destFolder the server reports missing is ErrNotFound (404);
+		// any other failure is returned as is.
+		return DestUID{}, fmt.Errorf("imap: copy: uid %d from %q to %q: %w", uid, folder, destFolder, missingMailboxFailure(destFolder, copyErr))
 	}
 
-	newUID, ok = destUIDFromCopyData(data)
-	s.logger().Debug("imap: copied message", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "newUID", newUID, "newUIDKnown", ok)
-	return newUID, ok, nil
+	dest := destUIDFromCopyData(data)
+	s.logger().Debug("imap: copied message", "accountID", s.AccountID, "folder", folder, "uid", uid, "destFolder", destFolder, "newUID", dest.UID, "newUIDKnown", dest.Known)
+	return dest, nil
 }
 
-// destUIDFromCopyData extracts the single destination UID from a
-// *imap.CopyData's DestUIDs (populated only when the server returned a
-// COPYUID response code, i.e. only when it supports UIDPLUS). Returns
-// ok == false whenever that data isn't present/usable, rather than guessing
-// (mirrors destUIDFromMoveData in actions.go).
-func destUIDFromCopyData(data *imap.CopyData) (newUID uint32, ok bool) {
+// destUIDFromCopyData extracts the single destination UID and the
+// destination's UIDVALIDITY from a *imap.CopyData (populated only when the
+// server returned a COPYUID response code, i.e. only when it supports
+// UIDPLUS). Known is false whenever that data isn't present/usable, rather
+// than guessing (mirrors destUIDFromMoveData in actions.go).
+func destUIDFromCopyData(data *imap.CopyData) DestUID {
 	if data == nil {
-		return 0, false
+		return DestUID{}
 	}
 	nums, dynamicOK := data.DestUIDs.Nums()
 	if !dynamicOK || len(nums) != 1 {
-		return 0, false
+		return DestUID{}
 	}
-	return uint32(nums[0]), true
+	return DestUID{UID: uint32(nums[0]), UIDValidity: data.UIDValidity, Known: true}
 }

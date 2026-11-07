@@ -1,5 +1,7 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react'
+import { render as rtlRender, screen, fireEvent, waitFor, type RenderOptions } from '@testing-library/react'
+import type { ReactElement } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
+import { NotifyProvider } from '@/components/notice-host'
 import { TwoFactorSettings } from '@/components/two-factor-settings'
 import { ApiError } from '@/lib/api'
 import type { SessionContextValue } from '@/context/session-context'
@@ -29,6 +31,32 @@ import { useSession } from '@/hooks/use-session'
 import { disableTwoFactor, enrollTwoFactor, regenerateRecoveryCodes, verifyTwoFactor } from '@/lib/api'
 
 const mockedUseSession = vi.mocked(useSession)
+
+/** Every render sits inside the app-level provider, as in the app. */
+function render(ui: ReactElement, options?: RenderOptions) {
+  return rtlRender(ui, { wrapper: NotifyProvider, ...options })
+}
+
+/** The bottom message: the notice with a Dismiss button. */
+function findBottomMessage(role: 'status' | 'alert') {
+  return screen
+    .queryAllByRole(role)
+    .find((element) => element.getAttribute('data-slot') === 'notice' && element.querySelector('[aria-label="Dismiss"]'))
+}
+
+async function expectBottomMessage(role: 'status' | 'alert', tone: string, text: string) {
+  const notice = await waitFor(() => {
+    const found = findBottomMessage(role)
+    if (found === undefined) throw new Error(`no bottom message with role ${role}`)
+    return found
+  })
+  expect(notice).toHaveAttribute('data-tone', tone)
+  expect(notice.textContent).toBe(text)
+}
+
+const activeSession = {
+  session: { status: 'authenticated' as const, userId: 'user-1', isAdministrator: false, twoFactorEnabled: true },
+}
 
 function makeSessionResult(overrides: Partial<SessionContextValue>): SessionContextValue {
   return {
@@ -64,6 +92,19 @@ describe('TwoFactorSettings', () => {
     expect(screen.getByRole('button', { name: /enable two-factor authentication/i })).toBeInTheDocument()
   })
 
+  // R14: the heading is the tab's name, and the copy says "sign in".
+  it('is headed Security, with two-factor authentication under it', () => {
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+
+    render(<TwoFactorSettings />)
+
+    expect(screen.getByRole('heading', { level: 2, name: 'Security' })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { level: 3, name: 'Two-factor authentication' })).toBeInTheDocument()
+    expect(screen.getByText('A second step when you sign in, from an authenticator app.')).toBeInTheDocument()
+    expect(screen.queryByText(/login|log in/i)).not.toBeInTheDocument()
+    expect(screen.queryByText('Two-factor authentication is currently off.')).not.toBeInTheDocument()
+  })
+
   it('renders the QR code and text fallback after starting enrollment', async () => {
     const provisioningUri = 'otpauth://totp/Imapio:alice@example.com?secret=ABC&issuer=Imapio'
     vi.mocked(enrollTwoFactor).mockResolvedValueOnce({ provisioningUri })
@@ -93,6 +134,7 @@ describe('TwoFactorSettings', () => {
     fireEvent.click(screen.getByRole('button', { name: /verify and enable/i }))
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/wasn't accepted/i))
+    expect(findBottomMessage('alert')).toBeUndefined()
     expect(setTwoFactorEnabled).not.toHaveBeenCalled()
     // Still shows the verify form, not the "active" state.
     expect(screen.getByLabelText('Verification code')).toBeInTheDocument()
@@ -156,5 +198,73 @@ describe('TwoFactorSettings', () => {
 
     await waitFor(() => expect(setTwoFactorEnabled).toHaveBeenCalledWith(false))
     expect(screen.getByRole('button', { name: /enable two-factor authentication/i })).toBeInTheDocument()
+  })
+
+  it('reports a failure to start enrolment in the bottom message', async () => {
+    vi.mocked(enrollTwoFactor).mockRejectedValueOnce(
+      new ApiError({ status: 502, code: 'imap_unavailable', message: 'enrolment unavailable' }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+
+    render(<TwoFactorSettings />)
+    fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+
+    await expectBottomMessage('alert', 'danger', 'enrolment unavailable')
+    expect(screen.getAllByRole('alert')).toHaveLength(1)
+    expect(screen.getByRole('button', { name: /enable two-factor authentication/i })).toBeInTheDocument()
+  })
+
+  it('falls back to "Could not start two-factor enrollment" without a server message', async () => {
+    vi.mocked(enrollTwoFactor).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockedUseSession.mockReturnValue(makeSessionResult({}))
+
+    render(<TwoFactorSettings />)
+    fireEvent.click(screen.getByRole('button', { name: /enable two-factor authentication/i }))
+
+    await expectBottomMessage('alert', 'danger', 'Could not start two-factor enrollment')
+  })
+
+  it('reports a failed disable in the bottom message and stays on', async () => {
+    vi.mocked(disableTwoFactor).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
+
+    render(<TwoFactorSettings />)
+    fireEvent.click(screen.getByRole('button', { name: /disable two-factor authentication/i }))
+
+    await expectBottomMessage('alert', 'danger', 'Could not disable two-factor authentication')
+    expect(screen.getByText('Two-factor authentication is on.')).toBeInTheDocument()
+  })
+
+  it('reports a failed regenerate in the bottom message with the server message', async () => {
+    vi.mocked(regenerateRecoveryCodes).mockRejectedValueOnce(
+      new ApiError({ status: 401, code: 'reauth_required', message: 'session expired' }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
+
+    render(<TwoFactorSettings />)
+    fireEvent.click(screen.getByRole('button', { name: /regenerate recovery codes/i }))
+
+    await expectBottomMessage('alert', 'danger', 'session expired')
+  })
+
+  it('falls back to "Could not regenerate recovery codes" without a server message', async () => {
+    vi.mocked(regenerateRecoveryCodes).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+    mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
+
+    render(<TwoFactorSettings />)
+    fireEvent.click(screen.getByRole('button', { name: /regenerate recovery codes/i }))
+
+    await expectBottomMessage('alert', 'danger', 'Could not regenerate recovery codes')
+  })
+
+  it('keeps recovery codes inline, not in the bottom message', async () => {
+    vi.mocked(regenerateRecoveryCodes).mockResolvedValueOnce({ recoveryCodes: ['WXYZ-9999'] })
+    mockedUseSession.mockReturnValue(makeSessionResult(activeSession))
+
+    render(<TwoFactorSettings />)
+    fireEvent.click(screen.getByRole('button', { name: /regenerate recovery codes/i }))
+
+    await waitFor(() => expect(screen.getByText('WXYZ-9999')).toBeInTheDocument())
+    expect(document.querySelector('[data-slot="notice"]')).toBeNull()
   })
 })

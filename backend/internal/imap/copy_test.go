@@ -46,7 +46,8 @@ func TestCopy_UIDPLUS(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want UIDPLUS present for this test's premise", caps)
 	}
 
-	newUID, ok, err := s.Copy(ctx, "INBOX", 2, "Receipts")
+	dest, err := s.Copy(ctx, "INBOX", 2, 0, "Receipts")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Copy() error = %v, want nil", err)
 	}
@@ -102,7 +103,8 @@ func TestCopy_NoUIDPLUS(t *testing.T) {
 		t.Fatalf("Capabilities() = %v, want UIDPLUS absent for this test's premise", caps)
 	}
 
-	newUID, ok, err := s.Copy(ctx, "INBOX", 2, "Receipts")
+	dest, err := s.Copy(ctx, "INBOX", 2, 0, "Receipts")
+	newUID, ok := dest.UID, dest.Known
 	if err != nil {
 		t.Fatalf("Copy() error = %v, want nil", err)
 	}
@@ -118,10 +120,10 @@ func TestCopy_NoUIDPLUS(t *testing.T) {
 	}
 }
 
-// TestCopy_DestFolderNotFound_PlainError proves Copy's contract that a
-// nonexistent destFolder returns a plain wrapped error (none of the three
-// sentinel types), matching Move's equivalent contract.
-func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
+// TestCopy_DestFolderNotFound proves Copy's contract that a nonexistent
+// destFolder returns ErrNotFound for it (404 at the API), matching Move's
+// equivalent contract.
+func TestCopy_DestFolderNotFound(t *testing.T) {
 	folders := []fakeFolder{
 		{
 			Name:        "INBOX",
@@ -143,9 +145,10 @@ func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	_, ok, err := s.Copy(ctx, "INBOX", 1, "NoSuchFolder")
+	dest, err := s.Copy(ctx, "INBOX", 1, 0, "NoSuchFolder")
+	ok := dest.Known
 	if err == nil {
-		t.Fatalf("Copy() error = nil, want a plain wrapped error")
+		t.Fatalf("Copy() error = nil, want ErrNotFound")
 	}
 	if ok {
 		t.Errorf("Copy() ok = true on error, want false")
@@ -157,6 +160,10 @@ func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
 	if errors.As(err, &unavailable) || errors.As(err, &reauth) || errors.As(err, &unsupported) {
 		t.Errorf("Copy() error = %v, want none of the three sentinel types", err)
 	}
+	var notFound *ErrNotFound
+	if !errors.As(err, &notFound) || notFound.Folder != "NoSuchFolder" {
+		t.Errorf("Copy() error = %v, want *ErrNotFound for folder NoSuchFolder", err)
+	}
 }
 
 // folderMessageCount returns the number of messages currently in the fake
@@ -164,11 +171,5 @@ func TestCopy_DestFolderNotFound_PlainError(t *testing.T) {
 func folderMessageCount(t *testing.T, srv *fakeIMAPServer, folder string) int {
 	t.Helper()
 
-	srv.mu.Lock()
-	defer srv.mu.Unlock()
-	idx := srv.findFolderIndexLocked(folder)
-	if idx < 0 {
-		return 0
-	}
-	return len(srv.folders[idx].Messages)
+	return len(srv.MessagesIn(folder))
 }

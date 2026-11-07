@@ -1,0 +1,390 @@
+/**
+ * One message's body as the reading pane and a conversation card (specs/022) show it:
+ * the loading and error states, the remote-content bar, the body (HTML in a sandboxed
+ * frame, or plain text), the attachments and the raw source, from `useMessageContent`.
+ *
+ * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
+ * scripts, under a CSP that blocks remote loads until "Load images".
+ */
+import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
+import { DownloadIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
+import { formatBytes } from '@/lib/mime'
+import { buildMailDocument } from '@/lib/sanitize-mail'
+import { approxDecodedSize, attachmentName, viewableType } from '@/lib/message-parts'
+import { usePreference } from '@/hooks/use-preference'
+import type { MessageContent } from '@/hooks/use-message-content'
+import { linkify } from '@/lib/linkify'
+import { quoteBlocks } from '@/lib/quote-blocks'
+import { splitHtmlQuote, splitPlainQuote } from '@/lib/quoted-history'
+import { Button } from '@/components/ui/button'
+import { Notice } from '@/components/ui/notice'
+import { Skeleton } from '@/components/ui/skeleton'
+import { cn } from '@/lib/utils'
+
+/** A plain-text body with its URLs and addresses as links opening a new tab. */
+function PlainTextBody({ text }: { text: string }) {
+  const blocks = useMemo(() => quoteBlocks(text), [text])
+  const font = usePreference('plainTextFont')
+  return (
+    // 15 px in rem so the text size preference scales it (spec 020 R11).
+    <div
+      className={cn(
+        'max-w-[72ch] text-[0.9375rem] leading-relaxed whitespace-pre-wrap wrap-break-word',
+        font === 'monospace' && 'font-mono',
+      )}
+    >
+      {blocks.map((block, index) => (
+        <QuotedRun key={index} depth={block.depth} text={block.text} />
+      ))}
+    </div>
+  )
+}
+
+/** One run of lines at `depth`: inside one bar per quote level (specs/021), its links live. */
+function QuotedRun({ depth, text }: { depth: number; text: string }) {
+  const pieces = useMemo(() => linkify(text), [text])
+  let content: ReactNode = <LinkedText pieces={pieces} />
+  for (let level = 0; level < depth; level++) {
+    content = <div className="border-l-2 border-border pl-3 text-muted-foreground">{content}</div>
+  }
+  // Unquoted text flows in the body itself; quoted runs are blocks of their own.
+  return content
+}
+
+function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {
+  return (
+    <>
+      {pieces.map((piece, index) =>
+        piece.kind === 'text' ? (
+          <Fragment key={index}>{piece.text}</Fragment>
+        ) : (
+          <a
+            key={index}
+            href={piece.href}
+            target="_blank"
+            rel="noopener noreferrer"
+            className="text-primary underline underline-offset-2"
+          >
+            {piece.text}
+          </a>
+        ),
+      )}
+    </>
+  )
+}
+
+/** The icon for an attachment's type, shown on a neutral tile: the icon alone tells
+ * the type. */
+function attachmentIcon(mimeType: string, filename: string | null): typeof FileIcon {
+  const name = (filename ?? '').toLowerCase()
+  if (mimeType === 'application/pdf' || name.endsWith('.pdf')) return FileTextIcon
+  if (
+    mimeType.includes('zip') ||
+    mimeType.includes('compressed') ||
+    mimeType.includes('tar') ||
+    /\.(zip|rar|7z|tar|gz)$/.test(name)
+  ) {
+    return FileArchiveIcon
+  }
+  if (mimeType.startsWith('image/')) return ImageIcon
+  if (mimeType.startsWith('text/') || mimeType.includes('word') || mimeType.includes('document')) return FileTextIcon
+  return FileIcon
+}
+
+/** The message's HTML in a frame without scripts or same-origin: links (forced to
+ * `target="_blank"`) open a normal tab through `allow-popups-to-escape-sandbox`. The
+ * frame fills the reading column and scrolls inside. Its canvas is transparent: the mail's white sheet
+ * ends where the mail ends. The frame's scheme matches its document's (light, or dark for
+ * mail drawn in the theme's colours); a mismatch makes browsers paint an opaque canvas
+ * behind the frame. */
+function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
+  return (
+    <iframe
+      title="Message content"
+      srcDoc={srcDoc}
+      sandbox="allow-popups allow-popups-to-escape-sandbox"
+      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
+    />
+  )
+}
+
+/** The frame of a conversation card (specs/022), as tall as its mail: a stack of cards
+ * scrolls as one. Like 021's compose quote it has the app's origin but no scripts
+ * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and its height
+ * can be read. */
+function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
+  const frameRef = useRef<HTMLIFrameElement>(null)
+  const [height, setHeight] = useState(0)
+  useEffect(() => {
+    const frame = frameRef.current
+    if (!frame) return
+    let observer: ResizeObserver | undefined
+    const measure = () => {
+      const body = frame.contentDocument?.body
+      if (!body) return
+      setHeight(body.scrollHeight)
+      observer?.disconnect()
+      if (typeof ResizeObserver === 'undefined') return
+      observer = new ResizeObserver(() => setHeight(body.scrollHeight))
+      observer.observe(body)
+    }
+    frame.addEventListener('load', measure)
+    return () => {
+      frame.removeEventListener('load', measure)
+      observer?.disconnect()
+    }
+  }, [srcDoc])
+  return (
+    <iframe
+      ref={frameRef}
+      title="Message content"
+      srcDoc={srcDoc}
+      sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
+      style={{ height: height > 0 ? `${height}px` : '8rem' }}
+      className={cn('block w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
+    />
+  )
+}
+
+/** Shown when the sanitizer held back remote content. `trustAction` is the slot for
+ * "Always from <sender>" (spec 017 T010). */
+function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAction?: ReactNode }) {
+  return (
+    <Notice
+      tone="neutral"
+      className="mx-3 mt-3 py-2"
+      action={
+        <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
+          <Button type="button" variant="outline" size="xs" onClick={onLoad}>
+            Load images
+          </Button>
+          {trustAction}
+        </div>
+      }
+    >
+      Remote images hidden.
+    </Notice>
+  )
+}
+
+/** The quote toggle under a card's own words (specs/022 contracts/ui.md). */
+function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  return (
+    <Button
+      type="button"
+      variant="secondary"
+      size="xs"
+      aria-label={shown ? 'Hide quoted text' : 'Show quoted text'}
+      aria-expanded={shown}
+      onClick={onToggle}
+      // Looks pressed while the quote shows; 44 px wide as well as tall on touch.
+      className="h-5 px-2 tracking-widest pointer-coarse:min-w-11 aria-expanded:bg-foreground/15 aria-expanded:text-foreground"
+    >
+      •••
+    </Button>
+  )
+}
+
+export interface MessageBodyProps {
+  content: MessageContent
+  /** `fill`: the reading pane's frame fills the column and scrolls inside; `fit`: a
+   * card's frame is as tall as its mail (specs/022). */
+  frame?: 'fill' | 'fit'
+  /** The message's trailing quote repeats another message of its conversation: it
+   * hides behind `•••` (specs/022 R5). */
+  foldQuote?: boolean
+}
+
+/** The loading and error states, the remote-content bar, the body, the attachments and
+ * the raw source of `content`. */
+export function MessageBody({ content, frame = 'fill', foldQuote = false }: MessageBodyProps) {
+  const { state, sanitized, attachments, showRemoteBar, sender, trustingFor, openKey, showRaw, raw } = content
+  const [quoteShown, setQuoteShown] = useState(false)
+  const htmlSplit = useMemo(
+    () => (foldQuote && sanitized !== null ? splitHtmlQuote(sanitized.html) : null),
+    [foldQuote, sanitized],
+  )
+  const textBody = state.status === 'done' && state.body.kind === 'text' ? state.body.text : null
+  const textSplit = useMemo(
+    () => (foldQuote && textBody !== null ? splitPlainQuote(textBody) : null),
+    [foldQuote, textBody],
+  )
+  // The document shown: without its trailing quote while that is folded.
+  const shownDocument = useMemo(() => {
+    if (sanitized === null) return null
+    if (htmlSplit === null || quoteShown) return sanitized.document
+    return buildMailDocument(htmlSplit.body, { remote: content.allowRemote, theme: sanitized.theme })
+  }, [sanitized, htmlSplit, quoteShown, content.allowRemote])
+
+  return (
+    <>
+      {state.status === 'loading' && !state.checking && (
+        <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
+          <span className="sr-only">Loading message…</span>
+          {/* Two loose "paragraphs" of varied-width bars — reads as body text still
+              streaming in, rather than a single uniform block. */}
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-5/6" />
+            <Skeleton className="h-3 w-full" />
+          </div>
+          <div className="flex flex-col gap-2">
+            <Skeleton className="h-3 w-full" />
+            <Skeleton className="h-3 w-2/3" />
+          </div>
+        </div>
+      )}
+
+      {state.status === 'error' && (
+        <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
+          {state.code === 'imap_unavailable'
+            ? 'Server unreachable'
+            : state.code === 'reauth_required'
+              ? 'Sign in again'
+              : state.code === 'not_found'
+                ? 'Message not found'
+                : 'Something went wrong loading this message.'}
+        </div>
+      )}
+
+      {state.status === 'done' && (
+        <>
+          {showRemoteBar && (
+            <RemoteContentBar
+              onLoad={content.loadImages}
+              trustAction={
+                sender !== null && (
+                  <Button
+                    type="button"
+                    variant="outline"
+                    size="xs"
+                    className="max-w-56"
+                    disabled={trustingFor === openKey}
+                    onClick={() => void content.trustSender(sender)}
+                  >
+                    <span className="truncate">{`Always from ${sender}`}</span>
+                  </Button>
+                )
+              }
+            />
+          )}
+          {/* HTML fills the column and scrolls in its frame, whose 8px body padding plus
+              `px-1` lines its text up with the header's; text keeps its height so the pane
+              scrolls instead of the text running under the attachments. A card's frame is
+              as tall as its mail. */}
+          {frame === 'fit' ? (
+            <div className={cn(state.body.kind === 'html' && sanitized !== null ? 'p-1' : 'p-3')}>
+              {state.body.kind === 'html' && sanitized !== null && shownDocument !== null ? (
+                <>
+                  <FittedMailFrame srcDoc={shownDocument} dark={sanitized.dark} />
+                  {htmlSplit !== null && (
+                    <div className="px-2 pb-2">
+                      <QuoteToggle shown={quoteShown} onToggle={() => setQuoteShown((shown) => !shown)} />
+                    </div>
+                  )}
+                </>
+              ) : state.body.kind === 'text' ? (
+                textSplit !== null ? (
+                  <div className="flex flex-col items-start gap-2">
+                    <PlainTextBody text={textSplit.body} />
+                    <QuoteToggle shown={quoteShown} onToggle={() => setQuoteShown((shown) => !shown)} />
+                    {quoteShown && <PlainTextBody text={textSplit.quote} />}
+                  </div>
+                ) : (
+                  <PlainTextBody text={state.body.text} />
+                )
+              ) : attachments.length > 0 ? null : (
+                <p className="text-sm text-muted-foreground">No content</p>
+              )}
+            </div>
+          ) : (
+            <div className={cn('flex-1', state.body.kind === 'html' && sanitized !== null ? 'min-h-0 p-1' : 'p-3')}>
+              {state.body.kind === 'html' && sanitized !== null ? (
+                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} />
+              ) : state.body.kind === 'text' ? (
+                <PlainTextBody text={state.body.text} />
+              ) : attachments.length > 0 ? null : (
+                <p className="text-sm text-muted-foreground">No content</p>
+              )}
+            </div>
+          )}
+
+          {attachments.length > 0 && (
+            <div className="flex flex-col gap-1.5 border-t p-3">
+              <h2 className="text-xs font-medium text-muted-foreground">
+                {attachments.length} attachment{attachments.length > 1 ? 's' : ''}
+              </h2>
+              <ul className="flex flex-wrap gap-2">
+                {attachments.map((part) => {
+                  const Icon = attachmentIcon(part.type, part.filename ?? null)
+                  const name = attachmentName(part)
+                  // Safe types open in a tab (with a separate Download); the rest download.
+                  const opens = viewableType(part.type) !== null
+                  return (
+                    <li key={part.path} className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70">
+                      {/* Buttons, not links: the part URL needs the `Authorization`
+                          header (see `downloadAuthorizedFile` in lib/api.ts). */}
+                      <button
+                        type="button"
+                        onClick={() => void (opens ? content.openAttachment(part) : content.saveAttachment(part))}
+                        aria-label={opens ? `Open ${name}` : `Download ${name}`}
+                        className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
+                      >
+                        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+                          <Icon className="size-4" aria-hidden="true" />
+                        </span>
+                        <span className="flex min-w-0 flex-1 flex-col">
+                          <span className="truncate text-sm font-medium text-foreground">{name}</span>
+                          <span className="text-xs text-muted-foreground">{formatBytes(approxDecodedSize(part))}</span>
+                        </span>
+                        {!opens && (
+                          <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                        )}
+                      </button>
+                      {opens && (
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="icon-xs"
+                          aria-label={`Download ${name}`}
+                          onClick={() => void content.saveAttachment(part)}
+                          className="mr-1.5 text-muted-foreground"
+                        >
+                          <DownloadIcon />
+                        </Button>
+                      )}
+                    </li>
+                  )
+                })}
+              </ul>
+            </div>
+          )}
+
+          {showRaw && (
+            <div className="border-t">
+              <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
+                <span className="text-xs font-medium text-muted-foreground">Raw source</span>
+                <Button type="button" variant="ghost" size="icon-sm" onClick={content.closeRaw} aria-label="Close raw source">
+                  <XIcon />
+                </Button>
+              </div>
+              {raw?.key === openKey && raw.text !== null ? (
+                <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
+              ) : raw?.key === openKey && raw.failed ? (
+                <p role="alert" className="p-3 text-sm text-destructive">
+                  Couldn&apos;t load the source
+                </p>
+              ) : (
+                <div role="status" className="p-3">
+                  <span className="sr-only">Loading source…</span>
+                  <Skeleton className="h-3 w-2/3" />
+                </div>
+              )}
+            </div>
+          )}
+        </>
+      )}
+    </>
+  )
+}

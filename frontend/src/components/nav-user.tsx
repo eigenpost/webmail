@@ -1,8 +1,8 @@
 /**
  * `NavUser` is Imapio's account switcher, modeled on GitHub's account menu: the
  * trigger shows the currently active mailbox; the menu opens on a card for that
- * account (which links to `/accounts/:id`'s per-account page, since it used to be
- * dead space) plus a nested "Switch account" submenu — GitHub's own pattern for this
+ * account (which opens that account's row in Settings → Accounts,
+ * `/settings/accounts/:id`) plus a nested "Switch account" submenu — GitHub's own pattern for this
  * exact case — listing every other configured account for one-click switching and
  * "Add another account," rather than flattening all of that into the main menu. A
  * link to `/settings` covers the rest (global two-factor authentication and — for
@@ -13,9 +13,9 @@
  * Imapio's `User` identity has no display name (data-model.md: `User.ID` is an
  * opaque UUID, "never derived from mailbox address") — there is no backend field to
  * show as a GitHub-style bold "name" over a muted email. `nameFromEmail` derives a
- * cosmetic, readable label from the mail account's `imapUsername` local-part purely
+ * cosmetic, readable label from the mail account's address (`accountAddress`) local-part purely
  * for display (e.g. "alice.smith@example.com" -> "Alice Smith"); the real identity
- * shown and truncated with an ellipsis underneath is the actual `imapUsername`.
+ * shown and truncated with an ellipsis underneath is that address.
  *
  * Fetches its own account list (`useAccounts`) rather than receiving one via props —
  * the rest of the sidebar only needs the *active* account's id, but this menu
@@ -23,7 +23,7 @@
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeftRightIcon, ChevronRightIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
+import { ArrowLeftRightIcon, ChevronRightIcon, KeyboardIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -42,9 +42,14 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { useAccountSwitch } from '@/context/account-switch-context'
+import { useShowShortcuts } from '@/context/shortcuts-context'
+import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { formatInitials } from '@/lib/format-address'
+import { accountAddress } from '@/lib/account-address'
+import { cn } from '@/lib/utils'
 import { logout } from '@/lib/api'
 import { LogOutIcon } from 'lucide-react'
 
@@ -59,9 +64,12 @@ function nameFromEmail(email: string): string {
 
 export function NavUser() {
   const { isMobile } = useSidebar()
-  const { session, activeAccountId, setActiveAccountId, setUnauthenticated } = useSession()
+  const iconOnly = useIconRail()
+  const { session, activeAccountId, setUnauthenticated } = useSession()
+  const { requestAccountSwitch } = useAccountSwitch()
   const { data: accounts, refetch } = useAccounts()
   const navigate = useNavigate()
+  const showShortcuts = useShowShortcuts()
 
   const [signingOut, setSigningOut] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -70,17 +78,21 @@ export function NavUser() {
   const otherAccounts = accounts?.filter((account) => account.id !== activeAccountId) ?? []
   // Falls back to the session's userId only for the brief window before the accounts
   // list resolves — every real render past that has a matching AccountListItem.
-  const activeEmail = activeAccount?.imapUsername ?? (session.status === 'authenticated' ? session.userId : '')
+  const activeEmail = activeAccount
+    ? accountAddress(activeAccount)
+    : session.status === 'authenticated'
+      ? session.userId
+      : ''
   const activeName = nameFromEmail(activeEmail)
 
   async function handleSignOut() {
     setSigningOut(true)
     try {
       await logout()
-    } catch {
-      // Fail-safe: clear local session state regardless (matches the app's
-      // prior SignOutButton behavior — logout is documented idempotent, and
-      // even an offline/failed request shouldn't leave stale mail reachable).
+    } catch (err) {
+      // Sign out locally regardless: a failed request must not leave mail reachable.
+      // The screen unmounts on sign-out, so the failure is logged, not shown.
+      console.warn('Sign-out request failed; signed out locally', err)
     } finally {
       setUnauthenticated()
       setSigningOut(false)
@@ -95,14 +107,18 @@ export function NavUser() {
             render={
               <SidebarMenuButton
                 aria-label={activeName}
-                tooltip={{ children: activeName, hidden: false }}
-                className="size-9 justify-center p-0 data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground"
+                tooltip={{ children: activeName, hidden: !iconOnly }}
+                className={cn(
+                  RAIL_BUTTON,
+                  'px-0.5 data-open:bg-sidebar-accent data-open:text-sidebar-accent-foreground',
+                )}
               />
             }
           >
             <Avatar>
               <AvatarFallback>{formatInitials(activeName)}</AvatarFallback>
             </Avatar>
+            {!iconOnly && <span>{activeName}</span>}
           </DropdownMenuTrigger>
           <DropdownMenuContent
             className="w-72 rounded-lg p-2"
@@ -110,10 +126,10 @@ export function NavUser() {
             align="end"
             sideOffset={4}
           >
-            {/* Current account: a GitHub-style card that now does something —
-                links to its own /accounts/:id page instead of sitting inert. */}
+            {/* Current account: a GitHub-style card that opens its row in
+                Settings → Accounts. */}
             <DropdownMenuItem
-              onClick={() => activeAccountId && navigate(`/accounts/${activeAccountId}`)}
+              onClick={() => activeAccountId && navigate(`/settings/accounts/${encodeURIComponent(activeAccountId)}`)}
               disabled={!activeAccountId}
               className="items-center gap-2.5 rounded-lg border p-2.5"
             >
@@ -138,11 +154,12 @@ export function NavUser() {
                 {otherAccounts.length > 0 && (
                   <div className="flex flex-col gap-1">
                     {otherAccounts.map((account) => {
-                      const name = nameFromEmail(account.imapUsername)
+                      const email = accountAddress(account)
+                      const name = nameFromEmail(email)
                       return (
                         <DropdownMenuItem
                           key={account.id}
-                          onClick={() => setActiveAccountId(account.id)}
+                          onClick={() => requestAccountSwitch(account.id)}
                           className="items-center gap-2.5 rounded-lg border p-2.5"
                         >
                           <Avatar>
@@ -150,7 +167,7 @@ export function NavUser() {
                           </Avatar>
                           <div className="grid min-w-0 flex-1 gap-0.5 text-left">
                             <span className="truncate text-sm font-semibold">{name}</span>
-                            <span className="truncate text-xs text-muted-foreground">{account.imapUsername}</span>
+                            <span className="truncate text-xs text-muted-foreground">{email}</span>
                           </div>
                           {account.credentialStatus === 'needs_update' && (
                             <span className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs whitespace-nowrap text-amber-700 dark:text-amber-400">
@@ -175,6 +192,12 @@ export function NavUser() {
               <SettingsIcon />
               Settings
             </DropdownMenuItem>
+            {showShortcuts && (
+              <DropdownMenuItem onClick={showShortcuts}>
+                <KeyboardIcon />
+                Keyboard shortcuts
+              </DropdownMenuItem>
+            )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut} disabled={signingOut}>
               <LogOutIcon />
@@ -189,7 +212,7 @@ export function NavUser() {
         onOpenChange={setAddOpen}
         onAdded={(account) => {
           refetch()
-          setActiveAccountId(account.id)
+          requestAccountSwitch(account.id)
         }}
       />
     </SidebarMenu>

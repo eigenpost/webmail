@@ -1,37 +1,86 @@
-.PHONY: dev dev-backend dev-frontend dev-docker dev-docker-down build build-backend build-frontend test test-backend test-frontend lint lint-backend lint-frontend seed
+GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
-dev:
-	@echo "Run 'make dev-backend' and 'make dev-frontend' in separate terminals."
+.PHONY: up down db-down logs seed dev-backend dev-frontend build build-backend build-frontend \
+        test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend \
+        access domain-add domain-remove allow block unlist
 
-# Full containerized dev stack (Postgres, Greenmail, migrations, default-folder
-# seeding, and the backend/frontend themselves) — everything make dev-backend/
-# dev-frontend/seed do separately, run together with one command and no local
-# Go/Node/Postgres install required. Both backend and frontend hot-reload on source
-# changes (see docker-compose.dev.yml's comments for how). Frontend at
-# http://localhost:5173, backend at http://localhost:8080.
-dev-docker:
-	docker compose -f docker-compose.dev.yml up --build
+DB       = docker compose -f database/compose.yaml
+MAIL     = docker compose -f mail/compose.yaml
+BACKEND  = docker compose -f backend/compose.yaml
+FRONTEND = docker compose -f frontend/compose.yaml
+TESTS    = docker compose -f backend/compose.test.yaml
 
-dev-docker-down:
-	docker compose -f docker-compose.dev.yml down
+# --- Dev stacks, one compose project each, on the shared `imapio` network ---
+# http://localhost:5173; Greenmail test/testpass on :3143.
 
-# Dev/test convenience: Greenmail (backend/docker-compose.test.yml) only provisions
-# INBOX for a user, with nothing in it. This creates the usual
-# Sent/Drafts/Trash/Junk/Archive set and appends a handful of sample messages (plain
-# text, non-ASCII/quoted-printable, HTML, an attachment, one already-read) directly
-# over IMAP, so manually clicking through the frontend isn't stuck with an empty
-# INBOX. Requires the greenmail container to already be running
-# (`docker compose -f backend/docker-compose.test.yml up -d greenmail`). Safe to
-# re-run: folders are skipped if they already exist, and any folder that already has
-# at least one message is left alone (pass FORCE=1 to reseed messages anyway).
+up:
+	$(GO_CACHES)
+	$(DB) up --detach --wait
+	$(MAIL) up --detach --wait
+	$(MAIL) run --rm --build seed
+	$(BACKEND) run --rm migrate
+	$(BACKEND) up --detach --build
+	$(FRONTEND) up --detach
+
+# Leaves the database running (its data persists either way); `make db-down` stops it.
+down:
+	$(FRONTEND) down
+	$(BACKEND) down --remove-orphans
+	$(MAIL) down --remove-orphans
+
+db-down:
+	$(DB) down
+
+# make logs STACK=frontend (default: backend)
+logs:
+	docker compose -f $(or $(STACK),backend)/compose.yaml logs --follow --tail 100
+
+# Sample folders and mail in Greenmail; FORCE=1 adds messages to non-empty folders,
+# ONLY=022 appends just that spec's messages.
 seed:
-	cd backend && go run ./cmd/seed $(if $(FORCE),-force)
+	$(GO_CACHES)
+	$(MAIL) run --rm seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY)) $(if $(NEW),-new)
+
+# --- Access lists (spec 016): edit the operator config, then restart the backend ---
+# make domain-add DOMAIN=example.com     make allow LIST=signin ENTRY='*.example.net'
+# make domain-remove DOMAIN=example.com  make block LIST=signin ENTRY=bob@example.com
+# make access                            make unlist LIST=signin ENTRY=bob@example.com
+# LIST is signin or addAccount. PROD=1 edits the production file (compose.prod.yaml).
+
+ifeq ($(PROD),1)
+PROD_COMPOSE = docker compose -f compose.prod.yaml --env-file .env.prod
+CONFIG_CMD = $(PROD_COMPOSE) run --rm config
+RESTART    = $(PROD_COMPOSE) restart backend
+else
+CONFIG_CMD = $(BACKEND) exec -T backend go run ./cmd/server config
+RESTART    = $(BACKEND) restart backend
+endif
+
+need = $(if $($(1)),,$(error $(1) is required, e.g. $(1)=$(2)))
+
+access:
+	$(CONFIG_CMD) show
+
+domain-add domain-remove:
+	$(call need,DOMAIN,example.com)
+	$(CONFIG_CMD) $@ $(DOMAIN)
+	$(RESTART)
+
+allow block unlist:
+	$(call need,LIST,signin)
+	$(call need,ENTRY,example.com)
+	$(CONFIG_CMD) $@ $(LIST) '$(ENTRY)'
+	$(RESTART)
+
+# --- Without Docker (needs Go, Node, Postgres; backend reads backend/.env) ---
 
 dev-backend:
-	cd backend && set -a && [ -f .env ] && . ./.env; set +a; go run ./cmd/server
+	cd backend && set -a && { [ ! -f .env ] || . ./.env; } && set +a && go run ./cmd/server
 
 dev-frontend:
 	pnpm --filter frontend dev
+
+# --- Build ---
 
 build: build-backend build-frontend
 
@@ -41,12 +90,26 @@ build-backend:
 build-frontend:
 	pnpm --filter frontend build
 
-test: test-backend
+# --- Tests ---
+
+test: test-backend test-frontend
 
 test-backend:
-	cd backend && go test ./...
+	cd backend && go test -race ./...
 
-# frontend test runner not set up yet; add a `test` script to frontend/package.json when it is.
+# timeout: a test stuck in a synchronous render loop blocks vitest's own timeout.
+test-frontend:
+	cd frontend && timeout 600 pnpm exec vitest run
+
+# Runs in backend/compose.test.yaml's own network and always tears it down.
+test-integration:
+	$(GO_CACHES)
+	$(TESTS) run --rm --build tests; status=$$?; $(TESTS) down --remove-orphans; exit $$status
+
+# Real providers (backend/.env.providers, from providers.env.example). Sends and deletes real mail.
+test-providers:
+	@[ -f backend/.env.providers ] || { echo "missing backend/.env.providers (copy backend/providers.env.example)"; exit 1; }
+	cd backend && set -a && . ./.env.providers && set +a && go test -tags provider -count=1 -v ./internal/providertest/ $(if $(RUN),-run 'TestProviders/$(RUN)')
 
 lint: lint-backend lint-frontend
 

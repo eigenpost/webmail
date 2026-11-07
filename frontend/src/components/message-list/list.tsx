@@ -1,0 +1,546 @@
+/**
+ * The scrolling list body: rows inside a `ScrollArea`, the empty/loading/error states,
+ * load-more and row keyboard navigation.
+ *
+ * - Load-more: a sentinel under the last row is watched by an IntersectionObserver
+ *   rooted on the scroll viewport, 600 px ahead of its end. Each landed page mounts a
+ *   fresh sentinel (and loads on if it is still within reach); `onLoadMore` itself is
+ *   single-flight.
+ *   A failed page shows a retry row under the loaded rows, which stay (F5).
+ * - Keyboard: roving tabindex; ArrowUp/Down/Home/End move real focus and scroll the
+ *   whole row into view, never opening it (Enter or a click opens); Shift + ↑/↓ ticks
+ *   a range and Delete deletes the row (spec 020 R13). The single letters (E # U X)
+ *   are global shortcuts (`App.tsx`), not row keys. Only a key press moves focus, never
+ *   a data change.
+ * - Scroll anchoring: rows inserted or removed above the first visible row keep the
+ *   visible rows in place (done here rather than by the browser's `overflow-anchor`,
+ *   which not every engine supports).
+ * - The open row: when the open message (or J/K's held highlight) changes from outside
+ *   the list (Prev/Next, a deep link), its row is scrolled fully into view once, as
+ *   soon as it is rendered. The user scrolling first, or opening it from the list,
+ *   cancels that.
+ */
+import type React from 'react'
+import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { loadFailureCode } from '@/lib/load-failure'
+import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
+import { Button } from '@/components/ui/button'
+import { ScrollArea } from '@/components/ui/scroll-area'
+import { Skeleton } from '@/components/ui/skeleton'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
+import { usePreference } from '@/hooks/use-preference'
+import type { SwipeAction } from '@/lib/preferences'
+import { cn } from '@/lib/utils'
+import { describeSearchError } from './helpers'
+import { rowKey, type ConversationInfo, type ListRow } from './list-state'
+import { MessageRow, type RowSwipe } from './row'
+import type { MessageSelection, MoveKind, RowAction } from './types'
+
+export interface MessageListBodyProps {
+  folder: string | null
+  /** The open message's row key, or `null`. */
+  selectedKey: string | null
+  /** The row J/K's held key has reached, shown as the open row until it opens. */
+  highlightKey?: string | null
+  specialFolders?: SpecialFolders | null
+  onSelectMessage: (message: MessageSummary, folder: string) => void
+
+  /** The folder's loaded rows, each with the folder it belongs to. */
+  listRows: ListRow[]
+  /** Every connected mailbox's address, lower-cased: `me` among a conversation's people. */
+  ownAddresses?: string[]
+  hasMore: boolean
+  /** A page request is out. */
+  loading: boolean
+  /** The last page request failed; loaded rows stay. */
+  error: Error | null
+  /** Requests the next page; ignored while one is in flight. */
+  onLoadMore: () => void
+  /** Repeats the failed page request. */
+  onRetry: () => void
+
+  hasActiveSearch: boolean
+  searchError: Error | null
+  searchLoading: boolean
+  searchResultsList: ListRow[]
+  searchScope: SearchScope
+  trimmedSearchQuery: string
+
+  selection: MessageSelection
+  activeRowKey: string | null
+  /** Row keys in the order shown — the roving-nav order. */
+  visibleKeys: string[]
+
+  setActiveRowKey: (key: string) => void
+  toggleSelected: (rowFolder: string, uid: number, shiftKey: boolean) => void
+  /** Shift + ↑/↓: ticks from the selection anchor (else `fromKey`) through `toKey`. */
+  selectRange: (fromKey: string, toKey: string) => void
+  /** Messages in this folder (Sent, Drafts) show as read and have no "u". */
+  ignoresReadState: (rowFolder: string) => boolean
+  /** A row's action by key (Delete), the same as the global shortcuts'. */
+  onRowAction: (message: MessageSummary, rowFolder: string, isSearchRow: boolean, action: RowAction) => void
+  onToggleRead: (
+    message: MessageSummary,
+    messageFolder: string,
+    isSearchRow: boolean,
+    event?: React.SyntheticEvent,
+  ) => Promise<void>
+  /** Flags or unflags the row's message (a swipe). */
+  onToggleFlag: (message: MessageSummary, messageFolder: string, isSearchRow: boolean) => Promise<void>
+  onMove: (
+    message: MessageSummary,
+    messageFolder: string,
+    destFolder: string,
+    kind: MoveKind,
+    isSearchRow: boolean,
+    event?: React.SyntheticEvent,
+  ) => Promise<void>
+}
+
+export function MessageListBody({
+  folder,
+  selectedKey,
+  highlightKey = null,
+  specialFolders,
+  onSelectMessage,
+  listRows,
+  ownAddresses,
+  hasMore,
+  loading,
+  error,
+  onLoadMore,
+  onRetry,
+  hasActiveSearch,
+  searchError,
+  searchLoading,
+  searchResultsList,
+  searchScope,
+  trimmedSearchQuery,
+  selection,
+  activeRowKey,
+  visibleKeys,
+  setActiveRowKey,
+  toggleSelected,
+  selectRange,
+  ignoresReadState,
+  onRowAction,
+  onToggleRead,
+  onToggleFlag,
+  onMove,
+}: MessageListBodyProps) {
+  const layoutMode = useLayoutMode()
+  // The row drawn as open: J/K's held highlight, else the open message.
+  const shownOpenKey = highlightKey ?? selectedKey
+  // Spec 020 R11: the Delete key follows the single-key shortcuts setting, and what a
+  // row swipe does each way.
+  const shortcuts = usePreference('shortcuts')
+  const swipeLeftAction = usePreference('swipeLeft')
+  const swipeRightAction = usePreference('swipeRight')
+  // Elements held in state (callback refs), so the effects below re-run when they mount.
+  const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
+  const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null)
+
+  const loadMore = useEffectEvent(() => onLoadMore())
+  useEffect(() => {
+    if (!viewport || !sentinel) return
+    const observer = new IntersectionObserver(
+      (entries) => {
+        if (entries.some((entry) => entry.isIntersecting)) loadMore()
+      },
+      { root: viewport, rootMargin: '600px' },
+    )
+    observer.observe(sentinel)
+    return () => observer.disconnect()
+  }, [viewport, sentinel])
+
+  // Roving focus: the row buttons by key, so a key press can move real focus.
+  const rowButtons = useRef(new Map<string, HTMLButtonElement>())
+  function registerRowButton(key: string, el: HTMLButtonElement | null) {
+    if (el) rowButtons.current.set(key, el)
+    else rowButtons.current.delete(key)
+  }
+  function focusRow(key: string) {
+    setActiveRowKey(key)
+    const el = rowButtons.current.get(key)
+    if (!el) return
+    el.focus({ preventScroll: true })
+    // The whole row (the button sits inside its padding), within the list only.
+    const row = el.closest<HTMLElement>('[data-row-key]')
+    if (viewport && row) {
+      scrollToNearest(viewport, row)
+      // Taken now: a commit before the scroll event would otherwise "anchor" back.
+      anchor.current = firstVisibleRow(viewport)
+    }
+  }
+
+  // Scroll anchoring: the first visible row and its offset from the viewport top,
+  // taken after every scroll and every commit; a commit that moved it scrolls back.
+  const anchor = useRef<{ key: string; top: number } | null>(null)
+  const shownRows = hasActiveSearch ? searchResultsList : listRows
+  useLayoutEffect(() => {
+    if (!viewport) return
+    const previous = anchor.current
+    if (previous && viewport.scrollTop > 0) {
+      const now = findRow(viewport, previous.key)
+      if (now) {
+        const delta = rowTop(viewport, now) - previous.top
+        if (delta !== 0) viewport.scrollTop += delta
+      }
+    }
+    anchor.current = firstVisibleRow(viewport)
+  }, [viewport, shownRows])
+  useEffect(() => {
+    if (!viewport) return
+    const onScroll = () => {
+      anchor.current = firstVisibleRow(viewport)
+    }
+    viewport.addEventListener('scroll', onScroll, { passive: true })
+    return () => viewport.removeEventListener('scroll', onScroll)
+  }, [viewport])
+
+  // The open row, scrolled into view once per open message: `revealedKey` is the key
+  // already dealt with (scrolled to, opened from the list, or given up on because the
+  // user scrolled while its page was still loading).
+  const revealedKey = useRef<string | null>(null)
+  const selectedKeyRef = useRef(shownOpenKey)
+  useLayoutEffect(() => {
+    selectedKeyRef.current = shownOpenKey
+    if (shownOpenKey === null) {
+      revealedKey.current = null
+      return
+    }
+    if (!viewport || revealedKey.current === shownOpenKey) return
+    const el = findRow(viewport, shownOpenKey)
+    if (!el) return
+    revealedKey.current = shownOpenKey
+    scrollToNearest(viewport, el)
+    anchor.current = firstVisibleRow(viewport)
+  }, [viewport, shownOpenKey, shownRows])
+  // Focus in the list follows a row opened from outside it (J/K, Prev/Next): the row
+  // focused before would otherwise take the keyboard outline from the key press.
+  const focusFollowedKey = useRef(shownOpenKey)
+  useLayoutEffect(() => {
+    if (focusFollowedKey.current === shownOpenKey) return
+    focusFollowedKey.current = shownOpenKey
+    if (shownOpenKey === null || !viewport) return
+    const active = document.activeElement
+    if (!(active instanceof HTMLElement) || !viewport.contains(active) || active.closest('[data-row-key]') === null) return
+    const button = rowButtons.current.get(shownOpenKey)
+    if (!button || button === active) return
+    setActiveRowKey(shownOpenKey)
+    button.focus({ preventScroll: true })
+  }, [viewport, shownOpenKey, setActiveRowKey])
+  // The row that last had focus and where it stood, until focus moves somewhere else
+  // on the page. When that row goes (E or # on it, or on the open message from the
+  // pane) focus would fall to <body>; it moves to the row that opened next, else the
+  // row now in its place, so a keyboard user keeps their place.
+  const lastFocusedRow = useRef<{ key: string; index: number } | null>(null)
+  useEffect(() => {
+    if (!viewport) return
+    const onFocusIn = (event: FocusEvent) => {
+      const key = event.target instanceof HTMLElement ? event.target.closest<HTMLElement>('[data-row-key]')?.dataset.rowKey : undefined
+      lastFocusedRow.current = key === undefined ? null : { key, index: visibleKeysRef.current.indexOf(key) }
+    }
+    const onFocusOut = (event: FocusEvent) => {
+      // `null`: the row was removed, or the window lost focus; keep it.
+      if (event.relatedTarget !== null && !viewport.contains(event.relatedTarget as Node)) lastFocusedRow.current = null
+    }
+    viewport.addEventListener('focusin', onFocusIn)
+    viewport.addEventListener('focusout', onFocusOut)
+    return () => {
+      viewport.removeEventListener('focusin', onFocusIn)
+      viewport.removeEventListener('focusout', onFocusOut)
+    }
+  }, [viewport])
+  const visibleKeysRef = useRef(visibleKeys)
+  useLayoutEffect(() => {
+    visibleKeysRef.current = visibleKeys
+    const lost = lastFocusedRow.current
+    if (lost === null || rowButtons.current.has(lost.key)) return
+    const active = document.activeElement
+    if (active !== null && active !== document.body) {
+      lastFocusedRow.current = null
+      return
+    }
+    const key =
+      shownOpenKey !== null && rowButtons.current.has(shownOpenKey)
+        ? shownOpenKey
+        : visibleKeys[Math.min(Math.max(lost.index, 0), visibleKeys.length - 1)]
+    if (key === undefined) return
+    focusRow(key)
+  })
+  useEffect(() => {
+    if (!viewport) return
+    // Only input from the user counts, not the list's own scrolling (anchoring). The
+    // scroll area's root also holds its scrollbar.
+    const area = viewport.parentElement ?? viewport
+    const onUserScroll = () => {
+      revealedKey.current = selectedKeyRef.current
+    }
+    const events = ['wheel', 'touchmove', 'pointerdown', 'keydown'] as const
+    for (const name of events) area.addEventListener(name, onUserScroll, { passive: true })
+    return () => {
+      for (const name of events) area.removeEventListener(name, onUserScroll)
+    }
+  }, [viewport])
+
+  /** Roving navigation and the row's own keys, scoped to whichever row's open-message
+   * button has focus (`MessageRow`'s `onKeyDown`). ↑/↓/Home/End move focus only (spec
+   * 020 R13: Enter or a click opens); Shift + ↑/↓ ticks a range like Shift-click;
+   * Delete deletes the row. The single letters are global shortcuts (`App.tsx`), so
+   * each key is handled once. A modifier (Ctrl/Alt/Meta) always falls through, so a
+   * browser or OS shortcut is never shadowed. */
+  function handleRowKeyDown(
+    event: React.KeyboardEvent<HTMLButtonElement>,
+    message: MessageSummary,
+    rowFolder: string,
+    isSearchRow: boolean,
+    key: string,
+  ) {
+    if (event.altKey || event.ctrlKey || event.metaKey) return
+
+    if (event.key === 'ArrowDown' || event.key === 'ArrowUp' || event.key === 'Home' || event.key === 'End') {
+      event.preventDefault()
+      const index = visibleKeys.indexOf(key)
+      const nextIndex =
+        event.key === 'ArrowDown'
+          ? Math.min(index + 1, visibleKeys.length - 1)
+          : event.key === 'ArrowUp'
+            ? Math.max(index - 1, 0)
+            : event.key === 'Home'
+              ? 0
+              : visibleKeys.length - 1
+      const nextKey = visibleKeys[nextIndex]
+      if (!nextKey) return
+      focusRow(nextKey)
+      // Shift + ↑/↓ ticks a range; Shift + Home/End only moves.
+      if (event.shiftKey && (event.key === 'ArrowDown' || event.key === 'ArrowUp')) selectRange(key, nextKey)
+      return
+    }
+
+    if (shortcuts && event.key === 'Delete' && !event.shiftKey) {
+      event.preventDefault()
+      onRowAction(message, rowFolder, isSearchRow, 'delete')
+    }
+  }
+
+  /** What swiping `message`'s row does for `action`, through the same handlers as its
+   * keys (moves report with Undo); `null` where the action doesn't apply to the row
+   * (Archive in Archive, Delete in Trash, read state in Sent and Drafts). */
+  function rowSwipe(
+    action: SwipeAction,
+    message: MessageSummary,
+    rowFolder: string,
+    isSearchRow: boolean,
+  ): RowSwipe | null {
+    const archive = specialFolders?.archive
+    const trash = specialFolders?.trash
+    switch (action) {
+      case 'archive':
+        return archive && rowFolder !== archive
+          ? { action, run: () => void onMove(message, rowFolder, archive, 'archived', isSearchRow) }
+          : null
+      case 'delete':
+        return trash && rowFolder !== trash
+          ? { action, run: () => void onMove(message, rowFolder, trash, 'deleted', isSearchRow) }
+          : null
+      case 'read':
+        return ignoresReadState(rowFolder)
+          ? null
+          : { action, run: () => void onToggleRead(message, rowFolder, isSearchRow) }
+      case 'flag':
+        return { action, run: () => void onToggleFlag(message, rowFolder, isSearchRow) }
+      case 'none':
+        return null
+    }
+  }
+
+  function renderMessageRow(
+    message: MessageSummary,
+    rowFolder: string,
+    isSearchRow: boolean,
+    folderLabel: string | undefined,
+    conversation?: ConversationInfo,
+  ) {
+    const key = rowKey(rowFolder, message.uid)
+    return (
+      <MessageRow
+        key={key}
+        rowKey={key}
+        message={message}
+        conversation={conversation}
+        ownAddresses={ownAddresses}
+        rowFolder={rowFolder}
+        showsReadState={!ignoresReadState(rowFolder)}
+        folderLabel={folderLabel}
+        isSelected={key === shownOpenKey}
+        isChecked={selection.has(key)}
+        selectionSize={selection.size}
+        isActive={key === activeRowKey}
+        onToggleSelected={toggleSelected}
+        registerButton={registerRowButton}
+        onFocusRow={setActiveRowKey}
+        onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, key)}
+        swipeLeft={rowSwipe(swipeLeftAction, message, rowFolder, isSearchRow)}
+        swipeRight={rowSwipe(swipeRightAction, message, rowFolder, isSearchRow)}
+        onSelectMessage={(selected, selectedFolder) => {
+          // Opened from the list: the row is already where the user is looking.
+          revealedKey.current = key
+          onSelectMessage(selected, selectedFolder)
+        }}
+      />
+    )
+  }
+
+  let body: ReactNode
+  if (folder === null) {
+    body = <div className="p-3 text-sm text-muted-foreground">Select a folder</div>
+  } else if (hasActiveSearch) {
+    if (searchError) {
+      body = (
+        <div className="p-3 text-sm text-destructive" role="alert">
+          {describeSearchError(searchError)}
+        </div>
+      )
+    } else if (searchLoading && searchResultsList.length === 0) {
+      body = (
+        <div className="flex flex-col gap-1 p-2" role="status">
+          <span className="sr-only">Searching…</span>
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+          ))}
+        </div>
+      )
+    } else if (searchResultsList.length === 0) {
+      body = (
+        <div className="p-3 text-sm text-muted-foreground">No messages match &quot;{trimmedSearchQuery}&quot;</div>
+      )
+    } else {
+      body = (
+        <div className="flex flex-col">
+          <ul className="flex flex-col" aria-label="Search results">
+            {searchResultsList.map((result) =>
+              renderMessageRow(
+                result.message,
+                result.folder,
+                true,
+                searchScope === 'all_folders' ? result.folder : undefined,
+              ),
+            )}
+          </ul>
+        </div>
+      )
+    }
+  } else if (listRows.length === 0) {
+    if (error) {
+      body = (
+        <div className="p-3 text-sm text-destructive" role="alert">
+          {describeLoadError(error)}
+        </div>
+      )
+    } else if (loading) {
+      body = (
+        <div className="flex flex-col gap-1 p-2" role="status">
+          <span className="sr-only">Loading messages…</span>
+          {Array.from({ length: 8 }).map((_, i) => (
+            <div key={i} className="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5">
+              <Skeleton className="h-4 w-3/4" />
+              <Skeleton className="h-3 w-1/2" />
+              <Skeleton className="h-3 w-1/3" />
+            </div>
+          ))}
+        </div>
+      )
+    } else {
+      body = <div className="p-3 text-sm text-muted-foreground">No messages in this folder</div>
+    }
+  } else {
+    let footer: ReactNode = null
+    if (error && !loading) {
+      footer = (
+        <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-destructive" role="alert">
+          <span>Couldn&apos;t load more</span>
+          <Button variant="outline" size="sm" onClick={onRetry}>
+            Retry
+          </Button>
+        </div>
+      )
+    } else if (hasMore) {
+      // Keyed by the row count: each landed page mounts a fresh sentinel, whose new
+      // observer reports at once whether the end is still within reach.
+      footer = (
+        <div
+          key={listRows.length}
+          ref={setSentinel}
+          className="p-3 text-center text-sm text-muted-foreground"
+          role="status"
+        >
+          {loading && 'Loading…'}
+        </div>
+      )
+    }
+    body = (
+      <div className="flex flex-col">
+        <ul className="flex flex-col" aria-label="Messages">
+          {listRows.map((row) => renderMessageRow(row.message, row.folder, false, undefined, row.conversation))}
+        </ul>
+        {footer}
+      </div>
+    )
+  }
+
+  return (
+    <ScrollArea className="min-h-0 flex-1" viewportRef={setViewport} viewportClassName="[overflow-anchor:none]">
+      {/* On phones the floating Compose button (App.tsx: 3.5rem, 1rem above the safe
+          area) sits over the list's end: room under the last row lets it scroll clear. */}
+      <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
+    </ScrollArea>
+  )
+}
+
+function describeLoadError(error: Error): string {
+  const code = loadFailureCode(error)
+  if (code === 'imap_unavailable') return 'Server unreachable'
+  if (code === 'reauth_required') return 'Sign in again'
+  if (code === 'not_found') return 'Folder not found.'
+  return 'Something went wrong loading messages.'
+}
+
+function rows(viewport: HTMLElement): HTMLElement[] {
+  return Array.from(viewport.querySelectorAll<HTMLElement>('[data-row-key]'))
+}
+
+function findRow(viewport: HTMLElement, key: string): HTMLElement | undefined {
+  return rows(viewport).find((el) => el.dataset.rowKey === key)
+}
+
+function rowTop(viewport: HTMLElement, el: HTMLElement): number {
+  return el.getBoundingClientRect().top - viewport.getBoundingClientRect().top
+}
+
+/** Scrolls `viewport` the least needed to show all of `el` (`block: 'nearest'`), without
+ * scrolling any outer container. The part of the viewport that can be seen is what
+ * counts (nothing in the list is sticky; the window's bottom edge can cut it). */
+function scrollToNearest(viewport: HTMLElement, el: HTMLElement) {
+  const box = viewport.getBoundingClientRect()
+  const top = box.top
+  const bottom = Math.min(box.bottom, window.innerHeight || box.bottom)
+  const rect = el.getBoundingClientRect()
+  if (rect.top < top) viewport.scrollTop += rect.top - top
+  else if (rect.bottom > bottom) viewport.scrollTop += Math.min(rect.bottom - bottom, rect.top - top)
+}
+
+function firstVisibleRow(viewport: HTMLElement): { key: string; top: number } | null {
+  const viewTop = viewport.getBoundingClientRect().top
+  for (const el of rows(viewport)) {
+    const rect = el.getBoundingClientRect()
+    if (rect.bottom > viewTop && el.dataset.rowKey !== undefined) {
+      return { key: el.dataset.rowKey, top: rect.top - viewTop }
+    }
+  }
+  return null
+}

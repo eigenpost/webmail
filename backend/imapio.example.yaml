@@ -1,0 +1,59 @@
+# Imapio operator configuration (specs/016-client-sign-in).
+#
+# Point IMAPIO_CONFIG at a copy of this file. It is read once at start-up:
+# edits apply on restart, and an invalid file stops the server with the error.
+# Unknown keys are an error. Without IMAPIO_CONFIG sign-in is open to anyone
+# who can log in to a mail server (a warning is logged).
+#
+# List entries are a domain or local@domain. "*" matches any run of
+# characters within its part; matching ignores case.
+#   example.com          every address @example.com (not @mail.example.com)
+#   *.example.net        every subdomain of example.net (not example.net itself)
+#   sales-*@example.com  sales-eu@example.com, sales-us@example.com, ...
+#   *                    every address
+# The block list always wins.
+
+# Who may sign in. An empty or absent allow list means anyone. A user the
+# lists no longer allow loses their sessions at the next restart.
+signin:
+  allow: ["example.com", "*.example.net", "alice@example.org"]
+  block: ["bob@example.com"]
+
+# Which mailboxes a signed-in user may add. Empty allow list = any mailbox.
+# Mailboxes already added are not re-checked.
+addAccount:
+  allow: []
+  block: ["biz.example"]
+
+# Mail servers per domain; the first entry whose domains match wins. A
+# matching entry overrides the account's stored server settings at sign-in,
+# so moving a domain to another mail server is an edit here plus a restart.
+# sieve (filters and auto-reply, ManageSieve) is optional and logs in with the
+# IMAP username and password. Without it, Imapio looks for the domain's
+# _sieve._tcp SRV record, then tries the IMAP host on port 4190 (starttls);
+# if neither answers, the account has no filters.
+servers:
+  - domains: ["example.com", "*.example.net"]
+    imap: {host: "mail.example.com", port: 993, tls: "tls"}    # tls: tls | starttls | none
+    smtp: {host: "mail.example.com", port: 465, tls: "tls"}
+    sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}
+    username: "email"        # log in with the full address, or "localpart"
+
+# Used when no servers entry matches (optional). Without it, unmatched
+# domains are discovered automatically. Logs in with the full address.
+# Takes an optional sieve endpoint too.
+default:
+  imap: {host: "mail.example.com", port: 993, tls: "tls"}
+  smtp: {host: "mail.example.com", port: 587, tls: "starttls"}
+
+# Failure limits per address and per client (optional; these are the
+# defaults). attempts: 0 turns a limit off (warned at start-up). window is a
+# duration such as 30s, 15m or 1h.
+limits:
+  signin:    {attempts: 5, window: 15m}
+  twoFactor: {attempts: 5, window: 15m}
+
+# Proxies in front of Imapio, as CIDR ranges (or single IPs). Forwarded
+# client addresses are trusted only from these. Empty = use the connection's
+# address. Add Cloudflare's ranges only if you use Cloudflare.
+trustProxy: ["172.16.0.0/12"]

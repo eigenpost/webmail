@@ -4,8 +4,11 @@ import (
 	"context"
 	"crypto/rand"
 	"encoding/hex"
+	"encoding/json"
 	"fmt"
+	"sort"
 	"sync"
+	"time"
 )
 
 // fakeStore is an in-memory Store implementation used by this package's
@@ -26,6 +29,19 @@ type fakeStore struct {
 	recoveryCodes map[string][]RecoveryCode      // by user ID
 	sessions      map[string]Session             // by token
 	recoveryLog   []RecoveryActionRecord
+	trusted       map[string]map[string]time.Time // user ID -> address -> created
+	prefs         map[string]fakePreferences      // by user ID
+	signatures    []fakeSignature                 // oldest first
+}
+
+type fakeSignature struct {
+	userID string
+	sig    Signature
+}
+
+type fakePreferences struct {
+	doc     Preferences
+	updated time.Time
 }
 
 func newFakeStore() *fakeStore {
@@ -35,6 +51,8 @@ func newFakeStore() *fakeStore {
 		twoFactor:     make(map[string]TwoFactorCredential),
 		recoveryCodes: make(map[string][]RecoveryCode),
 		sessions:      make(map[string]Session),
+		trusted:       make(map[string]map[string]time.Time),
+		prefs:         make(map[string]fakePreferences),
 	}
 }
 
@@ -49,12 +67,28 @@ func fakeID() string {
 }
 
 func (f *fakeStore) CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error) {
+	return f.createUser(ctx, account, nil)
+}
+
+func (f *fakeStore) CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error) {
+	return f.createUser(ctx, account, &address)
+}
+
+func (f *fakeStore) createUser(ctx context.Context, account MailAccount, signInAddress *string) (User, MailAccount, error) {
 	if err := ctx.Err(); err != nil {
 		return User{}, MailAccount{}, err
 	}
 
 	f.mu.Lock()
 	defer f.mu.Unlock()
+
+	if signInAddress != nil {
+		for _, other := range f.users {
+			if other.SignInAddress != nil && *other.SignInAddress == *signInAddress {
+				return User{}, MailAccount{}, fmt.Errorf("auth: fakeStore: create user: %w", ErrSignInAddressTaken)
+			}
+		}
+	}
 
 	userID := fakeID()
 	accountID := fakeID()
@@ -71,11 +105,25 @@ func (f *fakeStore) CreateUserWithPrimaryAccount(ctx context.Context, account Ma
 		PrimaryAccountID: accountID,
 		IsAdministrator:  false,
 	}
+	if signInAddress != nil {
+		stored := *signInAddress
+		user.SignInAddress = &stored
+	}
 
 	f.users[userID] = user
 	f.mailAccounts[accountID] = account
 
-	return user, account, nil
+	return f.withPrimary(user), account, nil
+}
+
+// withPrimary fills the fields a Store loads with the User from its primary
+// account (User.PrimaryIMAPUsername), as PostgresStore's join does. f.mu
+// must be held.
+func (f *fakeStore) withPrimary(u User) User {
+	if a, ok := f.mailAccounts[u.PrimaryAccountID]; ok {
+		u.PrimaryIMAPUsername = a.IMAPUsername
+	}
+	return u
 }
 
 func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
@@ -87,9 +135,9 @@ func (f *fakeStore) GetUserByID(ctx context.Context, id string) (User, error) {
 
 	u, ok := f.users[id]
 	if !ok {
-		return User{}, fmt.Errorf("auth: fakeStore: user %q not found", id)
+		return User{}, fmt.Errorf("auth: fakeStore: user %q not found: %w", id, ErrUserNotFound)
 	}
-	return u, nil
+	return f.withPrimary(u), nil
 }
 
 func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error) {
@@ -105,10 +153,49 @@ func (f *fakeStore) FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUse
 			continue
 		}
 		if account.IMAPHost == imapHost && account.IMAPUsername == imapUsername {
-			return u, nil
+			return f.withPrimary(u), nil
 		}
 	}
-	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s", imapUsername, imapHost)
+	return User{}, fmt.Errorf("auth: fakeStore: no user with primary IMAP account %s@%s: %w", imapUsername, imapHost, ErrUserNotFound)
+}
+
+func (f *fakeStore) FindUserBySignInAddress(ctx context.Context, address string) (User, error) {
+	if err := ctx.Err(); err != nil {
+		return User{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	for _, u := range f.users {
+		if u.SignInAddress != nil && *u.SignInAddress == address {
+			return f.withPrimary(u), nil
+		}
+	}
+	return User{}, fmt.Errorf("auth: fakeStore: no user with sign-in address %s: %w", address, ErrUserNotFound)
+}
+
+// SetSignInAddress mirrors the unique index on users.sign_in_address: an
+// address another User holds is refused, the User's own is a no-op.
+func (f *fakeStore) SetSignInAddress(ctx context.Context, userID string, address string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	u, ok := f.users[userID]
+	if !ok {
+		return fmt.Errorf("auth: fakeStore: set sign-in address: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	for id, other := range f.users {
+		if id != userID && other.SignInAddress != nil && *other.SignInAddress == address {
+			return fmt.Errorf("auth: fakeStore: set sign-in address for user %q: %w", userID, ErrSignInAddressTaken)
+		}
+	}
+	stored := address
+	u.SignInAddress = &stored
+	f.users[userID] = u
+	return nil
 }
 
 func (f *fakeStore) ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error) {
@@ -188,8 +275,13 @@ func (f *fakeStore) UpdateMailAccountCredentials(ctx context.Context, ownerUserI
 	}
 
 	existing.IMAPSecretEncrypted = account.IMAPSecretEncrypted
-	existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
-	existing.SieveSecretEncrypted = account.SieveSecretEncrypted
+	// Nil keeps the stored secret, matching PostgresStore's COALESCE.
+	if account.SMTPSecretEncrypted != nil {
+		existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+	}
+	if account.SieveSecretEncrypted != nil {
+		existing.SieveSecretEncrypted = account.SieveSecretEncrypted
+	}
 	if account.CredentialStatus != "" {
 		existing.CredentialStatus = account.CredentialStatus
 	} else {
@@ -197,6 +289,126 @@ func (f *fakeStore) UpdateMailAccountCredentials(ctx context.Context, ownerUserI
 	}
 	f.mailAccounts[accountID] = existing
 	return nil
+}
+
+func (f *fakeStore) UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	if err := checkSMTPSettings(account); err != nil {
+		return fmt.Errorf("auth: fakeStore: update mail account servers: %w", err)
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+	}
+	existing.IMAPHost = account.IMAPHost
+	existing.IMAPPort = account.IMAPPort
+	existing.IMAPTLSMode = account.IMAPTLSMode
+	existing.IMAPUsername = account.IMAPUsername
+	if account.SMTPHost != nil {
+		existing.SMTPHost = account.SMTPHost
+		existing.SMTPPort = account.SMTPPort
+		existing.SMTPTLSMode = account.SMTPTLSMode
+		existing.SMTPUsername = account.SMTPUsername
+		existing.SMTPSecretEncrypted = account.SMTPSecretEncrypted
+	}
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	existing, ok := f.mailAccounts[accountID]
+	if !ok || existing.OwnerUserID != ownerUserID {
+		return ErrMailAccountNotFound
+	}
+	existing.NewSignatureID = newID
+	existing.ReplySignatureID = replyID
+	f.mailAccounts[accountID] = existing
+	return nil
+}
+
+func (f *fakeStore) ListSignatures(ctx context.Context, userID string) ([]Signature, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	out := []Signature{}
+	for _, s := range f.signatures {
+		if s.userID == userID {
+			out = append(out, s.sig)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) CreateSignature(ctx context.Context, userID string, name string, html string, max int) (Signature, error) {
+	if err := ctx.Err(); err != nil {
+		return Signature{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	n := 0
+	for _, s := range f.signatures {
+		if s.userID == userID {
+			n++
+		}
+	}
+	if n >= max {
+		return Signature{}, ErrTooManySignatures
+	}
+	now := time.Now()
+	sig := Signature{ID: fakeID(), Name: name, HTML: html, CreatedAt: now, UpdatedAt: now}
+	f.signatures = append(f.signatures, fakeSignature{userID: userID, sig: sig})
+	return sig, nil
+}
+
+func (f *fakeStore) UpdateSignature(ctx context.Context, userID string, id string, name string, html string) (Signature, error) {
+	if err := ctx.Err(); err != nil {
+		return Signature{}, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, s := range f.signatures {
+		if s.userID == userID && s.sig.ID == id {
+			f.signatures[i].sig.Name, f.signatures[i].sig.HTML, f.signatures[i].sig.UpdatedAt = name, html, time.Now()
+			return f.signatures[i].sig, nil
+		}
+	}
+	return Signature{}, ErrSignatureNotFound
+}
+
+// DeleteSignature also clears the defaults that named it, as the
+// schema's ON DELETE SET NULL does.
+func (f *fakeStore) DeleteSignature(ctx context.Context, userID string, id string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for i, s := range f.signatures {
+		if s.userID != userID || s.sig.ID != id {
+			continue
+		}
+		f.signatures = append(f.signatures[:i], f.signatures[i+1:]...)
+		for accountID, a := range f.mailAccounts {
+			if a.NewSignatureID != nil && *a.NewSignatureID == id {
+				a.NewSignatureID = nil
+			}
+			if a.ReplySignatureID != nil && *a.ReplySignatureID == id {
+				a.ReplySignatureID = nil
+			}
+			f.mailAccounts[accountID] = a
+		}
+		return nil
+	}
+	return ErrSignatureNotFound
 }
 
 func (f *fakeStore) SetMailAccountCredentialStatus(ctx context.Context, ownerUserID string, accountID string, status string) error {
@@ -390,4 +602,100 @@ func (f *fakeStore) PromoteAdministratorByIMAPUsername(ctx context.Context, imap
 		}
 	}
 	return false, nil
+}
+
+func (f *fakeStore) ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	senders := []TrustedSender{}
+	for address, created := range f.trusted[userID] {
+		senders = append(senders, TrustedSender{Address: address, CreatedAt: created})
+	}
+	sort.Slice(senders, func(i, j int) bool { return senders[i].Address < senders[j].Address })
+	return senders, nil
+}
+
+// AddTrustedSender mirrors the (user_id, address) primary key with ON
+// CONFLICT DO NOTHING: a repeat keeps the first CreatedAt.
+func (f *fakeStore) AddTrustedSender(ctx context.Context, userID string, address string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if _, ok := f.users[userID]; !ok {
+		return fmt.Errorf("fakeStore: add trusted sender: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	byAddress, ok := f.trusted[userID]
+	if !ok {
+		byAddress = make(map[string]time.Time)
+		f.trusted[userID] = byAddress
+	}
+	if _, ok := byAddress[address]; !ok {
+		byAddress[address] = time.Now()
+	}
+	return nil
+}
+
+func (f *fakeStore) RemoveTrustedSender(ctx context.Context, userID string, address string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	delete(f.trusted[userID], address)
+	return nil
+}
+
+func (f *fakeStore) GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	row, ok := f.prefs[userID]
+	if !ok {
+		return Preferences{}, nil, nil
+	}
+	updated := row.updated
+	return clonePreferences(row.doc), &updated, nil
+}
+
+// PatchPreferences holds the store's lock across read, merge and write,
+// matching the Postgres row lock.
+func (f *fakeStore) PatchPreferences(ctx context.Context, userID string, patch map[string]json.RawMessage) (Preferences, *time.Time, error) {
+	if len(patch) == 0 {
+		return f.GetPreferences(ctx, userID)
+	}
+	if err := ctx.Err(); err != nil {
+		return nil, nil, err
+	}
+	f.mu.Lock()
+	defer f.mu.Unlock()
+
+	if _, ok := f.users[userID]; !ok {
+		return nil, nil, fmt.Errorf("fakeStore: patch preferences: user %q not found: %w", userID, ErrUserNotFound)
+	}
+	merged, err := MergePreferences(f.prefs[userID].doc, patch)
+	if err != nil {
+		return nil, nil, err
+	}
+	updated := time.Now()
+	f.prefs[userID] = fakePreferences{doc: merged, updated: updated}
+	return clonePreferences(merged), &updated, nil
+}
+
+func clonePreferences(p Preferences) Preferences {
+	out := make(Preferences, len(p))
+	for k, v := range p {
+		out[k] = v
+	}
+	return out
 }

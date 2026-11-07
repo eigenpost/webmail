@@ -9,6 +9,7 @@ import (
 	"context"
 	"io"
 	"strings"
+	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
 )
@@ -41,8 +42,8 @@ type Sender interface {
 // SMTPConfig carries the connection/auth parameters for one account's
 // outgoing SMTP relay, structurally parallel to imap.SessionConfig
 // (research.md §11): same TLSMode enum, same credential shape, so the
-// account-config resolver (backend/internal/config) can source both from
-// one consistent shape.
+// account-config resolver (cmd/server/main.go) can source both from one
+// consistent shape.
 type SMTPConfig struct {
 	AccountID string
 	Host      string
@@ -50,6 +51,11 @@ type SMTPConfig struct {
 	TLSMode   imap.TLSMode // reused enum, see research.md §11
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
+	// server wiring passes a dialer that refuses private addresses for every
+	// host the operator's configuration doesn't name (specs/016 R3). TLS
+	// still verifies the certificate for Host, never the address dialled.
+	Dial imap.DialFunc
 }
 
 // OutgoingMessage is the caller-supplied message to send, before MIME
@@ -62,36 +68,73 @@ type OutgoingMessage struct {
 	HTMLBody    string // optional
 	Attachments []Attachment
 
-	// messageID is an internal correlation field: Send (S014) generates one
-	// Message-Id value and stashes it here before calling composeMIME
-	// (S013), so both the composed header and the returned SendResult.
-	// MessageID report the exact same value. Unexported (and therefore
-	// zero-valued for every caller outside this package, including
-	// composeMIME's own unit tests) — composeMIME falls back to generating
-	// its own id when this is empty.
-	messageID string
+	// MessageID optionally fixes the Message-Id header value (without angle
+	// brackets). When empty, Send generates one. Either way the composed
+	// header and SendResult.MessageID report the same value. Callers set it
+	// (with Date) when they also store a copy via ComposeStored, so the
+	// delivered message and its Sent copy match (specs/009 research.md §7).
+	MessageID string
+	// Date optionally fixes the Date header; the zero value means "now".
+	Date time.Time
+
+	// InReplyTo and References are the threading headers of a reply or
+	// forward (specs/018 contracts/reply-forward.md), each a message-id
+	// with its angle brackets, written as given and omitted when empty.
+	// The API layer validates and trims them; the header writer refuses
+	// CR/LF in any value, so they cannot inject another header.
+	InReplyTo  string
+	References []string
 }
 
-// Attachment is one file attached to an OutgoingMessage. Content is streamed
-// into the MIME writer, never fully buffered by this package (mirrors
-// internal/imap's BodyPartMeta streaming contract on the fetch side).
+// Attachment is one file attached to an OutgoingMessage. Content is read in
+// chunks into the MIME writer. Send composes the whole message before MAIL
+// FROM into a buffer capped at 35 MiB (composeMIME), so a read error fails
+// the send before anything is delivered.
 type Attachment struct {
 	Filename string
 	MIMEType string
 	Content  io.Reader
+
+	// Raw writes Content unencoded, labelled 7bit, or 8bit when it holds
+	// an octet over 127, instead of base64. It is for a message/rfc822
+	// attachment (a forwarded original, specs/018 research.md R5), which
+	// RFC 2046 §5.2.1 allows no other encoding, so the attachment decodes
+	// to the original's bytes. The one change made is go-message's: a line
+	// over SMTP's 998 octets is broken, as delivery requires.
+	Raw bool
+	// Size is Content's length in bytes when known, else 0. It sizes the
+	// compose buffer up front, so a large attachment is copied into it
+	// once rather than through repeated regrowth.
+	Size int64
+	// ContentID, when set, makes this an inline part (a picture the HTML
+	// body references as cid:ContentID, specs/021 R4): it is written with
+	// Content-Disposition inline and a Content-ID header inside a
+	// multipart/related around the body. Without an HTMLBody it is written
+	// as an ordinary attachment.
+	ContentID string
 }
 
 // ErrInvalidMessage indicates msg failed OutgoingMessage's pre-flight
 // validation rules (data-model.md "OutgoingMessage" validation rules: non-
-// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody)
+// empty From, at least one of To/Cc/Bcc, at least one of TextBody/HTMLBody
+// unless the message has an attachment)
 // before any SMTP connection was attempted (S016). The REST layer maps this
-// to 400 invalid_request (contracts/rest-api.md Amendment).
+// to 400 invalid_request (contracts/rest-api.md Amendment), or to 413
+// payload_too_large when Err is ErrMessageTooLarge.
 type ErrInvalidMessage struct {
 	Reason string
+	// Err is the compose failure behind Reason, if any (e.g.
+	// ErrMessageTooLarge); nil for a validation failure.
+	Err error
 }
 
 func (e *ErrInvalidMessage) Error() string {
 	return "smtp: invalid message: " + e.Reason
+}
+
+// Unwrap allows errors.Is/errors.As to reach the compose failure.
+func (e *ErrInvalidMessage) Unwrap() error {
+	return e.Err
 }
 
 // validate checks msg against data-model.md's OutgoingMessage validation
@@ -106,7 +149,9 @@ func (msg OutgoingMessage) validate() error {
 	if len(msg.To) == 0 && len(msg.Cc) == 0 && len(msg.Bcc) == 0 {
 		reasons = append(reasons, "at least one of to/cc/bcc is required")
 	}
-	if msg.TextBody == "" && msg.HTMLBody == "" {
+	// A message of attachments only (a forward as attachment, specs/018
+	// US4) is valid; one with neither body nor attachment is not.
+	if msg.TextBody == "" && msg.HTMLBody == "" && len(msg.Attachments) == 0 {
 		reasons = append(reasons, "at least one of textBody/htmlBody is required")
 	}
 

@@ -3,6 +3,8 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
+	"errors"
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/imap"
@@ -15,6 +17,17 @@ type User struct {
 	IsAdministrator  bool
 	CreatedAt        time.Time
 
+	// SignInAddress is the lower-cased address this User signs in with
+	// (spec 016, research R4), or nil for a User created before that spec
+	// who hasn't signed in since. Unique among Users when set.
+	SignInAddress *string
+
+	// PrimaryIMAPUsername is the IMAP username of the primary Mail Account,
+	// loaded with the User so the sign-in lists can be checked for a User
+	// without a SignInAddress (spec 016, research R5) without a second
+	// query. Empty if the User has no primary account.
+	PrimaryIMAPUsername string
+
 	// TwoFactorEnabled is a computed, not-persisted convenience field: true
 	// when this User has an active (not merely pending) Two-Factor
 	// Credential. It is populated by Service.CurrentUser (and left false by
@@ -24,6 +37,16 @@ type User struct {
 	// beyond contracts/auth-engine.go.md's minimal User shape, not a
 	// deviation from any documented field list.
 	TwoFactorEnabled bool
+}
+
+// SignInSubject is what the sign-in lists are checked against for this
+// User (spec 016 data-model.md): the sign-in address, or for a User without
+// one the primary IMAP username, which may not be an address.
+func (u User) SignInSubject() string {
+	if u.SignInAddress != nil {
+		return *u.SignInAddress
+	}
+	return u.PrimaryIMAPUsername
 }
 
 // MailAccount is one configured IMAP/SMTP/Sieve connection profile
@@ -58,6 +81,12 @@ type MailAccount struct {
 	// CredentialStatus state machine). Use the CredentialStatus* constants
 	// below rather than string literals.
 	CredentialStatus string
+
+	// NewSignatureID and ReplySignatureID are the account's default
+	// signatures for new messages and for replies/forwards (specs/021 R7),
+	// nil for none.
+	NewSignatureID   *string
+	ReplySignatureID *string
 
 	CreatedAt time.Time
 	UpdatedAt time.Time
@@ -115,6 +144,24 @@ type RecoveryActionRecord struct {
 	CreatedAt           time.Time
 }
 
+// TrustedSender is one sender whose mail a User shows with remote content
+// loaded (spec 017 data-model.md). Address is lower-cased; a User has each
+// address at most once.
+type TrustedSender struct {
+	Address   string
+	CreatedAt time.Time
+}
+
+// Signature is one of a User's named signatures (specs/021 R7). HTML is
+// stored as sent; pictures are data: URLs inside it.
+type Signature struct {
+	ID        string
+	Name      string
+	HTML      string
+	CreatedAt time.Time
+	UpdatedAt time.Time
+}
+
 // RecoveryAction values for RecoveryActionRecord.Action.
 const (
 	RecoveryActionDisableTwoFactor = "disable_two_factor"
@@ -137,16 +184,39 @@ type Store interface {
 	// User.PrimaryAccountID set.
 	CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error)
 
+	// CreateSignedInUser is CreateUserWithPrimaryAccount for a first
+	// sign-in: the User's sign-in address is recorded in the same
+	// transaction, so two first sign-ins for one address leave one User
+	// (specs/023 R6). When another User already holds the address it creates
+	// nothing and returns an error wrapping ErrSignInAddressTaken.
+	CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error)
+
 	// GetUserByID returns the User identified by id.
 	GetUserByID(ctx context.Context, id string) (User, error)
 
 	// FindUserByPrimaryIMAP looks up the User (if any) whose primary Mail
 	// Account matches (imapHost, imapUsername) -- the login-time lookup
-	// key (research.md §6). This is the one place a query spans across
+	// key (research.md §6). No match returns an error wrapping
+	// ErrUserNotFound. This is the one place a query spans across
 	// Users rather than being scoped to a single owner, by necessity: at
 	// login time the caller does not yet know which User (if any) they
 	// are.
 	FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error)
+
+	// FindUserBySignInAddress returns the User whose SignInAddress equals
+	// address (spec 016, research R4). The caller passes the address
+	// already normalised (lower-cased); the match is exact. Like
+	// FindUserByPrimaryIMAP it spans Users, because at login the caller
+	// doesn't yet know who they are. No match returns an error wrapping
+	// ErrUserNotFound.
+	FindUserBySignInAddress(ctx context.Context, address string) (User, error)
+
+	// SetSignInAddress records address (already lower-cased by the caller)
+	// as userID's SignInAddress. Setting the address the User already has
+	// is a no-op. If another User already has it, the error wraps
+	// ErrSignInAddressTaken and nothing changes; an unknown userID returns
+	// an error wrapping ErrUserNotFound.
+	SetSignInAddress(ctx context.Context, userID string, address string) error
 
 	// ListMailAccounts returns every Mail Account owned by ownerUserID
 	// (research.md §7).
@@ -166,8 +236,43 @@ type Store interface {
 
 	// UpdateMailAccountCredentials replaces the stored, encrypted
 	// connection secret(s) for accountID (scoped to ownerUserID) and sets
-	// its CredentialStatus.
+	// its CredentialStatus. A nil SMTPSecretEncrypted or
+	// SieveSecretEncrypted keeps the stored secret for that protocol, so an
+	// update that leaves a protocol out doesn't wipe it (review finding
+	// B10). Only the secrets and CredentialStatus are written; host, port,
+	// TLS mode and username never change here.
 	UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
+
+	// UpdateMailAccountServers replaces accountID's (scoped to ownerUserID)
+	// connection settings at sign-in (spec 016, research R4 and R7): the
+	// IMAP host, port, TLS mode and username are always written; the SMTP
+	// host, port, TLS mode, username and secret are written when
+	// account.SMTPHost is set (all five must then be set) and kept
+	// otherwise. The IMAP secret, Sieve settings and CredentialStatus never
+	// change here.
+	UpdateMailAccountServers(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
+
+	// SetMailAccountSignatureDefaults sets accountID's (scoped to
+	// ownerUserID) default signatures (specs/021); nil is none. The ids must
+	// be ownerUserID's signatures (the caller checks; an id that isn't is
+	// ErrSignatureNotFound). An account the user doesn't own is
+	// ErrMailAccountNotFound.
+	SetMailAccountSignatureDefaults(ctx context.Context, ownerUserID string, accountID string, newID *string, replyID *string) error
+
+	// ListSignatures returns userID's signatures, oldest first (specs/021).
+	ListSignatures(ctx context.Context, userID string) ([]Signature, error)
+
+	// CreateSignature adds a signature for userID unless they already have
+	// max (ErrTooManySignatures).
+	CreateSignature(ctx context.Context, userID string, name string, html string, max int) (Signature, error)
+
+	// UpdateSignature replaces the name and HTML of userID's signature id;
+	// one that isn't userID's is ErrSignatureNotFound.
+	UpdateSignature(ctx context.Context, userID string, id string, name string, html string) (Signature, error)
+
+	// DeleteSignature removes userID's signature id; accounts using it fall
+	// back to none. One that isn't userID's is ErrSignatureNotFound.
+	DeleteSignature(ctx context.Context, userID string, id string) error
 
 	// SetMailAccountCredentialStatus updates only CredentialStatus for
 	// accountID, scoped to ownerUserID (used when a live connect attempt
@@ -239,4 +344,43 @@ type Store interface {
 	// has this IMAPUsername -- e.g. the operator's chosen person hasn't
 	// logged in yet.
 	PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (promoted bool, err error)
+
+	// ListTrustedSenders returns userID's trusted senders (spec 017),
+	// sorted by address. A User with none gets an empty list, not an error.
+	ListTrustedSenders(ctx context.Context, userID string) ([]TrustedSender, error)
+
+	// AddTrustedSender records address (already lower-cased by the caller)
+	// as trusted by userID. Adding an address userID already trusts is a
+	// no-op that keeps the original CreatedAt.
+	AddTrustedSender(ctx context.Context, userID string, address string) error
+
+	// RemoveTrustedSender removes address from userID's trusted senders.
+	// Removing an address that isn't there is not an error.
+	RemoveTrustedSender(ctx context.Context, userID string, address string) error
+
+	// GetPreferences returns userID's preferences document (spec 020) and
+	// when it was last changed. A User with nothing saved gets an empty,
+	// non-nil document and a nil time.
+	GetPreferences(ctx context.Context, userID string) (Preferences, *time.Time, error)
+
+	// PatchPreferences merges patch into userID's document (see
+	// MergePreferences: a field replaces the stored one, null removes it)
+	// and returns the result. The read, merge and write are one atomic
+	// step, so concurrent patches to different fields all survive. A patch
+	// MergePreferences refuses returns its *InvalidPreferenceError and
+	// changes nothing. An empty patch writes nothing. An unknown userID
+	// returns an error wrapping ErrUserNotFound.
+	PatchPreferences(ctx context.Context, userID string, patch map[string]json.RawMessage) (Preferences, *time.Time, error)
+}
+
+// checkSMTPSettings enforces UpdateMailAccountServers' all-or-nothing SMTP
+// rule, shared by every Store implementation.
+func checkSMTPSettings(a MailAccount) error {
+	set := []bool{a.SMTPHost != nil, a.SMTPPort != nil, a.SMTPTLSMode != nil, a.SMTPUsername != nil, a.SMTPSecretEncrypted != nil}
+	for _, s := range set[1:] {
+		if s != set[0] {
+			return errors.New("SMTP host, port, TLS mode, username and secret must be given together")
+		}
+	}
+	return nil
 }

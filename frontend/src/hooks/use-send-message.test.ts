@@ -2,6 +2,7 @@ import { act, renderHook } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useSendMessage } from '@/hooks/use-send-message'
 import type { OutgoingComposeMessage } from '@/lib/api'
+import type { SendMessageResponse } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -38,7 +39,7 @@ describe('useSendMessage', () => {
   })
 
   it('transitions idle -> sending -> sent on success', async () => {
-    let resolveSend!: (value: { accepted: string[]; rejected: Record<string, string>; messageId: string }) => void
+    let resolveSend!: (value: SendMessageResponse) => void
     vi.mocked(sendMessage).mockReturnValueOnce(
       new Promise((resolve) => {
         resolveSend = resolve
@@ -54,7 +55,13 @@ describe('useSendMessage', () => {
 
     expect(result.current.status).toBe('sending')
 
-    resolveSend({ accepted: ['you@example.com'], rejected: {}, messageId: '<abc@example.com>' })
+    resolveSend({
+      accepted: ['you@example.com'],
+      rejected: {},
+      messageId: '<abc@example.com>',
+      sentCopy: 'saved',
+      draftRemoved: null,
+    })
     await act(async () => {
       await sendPromise
     })
@@ -64,6 +71,8 @@ describe('useSendMessage', () => {
       accepted: ['you@example.com'],
       rejected: {},
       messageId: '<abc@example.com>',
+      sentCopy: 'saved',
+      draftRemoved: null,
     })
     expect(result.current.error).toBeNull()
     expect(sendMessage).toHaveBeenCalledWith('test', message)
@@ -91,6 +100,8 @@ describe('useSendMessage', () => {
       accepted: ['ok@example.com'],
       rejected: { 'bad@example.com': 'mailbox unavailable' },
       messageId: '<abc@example.com>',
+      sentCopy: 'saved',
+      draftRemoved: null,
     })
 
     const { result } = renderHook(() => useSendMessage('test'))
@@ -106,7 +117,7 @@ describe('useSendMessage', () => {
 
   it('reset() returns to the initial idle state', async () => {
     vi.mocked(sendMessage).mockRejectedValueOnce(
-      new ApiError({ status: 401, code: 'reauth_required', message: 'please sign in again' }),
+      new ApiError({ status: 409, code: 'reauth_required', message: 'please sign in again' }),
     )
 
     const { result } = renderHook(() => useSendMessage('test'))

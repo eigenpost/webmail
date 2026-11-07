@@ -1,0 +1,94 @@
+/** A folder's role: its special-use attribute (RFC 6154), else a guess from its name
+ * (many servers, Greenmail included, report no attributes). `null` is a folder of the
+ * person's own. */
+import type { Folder, SpecialFolders } from '@/lib/api-types'
+
+export type FolderRole = 'inbox' | 'sent' | 'drafts' | 'trash' | 'junk' | 'archive' | 'all' | 'flagged'
+
+const SPECIAL_USE: Record<string, FolderRole> = {
+  '\\Sent': 'sent',
+  '\\Drafts': 'drafts',
+  '\\Trash': 'trash',
+  '\\Junk': 'junk',
+  '\\Archive': 'archive',
+  '\\All': 'all',
+  '\\Flagged': 'flagged',
+}
+
+export function folderRole(name: string, attributes: string[]): FolderRole | null {
+  for (const attribute of attributes) {
+    const role = SPECIAL_USE[attribute]
+    if (role) return role
+  }
+  if (name.toLowerCase() === 'inbox') return 'inbox'
+  // Whole words of the last path segment ("[Gmail]/Sent Mail" → sent, "Deleted Items"
+  // → trash), so "Presentations" or "INBOX/Sent/Receipts" are not Sent.
+  const segment = (name.split(/[/.]/).pop() ?? '').toLowerCase()
+  const words = segment.split(/[^a-z0-9]+/)
+  if (words.includes('sent')) return 'sent'
+  if (words.includes('drafts') || words.includes('draft')) return 'drafts'
+  if (words.includes('trash') || words.includes('deleted') || segment === 'bin') return 'trash'
+  if (words.includes('junk') || words.includes('spam')) return 'junk'
+  if (words.includes('archive') || words.includes('archives')) return 'archive'
+  return null
+}
+
+const DISPLAY_NAMES: Record<FolderRole, string> = {
+  inbox: 'Inbox',
+  sent: 'Sent',
+  drafts: 'Drafts',
+  trash: 'Trash',
+  // Shown as Spam everywhere (specs/023 contracts/ui.md; amends 019's table).
+  junk: 'Spam',
+  archive: 'Archive',
+  all: 'All mail',
+  flagged: 'Flagged',
+}
+
+/** The name shown for a folder: a special folder's English name, else the last segment
+ * of its path ("Projects/2026" → "2026"). The server name stays the key. */
+export function folderDisplayName(name: string, role: FolderRole | null): string {
+  if (role) return DISPLAY_NAMES[role]
+  return name.split(/[/.]/).pop() || name
+}
+
+/** The person wrote every message in Sent and Drafts, so read/unread means nothing there. */
+export function ignoresReadState(role: FolderRole | null): boolean {
+  return role === 'sent' || role === 'drafts'
+}
+
+/** `ignoresReadState` for the folder named `name`, using its attributes from `folders`
+ * when listed there. */
+export function folderIgnoresReadState(name: string, folders: Folder[] | null | undefined): boolean {
+  const folder = folders?.find((candidate) => candidate.name === name)
+  return ignoresReadState(folderRole(name, folder?.attributes ?? []))
+}
+
+/** Drafts, Trash and Spam always list one row per message (specs/022 FR-006); every other
+ * folder can list conversations. */
+export function folderGroupsConversations(name: string, folders: Folder[] | null | undefined): boolean {
+  const folder = folders?.find((candidate) => candidate.name === name)
+  const role = folderRole(name, folder?.attributes ?? [])
+  return role !== 'drafts' && role !== 'trash' && role !== 'junk'
+}
+
+/** The account's junk-role folder, shown as Spam (specs/023): one marked `\Junk`, else
+ * one whose name says so; `null` when there is none, and Spam / Not spam are hidden. */
+export function junkFolderName(folders: Folder[] | null | undefined): string | null {
+  if (!folders) return null
+  const marked = folders.find((folder) => folder.attributes.includes('\\Junk'))
+  if (marked) return marked.name
+  return folders.find((folder) => folderRole(folder.name, folder.attributes) === 'junk')?.name ?? null
+}
+
+/** The folder Not spam moves to, when the account lists it. */
+export function inboxFolderName(folders: Folder[] | null | undefined): string | null {
+  return folders?.find((folder) => folder.name.toUpperCase() === 'INBOX')?.name ?? null
+}
+
+/** Trash and Spam are emptied by Delete all (permanently), never moved to Trash
+ * (specs/023 contracts/essentials.md §3). */
+export function folderEmpties(folder: Folder, specialFolders: SpecialFolders | null | undefined): boolean {
+  const role = folderRole(folder.name, folder.attributes)
+  return role === 'trash' || role === 'junk' || folder.name === specialFolders?.trash
+}

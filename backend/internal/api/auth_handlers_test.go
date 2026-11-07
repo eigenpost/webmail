@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -22,11 +23,13 @@ import (
 // this package's other handler test files.
 type fakeAuthService struct {
 	LoginFunc                   func(req auth.LoginRequest) (auth.LoginResult, error)
-	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string) (auth.LoginResult, error)
+	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string, clientIP netip.Addr) (auth.LoginResult, error)
 	LogoutFunc                  func(token string) error
 	CurrentUserFunc             func(token string) (auth.User, error)
+	GetUserFunc                 func(userID string) (auth.User, error)
 	ListAccountsFunc            func(userID string) ([]auth.AccountSummary, error)
 	AddAccountFunc              func(userID string, cfg auth.AccountConfig) (auth.AccountSummary, error)
+	AddAccountByAddressFunc     func(userID, email, password string) (auth.AccountSummary, error)
 	RemoveAccountFunc           func(userID string, accountID string) error
 	UpdateCredentialsFunc       func(userID string, accountID string, cfg auth.AccountConfig) error
 	EnrollTwoFactorFunc         func(userID string) (auth.TwoFactorEnrollment, error)
@@ -36,6 +39,8 @@ type fakeAuthService struct {
 	AdminDisableTwoFactorFunc   func(adminUserID, targetUserID string) error
 	ListRecoveryActionsFunc     func(adminUserID string) ([]auth.RecoveryActionRecord, error)
 	MintAccessTokenFunc         func(user auth.User) (string, time.Time, error)
+	EndSessionsFunc             func(userID string) error
+	SetSignatureDefaultsFunc    func(userID, accountID string, newID, replyID *string) (auth.AccountSummary, error)
 }
 
 func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (auth.LoginResult, error) {
@@ -45,9 +50,9 @@ func (f *fakeAuthService) Login(ctx context.Context, req auth.LoginRequest) (aut
 	panic("fakeAuthService: LoginFunc not set")
 }
 
-func (f *fakeAuthService) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string) (auth.LoginResult, error) {
+func (f *fakeAuthService) CompleteTwoFactorLogin(ctx context.Context, pendingLoginToken string, code string, clientIP netip.Addr) (auth.LoginResult, error) {
 	if f.CompleteTwoFactorLoginFunc != nil {
-		return f.CompleteTwoFactorLoginFunc(pendingLoginToken, code)
+		return f.CompleteTwoFactorLoginFunc(pendingLoginToken, code, clientIP)
 	}
 	panic("fakeAuthService: CompleteTwoFactorLoginFunc not set")
 }
@@ -66,6 +71,20 @@ func (f *fakeAuthService) CurrentUser(ctx context.Context, token string) (auth.U
 	panic("fakeAuthService: CurrentUserFunc not set")
 }
 
+func (f *fakeAuthService) GetUser(ctx context.Context, userID string) (auth.User, error) {
+	if f.GetUserFunc != nil {
+		return f.GetUserFunc(userID)
+	}
+	panic("fakeAuthService: GetUserFunc not set")
+}
+
+func (f *fakeAuthService) SetAccountSignatureDefaults(ctx context.Context, userID string, accountID string, newID *string, replyID *string) (auth.AccountSummary, error) {
+	if f.SetSignatureDefaultsFunc != nil {
+		return f.SetSignatureDefaultsFunc(userID, accountID, newID, replyID)
+	}
+	return auth.AccountSummary{}, errors.New("fakeAuthService: SetAccountSignatureDefaults not set")
+}
+
 func (f *fakeAuthService) ListAccounts(ctx context.Context, userID string) ([]auth.AccountSummary, error) {
 	if f.ListAccountsFunc != nil {
 		return f.ListAccountsFunc(userID)
@@ -78,6 +97,13 @@ func (f *fakeAuthService) AddAccount(ctx context.Context, userID string, cfg aut
 		return f.AddAccountFunc(userID, cfg)
 	}
 	panic("fakeAuthService: AddAccountFunc not set")
+}
+
+func (f *fakeAuthService) AddAccountByAddress(ctx context.Context, userID, email, password string) (auth.AccountSummary, error) {
+	if f.AddAccountByAddressFunc != nil {
+		return f.AddAccountByAddressFunc(userID, email, password)
+	}
+	panic("fakeAuthService: AddAccountByAddressFunc not set")
 }
 
 func (f *fakeAuthService) RemoveAccount(ctx context.Context, userID string, accountID string) error {
@@ -143,23 +169,24 @@ func (f *fakeAuthService) MintAccessToken(ctx context.Context, user auth.User) (
 	panic("fakeAuthService: MintAccessTokenFunc not set")
 }
 
+func (f *fakeAuthService) EndSessions(ctx context.Context, userID string) error {
+	if f.EndSessionsFunc != nil {
+		return f.EndSessionsFunc(userID)
+	}
+	panic("fakeAuthService: EndSessionsFunc not set")
+}
+
 var _ auth.Service = (*fakeAuthService)(nil)
 
 func loginRequestJSON() string {
-	return `{
-		"imapHost": "imap.example.com",
-		"imapPort": 993,
-		"imapTlsMode": "tls",
-		"imapUsername": "alice@example.com",
-		"imapPassword": "hunter2"
-	}`
+	return `{"email": "alice@example.com", "password": "hunter2"}`
 }
 
 func TestHandleLogin_OK_SetsSessionCookie(t *testing.T) {
 	expires := time.Now().Add(time.Hour)
 	svc := &fakeAuthService{
 		LoginFunc: func(req auth.LoginRequest) (auth.LoginResult, error) {
-			if req.IMAPHost != "imap.example.com" || req.IMAPUsername != "alice@example.com" || req.IMAPSecret != "hunter2" {
+			if req.Email != "alice@example.com" || req.Password != "hunter2" {
 				t.Errorf("Login got req = %+v, unexpected", req)
 			}
 			return auth.LoginResult{Session: auth.Session{
@@ -287,6 +314,41 @@ func TestHandleLogin_IMAPUnavailable(t *testing.T) {
 	}
 	if body.Error != "imap_unavailable" {
 		t.Errorf("error code = %q, want %q", body.Error, "imap_unavailable")
+	}
+}
+
+// TestHandleLogin_RejectsOtherFields: the body is {email, password} only
+// (specs/016 contracts/client-sign-in.md); the removed server fields, or any
+// other field, are a malformed request and never reach the service.
+func TestHandleLogin_RejectsOtherFields(t *testing.T) {
+	tests := []struct {
+		name string
+		body string
+	}{
+		{"old body", `{"imapHost":"imap.example.com","imapPort":993,"imapTlsMode":"tls","imapUsername":"alice@example.com","imapPassword":"hunter2"}`},
+		{"new body plus a server field", `{"email":"alice@example.com","password":"hunter2","imapHost":"imap.example.org"}`},
+		{"unknown field", `{"email":"alice@example.com","password":"hunter2","remember":true}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := &fakeAuthService{} // LoginFunc unset: must not be called.
+			handler := NewAuthHandlers(svc, true)
+
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/login", strings.NewReader(tt.body))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+
+			if rec.Code != http.StatusBadRequest {
+				t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+			}
+			var body apiErrorBody
+			if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+				t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+			}
+			if body.Error != "invalid_request" {
+				t.Errorf("error code = %q, want invalid_request", body.Error)
+			}
+		})
 	}
 }
 

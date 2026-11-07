@@ -5,17 +5,19 @@ import (
 	"context"
 	"encoding/base64"
 	"encoding/json"
+	"fmt"
 	"net/http"
 	"net/http/httptest"
 	"testing"
 
+	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
 // This file assumes S017/S018 expose the send endpoint from
 // contracts/rest-api.md's "Amendment (2026-07-25): send endpoint" via:
 //
-//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig func(accountID string) (smtp.SMTPConfig, error)) http.Handler
+//	func NewSmtpHandlers(sender smtp.Sender, resolveConfig SmtpConfigResolver, resolveIMAP ImapResolver, locks *AccountLocks) http.Handler
 //
 // serving:
 //
@@ -24,9 +26,9 @@ import (
 // resolveConfig maps the {accountID} path value to the smtp.SMTPConfig
 // Sender.Send should use, mirroring how NewImapHandlers takes a live Engine
 // (per-account resolution for the IMAP side is likewise deferred past the
-// handler layer). Real per-account resolution (backend/internal/config,
-// extended by S005a) is wired in by S019's main.go via a closure passed as
-// resolveConfig; at this handler-test layer a fixed fakeConfig stands in
+// handler layer). Real per-account resolution over the auth store is wired
+// in by cmd/server/main.go via a closure passed as resolveConfig; at this
+// handler-test layer a fixed fakeConfig stands in
 // regardless of accountID, matching imap_handlers_test.go's fakeEngine
 // pattern.
 
@@ -63,8 +65,8 @@ func (f *fakeSender) Capabilities(ctx context.Context, cfg smtp.SMTPConfig) (map
 // fixedConfigResolver always resolves to the same smtp.SMTPConfig,
 // regardless of accountID, standing in for S019's real per-account resolver
 // at this handler-test layer.
-func fixedConfigResolver(cfg smtp.SMTPConfig) func(accountID string) (smtp.SMTPConfig, error) {
-	return func(accountID string) (smtp.SMTPConfig, error) {
+func fixedConfigResolver(cfg smtp.SMTPConfig) SmtpConfigResolver {
+	return func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
 		return cfg, nil
 	}
 }
@@ -138,7 +140,7 @@ func TestSendMessage_OK_FullAccept(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -193,7 +195,7 @@ func TestSendMessage_OK_PartialRejection(t *testing.T) {
 			}, nil
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -208,8 +210,9 @@ func TestSendMessage_OK_PartialRejection(t *testing.T) {
 	if len(got.Accepted) != 1 || got.Accepted[0] != "good@example.com" {
 		t.Errorf("accepted = %v, want [good@example.com]", got.Accepted)
 	}
-	if reason, ok := got.Rejected["bad@example.com"]; !ok || reason != "550 no such user" {
-		t.Errorf("rejected = %v, want {bad@example.com: \"550 no such user\"}", got.Rejected)
+	// specs/023 contracts/essentials.md §6: the recipient stays, the server's reason doesn't.
+	if reason, ok := got.Rejected["bad@example.com"]; !ok || reason != msgMailRefused {
+		t.Errorf("rejected = %v, want {bad@example.com: %q}", got.Rejected, msgMailRefused)
 	}
 }
 
@@ -237,7 +240,7 @@ func TestSendMessage_AttachmentBase64DecodedIntoReader(t *testing.T) {
 			return smtp.SendResult{Accepted: []string{"them@example.com"}, Rejected: map[string]string{}}, nil
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 	if rec.Code != http.StatusOK {
@@ -279,9 +282,9 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 			wantCode:   "imap_unavailable",
 		},
 		{
-			name:       "ErrReauthRequired maps to 401 reauth_required",
+			name:       "ErrReauthRequired maps to 409 reauth_required",
 			err:        &smtp.ErrReauthRequired{Err: errNewForTest("535 authentication failed")},
-			wantStatus: http.StatusUnauthorized,
+			wantStatus: http.StatusConflict,
 			wantCode:   "reauth_required",
 		},
 		{
@@ -291,7 +294,31 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 			},
 			wantStatus:   http.StatusUnprocessableEntity,
 			wantCode:     "send_rejected",
-			wantRejected: map[string]string{"bad@example.com": "550 no such user"},
+			wantRejected: map[string]string{"bad@example.com": msgMailRefused},
+		},
+		{
+			name:       "over-cap ErrInvalidMessage maps to 413 payload_too_large",
+			err:        &smtp.ErrInvalidMessage{Reason: "compose: too large", Err: smtp.ErrMessageTooLarge},
+			wantStatus: http.StatusRequestEntityTooLarge,
+			wantCode:   "payload_too_large",
+		},
+		{
+			name:       "other ErrInvalidMessage maps to 400 invalid_request",
+			err:        &smtp.ErrInvalidMessage{Reason: "from is required"},
+			wantStatus: http.StatusBadRequest,
+			wantCode:   "invalid_request",
+		},
+		{
+			name:       "ErrUnsupported maps to 404 unsupported_extension",
+			err:        &smtp.ErrUnsupported{Capability: "STARTTLS"},
+			wantStatus: http.StatusNotFound,
+			wantCode:   "unsupported_extension",
+		},
+		{
+			name:       "unclassified error maps to 500 internal_error",
+			err:        errNewForTest("smtp: unexpected reply"),
+			wantStatus: http.StatusInternalServerError,
+			wantCode:   "internal_error",
 		},
 	}
 
@@ -312,7 +339,7 @@ func TestSendMessage_ErrorMapping(t *testing.T) {
 					return smtp.SendResult{}, tt.err
 				},
 			}
-			handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+			handler := newTestSmtpHandler(sender)
 
 			rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -363,7 +390,7 @@ func TestSendMessage_InvalidRequest_MissingFrom(t *testing.T) {
 			}
 		},
 	}
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", reqBody)
 
@@ -388,7 +415,7 @@ func TestSendMessage_InvalidRequest_MissingFrom(t *testing.T) {
 // reaching Sender.Send.
 func TestSendMessage_InvalidRequest_MalformedJSON(t *testing.T) {
 	sender := &fakeSender{} // SendFunc intentionally unset: must not be called.
-	handler := NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig))
+	handler := newTestSmtpHandler(sender)
 
 	rec := postMessage(t, handler, "acct1", []byte(`{not valid json`))
 
@@ -410,3 +437,46 @@ func TestSendMessage_InvalidRequest_MalformedJSON(t *testing.T) {
 type errNewForTest string
 
 func (e errNewForTest) Error() string { return string(e) }
+
+// serverFilingEngine is a fakeEngine for send tests that don't exercise the
+// Sent copy: the provider "files sent mail itself", so the handler makes no
+// further IMAP calls after a successful send.
+func serverFilingEngine() *fakeEngine {
+	return &fakeEngine{ServerFilesSentMailFunc: func() (bool, error) { return true, nil }}
+}
+
+// newTestSmtpHandler builds the send handler around sender with a fixed
+// SMTP config and serverFilingEngine.
+func newTestSmtpHandler(sender smtp.Sender) http.Handler {
+	return NewSmtpHandlers(sender, fixedConfigResolver(testAccountSMTPConfig), fixedImapResolver(serverFilingEngine()), NewAccountLocks())
+}
+
+// TestSendMessage_SMTPNotConfigured: an account without an outgoing server
+// answers 409 smtp_not_configured (specs/016 contracts/client-sign-in.md)
+// without calling the Sender.
+func TestSendMessage_SMTPNotConfigured(t *testing.T) {
+	sender := &fakeSender{} // SendFunc intentionally unset: must not be called.
+	resolve := func(ctx context.Context, accountID string) (smtp.SMTPConfig, error) {
+		return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", accountID, config.ErrSMTPNotConfigured)
+	}
+	handler := NewSmtpHandlers(sender, resolve, fixedImapResolver(serverFilingEngine()), NewAccountLocks())
+
+	reqBody, err := json.Marshal(sendMessageRequest{
+		From: "alice@example.com", To: []string{"bob@example.org"}, Subject: "Hi", TextBody: "Hello",
+	})
+	if err != nil {
+		t.Fatalf("json.Marshal: %v", err)
+	}
+	rec := postMessage(t, handler, "acct1", reqBody)
+
+	if rec.Code != http.StatusConflict {
+		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusConflict, rec.Body.String())
+	}
+	var body sendMessageErrorBody
+	if err := json.Unmarshal(rec.Body.Bytes(), &body); err != nil {
+		t.Fatalf("json.Unmarshal: %v; body = %s", err, rec.Body.String())
+	}
+	if body.Error != "smtp_not_configured" || body.Message == "" {
+		t.Errorf("body = %+v, want error smtp_not_configured with a message", body)
+	}
+}

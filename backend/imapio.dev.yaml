@@ -1,0 +1,13 @@
+# Development configuration: the dev Greenmail serves example.com, so the
+# seeded user signs in as test@example.com. See imapio.example.yaml for every key.
+signin:
+  allow: ["example.com"]
+
+servers:
+  - domains: ["example.com"]
+    imap: {host: "greenmail", port: 3143, tls: "none"}
+    smtp: {host: "greenmail", port: 3025, tls: "none"}
+    # Filters and the auto-reply (specs/023): the dev Dovecot. Mail arrives in Greenmail, so an
+    # auto-reply is saved and read back here but never fires.
+    sieve: {host: "dovecot", port: 4190, tls: "none"}
+    username: "localpart"

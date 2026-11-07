@@ -6,19 +6,32 @@
  * Base URL defaults to `import.meta.env.VITE_API_BASE_URL` (see frontend/.env.development)
  * but can be overridden per-call, primarily for tests.
  */
+import { beginAsking } from '@/lib/mail-cache/request-activity'
 import type {
   AccountConfigRequest,
   AccountListItem,
+  AutoReply,
+  AutoReplyInput,
+  ConversationListResponse,
+  ConversationResponse,
+  AddAccountByEmailRequest,
   ApiErrorBody,
   ApiErrorCode,
   BulkActionRequest,
   BulkActionResponse,
+  BulkActionResultItem,
   CopyMessageResponse,
+  DeleteAllResponse,
+  MovedUids,
+  Correspondent,
   Folder,
   FoldersResponse,
   LoginRequest,
   LoginResult,
-  MessageSummary,
+  MessageListResponse,
+  MessageOrigin,
+  MessageRef,
+  MessageStructure,
   MoveMessageResult,
   RecoveryActionRow,
   RecoveryCodesResponse,
@@ -27,12 +40,16 @@ import type {
   SearchResponse,
   SendMessageRequest,
   SendMessageResponse,
+  SavedDraftResponse,
   SessionResponse,
   SieveScript,
+  Signature,
+  PreferencesResponse,
+  TrustedSender,
   TwoFactorEnrollResponse,
 } from '@/lib/api-types'
 
-const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
+export const DEFAULT_BASE_URL = import.meta.env.VITE_API_BASE_URL
 
 /** Thrown by the wrappers below on any non-2xx response. */
 export class ApiError extends Error {
@@ -40,23 +57,28 @@ export class ApiError extends Error {
   readonly code: ApiErrorCode | undefined
   /** Only set when the server returned a 422 `send_rejected` body's `rejected` map. */
   readonly rejected: Record<string, string> | undefined
+  /** A 429's `Retry-After` in seconds, when the server sent one. */
+  readonly retryAfterSeconds: number | undefined
 
   constructor({
     status,
     code,
     message,
     rejected,
+    retryAfterSeconds,
   }: {
     status: number
     code: ApiErrorCode | undefined
     message: string
     rejected?: Record<string, string>
+    retryAfterSeconds?: number
   }) {
     super(message)
     this.name = 'ApiError'
     this.status = status
     this.code = code
     this.rejected = rejected
+    this.retryAfterSeconds = retryAfterSeconds
   }
 }
 
@@ -120,14 +142,28 @@ function withAuthHeader(init: RequestInit): RequestInit {
 /**
  * Shared low-level request helper for every bearer-token-protected resource endpoint
  * (folders/messages/sieve, accounts CRUD, 2FA management, admin) — attaches
- * `Authorization: Bearer <currentAccessToken>` (when present) and, on a `401`, makes
- * exactly one silent refresh attempt: calls the cookie-authenticated `getSession()` for
- * a fresh token, updates the token store, and retries the original request once with
- * the new token. If the refresh call itself fails, or the retried request also 401s,
- * this returns that response/propagates that failure as-is — it never loops or retries
- * more than once per original call. `login`, `completeTwoFactorLogin`, `logout`, and
- * `getSession` do not go through this helper: they predate having a token (or manage
- * the cookie itself) and stay on plain `fetch` with `credentials: 'include'`.
+ * `Authorization: Bearer <currentAccessToken>` (when present) and, on a `401`, gets a
+ * fresh token through `refreshAccessToken` and retries the original request once. It
+ * never loops or retries more than once per original call. `login`,
+ * `completeTwoFactorLogin`, `logout`, and `getSession` do not go through this helper:
+ * they predate having a token (or manage the cookie itself) and stay on plain `fetch`
+ * with `credentials: 'include'`.
+ *
+ * On a `401`:
+ * - if another caller already replaced the token this request used, the request is
+ *   retried with the current token without a new refresh;
+ * - if the session endpoint answers `401` (the session is gone), the original `401`
+ *   response is returned and the session context has been told to sign out;
+ * - any other refresh failure (network, 5xx) rejects with that error and keeps the
+ *   user signed in, so the caller can retry.
+ *
+ * Only a `401` triggers the refresh. Any other status, including `409 reauth_required`
+ * (the mail server rejected the account's stored credentials, not an Imapio session
+ * problem), is returned to the caller untouched.
+ *
+ * Every final response is shown to the connection reporter (`setConnectionReporter`,
+ * spec 013), which marks an account's mail server down or up from its mail routes,
+ * and to the Imapio reporter (`setImapioReporter`) through `send`.
  *
  * `baseUrl` is only used for the internal refresh's `getSession()` call (so it hits
  * the same origin as `url` — mirroring every other wrapper's per-call `baseUrl`
@@ -139,23 +175,182 @@ export async function authorizedFetch(
   init: RequestInit = {},
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<Response> {
-  const response = await fetch(url, withAuthHeader(init))
+  // Fetching ahead gives way to this (specs/024 R4); the stream never ends, so it can't count.
+  const finished = mailRouteAccount(url) !== null && !isEventsRoute(url) ? beginAsking() : null
+  try {
+    return await backgroundFetch(url, init, baseUrl)
+  } finally {
+    finished?.()
+  }
+}
+
+/** `authorizedFetch` for a request nobody is waiting on, which nothing gives way to. */
+async function backgroundFetch(url: string, init: RequestInit, baseUrl: string): Promise<Response> {
+  const response = await fetchWithRefresh(url, init, baseUrl)
+  reportConnection(url, response)
+  return response
+}
+
+async function fetchWithRefresh(url: string, init: RequestInit, baseUrl: string): Promise<Response> {
+  const tokenUsed = currentAccessToken
+  const response = await send(url, withAuthHeader(init))
   if (response.status !== 401) {
     return response
   }
 
+  const tokenReplaced = currentAccessToken !== null && currentAccessToken !== tokenUsed
+  if (!tokenReplaced && !(await refreshAccessToken(baseUrl))) {
+    return response
+  }
+  return send(url, withAuthHeader(init))
+}
+
+/**
+ * Whether Imapio itself answers (spec 013, research R4): `true` for down. The app's
+ * `ConnectionProvider` registers one; `null` unregisters. The event stream reports
+ * through `reportImapio` too.
+ */
+export type ImapioReporter = (down: boolean) => void
+
+let imapioReporter: ImapioReporter | null = null
+
+export function setImapioReporter(reporter: ImapioReporter | null): void {
+  imapioReporter = reporter
+}
+
+export function reportImapio(down: boolean): void {
+  imapioReporter?.(down)
+}
+
+/**
+ * `fetch` for every request in this module. A network failure while the browser is
+ * online reports Imapio down; a response reports it up, except a 5xx that isn't
+ * Imapio's JSON error (a proxy's error page says nothing of Imapio).
+ */
+async function send(url: string, init: RequestInit): Promise<Response> {
+  let response: Response
+  try {
+    response = await fetch(url, init)
+  } catch (err) {
+    if (err instanceof TypeError && navigator.onLine) reportImapio(true)
+    throw err
+  }
+  if (response.status < 500 || (response.headers.get('Content-Type') ?? '').includes('application/json')) {
+    reportImapio(false)
+  }
+  return response
+}
+
+/**
+ * What a request said about an account's mail server (spec 013, research R4): a 502
+ * `imap_unavailable` means it is not answering, any 2xx that it is.
+ */
+export interface ConnectionReport {
+  accountId: string
+  kind: 'unavailable' | 'ok'
+}
+
+export type ConnectionReporter = (report: ConnectionReport) => void
+
+/** The mailbox shown registers one (for its own account); `null` unregisters. */
+let connectionReporter: ConnectionReporter | null = null
+
+export function setConnectionReporter(reporter: ConnectionReporter | null): void {
+  connectionReporter = reporter
+}
+
+/** IMAP-backed routes of one account. Sieve, credentials and account routes don't say
+ * anything about the mail server. */
+const MAIL_ROUTE = /\/api\/v1\/accounts\/([^/]+)\/(folders|search|messages|drafts|trash|events|correspondents)(\/|$)/
+
+/** The account a mail route belongs to, or null for any other URL. */
+function mailRouteAccount(url: string): string | null {
+  const match = MAIL_ROUTE.exec(new URL(url, 'http://localhost').pathname)
+  if (match === null) return null
+  // `POST .../messages` itself is send: SMTP, not gated by the IMAP server (013 contract).
+  if (match[2] === 'messages' && match[3] !== '/') return null
+  try {
+    return decodeURIComponent(match[1])
+  } catch (err) {
+    if (err instanceof URIError) return null
+    throw err
+  }
+}
+
+function isEventsRoute(url: string): boolean {
+  return MAIL_ROUTE.exec(new URL(url, 'http://localhost').pathname)?.[2] === 'events'
+}
+
+function isImapUnavailable(text: string): boolean {
+  try {
+    const parsed: unknown = JSON.parse(text)
+    return isApiErrorBody(parsed) && parsed.error === 'imap_unavailable'
+  } catch (err) {
+    if (err instanceof SyntaxError) return false
+    throw err
+  }
+}
+
+/** Tells the reporter what `response` said about the mail server. A 502's code is read
+ * from a clone, so the caller still gets the whole body. */
+function reportConnection(url: string, response: Response): void {
+  if (connectionReporter === null || !(response.ok || response.status === 502)) return
+  const accountId = mailRouteAccount(url)
+  if (accountId === null) return
+  if (response.ok) {
+    // A stream starting says nothing about the mail server: it sends `server` itself.
+    if (!isEventsRoute(url)) connectionReporter({ accountId, kind: 'ok' })
+    return
+  }
+  if (response.bodyUsed) return
+  response
+    .clone()
+    .text()
+    .then((text) => {
+      if (isImapUnavailable(text)) connectionReporter?.({ accountId, kind: 'unavailable' })
+    })
+    .catch((err: unknown) => {
+      // The caller gave up on the request; it no longer matters.
+      if (err instanceof DOMException && err.name === 'AbortError') return
+      console.warn('Reading a 502 response failed', err)
+    })
+}
+
+/** The refresh in progress, shared by every caller that needs one (single-flight). */
+let refreshInFlight: Promise<boolean> | null = null
+
+/**
+ * Gets a fresh access token through the cookie-authenticated `getSession()` and
+ * updates the token store and the session context. Concurrent callers share one
+ * request. Resolves `true` on success; resolves `false` only when the session endpoint
+ * answers `401` (after telling the session context the session is gone); rejects with
+ * the underlying error on any other failure, leaving the session in place. Used by
+ * `authorizedFetch`'s retry-on-401 and by the live-events stream when the server
+ * reports its token expired (specs/010 research.md §11).
+ */
+export function refreshAccessToken(baseUrl: string = DEFAULT_BASE_URL): Promise<boolean> {
+  if (refreshInFlight === null) {
+    refreshInFlight = runRefresh(baseUrl).finally(() => {
+      refreshInFlight = null
+    })
+  }
+  return refreshInFlight
+}
+
+async function runRefresh(baseUrl: string): Promise<boolean> {
   let refreshed: SessionResponse
   try {
     refreshed = await getSession(baseUrl)
-  } catch {
-    sessionRefreshHandlers?.onExpired()
-    return response
+  } catch (err) {
+    if (err instanceof ApiError && err.status === 401) {
+      sessionRefreshHandlers?.onExpired()
+      return false
+    }
+    throw err
   }
-
   setAccessToken(refreshed.accessToken)
   sessionRefreshHandlers?.onRefreshed(refreshed)
-
-  return fetch(url, withAuthHeader(init))
+  return true
 }
 
 function isApiErrorBody(value: unknown): value is ApiErrorBody {
@@ -167,7 +362,15 @@ function isApiErrorBody(value: unknown): value is ApiErrorBody {
   )
 }
 
-async function throwApiError(response: Response): Promise<never> {
+/** `Retry-After` as delta-seconds (the only form the backend sends); `undefined` otherwise. */
+function retryAfterSeconds(response: Response): number | undefined {
+  const value = response.headers.get('Retry-After')
+  if (value === null || !/^\d+$/.test(value.trim())) return undefined
+  return Number(value.trim())
+}
+
+export async function throwApiError(response: Response): Promise<never> {
+  const retryAfter = response.status === 429 ? retryAfterSeconds(response) : undefined
   let parsed: unknown
   try {
     parsed = await response.json()
@@ -176,6 +379,7 @@ async function throwApiError(response: Response): Promise<never> {
       status: response.status,
       code: undefined,
       message: `Request failed with status ${response.status}`,
+      retryAfterSeconds: retryAfter,
     })
   }
 
@@ -185,6 +389,7 @@ async function throwApiError(response: Response): Promise<never> {
       code: parsed.error,
       message: parsed.message ?? `Request failed with status ${response.status}`,
       rejected: parsed.rejected,
+      retryAfterSeconds: retryAfter,
     })
   }
 
@@ -192,6 +397,7 @@ async function throwApiError(response: Response): Promise<never> {
     status: response.status,
     code: undefined,
     message: `Request failed with status ${response.status}`,
+    retryAfterSeconds: retryAfter,
   })
 }
 
@@ -348,6 +554,22 @@ export async function unsubscribeFolder(
   }
 }
 
+/** The action named a UID under a folder numbering that has since changed: nothing was
+ * done, and the folder must be reloaded (specs/012 contracts/message-identity.md). */
+export function isUidValidityChanged(err: unknown): boolean {
+  return err instanceof ApiError && err.code === 'uid_validity_changed'
+}
+
+/** The same, for one target of a bulk response, whose `error` starts with the code. */
+export function isUidValidityChangedResult(result: BulkActionResultItem): boolean {
+  return result.error !== null && result.error.startsWith('uid_validity_changed')
+}
+
+/** `body` with `uidValidity` added when it is known (specs/012 contracts/message-identity.md). */
+function withUidValidity<T extends object>(body: T, uidValidity: number | undefined): T & { uidValidity?: number } {
+  return uidValidity === undefined ? body : { ...body, uidValidity }
+}
+
 function messageActionUrl(accountId: string, folder: string, uid: number, action: string, baseUrl: string): string {
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/${action}`
 }
@@ -365,6 +587,7 @@ export async function setMessageFlags(
   uid: number,
   add: string[],
   remove: string[],
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
   const response = await authorizedFetch(
@@ -372,7 +595,7 @@ export async function setMessageFlags(
     {
       method: 'PATCH',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ add, remove }),
+      body: JSON.stringify(withUidValidity({ add, remove }, uidValidity)),
     },
     baseUrl,
   )
@@ -404,6 +627,7 @@ export async function moveMessage(
   folder: string,
   uid: number,
   destFolder: string,
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<MoveMessageResult> {
   const response = await authorizedFetch(
@@ -411,7 +635,7 @@ export async function moveMessage(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ destFolder }),
+      body: JSON.stringify(withUidValidity({ destFolder }, uidValidity)),
     },
     baseUrl,
   )
@@ -437,6 +661,7 @@ export async function copyMessage(
   folder: string,
   uid: number,
   destFolder: string,
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<CopyMessageResponse> {
   const response = await authorizedFetch(
@@ -444,7 +669,7 @@ export async function copyMessage(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ destFolder }),
+      body: JSON.stringify(withUidValidity({ destFolder }, uidValidity)),
     },
     baseUrl,
   )
@@ -465,15 +690,21 @@ export async function copyMessage(
  * this function itself performs no such check. Resolves on `204 No Content`. Throws
  * `ApiError` with code `unsupported_extension` if Trash can't be resolved for this
  * account.
+ *
+ * `uidValidity` is Trash's; when given it is sent as `{uidValidity}`, otherwise the
+ * request has no body (both allowed, specs/012).
  */
 export async function permanentlyDeleteMessage(
   accountId: string,
   uid: number,
+  uidValidity?: number,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<void> {
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/trash/messages/${uid}/permanent-delete`,
-    { method: 'POST' },
+    uidValidity === undefined
+      ? { method: 'POST' }
+      : { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ uidValidity }) },
     baseUrl,
   )
   if (!response.ok) {
@@ -482,16 +713,56 @@ export async function permanentlyDeleteMessage(
 }
 
 /**
- * POST /api/v1/accounts/{accountID}/trash/empty
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/delete-all (specs/023
+ * contracts/essentials.md §3)
  *
- * Permanently removes every message currently in Trash — no request body. Resolves
- * on `204 No Content`, including the already-empty case (a no-op success, not an
- * error). Throws `ApiError` otherwise, same taxonomy as `permanentlyDeleteMessage`.
+ * Deletes every message below `uidNext` in `folder`: permanently in Trash and Spam (or
+ * when there is no Trash), else by moving them to Trash. `uidValidity` and `uidNext` are
+ * the folder's from the folder list, so mail arriving meanwhile is left alone. Throws
+ * `ApiError` otherwise; 409 `uid_validity_changed` when the folder's numbering changed.
  */
-export async function emptyTrash(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+export async function deleteAll(
+  accountId: string,
+  folder: string,
+  snapshot: { uidValidity: number; uidNext: number },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<DeleteAllResponse> {
   const response = await authorizedFetch(
-    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/trash/empty`,
-    { method: 'POST' },
+    `${folderUrl(accountId, folder, baseUrl)}/delete-all`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uidValidity: snapshot.uidValidity, uidNext: snapshot.uidNext }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as DeleteAllResponse
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/move-uids (specs/023
+ * contracts/essentials.md §3)
+ *
+ * Undo of Delete all: moves `moved`'s messages back to `destFolder` in one command.
+ * Throws `ApiError` otherwise; 409 `uid_validity_changed` when `moved.folder`'s numbering
+ * changed.
+ */
+export async function moveUids(
+  accountId: string,
+  moved: MovedUids,
+  destFolder: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${folderUrl(accountId, moved.folder, baseUrl)}/move-uids`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uidValidity: moved.uidValidity, uids: moved.uids, destFolder }),
+    },
     baseUrl,
   )
   if (!response.ok) {
@@ -511,9 +782,9 @@ export async function emptyTrash(accountId: string, baseUrl: string = DEFAULT_BA
 export async function listMessages(
   accountId: string,
   folder: string,
-  window: { limit?: number; before?: number; beforeDate?: string },
+  window: { limit?: number; before?: number; beforeDate?: string; deferPreviews?: boolean } & ReadRequestOptions,
   baseUrl: string = DEFAULT_BASE_URL,
-): Promise<MessageSummary[]> {
+): Promise<MessageListResponse> {
   const params = new URLSearchParams()
   if (window.limit !== undefined) {
     params.set('limit', String(window.limit))
@@ -524,15 +795,126 @@ export async function listMessages(
   if (window.beforeDate !== undefined) {
     params.set('beforeDate', window.beforeDate)
   }
+  if (window.deferPreviews) {
+    params.set('previews', 'deferred')
+  }
   const query = params.toString()
   const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages${query ? `?${query}` : ''}`
 
+  const response = await readRequest(url, window, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MessageListResponse
+}
+
+/** GET .../folders/{folder}/conversations (specs/022): conversation rows, newest first.
+ * With `deferPreviews` each row's `latest` comes with `previewPending` and no snippet, for
+ * `fetchPreviews` to fill in (023). */
+export async function listConversations(
+  accountId: string,
+  folder: string,
+  window: { limit?: number; before?: string; deferPreviews?: boolean } & ReadRequestOptions = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ConversationListResponse> {
+  const params = new URLSearchParams()
+  if (window.limit !== undefined) params.set('limit', String(window.limit))
+  if (window.before !== undefined) params.set('before', window.before)
+  if (window.deferPreviews) params.set('previews', 'deferred')
+  const query = params.toString()
+  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/conversations${query ? `?${query}` : ''}`
+  const response = await readRequest(url, window, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as ConversationListResponse
+}
+
+/** GET .../folders/{folder}/messages/{uid}/conversation (specs/022): its members, oldest first. */
+export async function fetchConversation(
+  accountId: string,
+  folder: string,
+  uid: number,
+  uidValidity?: number,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<ConversationResponse> {
+  const query = uidValidity === undefined ? '' : `?v=${uidValidity}`
+  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/conversation${query}`
   const response = await authorizedFetch(url, {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
-  const body = (await response.json()) as { messages: MessageSummary[] }
-  return body.messages
+  return (await response.json()) as ConversationResponse
+}
+
+/** The most UIDs one `listMessagesByUid` call may ask for (specs/012 contracts/message-identity.md). */
+export const LIST_BY_UID_MAX = 100
+
+/**
+ * GET /api/v1/accounts/{accountID}/folders/{folder}/messages?uids=
+ *
+ * The listed messages with these UIDs, in list order; UIDs that no longer exist are
+ * absent. Takes 1 to `LIST_BY_UID_MAX` UIDs and throws an `Error` otherwise, without
+ * sending a request. `signal` aborts the request.
+ */
+export async function listMessagesByUid(
+  accountId: string,
+  folder: string,
+  uids: number[],
+  options: { deferPreviews?: boolean } = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
+): Promise<MessageListResponse> {
+  if (uids.length === 0 || uids.length > LIST_BY_UID_MAX) {
+    throw new Error(`listMessagesByUid takes 1 to ${LIST_BY_UID_MAX} UIDs, got ${uids.length}`)
+  }
+  if (!uids.every((uid) => Number.isSafeInteger(uid) && uid > 0)) {
+    throw new Error('listMessagesByUid takes positive integer UIDs')
+  }
+  let query = `uids=${uids.join(',')}`
+  if (options.deferPreviews) {
+    query += '&previews=deferred'
+  }
+  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages?${query}`
+
+  const response = await authorizedFetch(url, signal ? { signal } : {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MessageListResponse
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/previews
+ *
+ * The preview text of up to 100 messages, keyed by UID: the second half of a
+ * `listMessages` call made with `deferPreviews` (specs/010 research.md §9). UIDs that
+ * no longer exist are absent from the result.
+ */
+export async function fetchPreviews(
+  accountId: string,
+  folder: string,
+  uids: number[],
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Record<number, string>> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/previews`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uids }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { previews: Record<string, string> }
+  const out: Record<number, string> = {}
+  for (const [uid, snippet] of Object.entries(body.previews)) {
+    out[Number(uid)] = snippet
+  }
+  return out
 }
 
 /**
@@ -544,7 +926,7 @@ export async function listMessages(
  * `folder`/`limit`/`before` are included in the query string only when set. Resolves
  * with the parsed `SearchResponse` on `200 OK` — `results: []` is a valid "no matches"
  * response, not an error. Throws `ApiError` otherwise (same taxonomy as `listMessages`:
- * `502 imap_unavailable`, `401 reauth_required`, `404 unsupported_extension`).
+ * `502 imap_unavailable`, `409 reauth_required`, `404 unsupported_extension`).
  */
 export async function searchMessages(
   accountId: string,
@@ -599,6 +981,7 @@ export const BULK_ACTION_MAX_TARGETS = 500
  * status alone. Throws `ApiError` otherwise, including `400 bad_request` with code
  * `batch_too_large` as a defense-in-depth fallback if a caller skips the
  * `BULK_ACTION_MAX_TARGETS` check above or the constant ever drifts from the backend's.
+ * A target's `uidValidity` is sent when set and left out when undefined (specs/012).
  */
 export async function bulkMessageAction(
   accountId: string,
@@ -639,7 +1022,16 @@ export interface OutgoingComposeMessage {
   subject: string
   textBody?: string
   htmlBody?: string | null
-  attachments?: { filename: string; mimeType: string; content: Blob | File }[]
+  attachments?: { filename: string; mimeType: string; content: Blob | File; contentId?: string }[]
+  /** Part paths of the draft being replaced or sent to keep (specs/021). */
+  keepAttachments?: string[]
+  /** Send only: the draft this send replaces, removed after delivery. */
+  draftUid?: number
+  inReplyTo?: string
+  references?: string[]
+  /** Send only; `saveDraft` leaves it out (drafts refuse it). */
+  origin?: MessageOrigin
+  attachOriginal?: MessageRef
 }
 
 /** Chunk size (bytes) for building the base64 string, to avoid blowing the call-stack
@@ -671,33 +1063,12 @@ export async function sendMessage(
   message: OutgoingComposeMessage,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<SendMessageResponse> {
-  const attachments = message.attachments
-    ? await Promise.all(
-        message.attachments.map(async (attachment) => ({
-          filename: attachment.filename,
-          mimeType: attachment.mimeType,
-          contentBase64: await blobToBase64(attachment.content),
-        })),
-      )
-    : undefined
-
-  const body: SendMessageRequest = {
-    from: message.from,
-    to: message.to,
-    cc: message.cc,
-    bcc: message.bcc,
-    subject: message.subject,
-    textBody: message.textBody,
-    htmlBody: message.htmlBody,
-    attachments,
-  }
-
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/messages`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify(body),
+      body: JSON.stringify(await composeRequestBody(message)),
     },
     baseUrl,
   )
@@ -707,6 +1078,177 @@ export async function sendMessage(
   return (await response.json()) as SendMessageResponse
 }
 
+/** The JSON body `POST /messages` and `POST /drafts` share, attachments base64-encoded.
+ * A draft carries no `origin` (specs/018: send only). */
+async function composeRequestBody(
+  message: OutgoingComposeMessage,
+  { draft = false }: { draft?: boolean } = {},
+): Promise<SendMessageRequest> {
+  const attachments = message.attachments
+    ? await Promise.all(
+        message.attachments.map(async (attachment) => ({
+          filename: attachment.filename,
+          mimeType: attachment.mimeType,
+          contentBase64: await blobToBase64(attachment.content),
+          ...(attachment.contentId ? { contentId: attachment.contentId } : {}),
+        })),
+      )
+    : undefined
+
+  return {
+    from: message.from,
+    to: message.to,
+    cc: message.cc,
+    bcc: message.bcc,
+    subject: message.subject,
+    textBody: message.textBody,
+    htmlBody: message.htmlBody,
+    attachments,
+    inReplyTo: message.inReplyTo,
+    references: message.references,
+    origin: draft ? undefined : message.origin,
+    attachOriginal: message.attachOriginal,
+    keepAttachments: message.keepAttachments?.length ? message.keepAttachments : undefined,
+    draftUid: draft ? undefined : message.draftUid,
+  }
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/drafts (specs/009-drafts-backend)
+ *
+ * Saves a new draft to the account's Drafts folder; the body has the same shape as
+ * `sendMessage`'s.
+ */
+export async function saveDraft(
+  accountId: string,
+  message: OutgoingComposeMessage,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<SavedDraftResponse> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/drafts`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(await composeRequestBody(message, { draft: true })),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SavedDraftResponse
+}
+
+/**
+ * PUT /api/v1/accounts/{accountID}/drafts/{uid} (specs/009, 021)
+ *
+ * Replaces draft `uid` with a new version; `keepAttachments` names parts of `uid` to keep.
+ * Throws `ApiError{status: 409, code: 'draft_gone'}` when `uid` no longer exists.
+ */
+export async function replaceDraft(
+  accountId: string,
+  uid: number,
+  message: OutgoingComposeMessage,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<SavedDraftResponse> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/drafts/${uid}`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(await composeRequestBody(message, { draft: true })),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as SavedDraftResponse
+}
+
+/** DELETE /api/v1/accounts/{accountID}/drafts/{uid} (specs/009): discards a draft. */
+export async function deleteDraft(accountId: string, uid: number, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/drafts/${uid}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** GET /api/v1/accounts/{accountID}/correspondents (specs/021): people for address suggestions. */
+export async function fetchCorrespondents(accountId: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Correspondent[]> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/correspondents`,
+    {},
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return ((await response.json()) as { correspondents: Correspondent[] }).correspondents
+}
+
+/** Sends `init` as JSON to `path` and returns the reply's JSON, or throws `ApiError`. */
+async function signatureRequest<T>(path: string, init: RequestInit, baseUrl: string): Promise<T> {
+  const response = await authorizedFetch(
+    `${baseUrl}${path}`,
+    { ...init, headers: init.body === undefined ? init.headers : { 'Content-Type': 'application/json' } },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (response.status === 204 ? undefined : await response.json()) as T
+}
+
+/** GET /api/v1/signatures (specs/021): the person's signatures, oldest first. */
+export async function listSignatures(baseUrl: string = DEFAULT_BASE_URL): Promise<Signature[]> {
+  const reply = await signatureRequest<{ signatures: Signature[] }>('/api/v1/signatures', {}, baseUrl)
+  return reply.signatures
+}
+
+/** POST /api/v1/signatures. Throws `ApiError` 400 (field `name`/`html`) or 409 `too_many_signatures`. */
+export async function createSignature(
+  signature: { name: string; html: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Signature> {
+  return signatureRequest('/api/v1/signatures', { method: 'POST', body: JSON.stringify(signature) }, baseUrl)
+}
+
+/** PUT /api/v1/signatures/{id}. */
+export async function updateSignature(
+  id: string,
+  signature: { name: string; html: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<Signature> {
+  return signatureRequest(
+    `/api/v1/signatures/${encodeURIComponent(id)}`,
+    { method: 'PUT', body: JSON.stringify(signature) },
+    baseUrl,
+  )
+}
+
+/** DELETE /api/v1/signatures/{id}; accounts using it fall back to none. */
+export async function deleteSignature(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await signatureRequest(`/api/v1/signatures/${encodeURIComponent(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** PUT /api/v1/accounts/{accountID}/signature-defaults (specs/021); `null` is none. */
+export async function setSignatureDefaults(
+  accountId: string,
+  defaults: { newSignatureId: string | null; replySignatureId: string | null },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AccountListItem> {
+  return signatureRequest(
+    `/api/v1/accounts/${encodeURIComponent(accountId)}/signature-defaults`,
+    { method: 'PUT', body: JSON.stringify(defaults) },
+    baseUrl,
+  )
+}
+
 export function fetchBodyPartUrl(
   accountId: string,
   folder: string,
@@ -714,9 +1256,95 @@ export function fetchBodyPartUrl(
   partPath: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): string {
-  const resolvedPartPath = partPath === '' ? '-' : partPath
-  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}/parts/${resolvedPartPath}`
+  return messagePartUrl(accountId, folder, uid, partPath, undefined, baseUrl)
 }
+
+/** `messages/{uid}`'s URL under `folder`. */
+function messageUrl(accountId: string, folder: string, uid: number, baseUrl: string): string {
+  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/folders/${encodeURIComponent(folder)}/messages/${uid}`
+}
+
+/** `?uidValidity=` when known (specs/012), else nothing. */
+function uidValidityQuery(uidValidity: number | undefined): string {
+  return uidValidity === undefined ? '' : `?uidValidity=${uidValidity}`
+}
+
+/**
+ * GET .../messages/{uid}/parts/{path}?uidValidity= — one part with its transfer
+ * encoding removed; `''` or `'-'` is the whole message (specs/017
+ * contracts/message-parts.md). Fetch it with `fetchMessagePart` or
+ * `downloadAuthorizedFile`, never a bare link (it needs the bearer token).
+ */
+export function messagePartUrl(
+  accountId: string,
+  folder: string,
+  uid: number,
+  partPath: string,
+  uidValidity?: number,
+  baseUrl: string = DEFAULT_BASE_URL,
+): string {
+  const resolvedPartPath = partPath === '' ? '-' : partPath
+  return `${messageUrl(accountId, folder, uid, baseUrl)}/parts/${resolvedPartPath}${uidValidityQuery(uidValidity)}`
+}
+
+/** How a message's structure or part is asked for; `background`: fetching ahead (specs/024). */
+export interface ReadRequestOptions {
+  signal?: AbortSignal
+  background?: boolean
+}
+
+function readRequest(url: string, { signal, background }: ReadRequestOptions, baseUrl: string): Promise<Response> {
+  return background ? backgroundFetch(url, { signal, priority: 'low' }, baseUrl) : authorizedFetch(url, { signal }, baseUrl)
+}
+
+/**
+ * GET .../messages/{uid}/structure?uidValidity= — headers and the MIME tree, never
+ * the content (specs/017 contracts/message-parts.md). Never sets `\Seen`. 409
+ * `uid_validity_changed` when `uidValidity` no longer matches.
+ */
+export async function fetchStructure(
+  accountId: string,
+  folder: string,
+  uid: number,
+  uidValidity?: number,
+  options: ReadRequestOptions = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<MessageStructure> {
+  const url = `${messageUrl(accountId, folder, uid, baseUrl)}/structure${uidValidityQuery(uidValidity)}`
+  const response = await readRequest(url, options, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MessageStructure
+}
+
+/** A fetched part: its decoded bytes and the `Content-Type` it was served with. */
+export interface FetchedPart {
+  bytes: Uint8Array<ArrayBuffer>
+  contentType: string
+}
+
+/** Fetches one part's bytes (see `messagePartUrl`). */
+export async function fetchMessagePart(
+  accountId: string,
+  folder: string,
+  uid: number,
+  partPath: string,
+  uidValidity?: number,
+  options: ReadRequestOptions = {},
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<FetchedPart> {
+  const url = messagePartUrl(accountId, folder, uid, partPath, uidValidity, baseUrl)
+  const response = await readRequest(url, options, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const bytes = new Uint8Array(await response.arrayBuffer())
+  return { bytes, contentType: response.headers.get('Content-Type') ?? '' }
+}
+
+/** How long a download's `blob:` URL stays valid after the click. */
+const DOWNLOAD_URL_LIFETIME_MS = 60_000
 
 /**
  * Downloads a bearer-token-protected resource (a message body part, or the
@@ -750,7 +1378,9 @@ export async function downloadAuthorizedFile(
     link.click()
     document.body.removeChild(link)
   } finally {
-    URL.revokeObjectURL(objectUrl)
+    // Firefox and Safari start the save after `click()` returns; revoking at once can
+    // cancel it.
+    setTimeout(() => URL.revokeObjectURL(objectUrl), DOWNLOAD_URL_LIFETIME_MS)
   }
 }
 
@@ -761,18 +1391,55 @@ export async function downloadAuthorizedFile(
  */
 export const DEACTIVATE_ALL_SCRIPT_NAME = '-'
 
+function autoReplyUrl(accountId: string, baseUrl: string): string {
+  return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/auto-reply`
+}
+
+/** GET /api/v1/accounts/{accountID}/auto-reply (specs/023 contracts/essentials.md §1). */
+export async function getAutoReply(
+  accountId: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
+): Promise<AutoReply> {
+  const response = await authorizedFetch(autoReplyUrl(accountId, baseUrl), signal ? { signal } : {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AutoReply
+}
+
+/** PUT /api/v1/accounts/{accountID}/auto-reply: answers with the auto-reply as read back. */
+export async function saveAutoReply(
+  accountId: string,
+  input: AutoReplyInput,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AutoReply> {
+  const response = await authorizedFetch(
+    autoReplyUrl(accountId, baseUrl),
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(input) },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AutoReply
+}
+
 function sieveScriptsUrl(accountId: string, baseUrl: string): string {
   return `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/sieve/scripts`
 }
 
 /**
  * GET /api/v1/accounts/{accountID}/sieve/scripts
+ *
+ * `signal` aborts the request; the promise then rejects with the fetch's `AbortError`.
  */
 export async function listScripts(
   accountId: string,
   baseUrl: string = DEFAULT_BASE_URL,
+  signal?: AbortSignal,
 ): Promise<ScriptSummary[]> {
-  const response = await authorizedFetch(sieveScriptsUrl(accountId, baseUrl), {}, baseUrl)
+  const response = await authorizedFetch(sieveScriptsUrl(accountId, baseUrl), signal ? { signal } : {}, baseUrl)
   if (!response.ok) {
     await throwApiError(response)
   }
@@ -878,7 +1545,7 @@ export async function activateScript(
  * unexpected error.
  */
 export async function getSession(baseUrl: string = DEFAULT_BASE_URL): Promise<SessionResponse> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/session`, {
+  const response = await send(`${baseUrl}/api/v1/auth/session`, {
     credentials: 'include',
   })
   if (!response.ok) {
@@ -894,12 +1561,13 @@ export async function getSession(baseUrl: string = DEFAULT_BASE_URL): Promise<Se
  * (`credentials: 'include'` per contracts/frontend-api.md's Auth section). Resolves
  * with either `{status: 'ok', userId}` or `{status: 'two_factor_required',
  * pendingLoginToken}` — both are documented success outcomes, not thrown errors.
- * Throws `ApiError{status: 401, code: 'invalid_credentials'}` or
+ * Throws `ApiError{status: 401, code: 'invalid_credentials'}`,
+ * `ApiError{status: 429, code: 'too_many_attempts', retryAfterSeconds}` or
  * `ApiError{status: 502, code: 'imap_unavailable'}` per
- * specs/003-account-management/contracts/auth-api.md.
+ * specs/016-client-sign-in/contracts/client-sign-in.md.
  */
 export async function login(req: LoginRequest, baseUrl: string = DEFAULT_BASE_URL): Promise<LoginResult> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/login`, {
+  const response = await send(`${baseUrl}/api/v1/auth/login`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -923,7 +1591,7 @@ export async function completeTwoFactorLogin(
   req: { pendingLoginToken: string; code: string },
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<LoginResult> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/login/2fa`, {
+  const response = await send(`${baseUrl}/api/v1/auth/login/2fa`, {
     method: 'POST',
     credentials: 'include',
     headers: { 'Content-Type': 'application/json' },
@@ -941,7 +1609,7 @@ export async function completeTwoFactorLogin(
  * a repeat call as long as the server responds 2xx).
  */
 export async function logout(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
-  const response = await fetch(`${baseUrl}/api/v1/auth/logout`, {
+  const response = await send(`${baseUrl}/api/v1/auth/logout`, {
     method: 'POST',
     credentials: 'include',
   })
@@ -984,6 +1652,30 @@ export async function addAccount(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cfg),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as AccountListItem
+}
+
+/**
+ * POST /api/v1/accounts with `{email, password}`: the backend finds the servers using
+ * the add-account lists (spec 016). Throws `ApiError` 403 `account_not_allowed`,
+ * 422 `discovery_failed` (resend with `addAccount`'s full shape) or 422 `invalid_account`.
+ */
+export async function addAccountByEmail(
+  request: AddAccountByEmailRequest,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<AccountListItem> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(request),
     },
     baseUrl,
   )
@@ -1154,4 +1846,83 @@ export async function listRecoveryActions(
   }
   const body = (await response.json()) as { actions: RecoveryActionRow[] }
   return body.actions
+}
+
+/** `/api/v1/trusted-senders` (specs/017 contracts/message-parts.md), per signed-in user. */
+function trustedSendersUrl(baseUrl: string): string {
+  return `${baseUrl}/api/v1/trusted-senders`
+}
+
+/** GET /api/v1/trusted-senders, unwrapping `{senders: [...]}`. */
+export async function listTrustedSenders(baseUrl: string = DEFAULT_BASE_URL): Promise<TrustedSender[]> {
+  const response = await authorizedFetch(trustedSendersUrl(baseUrl), {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const body = (await response.json()) as { senders: TrustedSender[] }
+  return body.senders
+}
+
+/** POST /api/v1/trusted-senders: idempotent, `204`. The address is sent lower-cased; an
+ * invalid one is `ApiError` 400 `invalid_request`. */
+export async function trustSender(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    trustedSendersUrl(baseUrl),
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ address: address.toLowerCase() }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** DELETE /api/v1/trusted-senders/{address}: `204`, also when it was not trusted. */
+export async function untrustSender(address: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(
+    `${trustedSendersUrl(baseUrl)}/${encodeURIComponent(address)}`,
+    { method: 'DELETE' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** `/api/v1/preferences` (specs/020 contracts/preferences.md), per signed-in user. */
+function preferencesUrl(baseUrl: string): string {
+  return `${baseUrl}/api/v1/preferences`
+}
+
+/** GET /api/v1/preferences: the stored document, `{}` with `updatedAt: null` when none. */
+export async function getPreferences(baseUrl: string = DEFAULT_BASE_URL): Promise<PreferencesResponse> {
+  const response = await authorizedFetch(preferencesUrl(baseUrl), {}, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as PreferencesResponse
+}
+
+/** PATCH /api/v1/preferences: merges `patch` (`null` removes a field) and returns the
+ * merged document. An invalid known field is `ApiError` 400 `invalid_request` naming it. */
+export async function patchPreferences(
+  patch: Record<string, unknown>,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<PreferencesResponse> {
+  const response = await authorizedFetch(
+    preferencesUrl(baseUrl),
+    {
+      method: 'PATCH',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(patch),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as PreferencesResponse
 }

@@ -1,62 +1,42 @@
 /**
- * `MessageView` streams the raw message body directly from the backend rather than
- * buffering it into a JS string first (Constitution Principle I, applied at the UI
- * layer per plan.md's Frontend Slice amendment), then parses it client-side with
- * `lib/mime.ts` before rendering — the backend has no endpoint that returns a parsed
- * `BODYSTRUCTURE`, only `GET .../parts/-` streaming the whole `message/rfc822` byte
- * stream (contracts/rest-api.md), so turning that into a readable message (decoded
- * text/HTML body, a real header block, a listed set of attachments) is this
- * component's job, not the backend's.
+ * `MessageView` shows one message from its structure (spec 017): it fetches
+ * `GET .../structure`, then only the part to show (the HTML body, else the text body)
+ * and the embedded images that HTML references. Attachments are listed from the
+ * structure and fetched one at a time when opened or saved; "Download original" and
+ * "View raw source" fetch the whole message (`parts/-`). The content and its
+ * per-message actions live in `message-content.tsx`, shared with the conversation's
+ * cards (specs/022); the toolbar in `pane-toolbar.tsx`.
  *
- * Streaming is read as raw bytes (`Uint8Array` chunks), not decoded to UTF-8 text as
- * they arrive: the previous implementation decoded every chunk as UTF-8 immediately,
- * which silently corrupted non-UTF-8 bodies (ISO-8859-1, Windows-1252, base64
- * attachment bytes, ...) and rendered literal MIME boundaries/headers as if they were
- * the message. Bytes are concatenated and, once the stream completes, decoded once as
- * a byte-safe binary string for `parseMimeMessage` to work with (see lib/mime.ts's
- * module doc for why that's necessary) — there is no meaningful "progressive parse"
- * of a MIME tree, so the skeleton stays up for the whole fetch instead of streaming
- * partial (and structurally meaningless) parsed output.
- *
- * An `<iframe src=...>` pointed straight at the endpoint was tried first (simpler,
- * zero JS buffering) but does not work at all: the backend serves
- * `Content-Type: message/rfc822`, which browsers never render inline in a frame — the
- * pane stayed blank despite a successful 200 response, and it couldn't observe the
- * per-`ApiErrorCode` error states FolderList/MessageList already have either.
+ * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
+ * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
  */
-import { useEffect, useMemo, useRef, useState } from 'react'
-import DOMPurify from 'dompurify'
+import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  ChevronLeftIcon,
-  ChevronRightIcon,
   CopyIcon,
   DownloadIcon,
-  FileArchiveIcon,
-  FileIcon,
-  FileTextIcon,
+  FileCodeIcon,
+  FlagIcon,
+  FlagOffIcon,
+  FolderInputIcon,
   ForwardIcon,
-  ImageIcon,
+  PaperclipIcon,
   MailIcon,
-  MoreVerticalIcon,
   PrinterIcon,
   ReplyAllIcon,
   ReplyIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
   Trash2Icon,
-  XIcon,
 } from 'lucide-react'
-import {
-  ApiError,
-  authorizedFetch,
-  downloadAuthorizedFile,
-  fetchBodyPartUrl,
-  moveMessage,
-  permanentlyDeleteMessage,
-  setMessageFlags,
-} from '@/lib/api'
-import { decodeEncodedWords, formatBytes, headerText, parseMimeMessage, type ParsedMessage } from '@/lib/mime'
-import { formatAddressListWithEmail } from '@/lib/format-address'
+import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
+import { usePreference } from '@/hooks/use-preference'
+import { MessageHeader } from '@/components/message-header'
+import { MessageBody } from '@/components/message-content'
+import { useMessageContent } from '@/hooks/use-message-content'
+import { PaneToolbar } from '@/components/pane-toolbar'
+import { FOLDS, paneCommand, type PaneAction } from '@/components/pane-action'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -68,58 +48,60 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { cn } from '@/lib/utils'
 import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
-import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import type { ApiErrorBody, ApiErrorCode, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
+import {
+  folderDisplayName,
+  folderIgnoresReadState,
+  folderRole,
+  inboxFolderName,
+  junkFolderName,
+} from '@/lib/folder-role'
+import { rowKey } from '@/components/message-list/list-state'
+import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
+import {
+  clearJunkKeyword,
+  describeActionError,
+  describeMove,
+  isComposeOnlyFolder,
+  markOneSpam,
+} from '@/components/message-list/helpers'
+import type { MoveKind } from '@/components/message-list/types'
+import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
+import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 
-/** Icon-only header button + its tooltip, in one place — the toolbar below has seven
- * of these and every one needs the same label to double as both the tooltip text and
- * the accessible name (there's no visible text otherwise). */
-function ToolbarIconButton({
-  label,
-  onClick,
-  disabled,
-  children,
-}: {
-  label: string
-  onClick?: () => void
-  disabled?: boolean
-  children: React.ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onClick}
-            disabled={disabled}
-            aria-label={label}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
+/** The toolbar's actions for `App.tsx`'s keyboard shortcuts (spec 020 R6, R13): its
+ * own handlers, doing nothing while the toolbar has the action disabled or hidden. */
+export interface MessageViewHandle {
+  reply: () => void
+  replyAll: () => void
+  forward: () => void
+  /** E: Archive (Unarchive in Archive). */
+  archive: () => void
+  /** #: Delete, asking first when confirm delete says so. */
+  delete: () => void
+  /** U, when the message is read: Mark unread. */
+  markUnread: () => void
+  /** !: Spam (Not spam in Spam), where the account has a Spam folder (specs/023). */
+  spam: () => void
 }
 
 export interface MessageViewProps {
+  ref?: Ref<MessageViewHandle>
   accountId: string
+  /** The folder the open message lives in (a search result's own folder, which may
+   * differ from the folder open in the list). */
   folder: string | null
   uid: number | null
+  /** `folder`'s UIDVALIDITY when `uid` was listed: sent with every action here
+   * (specs/012). */
+  uidValidity?: number
+  /** An action was refused with `uid_validity_changed` (the folder's numbering
+   * changed): `App.tsx` reloads the list. Called once per refused action, with the
+   * folder refused when it is not the open message's (an Undo from the destination). */
+  onUidValidityChanged?: (folder?: string) => void
   /**
    * The envelope IMAP already parsed server-side (`MessageSummary.envelope`, threaded
    * down from `use-messages.ts` via `message-list.tsx`). Preferred over re-deriving
@@ -130,7 +112,7 @@ export interface MessageViewProps {
   /** Which real folder names "Trash"/"Archive" resolve to for this account (from
    * `App.tsx`'s one shared `useFolders` call) — Archive/Delete only render when the
    * corresponding entry is non-null (hidden, not disabled). Also used to determine
-   * whether the currently-open folder *is* Trash, gating "Permanently delete"
+   * whether `folder` *is* Trash, gating "Permanently delete"
    * (FR-015 — never offered outside Trash). */
   specialFolders?: SpecialFolders | null
   /**
@@ -145,35 +127,52 @@ export interface MessageViewProps {
    * real destinations in the running app.
    */
   folders?: Folder[] | null
-  /**
-   * The logged-in account's own IMAP login identity (`AccountListItem.imapUsername`,
-   * from `App.tsx`'s existing `useAccounts()` data) — used only for Reply-All's
-   * best-effort self-exclusion match (specs/008-message-actions-frontend, research.md
-   * §1). Not necessarily the account's actual email address, just the closest signal
-   * available; when it doesn't match any original recipient, Reply-All includes
-   * everyone rather than guessing wrong.
-   */
-  imapUsername?: string
-  /** Called with pre-filled `to`/`cc`/`subject`/`body`/`attachments` when Reply,
-   * Reply-All, or Forward is clicked — `App.tsx` forwards this straight into
-   * `ComposeView`'s `initialValues`. */
+  /** Every connected mailbox's address, lower-cased: a reply never goes to these
+   * (specs/018 research R3). */
+  ownAddresses?: string[]
+  /** Called with the compose's initial values when Reply, Reply all, Forward or
+   * Forward as attachment is chosen — `App.tsx` passes them to `ComposeView`. */
   onReply?: (initialValues: ComposeInitialValues) => void
   /** Called after a successful archive/delete of the currently open message, so
    * `App.tsx` can settle the selection on a sensible next message instead of leaving
    * the reading pane pointed at a message that no longer exists in this folder. */
-  onMessageMoved?: (uid: number) => void
+  onMessageMoved?: (folder: string, uid: number) => void
+  /** An Undo moved `folder:uid` back from where the pane moved it; it is now
+   * `newUid` in `folder` (`null` without UIDPLUS), with `folder`'s `uidValidity`.
+   * `App.tsx` puts the row back into the list. */
+  onMessageRestored?: (folder: string, uid: number, newUid: number | null, uidValidity?: number) => void
+  /** Called just before the archive/delete/permanent-delete request for `folder:uid`,
+   * so `App.tsx` can note the message to open next while the list still has it (F10). */
+  onMoveStart?: (folder: string, uid: number) => void
   /** Called after a successful "Mark unread" — `App.tsx` uses this to sync
    * `message-list.tsx`'s accumulated row state, which this action has no other way
    * to reach (unlike the row's own mark-read/unread toggle, which updates that state
    * directly). Without this, the row keeps showing read/no-dot indefinitely, and a
    * stale row flowing back through `onSelectMessage` could re-trigger auto-mark-read
    * and silently undo the very thing this button just did. */
-  onMarkedUnread?: (uid: number) => void
+  onMarkedUnread?: (folder: string, uid: number) => void
+  /** The open message's flags when it was listed; Flag/Unflag starts from these. */
+  flags?: string[]
+  /** Called after Flag/Unflag succeeds, so the list's row shows the same state. */
+  onFlagsChanged?: (folder: string, uid: number, add: string[], remove: string[]) => void
+  /** The body request for `folder:uid` succeeded (the message exists): `App.tsx`
+   * marks it read then, so a missing message sends no flag request. */
+  onLoaded?: (folder: string, uid: number) => void
+  /** The body request for `folder:uid` returned 404: the message is gone. */
+  onNotFound?: (folder: string, uid: number) => void
   /** Called after any successful mark-unread/archive/delete — these can change a
    * folder's unseen count or message membership, which `App.tsx`'s shared
    * `useFolders` call (and so the sidebar rail's unseen badges) has no other way to
    * learn about. */
   onFoldersChanged?: () => void
+  /** The open message was deleted or moved elsewhere while it was shown (a live
+   * update, specs/010 US5): show that instead of the message. */
+  gone?: boolean
+  /** The message a URL names couldn't be opened (not found, or the folder's numbering
+   * changed): this text shows instead, with "Back to the list" (spec 020 R9). */
+  missing?: string
+  /** "Back to the list" in the `gone` and `missing` states. */
+  onBackToList?: () => void
   /** Steps to the previous/next message in `App.tsx`'s current list ordering —
    * `hasPrevious`/`hasNext` (rather than this component checking on its own) are
    * driven by `App.tsx` since it owns that ordering, not this component. */
@@ -184,316 +183,376 @@ export interface MessageViewProps {
   /** "1 of 149"-style readout for the header — pre-formatted by `App.tsx` (it owns
    * the position/total, this component just renders whatever string it's given). */
   positionLabel?: string
+  /** Back to the list, shown in the header when the message fills the content area
+   * (below 1024 px, spec 015). */
+  onBack?: () => void
+  /** Closes the message, shown at the toolbar's end while the list is beside it (owner,
+   * 2026-10-27: Esc was the only way to close it). */
+  onClose?: () => void
+  /** Rows are ticked in the list: the selection bar owns the message actions, so the
+   * toolbar keeps only Back, Previous/Next and the reply group (019 R12). */
+  listSelecting?: boolean
 }
 
-/** Distinct-per-`ApiErrorCode` copy for the archive/delete/mark-unread actions below —
- * matches the same pattern already used for this component's own body-load error
- * state (and folder-list.tsx/message-list.tsx's equivalents). */
-function describeActionError(err: unknown): string {
-  if (err instanceof ApiError) {
-    switch (err.code) {
-      case 'imap_unavailable':
-        return 'Mail server unreachable. There is a problem connecting to IMAP right now.'
-      case 'reauth_required':
-        return 'Please sign in again to continue.'
-      case 'not_found':
-        return 'Message not found — it may have already been moved.'
-      default:
-        return err.message || 'Something went wrong performing that action.'
-    }
-  }
-  return err instanceof Error ? err.message : 'Something went wrong performing that action.'
+/** The message fills the pane (019 R13, as Gmail): toolbar, header, body and attachments
+ * span its width; an HTML mail centres itself on its own background, plain text keeps 72ch. */
+const READING_COLUMN = 'flex w-full flex-1 flex-col'
+
+/** A move made from the pane, kept only in its bottom message's Undo. */
+interface PaneMove {
+  accountId: string
+  kind: MoveKind
+  sourceFolder: string
+  uid: number
+  destFolder: string
+  /** The message's UID in `destFolder`; `null` (no UIDPLUS) means no Undo. */
+  newUid: number | null
+  destUidValidity?: number
 }
 
-type ViewState =
-  | { status: 'loading' }
-  | { status: 'done'; parsed: ParsedMessage; raw: string }
-  | { status: 'error'; code: ApiErrorCode | undefined; message: string }
-
-function concatChunks(chunks: Uint8Array[]): Uint8Array {
-  const total = chunks.reduce((sum, chunk) => sum + chunk.length, 0)
-  const out = new Uint8Array(total)
-  let offset = 0
-  for (const chunk of chunks) {
-    out.set(chunk, offset)
-    offset += chunk.length
-  }
-  return out
-}
-
-/** Forces mail-body links to open in a new tab rather than trying to navigate the
- * sandboxed iframe itself (which has no `allow-top-navigation`). */
-function hardenLinkAttributes(node: Element) {
-  if (node.tagName === 'A') {
-    node.setAttribute('target', '_blank')
-    node.setAttribute('rel', 'noopener noreferrer')
-  }
-}
-
-DOMPurify.addHook('afterSanitizeAttributes', hardenLinkAttributes)
-
-/** Maps an attachment's MIME type/filename to a file-type icon and a solid badge
- * color for the attachment preview cards below — a colored, at-a-glance file-type
- * cue (matching common webmail conventions, e.g. Outlook/Gmail) reads far better
- * than one flat paperclip glyph repeated for every attachment regardless of type. */
-function attachmentBadge(mimeType: string, filename: string | null): { Icon: typeof FileIcon; className: string } {
-  const name = (filename ?? '').toLowerCase()
-  if (mimeType === 'application/pdf' || name.endsWith('.pdf')) {
-    return { Icon: FileTextIcon, className: 'bg-red-500' }
-  }
-  if (
-    mimeType.includes('zip') ||
-    mimeType.includes('compressed') ||
-    mimeType.includes('tar') ||
-    /\.(zip|rar|7z|tar|gz)$/.test(name)
-  ) {
-    return { Icon: FileArchiveIcon, className: 'bg-emerald-500' }
-  }
-  if (mimeType.startsWith('image/')) {
-    return { Icon: ImageIcon, className: 'bg-violet-500' }
-  }
-  if (mimeType.startsWith('text/') || mimeType.includes('word') || mimeType.includes('document')) {
-    return { Icon: FileTextIcon, className: 'bg-sky-500' }
-  }
-  return { Icon: FileIcon, className: 'bg-muted-foreground/70' }
-}
-
-function SandboxedHtml({ html }: { html: string }) {
-  const sanitized = useMemo(
-    () =>
-      DOMPurify.sanitize(html, {
-        // `true` here, not `false`: DOMPurify's fragment mode always drops <style>
-        // elements outright regardless of FORBID_TAGS (they're only kept in a real
-        // <head>). WHOLE_DOCUMENT wraps a bare fragment in html/head/body (harmless —
-        // the iframe below is a full document context anyway) and, for mail that's
-        // already a full document, sanitizes it as one — either way <style> blocks and
-        // inline `style` attributes survive, which real HTML mail (newsletters,
-        // receipts, notifications) relies on for layout almost universally. The
-        // sandboxed iframe gives that CSS its own isolated document, so there's no
-        // reason to make every styled email render as unstyled tag soup.
-        WHOLE_DOCUMENT: true,
-        FORBID_TAGS: ['script'],
-      }),
-    [html],
-  )
-
-  return (
-    <iframe
-      title="Message content"
-      srcDoc={sanitized}
-      // No `allow-scripts`, even though DOMPurify already strips <script>/handlers —
-      // this is the second, independent layer of defense a sanitizer bypass can't get
-      // past. `allow-popups` only lets the forced target="_blank" links above open a
-      // normal new tab; `allow-popups-to-escape-sandbox` keeps that new tab from
-      // inheriting this iframe's own restrictions (without it, every link in a mail
-      // body would open a script-disabled, sandboxed copy of the destination page —
-      // that flag is what makes the opened tab behave like any other normal tab).
-      sandbox="allow-popups allow-popups-to-escape-sandbox"
-      // Fills the pane's full available height immediately on render — no
-      // measure-then-resize step (there used to be one, driven by reading
-      // `contentDocument.body.scrollHeight` after `onLoad`): that started
-      // every message at a small fixed height and visibly jumped to the
-      // measured size once content loaded, which read as the pane
-      // "expanding" after opening a message. `h-full` on an `<iframe>`
-      // resolves against this element's own parent (the `flex-1 min-h-0`
-      // wrapper in the JSX below), which already has a definite height from
-      // the surrounding flex column, so this takes the maximum space
-      // available from the very first paint. A message taller than that
-      // scrolls inside the iframe itself (a browser's own default overflow
-      // behavior for its document) rather than the outer pane growing to
-      // fit; a shorter message simply leaves blank space below it, the same
-      // way every other webmail reading pane behaves.
-      className="h-full w-full border-0"
-    />
-  )
+/** The Undo can never succeed: the message is no longer at its destination UID. */
+function isUndoTargetGone(err: unknown): boolean {
+  return (err instanceof ApiError && err.code === 'not_found') || isUidValidityChanged(err)
 }
 
 export function MessageView({
+  ref,
   accountId,
   folder,
   uid,
+  uidValidity,
+  onUidValidityChanged,
   envelope,
   specialFolders,
   folders = null,
-  imapUsername,
+  ownAddresses = [],
   onReply,
   onMessageMoved,
+  onMessageRestored,
+  onMoveStart,
   onMarkedUnread,
+  flags,
+  onFlagsChanged,
+  onLoaded,
+  onNotFound,
   onFoldersChanged,
   onPrevious,
   onNext,
   hasPrevious,
   hasNext,
   positionLabel,
+  gone = false,
+  missing,
+  onBackToList,
+  onBack,
+  onClose,
+  listSelecting = false,
 }: MessageViewProps) {
-  const [state, setState] = useState<ViewState>({ status: 'loading' })
-  const [showRaw, setShowRaw] = useState(false)
+  // Results go to the bottom message (spec 014). The pane's last message, and its
+  // Undo, close when the pane unmounts (the mailbox remounts per account).
+  const notify = useNotify()
+  // Z pressed while a move is in flight undoes it once its reply arrives (R14).
+  const undoKey = useUndoKey()
+  const lastNotice = useRef<(() => void) | null>(null)
+  function report(input: NotifyInput) {
+    lastNotice.current = notify(input)
+  }
+  useEffect(() => {
+    const notices = lastNotice
+    return () => notices.current?.()
+  }, [])
+
+  // The message's content and its per-message actions (reply, forward, download, print,
+  // raw source, attachments).
+  const content = useMessageContent({
+    accountId,
+    folder,
+    uid,
+    uidValidity,
+    envelope,
+    ownAddresses,
+    onReply,
+    report,
+    onLoaded,
+    onNotFound,
+    onUidValidityChanged: () => onUidValidityChanged?.(),
+  })
+  const { state, openKey } = content
+
+  const confirmDelete = usePreference('confirmDelete')
+  const undoSeconds = usePreference('undoSeconds')
   const [actionPending, setActionPending] = useState(false)
-  const [actionError, setActionError] = useState<string | null>(null)
   const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
+  // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
+  const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
-  const abortRef = useRef<AbortController | null>(null)
+  // The message whose archive/delete is in flight: its own move answers a live
+  // "removed" for it, so `gone` is not shown meanwhile (F10).
+  const [movingKey, setMovingKey] = useState<string | null>(null)
+  // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
+  // off, spec 020 R11).
+  const layoutMode = useLayoutMode()
+  const singlePane = useSinglePane()
+  const showBack = onBack !== undefined && singlePane
+  // Phones get the compact header (019 R15): the mail keeps most of the screen.
+  const compact = layoutMode === 'phone'
+  // Flag/Unflag's result for a message, until another message opens.
+  const [flagOverride, setFlagOverride] = useState<{ key: string; flagged: boolean } | null>(null)
 
   useEffect(() => {
-    abortRef.current?.abort()
-    setShowRaw(false)
     setActionPending(false)
-    setActionError(null)
     setCopyDialogOpen(false)
     setPermanentDeleteOpen(false)
     setPermanentDeletePending(false)
     setPermanentDeleteError(null)
+    setConfirmDeleteOpen(false)
+  }, [accountId, folder, uid, uidValidity])
 
-    if (uid === null || folder === null) {
-      setState({ status: 'loading' })
-      return
+  // Here, above the early returns, as hooks must be. `ready` is exactly the render that
+  // shows the toolbar with Reply enabled, so the handlers below never run for a render
+  // that returned early.
+  useImperativeHandle(ref, () => {
+    const ready = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+    // The toolbar's message group: shown once a message is open and no rows are ticked.
+    const acts = openKey !== null && !(gone && movingKey !== openKey) && !listSelecting && !actionPending
+    return {
+      reply: () => {
+        if (ready) void content.reply('reply')
+      },
+      replyAll: () => {
+        if (ready) void content.reply('replyAll')
+      },
+      forward: () => {
+        if (ready) void content.forward()
+      },
+      archive: () => {
+        if (acts) void handleArchiveToggle()
+      },
+      delete: () => {
+        if (acts) requestDelete()
+      },
+      markUnread: () => {
+        if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
+      },
+      spam: () => {
+        if (acts) handleSpam()
+      },
     }
+  })
 
-    const controller = new AbortController()
-    abortRef.current = controller
-    setState({ status: 'loading' })
+  if (gone && movingKey !== openKey) {
+    return (
+      <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
+        <span>Message removed</span>
+        {onBackToList && (
+          <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
+            Back to the list
+          </Button>
+        )}
+      </div>
+    )
+  }
 
-    async function run() {
-      try {
-        const url = fetchBodyPartUrl(accountId, folder as string, uid as number, '')
-        const response = await authorizedFetch(url, { signal: controller.signal })
-
-        if (!response.ok) {
-          let body: Partial<ApiErrorBody> = {}
-          try {
-            body = (await response.json()) as ApiErrorBody
-          } catch {
-            // non-JSON error body; fall through with an undefined code
-          }
-          setState({
-            status: 'error',
-            code: body.error,
-            message: body.message ?? `Request failed with status ${response.status}`,
-          })
-          return
-        }
-
-        const chunks: Uint8Array[] = []
-        if (response.body) {
-          const reader = response.body.getReader()
-          for (;;) {
-            const { done, value } = await reader.read()
-            if (done) break
-            if (value) chunks.push(value)
-          }
-        } else {
-          chunks.push(new Uint8Array(await response.arrayBuffer()))
-        }
-
-        const bytes = concatChunks(chunks)
-        // Byte-safe binary string: see lib/mime.ts's module doc comment.
-        const raw = new TextDecoder('iso-8859-1').decode(bytes)
-        setState({ status: 'done', parsed: parseMimeMessage(raw), raw })
-      } catch (err) {
-        if (controller.signal.aborted) return
-        setState({
-          status: 'error',
-          code: undefined,
-          message: err instanceof Error ? err.message : 'Failed to load message body.',
-        })
-      }
-    }
-
-    void run()
-
-    return () => {
-      controller.abort()
-    }
-  }, [accountId, folder, uid])
+  if (missing !== undefined && (uid === null || folder === null)) {
+    return (
+      <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
+        <span>{missing}</span>
+        {onBackToList && (
+          <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
+            Back to the list
+          </Button>
+        )}
+      </div>
+    )
+  }
 
   if (uid === null || folder === null) {
-    return <div className="p-3 text-sm text-muted-foreground">Select a message to view</div>
+    return (
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+        <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
+        <p className="text-sm">No message selected</p>
+      </div>
+    )
   }
 
   // The header/toolbar below renders regardless of `state.status` — it only needs
   // `folder`/`uid` (always non-null here) and `envelope` (already fetched by
-  // `message-list.tsx` before this component ever mounts), not the raw body fetch
-  // this effect is doing. Previously the whole pane — toolbar included — was
-  // replaced by a skeleton/error block while that fetch was in flight, which hid
-  // Reply/Archive/Delete/Previous/Next for no reason tied to their own readiness.
+  // `message-list.tsx` before this component ever mounts), not the body fetch.
   const currentFolder = folder as string
   const currentUid = uid as number
 
-  const parsedHeaders = state.status === 'done' ? state.parsed.headers : null
-  const subject = envelope?.subject || (parsedHeaders && headerText(parsedHeaders, 'subject')) || '(no subject)'
-  const from = envelope
-    ? formatAddressListWithEmail(envelope.from)
-    : ((parsedHeaders && headerText(parsedHeaders, 'from')) ?? '(unknown sender)')
-  const to = envelope ? formatAddressListWithEmail(envelope.to) : (parsedHeaders && headerText(parsedHeaders, 'to'))
-  let dateLabel = envelope?.date ?? (parsedHeaders && headerText(parsedHeaders, 'date')) ?? ''
-  const parsedDate = new Date(dateLabel)
-  if (dateLabel && !Number.isNaN(parsedDate.getTime())) {
-    dateLabel = parsedDate.toLocaleString()
-  }
-
-  // Viewing the Archive folder itself: Archive becomes Unarchive (move back to
+  // A message in the Archive folder itself: Archive becomes Unarchive (move back to
   // INBOX) — archiving an already-archived message isn't a real action.
   const isViewingArchive = specialFolders?.archive !== undefined && currentFolder === specialFolders.archive
+  // Sent and Drafts: no "Mark unread".
+  const showsReadState = !folderIgnoresReadState(currentFolder, folders)
 
-  // FR-015: "Permanently delete" is only ever offered while viewing Trash itself —
-  // determined by comparing the open folder against specialFolders.trash, same
+  // FR-015: "Permanently delete" is only ever offered for a message in Trash itself —
+  // determined by comparing its folder against specialFolders.trash, same
   // resolved-name source every other Archive/Delete affordance in this component
   // already reads from (research.md §3's "derive from the server, don't guess").
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
 
+  // Spam / Not spam (specs/023): only with a Spam folder; in Spam it is Not spam, back
+  // to Inbox.
+  const spamFolder = junkFolderName(folders)
+  const isViewingSpam = spamFolder !== null && currentFolder === spamFolder
+  const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
+    spamFolder === null
+      ? null
+      : isViewingSpam
+        ? inboxFolderName(folders) === null
+          ? null
+          : { destFolder: 'INBOX', kind: 'not_spam' }
+        : { destFolder: spamFolder, kind: 'spam' }
+
+  function handleSpam() {
+    if (spamMove) void moveOpenMessage(spamMove.destFolder, spamMove.kind)
+  }
+
   async function handleArchiveToggle() {
     const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
     if (!destFolder) return
+    await moveOpenMessage(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+  }
+
+  /** Moves the open message to `destFolder` (archive, unarchive, delete) and reports
+   * it with an Undo, as the list does. */
+  async function moveOpenMessage(destFolder: string, kind: MoveKind) {
+    beginMove()
     setActionPending(true)
-    setActionError(null)
+    const startedAt = Date.now()
+    const undoable = undoKey?.startUndoable()
     try {
-      await moveMessage(accountId, currentFolder, currentUid, destFolder)
-      onMessageMoved?.(currentUid)
+      // Spam and Not spam go through the bulk route's own actions (specs/023).
+      const moved =
+        kind === 'spam' || kind === 'not_spam'
+          ? await markOneSpam(accountId, currentFolder, currentUid, uidValidity, kind === 'spam')
+          : await moveMessage(accountId, currentFolder, currentUid, destFolder, uidValidity)
+      onMessageMoved?.(currentFolder, currentUid)
+      onFoldersChanged?.()
+      reportMoved(
+        {
+          accountId,
+          kind,
+          sourceFolder: currentFolder,
+          uid: currentUid,
+          destFolder,
+          newUid: moved.newUid,
+          destUidValidity: moved.uidValidity,
+        },
+        startedAt,
+        undoable?.undoRequested ?? false,
+      )
+    } catch (err) {
+      showActionError(err, startedAt)
+    } finally {
+      undoable?.done()
+      setActionPending(false)
+      endMove()
+    }
+  }
+
+  /** No Undo without a destination UID (the server lacks UIDPLUS). `undoNow`: Z was
+   * pressed while the move was in flight. */
+  function reportMoved(move: PaneMove, startedAt: number, undoNow: boolean) {
+    report({
+      tone: 'neutral',
+      text: describeMove(move.kind, move.destFolder),
+      startedAt,
+      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) },
+      duration: undoSeconds * 1000,
+      runNow: undoNow,
+    })
+  }
+
+  /** Moves `move`'s message back. Runs from its message's Undo (or a failed Undo's
+   * Retry), so only while that message shows; the message stays until it settles. */
+  async function undoMove(move: PaneMove): Promise<void> {
+    if (move.newUid === null) return
+    const startedAt = Date.now()
+    try {
+      const restored = await moveMessage(
+        move.accountId,
+        move.destFolder,
+        move.newUid,
+        move.sourceFolder,
+        move.destUidValidity,
+      )
+      if (move.kind === 'spam' && restored.newUid !== null) {
+        clearJunkKeyword(move.accountId, [
+          { folder: move.sourceFolder, uid: restored.newUid, uidValidity: restored.uidValidity },
+        ])
+      }
+      onMessageRestored?.(move.sourceFolder, move.uid, restored.newUid, restored.uidValidity)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
-    } finally {
-      setActionPending(false)
+      // Retry only while the message can still be at `newUid`.
+      const retry = isUndoTargetGone(err) ? undefined : () => undoMove(move)
+      report({
+        tone: 'danger',
+        text: describeActionError(err),
+        startedAt,
+        action: retry && { label: 'Retry', onAction: retry },
+      })
+      if (isUidValidityChanged(err)) onUidValidityChanged?.(move.destFolder)
     }
+  }
+
+  const currentKey = rowKey(currentFolder, currentUid)
+
+  function showActionError(err: unknown, startedAt: number) {
+    report({ tone: 'danger', text: describeActionError(err), startedAt })
+    if (isUidValidityChanged(err)) onUidValidityChanged?.()
+  }
+
+  function beginMove() {
+    onMoveStart?.(currentFolder, currentUid)
+    setMovingKey(currentKey)
+  }
+
+  function endMove() {
+    setMovingKey((moving) => (moving === currentKey ? null : moving))
+  }
+
+  /** Delete (to Trash): asks first with confirm delete "always". */
+  function requestDelete() {
+    if (!specialFolders?.trash) return
+    if (confirmDelete === 'always') {
+      setConfirmDeleteOpen(true)
+      return
+    }
+    void handleDelete()
   }
 
   async function handleDelete() {
     if (!specialFolders?.trash) return
-    setActionPending(true)
-    setActionError(null)
-    try {
-      await moveMessage(accountId, currentFolder, currentUid, specialFolders.trash)
-      onMessageMoved?.(currentUid)
-      onFoldersChanged?.()
-    } catch (err) {
-      setActionError(describeActionError(err))
-    } finally {
-      setActionPending(false)
-    }
+    await moveOpenMessage(specialFolders.trash, 'deleted')
   }
 
   /** Permanently removes the open message from Trash (FR-014/FR-015) — distinct from
    * `handleDelete` above, which only ever moves a message *into* Trash. The caller
    * (the AlertDialog confirmation below) is responsible for the confirmation step
-   * BEFORE this runs; this function performs no confirmation of its own, matching
-   * `deleteFolder`/`renameFolder`'s existing convention. Uses its own pending/error
-   * state (rather than the header's shared `actionPending`/`actionError`) so the
-   * confirmation dialog can show "Deleting…" and surface a failure inline, without
-   * closing over an unrelated action's state. */
+   * BEFORE this runs. Uses its own pending/error state (rather than the header's shared
+   * `actionPending` and the bottom message) so the confirmation dialog can show
+   * "Deleting…" and surface a failure inline. */
   async function handlePermanentDeleteConfirm() {
+    beginMove()
     setPermanentDeletePending(true)
     setPermanentDeleteError(null)
     try {
-      await permanentlyDeleteMessage(accountId, currentUid)
+      await permanentlyDeleteMessage(accountId, currentUid, uidValidity)
       setPermanentDeleteOpen(false)
-      onMessageMoved?.(currentUid)
+      onMessageMoved?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
       setPermanentDeleteError(describeActionError(err))
+      if (isUidValidityChanged(err)) onUidValidityChanged?.()
     } finally {
       setPermanentDeletePending(false)
+      endMove()
     }
   }
 
@@ -506,435 +565,172 @@ export function MessageView({
 
   async function handleMarkUnread() {
     setActionPending(true)
-    setActionError(null)
+    const startedAt = Date.now()
     try {
-      await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'])
-      onMarkedUnread?.(currentUid)
+      await setMessageFlags(accountId, currentFolder, currentUid, [], ['\\Seen'], uidValidity)
+      onMarkedUnread?.(currentFolder, currentUid)
       onFoldersChanged?.()
     } catch (err) {
-      setActionError(describeActionError(err))
+      showActionError(err, startedAt)
     } finally {
       setActionPending(false)
     }
   }
 
-  /** Shared by Reply and Reply-All: the "Re:"-prefixed subject and quoted original
-   * body neither action's recipient-list logic differs on. */
-  function buildReplySubjectAndBody() {
-    const replySubject = /^re:/i.test(subject) ? subject : `Re: ${subject}`
-    // Quoting needs the decoded body, so it's only available once the fetch above
-    // has actually finished — clicking Reply while still loading (or on error) just
-    // pre-fills To/Subject with no quoted text, same as a text-less message today.
-    const textPart = state.status === 'done' ? state.parsed.textPart : null
-    const quotedBody = textPart
-      ? `On ${dateLabel || 'an earlier date'}, ${decodeEncodedWords(from)} wrote:\n${(textPart.text ?? '')
-          .split(/\r?\n/)
-          .map((line) => `> ${line}`)
-          .join('\n')}`
-      : ''
-    return { replySubject, body: quotedBody ? `\n\n${quotedBody}` : '' }
-  }
+  const flagged =
+    flagOverride !== null && flagOverride.key === currentKey
+      ? flagOverride.flagged
+      : (flags?.includes('\\Flagged') ?? false)
 
-  function handleReply() {
-    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
-    const { replySubject, body } = buildReplySubjectAndBody()
-    onReply?.({ to: replyTo, subject: replySubject, body })
-  }
-
-  /** Reply-All (specs/008-message-actions-frontend, FR-001/FR-002): same subject/body
-   * as Reply, plus a Cc built from the original message's To + Cc, deduped by email
-   * and minus the account's own address whenever `imapUsername` confidently matches
-   * one of them (research.md §1 — no match means no exclusion, not a guess). */
-  function handleReplyAll() {
-    const replyTo = envelope?.from[0]?.email ?? (parsedHeaders && headerText(parsedHeaders, 'from')) ?? ''
-    const { replySubject, body } = buildReplySubjectAndBody()
-
-    const originalRecipients = [...(envelope?.to ?? []), ...(envelope?.cc ?? [])]
-    const seenEmails = new Set<string>()
-    const ownEmail = imapUsername?.toLowerCase()
-    const ccRecipients = originalRecipients.filter((addr) => {
-      const key = addr.email.toLowerCase()
-      if (seenEmails.has(key)) return false
-      seenEmails.add(key)
-      return key !== ownEmail
-    })
-
-    onReply?.({
-      to: replyTo,
-      cc: ccRecipients.length > 0 ? formatAddressListWithEmail(ccRecipients) : undefined,
-      subject: replySubject,
-      body,
-    })
-  }
-
-  /** Forward (FR-003/FR-004): "Fwd:" subject, the original content quoted, and every
-   * attachment refetched through the same `fetchBodyPartUrl` the attachment-download
-   * links already use, repackaged as `File`s so `ComposeView`'s existing attachments
-   * state can carry them exactly like a manually-picked file (research.md §2). One
-   * attachment failing to fetch surfaces a notice but doesn't block the rest. */
-  async function handleForward() {
-    if (state.status !== 'done' || folder === null || uid === null) return
-
-    const forwardSubject = /^fwd:/i.test(subject) ? subject : `Fwd: ${subject}`
-    const originalText = state.parsed.textPart?.text ?? ''
-    const quotedBody = `\n\n---------- Forwarded message ----------\nFrom: ${decodeEncodedWords(from)}\n${
-      dateLabel ? `Date: ${dateLabel}\n` : ''
-    }Subject: ${decodeEncodedWords(subject)}\n\n${originalText}`
-
-    const attachments: File[] = []
-    for (const attachment of state.parsed.attachments) {
-      const label = attachment.filename ?? `Attachment (${attachment.mimeType})`
-      try {
-        const response = await authorizedFetch(fetchBodyPartUrl(accountId, folder, uid, attachment.partPath))
-        if (!response.ok) throw new Error(`request failed with status ${response.status}`)
-        const blob = await response.blob()
-        attachments.push(new File([blob], attachment.filename ?? 'attachment', { type: attachment.mimeType }))
-      } catch {
-        setActionError(`Couldn't include the attachment "${label}" in the forward.`)
-      }
-    }
-
-    onReply?.({ subject: forwardSubject, body: quotedBody, attachments })
-  }
-
-  /** Print (FR-006): opens a dedicated, blank window containing only this message's
-   * own content (never the app shell) and calls `print()` on it — rather than
-   * printing the main page with CSS visibility tricks, which would either need
-   * touching every sibling component to hide itself (out of scope) or duplicating
-   * this message's content into a second, normally-hidden copy of the same DOM
-   * (breaks every test that queries this component's text by content, since
-   * `getByText` doesn't filter out `display:none` elements the way `getByRole`
-   * does). The print window's content is built with `createElement`/`textContent`
-   * (never `innerHTML` with interpolated data) so header info can't inject markup;
-   * an HTML body specifically reuses the exact same sandboxed-iframe +
-   * `DOMPurify.sanitize` treatment `SandboxedHtml` already gives it on-screen
-   * (same two independent defense layers, just relocated into the print window). */
-  /** Download (FR-005): fetches the whole-message endpoint through
-   * `downloadAuthorizedFile` — NOT a plain `<a href download>`, which cannot carry the
-   * `Authorization` header this endpoint requires (see that function's doc comment). */
-  async function handleDownload() {
-    if (folder === null || uid === null) return
+  /** Flag/Unflag: the same per-message flags call as Mark unread; the list's row
+   * follows through `onFlagsChanged`. */
+  async function handleToggleFlag() {
+    const key = currentKey
+    const next = !flagged
+    const add = next ? ['\\Flagged'] : []
+    const remove = next ? [] : ['\\Flagged']
+    setActionPending(true)
+    const startedAt = Date.now()
     try {
-      await downloadAuthorizedFile(
-        fetchBodyPartUrl(accountId, folder, uid, ''),
-        `${decodeEncodedWords(subject) || 'message'}.eml`,
-      )
-    } catch {
-      setActionError("Couldn't download this message.")
+      await setMessageFlags(accountId, currentFolder, currentUid, add, remove, uidValidity)
+      setFlagOverride({ key, flagged: next })
+      onFlagsChanged?.(currentFolder, currentUid, add, remove)
+    } catch (err) {
+      showActionError(err, startedAt)
+    } finally {
+      setActionPending(false)
     }
   }
 
-  function handlePrint() {
-    if (state.status !== 'done') return
+  const loaded = content.loaded
+  const moveDestinations = (folders ?? [])
+    .filter((candidate) => candidate.name !== currentFolder && !isComposeOnlyFolder(candidate))
+    .map((candidate) => ({
+      value: candidate.name,
+      label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
+    }))
+  const command = paneCommand
 
-    const printWindow = window.open('', '_blank', 'noopener,noreferrer')
-    if (!printWindow) {
-      setActionError('Please allow pop-ups to print this message.')
-      return
-    }
+  const moveAction: PaneAction | null =
+    moveDestinations.length > 0
+      ? {
+          kind: 'folders',
+          id: 'move',
+          label: 'Move',
+          icon: <FolderInputIcon />,
+          disabled: actionPending,
+          destinations: moveDestinations,
+          onPick: (destFolder) => void moveOpenMessage(destFolder, 'moved'),
+        }
+      : null
 
-    // Rebind to a non-null-typed const: TypeScript's narrowing of the `if (!printWindow)
-    // return` guard above doesn't persist into the nested `function` declarations below.
-    const win: Window = printWindow
-    const doc = win.document
-    doc.title = decodeEncodedWords(subject) || 'Message'
-
-    function addLine(label: string | null, value: string) {
-      const p = doc.createElement('p')
-      if (label) {
-        const strong = doc.createElement('strong')
-        strong.textContent = `${label}: `
-        p.appendChild(strong)
-      }
-      p.appendChild(doc.createTextNode(value))
-      doc.body.appendChild(p)
-    }
-
-    const h1 = doc.createElement('h1')
-    h1.textContent = decodeEncodedWords(subject)
-    doc.body.appendChild(h1)
-    addLine('From', decodeEncodedWords(from))
-    if (to) addLine('To', decodeEncodedWords(to))
-    if (dateLabel) addLine(null, dateLabel)
-    doc.body.appendChild(doc.createElement('hr'))
-
-    function appendAttachmentListing() {
-      if (state.status !== 'done' || state.parsed.attachments.length === 0) return
-      const h2 = doc.createElement('h2')
-      h2.textContent = 'Attachments'
-      doc.body.appendChild(h2)
-      const ul = doc.createElement('ul')
-      for (const attachment of state.parsed.attachments) {
-        const li = doc.createElement('li')
-        li.textContent = `${attachment.filename ?? `Attachment (${attachment.mimeType})`} (${formatBytes(attachment.approxSize)})`
-        ul.appendChild(li)
-      }
-      doc.body.appendChild(ul)
-    }
-
-    function finishAndPrint() {
-      appendAttachmentListing()
-      win.focus()
-      win.print()
-    }
-
-    if (state.parsed.htmlPart) {
-      const iframe = doc.createElement('iframe')
-      iframe.setAttribute('sandbox', 'allow-popups allow-popups-to-escape-sandbox')
-      iframe.style.width = '100%'
-      iframe.style.border = '0'
-      // Wait for the sanitized HTML to actually load before printing, rather than
-      // racing the popup's initial paint.
-      iframe.addEventListener('load', finishAndPrint, { once: true })
-      doc.body.appendChild(iframe)
-      iframe.srcdoc = DOMPurify.sanitize(state.parsed.htmlPart.text ?? '', {
-        WHOLE_DOCUMENT: true,
-        FORBID_TAGS: ['script'],
-      })
-    } else {
-      const pre = doc.createElement('pre')
-      pre.style.whiteSpace = 'pre-wrap'
-      pre.style.fontFamily = 'inherit'
-      pre.textContent = state.parsed.textPart?.text ?? 'This message has no readable text.'
-      doc.body.appendChild(pre)
-      finishAndPrint()
-    }
-  }
+  // The toolbar, in groups, left to right (019 R14). `fold` actions move into the top of
+  // More as the header narrows, from the right end; Reply stays. While rows are ticked
+  // in the list only the reply group shows, unfolded, since More is gone (019 R12).
+  const replyGroup: PaneAction[] = [
+    command('reply', 'Reply', <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
+    command('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), {
+      disabled: !loaded,
+      fold: 'replyAll',
+    }),
+    command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
+  ]
+  const messageGroup: PaneAction[] = [
+    specialFolders?.archive
+      ? command(
+          'archive',
+          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+          () => void handleArchiveToggle(),
+          { disabled: actionPending, fold: 'archive', labelled: 'actions' },
+        )
+      : null,
+    specialFolders?.trash
+      ? command('delete', 'Delete', <Trash2Icon />, requestDelete, {
+          disabled: actionPending,
+          fold: 'delete',
+          labelled: 'actions',
+        })
+      : null,
+    command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
+      disabled: actionPending,
+      fold: 'flag',
+    }),
+    spamMove
+      ? command(
+          'spam',
+          spamMove.kind === 'spam' ? 'Spam' : 'Not spam',
+          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
+          handleSpam,
+          { disabled: actionPending, fold: 'spam' },
+        )
+      : null,
+  ].filter((action) => action !== null)
+  const toolbarGroups: PaneAction[][] = listSelecting
+    ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
+    : [replyGroup, messageGroup]
+  // Always in More; Move and Copy to folder first, side by side (spec 020 R13).
+  const copyAction = command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))
+  const menuGroups: PaneAction[][] = [
+    moveAction ? [moveAction, copyAction] : [copyAction],
+    [
+      command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
+        disabled: !loaded || uidValidity === undefined,
+      }),
+      ...(showsReadState
+        ? [command('markUnread', 'Mark unread', <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
+        : []),
+    ],
+    [
+      command('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
+      command('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
+      command('raw', 'View raw source', <FileCodeIcon />, () => void content.viewRaw()),
+    ],
+    ...(isViewingTrash
+      ? [
+          [
+            command('permanentDelete', 'Permanently delete', <Trash2Icon />, () => setPermanentDeleteOpen(true), {
+              destructive: true,
+            }),
+          ],
+        ]
+      : []),
+  ]
 
   return (
-    <div className="flex h-full flex-col overflow-auto">
-      <div className="flex flex-col gap-1 border-b p-3">
-        <div className="grid grid-cols-[1fr_auto_1fr] items-center gap-2">
-          {/* Empty spacer: with the two outer tracks pinned to equal `1fr` widths,
-              the nav cluster in the middle track sits truly centered on the bar's
-              full width, regardless of how wide the action-icon group on the right
-              ends up being. */}
-          <div />
-          <div className="flex items-center justify-self-center gap-0.5">
-            <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
-              <ChevronLeftIcon />
-            </ToolbarIconButton>
-            {positionLabel && (
-              <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground">{positionLabel}</span>
-            )}
-            <ToolbarIconButton label="Next message" onClick={onNext} disabled={!hasNext}>
-              <ChevronRightIcon />
-            </ToolbarIconButton>
-          </div>
-          <div className="flex items-center justify-self-end gap-0.5">
-            <ToolbarIconButton label="Reply" onClick={handleReply}>
-              <ReplyIcon />
-            </ToolbarIconButton>
-            <ToolbarIconButton label="Reply All" onClick={handleReplyAll}>
-              <ReplyAllIcon />
-            </ToolbarIconButton>
-            {specialFolders?.archive &&
-              (isViewingArchive ? (
-                <ToolbarIconButton
-                  label="Unarchive"
-                  onClick={() => void handleArchiveToggle()}
-                  disabled={actionPending}
-                >
-                  <ArchiveRestoreIcon />
-                </ToolbarIconButton>
-              ) : (
-                <ToolbarIconButton
-                  label="Archive"
-                  onClick={() => void handleArchiveToggle()}
-                  disabled={actionPending}
-                >
-                  <ArchiveIcon />
-                </ToolbarIconButton>
-              ))}
-            {specialFolders?.trash && (
-              <ToolbarIconButton label="Delete" onClick={() => void handleDelete()} disabled={actionPending}>
-                <Trash2Icon />
-              </ToolbarIconButton>
-            )}
-            <ToolbarIconButton label="Mark unread" onClick={() => void handleMarkUnread()} disabled={actionPending}>
-              <MailIcon />
-            </ToolbarIconButton>
-            <DropdownMenu>
-              <Tooltip>
-                <TooltipTrigger
-                  render={
-                    <DropdownMenuTrigger
-                      render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More actions" />}
-                    />
-                  }
-                >
-                  <MoreVerticalIcon />
-                </TooltipTrigger>
-                <TooltipContent>More actions</TooltipContent>
-              </Tooltip>
-              <DropdownMenuContent align="end">
-                <DropdownMenuItem onClick={() => void handleForward()} disabled={state.status !== 'done'}>
-                  <ForwardIcon />
-                  Forward
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={() => void handleDownload()} disabled={state.status !== 'done'}>
-                  <DownloadIcon />
-                  Download
-                </DropdownMenuItem>
-                <DropdownMenuItem onClick={handlePrint} disabled={state.status !== 'done'}>
-                  <PrinterIcon />
-                  Print
-                </DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setShowRaw(true)}>View raw source</DropdownMenuItem>
-                <DropdownMenuSeparator />
-                <DropdownMenuItem onClick={() => setCopyDialogOpen(true)}>
-                  <CopyIcon />
-                  Copy to folder
-                </DropdownMenuItem>
-                {isViewingTrash && (
-                  <>
-                    <DropdownMenuSeparator />
-                    <DropdownMenuItem variant="destructive" onClick={() => setPermanentDeleteOpen(true)}>
-                      <Trash2Icon />
-                      Permanently delete
-                    </DropdownMenuItem>
-                  </>
-                )}
-              </DropdownMenuContent>
-            </DropdownMenu>
-          </div>
+    <div className="flex h-full min-w-0 flex-col overflow-auto">
+      <div className={READING_COLUMN}>
+        {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
+        <div className={cn('@container flex flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
+          <PaneToolbar
+            onBack={showBack ? onBack : undefined}
+            onPrevious={onPrevious}
+            onNext={onNext}
+            hasPrevious={hasPrevious}
+            hasNext={hasNext}
+            positionLabel={positionLabel}
+            listSelecting={listSelecting}
+            label="Message actions"
+            groups={toolbarGroups}
+            // Before More: the line shows while the whole reply group does.
+            menuGroups={listSelecting ? null : menuGroups}
+            moreDivider={FOLDS.forward}
+            onClose={onClose}
+          />
+          <MessageHeader
+            key={currentKey}
+            subject={content.subject}
+            from={content.headerFrom}
+            to={content.headerTo}
+            cc={content.headerCc}
+            date={content.rawDate}
+            ownAddresses={ownAddresses}
+            compact={compact}
+          />
         </div>
-        {actionError && (
-          <div role="alert" className="text-xs text-destructive">
-            {actionError}
-          </div>
-        )}
-        <h1 className="text-base font-semibold wrap-break-word">{decodeEncodedWords(subject)}</h1>
-        <div className="flex flex-col gap-0.5 text-xs text-muted-foreground">
-          <span className="wrap-break-word">
-            <span className="font-medium text-foreground">From:</span> {decodeEncodedWords(from)}
-          </span>
-          {to && (
-            <span className="wrap-break-word">
-              <span className="font-medium text-foreground">To:</span> {decodeEncodedWords(to)}
-            </span>
-          )}
-          {dateLabel && <span>{dateLabel}</span>}
-        </div>
+
+        <MessageBody content={content} />
       </div>
-
-      {state.status === 'loading' && (
-        <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
-          <span className="sr-only">Loading message…</span>
-          {/* Two loose "paragraphs" of varied-width bars — reads as body text still
-              streaming in, rather than the old single uniform block that made sense
-              when this replaced the whole pane (header/subject were skeletons too
-              back then) but just looks like leftover filler now that the header
-              renders for real above this immediately. */}
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-5/6" />
-            <Skeleton className="h-3 w-full" />
-          </div>
-          <div className="flex flex-col gap-2">
-            <Skeleton className="h-3 w-full" />
-            <Skeleton className="h-3 w-2/3" />
-          </div>
-        </div>
-      )}
-
-      {state.status === 'error' && (
-        <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
-          {state.code === 'imap_unavailable'
-            ? 'Mail server unreachable. There is a problem connecting to IMAP right now.'
-            : state.code === 'reauth_required'
-              ? 'Please sign in again to view this message.'
-              : state.code === 'not_found'
-                ? 'Message not found.'
-                : 'Something went wrong loading this message.'}
-        </div>
-      )}
-
-      {state.status === 'done' && (
-        <>
-          <div className="min-h-0 flex-1 p-3">
-            {state.parsed.htmlPart ? (
-              <SandboxedHtml html={state.parsed.htmlPart.text ?? ''} />
-            ) : state.parsed.textPart ? (
-              <div className="text-sm whitespace-pre-wrap wrap-break-word">{state.parsed.textPart.text}</div>
-            ) : state.parsed.htmlPart === null && state.parsed.textPart === null && state.parsed.attachments.length > 0 ? (
-              <p className="text-sm text-muted-foreground">
-                This message has no readable text — see the attachment
-                {state.parsed.attachments.length > 1 ? 's' : ''} below.
-              </p>
-            ) : (
-              <p className="text-sm text-muted-foreground">This message has no text content.</p>
-            )}
-          </div>
-
-          {state.parsed.attachments.length > 0 && (
-            <div className="flex flex-col gap-1.5 border-t p-3">
-              <h2 className="text-xs font-medium text-muted-foreground">
-                {state.parsed.attachments.length} attachment{state.parsed.attachments.length > 1 ? 's' : ''}
-              </h2>
-              <ul className="flex flex-wrap gap-2">
-                {state.parsed.attachments.map((attachment) => {
-                  const { Icon, className: badgeClassName } = attachmentBadge(attachment.mimeType, attachment.filename)
-                  const label = attachment.filename ?? `Attachment (${attachment.mimeType})`
-                  return (
-                    <li key={attachment.partPath}>
-                      {/* A button, not an `<a href download>` — that pattern cannot carry
-                          the `Authorization` header this endpoint requires (see
-                          `downloadAuthorizedFile`'s doc comment in lib/api.ts); this is
-                          also why this element isn't a real link (no valid `href` to
-                          offer for "open in new tab" either, for the same reason). */}
-                      <button
-                        type="button"
-                        onClick={() =>
-                          void downloadAuthorizedFile(
-                            fetchBodyPartUrl(accountId, folder, uid, attachment.partPath),
-                            attachment.filename ?? `attachment-${attachment.partPath}`,
-                          ).catch(() => setActionError(`Couldn't download "${label}".`))
-                        }
-                        className="flex w-56 items-center gap-2.5 rounded-lg border bg-muted/40 p-2 text-left hover:bg-muted/70"
-                      >
-                        <span
-                          className={`flex size-9 shrink-0 items-center justify-center rounded-md text-white ${badgeClassName}`}
-                        >
-                          <Icon className="size-4" aria-hidden="true" />
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-sm font-medium text-foreground">{label}</span>
-                          <span className="text-xs text-muted-foreground">{formatBytes(attachment.approxSize)}</span>
-                        </span>
-                        <DownloadIcon
-                          className="size-3.5 shrink-0 text-muted-foreground/70"
-                          aria-hidden="true"
-                        />
-                      </button>
-                    </li>
-                  )
-                })}
-              </ul>
-            </div>
-          )}
-
-          {showRaw && (
-            <div className="border-t">
-              <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
-                <span className="text-xs font-medium text-muted-foreground">Raw source</span>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="icon-sm"
-                  onClick={() => setShowRaw(false)}
-                  aria-label="Close raw source"
-                >
-                  <XIcon />
-                </Button>
-              </div>
-              <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{state.raw}</pre>
-            </div>
-          )}
-        </>
-      )}
 
       <CopyToFolderDialog
         open={copyDialogOpen}
@@ -942,16 +738,24 @@ export function MessageView({
         accountId={accountId}
         folder={currentFolder}
         uid={currentUid}
+        uidValidity={uidValidity}
+        onUidValidityChanged={onUidValidityChanged}
         folders={folders}
       />
 
+      <ConfirmDeleteDialog
+        open={confirmDeleteOpen}
+        onCancel={() => setConfirmDeleteOpen(false)}
+        onConfirm={() => {
+          setConfirmDeleteOpen(false)
+          void handleDelete()
+        }}
+      />
       <AlertDialog open={permanentDeleteOpen} onOpenChange={handlePermanentDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle>Permanently delete this message?</AlertDialogTitle>
-            <AlertDialogDescription>
-              This cannot be undone — unlike Delete, which just moves a message to Trash, this removes it entirely.
-            </AlertDialogDescription>
+            <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           {permanentDeleteError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">

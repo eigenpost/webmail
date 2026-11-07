@@ -1,10 +1,11 @@
 /**
  * `FolderList` renders a column of icon-only `SidebarMenu` buttons on the icon rail
  * (`app-sidebar.tsx`) from the live folder list its parent (`App.tsx`) fetches via
- * `useFolders` — an icon per folder (guessed from its name; IMAP servers don't
- * reliably expose SPECIAL-USE attributes this app can depend on), an unseen-count
- * badge, and a hover tooltip carrying the actual name, since the rail never shows
- * text. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
+ * `useFolders` — an icon per folder (from its role, `lib/folder-role.ts`) with its unread
+ * count: on the collapsed rail a small count under the icon (never over it) plus a hover
+ * tooltip for the name, expanded the name and the count beside it. Names are display
+ * names (`folderDisplayName`); the server name stays the key, the value selected and,
+ * when it differs, the label's `title`. Error states are distinguished per `ApiErrorCode` (contracts/rest-api.md)
  * rather than shown as one generic message, since "server unreachable" and "please
  * sign in again" call for different user reactions.
  *
@@ -23,35 +24,53 @@ import {
   SendIcon,
   ShieldAlertIcon,
   Trash2Icon,
+  type LucideIcon,
 } from 'lucide-react'
-import { ApiError } from '@/lib/api'
+import type { MouseEvent } from 'react'
+import type { ApiError } from '@/lib/api'
+import { loadFailureCode } from '@/lib/load-failure'
 import type { Folder } from '@/lib/api-types'
+import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
-import { SidebarMenu, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
+import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
+import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { usePreference } from '@/hooks/use-preference'
+import { cn } from '@/lib/utils'
 
 export interface FolderListProps {
   folders: Folder[] | null
   loading: boolean
   error: ApiError | Error | null
   selectedFolder: string | null
+  /** Each folder's URL: with it, folders are links (a plain click still goes through
+   * `onSelectFolder`; a modified or middle click is the browser's). */
+  folderHref?: (folderName: string) => string
   onSelectFolder: (folderName: string) => void
 }
 
-/** Best-effort icon guess from a folder's name — real servers vary wildly in naming
- * ("Trash" vs "Deleted Items" vs "Deleted Messages"), so this matches loosely rather
- * than relying on any single canonical name. */
-function iconForFolder(name: string) {
-  const lower = name.toLowerCase()
-  if (lower === 'inbox') return InboxIcon
-  if (lower.includes('sent')) return SendIcon
-  if (lower.includes('draft')) return FileTextIcon
-  if (lower.includes('trash') || lower.includes('deleted')) return Trash2Icon
-  if (lower.includes('junk') || lower.includes('spam')) return ShieldAlertIcon
-  if (lower.includes('archive')) return ArchiveIcon
-  return FolderIcon
+const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
+  inbox: InboxIcon,
+  sent: SendIcon,
+  drafts: FileTextIcon,
+  trash: Trash2Icon,
+  junk: ShieldAlertIcon,
+  archive: ArchiveIcon,
 }
 
-export function FolderList({ folders: data, loading, error, selectedFolder, onSelectFolder }: FolderListProps) {
+/**
+ * Unread counts show only on Inbox and the person's own folders. Mail can be unread
+ * in Archive, Trash or Junk, and other clients can leave Sent or Drafts unread, but a
+ * count there is noise.
+ */
+function showsUnreadCount(role: FolderRole | null): boolean {
+  return role === 'inbox' || role === null
+}
+
+export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder }: FolderListProps) {
+  const iconOnly = useIconRail()
+  // Unread counts off (spec 020 R11): no badge and no count in the name.
+  const unreadCounts = usePreference('unreadCounts')
+
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list
   // has loaded once, a `refetch()` (fired after every mark-read/unread, archive, or
   // delete, so the unseen badges below stay current) revalidates silently — it must
@@ -60,22 +79,22 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
   if (!data) {
     if (loading) {
       return (
-        <div className="flex flex-col items-center gap-2" role="status">
+        <div className={cn('flex flex-col gap-2', iconOnly && 'items-center')} role="status">
           <span className="sr-only">Loading folders…</span>
           {Array.from({ length: 5 }).map((_, i) => (
-            <Skeleton key={i} className="size-9 shrink-0 rounded-md" />
+            <Skeleton key={i} className={cn('h-9 shrink-0 rounded-md', iconOnly ? 'w-9' : 'w-full')} />
           ))}
         </div>
       )
     }
 
     if (error) {
-      const code = error instanceof ApiError ? error.code : undefined
+      const code = loadFailureCode(error)
       let message = 'Something went wrong loading folders.'
       if (code === 'imap_unavailable') {
-        message = 'Mail server unreachable. There is a problem connecting to IMAP right now.'
+        message = 'Server unreachable'
       } else if (code === 'reauth_required') {
-        message = 'Please sign in again to view your folders.'
+        message = 'Sign in again'
       }
       return (
         <div className="p-3 text-sm text-destructive" role="alert">
@@ -106,22 +125,54 @@ export function FolderList({ folders: data, loading, error, selectedFolder, onSe
     <SidebarMenu aria-label="Folders">
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
-        const Icon = iconForFolder(folder.name)
+        const role = folderRole(folder.name, folder.attributes)
+        const Icon = (role && ROLE_ICONS[role]) ?? FolderIcon
+        // Drafts shows how many there are (they are never unread), as most mail apps do.
+        const drafts = role === 'drafts'
+        const unread = unreadCounts ? (drafts ? folder.exists : showsUnreadCount(role) ? folder.unseen : 0) : 0
+        const label = folderDisplayName(folder.name, role)
+        const count = unread > 99 ? '99+' : String(unread)
         return (
-          <SidebarMenuItem key={folder.name}>
+          <SidebarMenuItem key={folder.name} className={cn(iconOnly && 'relative flex flex-col items-center')}>
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              aria-label={folder.name}
-              onClick={() => onSelectFolder(folder.name)}
-              tooltip={{ children: folder.name, hidden: false }}
-              className="size-9 justify-center p-0"
+              aria-label={unread > 0 ? `${label}, ${unread} ${drafts ? (unread === 1 ? 'draft' : 'drafts') : 'unread'}` : label}
+              render={folderHref ? <a href={folderHref(folder.name)} /> : undefined}
+              onClick={(event: MouseEvent) => {
+                if (folderHref && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
+                  return
+                }
+                event.preventDefault()
+                onSelectFolder(folder.name)
+              }}
+              tooltip={{ children: label, hidden: !iconOnly }}
+              className={cn(RAIL_BUTTON, !iconOnly && 'compact:not-pointer-coarse:h-8', !iconOnly && unread > 0 && 'pr-10')}
             >
               <Icon />
+              {!iconOnly && <span title={label !== folder.name ? folder.name : undefined}>{label}</span>}
             </SidebarMenuButton>
-            {folder.unseen > 0 && (
-              <span className="pointer-events-none absolute -top-1 -right-1 flex h-4 min-w-4 items-center justify-center rounded-full bg-primary px-1 text-[10px] font-semibold text-primary-foreground tabular-nums">
-                {folder.unseen > 99 ? '99+' : folder.unseen}
+            {!iconOnly && unread > 0 && (
+              <SidebarMenuBadge
+                aria-hidden="true"
+                className={cn(
+                  'top-2 right-1.5 text-xs compact:not-pointer-coarse:top-1.5',
+                  drafts && 'font-normal text-muted-foreground',
+                )}
+              >
+                {count}
+              </SidebarMenuBadge>
+            )}
+            {iconOnly && unread > 0 && (
+              <span
+                aria-hidden="true"
+                // On the icon's top-right corner, cut out from it by a ring in the rail's colour.
+                className={cn(
+                  'pointer-events-none absolute -top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums ring-2 ring-sidebar',
+                  drafts ? 'bg-muted text-muted-foreground' : 'bg-primary font-semibold text-primary-foreground',
+                )}
+              >
+                {count}
               </span>
             )}
           </SidebarMenuItem>

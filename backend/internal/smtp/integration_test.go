@@ -4,7 +4,7 @@ package smtp
 
 // Integration test suite for tasks-smtp.md S021, exercising the real
 // Client.Send implementation (send.go, compose.go) against a real SMTP
-// catcher (Mailpit, started via backend/docker-compose.test.yml) rather than
+// catcher (Mailpit, started via backend/compose.test.yaml) rather than
 // the in-process fake server harness used by send_test.go/compose_test.go/
 // capabilities_test.go.
 //
@@ -74,8 +74,7 @@ func integrationSMTPConfig(t *testing.T) (SMTPConfig, string) {
 		AccountID: "integration-test",
 		Host:      host,
 		Port:      port,
-		// Mailpit's SMTP listener (container-internal 1025, mapped to host
-		// 3025 in docker-compose.test.yml) offers no TLS/STARTTLS and no
+		// Mailpit's SMTP listener (mailpit:1025 in compose.test.yaml) offers no TLS/STARTTLS and no
 		// auth; TLSModeNone + empty Username is dev/local-test only, same
 		// caveat as the IMAP suite's TLSModeNone use against Greenmail.
 		TLSMode: imap.TLSModeNone,
@@ -136,7 +135,7 @@ func findMailpitMessageBySubject(ctx context.Context, t *testing.T, apiBase, sub
 		}
 		resp, err := http.DefaultClient.Do(req)
 		if err != nil {
-			t.Fatalf("querying Mailpit /api/v1/messages: %v (is the mailpit container from backend/docker-compose.test.yml running and reachable at %s?)", err, apiBase)
+			t.Fatalf("querying Mailpit /api/v1/messages: %v (is the mailpit container from backend/compose.test.yaml running and reachable at %s?)", err, apiBase)
 		}
 		var list mailpitListResponse
 		derr := json.NewDecoder(resp.Body).Decode(&list)
@@ -208,7 +207,7 @@ func TestClient_Integration_FullSend(t *testing.T) {
 		},
 	})
 	if err != nil {
-		t.Fatalf("Send() error = %v, want nil (is the mailpit container from backend/docker-compose.test.yml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
+		t.Fatalf("Send() error = %v, want nil (is the mailpit container from backend/compose.test.yaml running and reachable at %s:%d?)", err, cfg.Host, cfg.Port)
 	}
 	if len(result.Rejected) != 0 {
 		t.Fatalf("Send() Rejected = %+v, want empty", result.Rejected)

@@ -1,32 +1,60 @@
 /**
- * `AccountSettingsSection` is the Accounts section of `/settings` (`settings-view.tsx`)
- * — a clean switch-and-add overview. Quick switching also lives in `nav-user.tsx`'s
- * account menu for one-click access without leaving the mailbox; this section is the
- * fuller list both link back to. Renders primary/active indicators (FR-009) and
- * switches `session-context.tsx`'s `activeAccountId` (FR-011). Updating stale
- * credentials and removing an account both moved to `account-detail-view.tsx`
- * (`/accounts/:id`, reached here via each row's "Manage" link) — a single row is not
- * the place for a destructive action and a credential form; those live on the page
- * dedicated to that one account.
+ * `AccountSettingsSection` is the Accounts section of Settings (`settings-view.tsx`):
+ * every account with its primary/active/needs-update badges (FR-009), and Add account.
+ * A row expands in place at `/settings/accounts/:accountId` (spec 020 R10; the sidebar's
+ * account card links there, and the old `/accounts/:id` redirects there) to Switch to,
+ * Update password, Remove and the account's default signatures (spec 021).
+ *
+ * Removal: never for the primary account (FR-012; the backend also refuses with
+ * `primary_account_immutable`), and removing the active account switches to the
+ * primary one (FR-013). A failed removal goes to the bottom message (spec 014).
  */
 import { useState } from 'react'
-import { Link } from 'react-router'
+import { useNavigate, useParams } from 'react-router'
+import { ChevronDownIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
+import { CredentialUpdateDialog } from '@/components/credential-update-dialog'
 import { Button } from '@/components/ui/button'
+import { Label } from '@/components/ui/label'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
+import { useNotify } from '@/context/notify-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
+import { useSignatures } from '@/hooks/use-signatures'
+import { accountAddress } from '@/lib/account-address'
+import { ApiError, removeAccount, setSignatureDefaults } from '@/lib/api'
+import { dropAccount } from '@/lib/mail-cache/store'
+import type { AccountListItem, Signature } from '@/lib/api-types'
+import { cn } from '@/lib/utils'
 
 export function AccountSettingsSection() {
+  const { accountId: expandedId = null } = useParams()
   const [addOpen, setAddOpen] = useState(false)
   const { data: accounts, loading, error, refetch } = useAccounts()
   const { activeAccountId, setActiveAccountId } = useSession()
+  const { data: signatures } = useSignatures()
+  const navigate = useNavigate()
+
+  /** Expands `id`'s row, or with `null` collapses it, in place of this entry. */
+  function expand(id: string | null) {
+    navigate(id === null ? '/settings/accounts' : `/settings/accounts/${encodeURIComponent(id)}`, { replace: true })
+  }
 
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h2 className="text-base font-semibold">Accounts</h2>
-        <p className="text-sm text-muted-foreground">Switch between or add mail accounts.</p>
+        <h2 className="text-lg font-semibold">Accounts</h2>
       </header>
 
       {loading && (
@@ -46,33 +74,24 @@ export function AccountSettingsSection() {
 
       {accounts && (
         <ul className="flex max-w-lg flex-col gap-1">
-          {accounts.map((account) => {
-            const isActive = activeAccountId === account.id
-            return (
-              <li key={account.id} className="flex items-center gap-1.5 rounded-lg border p-3 text-sm">
-                <button
-                  type="button"
-                  onClick={() => setActiveAccountId(account.id)}
-                  aria-current={isActive}
-                  className="flex flex-1 flex-wrap items-center gap-1.5 text-left"
-                >
-                  <span>{account.imapUsername}</span>
-                  {account.isPrimary && (
-                    <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">primary</span>
-                  )}
-                  {isActive && <span className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-xs">active</span>}
-                  {account.credentialStatus === 'needs_update' && (
-                    <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-xs whitespace-nowrap text-amber-700 dark:text-amber-400">
-                      needs update
-                    </span>
-                  )}
-                </button>
-                <Button type="button" variant="ghost" size="sm" render={<Link to={`/accounts/${account.id}`} />}>
-                  Manage
-                </Button>
-              </li>
-            )
-          })}
+          {accounts.map((account) => (
+            <AccountRow
+              key={account.id}
+              account={account}
+              accounts={accounts}
+              signatures={signatures ?? []}
+              isActive={activeAccountId === account.id}
+              expanded={expandedId === account.id}
+              onToggle={() => expand(expandedId === account.id ? null : account.id)}
+              onSwitch={() => setActiveAccountId(account.id)}
+              onUpdated={refetch}
+              onRemoved={(primaryId) => {
+                if (activeAccountId === account.id) setActiveAccountId(primaryId)
+                refetch()
+                expand(null)
+              }}
+            />
+          ))}
           {accounts.length === 0 && <li className="text-sm text-muted-foreground">No accounts yet.</li>}
         </ul>
       )}
@@ -89,6 +108,191 @@ export function AccountSettingsSection() {
           setActiveAccountId(account.id)
         }}
       />
+    </div>
+  )
+}
+
+interface AccountRowProps {
+  account: AccountListItem
+  accounts: AccountListItem[]
+  /** The person's signatures, for the defaults. */
+  signatures: Signature[]
+  isActive: boolean
+  expanded: boolean
+  onToggle: () => void
+  onSwitch: () => void
+  onUpdated: () => void
+  /** The account is gone; `primaryId` is the account to switch to if it was active. */
+  onRemoved: (primaryId: string | null) => void
+}
+
+function AccountRow({ account, accounts, signatures, isActive, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
+  const notify = useNotify()
+  const [removing, setRemoving] = useState(false)
+  const [updateOpen, setUpdateOpen] = useState(false)
+  const [confirmRemove, setConfirmRemove] = useState(false)
+  const panelId = `account-${account.id}-actions`
+
+  async function handleRemove() {
+    const startedAt = Date.now()
+    setRemoving(true)
+    try {
+      await removeAccount(account.id)
+      void dropAccount(account.id)
+      const primary = accounts.find((a) => a.isPrimary && a.id !== account.id)
+      onRemoved(primary?.id ?? null)
+    } catch (err) {
+      notify({
+        tone: 'danger',
+        text: err instanceof ApiError && err.message ? err.message : 'Could not remove this account',
+        startedAt,
+      })
+      setRemoving(false)
+    }
+  }
+
+  return (
+    <li className="rounded-lg border text-sm">
+      <button
+        type="button"
+        onClick={onToggle}
+        aria-expanded={expanded}
+        aria-controls={panelId}
+        className="flex w-full items-center gap-1.5 rounded-lg p-3 text-left hover:bg-muted/50"
+      >
+        <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
+          <span className="min-w-0 break-all">{accountAddress(account)}</span>
+          {account.isPrimary && (
+            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">primary</span>
+          )}
+          {isActive && <span className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-xs">active</span>}
+          {account.credentialStatus === 'needs_update' && (
+            <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-xs whitespace-nowrap text-amber-700 dark:text-amber-400">
+              needs update
+            </span>
+          )}
+        </span>
+        <ChevronDownIcon
+          aria-hidden
+          className={cn('size-4 shrink-0 text-muted-foreground transition-transform', expanded && 'rotate-180')}
+        />
+      </button>
+
+      {expanded && (
+        <div id={panelId} className="flex flex-wrap gap-2 border-t p-3">
+          {!isActive && (
+            <Button type="button" variant="outline" size="sm" onClick={onSwitch}>
+              Switch to
+            </Button>
+          )}
+          <Button type="button" variant="outline" size="sm" onClick={() => setUpdateOpen(true)}>
+            Update password
+          </Button>
+          {!account.isPrimary && (
+            <Button type="button" variant="destructive" size="sm" disabled={removing} onClick={() => setConfirmRemove(true)}>
+              {removing ? 'Removing…' : 'Remove'}
+            </Button>
+          )}
+          {signatures.length > 0 && (
+            <fieldset className="mt-2 w-full">
+              <legend className="mb-2 text-sm font-medium">Signature</legend>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <SignatureDefault account={account} kind="new" signatures={signatures} onUpdated={onUpdated} />
+                <SignatureDefault account={account} kind="reply" signatures={signatures} onUpdated={onUpdated} />
+              </div>
+            </fieldset>
+          )}
+        </div>
+      )}
+
+      <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Remove {accountAddress(account)}?</AlertDialogTitle>
+            <AlertDialogDescription>Its mail stays on the server.</AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirmRemove(false)
+                void handleRemove()
+              }}
+            >
+              Remove
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
+
+      <CredentialUpdateDialog
+        open={updateOpen}
+        onOpenChange={setUpdateOpen}
+        accountId={account.id}
+        imapUsername={account.imapUsername}
+        onUpdated={onUpdated}
+      />
+    </li>
+  )
+}
+
+/** Value of the None choice in the signature selects. */
+const NO_SIGNATURE = 'none'
+
+interface SignatureDefaultProps {
+  account: AccountListItem
+  kind: 'new' | 'reply'
+  signatures: Signature[]
+  onUpdated: () => void
+}
+
+/** The account's default signature for new messages or for replies and forwards (specs/021). */
+function SignatureDefault({ account, kind, signatures, onUpdated }: SignatureDefaultProps) {
+  const notify = useNotify()
+  const id = `account-${account.id}-signature-${kind}`
+  const current = (kind === 'new' ? account.newSignatureId : account.replySignatureId) ?? null
+  const [value, setValue] = useState(current)
+  const name = (signatureId: string | null) =>
+    signatures.find((signature) => signature.id === signatureId)?.name ?? 'None'
+
+  async function choose(next: string | null) {
+    const previous = value
+    setValue(next)
+    try {
+      await setSignatureDefaults(account.id, {
+        newSignatureId: kind === 'new' ? next : (account.newSignatureId ?? null),
+        replySignatureId: kind === 'reply' ? next : (account.replySignatureId ?? null),
+      })
+      onUpdated()
+    } catch (err) {
+      console.warn('signature default not saved', err)
+      setValue(previous)
+      notify({ tone: 'danger', text: 'Signature not saved' })
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-1.5">
+      <Label htmlFor={id}>{kind === 'new' ? 'New messages' : 'Replies and forwards'}</Label>
+      <Select
+        value={value ?? NO_SIGNATURE}
+        onValueChange={(next) => {
+          if (typeof next === 'string') void choose(next === NO_SIGNATURE ? null : next)
+        }}
+      >
+        <SelectTrigger id={id} size="sm" className="w-full">
+          <SelectValue>{() => name(value)}</SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          <SelectItem value={NO_SIGNATURE}>None</SelectItem>
+          {signatures.map((signature) => (
+            <SelectItem key={signature.id} value={signature.id}>
+              {signature.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
     </div>
   )
 }

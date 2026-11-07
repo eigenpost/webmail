@@ -61,3 +61,114 @@ type ErrProtectedFolder struct {
 func (e *ErrProtectedFolder) Error() string {
 	return fmt.Sprintf("imap: folder is protected: %s", e.Folder)
 }
+
+// ErrDraftGone indicates a ReplaceDraft call targeted a draft UID that no
+// longer exists in the Drafts folder, or no longer carries \Draft --
+// typically because another tab already replaced, discarded, or sent it
+// (specs/009-drafts-backend research.md §4, FR-007). Nothing was appended.
+// The API layer maps this to 409 draft_gone.
+type ErrDraftGone struct {
+	// UID is the stale draft UID the caller targeted.
+	UID uint32
+}
+
+func (e *ErrDraftGone) Error() string {
+	return fmt.Sprintf("imap: draft %d no longer exists in Drafts", e.UID)
+}
+
+// ErrUIDUnknown indicates an APPEND succeeded but the new message's UID
+// could not be determined: the server returned no APPENDUID (no UIDPLUS)
+// and the Message-ID search fallback did not find exactly one match
+// (specs/009-drafts-backend research.md §3). Callers must not guess a UID.
+type ErrUIDUnknown struct {
+	// Folder is the mailbox the message was appended to.
+	Folder string
+	// Err is the underlying search error, if the fallback search itself
+	// failed; nil when the search ran but matched zero or several messages.
+	Err error
+}
+
+func (e *ErrUIDUnknown) Error() string {
+	if e.Err != nil {
+		return fmt.Sprintf("imap: appended to %q but its UID could not be determined: %v", e.Folder, e.Err)
+	}
+	return fmt.Sprintf("imap: appended to %q but its UID could not be determined", e.Folder)
+}
+
+// Unwrap allows errors.Is/errors.As to reach the wrapped search error.
+func (e *ErrUIDUnknown) Unwrap() error {
+	return e.Err
+}
+
+// ErrNotFound indicates the folder or message an operation targeted does
+// not exist: a SELECT the server answered NO (NONEXISTENT), a COPY/MOVE
+// whose destination the server reports missing (TRYCREATE/NONEXISTENT), or
+// a UID with no message behind it. The API layer maps this to 404
+// not_found (specs/011 contracts/error-codes.md); every other server NO is
+// an unexpected reply, not a not-found.
+type ErrNotFound struct {
+	// Folder is the mailbox that is missing, or that the missing message
+	// was looked up in.
+	Folder string
+	// UID is the missing message's UID; 0 when the folder itself is
+	// missing.
+	UID uint32
+	// Part is the missing part's path when the message exists but has no
+	// such (non-container) part; "" otherwise.
+	Part string
+	// Err is the server's response, when one caused this; nil when the
+	// absence was observed (e.g. no FETCH data for the UID).
+	Err error
+}
+
+func (e *ErrNotFound) Error() string {
+	var what string
+	switch {
+	case e.Part != "":
+		what = fmt.Sprintf("imap: part %q of message %d in %q not found", e.Part, e.UID, e.Folder)
+	case e.UID != 0:
+		what = fmt.Sprintf("imap: message %d not found in %q", e.UID, e.Folder)
+	default:
+		what = fmt.Sprintf("imap: folder %q not found", e.Folder)
+	}
+	if e.Err != nil {
+		return what + ": " + e.Err.Error()
+	}
+	return what
+}
+
+// Unwrap allows errors.Is/errors.As to reach the server's response.
+func (e *ErrNotFound) Unwrap() error {
+	return e.Err
+}
+
+// ErrUIDValidityChanged indicates an action carried the UIDVALIDITY its
+// UIDs were read under and the selected folder now reports another one:
+// the UIDs may name different messages, so nothing was sent to the server
+// (specs/012 research.md R4). The API layer maps this to 409
+// uid_validity_changed.
+type ErrUIDValidityChanged struct {
+	// Folder is the mailbox the action targeted.
+	Folder string
+	// Want is the UIDVALIDITY the caller sent.
+	Want uint32
+	// Got is the UIDVALIDITY the folder's SELECT reported.
+	Got uint32
+}
+
+func (e *ErrUIDValidityChanged) Error() string {
+	return fmt.Sprintf("imap: folder %q changed (uidvalidity %d, now %d); reload", e.Folder, e.Want, e.Got)
+}
+
+// ErrAlreadyThere fails one bulk target that is already in the folder the
+// action moves it to, e.g. Spam on a message in the junk folder (specs/023
+// contracts/essentials.md §2). Nothing is sent for it. The API layer
+// renders it as the target's error "already_there".
+type ErrAlreadyThere struct {
+	// Folder is the destination the target is already in.
+	Folder string
+}
+
+func (e *ErrAlreadyThere) Error() string {
+	return fmt.Sprintf("imap: message is already in %q", e.Folder)
+}

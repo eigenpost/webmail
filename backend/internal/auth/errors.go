@@ -1,6 +1,9 @@
 package auth
 
-import "fmt"
+import (
+	"fmt"
+	"time"
+)
 
 // ErrInvalidCredentials is returned by Login/AddAccount/UpdateCredentials
 // when a live connect attempt fails for a credentials reason (bad username
@@ -28,6 +31,29 @@ func (e *ErrTwoFactorRequired) Error() string {
 // force/override path.
 var ErrPrimaryAccountImmutable = fmt.Errorf("auth: primary mail account cannot be removed")
 
+// ErrMailAccountNotFound means the account doesn't exist or isn't the
+// caller's (the API answers 404 for both, research.md §9).
+var ErrMailAccountNotFound = fmt.Errorf("auth: mail account not found")
+
+// ErrSignatureNotFound means the signature doesn't exist or isn't the
+// caller's (specs/021 contracts/compose-api.md).
+var ErrSignatureNotFound = fmt.Errorf("auth: signature not found")
+
+// ErrTooManySignatures means the User already has MaxSignatures.
+var ErrTooManySignatures = fmt.Errorf("auth: at most %d signatures", MaxSignatures)
+
+// SignatureFieldError names the request field holding a signature id that
+// isn't one of the caller's (specs/021 contracts/compose-api.md).
+type SignatureFieldError struct {
+	Field string
+}
+
+func (e *SignatureFieldError) Error() string {
+	return "auth: " + e.Field + " is not one of the user's signatures"
+}
+
+func (e *SignatureFieldError) Unwrap() error { return ErrSignatureNotFound }
+
 // ErrNotAdministrator is returned by AdminDisableTwoFactor/
 // ListRecoveryActions when the calling User does not have the
 // administrator role (FR-019).
@@ -38,6 +64,12 @@ var ErrNotAdministrator = fmt.Errorf("auth: caller is not an administrator")
 // Session row (data-model.md "Session" validation rules). Missing and
 // expired sessions are treated identically -- both simply "not logged in".
 var ErrUnauthenticated = fmt.Errorf("auth: unauthenticated")
+
+// ErrSignInRefused is CurrentUser's answer for a live Session whose User the
+// sign-in lists no longer allow (specs/016 R5); the User's Sessions are
+// already deleted. It wraps ErrUnauthenticated, so callers that only know
+// "not logged in" treat it the same.
+var ErrSignInRefused = fmt.Errorf("%w: refused by the sign-in lists", ErrUnauthenticated)
 
 // ErrInvalidAccount is returned by AddAccount/UpdateCredentials (tasks.md
 // T025/T030) when cfg's live pre-flight connectivity check fails for any of
@@ -93,3 +125,35 @@ var ErrInvalidAccessToken = fmt.Errorf("auth: invalid access token")
 // token's signature verifies correctly but its embedded ExpiresAt is in the
 // past.
 var ErrAccessTokenExpired = fmt.Errorf("auth: access token expired")
+
+// ErrUserNotFound is wrapped by Store lookups that find no User
+// (FindUserBySignInAddress, SetSignInAddress), so Service can tell "no such
+// User" apart from a storage failure without knowing the Store's driver.
+var ErrUserNotFound = fmt.Errorf("auth: user not found")
+
+// ErrSignInAddressTaken is wrapped by Store.SetSignInAddress when another
+// User already has the address (spec 016's unique users.sign_in_address).
+var ErrSignInAddressTaken = fmt.Errorf("auth: sign-in address already belongs to another user")
+
+// ErrTooManyAttempts is returned by Login and CompleteTwoFactorLogin when
+// the address or the client IP has reached its failure limit (specs/016
+// R6). Nothing was looked up or dialled. From CompleteTwoFactorLogin it also
+// means the pending sign-in was cancelled.
+type ErrTooManyAttempts struct {
+	// RetryAfter is how long until the oldest counted failure leaves the
+	// window and an attempt is accepted again.
+	RetryAfter time.Duration
+}
+
+func (e *ErrTooManyAttempts) Error() string {
+	return fmt.Sprintf("auth: too many attempts, retry after %s", e.RetryAfter)
+}
+
+// ErrAccountNotAllowed is returned by AddAccount and AddAccountByAddress
+// when the add-account lists refuse the mailbox (specs/016). Nothing was
+// looked up or dialled.
+var ErrAccountNotAllowed = fmt.Errorf("auth: the add-account lists do not allow the mailbox")
+
+// ErrDiscoveryFailed is returned by AddAccountByAddress when no servers were
+// found for the address (specs/016 R3): the client asks for them instead.
+var ErrDiscoveryFailed = fmt.Errorf("auth: no mail servers found for the address")

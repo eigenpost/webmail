@@ -12,25 +12,29 @@
  * unauthenticated` transition is left to `ProtectedRoute`'s "treat two-factor-pending
  * like unauthenticated" behavior and `App.tsx`'s "start over" affordance rather than
  * an automatic transition on every failed attempt, since a mistyped code should not
- * discard the person's already-validated first factor.
+ * discard the person's already-validated first factor. The exception is a 429
+ * `too_many_attempts` (spec 016): the server has cancelled the pending sign-in, so the
+ * person goes back to the password step with the retry message.
  */
 import { useId, useState, type FormEvent } from 'react'
 import { useNavigate, useSearchParams } from 'react-router'
 import { AuthShell } from '@/components/auth-shell'
-import { AuthStatusLed } from '@/components/auth-status-led'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
+import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
-import { completeTwoFactorLogin, getSession, setAccessToken } from '@/lib/api'
-
-const nameplateLabel = 'text-[0.6875rem] font-semibold tracking-[0.1em] text-muted-foreground uppercase'
+import { ApiError, completeTwoFactorLogin, getSession, setAccessToken } from '@/lib/api'
+import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
 export interface TwoFactorChallengeProps {
   pendingLoginToken: string
+  /** Called with the message to show at the password step when the server cancels the
+   * pending sign-in (429 `too_many_attempts`), just before returning there. */
+  onSignInCancelled?: (message: string) => void
 }
 
-export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProps) {
+export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: TwoFactorChallengeProps) {
   const { setAuthenticated, setUnauthenticated } = useSession()
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
@@ -54,7 +58,13 @@ export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProp
 
       const returnTo = searchParams.get('returnTo')
       navigate(returnTo && returnTo.startsWith('/') ? returnTo : '/', { replace: true })
-    } catch {
+    } catch (err) {
+      if (err instanceof ApiError && err.code === 'too_many_attempts') {
+        // The server cancelled the pending sign-in: back to the password step.
+        onSignInCancelled?.(tooManyAttemptsText(err.retryAfterSeconds))
+        setUnauthenticated()
+        return
+      }
       // FR-015 (generic rejection): never distinguish a wrong code from an
       // expired/invalid pending token.
       setErrorMessage("That code wasn't accepted. Please try again.")
@@ -68,21 +78,16 @@ export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProp
   }
 
   return (
-    <AuthShell
-      title="Two-factor verification"
-      subtitle="Enter the verification code from your authenticator app, or a recovery code."
-    >
+    <AuthShell title="Two-factor verification">
       {errorMessage && (
-        <div role="alert" className="mb-4 rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+        <Notice tone="danger" className="mb-4">
           {errorMessage}
-        </div>
+        </Notice>
       )}
 
       <form id={formId} className="flex flex-col gap-3" onSubmit={handleSubmit}>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-code`} className={nameplateLabel}>
-            Verification or recovery code
-          </Label>
+          <Label htmlFor={`${formId}-code`}>Verification or recovery code</Label>
           <Input
             id={`${formId}-code`}
             required
@@ -94,12 +99,9 @@ export function TwoFactorChallenge({ pendingLoginToken }: TwoFactorChallengeProp
             autoComplete="one-time-code"
           />
         </div>
-        <div className="mt-2 flex items-center gap-3">
-          <AuthStatusLed status={submitting ? 'busy' : errorMessage ? 'error' : 'idle'} />
-          <Button type="submit" disabled={submitting} className="flex-1">
-            {submitting ? 'Verifying…' : 'Verify'}
-          </Button>
-        </div>
+        <Button type="submit" disabled={submitting} className="mt-2 w-full">
+          {submitting ? 'Verifying…' : 'Verify'}
+        </Button>
         <Button type="button" variant="ghost" onClick={handleStartOver} disabled={submitting}>
           Start over
         </Button>

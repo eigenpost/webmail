@@ -1,0 +1,492 @@
+/** One message row, shared by the normal folder list and search results. */
+import type React from 'react'
+import { useEffect, useRef, useState } from 'react'
+import {
+  ArchiveIcon,
+  CheckIcon,
+  FlagIcon,
+  FlagOffIcon,
+  ForwardIcon,
+  MailIcon,
+  MailOpenIcon,
+  PaperclipIcon,
+  ReplyIcon,
+  Trash2Icon,
+} from 'lucide-react'
+import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
+import { Checkbox } from '@/components/ui/checkbox'
+import { useClock } from '@/hooks/use-clock'
+import { usePreference } from '@/hooks/use-preference'
+import { formatCompactTimestamp } from '@/lib/format-date'
+import { formatAddressName, formatInitials } from '@/lib/format-address'
+import type { MessageSummary } from '@/lib/api-types'
+import { decodeEncodedWords } from '@/lib/mime'
+import type { SwipeAction } from '@/lib/preferences'
+import { cn } from '@/lib/utils'
+import type { ConversationInfo } from './list-state'
+
+/** A touch held this long ticks the row (spec 019 R8). */
+const LONG_PRESS_MS = 500
+/** Moving further than this before then cancels the long press. */
+const LONG_PRESS_SLOP_PX = 10
+/** A swipe (spec 020 R11) is horizontal once it moves this far sideways before moving
+ * this far up or down; otherwise the list scrolls. */
+const SWIPE_LOCK_PX = 10
+/** A swipe past this share of the row's width runs its action on release. */
+const SWIPE_COMMIT_RATIO = 0.3
+
+/** What a swipe to one side does: the preference's action and how to run it. */
+export interface RowSwipe {
+  action: Exclude<SwipeAction, 'none'>
+  run: () => void
+}
+
+export interface MessageRowProps {
+  /** `rowKey(rowFolder, message.uid)`. */
+  rowKey: string
+  message: MessageSummary
+  /** Set on a conversation row (specs/022): its people, count and states lead; `message`
+   * is its latest member. */
+  conversation?: ConversationInfo
+  /** Every connected mailbox's address, lower-cased: shown as `me` among the people. */
+  ownAddresses?: string[]
+  /** The folder this particular message actually lives in (always `folder` for a
+   * normal row, but the result's own folder for a search row, which can differ). */
+  rowFolder: string
+  /** False in Sent and Drafts: the row always renders as read. */
+  showsReadState: boolean
+  /** When provided, renders a small badge naming the source folder (only meaningful
+   * for an all-folders search). */
+  folderLabel: string | undefined
+  /** This row is the open message. */
+  isSelected: boolean
+  /** This row's checkbox is checked. */
+  isChecked: boolean
+  /** Number of checked rows across the list (bulk mode when above zero). */
+  selectionSize: number
+  /** This row's button is the roving-tabindex target. */
+  isActive: boolean
+  onToggleSelected: (rowFolder: string, uid: number, shiftKey: boolean) => void
+  registerButton: (rowKey: string, el: HTMLButtonElement | null) => void
+  onFocusRow: (rowKey: string) => void
+  onKeyDown: (event: React.KeyboardEvent<HTMLButtonElement>) => void
+  onSelectMessage: (message: MessageSummary, folder: string) => void
+  /** A touch swipe to the left/right (spec 020 R11); `null` = no swipe that side. */
+  swipeLeft?: RowSwipe | null
+  swipeRight?: RowSwipe | null
+}
+
+/** Shared row markup for both the normal accumulated folder list and rendered
+ * `SearchResult`s — every action handler acts on `rowFolder`, so the right mailbox is
+ * used regardless of which list produced the row. */
+export function MessageRow({
+  rowKey,
+  message,
+  conversation,
+  ownAddresses,
+  rowFolder,
+  showsReadState,
+  folderLabel,
+  isSelected,
+  isChecked,
+  selectionSize,
+  isActive,
+  onToggleSelected,
+  registerButton,
+  onFocusRow,
+  onKeyDown,
+  onSelectMessage,
+  swipeLeft = null,
+  swipeRight = null,
+}: MessageRowProps) {
+  const clock = useClock()
+  const senderPictures = usePreference('senderPictures')
+  const previewLine = usePreference('previewLine')
+  const isUnread = showsReadState && (conversation ? conversation.unread : !message.flags.includes('\\Seen'))
+  const isFlagged = conversation ? conversation.flagged : message.flags.includes('\\Flagged')
+  const hasAttachments = conversation ? conversation.hasAttachments : message.hasAttachments
+  const flags = message.flags.map((flag) => flag.toLowerCase())
+  const isAnswered = flags.includes('\\answered')
+  // Imapio sets `$Forwarded`; other clients use either keyword (spec 018 R6).
+  const isForwarded = flags.includes('$forwarded') || flags.includes('forwarded')
+  const sender = message.envelope.from[0]
+  // No name (or a blank one) → the address.
+  const from = conversation
+    ? participantsLabel(conversation.participants, ownAddresses ?? [])
+    : (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
+  const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date, clock) : ''
+  const subjectLabel = message.envelope.subject || '(no subject)'
+
+  // Long press to select on touch (spec 019 R8): a held touch ticks the row and the
+  // click that follows it is dropped; while anything is ticked, a tap toggles instead
+  // of opening. The mouse keeps click-to-open; keyboard activation (`detail === 0`)
+  // always opens.
+  const press = useRef<{ timer: number; x: number; y: number; cancelOnScroll: () => void } | null>(null)
+  const lastPointerType = useRef<string>('mouse')
+  const suppressClick = useRef(false)
+  function cancelPress() {
+    const current = press.current
+    if (!current) return
+    press.current = null
+    window.clearTimeout(current.timer)
+    document.removeEventListener('scroll', current.cancelOnScroll, true)
+  }
+  useEffect(() => cancelPress, [])
+
+  // Swipes (spec 020 R11): touch only, never while rows are ticked. The row follows the
+  // finger by transform only and snaps back; the action's icon shows behind it.
+  const swipeEnabled = selectionSize === 0 && (swipeLeft !== null || swipeRight !== null)
+  const liRef = useRef<HTMLLIElement>(null)
+  const slideRef = useRef<HTMLDivElement>(null)
+  const swipe = useRef<{ x: number; y: number; width: number; horizontal: boolean; run: (() => void) | null } | null>(
+    null,
+  )
+  // Which swipe shows behind the row, and whether letting go now runs it.
+  const [swipeShown, setSwipeShown] = useState<{ side: 'left' | 'right'; armed: boolean } | null>(null)
+
+  function slideTo(px: number, animate: boolean) {
+    const slide = slideRef.current
+    if (!slide) return
+    // The class's transition animates the snap back; a drag follows the finger at once.
+    slide.style.transition = animate ? '' : 'none'
+    slide.style.transform = px === 0 ? '' : `translateX(${px}px)`
+  }
+
+  function endSwipe(commit: boolean) {
+    const current = swipe.current
+    swipe.current = null
+    if (!current?.horizontal) return
+    slideTo(0, true)
+    setSwipeShown(null)
+    if (commit) current.run?.()
+  }
+
+  function handleSwipeMove(event: React.PointerEvent<HTMLButtonElement>) {
+    const current = swipe.current
+    if (!current) return
+    const dx = event.clientX - current.x
+    const dy = event.clientY - current.y
+    if (!current.horizontal) {
+      // Vertical first: the list scrolls and this is no swipe.
+      if (Math.abs(dy) >= SWIPE_LOCK_PX && Math.abs(dx) < SWIPE_LOCK_PX) {
+        swipe.current = null
+        return
+      }
+      if (Math.abs(dx) < SWIPE_LOCK_PX) return
+      current.horizontal = true
+      cancelPress()
+      suppressClick.current = true
+    }
+    const side = dx < 0 ? 'left' : 'right'
+    const target = side === 'left' ? swipeLeft : swipeRight
+    const armed = target !== null && Math.abs(dx) >= current.width * SWIPE_COMMIT_RATIO
+    current.run = armed ? target.run : null
+    slideTo(target === null ? 0 : dx, false)
+    setSwipeShown((shown) =>
+      target === null
+        ? null
+        : shown?.side === side && shown.armed === armed
+          ? shown
+          : { side, armed },
+    )
+  }
+
+  function handlePointerDown(event: React.PointerEvent<HTMLButtonElement>) {
+    lastPointerType.current = event.pointerType
+    suppressClick.current = false
+    cancelPress()
+    swipe.current = null
+    if (swipeEnabled && event.pointerType === 'touch' && event.isPrimary) {
+      const width = liRef.current?.getBoundingClientRect().width ?? 0
+      swipe.current = { x: event.clientX, y: event.clientY, width, horizontal: false, run: null }
+    }
+    if (event.pointerType === 'mouse' || !event.isPrimary) return
+    const cancelOnScroll = () => cancelPress()
+    document.addEventListener('scroll', cancelOnScroll, { capture: true, passive: true })
+    const timer = window.setTimeout(() => {
+      cancelPress()
+      suppressClick.current = true
+      if (!isChecked) onToggleSelected(rowFolder, message.uid, false)
+      navigator.vibrate?.(10)
+    }, LONG_PRESS_MS)
+    press.current = { timer, x: event.clientX, y: event.clientY, cancelOnScroll }
+  }
+
+  function handlePointerMove(event: React.PointerEvent<HTMLButtonElement>) {
+    handleSwipeMove(event)
+    const current = press.current
+    if (!current) return
+    if (Math.hypot(event.clientX - current.x, event.clientY - current.y) > LONG_PRESS_SLOP_PX) cancelPress()
+  }
+
+  const toggleFromCheckbox = (_checked: boolean, eventDetails: CheckboxPrimitive.Root.ChangeEventDetails) =>
+    onToggleSelected(
+      rowFolder,
+      message.uid,
+      'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
+    )
+  const checkboxLabel = `Select ${conversation && conversation.count > 1 ? 'conversation' : 'message'} from ${from}: ${subjectLabel}`
+
+  function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
+    if (suppressClick.current) {
+      suppressClick.current = false
+      return
+    }
+    const byTouch = event.detail > 0 && lastPointerType.current !== 'mouse'
+    if (byTouch && selectionSize > 0) {
+      onToggleSelected(rowFolder, message.uid, false)
+      return
+    }
+    onSelectMessage(message, rowFolder)
+  }
+
+  const shownSwipe = swipeShown === null ? null : swipeShown.side === 'left' ? swipeLeft : swipeRight
+
+  return (
+    <li
+      ref={liRef}
+      className="group relative overflow-hidden pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      data-row-key={rowKey}
+    >
+      {swipeShown !== null && shownSwipe !== null && (
+        <div
+          aria-hidden="true"
+          className={cn(
+            'absolute inset-0 flex items-center px-6 transition-colors',
+            swipeShown.side === 'left' ? 'justify-end' : 'justify-start',
+            swipeShown.armed ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
+          )}
+        >
+          <SwipeIcon
+            action={shownSwipe.action}
+            unread={conversation ? conversation.unread : !message.flags.includes('\\Seen')}
+            flagged={isFlagged}
+          />
+        </div>
+      )}
+      {/* What a swipe moves: the card, on an opaque layer over the swipe's icon. */}
+      <div ref={slideRef} className="relative bg-background transition-transform">
+      {/* The card: checkbox, avatar, and text all live inside this one highlighted
+          container, so hover/selected background covers the whole row rather than
+          stopping short of the checkbox — previously the checkbox sat outside the
+          card's own hover background as a visually disconnected sibling. */}
+      <div
+        className={cn(
+          // Compact (spec 020 R3): two lines, no snippet, tighter padding; about 48 px.
+          'flex items-start gap-2 px-2 py-2 transition-colors compact:py-1',
+          // Keyboard focus (spec 020 R13): a quiet 1 px outline inside the row, only for
+          // :focus-visible and never on the open row, whose own style already marks it
+          // (a key pressed after a click would otherwise outline the clicked row).
+          !isSelected && 'outline-ring has-[>button:focus-visible]:outline-1 has-[>button:focus-visible]:-outline-offset-1',
+          // One open style: `muted` plus a foreground bar on its leading edge. Hover is
+          // lighter than that, unread lighter still. A ticked row takes a `primary` tint
+          // (the checkbox's own colour) over any of these; open and ticked keeps the bar.
+          isSelected && 'shadow-[inset_3px_0_0_var(--foreground)]',
+          isChecked
+            ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/20 dark:hover:bg-primary/25'
+            : isSelected
+              ? 'bg-muted'
+              : cn('hover:bg-muted/60', isUnread && 'bg-muted/35'),
+        )}
+      >
+        {/* The avatar doubles as the row's select control (spec 020 R13). Hovering the
+            avatar itself (not the row) turns it into the checkbox: the circle squares and
+            the initials fade, so moving the mouse down the list changes nothing and no
+            row flickers. Ticked rows, and every row while any are ticked (selection
+            mode), show the checkbox square: a check, or empty. On touch the square keeps
+            the initials (spec 019 R8); a tap on it ticks. */}
+        {senderPictures ? (
+          <CheckboxPrimitive.Root
+            checked={isChecked}
+            onCheckedChange={toggleFromCheckbox}
+            aria-label={checkboxLabel}
+            // Skipped by sequential Tab navigation on purpose — every row would
+            // otherwise add its own checkbox as a second Tab stop, undermining the
+            // one-stop-per-row roving tabindex on the button below. Still fully
+            // operable: a click/tap works regardless of tabIndex, and the X shortcut
+            // (global, `App.tsx`, through the list's `rowAction`) toggles the focused
+            // row's own selection without ever needing to reach the checkbox directly.
+            tabIndex={-1}
+            // `size-8` never changes. On a coarse pointer an invisible `before:` square
+            // 10px out on every side makes the tap target 52px, spec 015 FR-007.
+            className={cn(
+              'group/avatar relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,background-color,color] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-3 focus-visible:ring-ring dark:after:mix-blend-lighten',
+              isChecked || selectionSize > 0
+                ? 'rounded-lg after:rounded-lg'
+                : 'rounded-full after:rounded-full pointer-fine:hover:rounded-lg pointer-fine:hover:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
+              isChecked
+                ? 'bg-primary text-primary-foreground after:border-border'
+                : 'bg-muted text-muted-foreground after:border-border',
+            )}
+          >
+            {isChecked ? (
+              <CheckIcon className="size-3.5" />
+            ) : (
+              <span
+                className={cn(
+                  'transition-opacity',
+                  // In selection mode unticked rows show the empty checkbox square (the
+                  // open row keeps its initials, spec 019); otherwise only hovering the
+                  // avatar itself does.
+                  selectionSize > 0 && !isSelected ? 'opacity-0' : 'pointer-fine:group-hover/avatar:opacity-0',
+                )}
+              >
+                {formatInitials(from)}
+              </span>
+            )}
+          </CheckboxPrimitive.Root>
+        ) : (
+          // Sender pictures off (spec 020 R11): a plain checkbox in the first line's
+          // height. Fine pointers show it on hover or focus; coarse pointers tick by
+          // long press and show it in selection mode.
+          <span
+            className={cn(
+              'flex h-5 shrink-0 items-center px-1',
+              !isChecked &&
+                selectionSize === 0 &&
+                'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:hidden',
+            )}
+          >
+            <Checkbox
+              checked={isChecked}
+              onCheckedChange={toggleFromCheckbox}
+              aria-label={checkboxLabel}
+              // Not a Tab stop, like the avatar: "x" toggles the focused row.
+              tabIndex={-1}
+            />
+          </span>
+        )}
+        <button
+          type="button"
+          ref={(el) => registerButton(rowKey, el)}
+          // Roving tabindex (Alex/Sam personas: no keyboard list navigation existed
+          // at all) — exactly one row is a normal Tab stop at a time; ArrowUp/Down/
+          // Home/End move both `activeRowKey` and real focus together, see
+          // `handleRowKeyDown` in `list.tsx`.
+          tabIndex={isActive ? 0 : -1}
+          data-row-open=""
+          onFocus={() => onFocusRow(rowKey)}
+          onKeyDown={onKeyDown}
+          onPointerDown={handlePointerDown}
+          onPointerMove={handlePointerMove}
+          onPointerUp={() => {
+            cancelPress()
+            endSwipe(true)
+          }}
+          onPointerCancel={() => {
+            cancelPress()
+            endSwipe(false)
+          }}
+          onPointerLeave={cancelPress}
+          // The browser's own long-press menu would cover the tick.
+          onContextMenu={(event) => {
+            if (lastPointerType.current !== 'mouse') event.preventDefault()
+          }}
+          onClick={handleClick}
+          aria-current={isSelected ? 'true' : undefined}
+          className={cn(
+            'flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none',
+            // The browser keeps vertical scrolling; sideways moves come here as a swipe.
+            swipeEnabled && 'pointer-coarse:touch-pan-y',
+          )}
+        >
+          <span className="flex min-w-0 flex-1 flex-col gap-0.5 compact:gap-0">
+            {/* Sender above subject (not below it) — matches every mail client's
+                own convention for "who is this from" being the first thing read. */}
+            <span className="flex w-full items-center gap-1.5">
+              {isUnread && (
+                <span
+                  role="img"
+                  aria-label="Unread"
+                  className="inline-block size-2 shrink-0 rounded-full bg-foreground"
+                />
+              )}
+              {/* The count sits right after the names: they truncate, it stays. */}
+              <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
+                <span
+                  title={from}
+                  className={cn('min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
+                >
+                  {from}
+                </span>
+                {conversation && conversation.count > 1 && (
+                  <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
+                    <span aria-hidden>{conversation.count}</span>
+                    <span className="sr-only">{`${conversation.count} messages`}</span>
+                  </span>
+                )}
+              </span>
+              {folderLabel && (
+                <span className="shrink-0 rounded bg-muted px-1.5 py-0.5 text-xs font-medium text-muted-foreground">
+                  {folderLabel}
+                </span>
+              )}
+              {hasAttachments && (
+                <PaperclipIcon
+                  className="size-3.5 shrink-0 text-muted-foreground"
+                  aria-label="Has attachments"
+                />
+              )}
+              {isAnswered && (
+                <ReplyIcon role="img" aria-label="Answered" className="size-3.5 shrink-0 text-muted-foreground" />
+              )}
+              {isForwarded && (
+                <ForwardIcon role="img" aria-label="Forwarded" className="size-3.5 shrink-0 text-muted-foreground" />
+              )}
+              {dateLabel && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>}
+            </span>
+            <span
+              title={subjectLabel}
+              className={cn('w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+            >
+              {subjectLabel}
+            </span>
+            {!previewLine ? null : message.previewPending ? (
+              // The preview is on its way (deferred previews, specs/010): hold its
+              // line so the row does not grow when it arrives.
+              <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
+            ) : (
+              message.snippet && (
+                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+              )
+            )}
+          </span>
+        </button>
+      </div>
+      </div>
+    </li>
+  )
+}
+
+/** A conversation's people (specs/022 contracts/ui.md): first names, else addresses,
+ * the person's own addresses as `me` and last. */
+function participantsLabel(participants: ConversationInfo['participants'], ownAddresses: string[]): string {
+  const own = new Set(ownAddresses)
+  const others: string[] = []
+  let includesMe = false
+  for (const participant of participants) {
+    if (own.has(participant.address.trim().toLowerCase())) {
+      includesMe = true
+      continue
+    }
+    const name = participant.name ? decodeEncodedWords(participant.name).trim() : ''
+    others.push(name ? name.split(/\s+/)[0].replace(/[,;]$/, '') : participant.address)
+  }
+  if (includesMe) others.push('me')
+  return others.join(', ') || '(unknown sender)'
+}
+
+/** The icon behind a swiped row: what letting go will do. */
+function SwipeIcon({ action, unread, flagged }: { action: RowSwipe['action']; unread: boolean; flagged: boolean }) {
+  const className = 'size-5'
+  switch (action) {
+    case 'archive':
+      return <ArchiveIcon className={className} />
+    case 'delete':
+      return <Trash2Icon className={className} />
+    case 'read':
+      return unread ? <MailOpenIcon className={className} /> : <MailIcon className={className} />
+    case 'flag':
+      return flagged ? <FlagOffIcon className={className} /> : <FlagIcon className={className} />
+  }
+}

@@ -95,3 +95,14 @@ func TestCapabilities_ErrorPaths(t *testing.T) {
 		}
 	})
 }
+
+func TestExtensionsFromGreeting(t *testing.T) {
+	ext := extensionsFromData([]string{
+		`"IMPLEMENTATION" "Example Sieve"`,
+		`"SIEVE" "fileinto vacation date relational"`,
+		`"STARTTLS"`,
+	})
+	if !ext.Has("vacation") || !ext.Has("Date") || !ext.Has("relational") || ext.Has("include") {
+		t.Errorf("extensions = %q", ext)
+	}
+}

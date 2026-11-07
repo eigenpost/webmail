@@ -2,8 +2,10 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import {
   activateScript,
   addAccount,
+  addAccountByEmail,
   adminDisableTwoFactor,
   ApiError,
+  authorizedFetch,
   BULK_ACTION_MAX_TARGETS,
   bulkMessageAction,
   completeTwoFactorLogin,
@@ -13,7 +15,7 @@ import {
   deleteScript,
   DEACTIVATE_ALL_SCRIPT_NAME,
   disableTwoFactor,
-  emptyTrash,
+  downloadAuthorizedFile,
   enrollTwoFactor,
   fetchBodyPartUrl,
   getAccessToken,
@@ -21,8 +23,11 @@ import {
   getSession,
   listAccounts,
   listFolders,
+  fetchPreviews,
   listMessages,
+  listMessagesByUid,
   listRecoveryActions,
+  listTrustedSenders,
   listScripts,
   login,
   logout,
@@ -32,15 +37,21 @@ import {
   regenerateRecoveryCodes,
   removeAccount,
   renameFolder,
+  saveDraft,
   searchMessages,
   sendMessage,
   setAccessToken,
+  setConnectionReporter,
+  setImapioReporter,
   setMessageFlags,
   setSessionRefreshHandlers,
+  trustSender,
+  untrustSender,
   subscribeFolder,
   unsubscribeFolder,
   updateAccountCredentials,
   verifyTwoFactor,
+  type ConnectionReport,
 } from '@/lib/api'
 import type {
   AccountConfigRequest,
@@ -91,6 +102,7 @@ describe('api.ts', () => {
           uidValidity: 12345,
           exists: 42,
           unseen: 3,
+          uidNext: 1,
         },
       ]
       const specialFolders = { trash: 'Trash', archive: null }
@@ -112,6 +124,7 @@ describe('api.ts', () => {
         uidValidity: 123,
         exists: 0,
         unseen: 0,
+        uidNext: 1,
       }
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, created))
 
@@ -127,7 +140,7 @@ describe('api.ts', () => {
 
     it('sends a non-empty parent for a nested folder', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(201, { name: 'Receipts/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0 }),
+        jsonResponse(201, { name: 'Receipts/2026', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }),
       )
 
       await createFolder('acct-1', 'Receipts', '2026', BASE_URL)
@@ -258,7 +271,7 @@ describe('api.ts', () => {
     it('sends a PATCH with the add/remove flag arrays to the percent-encoded folder URL', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
-      await setMessageFlags('acct-1', 'Sub Folder', 991, ['\\Seen'], [], BASE_URL)
+      await setMessageFlags('acct-1', 'Sub Folder', 991, ['\\Seen'], [], undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(
         `${BASE_URL}/api/v1/accounts/acct-1/folders/Sub%20Folder/messages/991/flags`,
@@ -273,7 +286,7 @@ describe('api.ts', () => {
     it('throws a distinguishable ApiError for not_found', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'gone' }))
 
-      await expect(setMessageFlags('acct-1', 'INBOX', 991, [], ['\\Seen'], BASE_URL)).rejects.toMatchObject({
+      await expect(setMessageFlags('acct-1', 'INBOX', 991, [], ['\\Seen'], undefined, BASE_URL)).rejects.toMatchObject({
         status: 404,
         code: 'not_found',
       })
@@ -286,7 +299,7 @@ describe('api.ts', () => {
         new Response(JSON.stringify({ newUid: 1042 }), { status: 200 }),
       )
 
-      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/991/move`, {
         method: 'POST',
@@ -299,7 +312,7 @@ describe('api.ts', () => {
     it('returns a null newUid when the server does not support UIDPLUS', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: null }), { status: 200 }))
 
-      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)
 
       expect(result).toEqual({ newUid: null })
     })
@@ -307,7 +320,7 @@ describe('api.ts', () => {
     it('throws a distinguishable ApiError for imap_unavailable', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
 
-      await expect(moveMessage('acct-1', 'INBOX', 991, 'Trash', BASE_URL)).rejects.toMatchObject({
+      await expect(moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)).rejects.toMatchObject({
         status: 502,
         code: 'imap_unavailable',
       })
@@ -318,7 +331,7 @@ describe('api.ts', () => {
     it('sends a POST with destFolder to the percent-encoded folder/uid copy URL and returns newUid', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: 17 }), { status: 200 }))
 
-      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/991/copy`, {
         method: 'POST',
@@ -331,7 +344,7 @@ describe('api.ts', () => {
     it('returns a null newUid when the server does not support UIDPLUS', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: null }), { status: 200 }))
 
-      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', undefined, BASE_URL)
 
       expect(result).toEqual({ newUid: null })
     })
@@ -339,7 +352,7 @@ describe('api.ts', () => {
     it('percent-encodes the folder name in the request URL', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(JSON.stringify({ newUid: 1 }), { status: 200 }))
 
-      await copyMessage('acct-1', 'Sub Folder', 7, 'Receipts', BASE_URL)
+      await copyMessage('acct-1', 'Sub Folder', 7, 'Receipts', undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(expect.stringContaining('Sub%20Folder'), expect.anything())
     })
@@ -347,7 +360,7 @@ describe('api.ts', () => {
     it('throws a distinguishable ApiError for imap_unavailable', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
 
-      await expect(copyMessage('acct-1', 'INBOX', 991, 'Receipts', BASE_URL)).rejects.toMatchObject({
+      await expect(copyMessage('acct-1', 'INBOX', 991, 'Receipts', undefined, BASE_URL)).rejects.toMatchObject({
         status: 502,
         code: 'imap_unavailable',
       })
@@ -358,7 +371,7 @@ describe('api.ts', () => {
     it('sends a POST with no body to the trash permanent-delete URL', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
-      await permanentlyDeleteMessage('acct-1', 42, BASE_URL)
+      await permanentlyDeleteMessage('acct-1', 42, undefined, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/messages/42/permanent-delete`, {
         method: 'POST',
@@ -370,39 +383,99 @@ describe('api.ts', () => {
         jsonResponse(404, { error: 'unsupported_extension', message: 'no trash' }),
       )
 
-      await expect(permanentlyDeleteMessage('acct-1', 42, BASE_URL)).rejects.toMatchObject({
+      await expect(permanentlyDeleteMessage('acct-1', 42, undefined, BASE_URL)).rejects.toMatchObject({
         status: 404,
         code: 'unsupported_extension',
       })
     })
   })
 
-  describe('emptyTrash', () => {
-    it('sends a POST with no body to the trash empty URL', async () => {
+  // specs/012 contracts/message-identity.md: actions carry the folder's uidValidity.
+  describe('uidValidity on message actions', () => {
+    function sentBody(): unknown {
+      const init = vi.mocked(fetch).mock.calls[0][1]
+      return init?.body === undefined ? undefined : JSON.parse(init.body as string)
+    }
+
+    it('setMessageFlags sends uidValidity next to add/remove', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await setMessageFlags('acct-1', 'INBOX', 991, ['\\Seen'], [], 7, BASE_URL)
+      expect(sentBody()).toEqual({ add: ['\\Seen'], remove: [], uidValidity: 7 })
+    })
 
-      await emptyTrash('acct-1', BASE_URL)
+    it('setMessageFlags omits uidValidity when not given', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await setMessageFlags('acct-1', 'INBOX', 991, ['\\Seen'], [], undefined, BASE_URL)
+      expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBe(JSON.stringify({ add: ['\\Seen'], remove: [] }))
+    })
 
-      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/empty`, {
+    it('moveMessage sends uidValidity and returns the destination uidValidity', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { newUid: 1042, uidValidity: 9 }))
+      const result = await moveMessage('acct-1', 'INBOX', 991, 'Trash', 7, BASE_URL)
+      expect(sentBody()).toEqual({ destFolder: 'Trash', uidValidity: 7 })
+      expect(result).toEqual({ newUid: 1042, uidValidity: 9 })
+    })
+
+    it('moveMessage omits uidValidity when not given', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { newUid: null }))
+      await moveMessage('acct-1', 'INBOX', 991, 'Trash', undefined, BASE_URL)
+      expect(vi.mocked(fetch).mock.calls[0][1]?.body).toBe(JSON.stringify({ destFolder: 'Trash' }))
+    })
+
+    it('copyMessage sends uidValidity and returns the destination uidValidity', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { newUid: 17, uidValidity: 3 }))
+      const result = await copyMessage('acct-1', 'INBOX', 991, 'Receipts', 7, BASE_URL)
+      expect(sentBody()).toEqual({ destFolder: 'Receipts', uidValidity: 7 })
+      expect(result).toEqual({ newUid: 17, uidValidity: 3 })
+    })
+
+    it('permanentlyDeleteMessage sends {uidValidity} as a JSON body', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+      await permanentlyDeleteMessage('acct-1', 42, 7, BASE_URL)
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/trash/messages/42/permanent-delete`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uidValidity: 7 }),
       })
     })
 
-    it('resolves successfully even when Trash is already empty (204 no-op)', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
-
-      await expect(emptyTrash('acct-1', BASE_URL)).resolves.toBeUndefined()
-    })
-
-    it('throws a distinguishable ApiError for unsupported_extension when Trash cannot be resolved', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(404, { error: 'unsupported_extension', message: 'no trash' }),
+    it('bulkMessageAction sends uidValidity per target and omits it where not given', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+      await bulkMessageAction(
+        'acct-1',
+        {
+          action: 'move',
+          targets: [
+            { folder: 'INBOX', uid: 101, uidValidity: 7 },
+            { folder: 'Receipts', uid: 55 },
+          ],
+          destFolder: 'Archive',
+        },
+        BASE_URL,
       )
-
-      await expect(emptyTrash('acct-1', BASE_URL)).rejects.toMatchObject({
-        status: 404,
-        code: 'unsupported_extension',
+      expect(sentBody()).toEqual({
+        action: 'move',
+        targets: [{ folder: 'INBOX', uid: 101, uidValidity: 7 }, { folder: 'Receipts', uid: 55 }],
+        destFolder: 'Archive',
       })
+      expect(vi.mocked(fetch).mock.calls[0][1]?.body).not.toContain('"uid":55,"uidValidity"')
+    })
+
+    it('a stale uidValidity is a distinguishable 409 uid_validity_changed', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'uid_validity_changed', message: 'folder changed; reload' }),
+      )
+      await expect(setMessageFlags('acct-1', 'INBOX', 991, ['\\Seen'], [], 7, BASE_URL)).rejects.toMatchObject({
+        status: 409,
+        code: 'uid_validity_changed',
+      })
+    })
+
+    it('searchMessages returns each result with its uidValidity', async () => {
+      const results = [{ folder: 'Archive', uidValidity: 4, message: { uid: 1 } }]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results }))
+      const response = await searchMessages('acct-1', { q: 'x', scope: 'all_folders' }, BASE_URL)
+      expect(response.results[0].uidValidity).toBe(4)
     })
   })
 
@@ -424,7 +497,7 @@ describe('api.ts', () => {
     ]
 
     it('includes limit and before query params when provided', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages }))
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages, uidValidity: 7 }))
 
       const result = await listMessages('acct-1', 'INBOX', { limit: 25, before: 100 }, BASE_URL)
 
@@ -432,16 +505,16 @@ describe('api.ts', () => {
         `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?limit=25&before=100`,
         {},
       )
-      expect(result).toEqual(messages)
+      expect(result).toEqual({ messages, uidValidity: 7 })
     })
 
     it('omits limit and before query params when not provided', async () => {
-      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages }))
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages, uidValidity: 7 }))
 
       const result = await listMessages('acct-1', 'INBOX', {}, BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages`, {})
-      expect(result).toEqual(messages)
+      expect(result).toEqual({ messages, uidValidity: 7 })
     })
 
     it('percent-encodes the folder name', async () => {
@@ -454,12 +527,92 @@ describe('api.ts', () => {
         {},
       )
     })
+
+    it('asks for deferred previews when deferPreviews is set', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages }))
+
+      await listMessages('acct-1', 'INBOX', { limit: 50, deferPreviews: true }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?limit=50&previews=deferred`,
+        {},
+      )
+    })
+  })
+
+  describe('listMessagesByUid', () => {
+    it('asks for the UIDs as a comma list in an encoded folder and returns uidValidity', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+
+      const result = await listMessagesByUid('acct-1', 'Sent Items/2026', [12, 7, 3], {}, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders/Sent%20Items%2F2026/messages?uids=12,7,3`,
+        {},
+      )
+      expect(result).toEqual({ messages: [], uidValidity: 9 })
+    })
+
+    it('asks for deferred previews when deferPreviews is set', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+
+      await listMessagesByUid('acct-1', 'INBOX', [5], { deferPreviews: true }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages?uids=5&previews=deferred`,
+        {},
+      )
+    })
+
+    it('passes the abort signal', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+      const controller = new AbortController()
+
+      await listMessagesByUid('acct-1', 'INBOX', [5], {}, BASE_URL, controller.signal)
+
+      expect(fetch).toHaveBeenCalledWith(expect.any(String), { signal: controller.signal })
+    })
+
+    it('rejects 0 or more than 100 UIDs without a request', async () => {
+      const many = Array.from({ length: 101 }, (_, i) => i + 1)
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], uidValidity: 9 }))
+
+      await expect(listMessagesByUid('acct-1', 'INBOX', [], {}, BASE_URL)).rejects.toThrow(Error)
+      await expect(listMessagesByUid('acct-1', 'INBOX', many, {}, BASE_URL)).rejects.toThrow(Error)
+      await expect(listMessagesByUid('acct-1', 'INBOX', many.slice(0, 100), {}, BASE_URL)).resolves.toBeDefined()
+      expect(fetch).toHaveBeenCalledTimes(1)
+    })
+  })
+
+  describe('fetchPreviews', () => {
+    it('POSTs the UIDs and returns the previews keyed by number', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { previews: { '3': 'three', '5': 'five' } }))
+
+      const result = await fetchPreviews('acct-1', 'Sent Items', [3, 4, 5], BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/folders/Sent%20Items/previews`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ uids: [3, 4, 5] }),
+      })
+      expect(result).toEqual({ 3: 'three', 5: 'five' })
+    })
+
+    it('throws ApiError on an error response', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: 'bad_request', message: 'uids' }))
+
+      await expect(fetchPreviews('acct-1', 'INBOX', [], BASE_URL)).rejects.toMatchObject({
+        status: 400,
+        code: 'bad_request',
+      })
+    })
   })
 
   describe('searchMessages', () => {
     const results: SearchResult[] = [
       {
         folder: 'INBOX',
+        uidValidity: 7,
         message: {
           uid: 42,
           envelope: {
@@ -531,11 +684,11 @@ describe('api.ts', () => {
 
     it('throws a distinguishable ApiError for reauth_required', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(
-        jsonResponse(401, { error: 'reauth_required', message: 'expired' }),
+        jsonResponse(409, { error: 'reauth_required', message: 'expired' }),
       )
 
       await expect(searchMessages('acct-1', { q: 'invoice' }, BASE_URL)).rejects.toMatchObject({
-        status: 401,
+        status: 409,
         code: 'reauth_required',
       })
     })
@@ -701,7 +854,7 @@ describe('api.ts', () => {
   describe('error handling', () => {
     it.each([
       ['imap_unavailable', 502],
-      ['reauth_required', 401],
+      ['reauth_required', 409],
       ['unsupported_extension', 404],
       ['not_found', 404],
     ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -742,6 +895,8 @@ describe('api.ts', () => {
         accepted: ['them@example.com'],
         rejected: {},
         messageId: '<abc@imapio>',
+        sentCopy: 'saved',
+        draftRemoved: null,
       }
     }
 
@@ -750,6 +905,8 @@ describe('api.ts', () => {
         accepted: ['good@example.com'],
         rejected: { 'bad@example.com': '550 no such user' },
         messageId: '<def@imapio>',
+        sentCopy: 'saved',
+        draftRemoved: null,
       }
     }
 
@@ -808,6 +965,41 @@ describe('api.ts', () => {
       expect(decodedBytes).toEqual(Array.from(attachmentBytes))
     })
 
+    it('sends the reply/forward fields of specs/018; a draft of the same leaves out origin', async () => {
+      const ref = { folder: 'INBOX', uid: 42, uidValidity: 7 }
+      const message = {
+        from: 'alice@example.com',
+        to: ['bob@example.net'],
+        subject: 'Fwd: Lunch',
+        inReplyTo: '<a@example.net>',
+        references: ['<r1@example.net>', '<a@example.net>'],
+        origin: { ...ref, action: 'forward' as const },
+        attachOriginal: ref,
+      }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { ...fullAcceptResponse(), originMarked: true }))
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, { uid: 3, folder: 'Drafts' }))
+
+      const sent = await sendMessage('acct-1', message, BASE_URL)
+      await saveDraft('acct-1', message, BASE_URL)
+
+      expect(sent.originMarked).toBe(true)
+      const [sendBody, draftBody] = vi
+        .mocked(fetch)
+        .mock.calls.map(([, init]) => JSON.parse(init?.body as string) as Record<string, unknown>)
+      expect(sendBody).toMatchObject({
+        inReplyTo: '<a@example.net>',
+        references: ['<r1@example.net>', '<a@example.net>'],
+        origin: { folder: 'INBOX', uid: 42, uidValidity: 7, action: 'forward' },
+        attachOriginal: ref,
+      })
+      expect(draftBody).toMatchObject({
+        inReplyTo: '<a@example.net>',
+        references: ['<r1@example.net>', '<a@example.net>'],
+        attachOriginal: ref,
+      })
+      expect(draftBody).not.toHaveProperty('origin')
+    })
+
     it('resolves (not throws) on a 200 full-accept response', async () => {
       const response = fullAcceptResponse()
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, response))
@@ -829,7 +1021,7 @@ describe('api.ts', () => {
 
     it.each([
       ['imap_unavailable', 502],
-      ['reauth_required', 401],
+      ['reauth_required', 409],
       ['send_rejected', 422],
       ['invalid_request', 400],
     ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -860,6 +1052,17 @@ describe('api.ts', () => {
 
         expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`, {})
         expect(result).toEqual(scripts)
+      })
+
+      it('passes the abort signal to fetch', async () => {
+        vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { scripts: [] }))
+        const controller = new AbortController()
+
+        await listScripts('acct-1', BASE_URL, controller.signal)
+
+        expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`, {
+          signal: controller.signal,
+        })
       })
     })
 
@@ -935,7 +1138,7 @@ describe('api.ts', () => {
 
       it.each([
         ['imap_unavailable', 502],
-        ['reauth_required', 401],
+        ['reauth_required', 409],
         ['unsupported_extension', 404],
         ['sieve_not_configured', 404],
       ] as const)('maps %s (%d) to a typed ApiError', async (code, status) => {
@@ -1038,13 +1241,7 @@ describe('api.ts', () => {
   })
 
   describe('login', () => {
-    const request: LoginRequest = {
-      imapHost: 'imap.example.com',
-      imapPort: 993,
-      imapTlsMode: 'tls',
-      imapUsername: 'alice@example.com',
-      imapPassword: 'hunter2',
-    }
+    const request: LoginRequest = { email: 'alice@example.com', password: 'hunter2' }
 
     it('POSTs the request with credentials: include and parses an "ok" result', async () => {
       const result: LoginResult = {
@@ -1062,6 +1259,10 @@ describe('api.ts', () => {
         credentials: 'include',
         headers: { 'Content-Type': 'application/json' },
         body: JSON.stringify(request),
+      })
+      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({
+        email: 'alice@example.com',
+        password: 'hunter2',
       })
       expect(returned).toEqual(result)
     })
@@ -1095,6 +1296,48 @@ describe('api.ts', () => {
         status: 502,
         code: 'imap_unavailable',
       })
+    })
+
+    it('reads Retry-After into retryAfterSeconds on 429 too_many_attempts', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'too_many_attempts', message: 'too many attempts' }), {
+          status: 429,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '120' },
+        }),
+      )
+
+      await expect(login(request, BASE_URL)).rejects.toMatchObject({
+        status: 429,
+        code: 'too_many_attempts',
+        retryAfterSeconds: 120,
+      })
+    })
+
+    it('leaves retryAfterSeconds undefined on a 429 without Retry-After', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(429, { error: 'too_many_attempts', message: 'too many attempts' }),
+      )
+
+      const err = await login(request, BASE_URL).catch((caught: unknown) => caught)
+
+      expect(err).toBeInstanceOf(ApiError)
+      expect(err).toMatchObject({ status: 429, code: 'too_many_attempts' })
+      expect((err as ApiError).retryAfterSeconds).toBeUndefined()
+    })
+
+    it('leaves retryAfterSeconds undefined when a non-429 carries Retry-After', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response(JSON.stringify({ error: 'imap_unavailable', message: 'server unreachable' }), {
+          status: 502,
+          headers: { 'Content-Type': 'application/json', 'Retry-After': '120' },
+        }),
+      )
+
+      const err = await login(request, BASE_URL).catch((caught: unknown) => caught)
+
+      expect(err).toBeInstanceOf(ApiError)
+      expect(err).toMatchObject({ status: 502, code: 'imap_unavailable' })
+      expect((err as ApiError).retryAfterSeconds).toBeUndefined()
     })
   })
 
@@ -1155,7 +1398,7 @@ describe('api.ts', () => {
     it('GETs with a bearer Authorization header and parses accounts from a 200 response', async () => {
       const accounts: AccountListItem[] = [
         { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-        { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
+        { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'needs_update' },
       ]
       setAccessToken('token-abc')
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { accounts }))
@@ -1171,8 +1414,8 @@ describe('api.ts', () => {
 
   describe('addAccount', () => {
     const cfg: AccountConfigRequest = {
-      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'hunter2' },
-      smtp: { host: 'mail.hobby.example', port: 587, tlsMode: 'starttls', username: 'alice@hobby.example', secret: 'hunter2' },
+      imap: { host: 'mail.example.org', port: 993, tlsMode: 'tls', username: 'alice@example.org', secret: 'hunter2' },
+      smtp: { host: 'mail.example.org', port: 587, tlsMode: 'starttls', username: 'alice@example.org', secret: 'hunter2' },
       sieve: null,
     }
 
@@ -1180,7 +1423,7 @@ describe('api.ts', () => {
       setAccessToken('token-abc')
       const created: AccountListItem = {
         id: 'acct-2',
-        imapUsername: 'alice@hobby.example',
+        imapUsername: 'alice@example.org',
         isPrimary: false,
         credentialStatus: 'ok',
       }
@@ -1205,6 +1448,43 @@ describe('api.ts', () => {
         status: 422,
         code: 'invalid_account',
       })
+    })
+  })
+
+  describe('addAccountByEmail', () => {
+    it('POSTs {email, password} with a bearer Authorization header and parses the created account', async () => {
+      setAccessToken('token-abc')
+      const created: AccountListItem = {
+        id: 'acct-3',
+        imapUsername: 'bob@example.org',
+        isPrimary: false,
+        credentialStatus: 'ok',
+      }
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(201, created))
+
+      const result = await addAccountByEmail({ email: 'bob@example.org', password: 'hunter2' }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: 'Bearer token-abc' },
+        body: JSON.stringify({ email: 'bob@example.org', password: 'hunter2' }),
+      })
+      expect(JSON.parse(String(vi.mocked(fetch).mock.calls[0][1]?.body))).toEqual({
+        email: 'bob@example.org',
+        password: 'hunter2',
+      })
+      expect(result).toEqual(created)
+    })
+
+    it.each([
+      ['account_not_allowed', 403],
+      ['discovery_failed', 422],
+    ] as const)('throws ApiError %s (%d)', async (code, status) => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(status, { error: code, message: code }))
+
+      await expect(
+        addAccountByEmail({ email: 'bob@example.org', password: 'hunter2' }, BASE_URL),
+      ).rejects.toMatchObject({ status, code })
     })
   })
 
@@ -1254,7 +1534,7 @@ describe('api.ts', () => {
 
   describe('updateAccountCredentials', () => {
     const cfg: AccountConfigRequest = {
-      imap: { host: 'mail.hobby.example', port: 993, tlsMode: 'tls', username: 'alice@hobby.example', secret: 'newpass' },
+      imap: { host: 'mail.example.org', port: 993, tlsMode: 'tls', username: 'alice@example.org', secret: 'newpass' },
       smtp: null,
       sieve: null,
     }
@@ -1447,6 +1727,45 @@ describe('api.ts', () => {
     })
   })
 
+  describe('trusted senders (017)', () => {
+    it('listTrustedSenders GETs and unwraps the senders', async () => {
+      const senders = [{ address: 'alice@example.com', createdAt: '2026-01-01T00:00:00Z' }]
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { senders }))
+
+      await expect(listTrustedSenders(BASE_URL)).resolves.toEqual(senders)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/trusted-senders`, {})
+    })
+
+    it('trustSender POSTs the lower-cased address and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(trustSender('Alice@Example.COM', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/trusted-senders`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ address: 'alice@example.com' }),
+      })
+    })
+
+    it('trustSender throws ApiError 400 invalid_request for an invalid address', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(400, { error: 'invalid_request', message: 'bad address' }))
+
+      await expect(trustSender('nobody', BASE_URL)).rejects.toMatchObject({ status: 400, code: 'invalid_request' })
+    })
+
+    it('untrustSender DELETEs the percent-encoded address and resolves on 204', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await expect(untrustSender('bob+news@example.org', BASE_URL)).resolves.toBeUndefined()
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/trusted-senders/bob%2Bnews%40example.org`, {
+        method: 'DELETE',
+      })
+    })
+  })
+
   describe('access-token store', () => {
     it('attaches no Authorization header when no token has been set', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { folders: [] }))
@@ -1574,6 +1893,347 @@ describe('api.ts', () => {
       // Exactly 2 calls: the original attempt and the failed refresh — no retry attempted.
       expect(fetch).toHaveBeenCalledTimes(2)
       expect(onExpired).toHaveBeenCalledTimes(1)
+    })
+
+    it('does not refresh on a 409 reauth_required and rejects with that code', async () => {
+      setAccessToken('valid-token')
+      const onRefreshed = vi.fn()
+      const onExpired = vi.fn()
+      setSessionRefreshHandlers({ onRefreshed, onExpired })
+
+      vi.mocked(fetch).mockResolvedValueOnce(
+        jsonResponse(409, { error: 'reauth_required', message: 'mail server rejected credentials' }),
+      )
+
+      const err = await listFolders('acct-1', BASE_URL).catch((e: unknown) => e)
+
+      expect(err).toBeInstanceOf(ApiError)
+      expect(err).toMatchObject({ status: 409, code: 'reauth_required' })
+      expect(fetch).toHaveBeenCalledTimes(1)
+      expect(fetch).toHaveBeenCalledWith(url, { headers: { Authorization: 'Bearer valid-token' } })
+      expect(onRefreshed).not.toHaveBeenCalled()
+      expect(onExpired).not.toHaveBeenCalled()
+      expect(getAccessToken()).toBe('valid-token')
+    })
+
+    describe('single-flight refresh (F8)', () => {
+      const sessionUrl = `${BASE_URL}/api/v1/auth/session`
+      const freshSession = {
+        userId: 'user-1',
+        isAdministrator: false,
+        twoFactorEnabled: false,
+        accessToken: 'fresh-token',
+        accessTokenExpiresAt: '2026-07-28T10:20:00Z',
+      }
+
+      function authHeader(init: RequestInit | undefined): string | undefined {
+        return (init?.headers as Record<string, string> | undefined)?.Authorization
+      }
+
+      // Folder calls 401 with the stale token and succeed with the fresh one; the
+      // session call waits until the test answers it.
+      function mockConcurrentRefresh(): { answerSession: (response: Response) => void } {
+        let answerSession: (response: Response) => void = () => {}
+        const sessionResponse = new Promise<Response>((resolve) => {
+          answerSession = resolve
+        })
+        vi.mocked(fetch).mockImplementation((input, init) => {
+          if (String(input) === sessionUrl) return sessionResponse
+          if (authHeader(init) === 'Bearer fresh-token') {
+            return Promise.resolve(jsonResponse(200, { folders: [] }))
+          }
+          return Promise.resolve(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+        })
+        return { answerSession: (response) => answerSession(response) }
+      }
+
+      function sessionCalls(): number {
+        return vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === sessionUrl).length
+      }
+
+      function folderCalls(): number {
+        return vi.mocked(fetch).mock.calls.filter(([input]) => String(input) === url).length
+      }
+
+      it('three concurrent 401s share one refresh', async () => {
+        setAccessToken('stale-token')
+        const onRefreshed = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed, onExpired: vi.fn() })
+        const { answerSession } = mockConcurrentRefresh()
+
+        const calls = [listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL)]
+        await vi.waitFor(() => expect(folderCalls()).toBe(3))
+        answerSession(jsonResponse(200, freshSession))
+
+        await expect(Promise.all(calls)).resolves.toEqual([{ folders: [] }, { folders: [] }, { folders: [] }])
+        expect(sessionCalls()).toBe(1)
+        expect(onRefreshed).toHaveBeenCalledTimes(1)
+        expect(getAccessToken()).toBe('fresh-token')
+      })
+
+      it('a 503 on refresh keeps the user signed in and rejects the original call', async () => {
+        setAccessToken('stale-token')
+        const onExpired = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired })
+
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockResolvedValueOnce(jsonResponse(503, { error: 'internal', message: 'unavailable' }))
+
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 503 })
+        expect(onExpired).not.toHaveBeenCalled()
+        expect(getAccessToken()).toBe('stale-token')
+      })
+
+      it('a network failure on refresh keeps the user signed in and rejects the original call', async () => {
+        setAccessToken('stale-token')
+        const onExpired = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired })
+
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockRejectedValueOnce(new TypeError('Failed to fetch'))
+
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
+        expect(onExpired).not.toHaveBeenCalled()
+      })
+
+      it('a 401 from the session endpoint signs out once for concurrent callers', async () => {
+        setAccessToken('stale-token')
+        const onExpired = vi.fn()
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired })
+        const { answerSession } = mockConcurrentRefresh()
+
+        const calls = [listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL), listFolders('acct-1', BASE_URL)]
+        await vi.waitFor(() => expect(folderCalls()).toBe(3))
+        answerSession(jsonResponse(401, { error: 'unauthenticated', message: 'no active session' }))
+
+        const results = await Promise.allSettled(calls)
+        for (const result of results) {
+          expect(result).toMatchObject({ status: 'rejected', reason: { status: 401, code: 'unauthenticated' } })
+        }
+        expect(sessionCalls()).toBe(1)
+        expect(onExpired).toHaveBeenCalledTimes(1)
+      })
+
+      it('starts a new refresh after the previous one settled', async () => {
+        setAccessToken('stale-token')
+        setSessionRefreshHandlers({ onRefreshed: vi.fn(), onExpired: vi.fn() })
+
+        vi.mocked(fetch)
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockResolvedValueOnce(jsonResponse(503, { error: 'internal', message: 'unavailable' }))
+          .mockResolvedValueOnce(jsonResponse(401, { error: 'unauthenticated', message: 'expired' }))
+          .mockResolvedValueOnce(jsonResponse(200, freshSession))
+          .mockResolvedValueOnce(jsonResponse(200, { folders: [] }))
+
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 503 })
+        await expect(listFolders('acct-1', BASE_URL)).resolves.toEqual({ folders: [] })
+        expect(getAccessToken()).toBe('fresh-token')
+      })
+    })
+  })
+
+  describe('connection reporter (013)', () => {
+    let reporter: ReturnType<typeof vi.fn<(report: ConnectionReport) => void>>
+
+    beforeEach(() => {
+      reporter = vi.fn<(report: ConnectionReport) => void>()
+      setConnectionReporter(reporter)
+    })
+
+    afterEach(() => {
+      setConnectionReporter(null)
+    })
+
+    const unavailable = () => jsonResponse(502, { error: 'imap_unavailable', message: 'down' })
+
+    it('reports a 502 imap_unavailable on a mail route as unavailable for that account', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 502, code: 'imap_unavailable' })
+
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
+      expect(reporter).toHaveBeenCalledTimes(1)
+    })
+
+    it('reports a 2xx on a mail route as ok', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { messages: [], total: 0, uidValidity: 1 }))
+
+      await listMessages('acct-2', 'INBOX', {}, BASE_URL)
+
+      expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-2', kind: 'ok' })
+    })
+
+    it.each([
+      ['folders', `${BASE_URL}/api/v1/accounts/a%2Fb/folders`, 'a/b'],
+      ['messages', `${BASE_URL}/api/v1/accounts/acct-1/folders/INBOX/messages/4/flags`, 'acct-1'],
+      ['search', `${BASE_URL}/api/v1/accounts/acct-1/search?q=x`, 'acct-1'],
+      ['bulk', `${BASE_URL}/api/v1/accounts/acct-1/messages/bulk`, 'acct-1'],
+      ['drafts', `${BASE_URL}/api/v1/accounts/acct-1/drafts/3`, 'acct-1'],
+      ['trash', `${BASE_URL}/api/v1/accounts/acct-1/trash/empty`, 'acct-1'],
+      ['relative', `/api/v1/accounts/acct-1/folders`, 'acct-1'],
+    ])('classifies %s as a mail route', async (_name, url, accountId) => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
+
+      await authorizedFetch(url, {}, BASE_URL)
+
+      expect(reporter).toHaveBeenCalledWith({ accountId, kind: 'ok' })
+    })
+
+    it.each([
+      ['sieve', `${BASE_URL}/api/v1/accounts/acct-1/sieve/scripts`],
+      ['send (SMTP)', `${BASE_URL}/api/v1/accounts/acct-1/messages`],
+      ['accounts list', `${BASE_URL}/api/v1/accounts`],
+      ['account', `${BASE_URL}/api/v1/accounts/acct-1`],
+      ['credentials', `${BASE_URL}/api/v1/accounts/acct-1/credentials`],
+      ['2fa', `${BASE_URL}/api/v1/auth/2fa/enroll`],
+      ['admin', `${BASE_URL}/api/v1/admin/recovery-actions`],
+    ])('ignores %s, ok or imap_unavailable', async (_name, url) => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 200 }))
+      await authorizedFetch(url, {}, BASE_URL)
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+      const response = await authorizedFetch(url, {}, BASE_URL)
+      await response.json()
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('does not report a started events stream as ok', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 200 }))
+
+      await authorizedFetch(`${BASE_URL}/api/v1/accounts/acct-1/events?folder=INBOX`, {}, BASE_URL)
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('reports a 502 imap_unavailable on the events route as unavailable', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+
+      await authorizedFetch(`${BASE_URL}/api/v1/accounts/acct-1/events?folder=INBOX`, {}, BASE_URL)
+
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
+    })
+
+    it('ignores reauth_required, other 502s and other errors', async () => {
+      vi.mocked(fetch)
+        .mockResolvedValueOnce(jsonResponse(409, { error: 'reauth_required', message: 'x' }))
+        .mockResolvedValueOnce(jsonResponse(502, { error: 'internal_error', message: 'x' }))
+        .mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }))
+        .mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'x' }))
+
+      for (let i = 0; i < 4; i++) {
+        await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(ApiError)
+      }
+      await new Promise((resolve) => setTimeout(resolve, 0))
+
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('leaves the 502 body readable for the caller', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(unavailable())
+
+      const response = await authorizedFetch(`${BASE_URL}/api/v1/accounts/acct-1/folders`, {}, BASE_URL)
+
+      await expect(response.json()).resolves.toEqual({ error: 'imap_unavailable', message: 'down' })
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
+    })
+
+    it('reports nothing once unregistered', async () => {
+      setConnectionReporter(null)
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { folders: [], specialFolders: {} }))
+
+      await listFolders('acct-1', BASE_URL)
+
+      expect(reporter).not.toHaveBeenCalled()
+    })
+  })
+
+  describe('Imapio reporter (013)', () => {
+    let reporter: ReturnType<typeof vi.fn<(down: boolean) => void>>
+    let onLine: ReturnType<typeof vi.spyOn>
+
+    beforeEach(() => {
+      reporter = vi.fn<(down: boolean) => void>()
+      setImapioReporter(reporter)
+      onLine = vi.spyOn(window.navigator, 'onLine', 'get').mockReturnValue(true)
+    })
+
+    afterEach(() => {
+      setImapioReporter(null)
+      onLine.mockRestore()
+    })
+
+    it('reports Imapio down on a network failure while online, and up on any later response', async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
+      expect(reporter).toHaveBeenLastCalledWith(true)
+
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'no' }))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 404 })
+      expect(reporter).toHaveBeenLastCalledWith(false)
+    })
+
+    it('does not report Imapio down on a network failure while offline', async () => {
+      onLine.mockReturnValue(false)
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(TypeError)
+      expect(reporter).not.toHaveBeenCalledWith(true)
+    })
+
+    it('does not report an abort as Imapio down', async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new DOMException('aborted', 'AbortError'))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ name: 'AbortError' })
+      expect(reporter).not.toHaveBeenCalled()
+    })
+
+    it('reports a network failure on the session endpoint too', async () => {
+      vi.mocked(fetch).mockRejectedValueOnce(new TypeError('Failed to fetch'))
+      await expect(getSession(BASE_URL)).rejects.toBeInstanceOf(TypeError)
+      expect(reporter).toHaveBeenLastCalledWith(true)
+    })
+
+    it('counts a JSON 5xx as Imapio answering, but not a proxy error page', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(
+        new Response('<html>Bad Gateway</html>', { status: 502, headers: { 'Content-Type': 'text/html' } }),
+      )
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 502 })
+      expect(reporter).not.toHaveBeenCalled()
+
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(502, { error: 'imap_unavailable', message: 'down' }))
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toMatchObject({ status: 502 })
+      expect(reporter).toHaveBeenLastCalledWith(false)
+    })
+  })
+
+  describe('downloadAuthorizedFile', () => {
+    const originalCreate = URL.createObjectURL
+    const originalRevoke = URL.revokeObjectURL
+
+    afterEach(() => {
+      vi.useRealTimers()
+      URL.createObjectURL = originalCreate
+      URL.revokeObjectURL = originalRevoke
+    })
+
+    it('revokes the object URL only after a delay, not right after the click (F20)', async () => {
+      vi.useFakeTimers()
+      const createObjectURL = vi.fn(() => 'blob:http://localhost/one')
+      const revokeObjectURL = vi.fn()
+      URL.createObjectURL = createObjectURL
+      URL.revokeObjectURL = revokeObjectURL
+      const click = vi.spyOn(HTMLAnchorElement.prototype, 'click').mockImplementation(() => {})
+      vi.mocked(fetch).mockResolvedValueOnce(new Response('raw', { status: 200 }))
+
+      await downloadAuthorizedFile(`${BASE_URL}/file`, 'message.eml', BASE_URL)
+
+      expect(click).toHaveBeenCalledTimes(1)
+      expect(revokeObjectURL).not.toHaveBeenCalled()
+      vi.advanceTimersByTime(60_000)
+      expect(revokeObjectURL).toHaveBeenCalledWith('blob:http://localhost/one')
+      click.mockRestore()
     })
   })
 })

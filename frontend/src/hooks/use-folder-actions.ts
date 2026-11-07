@@ -36,15 +36,18 @@ export type FolderMutationState =
 
 const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 
+/** What a mutation resolved to. `error` is what was thrown, for a caller that reports
+ * the failure itself (e.g. in the bottom message) rather than from `state`. */
+export type FolderMutationOutcome = { ok: true } | { ok: false; error: unknown }
+
 export interface UseFolderActionsResult {
   state: FolderMutationState
-  /** `parent: ''` creates a top-level folder. Resolves `true` on success, `false` on
-   * failure (the failure itself is available from `state`). */
-  createFolder: (parent: string, name: string) => Promise<boolean>
-  renameFolder: (folder: string, newName: string) => Promise<boolean>
-  deleteFolder: (folder: string) => Promise<boolean>
-  subscribeFolder: (folder: string) => Promise<boolean>
-  unsubscribeFolder: (folder: string) => Promise<boolean>
+  /** `parent: ''` creates a top-level folder. The failure is also in `state`. */
+  createFolder: (parent: string, name: string) => Promise<FolderMutationOutcome>
+  renameFolder: (folder: string, newName: string) => Promise<FolderMutationOutcome>
+  deleteFolder: (folder: string) => Promise<FolderMutationOutcome>
+  subscribeFolder: (folder: string) => Promise<FolderMutationOutcome>
+  unsubscribeFolder: (folder: string) => Promise<FolderMutationOutcome>
   /** `error -> idle` (data-model.md) — the user dismisses an error without retrying. */
   reset: () => void
 }
@@ -52,17 +55,21 @@ export interface UseFolderActionsResult {
 export function useFolderActions(accountId: string, refetch: () => void): UseFolderActionsResult {
   const [state, setState] = useState<FolderMutationState>({ status: 'idle' })
 
-  async function run(kind: FolderMutationKind, folder: string, action: () => Promise<void>): Promise<boolean> {
+  async function run(
+    kind: FolderMutationKind,
+    folder: string,
+    action: () => Promise<void>,
+  ): Promise<FolderMutationOutcome> {
     setState({ status: 'pending', kind, folder })
     try {
       await action()
       setState({ status: 'idle' })
       refetch()
-      return true
+      return { ok: true }
     } catch (err) {
       const message = err instanceof ApiError && err.message ? err.message : GENERIC_ERROR_MESSAGE
       setState({ status: 'error', kind, folder, message })
-      return false
+      return { ok: false, error: err }
     }
   }
 
@@ -78,11 +85,11 @@ export function useFolderActions(accountId: string, refetch: () => void): UseFol
         // subscription rather than protection) — so a create on such a server
         // could otherwise succeed but the new folder wouldn't appear anywhere.
         // A failure here must never surface as a failed *create* (the folder was
-        // created); it's swallowed, not surfaced to `state`.
+        // created); it's logged, not surfaced to `state`.
         try {
           await subscribeFolderRequest(accountId, name)
-        } catch {
-          // Intentionally ignored — see comment above.
+        } catch (err) {
+          console.warn('Subscribe after create failed', err)
         }
       }),
     renameFolder: (folder, newName) => run('rename', folder, () => renameFolderRequest(accountId, folder, newName)),

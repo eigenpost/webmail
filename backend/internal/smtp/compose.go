@@ -1,20 +1,113 @@
 package smtp
 
 import (
+	"bytes"
+	"errors"
 	"io"
+	"strings"
+	"sync/atomic"
 	"time"
 
+	"github.com/emersion/go-message"
 	"github.com/emersion/go-message/mail"
 )
 
-// composeMIME turns msg into a streamed RFC 5322/MIME message, per S013 and
+// defaultMaxMessageBytes caps the composed message Send delivers and
+// ComposeStored stores. It is the same 35 MiB as the API's compose request
+// cap (internal/api maxComposeRequestBytes, specs/009 research.md §8); that
+// constant is unexported and api imports this package, so the value is
+// repeated here.
+const defaultMaxMessageBytes = 35 << 20
+
+// maxMessageBytes is the cap in force: defaultMaxMessageBytes, lowered only
+// by SetMaxMessageBytesForTest. Atomic so a test lowering it cannot race a
+// compose still running from an earlier test.
+var maxMessageBytes atomic.Int64
+
+func init() {
+	maxMessageBytes.Store(defaultMaxMessageBytes)
+}
+
+// SetMaxMessageBytesForTest lowers the composed-message cap to n bytes so
+// tests (here and in internal/api) can cross it with a few KiB instead of
+// composing 35 MiB. It returns a func restoring the previous cap. Never
+// call it outside tests.
+func SetMaxMessageBytesForTest(n int) (restore func()) {
+	prev := maxMessageBytes.Swap(int64(n))
+	return func() { maxMessageBytes.Store(prev) }
+}
+
+// ErrMessageTooLarge is returned (inside *ErrInvalidMessage from Send, or
+// as is from ComposeStored) once a composed message would exceed the cap
+// (35 MiB). The API layer maps it to 413 payload_too_large.
+var ErrMessageTooLarge = errors.New("composed message exceeds the 35 MiB limit")
+
+// boundedBuffer is a bytes.Buffer that refuses to grow past max bytes.
+type boundedBuffer struct {
+	buf bytes.Buffer
+	max int
+}
+
+func (b *boundedBuffer) Write(p []byte) (int, error) {
+	if b.buf.Len()+len(p) > b.max {
+		return 0, ErrMessageTooLarge
+	}
+	return b.buf.Write(p)
+}
+
+// composeOverhead is what newComposeBuffer adds to the attachment sizes
+// for headers, text parts and MIME boundaries.
+const composeOverhead = 64 << 10
+
+// newComposeBuffer returns the bounded buffer msg is composed into, grown
+// up front when its attachments carry a Size: their encoded length (base64
+// adds a third plus line breaks; Raw adds nothing) plus the text bodies and
+// composeOverhead, never past the cap. Without sizes it starts empty, as
+// before.
+func newComposeBuffer(msg OutgoingMessage) *boundedBuffer {
+	out := &boundedBuffer{max: int(maxMessageBytes.Load())}
+	var attached int64
+	for _, a := range msg.Attachments {
+		switch {
+		case a.Size <= 0:
+		case a.Raw:
+			attached += a.Size
+		default:
+			attached += a.Size*4/3 + a.Size/38
+		}
+	}
+	if attached == 0 {
+		return out
+	}
+	hint := attached + int64(len(msg.TextBody)+len(msg.HTMLBody)) + composeOverhead
+	out.buf.Grow(int(min(hint, int64(out.max))))
+	return out
+}
+
+// relabelEightBit rewrites the "Content-Transfer-Encoding: 7bit" header
+// written between offsets start and end to 8bit. Both values have the
+// same length, so nothing after it moves.
+func (b *boundedBuffer) relabelEightBit(start, end int) error {
+	region := b.buf.Bytes()[start:end]
+	i := bytes.Index(region, []byte(rawEncodingHeader))
+	if i < 0 {
+		return errors.New("compose: attachment transfer encoding header not found")
+	}
+	copy(region[i+len(rawEncodingHeader)-len("7bit"):], "8bit")
+	return nil
+}
+
+// composeMIME turns msg into a complete RFC 5322/MIME message, per S013 and
 // research.md §10 / data-model.md's OutgoingMessage notes:
 //
-//   - The returned io.Reader is the fully composed message (headers + body),
-//     produced via go-message/mail.Writer on the other end of an io.Pipe so
-//     that draining the reader (e.g. via the SMTP DATA command's writer)
-//     pulls Attachment.Content through in whatever chunks the caller reads
-//     in — this package never buffers attachment content in memory.
+//   - The whole message is composed (attachment content read and encoded)
+//     before Send issues any SMTP command, so invalid input -- e.g. bad
+//     base64 behind an Attachment.Content reader -- fails the send before
+//     MAIL FROM instead of truncating a message mid-DATA (specs/011
+//     research.md R2, B6). Any compose failure is an *ErrInvalidMessage.
+//   - Principle I: holding the message in memory is acceptable here only
+//     because it is size-bounded by maxMessageBytes; exceeding it is an
+//     *ErrInvalidMessage too. Attachment content is still read in chunks.
 //   - The returned []string is the full SMTP envelope recipient list
 //     (To ∪ Cc ∪ Bcc) the caller should RCPT TO. Bcc addresses are included
 //     here but are never written into the composed headers, so recipients
@@ -31,19 +124,45 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 	recipients = append(recipients, msg.Cc...)
 	recipients = append(recipients, msg.Bcc...)
 
-	header := buildHeader(msg)
+	header := buildHeader(msg, false)
 
-	pr, pw := io.Pipe()
-	go func() {
-		pw.CloseWithError(writeMessage(pw, header, msg))
-	}()
+	out := newComposeBuffer(msg)
+	if err := writeMessage(out, header, msg); err != nil {
+		return nil, nil, &ErrInvalidMessage{Reason: "compose: " + err.Error(), Err: err}
+	}
 
-	return pr, recipients, nil
+	return bytes.NewReader(out.buf.Bytes()), recipients, nil
 }
 
-// buildHeader constructs the top-level mail.Header for msg. Bcc is
-// deliberately never set here.
-func buildHeader(msg OutgoingMessage) mail.Header {
+// ComposeStored composes msg as a complete message for storing in a mail
+// folder -- a draft or a Sent copy (specs/009 research.md §7) -- rather
+// than delivering it. It differs from composeMIME in three ways:
+//
+//   - the Bcc header IS written, so a resumed draft keeps its Bcc and the
+//     sender's Sent copy records who it went to (FR-014; delivered mail
+//     never carries it);
+//   - messageID and date are fixed by the caller, so a Sent copy matches the
+//     delivered message exactly;
+//   - msg is not validated: a draft may have every field empty (FR-005).
+//
+// The result is a []byte because IMAP APPEND needs the literal's length up
+// front. It is bounded like a delivered message: past maxMessageBytes the
+// error wraps ErrMessageTooLarge.
+func ComposeStored(msg OutgoingMessage, messageID string, date time.Time) ([]byte, error) {
+	msg.MessageID = messageID
+	msg.Date = date
+
+	out := newComposeBuffer(msg)
+	if err := writeMessage(out, buildHeader(msg, true), msg); err != nil {
+		return nil, err
+	}
+	return out.buf.Bytes(), nil
+}
+
+// buildHeader constructs the top-level mail.Header for msg. Bcc is written
+// only when includeBcc is set (stored copies); composeMIME, which builds
+// the delivered message, always passes false.
+func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
 	var h mail.Header
 
 	if msg.From != "" {
@@ -55,16 +174,32 @@ func buildHeader(msg OutgoingMessage) mail.Header {
 	if len(msg.Cc) > 0 {
 		h.SetAddressList("Cc", toMailAddresses(msg.Cc))
 	}
+	if includeBcc && len(msg.Bcc) > 0 {
+		h.SetAddressList("Bcc", toMailAddresses(msg.Bcc))
+	}
 	if msg.Subject != "" {
 		h.SetSubject(msg.Subject)
 	}
-	h.SetDate(time.Now())
+	date := msg.Date
+	if date.IsZero() {
+		date = time.Now()
+	}
+	h.SetDate(date)
 
-	id := msg.messageID
+	id := msg.MessageID
 	if id == "" {
-		id = generateMessageID()
+		id = GenerateMessageID()
 	}
 	h.SetMessageID(id)
+
+	if msg.InReplyTo != "" {
+		h.Set("In-Reply-To", msg.InReplyTo)
+	}
+	if len(msg.References) > 0 {
+		// Space-separated; the header writer folds the line at those spaces
+		// once it passes 76 characters (RFC 5322 §2.2.3).
+		h.Set("References", strings.Join(msg.References, " "))
+	}
 
 	return h
 }
@@ -77,11 +212,12 @@ func toMailAddresses(addrs []string) []*mail.Address {
 	return out
 }
 
-// generateMessageID produces a fresh RFC 2822-style Message-Id value
+// GenerateMessageID produces a fresh RFC 2822-style Message-Id value
 // (without angle brackets), for use both as the composed header and as
-// SendResult.MessageID (Send stashes the same value onto
-// OutgoingMessage.messageID before calling composeMIME so both match).
-func generateMessageID() string {
+// SendResult.MessageID (Send stores the same value in
+// OutgoingMessage.MessageID before calling composeMIME so both match).
+// Exported so callers storing a copy (drafts, Sent) can fix the ID up front.
+func GenerateMessageID() string {
 	var h mail.Header
 	// A fixed hostname avoids depending on os.Hostname() (which can fail or
 	// vary by environment); uniqueness comes from the timestamp+nonce that
@@ -98,7 +234,10 @@ func generateMessageID() string {
 
 // writeMessage streams msg's body (per hasAttachments/hasBoth combination)
 // into w using header as the top-level RFC 5322 header.
-func writeMessage(w io.Writer, header mail.Header, msg OutgoingMessage) error {
+func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) error {
+	if inline, regular := splitInline(msg); len(inline) > 0 {
+		return writeRelatedMessage(w, header, msg, inline, regular)
+	}
 	hasAttachments := len(msg.Attachments) > 0
 	hasBoth := msg.TextBody != "" && msg.HTMLBody != ""
 
@@ -121,7 +260,11 @@ func writeMessage(w io.Writer, header mail.Header, msg OutgoingMessage) error {
 		return err
 	}
 
-	if hasBoth {
+	switch {
+	case msg.TextBody == "" && msg.HTMLBody == "":
+		// Attachments only (a forward as attachment, specs/018 US4): no
+		// empty body part, just the attachments in the multipart/mixed.
+	case hasBoth:
 		iw, err := mw.CreateInline()
 		if err != nil {
 			return err
@@ -132,14 +275,14 @@ func writeMessage(w io.Writer, header mail.Header, msg OutgoingMessage) error {
 		if err := iw.Close(); err != nil {
 			return err
 		}
-	} else {
+	default:
 		if err := writeSingleInlinePart(mw, msg); err != nil {
 			return err
 		}
 	}
 
 	for _, att := range msg.Attachments {
-		if err := writeAttachment(mw, att); err != nil {
+		if err := writeAttachment(w, mw.CreateAttachment, att); err != nil {
 			return err
 		}
 	}
@@ -231,19 +374,209 @@ func writeSingleInlinePart(mw *mail.Writer, msg OutgoingMessage) error {
 
 // writeAttachment streams att.Content into a new attachment part of mw,
 // never buffering the content fully in memory (io.Copy pulls bytes through
-// in whatever chunks att.Content.Read hands back).
-func writeAttachment(mw *mail.Writer, att Attachment) error {
+// in whatever chunks att.Content.Read hands back). out is the buffer mw
+// writes to: a Raw attachment's header is written as 7bit and relabelled
+// there once the content turns out to hold 8-bit octets, so the content is
+// read once and never held apart from the composed message.
+func writeAttachment(out *boundedBuffer, create func(mail.AttachmentHeader) (io.WriteCloser, error), att Attachment) error {
 	var ah mail.AttachmentHeader
 	ah.SetFilename(att.Filename)
 	if att.MIMEType != "" {
 		ah.Set("Content-Type", att.MIMEType)
 	}
 
-	pw, err := mw.CreateAttachment(ah)
+	content := att.Content
+	var scan *eightBitScanner
+	if att.Raw {
+		ah.Set("Content-Transfer-Encoding", "7bit")
+		scan = &eightBitScanner{r: att.Content}
+		content = scan
+	}
+
+	start := out.buf.Len()
+	pw, err := create(ah)
 	if err != nil {
 		return err
 	}
-	if _, err := io.Copy(pw, att.Content); err != nil {
+	headerEnd := out.buf.Len()
+	if _, err := io.Copy(pw, content); err != nil {
+		pw.Close()
+		return err
+	}
+	if err := pw.Close(); err != nil {
+		return err
+	}
+	if scan != nil && scan.found {
+		return out.relabelEightBit(start, headerEnd)
+	}
+	return nil
+}
+
+// rawEncodingHeader is the header line writeAttachment gives a Raw
+// attachment, as go-message's header writer formats it.
+const rawEncodingHeader = "Content-Transfer-Encoding: 7bit"
+
+// eightBitScanner passes r through, noting whether any octet over 127
+// went by.
+type eightBitScanner struct {
+	r     io.Reader
+	found bool
+}
+
+func (s *eightBitScanner) Read(p []byte) (int, error) {
+	n, err := s.r.Read(p)
+	if !s.found {
+		for _, c := range p[:n] {
+			if c >= 0x80 {
+				s.found = true
+				break
+			}
+		}
+	}
+	return n, err
+}
+
+// splitInline separates msg's inline attachments (those with a ContentID)
+// from the rest. Inline parts only exist next to an HTML body; without one
+// every attachment is ordinary (specs/021 contracts/compose-api.md).
+func splitInline(msg OutgoingMessage) (inline, regular []Attachment) {
+	if msg.HTMLBody == "" {
+		return nil, msg.Attachments
+	}
+	for _, att := range msg.Attachments {
+		if att.ContentID != "" {
+			inline = append(inline, att)
+		} else {
+			regular = append(regular, att)
+		}
+	}
+	return inline, regular
+}
+
+// writeRelatedMessage writes a message whose HTML body references inline
+// parts (RFC 2387): multipart/related holding the body (the alternative,
+// or the HTML alone) and then the inline parts, itself inside
+// multipart/mixed when there are ordinary attachments too.
+func writeRelatedMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage, inline, regular []Attachment) error {
+	if len(regular) == 0 {
+		h := header.Copy()
+		setRelatedType(&h.Header, msg)
+		rel, err := message.CreateWriter(w, h.Header)
+		if err != nil {
+			return err
+		}
+		if err := writeRelatedParts(w, rel, msg, inline); err != nil {
+			return err
+		}
+		return rel.Close()
+	}
+
+	h := header.Copy()
+	h.Set("Content-Type", "multipart/mixed")
+	mixed, err := message.CreateWriter(w, h.Header)
+	if err != nil {
+		return err
+	}
+	var rh message.Header
+	setRelatedType(&rh, msg)
+	rel, err := mixed.CreatePart(rh)
+	if err != nil {
+		return err
+	}
+	if err := writeRelatedParts(w, rel, msg, inline); err != nil {
+		return err
+	}
+	if err := rel.Close(); err != nil {
+		return err
+	}
+	createAttachment := func(ah mail.AttachmentHeader) (io.WriteCloser, error) {
+		ah = mail.AttachmentHeader{Header: ah.Header.Copy()}
+		ah.Set("Content-Disposition", mimeDisposition("attachment", ah.Header))
+		if !ah.Has("Content-Transfer-Encoding") {
+			ah.Set("Content-Transfer-Encoding", "base64")
+		}
+		return mixed.CreatePart(ah.Header)
+	}
+	for _, att := range regular {
+		if err := writeAttachment(w, createAttachment, att); err != nil {
+			return err
+		}
+	}
+	return mixed.Close()
+}
+
+// setRelatedType gives h the multipart/related Content-Type, naming the
+// root part's type as RFC 2387 §3.1 requires.
+func setRelatedType(h *message.Header, msg OutgoingMessage) {
+	root := "text/html"
+	if msg.TextBody != "" {
+		root = "multipart/alternative"
+	}
+	h.SetContentType("multipart/related", map[string]string{"type": root})
+}
+
+// mimeDisposition keeps the filename parameter the attachment header
+// already carries while setting the disposition type.
+func mimeDisposition(disposition string, h message.Header) string {
+	_, params, _ := h.ContentDisposition()
+	var d message.Header
+	d.SetContentDisposition(disposition, params)
+	return d.Get("Content-Disposition")
+}
+
+// writeRelatedParts writes the related body's root (the alternative, or
+// the HTML part alone) and then each inline part.
+func writeRelatedParts(out *boundedBuffer, rel *message.Writer, msg OutgoingMessage, inline []Attachment) error {
+	if msg.TextBody != "" {
+		var ah message.Header
+		ah.Set("Content-Type", "multipart/alternative")
+		alt, err := rel.CreatePart(ah)
+		if err != nil {
+			return err
+		}
+		if err := writeTextPart(alt, "text/plain; charset=utf-8", msg.TextBody); err != nil {
+			return err
+		}
+		if err := writeTextPart(alt, "text/html; charset=utf-8", msg.HTMLBody); err != nil {
+			return err
+		}
+		if err := alt.Close(); err != nil {
+			return err
+		}
+	} else if err := writeTextPart(rel, "text/html; charset=utf-8", msg.HTMLBody); err != nil {
+		return err
+	}
+
+	createInline := func(cid string) func(mail.AttachmentHeader) (io.WriteCloser, error) {
+		return func(ah mail.AttachmentHeader) (io.WriteCloser, error) {
+			ah = mail.AttachmentHeader{Header: ah.Header.Copy()}
+			ah.Set("Content-Disposition", mimeDisposition("inline", ah.Header))
+			ah.Set("Content-Id", "<"+cid+">")
+			if !ah.Has("Content-Transfer-Encoding") {
+				ah.Set("Content-Transfer-Encoding", "base64")
+			}
+			return rel.CreatePart(ah.Header)
+		}
+	}
+	for _, att := range inline {
+		if err := writeAttachment(out, createInline(att.ContentID), att); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// writeTextPart writes one quoted-printable inline text part of mw.
+func writeTextPart(mw *message.Writer, contentType, body string) error {
+	var h message.Header
+	h.Set("Content-Type", contentType)
+	h.Set("Content-Disposition", "inline")
+	h.Set("Content-Transfer-Encoding", "quoted-printable")
+	pw, err := mw.CreatePart(h)
+	if err != nil {
+		return err
+	}
+	if _, err := io.WriteString(pw, body); err != nil {
 		pw.Close()
 		return err
 	}

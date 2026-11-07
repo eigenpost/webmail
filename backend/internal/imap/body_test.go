@@ -61,7 +61,7 @@ func TestFetchBodyPart_Streaming(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	rc, meta, err := s.FetchBodyPart(ctx, "INBOX", 7, "")
+	rc, meta, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
 	if err != nil {
 		t.Fatalf("FetchBodyPart() error = %v, want nil", err)
 	}
@@ -184,7 +184,7 @@ func TestFetchBodyPart_NotFound(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 999, "")
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 999, 0, "")
 	if err == nil {
 		if rc != nil {
 			rc.Close()
@@ -208,4 +208,104 @@ type readCallCounter struct {
 func (c *readCallCounter) Read(p []byte) (int, error) {
 	c.calls++
 	return c.r.Read(p)
+}
+
+// bodyFolder is an INBOX holding one message with the given body at UID 7.
+func bodyFolder(body string) fakeServerOption {
+	return withFolders([]fakeFolder{{
+		Name:        "INBOX",
+		Delimiter:   "/",
+		Attributes:  []string{`\HasNoChildren`},
+		UIDValidity: 1,
+		Exists:      1,
+		Messages:    []fakeMessage{{UID: 7, Subject: "fake", Body: body}},
+	}})
+}
+
+const longBody = "Subject: fake\r\n\r\n" +
+	"A body long enough that half of it is well past the first small read, " +
+	"so the reader is closed with most of the literal still on the wire.\r\n"
+
+// TestFetchBodyPart_EarlyCloseOnStalledServer covers B17: the server sends
+// half the literal and stalls. Closing the reader early must return at once
+// (not drain the rest of the literal) and leave the session unusable, so
+// the pool discards it instead of handing out a connection mid-literal.
+func TestFetchBodyPart_EarlyCloseOnStalledServer(t *testing.T) {
+	srv := newFakeIMAPServer(t, bodyFolder(longBody), withStallMidBody())
+	s := &Session{}
+	// Deferred in this order so a failing run stops the server (unblocking
+	// a stuck Close) before closing the session, which waits for it.
+	defer s.Close(context.Background())
+	defer srv.Close()
+
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v", err)
+	}
+
+	rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
+	if err != nil {
+		t.Fatalf("FetchBodyPart() error = %v", err)
+	}
+	buf := make([]byte, 8)
+	if _, err := io.ReadFull(rc, buf); err != nil {
+		t.Fatalf("Read() error = %v", err)
+	}
+
+	closed := make(chan error, 1)
+	start := time.Now()
+	go func() { closed <- rc.Close() }()
+	select {
+	case err := <-closed:
+		if err != nil {
+			t.Errorf("Close() error = %v, want nil (the caller chose to stop)", err)
+		}
+	case <-time.After(2 * time.Second):
+		t.Fatalf("Close() still blocked after 2s on a stalled server")
+	}
+	if elapsed := time.Since(start); elapsed > 500*time.Millisecond {
+		t.Fatalf("Close() took %v, want well under a second", elapsed)
+	}
+	if s.Usable() {
+		t.Fatalf("Usable() = true after an early close; the connection must be discarded")
+	}
+}
+
+// TestFetchBodyPart_FullReadKeepsSession: a body read to the end releases
+// the session cleanly for the next command.
+func TestFetchBodyPart_FullReadKeepsSession(t *testing.T) {
+	srv := newFakeIMAPServer(t, bodyFolder(longBody))
+	defer srv.Close()
+
+	s := &Session{}
+	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+	defer cancel()
+	if err := s.Connect(ctx, testSessionConfig(srv.Addr())); err != nil {
+		t.Fatalf("Connect() error = %v", err)
+	}
+	defer s.Close(context.Background())
+
+	for i := range 2 {
+		rc, _, err := s.FetchBodyPart(ctx, "INBOX", 7, 0, "")
+		if err != nil {
+			t.Fatalf("FetchBodyPart() #%d error = %v", i+1, err)
+		}
+		got, err := io.ReadAll(rc)
+		if err != nil {
+			t.Fatalf("ReadAll() #%d error = %v", i+1, err)
+		}
+		if string(got) != longBody {
+			t.Fatalf("body #%d = %q, want %q", i+1, got, longBody)
+		}
+		if err := rc.Close(); err != nil {
+			t.Fatalf("Close() #%d error = %v", i+1, err)
+		}
+		if !s.Usable() {
+			t.Fatalf("Usable() = false after a full read #%d", i+1)
+		}
+	}
+	if n := srv.Logins(); n != 1 {
+		t.Fatalf("server saw %d logins, want 1 (the connection was reused)", n)
+	}
 }

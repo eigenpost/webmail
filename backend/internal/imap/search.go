@@ -2,53 +2,115 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"fmt"
+	"slices"
+	"strings"
 
 	"github.com/emersion/go-imap/v2"
 	"github.com/emersion/go-imap/v2/imapclient"
 )
 
 // Search implements Engine.Search (contracts/search-folder-engine.go.md).
-// For SearchScopeFolder it searches only folder; for SearchScopeAllFolders
-// it enumerates every selectable folder via ListFolders and searches each in
-// turn, sequentially reusing this Session's single connection (research.md
-// §2 -- this package provisions exactly one connection per Session, so
-// per-folder searches cannot run concurrently without a connection-pool
-// change out of scope for this feature).
+// For SearchScopeFolder it searches only folder, paged by q.Window. For
+// SearchScopeAllFolders see searchAllFolders.
 func (s *Session) Search(ctx context.Context, folder string, q SearchQuery) ([]SearchResult, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
 
 	if q.Scope == SearchScopeAllFolders {
-		folders, err := s.ListFolders(ctx)
-		if err != nil {
-			return nil, fmt.Errorf("imap: search: list folders: %w", err)
-		}
-
-		results := []SearchResult{}
-		for _, f := range folders {
-			if isNoSelectFolder(f) {
-				continue
-			}
-			r, err := s.searchFolder(ctx, f.Name, q)
-			if err != nil {
-				return nil, err
-			}
-			results = append(results, r...)
-		}
-		return results, nil
+		return s.searchAllFolders(ctx, q)
 	}
 
 	return s.searchFolder(ctx, folder, q)
 }
 
-// isNoSelectFolder reports whether f carries the \Noselect attribute
-// (research.md §2: all-folders search skips these, matching ListFolders'
-// own \Noselect handling in folders.go).
+// searchAllFolders searches every selectable folder in searchFolderLess
+// order, newest UID first within each, sequentially on this Session's one
+// connection (research.md §2). q.Window.Limit caps the total, and q.After
+// resumes after the previous page's last result (specs/011 research.md R4,
+// B18): because the folder order is fixed by name, a cursor whose folder
+// has since been deleted still resumes at the right place. A listed folder
+// the server refuses to SELECT is skipped with a warning instead of
+// failing the whole search; any other failure is returned.
+func (s *Session) searchAllFolders(ctx context.Context, q SearchQuery) ([]SearchResult, error) {
+	// Names only: one LIST, no per-folder STATUS (B22).
+	folders, err := s.listFolderNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("imap: search: list folders: %w", err)
+	}
+
+	names := make([]string, 0, len(folders))
+	for _, f := range folders {
+		if !isNoSelectFolder(f) {
+			names = append(names, f.Name)
+		}
+	}
+	slices.SortFunc(names, searchFolderCompare)
+
+	limit := q.Window.Limit
+	results := []SearchResult{}
+	for _, name := range names {
+		window := FetchWindow{}
+		if q.After != nil {
+			switch c := searchFolderCompare(name, q.After.Folder); {
+			case c < 0:
+				continue // already returned on an earlier page
+			case c == 0:
+				if q.After.UID <= 1 {
+					continue // nothing below the cursor in this folder
+				}
+				window.Before = q.After.UID
+			}
+		}
+		if limit > 0 {
+			window.Limit = limit - len(results)
+		}
+
+		if _, err := s.selectFolder(ctx, name); err != nil {
+			var notFound *ErrNotFound
+			if errors.As(err, &notFound) {
+				s.logger().Warn("imap: search: skipping a folder the server won't select", "accountID", s.AccountID, "folder", name, "error", err)
+				continue
+			}
+			return nil, fmt.Errorf("imap: search: select %q: %w", name, err)
+		}
+
+		r, err := s.searchFolder(ctx, name, SearchQuery{Keyword: q.Keyword, Scope: SearchScopeFolder, Window: window})
+		if err != nil {
+			return nil, err
+		}
+		results = append(results, r...)
+		if limit > 0 && len(results) >= limit {
+			break
+		}
+	}
+	return results, nil
+}
+
+// searchFolderCompare orders folders for all-folders search: INBOX first,
+// then by name (byte order). The order depends only on the names, not on
+// the order LIST happens to return them in, so a folder:uid cursor means
+// the same position on every page.
+func searchFolderCompare(a, b string) int {
+	aInbox, bInbox := strings.EqualFold(a, "INBOX"), strings.EqualFold(b, "INBOX")
+	switch {
+	case aInbox && bInbox:
+		return 0
+	case aInbox:
+		return -1
+	case bInbox:
+		return 1
+	}
+	return strings.Compare(a, b)
+}
+
+// isNoSelectFolder reports whether f carries \Noselect or \NonExistent:
+// such folders can't be searched.
 func isNoSelectFolder(f Folder) bool {
 	for _, a := range f.Attributes {
-		if a == string(imap.MailboxAttrNoSelect) {
+		if strings.EqualFold(a, string(imap.MailboxAttrNoSelect)) || strings.EqualFold(a, string(imap.MailboxAttrNonExistent)) {
 			return true
 		}
 	}
@@ -67,34 +129,21 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 		return nil, err
 	}
 
-	if _, err := s.selectFolder(ctx, folder); err != nil {
+	// Results carry the folder's UIDVALIDITY, so actions on them can be
+	// checked (specs/012).
+	_, uidValidity, err := s.selectFolderValidity(ctx, folder)
+	if err != nil {
 		if !isCtxErr(err) {
 			s.logger().Error("imap: search: select failed", "accountID", s.AccountID, "folder", folder, "error", err)
 		}
 		return nil, fmt.Errorf("imap: search: select %q: %w", folder, err)
 	}
 
-	criteria := searchCriteriaFor(q.Keyword)
-
-	var searchData *imap.SearchData
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
-		data, err := c.UIDSearch(criteria, nil).Wait()
-		if err != nil {
-			return err
-		}
-		searchData = data
-		return nil
-	})
+	uids, err := s.searchKeywordUIDs(ctx, folder, q.Keyword)
 	if err != nil {
-		if isCtxErr(err) {
-			s.logger().Info("imap: search: canceled", "accountID", s.AccountID, "folder", folder, "error", err)
-			return nil, fmt.Errorf("imap: search: %q: %w", folder, err)
-		}
-		s.logger().Error("imap: search: SEARCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, fmt.Errorf("imap: search: %q: %w", folder, &ErrUnavailable{Err: err})
+		return nil, err
 	}
 
-	uids := searchData.AllUIDs()
 	if len(uids) == 0 {
 		return []SearchResult{}, nil
 	}
@@ -121,16 +170,12 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 	}
 
 	// Identical to ListMessages' own fetch shape (messages.go's
-	// listMessagesFetchOptions) — search results render through the exact
-	// same row markup on the frontend, so they need the same envelope/
-	// flags/size/BODYSTRUCTURE/snippet/top-level-Content-Type data, sharing
-	// one definition rather than risking the two silently drifting apart
-	// (research.md §21: this was one of two places the single-part-message
-	// snippet fix had to land before the fix, now just one).
+	// listMessagesFetchOptions), previews included (fetchSnippets below):
+	// search results render through the same row markup on the frontend.
 	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
 
 	var buffers []*imapclient.FetchMessageBuffer
-	err = s.runCommand(ctx, func(c *imapclient.Client) error {
+	err = s.runReadCommand(ctx, func(c *imapclient.Client) error {
 		fetchCmd := c.Fetch(fetchSet, options)
 		bufs, err := fetchCmd.Collect()
 		if err != nil {
@@ -153,9 +198,15 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 	// set is generally non-contiguous (unlike ListMessages' full-range
 	// fetch) and this package makes no assumption about how a server orders
 	// FETCH responses for a discrete UID set.
+	snippets, err := s.fetchSnippets(ctx, folder, buffers)
+	if err != nil {
+		return nil, fmt.Errorf("imap: search: %w", err)
+	}
+
 	byUID := make(map[uint32]MessageSummary, len(buffers))
 	for _, b := range buffers {
 		summary := mapFetchMessageBuffer(b)
+		summary.Snippet = snippets[summary.UID]
 		byUID[summary.UID] = summary
 	}
 
@@ -165,7 +216,7 @@ func (s *Session) searchFolder(ctx context.Context, folder string, q SearchQuery
 		if !ok {
 			continue
 		}
-		results = append(results, SearchResult{Folder: folder, Message: summary})
+		results = append(results, SearchResult{Folder: folder, UIDValidity: uidValidity, Message: summary})
 	}
 
 	s.logger().Debug("imap: searched", "accountID", s.AccountID, "folder", folder, "matches", len(matched), "returned", len(results))
@@ -196,33 +247,6 @@ func applySearchWindow(matched []uint32, window FetchWindow) []uint32 {
 	return matched
 }
 
-// KNOWN ISSUE (found 2026-08-07, not yet fixed): a keyword containing a
-// colon (e.g. "Re:") makes the combined OR query below come back as a
-// blanket "BAD Search command not supported" from Greenmail 2.1.0 -- IMAP
-// SEARCH is all-or-nothing at the command level, so this loses every
-// field's results, not just FROM's, breaking the search entirely for any
-// such keyword. Reproduced directly against the dev Greenmail instance via
-// raw IMAP commands (bypassing this package and its own fake-server-backed
-// tests, which don't replicate this quirk):
-//
-//	UID SEARCH FROM "x"    -> OK (no match, but accepted)
-//	UID SEARCH FROM "Re:"  -> BAD Search command not supported
-//
-// SUBJECT and BODY search accept the same colon-containing value fine; only
-// FROM's matcher rejects it. Colons are valid ASCII inside an IMAP search
-// string (RFC 3501/9051 impose no such restriction), so this is a
-// Greenmail-side parsing quirk, not a bug in the command this package
-// builds -- but it's still a real user-facing "search is broken" failure
-// for any keyword containing a colon, and other IMAP servers may have
-// similar per-field strictness.
-//
-// Planned fix (not yet implemented): if the combined query below comes back
-// as a StatusResponseTypeBad *imap.Error, retry Subject/From/Body as three
-// independent UID SEARCH commands and union whatever UIDs come back,
-// skipping (rather than aborting on) any one field that itself also comes
-// back BAD. This confines one field's server-side quirk to just that field
-// instead of losing the whole search.
-//
 // searchCriteriaFor builds the imap.SearchCriteria OR-tree over Subject/From
 // headers and Body for keyword kw (research.md §1, FR-001's "subject,
 // sender, and body" scope). imap.SearchCriteria.Or is [][2]SearchCriteria --
@@ -255,4 +279,90 @@ func searchCriteriaFor(kw string) *imap.SearchCriteria {
 			},
 		},
 	}
+}
+
+// searchKeywordUIDs runs the keyword search in the selected folder and
+// returns the matching UIDs (ascending).
+//
+// The combined OR query (subject, sender, body) is all-or-nothing at the
+// command level: if the server rejects any part of it with BAD, the whole
+// search fails. Greenmail 2.1.0 does exactly that for FROM values its
+// address parser can't read -- anything containing a space, ":", ",", ";"
+// or "(" (probed live 2026-10-11), so every multi-word search failed. On
+// BAD, each field is searched on its own and the results are merged; a
+// field the server rejects is skipped, so one field's quirk costs only that
+// field's matches instead of the whole search.
+func (s *Session) searchKeywordUIDs(ctx context.Context, folder, keyword string) ([]imap.UID, error) {
+	uids, err := s.uidSearch(ctx, searchCriteriaFor(keyword))
+	if err == nil {
+		return uids, nil
+	}
+	if isCtxErr(err) {
+		s.logger().Info("imap: search: canceled", "accountID", s.AccountID, "folder", folder, "error", err)
+		return nil, fmt.Errorf("imap: search: %q: %w", folder, err)
+	}
+	if !isBadResponse(err) {
+		s.logger().Error("imap: search: SEARCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
+		return nil, fmt.Errorf("imap: search: %q: %w", folder, &ErrUnavailable{Err: err})
+	}
+
+	s.logger().Info("imap: search: combined query rejected; searching fields separately", "accountID", s.AccountID, "folder", folder, "error", err)
+	fields := []struct {
+		name     string
+		criteria *imap.SearchCriteria
+	}{
+		{"subject", &imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "Subject", Value: keyword}}}},
+		{"from", &imap.SearchCriteria{Header: []imap.SearchCriteriaHeaderField{{Key: "From", Value: keyword}}}},
+		{"body", &imap.SearchCriteria{Body: []string{keyword}}},
+	}
+	var merged imap.UIDSet
+	answered := 0
+	for _, f := range fields {
+		got, err := s.uidSearch(ctx, f.criteria)
+		if err != nil {
+			if isCtxErr(err) {
+				return nil, fmt.Errorf("imap: search: %q: %w", folder, err)
+			}
+			if isBadResponse(err) {
+				s.logger().Info("imap: search: server rejected one field; skipping it", "accountID", s.AccountID, "folder", folder, "field", f.name)
+				continue
+			}
+			s.logger().Error("imap: search: SEARCH failed", "accountID", s.AccountID, "folder", folder, "field", f.name, "error", err)
+			return nil, fmt.Errorf("imap: search: %q: %w", folder, &ErrUnavailable{Err: err})
+		}
+		answered++
+		for _, u := range got {
+			merged.AddNum(u)
+		}
+	}
+	if answered == 0 {
+		return nil, fmt.Errorf("imap: search: %q: server rejected every search field: %w", folder, &ErrUnavailable{Err: err})
+	}
+	nums, _ := merged.Nums()
+	return nums, nil
+}
+
+// uidSearch issues one UID SEARCH in the selected folder.
+func (s *Session) uidSearch(ctx context.Context, criteria *imap.SearchCriteria) ([]imap.UID, error) {
+	var searchData *imap.SearchData
+	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
+		data, err := c.UIDSearch(criteria, nil).Wait()
+		if err != nil {
+			return err
+		}
+		searchData = data
+		return nil
+	})
+	if err != nil {
+		return nil, err
+	}
+	return searchData.AllUIDs(), nil
+}
+
+// isBadResponse reports whether err is the server's tagged BAD response
+// (it rejected the command's syntax/arguments), as opposed to NO or a
+// connection failure.
+func isBadResponse(err error) bool {
+	var imapErr *imap.Error
+	return errors.As(err, &imapErr) && imapErr.Type == imap.StatusResponseTypeBad
 }

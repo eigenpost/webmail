@@ -6,6 +6,7 @@ import (
 	"errors"
 	"net/http"
 	"net/http/httptest"
+	"net/netip"
 	"strings"
 	"testing"
 	"time"
@@ -257,7 +258,7 @@ func TestHandleRegenerateRecoveryCodes_Unauthenticated(t *testing.T) {
 
 func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
 	svc := &fakeAuthService{
-		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.LoginResult, error) {
+		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string, _ netip.Addr) (auth.LoginResult, error) {
 			if pendingLoginToken != "pending-token-123" || code != "123456" {
 				t.Errorf("CompleteTwoFactorLogin got (token, code) = (%q, %q)", pendingLoginToken, code)
 			}
@@ -302,7 +303,7 @@ func TestHandleCompleteTwoFactorLogin_OK_SetsSessionCookie(t *testing.T) {
 
 func TestHandleCompleteTwoFactorLogin_InvalidCredentials_401(t *testing.T) {
 	svc := &fakeAuthService{
-		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string) (auth.LoginResult, error) {
+		CompleteTwoFactorLoginFunc: func(pendingLoginToken, code string, _ netip.Addr) (auth.LoginResult, error) {
 			return auth.LoginResult{}, errors.New("boom") // handler must not distinguish the reason (FR-015)
 		},
 	}

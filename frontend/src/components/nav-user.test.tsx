@@ -2,6 +2,7 @@ import { render, screen, fireEvent, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { MemoryRouter, Route, Routes } from 'react-router'
 import { NavUser } from '@/components/nav-user'
+import { AccountSwitchContext } from '@/context/account-switch-context'
 import { SidebarProvider } from '@/components/ui/sidebar'
 import type { UseAccountsResult } from '@/hooks/use-accounts'
 import type { SessionContextValue } from '@/context/session-context'
@@ -59,7 +60,7 @@ function renderNavUser() {
         <Routes>
           <Route path="/" element={<NavUser />} />
           <Route path="/settings" element={<div>Settings screen</div>} />
-          <Route path="/accounts/:accountId" element={<div>Account detail screen</div>} />
+          <Route path="/settings/accounts/:accountId" element={<div>Account detail screen</div>} />
         </Routes>
       </MemoryRouter>
     </SidebarProvider>,
@@ -85,7 +86,7 @@ describe('NavUser', () => {
     vi.restoreAllMocks()
   })
 
-  it('shows a display name derived from the active account email, with an Administrator badge when applicable', () => {
+  it('shows a display name derived from the active account email', () => {
     mockedUseAccounts.mockReturnValue(
       makeAccountsResult({
         data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
@@ -103,7 +104,6 @@ describe('NavUser', () => {
 
     expect(screen.getAllByText('Alice').length).toBeGreaterThan(0)
     expect(screen.getAllByText('alice@example.com').length).toBeGreaterThan(0)
-    expect(screen.getAllByText('Administrator').length).toBeGreaterThan(0)
   })
 
   it('navigates to the account detail page when the current-account card is clicked', () => {
@@ -127,7 +127,7 @@ describe('NavUser', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'bob.jones@hobby.example', isPrimary: false, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'bob.jones@example.org', isPrimary: false, credentialStatus: 'ok' },
         ],
       }),
     )
@@ -138,9 +138,39 @@ describe('NavUser', () => {
     await openSwitchAccountSubmenu()
 
     expect(screen.getByText('Bob Jones')).toBeInTheDocument()
-    fireEvent.click(screen.getByText('bob.jones@hobby.example'))
+    fireEvent.click(screen.getByText('bob.jones@example.org'))
 
     expect(setActiveAccountId).toHaveBeenCalledWith('acct-2')
+  })
+
+  it('inside a mailbox, switching goes through its requestAccountSwitch', async () => {
+    const setActiveAccountId = vi.fn()
+    const requestAccountSwitch = vi.fn()
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({
+        data: [
+          { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
+          { id: 'acct-2', imapUsername: 'bob@example.com', isPrimary: false, credentialStatus: 'ok' },
+        ],
+      }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1', setActiveAccountId }))
+
+    render(
+      <SidebarProvider>
+        <MemoryRouter initialEntries={['/']}>
+          <AccountSwitchContext value={requestAccountSwitch}>
+            <NavUser />
+          </AccountSwitchContext>
+        </MemoryRouter>
+      </SidebarProvider>,
+    )
+    openMenu()
+    await openSwitchAccountSubmenu()
+    fireEvent.click(screen.getByText('bob@example.com'))
+
+    expect(requestAccountSwitch).toHaveBeenCalledWith('acct-2')
+    expect(setActiveAccountId).not.toHaveBeenCalled()
   })
 
   it('flags an other account with credentialStatus needs_update in the submenu', async () => {
@@ -148,7 +178,7 @@ describe('NavUser', () => {
       makeAccountsResult({
         data: [
           { id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' },
-          { id: 'acct-2', imapUsername: 'alice@hobby.example', isPrimary: false, credentialStatus: 'needs_update' },
+          { id: 'acct-2', imapUsername: 'alice@example.org', isPrimary: false, credentialStatus: 'needs_update' },
         ],
       }),
     )
@@ -193,7 +223,9 @@ describe('NavUser', () => {
   })
 
   it('signs out and clears the session even if the request fails', async () => {
-    vi.mocked(logout).mockRejectedValueOnce(new Error('offline'))
+    const failure = new Error('offline')
+    vi.mocked(logout).mockRejectedValueOnce(failure)
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
     const setUnauthenticated = vi.fn()
     mockedUseAccounts.mockReturnValue(
       makeAccountsResult({
@@ -207,5 +239,6 @@ describe('NavUser', () => {
     fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }))
 
     await waitFor(() => expect(setUnauthenticated).toHaveBeenCalled())
+    expect(warn).toHaveBeenCalledWith(expect.any(String), failure)
   })
 })
