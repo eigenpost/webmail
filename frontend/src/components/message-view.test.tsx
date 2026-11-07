@@ -1910,6 +1910,20 @@ describe('MessageView', () => {
       expect(mockedPermanentlyDeleteMessage).not.toHaveBeenCalled()
     })
 
+    it('Delete in Trash asks to delete for good, and never moves the message to Trash', async () => {
+      serve(textMessage('Body.', { subject: 'Hi' }))
+      mockedPermanentlyDeleteMessage.mockResolvedValueOnce(undefined)
+
+      render(<MessageView accountId="test" folder="Trash" uid={42} uidValidity={3} specialFolders={bothSpecialFolders} />)
+
+      await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
+      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+
+      await waitFor(() => expect(mockedPermanentlyDeleteMessage).toHaveBeenCalledWith('test', 42, 3))
+      expect(mockedMoveMessage).not.toHaveBeenCalled()
+    })
+
     it('permanently deletes the open message on confirm and notifies onMessageMoved/onFoldersChanged', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
       mockedPermanentlyDeleteMessage.mockResolvedValueOnce(undefined)

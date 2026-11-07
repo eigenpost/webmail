@@ -517,9 +517,14 @@ export function MessageView({
     setMovingKey((moving) => (moving === currentKey ? null : moving))
   }
 
-  /** Delete (to Trash): asks first with confirm delete "always". */
+  /** Delete: to Trash, asking first with confirm delete "always"; already in Trash, for good,
+   * always asking, since a move to the same folder is an error and can't be undone anyway. */
   function requestDelete() {
     if (!specialFolders?.trash) return
+    if (isViewingTrash) {
+      setPermanentDeleteOpen(true)
+      return
+    }
     if (confirmDelete === 'always') {
       setConfirmDeleteOpen(true)
       return
