@@ -393,7 +393,7 @@ func main() {
 		logger.Info("serving the frontend", "dir", webDir)
 	}
 
-	srv := api.NewServer(addr, web.SecurityHeaders(api.WithCORS(mux)))
+	srv := api.NewServer(addr, web.SecurityHeaders(api.WithCORS(api.WithClientAddress(operatorConfig.TrustedProxies(), mux))))
 
 	if hub != nil {
 		// Live-event streams never finish by themselves, so Shutdown would

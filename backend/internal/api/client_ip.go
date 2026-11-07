@@ -4,7 +4,18 @@ import (
 	"net/http"
 	"net/netip"
 	"strings"
+
+	"github.com/imapio/imapio/backend/internal/proxyproto"
 )
+
+// WithClientAddress records each request's client, so a mail connection opened for it can name that
+// client to the mail server (specs/025). It comes only from ClientIP, so a visitor can't choose it.
+func WithClientAddress(trusted []netip.Prefix, next http.Handler) http.Handler {
+	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
+		ctx := proxyproto.WithClient(r.Context(), ClientIP(r, trusted))
+		next.ServeHTTP(w, r.WithContext(ctx))
+	})
+}
 
 // ClientIP returns the address a request came from, for the failure limits
 // (specs/016 R6). It is the connection's remote address, unless that address

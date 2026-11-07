@@ -4,6 +4,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/auth"
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/proxyproto"
 )
 
 // dialPolicy decides how every mail-server connection is dialled (specs/016
@@ -14,10 +15,14 @@ import (
 // host was discovered or typed into the add-account form. It is the one
 // place this decision is made: sign-in, add-account and credential checks
 // (through the auth service), the IMAP pool and live watches, send and
-// Sieve all take their dialer from it.
+// Sieve all take their dialer from it. A host marked proxyProtocol also gets
+// the client address first (specs/025).
 func dialPolicy(cfg *config.Config, guarded imap.DialFunc) auth.DialPolicy {
 	return func(host string) imap.DialFunc {
 		if cfg.TrustedHost(host) {
+			if cfg.ProxyProtocolHost(host) {
+				return imap.DialFunc(proxyproto.Dial(nil))
+			}
 			return nil
 		}
 		return guarded

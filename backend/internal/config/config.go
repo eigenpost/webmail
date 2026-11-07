@@ -8,6 +8,7 @@ import (
 	"net/netip"
 	"os"
 	"regexp"
+	"slices"
 	"strings"
 	"time"
 	"unicode"
@@ -51,6 +52,8 @@ type Server struct {
 	// It logs in with the IMAP username and password.
 	Sieve    *Endpoint
 	Username UsernameForm
+	// ProxyProtocol tells these hosts each connection's client address (specs/025).
+	ProxyProtocol bool
 	// IsDefault is true when the server came from `default`, not from a
 	// `servers` entry. Only a `servers` entry overrides an account's stored
 	// settings at sign-in (specs/016 R4).
@@ -240,6 +243,58 @@ func (c *Config) Warnings() []string { return append([]string(nil), c.warnings..
 
 // --- decoding ---
 
+// ProxyProtocolHost reports whether connections to host state the client address (specs/025).
+func (c *Config) ProxyProtocolHost(host string) bool {
+	if c == nil {
+		return false
+	}
+	h := normalHost(host)
+	for _, s := range c.allServers() {
+		if s.ProxyProtocol && slices.Contains(s.hosts(), h) {
+			return true
+		}
+	}
+	return false
+}
+
+// checkProxyProtocolHosts refuses a host named both with and without the setting: a mail server
+// either insists on the header from this network or can't read it, so one of them would fail.
+func (c *Config) checkProxyProtocolHosts() error {
+	seen := map[string]bool{}
+	for _, s := range c.allServers() {
+		for _, h := range s.hosts() {
+			if on, ok := seen[h]; ok && on != s.ProxyProtocol {
+				return fieldErr("proxyProtocol", 0, "host %q is named both with and without proxyProtocol", h)
+			}
+			seen[h] = s.ProxyProtocol
+		}
+	}
+	return nil
+}
+
+func (c *Config) allServers() []Server {
+	var out []Server
+	for _, e := range c.servers {
+		out = append(out, e.server)
+	}
+	if c.def != nil {
+		out = append(out, *c.def)
+	}
+	return out
+}
+
+func (s Server) hosts() []string {
+	out := []string{normalHost(s.IMAP.Host), normalHost(s.SMTP.Host)}
+	if s.Sieve != nil {
+		out = append(out, normalHost(s.Sieve.Host))
+	}
+	return out
+}
+
+func normalHost(host string) string {
+	return strings.TrimSuffix(strings.ToLower(strings.TrimSpace(host)), ".")
+}
+
 // yString is a scalar that remembers its line. Only leaves get a custom
 // unmarshaler: one on a struct would bypass KnownFields.
 type yString struct {
@@ -260,6 +315,18 @@ type yInt struct {
 	val  int
 	line int
 	set  bool
+}
+
+// yBool is a true/false scalar.
+type yBool struct {
+	val bool
+}
+
+func (b *yBool) UnmarshalYAML(n *yaml.Node) error {
+	if n.Kind != yaml.ScalarNode || n.ShortTag() != "!!bool" {
+		return fmt.Errorf("line %d: expected true or false", n.Line)
+	}
+	return n.Decode(&b.val)
 }
 
 func (i *yInt) UnmarshalYAML(n *yaml.Node) error {
@@ -299,12 +366,14 @@ type rawServer struct {
 	SMTP     *rawEndpoint `yaml:"smtp"`
 	Sieve    *rawEndpoint `yaml:"sieve"`
 	Username yString      `yaml:"username"`
+	Proxy    yBool        `yaml:"proxyProtocol"`
 }
 
 type rawDefault struct {
 	IMAP  *rawEndpoint `yaml:"imap"`
 	SMTP  *rawEndpoint `yaml:"smtp"`
 	Sieve *rawEndpoint `yaml:"sieve"`
+	Proxy yBool        `yaml:"proxyProtocol"`
 }
 
 type rawLimits struct {
@@ -355,7 +424,10 @@ func (r rawConfig) build() (*Config, error) {
 		if err != nil {
 			return nil, err
 		}
-		c.def = &Server{IMAP: imap, SMTP: smtp, Sieve: sieve, Username: UsernameEmail, IsDefault: true}
+		c.def = &Server{IMAP: imap, SMTP: smtp, Sieve: sieve, Username: UsernameEmail, IsDefault: true, ProxyProtocol: r.Default.Proxy.val}
+	}
+	if err := c.checkProxyProtocolHosts(); err != nil {
+		return nil, err
 	}
 	var rl rawLimits
 	if r.Limits != nil {
@@ -430,6 +502,7 @@ func buildServer(key string, r rawServer) (serverEntry, error) {
 		}
 		e.domains = append(e.domains, p)
 	}
+	e.server.ProxyProtocol = r.Proxy.val
 	var err error
 	if e.server.IMAP, err = buildEndpoint(key+".imap", r.IMAP); err != nil {
 		return serverEntry{}, err
