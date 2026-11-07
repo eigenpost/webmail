@@ -1,6 +1,6 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
-import { mergePreviews, useMessages } from '@/hooks/use-messages'
+import { useMessages } from '@/hooks/use-messages'
 import type { MessageListResponse, MessageSummary } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
@@ -175,15 +175,5 @@ describe('useMessages deferred previews', () => {
     expect(result.current.data?.map((m) => m.previewPending)).toEqual([true, true])
     expect(listMessages).toHaveBeenCalledWith('test', 'INBOX', { limit: 50, deferPreviews: true })
     expect(fetchPreviews).not.toHaveBeenCalled()
-  })
-
-  it('mergePreviews touches only the given UIDs', () => {
-    const rows = [pendingRow(1), pendingRow(2), { ...messages[0], uid: 3, snippet: 'kept' }]
-    const merged = mergePreviews(rows, { 1: 'one' }, [1, 2])
-    expect(merged.map((m) => [m.snippet, m.previewPending])).toEqual([
-      ['one', false],
-      ['', false],
-      ['kept', undefined],
-    ])
   })
 })

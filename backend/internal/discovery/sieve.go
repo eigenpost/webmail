@@ -18,9 +18,6 @@ const sievePort = 4190
 // SieveProbe checks that a ManageSieve server answers, without logging in.
 type SieveProbe func(ctx context.Context, e config.Endpoint) error
 
-// WithSieveProbe replaces the ManageSieve greeting probe.
-func WithSieveProbe(p SieveProbe) Option { return func(r *Resolver) { r.sieveProbe = p } }
-
 // guardedSieveProbe probes through the guarded dialer.
 func guardedSieveProbe(dial imap.DialFunc) SieveProbe {
 	return func(ctx context.Context, e config.Endpoint) error {

@@ -139,7 +139,7 @@ func main() {
 		// (enroll/verify/disable/regenerate) requires RequireAccessToken,
 		// same as GET/POST /api/v1/accounts above -- auth.Service's own
 		// methods are scoped to the authenticated userID (research.md §7).
-		// RequireSession remains mounted only on GET /api/v1/auth/session
+		// GET /api/v1/auth/session checks the session cookie itself
 		// (registered inside NewAuthHandlers) -- the two-tier auth design's
 		// deliberate exception, since that endpoint is the sole means of
 		// refreshing an access token and so must stay cookie-authenticated.

@@ -11,7 +11,7 @@ import (
 // two-factor-authentication endpoints from contracts/auth-api.md:
 // POST /api/v1/auth/2fa/enroll, /verify, /disable, and
 // /recovery-codes/regenerate. Every handler here requires an authenticated
-// caller (UserFromContext, set by RequireSession -- see
+// caller (UserFromContext, set by RequireAccessToken -- see
 // cmd/server/main.go's wiring, tasks.md T040); userID scoping is enforced
 // by auth.Service itself (research.md §7), not re-derived here. Unlike
 // these, POST /api/v1/auth/login/2fa authenticates via the pending-login

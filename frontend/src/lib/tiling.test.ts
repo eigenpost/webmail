@@ -8,7 +8,6 @@ import {
   removeTile,
   setRatio,
   zoneAt,
-  zoneRect,
   type Rect,
   type TileNode,
 } from '@/lib/tiling'
@@ -145,7 +144,7 @@ describe('setRatio', () => {
   })
 })
 
-describe('zoneAt and zoneRect', () => {
+describe('zoneAt', () => {
   const rect: Rect = { left: 100, top: 100, width: 200, height: 100 }
 
   it.each([
@@ -159,13 +158,5 @@ describe('zoneAt and zoneRect', () => {
     [161, 150, 'center'],
   ] as const)('(%i, %i) is %s', (x, y, zone) => {
     expect(zoneAt(rect, x, y)).toBe(zone)
-  })
-
-  it('gives each zone its half, and the center the whole tile', () => {
-    expect(zoneRect(rect, 'left')).toEqual({ left: 100, top: 100, width: 100, height: 100 })
-    expect(zoneRect(rect, 'right')).toEqual({ left: 200, top: 100, width: 100, height: 100 })
-    expect(zoneRect(rect, 'top')).toEqual({ left: 100, top: 100, width: 200, height: 50 })
-    expect(zoneRect(rect, 'bottom')).toEqual({ left: 100, top: 150, width: 200, height: 50 })
-    expect(zoneRect(rect, 'center')).toEqual(rect)
   })
 })

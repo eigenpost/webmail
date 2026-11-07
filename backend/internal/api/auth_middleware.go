@@ -11,13 +11,12 @@ import (
 	"github.com/imapio/imapio/backend/internal/auth"
 )
 
-// userContextKey is the unexported context key RequireSession/
+// userContextKey is the unexported context key RequireAccessToken/
 // RequireAccessToken store the authenticated auth.User under, retrievable
 // via UserFromContext.
 type userContextKey struct{}
 
-// UserFromContext returns the auth.User set by RequireSession or
-// RequireAccessToken for this request, if any.
+// UserFromContext returns the auth.User set by RequireAccessToken for this request, if any.
 func UserFromContext(ctx context.Context) (auth.User, bool) {
 	u, ok := ctx.Value(userContextKey{}).(auth.User)
 	return u, ok
@@ -35,45 +34,10 @@ func TokenExpiryFromContext(ctx context.Context) (time.Time, bool) {
 	return t, ok
 }
 
-// withUserContext attaches user to ctx under userContextKey{} -- the one
-// place RequireSession and RequireAccessToken share this line, so
-// UserFromContext/RequireAccountOwnership/every downstream handler works
-// unchanged regardless of which middleware authenticated the request.
+// withUserContext attaches user to ctx under userContextKey{}, where
+// UserFromContext/RequireAccountOwnership/every downstream handler read it.
 func withUserContext(ctx context.Context, user auth.User) context.Context {
 	return context.WithValue(ctx, userContextKey{}, user)
-}
-
-// RequireSession is HTTP middleware enforcing that a request carries a
-// valid session cookie, resolved via service.CurrentUser. Its only
-// remaining mount point is GET /api/v1/auth/session (contracts/auth-api.md)
-// -- every other protected resource endpoint now authorizes via
-// RequireAccessToken instead (see that middleware's doc comment for why).
-// On success, the authenticated auth.User is attached to the request
-// context (UserFromContext) for downstream handlers/middleware (e.g.
-// RequireAccountOwnership) to use.
-//
-// service.CurrentUser checks the User against the sign-in lists (specs/016
-// R5) and ends a refused User's sessions; this middleware then also expires
-// the session cookie, as logout does. secureCookies must match the
-// session cookie's Secure attribute.
-func RequireSession(service auth.Service, secureCookies bool) func(http.Handler) http.Handler {
-	return func(next http.Handler) http.Handler {
-		return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-			cookie, err := r.Cookie(auth.SessionCookieName)
-			if err != nil {
-				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
-				return
-			}
-
-			user, err := service.CurrentUser(r.Context(), cookie.Value)
-			if err != nil {
-				writeUnauthenticated(w, err, secureCookies)
-				return
-			}
-
-			next.ServeHTTP(w, r.WithContext(withUserContext(r.Context(), user)))
-		})
-	}
 }
 
 // writeUnauthenticated answers a failed session lookup with 401
@@ -112,13 +76,12 @@ const bearerPrefix = "Bearer "
 // the sole authorization mechanism for every protected resource endpoint
 // (folders/messages/sieve, accounts CRUD, 2FA management, admin) -- the
 // session cookie alone no longer authorizes anything except
-// GET /api/v1/auth/session (RequireSession, above). On success, the
+// GET /api/v1/auth/session. On success, the
 // authenticated auth.User (reconstructed from the token's claims) is
-// attached to the request context via the same mechanism RequireSession
-// uses, so UserFromContext/RequireAccountOwnership/every existing
+// attached to the request context, so UserFromContext/RequireAccountOwnership/every existing
 // downstream handler keeps working unchanged. Any failure (missing header,
 // malformed token, invalid signature, expired token) responds with the same
-// generic 401 shape as RequireSession's -- deliberately not distinguishing
+// generic 401 shape -- deliberately not distinguishing
 // "expired" from "invalid" to the client.
 //
 // A valid token whose User the sign-in lists refuse (check.Lists) is also
@@ -194,8 +157,8 @@ func withAccountContext(ctx context.Context, account auth.MailAccount) context.C
 type AccountLookup func(ctx context.Context, ownerUserID string, accountID string) (auth.MailAccount, error)
 
 // RequireAccountOwnership is HTTP middleware rejecting a request with 404
-// not_found if the authenticated User (set by a preceding RequireSession
-// or RequireAccessToken) doesn't own the {accountID} path value --
+// not_found if the authenticated User (set by a preceding
+// RequireAccessToken) doesn't own the {accountID} path value --
 // research.md §9's deliberate choice of 404 over 403, so a mismatched
 // accountID never confirms to a non-owner whether that account exists at
 // all. lookup is supplied by the caller (cmd/server/main.go) and performs
@@ -203,8 +166,8 @@ type AccountLookup func(ctx context.Context, ownerUserID string, accountID strin
 // itself. On success the resolved account is attached to the request
 // context (AccountFromContext) for the protocol resolvers downstream.
 //
-// Must be mounted behind RequireSession or RequireAccessToken (it reads
-// the User they attach to the request context); a missing User is itself
+// Must be mounted behind RequireAccessToken (it reads
+// the User it attaches to the request context); a missing User is itself
 // treated as unauthenticated rather than not-found.
 func RequireAccountOwnership(lookup AccountLookup) func(http.Handler) http.Handler {
 	return func(next http.Handler) http.Handler {

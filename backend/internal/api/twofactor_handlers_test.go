@@ -15,9 +15,9 @@ import (
 )
 
 // withTestUser wraps h with a static context.WithValue matching
-// RequireSession's own userContextKey wiring, so these handler tests can
+// RequireAccessToken's userContextKey wiring, so these handler tests can
 // exercise the 2fa handlers directly (as cmd/server/main.go mounts them,
-// behind RequireSession) without needing a real auth.Service-backed
+// behind RequireAccessToken) without needing a real auth.Service-backed
 // session lookup.
 func withTestUser(h http.Handler, user auth.User) http.Handler {
 	return http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
