@@ -3,8 +3,10 @@ package api
 import (
 	"errors"
 	"net/http"
+	"net/netip"
 
 	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // NewTwoFactorHandlers builds an http.Handler serving the caller's own
@@ -18,18 +20,53 @@ import (
 // token instead of a session cookie, so it is registered in
 // auth_handlers.go/NewAuthHandlers alongside login/logout/session, not
 // here.
-func NewTwoFactorHandlers(service auth.Service) http.Handler {
+func NewTwoFactorHandlers(service auth.Service, trustProxy ...netip.Prefix) http.Handler {
 	mux := http.NewServeMux()
 
-	mux.HandleFunc("POST /api/v1/auth/2fa/enroll", handleEnrollTwoFactor(service))
+	mux.HandleFunc("POST /api/v1/auth/2fa/enroll", handleEnrollTwoFactor(service, trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/2fa/verify", handleVerifyTwoFactor(service))
-	mux.HandleFunc("POST /api/v1/auth/2fa/disable", handleDisableTwoFactor(service))
-	mux.HandleFunc("POST /api/v1/auth/2fa/recovery-codes/regenerate", handleRegenerateRecoveryCodes(service))
+	mux.HandleFunc("POST /api/v1/auth/2fa/disable", handleDisableTwoFactor(service, trustProxy))
+	mux.HandleFunc("POST /api/v1/auth/2fa/recovery-codes/regenerate", handleRegenerateRecoveryCodes(service, trustProxy))
 
 	return mux
 }
 
-func handleEnrollTwoFactor(service auth.Service) http.HandlerFunc {
+// twoFactorProofBody is what enroll, disable and regenerate take: the password
+// to turn two-factor on, a current code while it is on (contracts/auth-api.md).
+type twoFactorProofBody struct {
+	Password string `json:"password"` // never logged
+	Code     string `json:"code"`
+}
+
+func decodeTwoFactorProof(w http.ResponseWriter, r *http.Request, trustProxy []netip.Prefix) (auth.TwoFactorProof, bool) {
+	var req twoFactorProofBody
+	if !decodeJSON(w, r, &req, invalidRequestBody) {
+		return auth.TwoFactorProof{}, false
+	}
+	return auth.TwoFactorProof{Password: req.Password, Code: req.Code, ClientIP: ClientIP(r, trustProxy)}, true
+}
+
+// writeTwoFactorProofError answers a failed two-factor change. A wrong password
+// or code is 422, never 401: the session is fine, and a 401 would make the
+// client refresh it or sign the person out.
+func writeTwoFactorProofError(w http.ResponseWriter, err error) {
+	var tooMany *auth.ErrTooManyAttempts
+	var unavailable *imap.ErrUnavailable
+	switch {
+	case errors.As(err, &tooMany):
+		writeTooManyAttempts(w, tooMany)
+	case errors.Is(err, auth.ErrInvalidCode):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_code", "message": "wrong code"})
+	case errors.Is(err, auth.ErrInvalidCredentials):
+		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_password", "message": "wrong password"})
+	case errors.As(err, &unavailable):
+		writeJSON(w, http.StatusBadGateway, map[string]any{"error": "imap_unavailable", "message": err.Error()})
+	default:
+		writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
+	}
+}
+
+func handleEnrollTwoFactor(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
 		if !ok {
@@ -37,12 +74,13 @@ func handleEnrollTwoFactor(service auth.Service) http.HandlerFunc {
 			return
 		}
 
-		enrollment, err := service.EnrollTwoFactor(r.Context(), user.ID)
+		proof, ok := decodeTwoFactorProof(w, r, trustProxy)
+		if !ok {
+			return
+		}
+		enrollment, err := service.EnrollTwoFactor(r.Context(), user.ID, proof)
 		if err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error":   "internal_error",
-				"message": err.Error(),
-			})
+			writeTwoFactorProofError(w, err)
 			return
 		}
 
@@ -91,7 +129,7 @@ func handleVerifyTwoFactor(service auth.Service) http.HandlerFunc {
 	}
 }
 
-func handleDisableTwoFactor(service auth.Service) http.HandlerFunc {
+func handleDisableTwoFactor(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
 		if !ok {
@@ -99,11 +137,12 @@ func handleDisableTwoFactor(service auth.Service) http.HandlerFunc {
 			return
 		}
 
-		if err := service.DisableTwoFactor(r.Context(), user.ID); err != nil {
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error":   "internal_error",
-				"message": err.Error(),
-			})
+		proof, ok := decodeTwoFactorProof(w, r, trustProxy)
+		if !ok {
+			return
+		}
+		if err := service.DisableTwoFactor(r.Context(), user.ID, proof); err != nil {
+			writeTwoFactorProofError(w, err)
 			return
 		}
 
@@ -111,7 +150,7 @@ func handleDisableTwoFactor(service auth.Service) http.HandlerFunc {
 	}
 }
 
-func handleRegenerateRecoveryCodes(service auth.Service) http.HandlerFunc {
+func handleRegenerateRecoveryCodes(service auth.Service, trustProxy []netip.Prefix) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		user, ok := UserFromContext(r.Context())
 		if !ok {
@@ -119,7 +158,11 @@ func handleRegenerateRecoveryCodes(service auth.Service) http.HandlerFunc {
 			return
 		}
 
-		recoveryCodes, err := service.RegenerateRecoveryCodes(r.Context(), user.ID)
+		proof, ok := decodeTwoFactorProof(w, r, trustProxy)
+		if !ok {
+			return
+		}
+		recoveryCodes, err := service.RegenerateRecoveryCodes(r.Context(), user.ID, proof)
 		if err != nil {
 			if errors.Is(err, auth.ErrTwoFactorNotEnabled) {
 				writeJSON(w, http.StatusNotFound, map[string]any{
@@ -128,10 +171,7 @@ func handleRegenerateRecoveryCodes(service auth.Service) http.HandlerFunc {
 				})
 				return
 			}
-			writeJSON(w, http.StatusInternalServerError, map[string]any{
-				"error":   "internal_error",
-				"message": err.Error(),
-			})
+			writeTwoFactorProofError(w, err)
 			return
 		}
 

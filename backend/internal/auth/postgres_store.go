@@ -2,6 +2,8 @@ package auth
 
 import (
 	"context"
+	"crypto/sha256"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -600,10 +602,17 @@ func (s *PostgresStore) ConsumeRecoveryCode(ctx context.Context, userID string, 
 	return nil
 }
 
+// hashSessionToken is what the sessions table keeps of a token, so reading the
+// database gives nobody a live session (migration 0006).
+func hashSessionToken(token string) string {
+	sum := sha256.Sum256([]byte(token))
+	return hex.EncodeToString(sum[:])
+}
+
 func (s *PostgresStore) CreateSession(ctx context.Context, session Session) error {
 	_, err := s.pool.Exec(ctx,
-		`INSERT INTO sessions (token, user_id, expires_at) VALUES ($1, $2, $3)`,
-		session.Token, session.UserID, session.ExpiresAt,
+		`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
+		hashSessionToken(session.Token), session.UserID, session.ExpiresAt,
 	)
 	if err != nil {
 		return fmt.Errorf("auth: postgres: create session: %w", err)
@@ -613,11 +622,11 @@ func (s *PostgresStore) CreateSession(ctx context.Context, session Session) erro
 
 func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, error) {
 	row := s.pool.QueryRow(ctx,
-		`SELECT token, user_id, created_at, expires_at FROM sessions WHERE token = $1`,
-		token,
+		`SELECT user_id, created_at, expires_at FROM sessions WHERE token_hash = $1`,
+		hashSessionToken(token),
 	)
-	var sess Session
-	if err := row.Scan(&sess.Token, &sess.UserID, &sess.CreatedAt, &sess.ExpiresAt); err != nil {
+	sess := Session{Token: token}
+	if err := row.Scan(&sess.UserID, &sess.CreatedAt, &sess.ExpiresAt); err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
 			return Session{}, fmt.Errorf("auth: postgres: session not found: %w", pgx.ErrNoRows)
 		}
@@ -627,7 +636,7 @@ func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, 
 }
 
 func (s *PostgresStore) DeleteSession(ctx context.Context, token string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token = $1`, token); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, hashSessionToken(token)); err != nil {
 		return fmt.Errorf("auth: postgres: delete session: %w", err)
 	}
 	return nil
@@ -678,16 +687,8 @@ func (s *PostgresStore) ListRecoveryActionRecords(ctx context.Context) ([]Recove
 	return records, nil
 }
 
-func (s *PostgresStore) PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (bool, error) {
-	tag, err := s.pool.Exec(ctx,
-		`UPDATE users SET is_administrator = true
-		 WHERE id = (
-		     SELECT owner_user_id FROM mail_accounts
-		     WHERE is_primary AND imap_username = $1
-		     LIMIT 1
-		 )`,
-		imapUsername,
-	)
+func (s *PostgresStore) PromoteAdministratorByAddress(ctx context.Context, address string) (bool, error) {
+	tag, err := s.pool.Exec(ctx, `UPDATE users SET is_administrator = true WHERE sign_in_address = $1`, address)
 	if err != nil {
 		return false, fmt.Errorf("auth: postgres: promote administrator: %w", err)
 	}

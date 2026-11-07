@@ -241,6 +241,7 @@ export type ApiErrorCode =
   | 'invalid_credentials'
   | 'invalid_account'
   | 'invalid_code'
+  | 'invalid_password'
   | 'administrator_required'
   | 'unauthenticated'
   | 'primary_account_immutable'

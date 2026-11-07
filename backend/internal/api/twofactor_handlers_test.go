@@ -37,7 +37,7 @@ func TestHandleEnrollTwoFactor_OK(t *testing.T) {
 	}
 	handler := withTestUser(NewTwoFactorHandlers(svc), auth.User{ID: "user-1"})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/enroll", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/enroll", strings.NewReader(`{"code":"123456"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -60,7 +60,7 @@ func TestHandleEnrollTwoFactor_Unauthenticated(t *testing.T) {
 	svc := &fakeAuthService{}
 	handler := NewTwoFactorHandlers(svc) // no user in context
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/enroll", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/enroll", strings.NewReader(`{"code":"123456"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -160,7 +160,7 @@ func TestHandleDisableTwoFactor_NoContent(t *testing.T) {
 	}
 	handler := withTestUser(NewTwoFactorHandlers(svc), auth.User{ID: "user-1"})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/disable", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/disable", strings.NewReader(`{"code":"123456"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -176,7 +176,7 @@ func TestHandleDisableTwoFactor_Unauthenticated(t *testing.T) {
 	svc := &fakeAuthService{}
 	handler := NewTwoFactorHandlers(svc)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/disable", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/disable", strings.NewReader(`{"code":"123456"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -196,7 +196,7 @@ func TestHandleRegenerateRecoveryCodes_OK(t *testing.T) {
 	}
 	handler := withTestUser(NewTwoFactorHandlers(svc), auth.User{ID: "user-1"})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/recovery-codes/regenerate", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/recovery-codes/regenerate", strings.NewReader(`{"code":"123456"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -223,7 +223,7 @@ func TestHandleRegenerateRecoveryCodes_NotFound_404(t *testing.T) {
 	}
 	handler := withTestUser(NewTwoFactorHandlers(svc), auth.User{ID: "user-1"})
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/recovery-codes/regenerate", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/recovery-codes/regenerate", strings.NewReader(`{"code":"123456"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -244,7 +244,7 @@ func TestHandleRegenerateRecoveryCodes_Unauthenticated(t *testing.T) {
 	svc := &fakeAuthService{}
 	handler := NewTwoFactorHandlers(svc)
 
-	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/recovery-codes/regenerate", nil)
+	req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/recovery-codes/regenerate", strings.NewReader(`{"code":"123456"}`))
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, req)
 
@@ -340,5 +340,30 @@ func TestHandleCompleteTwoFactorLogin_MalformedJSON(t *testing.T) {
 
 	if rec.Code != http.StatusBadRequest {
 		t.Fatalf("status = %d, want %d; body = %s", rec.Code, http.StatusBadRequest, rec.Body.String())
+	}
+}
+
+// A wrong proof is 422, never 401: a 401 would make the client refresh or sign out.
+func TestHandleTwoFactorChange_WrongProof(t *testing.T) {
+	tests := []struct {
+		err    error
+		status int
+		code   string
+	}{
+		{auth.ErrInvalidCode, http.StatusUnprocessableEntity, "invalid_code"},
+		{auth.ErrInvalidCredentials, http.StatusUnprocessableEntity, "invalid_password"},
+		{&auth.ErrTooManyAttempts{RetryAfter: time.Minute}, http.StatusTooManyRequests, "too_many_attempts"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.code, func(t *testing.T) {
+			svc := &fakeAuthService{DisableTwoFactorFunc: func(string) error { return tt.err }}
+			handler := withTestUser(NewTwoFactorHandlers(svc), auth.User{ID: "user-1"})
+			req := httptest.NewRequest(http.MethodPost, "/api/v1/auth/2fa/disable", strings.NewReader(`{"code":"000000"}`))
+			rec := httptest.NewRecorder()
+			handler.ServeHTTP(rec, req)
+			if rec.Code != tt.status || !strings.Contains(rec.Body.String(), tt.code) {
+				t.Fatalf("got %d %s, want %d %s", rec.Code, rec.Body.String(), tt.status, tt.code)
+			}
+		})
 	}
 }

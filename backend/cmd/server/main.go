@@ -148,7 +148,7 @@ func main() {
 		// request body (contracts/auth-api.md), not a session cookie, and
 		// is registered inside NewAuthHandlers alongside login/logout/
 		// session instead.
-		twoFactorHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTwoFactorHandlers(authService))
+		twoFactorHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTwoFactorHandlers(authService, operatorConfig.TrustedProxies()...))
 		mux.Handle("POST /api/v1/auth/2fa/enroll", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/verify", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
@@ -237,16 +237,20 @@ func main() {
 		// startup. Best-effort and non-fatal, matching this function's
 		// existing degrade-gracefully convention -- a failure here must
 		// never prevent the server from starting.
-		if bootstrapAdminUsername := os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL"); bootstrapAdminUsername != "" {
-			bootstrapCtx, bootstrapCancel := context.WithTimeout(context.Background(), 10*time.Second)
-			promoted, err := store.PromoteAdministratorByIMAPUsername(bootstrapCtx, bootstrapAdminUsername)
-			bootstrapCancel()
-			if err != nil {
-				logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: failed to promote administrator", "error", err)
-			} else if !promoted {
-				logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL set but no matching User was found (they must log in at least once first)")
+		if bootstrapAdmin := os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL"); bootstrapAdmin != "" {
+			if address, err := config.NormalizeAddress(bootstrapAdmin); err != nil {
+				logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL is not an email address")
 			} else {
-				logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: promoted matching User to administrator")
+				bootstrapCtx, bootstrapCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				promoted, err := store.PromoteAdministratorByAddress(bootstrapCtx, address)
+				bootstrapCancel()
+				if err != nil {
+					logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: failed to promote administrator", "error", err)
+				} else if !promoted {
+					logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL set but nobody has signed in with that address yet")
+				} else {
+					logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: promoted matching User to administrator")
+				}
 			}
 		}
 
