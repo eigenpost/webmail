@@ -46,3 +46,65 @@ servers:
 		})
 	}
 }
+
+func TestProxyProtocolHost(t *testing.T) {
+	c := mustParse(t, `
+servers:
+  - domains: ["example.com"]
+    imap: {host: Imap.example.com, port: 993, tls: tls}
+    smtp: {host: smtp.example.com, port: 465, tls: tls}
+    sieve: {host: sieve.example.com, port: 4190, tls: starttls}
+    proxyProtocol: true
+  - domains: ["example.org"]
+    imap: {host: mail.example.org, port: 993, tls: tls}
+    smtp: {host: mail.example.org, port: 465, tls: tls}
+`)
+	tests := []struct {
+		host string
+		want bool
+	}{
+		{"imap.example.com", true},
+		{"SMTP.example.com.", true},
+		{"sieve.example.com", true},
+		{"mail.example.org", false},
+		{"unnamed.example.net", false},
+	}
+	for _, tt := range tests {
+		if got := c.ProxyProtocolHost(tt.host); got != tt.want {
+			t.Errorf("ProxyProtocolHost(%q) = %v, want %v", tt.host, got, tt.want)
+		}
+	}
+	var none *Config
+	if none.ProxyProtocolHost("imap.example.com") {
+		t.Error("a nil config marks nothing")
+	}
+}
+
+func TestProxyProtocolRefusesMixedHost(t *testing.T) {
+	_, err := Parse([]byte(`
+servers:
+  - domains: ["example.com"]
+    imap: {host: mail.example.com, port: 993, tls: tls}
+    smtp: {host: mail.example.com, port: 465, tls: tls}
+    proxyProtocol: true
+  - domains: ["example.org"]
+    imap: {host: mail.example.com, port: 993, tls: tls}
+    smtp: {host: mail.example.com, port: 465, tls: tls}
+`))
+	if err == nil {
+		t.Fatal("no error for a host named with and without proxyProtocol")
+	}
+}
+
+func TestProxyProtocolMustBeABoolean(t *testing.T) {
+	_, err := Parse([]byte(`
+servers:
+  - domains: ["example.com"]
+    imap: {host: mail.example.com, port: 993, tls: tls}
+    smtp: {host: mail.example.com, port: 465, tls: tls}
+    proxyProtocol: "yes please"
+`))
+	if err == nil {
+		t.Fatal("no error for a value that isn't true or false")
+	}
+}

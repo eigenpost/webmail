@@ -54,8 +54,33 @@ The machine's name often maps to `127.0.1.1` in its own `/etc/hosts`, and Docker
 on, so the backend ends up dialing itself: sign-in fails with `imap_unavailable` and the log says
 `dial tcp 127.0.1.1:993: connection refused`. Set `IMAPIO_LOCAL_MAIL_HOST` to the mail server's name
 in `.env.prod`, and the backend reaches it through the Docker host. The mail server must accept
-connections from Docker's networks. It then sees every Imapio user coming from one address, so
-exempt that address from any automatic ban on failed logins.
+connections from Docker's networks. It then sees every Imapio user coming from one address unless you
+[pass on the client's address](#the-clients-address-at-the-mail-server).
+
+## The client's address at the mail server
+
+Every connection to the mail server comes from the backend, so to the server all your users are one
+client, and one automatic ban locks out everyone. If the mail server speaks the PROXY protocol, Imapio
+can name the real client on each connection, and only that client gets limited or banned.
+
+Both sides must switch together, because a trusted network that sends no header is refused, and a
+header the server doesn't expect fails sign-in. Expect a short outage for Imapio; other mail apps on
+other networks are unaffected.
+
+1. Make sure `trustProxy` is right first: the header carries the address Imapio works out from it.
+2. Set `proxyProtocol: true` on that entry in `config/imapio.yaml`.
+3. On the mail server, trust Imapio's network (`IMAPIO_SUBNET`, default `172.30.0.0/24`) and nothing
+   wider. In Stalwart that is `SystemSettings.proxyTrustedNetworks`, followed by a restart.
+4. `docker compose -f compose.prod.yaml --env-file .env.prod up -d`. Adopting a new `IMAPIO_SUBNET`
+   needs a `down` first, which keeps the database.
+5. Check it: a client that keeps failing sign-in appears on the server's ban list under its own address
+   (Stalwart: `stalwart-cli query BlockedIp`), and another client still signs in.
+
+If only one side is switched on, sign-in answers "Mail server not responding": after about 15 s with a
+read timeout in the log when Imapio sends the header and the server doesn't expect it, and at once with
+`unexpected EOF` the other way round. A `proxyproto` log line saying the server closed before answering
+means a banned client, or a server that doesn't trust this network. Connections with no browser request
+behind them (live updates, reconnects) say "no client" with the protocol's LOCAL command.
 
 ## Day to day
 
