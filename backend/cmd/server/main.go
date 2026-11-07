@@ -407,7 +407,7 @@ func main() {
 		logger.Info("proxying the frontend", "target", devFrontend)
 	}
 
-	srv := api.NewServer(addr, web.SecurityHeaders(api.WithCORS(api.WithClientAddress(operatorConfig.TrustedProxies(), mux))))
+	srv := api.NewServer(addr, web.SecurityHeaders(api.WithClientAddress(operatorConfig.TrustedProxies(), mux)))
 
 	if hub != nil {
 		// Live-event streams never finish by themselves, so Shutdown would

@@ -1538,8 +1538,7 @@ export async function activateScript(
  * GET /api/v1/auth/session
  *
  * Per `specs/004-account-management-frontend/contracts/frontend-api.md`'s Auth
- * section — `credentials: 'include'` is required for the `HttpOnly` session cookie to
- * be sent cross-origin (`frontend/.env.development`'s `VITE_API_BASE_URL`). Throws
+ * section — `credentials: 'include'` sends the `HttpOnly` session cookie. Throws
  * `ApiError` with `status: 401` when unauthenticated; callers (`use-session.ts`) catch
  * this specifically to transition to `'unauthenticated'` rather than treating it as an
  * unexpected error.
