@@ -93,6 +93,38 @@ func TestDialPolicy(t *testing.T) {
 	}
 }
 
+// Only a host the config marks gets the header (specs/025 US2): others keep the plain dialer, and
+// the guarded dialer is never wrapped.
+func TestDialPolicyProxyProtocol(t *testing.T) {
+	cfg, err := config.Parse([]byte(`
+servers:
+  - domains: ["example.com"]
+    imap: {host: marked.example.com, port: 993, tls: tls}
+    smtp: {host: marked.example.com, port: 465, tls: tls}
+    proxyProtocol: true
+  - domains: ["example.org"]
+    imap: {host: plain.example.org, port: 993, tls: tls}
+    smtp: {host: plain.example.org, port: 465, tls: tls}
+`))
+	if err != nil {
+		t.Fatal(err)
+	}
+	rec := &recordingDial{}
+	policy := dialPolicy(cfg, rec.dial)
+	if policy("marked.example.com") == nil {
+		t.Error("a marked host has no header dialer")
+	}
+	if policy("plain.example.org") != nil {
+		t.Error("an unmarked host's dialer changed")
+	}
+	if _, err := policy("found.example.net")(context.Background(), "tcp", "found.example.net:993"); err != nil && len(rec.dialed()) != 1 {
+		t.Errorf("a host the config doesn't name left the guarded dialer: %v", err)
+	}
+	if got := rec.dialed(); len(got) != 1 || got[0] != "found.example.net:993" {
+		t.Errorf("guarded dialer used for %v", got)
+	}
+}
+
 // loopbackDNS answers every name with 127.0.0.1: an account host whose DNS
 // now points inside the network.
 type loopbackDNS struct{}

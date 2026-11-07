@@ -38,6 +38,10 @@ servers:
     smtp: {host: "mail.example.com", port: 465, tls: "tls"}
     sieve: {host: "mail.example.com", port: 4190, tls: "starttls"}
     username: "email"        # log in with the full address, or "localpart"
+    # Tell these hosts each connection's client address (PROXY protocol), so the mail server limits
+    # and bans that client instead of every Imapio user. The server must trust Imapio's network for
+    # it, and then refuses connections without it: docs/deploy.md has the order. Default false.
+    # proxyProtocol: true
 
 # Used when no servers entry matches (optional). Without it, unmatched
 # domains are discovered automatically. Logs in with the full address.

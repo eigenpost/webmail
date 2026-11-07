@@ -87,6 +87,13 @@ services:
     depends_on: [backend]
     restart: unless-stopped
 
+# A fixed subnet, so a mail server can trust it for the client address (specs/025).
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: ${IMAPIO_SUBNET:-172.30.0.0/24}
+
 volumes:
   pgdata:
   caddy-data:
