@@ -98,8 +98,7 @@ func TestComposeStored(t *testing.T) {
 }
 
 // TestComposeStored_Golden writes the stored form of a full draft to
-// testdata/stored_draft.eml so the frontend's parseMimeMessage can be tested
-// against the exact bytes this package produces (specs/009 tasks.md T029).
+// testdata/stored_draft.eml and compares against it (specs/009 tasks.md T029).
 // Regenerate with: go test ./internal/smtp -run Golden -update
 func TestComposeStored_Golden(t *testing.T) {
 	raw, err := ComposeStored(fullDraft(), "golden@imapio.local", fixedDate)

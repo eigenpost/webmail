@@ -90,6 +90,16 @@ type AccountConfig struct {
 	Sieve *SieveConnectionConfig // nil if not configured for this account
 }
 
+// TwoFactorProof is what changing a person's own two-factor setting must show
+// beyond the session, so a stolen session can't remove or replace the second
+// factor: a current authenticator or recovery code while two-factor is on, the
+// mail password to turn it on. Failures count against the same limits as signing in.
+type TwoFactorProof struct {
+	Password string // never logged
+	Code     string
+	ClientIP netip.Addr
+}
+
 // TwoFactorEnrollment is returned by EnrollTwoFactor.
 type TwoFactorEnrollment struct {
 	ProvisioningURI string // otpauth:// URI for QR-code rendering
@@ -194,8 +204,10 @@ type Service interface {
 	// EnrollTwoFactor provisions a new pending TOTP secret for userID
 	// (data-model.md "Two-Factor Credential" Pending state) and returns a
 	// provisioning URI (for QR-code rendering) -- 2FA is not yet enforced
-	// at login until VerifyTwoFactor succeeds.
-	EnrollTwoFactor(ctx context.Context, userID string) (TwoFactorEnrollment, error)
+	// at login until VerifyTwoFactor succeeds. Needs proof.Password, or
+	// proof.Code while two-factor is on: ErrInvalidCredentials, ErrInvalidCode
+	// or *ErrTooManyAttempts otherwise.
+	EnrollTwoFactor(ctx context.Context, userID string, proof TwoFactorProof) (TwoFactorEnrollment, error)
 
 	// VerifyTwoFactor confirms a pending enrollment with a real code from
 	// the authenticator app, promoting it to active (data-model.md's
@@ -204,12 +216,14 @@ type Service interface {
 	VerifyTwoFactor(ctx context.Context, userID string, code string) (recoveryCodes []string, err error)
 
 	// DisableTwoFactor removes userID's own Two-Factor Credential entirely
-	// (FR-013).
-	DisableTwoFactor(ctx context.Context, userID string) error
+	// (FR-013). Needs proof.Code while two-factor is on: ErrInvalidCode or
+	// *ErrTooManyAttempts otherwise.
+	DisableTwoFactor(ctx context.Context, userID string, proof TwoFactorProof) error
 
 	// RegenerateRecoveryCodes replaces userID's existing recovery codes
-	// with a fresh set, invalidating the old ones (FR-013).
-	RegenerateRecoveryCodes(ctx context.Context, userID string) (recoveryCodes []string, err error)
+	// with a fresh set, invalidating the old ones (FR-013). Needs proof.Code:
+	// ErrInvalidCode or *ErrTooManyAttempts otherwise.
+	RegenerateRecoveryCodes(ctx context.Context, userID string, proof TwoFactorProof) (recoveryCodes []string, err error)
 
 	// AdminDisableTwoFactor is an administrator-only recovery action
 	// (FR-018): adminUserID disables targetUserID's two-factor
@@ -1502,13 +1516,89 @@ func (s *service) twoFactorAccountName(ctx context.Context, userID string) (stri
 	return primary.IMAPUsername, nil
 }
 
+// requireTwoFactorCode checks proof.Code against userID's active credential,
+// under the same limit as the code at sign-in: otherwise a stolen session could
+// simply guess six digits. A recovery code it accepts is used up.
+func (s *service) requireTwoFactorCode(ctx context.Context, userID string, cred TwoFactorCredential, proof TwoFactorProof) error {
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("auth: two-factor proof: %w", err)
+	}
+	subject := user.SignInSubject()
+	attempt, wait, ok := s.twoFactorLimit.Acquire(addressKey(subject), ipKey(proof.ClientIP))
+	if !ok {
+		return s.tooManyAttempts(ctx, "two-factor", subject, wait)
+	}
+	if !s.verifyTOTPOrRecoveryCode(ctx, userID, cred, proof.Code) {
+		return ErrInvalidCode
+	}
+	attempt.Release()
+	s.twoFactorLimit.Reset(addressKey(subject))
+	return nil
+}
+
+// requirePassword checks proof.Password against the mail server, the way
+// signing in does and under the same limit.
+func (s *service) requirePassword(ctx context.Context, userID string, proof TwoFactorProof) error {
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("auth: two-factor proof: %w", err)
+	}
+	subject := user.SignInSubject()
+	attempt, wait, ok := s.signInLimit.Acquire(addressKey(subject), ipKey(proof.ClientIP))
+	if !ok {
+		return s.tooManyAttempts(ctx, "sign-in", subject, wait)
+	}
+	err = s.checkPassword(ctx, subject, proof.Password)
+	switch {
+	case errors.Is(err, ErrInvalidCredentials):
+		return err // A failure: the attempt stays counted.
+	case err == nil:
+		s.signInLimit.Reset(addressKey(subject))
+	}
+	attempt.Release()
+	return err
+}
+
+// checkPassword logs in to subject's mail server with password. Anything but
+// the server being unavailable is ErrInvalidCredentials, as at sign-in.
+func (s *service) checkPassword(ctx context.Context, subject, password string) error {
+	target, err := s.signInTarget(ctx, subject)
+	if err != nil {
+		return fmt.Errorf("auth: two-factor proof: %w", err)
+	}
+	err = s.connectIMAP(ctx, target.sessionConfig(password, s.dial(target.imap.host)))
+	if err == nil {
+		return nil
+	}
+	var unavailable *imap.ErrUnavailable
+	if errors.As(err, &unavailable) {
+		return err
+	}
+	slog.Default().InfoContext(ctx, "auth: two-factor proof refused: the mail server did not accept the password", "domain", domainOf(subject), "error", err)
+	return ErrInvalidCredentials
+}
+
 // EnrollTwoFactor implements Service.EnrollTwoFactor (tasks.md T036):
 // provisions a new pending TOTP secret (data-model.md's (no row)/Active ->
 // Pending transition) without touching any existing Active credential's
 // TOTPSecretEncrypted -- 2FA remains enforced at login (if it already was)
 // until VerifyTwoFactor confirms the new secret.
-func (s *service) EnrollTwoFactor(ctx context.Context, userID string) (TwoFactorEnrollment, error) {
+func (s *service) EnrollTwoFactor(ctx context.Context, userID string, proof TwoFactorProof) (TwoFactorEnrollment, error) {
 	if err := ctx.Err(); err != nil {
+		return TwoFactorEnrollment{}, err
+	}
+
+	existing, ok, err := s.store.GetTwoFactorCredential(ctx, userID)
+	if err != nil {
+		return TwoFactorEnrollment{}, fmt.Errorf("auth: enroll two-factor: %w", err)
+	}
+	if ok && len(existing.TOTPSecretEncrypted) > 0 {
+		err = s.requireTwoFactorCode(ctx, userID, existing, proof)
+	} else {
+		err = s.requirePassword(ctx, userID, proof)
+	}
+	if err != nil {
 		return TwoFactorEnrollment{}, err
 	}
 
@@ -1525,11 +1615,6 @@ func (s *service) EnrollTwoFactor(ctx context.Context, userID string) (TwoFactor
 	pendingSecretEncrypted, err := s.encryptor.Encrypt([]byte(secret))
 	if err != nil {
 		return TwoFactorEnrollment{}, fmt.Errorf("auth: enroll two-factor: encrypt secret: %w", err)
-	}
-
-	existing, _, err := s.store.GetTwoFactorCredential(ctx, userID)
-	if err != nil {
-		return TwoFactorEnrollment{}, fmt.Errorf("auth: enroll two-factor: %w", err)
 	}
 
 	if err := s.store.UpsertTwoFactorCredential(ctx, TwoFactorCredential{
@@ -1598,10 +1683,24 @@ func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code strin
 // removes the Two-Factor Credential (and its recovery codes) entirely
 // (FR-013, data-model.md's Active -> (no row) transition). Idempotent, like
 // Logout -- disabling when 2FA isn't enabled simply succeeds.
-func (s *service) DisableTwoFactor(ctx context.Context, userID string) error {
+func (s *service) DisableTwoFactor(ctx context.Context, userID string, proof TwoFactorProof) error {
 	if err := ctx.Err(); err != nil {
 		return err
 	}
+	cred, ok, err := s.store.GetTwoFactorCredential(ctx, userID)
+	if err != nil {
+		return fmt.Errorf("auth: disable two-factor: %w", err)
+	}
+	if ok && len(cred.TOTPSecretEncrypted) > 0 {
+		if err := s.requireTwoFactorCode(ctx, userID, cred, proof); err != nil {
+			return err
+		}
+	}
+	return s.clearTwoFactor(ctx, userID)
+}
+
+// clearTwoFactor removes userID's Two-Factor Credential and recovery codes.
+func (s *service) clearTwoFactor(ctx context.Context, userID string) error {
 	if err := s.store.DeleteTwoFactorCredential(ctx, userID); err != nil {
 		return fmt.Errorf("auth: disable two-factor: %w", err)
 	}
@@ -1612,7 +1711,7 @@ func (s *service) DisableTwoFactor(ctx context.Context, userID string) error {
 // (tasks.md T037): replaces userID's existing recovery codes with a fresh
 // set (FR-013), invalidating the old ones. Requires an Active Two-Factor
 // Credential -- ErrTwoFactorNotEnabled otherwise.
-func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string) ([]string, error) {
+func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string, proof TwoFactorProof) ([]string, error) {
 	if err := ctx.Err(); err != nil {
 		return nil, err
 	}
@@ -1623,6 +1722,9 @@ func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string) ([
 	}
 	if !ok || len(cred.TOTPSecretEncrypted) == 0 {
 		return nil, ErrTwoFactorNotEnabled
+	}
+	if err := s.requireTwoFactorCode(ctx, userID, cred, proof); err != nil {
+		return nil, err
 	}
 
 	plaintextCodes, hashes, err := GenerateRecoveryCodes()
@@ -1682,7 +1784,7 @@ func (s *service) AdminDisableTwoFactor(ctx context.Context, adminUserID string,
 		return fmt.Errorf("auth: admin disable two-factor: target user: %w", err)
 	}
 
-	if err := s.DisableTwoFactor(ctx, targetUserID); err != nil {
+	if err := s.clearTwoFactor(ctx, targetUserID); err != nil {
 		return fmt.Errorf("auth: admin disable two-factor: %w", err)
 	}
 

@@ -171,7 +171,7 @@ func TestListMessages_Mapping(t *testing.T) {
 // Approach: the fake server's fakeFolder.Messages are configured in
 // descending-UID (most-recent-first) order, matching the Engine contract
 // ("most recent first"). The fake server's UID-set matching
-// (fake_server_test.go's matchesSet/parseSetMember) is a pragmatic subset of
+// (imaptest's MatchesSet/parseSetMember) is a pragmatic subset of
 // real IMAP sequence-set grammar — it supports "N", "N:M", and "N:*"
 // (comma-separated) — so this test only requires ListMessages to translate
 // FetchWindow into a UID range the fake server can parse (e.g. "1:<Before-1>"

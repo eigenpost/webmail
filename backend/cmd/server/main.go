@@ -139,7 +139,7 @@ func main() {
 		// (enroll/verify/disable/regenerate) requires RequireAccessToken,
 		// same as GET/POST /api/v1/accounts above -- auth.Service's own
 		// methods are scoped to the authenticated userID (research.md §7).
-		// RequireSession remains mounted only on GET /api/v1/auth/session
+		// GET /api/v1/auth/session checks the session cookie itself
 		// (registered inside NewAuthHandlers) -- the two-tier auth design's
 		// deliberate exception, since that endpoint is the sole means of
 		// refreshing an access token and so must stay cookie-authenticated.
@@ -148,7 +148,7 @@ func main() {
 		// request body (contracts/auth-api.md), not a session cookie, and
 		// is registered inside NewAuthHandlers alongside login/logout/
 		// session instead.
-		twoFactorHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTwoFactorHandlers(authService))
+		twoFactorHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewTwoFactorHandlers(authService, operatorConfig.TrustedProxies()...))
 		mux.Handle("POST /api/v1/auth/2fa/enroll", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/verify", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
@@ -237,16 +237,20 @@ func main() {
 		// startup. Best-effort and non-fatal, matching this function's
 		// existing degrade-gracefully convention -- a failure here must
 		// never prevent the server from starting.
-		if bootstrapAdminUsername := os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL"); bootstrapAdminUsername != "" {
-			bootstrapCtx, bootstrapCancel := context.WithTimeout(context.Background(), 10*time.Second)
-			promoted, err := store.PromoteAdministratorByIMAPUsername(bootstrapCtx, bootstrapAdminUsername)
-			bootstrapCancel()
-			if err != nil {
-				logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: failed to promote administrator", "error", err)
-			} else if !promoted {
-				logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL set but no matching User was found (they must log in at least once first)")
+		if bootstrapAdmin := os.Getenv("IMAPIO_BOOTSTRAP_ADMIN_EMAIL"); bootstrapAdmin != "" {
+			if address, err := config.NormalizeAddress(bootstrapAdmin); err != nil {
+				logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL is not an email address")
 			} else {
-				logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: promoted matching User to administrator")
+				bootstrapCtx, bootstrapCancel := context.WithTimeout(context.Background(), 10*time.Second)
+				promoted, err := store.PromoteAdministratorByAddress(bootstrapCtx, address)
+				bootstrapCancel()
+				if err != nil {
+					logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: failed to promote administrator", "error", err)
+				} else if !promoted {
+					logger.Warn("IMAPIO_BOOTSTRAP_ADMIN_EMAIL set but nobody has signed in with that address yet")
+				} else {
+					logger.Info("IMAPIO_BOOTSTRAP_ADMIN_EMAIL: promoted matching User to administrator")
+				}
 			}
 		}
 
@@ -381,9 +385,15 @@ func main() {
 		addr = ":8080"
 	}
 
-	// The built frontend, when IMAPIO_WEB_DIR names it (the production image); in development
-	// Vite serves it instead. Registered last as the catch-all, so every API route above wins.
-	if webDir := os.Getenv("IMAPIO_WEB_DIR"); webDir != "" {
+	// The frontend, registered last as the catch-all so every API route above wins: the built files
+	// when IMAPIO_WEB_DIR names them (the production image), or the Vite dev server when
+	// IMAPIO_DEV_FRONTEND names it (the dev stack).
+	webDir, devFrontend := os.Getenv("IMAPIO_WEB_DIR"), os.Getenv("IMAPIO_DEV_FRONTEND")
+	switch {
+	case webDir != "" && devFrontend != "":
+		logger.Error("IMAPIO_WEB_DIR and IMAPIO_DEV_FRONTEND cannot both be set")
+		os.Exit(1)
+	case webDir != "":
 		site, err := web.Handler(webDir)
 		if err != nil {
 			logger.Error("cannot serve the frontend (IMAPIO_WEB_DIR)", "error", err)
@@ -391,9 +401,17 @@ func main() {
 		}
 		mux.Handle("/", site)
 		logger.Info("serving the frontend", "dir", webDir)
+	case devFrontend != "":
+		site, err := web.DevProxy(devFrontend, logger)
+		if err != nil {
+			logger.Error("cannot proxy the frontend (IMAPIO_DEV_FRONTEND)", "error", err)
+			os.Exit(1)
+		}
+		mux.Handle("/", site)
+		logger.Info("proxying the frontend", "target", devFrontend)
 	}
 
-	srv := api.NewServer(addr, web.SecurityHeaders(api.WithCORS(api.WithClientAddress(operatorConfig.TrustedProxies(), mux))))
+	srv := api.NewServer(addr, web.SecurityHeaders(api.WithClientAddress(operatorConfig.TrustedProxies(), mux)))
 
 	if hub != nil {
 		// Live-event streams never finish by themselves, so Shutdown would

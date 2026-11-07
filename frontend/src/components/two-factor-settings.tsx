@@ -7,7 +7,7 @@
  *
  * State machine mirrors data-model.md's `TwoFactorEnrollmentState`:
  * - `inactive` (session's `twoFactorEnabled` is `false`): offers "Enable two-factor
- *   authentication".
+ *   authentication", which needs the mail password.
  * - `enrolling` (purely client-side/transient, entered after `enrollTwoFactor`):
  *   renders the `provisioningUri` as a QR code (via the `qrcode` package,
  *   research.md §4 — never sent to any third-party service) plus a selectable text
@@ -17,7 +17,7 @@
  *   (spec.md's Edge Cases: "an abandoned enrollment must not lock the person out") —
  *   nothing enrolling-related is ever persisted server-side from the frontend's view.
  * - `active` (session's `twoFactorEnabled` is `true`): offers "Disable" and
- *   "Regenerate recovery codes".
+ *   "Regenerate recovery codes", which need a current code.
  *
  * Recovery codes returned by a successful `verifyTwoFactor`/`regenerateRecoveryCodes`
  * call are held only in this component's local state, shown exactly once (SC-009),
@@ -28,7 +28,7 @@
  * is "never refetchable," not "hidden after N seconds."
  *
  * Failures to start enrolment, disable or regenerate go to the bottom message (spec
- * 014); a rejected verification code stays here, next to its field.
+ * 014); a rejected password or code stays here, next to its field.
  */
 import { useEffect, useId, useState, type FormEvent } from 'react'
 import QRCode from 'qrcode'
@@ -51,6 +51,21 @@ function serverMessage(err: unknown, fallback: string): string {
   return err instanceof ApiError && err.message ? err.message : fallback
 }
 
+/** The inline message for a rejected password or code, or null for any other failure. */
+function proofMessage(err: unknown): string | null {
+  if (!(err instanceof ApiError)) return null
+  switch (err.code) {
+    case 'invalid_password':
+      return 'Wrong password.'
+    case 'invalid_code':
+      return "That code wasn't accepted. Please try again."
+    case 'too_many_attempts':
+      return 'Too many attempts. Please wait and try again.'
+    default:
+      return null
+  }
+}
+
 export function TwoFactorSettings() {
   const { session, setTwoFactorEnabled } = useSession()
   const isEnabled = session.status === 'authenticated' && session.twoFactorEnabled
@@ -59,6 +74,8 @@ export function TwoFactorSettings() {
   const [provisioningUri, setProvisioningUri] = useState<string | null>(null)
   const [qrDataUrl, setQrDataUrl] = useState<string | null>(null)
   const [code, setCode] = useState('')
+  const [password, setPassword] = useState('')
+  const [proofCode, setProofCode] = useState('')
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null)
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -87,20 +104,26 @@ export function TwoFactorSettings() {
     setProvisioningUri(null)
     setQrDataUrl(null)
     setCode('')
+    setPassword('')
+    setProofCode('')
     setRecoveryCodes(null)
     setErrorMessage(null)
   }
 
-  async function handleStartEnroll() {
+  async function handleStartEnroll(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
     const startedAt = Date.now()
     setErrorMessage(null)
     setBusy(true)
     try {
-      const { provisioningUri: uri } = await enrollTwoFactor()
+      const { provisioningUri: uri } = await enrollTwoFactor(password)
+      setPassword('')
       setProvisioningUri(uri)
       setStatus('enrolling')
     } catch (err) {
-      notify({ tone: 'danger', text: serverMessage(err, 'Could not start two-factor enrollment'), startedAt })
+      const message = proofMessage(err)
+      if (message !== null) setErrorMessage(message)
+      else notify({ tone: 'danger', text: serverMessage(err, 'Could not start two-factor enrollment'), startedAt })
     } finally {
       setBusy(false)
     }
@@ -133,12 +156,14 @@ export function TwoFactorSettings() {
     setErrorMessage(null)
     setBusy(true)
     try {
-      await disableTwoFactor()
+      await disableTwoFactor(proofCode.trim())
       setTwoFactorEnabled(false)
       setStatus('inactive')
       resetTransientState()
     } catch (err) {
-      notify({ tone: 'danger', text: serverMessage(err, 'Could not disable two-factor authentication'), startedAt })
+      const message = proofMessage(err)
+      if (message !== null) setErrorMessage(message)
+      else notify({ tone: 'danger', text: serverMessage(err, 'Could not disable two-factor authentication'), startedAt })
     } finally {
       setBusy(false)
     }
@@ -149,10 +174,13 @@ export function TwoFactorSettings() {
     setErrorMessage(null)
     setBusy(true)
     try {
-      const { recoveryCodes: codes } = await regenerateRecoveryCodes()
+      const { recoveryCodes: codes } = await regenerateRecoveryCodes(proofCode.trim())
       setRecoveryCodes(codes)
+      setProofCode('')
     } catch (err) {
-      notify({ tone: 'danger', text: serverMessage(err, 'Could not regenerate recovery codes'), startedAt })
+      const message = proofMessage(err)
+      if (message !== null) setErrorMessage(message)
+      else notify({ tone: 'danger', text: serverMessage(err, 'Could not regenerate recovery codes'), startedAt })
     } finally {
       setBusy(false)
     }
@@ -173,11 +201,23 @@ export function TwoFactorSettings() {
       )}
 
       {status === 'inactive' && (
-        <div className="flex flex-col gap-3">
-          <Button type="button" onClick={handleStartEnroll} disabled={busy} className="self-start">
+        <form className="flex max-w-sm flex-col gap-3" onSubmit={handleStartEnroll}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${formId}-password`}>Password</Label>
+            <Input
+              id={`${formId}-password`}
+              type="password"
+              required
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              disabled={busy}
+              autoComplete="current-password"
+            />
+          </div>
+          <Button type="submit" disabled={busy} className="self-start">
             {busy ? 'Starting…' : 'Enable two-factor authentication'}
           </Button>
-        </div>
+        </form>
       )}
 
       {status === 'enrolling' && provisioningUri && (
@@ -221,11 +261,21 @@ export function TwoFactorSettings() {
       {status === 'active' && (
         <div className="flex flex-col gap-3">
           <p className="text-sm text-muted-foreground">Two-factor authentication is on.</p>
+          <div className="flex max-w-sm flex-col gap-1.5">
+            <Label htmlFor={`${formId}-proof-code`}>Authenticator or recovery code</Label>
+            <Input
+              id={`${formId}-proof-code`}
+              value={proofCode}
+              onChange={(event) => setProofCode(event.target.value)}
+              disabled={busy}
+              autoComplete="one-time-code"
+            />
+          </div>
           <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={handleRegenerate} disabled={busy}>
+            <Button type="button" variant="outline" onClick={handleRegenerate} disabled={busy || proofCode.trim() === ''}>
               {busy ? 'Regenerating…' : 'Regenerate recovery codes'}
             </Button>
-            <Button type="button" variant="destructive" onClick={handleDisable} disabled={busy}>
+            <Button type="button" variant="destructive" onClick={handleDisable} disabled={busy || proofCode.trim() === ''}>
               {busy ? 'Disabling…' : 'Disable two-factor authentication'}
             </Button>
           </div>

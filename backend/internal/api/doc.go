@@ -16,7 +16,7 @@
 // Management)'s REST surface -- login/logout/session, account CRUD and
 // credential updates, TOTP two-factor enrollment/verification/recovery, and
 // administrator-assisted 2FA recovery -- documented in
-// contracts/auth-api.md; auth_middleware.go's RequireSession/
+// contracts/auth-api.md; auth_middleware.go's RequireAccessToken/
 // RequireAccountOwnership gate every other handler set in this package
 // (and this file's own IMAP/SMTP/Sieve handlers) behind a valid session and
 // per-account ownership.

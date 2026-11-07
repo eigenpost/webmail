@@ -11,7 +11,7 @@ FRONTEND = docker compose -f frontend/compose.yaml
 TESTS    = docker compose -f backend/compose.test.yaml
 
 # --- Dev stacks, one compose project each, on the shared `imapio` network ---
-# http://localhost:5173; Greenmail test/testpass on :3143.
+# http://localhost:8080; Greenmail test/testpass on :3143.
 
 up:
 	$(GO_CACHES)
@@ -75,7 +75,8 @@ allow block unlist:
 # --- Without Docker (needs Go, Node, Postgres; backend reads backend/.env) ---
 
 dev-backend:
-	cd backend && set -a && { [ ! -f .env ] || . ./.env; } && set +a && go run ./cmd/server
+	cd backend && set -a && { [ ! -f .env ] || . ./.env; } && set +a && \
+		IMAPIO_DEV_FRONTEND=$${IMAPIO_DEV_FRONTEND:-http://localhost:5173} go run ./cmd/server
 
 dev-frontend:
 	pnpm --filter frontend dev

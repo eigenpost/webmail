@@ -333,17 +333,14 @@ type Store interface {
 	// Store itself has no notion of "who is calling").
 	ListRecoveryActionRecords(ctx context.Context) ([]RecoveryActionRecord, error)
 
-	// PromoteAdministratorByIMAPUsername sets IsAdministrator = true for the
-	// User whose primary Mail Account's IMAPUsername matches imapUsername
-	// (cmd/server/main.go's IMAPIO_BOOTSTRAP_ADMIN_EMAIL startup mechanism,
-	// tasks.md T046, FR-017's "not self-service-settable" note -- this is
-	// the one operator-driven exception, deliberately absent from Service's
-	// interface so no HTTP-reachable path can grant the role). Idempotent:
-	// promoting an already-administrator User is a no-op. Returns
-	// promoted=false (no error) if no User's primary Mail Account currently
-	// has this IMAPUsername -- e.g. the operator's chosen person hasn't
-	// logged in yet.
-	PromoteAdministratorByIMAPUsername(ctx context.Context, imapUsername string) (promoted bool, err error)
+	// PromoteAdministratorByAddress sets IsAdministrator = true for the User
+	// who signs in with exactly this normalised address; sign-in addresses are
+	// unique, and a login name isn't (two domains can both have an "alice").
+	// It is cmd/server/main.go's IMAPIO_BOOTSTRAP_ADMIN_EMAIL startup mechanism,
+	// deliberately absent from Service's interface so no HTTP-reachable path can
+	// grant the role. Idempotent. Returns promoted=false (no error) if nobody
+	// has signed in with this address yet.
+	PromoteAdministratorByAddress(ctx context.Context, address string) (promoted bool, err error)
 
 	// ListTrustedSenders returns userID's trusted senders (spec 017),
 	// sorted by address. A User with none gets an empty list, not an error.

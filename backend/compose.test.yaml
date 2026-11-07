@@ -49,6 +49,7 @@ services:
       - ./migrations/0003_trusted_senders.up.sql:/docker-entrypoint-initdb.d/0003.sql:ro
       - ./migrations/0004_user_preferences.up.sql:/docker-entrypoint-initdb.d/0004.sql:ro
       - ./migrations/0005_signatures.up.sql:/docker-entrypoint-initdb.d/0005.sql:ro
+      - ./migrations/0006_session_token_hash.up.sql:/docker-entrypoint-initdb.d/0006.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s

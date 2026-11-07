@@ -1590,10 +1590,12 @@ describe('api.ts', () => {
       const provisioningUri = 'otpauth://totp/Imapio:alice@example.com?secret=ABC&issuer=Imapio'
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { provisioningUri }))
 
-      const result = await enrollTwoFactor(BASE_URL)
+      const result = await enrollTwoFactor('testpass', BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/enroll`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ password: 'testpass' }),
       })
       expect(result).toEqual({ provisioningUri })
     })
@@ -1630,10 +1632,12 @@ describe('api.ts', () => {
     it('POSTs and resolves on 204', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(new Response(null, { status: 204 }))
 
-      await expect(disableTwoFactor(BASE_URL)).resolves.toBeUndefined()
+      await expect(disableTwoFactor('123456', BASE_URL)).resolves.toBeUndefined()
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/disable`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: '123456' }),
       })
     })
   })
@@ -1643,10 +1647,12 @@ describe('api.ts', () => {
       const recoveryCodes = ['WXYZ-9999']
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { recoveryCodes }))
 
-      const result = await regenerateRecoveryCodes(BASE_URL)
+      const result = await regenerateRecoveryCodes('123456', BASE_URL)
 
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/recovery-codes/regenerate`, {
         method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ code: '123456' }),
       })
       expect(result).toEqual({ recoveryCodes })
     })

@@ -12,7 +12,7 @@
  * its own pane. Archive only renders when `specialFolders.archive` resolves (Delete
  * needs `.trash`); while viewing Archive it becomes Unarchive (back to `INBOX`).
  *
- * The header's search input (`useMessageSearch`, debounced via `useDebouncedValue`,
+ * The header's search input (`useMessageSearch`,
  * `specs/006-search-and-folder-management-frontend`) searches either the open folder
  * or every folder (a scope toggle) and renders `SearchResult[]` through the exact same
  * row markup as the normal accumulated list — each row's action handlers use the

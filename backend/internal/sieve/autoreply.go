@@ -175,17 +175,6 @@ func InsertAutoReply(script, block string) string {
 	return head + block + script[pos:]
 }
 
-// MoveAutoReply moves the block from one script to another (activating
-// another script). moved is false, and both are unchanged, when from has no
-// block.
-func MoveAutoReply(from, to string) (newFrom, newTo string, moved bool) {
-	block, rest, ok := ExtractAutoReply(from)
-	if !ok {
-		return from, to, false
-	}
-	return rest, InsertAutoReply(to, block), true
-}
-
 // findAutoReply returns the byte range of script's block: from the start of
 // a header line through the end of the first footer line after it (its line
 // break included). A header with no footer after it is not a block; of

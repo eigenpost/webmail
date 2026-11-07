@@ -11,6 +11,7 @@ import (
 	"testing"
 	"time"
 
+	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
@@ -201,7 +202,7 @@ func TestServiceLogin_ConcurrentPendingLoginMap(t *testing.T) {
 			t.Fatalf("Login (setup user %d): %v", i, err)
 		}
 
-		enrollment, err := svc.EnrollTwoFactor(context.Background(), result.Session.UserID)
+		enrollment, err := svc.EnrollTwoFactor(context.Background(), result.Session.UserID, TwoFactorProof{Password: "hunter2"})
 		if err != nil {
 			t.Fatalf("EnrollTwoFactor (setup user %d): %v", i, err)
 		}
@@ -912,7 +913,7 @@ func loginAndEnrollTwoFactor(t *testing.T, svc *service) (userID string, secret 
 	}
 	userID = login.Session.UserID
 
-	enrollment, err := svc.EnrollTwoFactor(context.Background(), userID)
+	enrollment, err := svc.EnrollTwoFactor(context.Background(), userID, TwoFactorProof{Password: "hunter2"})
 	if err != nil {
 		t.Fatalf("EnrollTwoFactor: %v", err)
 	}
@@ -1023,7 +1024,7 @@ func TestServiceDisableTwoFactor_ClearsCredentialEntirely(t *testing.T) {
 		t.Fatalf("VerifyTwoFactor: %v", err)
 	}
 
-	if err := svc.DisableTwoFactor(context.Background(), userID); err != nil {
+	if err := svc.DisableTwoFactor(context.Background(), userID, TwoFactorProof{Code: currentTOTPCode(t, secret)}); err != nil {
 		t.Fatalf("DisableTwoFactor: %v", err)
 	}
 
@@ -1056,7 +1057,7 @@ func TestServiceDisableTwoFactor_IdempotentWhenNotEnabled(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
-	if err := svc.DisableTwoFactor(context.Background(), login.Session.UserID); err != nil {
+	if err := svc.DisableTwoFactor(context.Background(), login.Session.UserID, TwoFactorProof{}); err != nil {
 		t.Fatalf("DisableTwoFactor on a User with no Two-Factor Credential: %v, want nil (idempotent)", err)
 	}
 }
@@ -1070,7 +1071,7 @@ func TestServiceRegenerateRecoveryCodes_InvalidatesOldOnes(t *testing.T) {
 		t.Fatalf("VerifyTwoFactor: %v", err)
 	}
 
-	newCodes, err := svc.RegenerateRecoveryCodes(context.Background(), userID)
+	newCodes, err := svc.RegenerateRecoveryCodes(context.Background(), userID, TwoFactorProof{Code: currentTOTPCode(t, secret)})
 	if err != nil {
 		t.Fatalf("RegenerateRecoveryCodes: %v", err)
 	}
@@ -1099,7 +1100,7 @@ func TestServiceRegenerateRecoveryCodes_NotEnabled(t *testing.T) {
 		t.Fatalf("Login: %v", err)
 	}
 
-	_, err = svc.RegenerateRecoveryCodes(context.Background(), login.Session.UserID)
+	_, err = svc.RegenerateRecoveryCodes(context.Background(), login.Session.UserID, TwoFactorProof{})
 	if !errors.Is(err, ErrTwoFactorNotEnabled) {
 		t.Fatalf("RegenerateRecoveryCodes with no active credential: err = %v, want ErrTwoFactorNotEnabled", err)
 	}
@@ -1366,5 +1367,86 @@ func TestServiceGetUser(t *testing.T) {
 
 	if _, err := svc.GetUser(ctx, "no-such-user"); !errors.Is(err, ErrUserNotFound) {
 		t.Errorf("GetUser(unknown) error = %v, want ErrUserNotFound", err)
+	}
+}
+
+// A session alone can't change the second factor: a wrong code leaves
+// two-factor on and the recovery codes as they were.
+func TestServiceTwoFactorChanges_NeedACode(t *testing.T) {
+	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
+	userID, secret := loginAndEnrollTwoFactor(t, svc)
+	if _, err := svc.VerifyTwoFactor(context.Background(), userID, currentTOTPCode(t, secret)); err != nil {
+		t.Fatalf("VerifyTwoFactor: %v", err)
+	}
+	before, err := fs.ListRecoveryCodes(context.Background(), userID)
+	if err != nil {
+		t.Fatalf("ListRecoveryCodes: %v", err)
+	}
+
+	for _, code := range []string{"", "000000"} {
+		wrong := TwoFactorProof{Code: code, Password: "hunter2"}
+		if err := svc.DisableTwoFactor(context.Background(), userID, wrong); !errors.Is(err, ErrInvalidCode) {
+			t.Errorf("DisableTwoFactor(code %q) err = %v, want ErrInvalidCode", code, err)
+		}
+		if _, err := svc.RegenerateRecoveryCodes(context.Background(), userID, wrong); !errors.Is(err, ErrInvalidCode) {
+			t.Errorf("RegenerateRecoveryCodes(code %q) err = %v, want ErrInvalidCode", code, err)
+		}
+		if _, err := svc.EnrollTwoFactor(context.Background(), userID, wrong); !errors.Is(err, ErrInvalidCode) {
+			t.Errorf("EnrollTwoFactor(code %q) err = %v, want ErrInvalidCode", code, err)
+		}
+	}
+
+	cred, ok, err := fs.GetTwoFactorCredential(context.Background(), userID)
+	if err != nil || !ok || len(cred.TOTPSecretEncrypted) == 0 || len(cred.PendingSecretEncrypted) != 0 {
+		t.Fatalf("credential changed by wrong codes: %+v ok=%v err=%v", cred, ok, err)
+	}
+	after, err := fs.ListRecoveryCodes(context.Background(), userID)
+	if err != nil || len(after) != len(before) || after[0].CodeHash[0] != before[0].CodeHash[0] {
+		t.Fatalf("recovery codes changed by wrong codes (err %v)", err)
+	}
+}
+
+// Turning two-factor on needs the mail password, checked against the server.
+func TestServiceEnrollTwoFactor_NeedsThePassword(t *testing.T) {
+	reject := false
+	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error {
+		if reject {
+			return errors.New("login rejected")
+		}
+		return nil
+	})
+	login, err := svc.Login(context.Background(), sampleLoginRequest())
+	if err != nil {
+		t.Fatalf("Login: %v", err)
+	}
+	reject = true
+
+	_, err = svc.EnrollTwoFactor(context.Background(), login.Session.UserID, TwoFactorProof{Password: "wrong"})
+	if !errors.Is(err, ErrInvalidCredentials) {
+		t.Fatalf("EnrollTwoFactor err = %v, want ErrInvalidCredentials", err)
+	}
+	if _, ok, err := fs.GetTwoFactorCredential(context.Background(), login.Session.UserID); err != nil || ok {
+		t.Fatalf("a wrong password started enrolment (ok=%v err=%v)", ok, err)
+	}
+}
+
+// Wrong codes on a two-factor change run into the sign-in limit, or a stolen
+// session could simply guess six digits.
+func TestServiceTwoFactorChanges_AreLimited(t *testing.T) {
+	svc, _ := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
+	svc.twoFactorLimit = NewLimiter(config.Limit{Attempts: 2, Window: time.Hour})
+	userID, secret := loginAndEnrollTwoFactor(t, svc)
+	if _, err := svc.VerifyTwoFactor(context.Background(), userID, currentTOTPCode(t, secret)); err != nil {
+		t.Fatalf("VerifyTwoFactor: %v", err)
+	}
+	wrong := TwoFactorProof{Code: "000000"}
+	for range 2 {
+		if err := svc.DisableTwoFactor(context.Background(), userID, wrong); !errors.Is(err, ErrInvalidCode) {
+			t.Fatalf("DisableTwoFactor err = %v, want ErrInvalidCode", err)
+		}
+	}
+	var tooMany *ErrTooManyAttempts
+	if err := svc.DisableTwoFactor(context.Background(), userID, TwoFactorProof{Code: currentTOTPCode(t, secret)}); !errors.As(err, &tooMany) {
+		t.Fatalf("DisableTwoFactor past the limit err = %v, want *ErrTooManyAttempts", err)
 	}
 }

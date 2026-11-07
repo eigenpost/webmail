@@ -170,10 +170,10 @@ func TestRequireAccessToken_RemovedAfterRestart(t *testing.T) {
 	}
 }
 
-// TestRequireSession_SignInRefused: CurrentUser has already deleted the
-// refused User's sessions (ErrSignInRefused); the middleware answers 401
-// and expires the cookie. Any other failure leaves the cookie alone.
-func TestRequireSession_SignInRefused(t *testing.T) {
+// TestGetSession_SignInRefusedExpiresCookie: the refresh endpoint answers 401
+// and expires the cookie of a refused User, whose sessions CurrentUser has
+// already deleted. Any other failure leaves the cookie alone.
+func TestGetSession_SignInRefusedExpiresCookie(t *testing.T) {
 	for _, tc := range []struct {
 		err     error
 		expires bool
@@ -184,37 +184,18 @@ func TestRequireSession_SignInRefused(t *testing.T) {
 	} {
 		t.Run(tc.err.Error(), func(t *testing.T) {
 			svc := &fakeAuthService{CurrentUserFunc: func(token string) (auth.User, error) { return auth.User{}, tc.err }}
-			reached := false
-			h := RequireSession(svc, true)(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) { reached = true }))
 			req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
 			req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "old-session"})
 			rec := httptest.NewRecorder()
-			h.ServeHTTP(rec, req)
+			NewAuthHandlers(svc, true).ServeHTTP(rec, req)
 
-			if rec.Code != http.StatusUnauthorized || reached {
-				t.Fatalf("status = %d (handler reached %v), want 401", rec.Code, reached)
+			if rec.Code != http.StatusUnauthorized {
+				t.Fatalf("status = %d, want 401", rec.Code)
 			}
 			if got := expiresSessionCookie(rec); got != tc.expires {
 				t.Errorf("cookie expired = %v, want %v", got, tc.expires)
 			}
 		})
-	}
-}
-
-// TestGetSession_SignInRefusedExpiresCookie: the refresh endpoint checks the
-// session the same way and clears the cookie of a refused User.
-func TestGetSession_SignInRefusedExpiresCookie(t *testing.T) {
-	svc := &fakeAuthService{CurrentUserFunc: func(token string) (auth.User, error) { return auth.User{}, auth.ErrSignInRefused }}
-	req := httptest.NewRequest(http.MethodGet, "/api/v1/auth/session", nil)
-	req.AddCookie(&http.Cookie{Name: auth.SessionCookieName, Value: "old-session"})
-	rec := httptest.NewRecorder()
-	NewAuthHandlers(svc, false).ServeHTTP(rec, req)
-
-	if rec.Code != http.StatusUnauthorized {
-		t.Fatalf("status = %d, want 401", rec.Code)
-	}
-	if !expiresSessionCookie(rec) {
-		t.Error("session cookie not expired")
 	}
 }
 

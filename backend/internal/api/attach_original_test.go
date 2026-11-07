@@ -121,6 +121,11 @@ func newCaptureSMTP(t *testing.T) *captureSMTP {
 		if err := srv.Close(); err != nil {
 			t.Errorf("close SMTP server: %v", err)
 		}
+		// srv.Close only closes listeners Serve has registered; a test with no
+		// SMTP traffic can get here before the goroutine above has run.
+		if err := ln.Close(); err != nil && !errors.Is(err, net.ErrClosed) {
+			t.Errorf("close SMTP listener: %v", err)
+		}
 		if err := <-done; err != nil && !errors.Is(err, gosmtp.ErrServerClosed) {
 			t.Errorf("SMTP server: %v", err)
 		}

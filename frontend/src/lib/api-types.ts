@@ -83,13 +83,6 @@ export interface SetFlagsRequest {
   uidValidity?: number
 }
 
-/** Mirrors `POST .../messages/{uid}/move`'s request body (message-actions plan). */
-export interface MoveMessageRequest {
-  destFolder: string
-  /** The source folder's UIDVALIDITY (see `SetFlagsRequest.uidValidity`). */
-  uidValidity?: number
-}
-
 /**
  * Mirrors `POST .../messages/{uid}/move`'s `200 OK` response body (message-actions
  * plan). `newUid` is the moved message's UID in `destFolder` — IMAP UIDs are unique
@@ -248,6 +241,7 @@ export type ApiErrorCode =
   | 'invalid_credentials'
   | 'invalid_account'
   | 'invalid_code'
+  | 'invalid_password'
   | 'administrator_required'
   | 'unauthenticated'
   | 'primary_account_immutable'
