@@ -171,7 +171,8 @@ headers instead, still never bodies. A row's actions expand to its members: move
 take the members in the folder read (Sent copies stay), read and flag take all. Cards reuse the
 message view's pieces (`message-content.tsx`, `pane-toolbar.tsx`); a reply's trailing quote hides
 when its parent is a member (`lib/quoted-history.ts`). In dark mode, HTML that sets no colours
-(`setsColours`) draws in the theme; designed mail keeps its white page. `make seed ONLY=022` adds
+(`setsColours`) draws in the theme; mail with its own `prefers-color-scheme: dark` rules gets a dark frame and
+uses them; other designed mail keeps its white page. `make seed ONLY=022` adds
 the test threads without reseeding everything.
 
 ## Everyday essentials (spec 023)
@@ -221,3 +222,29 @@ a context with no client, such as the pool's background work and live watches, s
 with and without it stops start-up. The mail server trusts `IMAPIO_SUBNET` and then refuses connections
 without the header, so both sides switch together (`docs/deploy.md`). Bans are proven by Stalwart's
 `BlockedIp`, since its default log level shows no auth events.
+
+## Account access (spec 026)
+
+Three layers, so other mail servers and other ways of starting things can be added without touching the rest:
+
+- **Core** (`internal/auth`): recovery addresses, one-use links, reset and invitation rules. Knows nothing about
+  any particular mail server.
+- **Adapters** (`internal/mailadmin`, chosen per domain by `manage` in the operator file): what one kind of mail
+  server can do. A new kind is a new adapter and one case in `cmd/server/account_access.go`. Stalwart is the only
+  one; the planned ones are the owner's own server and Google with OAuth.
+- **Triggers**: how an invitation starts. `imapio invite` and Settings today, each a thin caller of the same
+  service; an operator API for a server dashboard would be a third.
+
+Traps:
+
+- On Stalwart 0.16 **any credential with `sysAccountUpdate` can take over the administrator**, so Imapio holds none.
+  A reset uses the person's stored password; invitations use a key that can only create. Before using either,
+  `HasAccountPower` asks an update of an account that doesn't exist: nothing changes, and only `forbidden` passes.
+- A wrong password sent to Stalwart's JMAP counts against the caller's address, so passwords are tried over IMAP
+  first, which states the client's address.
+- `signIn: own` is decided by the address's domain and the request's host, before any password. Links are never
+  built from the request.
+- Every action needing verification goes through `verify-dialog.tsx`: verify, then the action, in one modal. Verifying
+  gives a grant for one person and one action, once, for 5 minutes, held in memory. An emailed code goes only to the
+  confirmed recovery address, never the mailbox, which a stolen session can read.
+- Features that can't be used stay visible with the reason. Administrator-only screens stay hidden from others.

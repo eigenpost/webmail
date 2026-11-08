@@ -323,6 +323,35 @@ type Store interface {
 	// research.md §4).
 	DeleteSessionsForUser(ctx context.Context, userID string) error
 
+	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
+	DeleteOtherSessions(ctx context.Context, userID, keep string) error
+
+	// GetRecoveryAddress returns the user's confirmed recovery address, or false.
+	GetRecoveryAddress(ctx context.Context, userID string) (string, bool, error)
+	// SetRecoveryAddress makes address the user's confirmed recovery address.
+	SetRecoveryAddress(ctx context.Context, userID, address string) error
+
+	// CreateAccountLink stores link under token, which is kept only as a hash.
+	// It deletes the unused links of the same kind for the same user (or, for
+	// one without a user, the same address), so only the newest works, and links
+	// used or expired more than 30 days ago.
+	CreateAccountLink(ctx context.Context, token string, link AccountLink) (AccountLink, error)
+	// FindAccountLink returns the unused, unexpired link of kind with token,
+	// without using it; ErrLinkInvalid otherwise.
+	FindAccountLink(ctx context.Context, token string, kind LinkKind, now time.Time) (AccountLink, error)
+	// UseAccountLink is FindAccountLink that also marks the link used, at most
+	// once however many callers race for it.
+	UseAccountLink(ctx context.Context, token string, kind LinkKind, now time.Time) (AccountLink, error)
+	// ListAccountLinks returns every link of kind, newest first.
+	ListAccountLinks(ctx context.Context, kind LinkKind) ([]AccountLink, error)
+	// GetAccountLink returns the link of kind with id; ErrLinkInvalid if none.
+	GetAccountLink(ctx context.Context, id string, kind LinkKind) (AccountLink, error)
+	// DeleteAccountLink deletes the link of kind with id; ErrLinkInvalid if none.
+	DeleteAccountLink(ctx context.Context, id string, kind LinkKind) error
+	// PendingRecoveryAddress returns the address of the user's unused, unexpired
+	// recovery confirmation link, or false.
+	PendingRecoveryAddress(ctx context.Context, userID string, now time.Time) (string, bool, error)
+
 	// InsertRecoveryActionRecord appends a new audit entry
 	// (data-model.md "Recovery Action Record" -- write-only, no
 	// update/delete path).

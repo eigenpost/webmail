@@ -81,46 +81,57 @@ func handleLogin(service auth.Service, secureCookies bool, trustProxy []netip.Pr
 			return
 		}
 
-		result, err := service.Login(r.Context(), auth.LoginRequest{Email: req.Email, Password: req.Password, ClientIP: ClientIP(r, trustProxy)})
-		if err != nil {
-			var twoFactor *auth.ErrTwoFactorRequired
-			var unavailable *imap.ErrUnavailable
-			var tooMany *auth.ErrTooManyAttempts
-			switch {
-			case errors.As(err, &tooMany):
-				writeTooManyAttempts(w, tooMany)
-			case errors.As(err, &twoFactor):
-				// Still 200 OK per contracts/auth-api.md -- this is a
-				// normal, expected step of the login flow, not an error.
-				writeJSON(w, http.StatusOK, map[string]any{
-					"status":            "two_factor_required",
-					"pendingLoginToken": twoFactor.PendingLoginToken,
-				})
-			case errors.As(err, &unavailable):
-				writeJSON(w, http.StatusBadGateway, map[string]any{
-					"error":   "imap_unavailable",
-					"message": err.Error(),
-				})
-			default:
-				// Deliberately generic: errors.Is(err,
-				// auth.ErrInvalidCredentials) and any other non-
-				// infrastructure failure both surface identically.
-				writeJSON(w, http.StatusUnauthorized, map[string]any{
-					"error":   "invalid_credentials",
-					"message": "invalid credentials",
-				})
-			}
-			return
-		}
-
-		http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
-		writeJSON(w, http.StatusOK, map[string]any{
-			"status":               "ok",
-			"userId":               result.Session.UserID,
-			"accessToken":          result.AccessToken,
-			"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
-		})
+		result, err := service.Login(r.Context(), auth.LoginRequest{Email: req.Email, Password: req.Password, ClientIP: ClientIP(r, trustProxy), Host: r.Host})
+		writeLoginOutcome(w, result, err, secureCookies)
 	}
+}
+
+// writeLoginOutcome answers a sign-in: the session cookie and access token, or
+// why not. Accepting an invitation signs in the same way.
+func writeLoginOutcome(w http.ResponseWriter, result auth.LoginResult, err error, secureCookies bool) {
+	if err != nil {
+		var twoFactor *auth.ErrTwoFactorRequired
+		var unavailable *imap.ErrUnavailable
+		var tooMany *auth.ErrTooManyAttempts
+		var wrongAddress *auth.ErrWrongAddress
+		switch {
+		case errors.As(err, &wrongAddress):
+			writeJSON(w, http.StatusForbidden, map[string]any{
+				"error": "wrong_address", "message": "This mailbox signs in at its own address.", "signInAt": wrongAddress.SignInAt,
+			})
+		case errors.As(err, &tooMany):
+			writeTooManyAttempts(w, tooMany)
+		case errors.As(err, &twoFactor):
+			// Still 200 OK per contracts/auth-api.md -- this is a
+			// normal, expected step of the login flow, not an error.
+			writeJSON(w, http.StatusOK, map[string]any{
+				"status":            "two_factor_required",
+				"pendingLoginToken": twoFactor.PendingLoginToken,
+			})
+		case errors.As(err, &unavailable):
+			writeJSON(w, http.StatusBadGateway, map[string]any{
+				"error":   "imap_unavailable",
+				"message": err.Error(),
+			})
+		default:
+			// Deliberately generic: errors.Is(err,
+			// auth.ErrInvalidCredentials) and any other non-
+			// infrastructure failure both surface identically.
+			writeJSON(w, http.StatusUnauthorized, map[string]any{
+				"error":   "invalid_credentials",
+				"message": "invalid credentials",
+			})
+		}
+		return
+	}
+
+	http.SetCookie(w, auth.NewSessionCookie(result.Session.Token, result.Session.ExpiresAt, secureCookies))
+	writeJSON(w, http.StatusOK, map[string]any{
+		"status":               "ok",
+		"userId":               result.Session.UserID,
+		"accessToken":          result.AccessToken,
+		"accessTokenExpiresAt": result.AccessTokenExpiresAt.Format(time.RFC3339),
+	})
 }
 
 // completeTwoFactorLoginRequestBody mirrors contracts/auth-api.md's

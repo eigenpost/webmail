@@ -26,6 +26,27 @@ services:
       interval: 2s
       retries: 30
 
+  # Stalwart, for what only a real one can do: its account management. No published ports.
+  stalwart:
+    image: stalwartlabs/stalwart:v0.16.14
+    user: "0"
+    entrypoint: ["/start.sh"]
+    # A new server every start: the image keeps its data in volumes that would outlive the container.
+    tmpfs: [/var/lib/stalwart, /etc/stalwart]
+    environment:
+      STALWART_DOMAIN: example.org
+      STALWART_DEV_USER: alice:Alice-dev-pass-1
+      # The invitations key, read by the dev backend; a new one on every start.
+      STALWART_MAIL_ADMIN_KEY_FILE: /shared/mail-admin-key
+    volumes:
+      - ../docker/stalwart/start.sh:/start.sh:ro
+      - ../.dev/stalwart:/shared
+    networks: [imapio]
+    healthcheck:
+      test: ["CMD", "curl", "-s", "-o", "/dev/null", "http://127.0.0.1:8080/healthz/live"]
+      interval: 2s
+      retries: 60
+
   # Sample folders and mail (`make seed`); idempotent.
   seed:
     profiles: [tools]

@@ -36,6 +36,7 @@ func NewTwoFactorHandlers(service auth.Service, trustProxy ...netip.Prefix) http
 type twoFactorProofBody struct {
 	Password string `json:"password"` // never logged
 	Code     string `json:"code"`
+	Grant    string `json:"grant"` // never logged
 }
 
 func decodeTwoFactorProof(w http.ResponseWriter, r *http.Request, trustProxy []netip.Prefix) (auth.TwoFactorProof, bool) {
@@ -43,7 +44,7 @@ func decodeTwoFactorProof(w http.ResponseWriter, r *http.Request, trustProxy []n
 	if !decodeJSON(w, r, &req, invalidRequestBody) {
 		return auth.TwoFactorProof{}, false
 	}
-	return auth.TwoFactorProof{Password: req.Password, Code: req.Code, ClientIP: ClientIP(r, trustProxy)}, true
+	return auth.TwoFactorProof{Password: req.Password, Code: req.Code, Grant: req.Grant, ClientIP: ClientIP(r, trustProxy)}, true
 }
 
 // writeTwoFactorProofError answers a failed two-factor change. A wrong password
@@ -53,6 +54,8 @@ func writeTwoFactorProofError(w http.ResponseWriter, err error) {
 	var tooMany *auth.ErrTooManyAttempts
 	var unavailable *imap.ErrUnavailable
 	switch {
+	case errors.Is(err, auth.ErrVerificationRequired):
+		writeJSON(w, http.StatusForbidden, map[string]any{"error": "verification_required", "message": "Verify again to continue."})
 	case errors.As(err, &tooMany):
 		writeTooManyAttempts(w, tooMany)
 	case errors.Is(err, auth.ErrInvalidCode):

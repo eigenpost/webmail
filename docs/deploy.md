@@ -56,6 +56,93 @@ in `.env.prod`, and the backend reaches it through the Docker host. The mail ser
 connections from Docker's networks. It then sees every Imapio user coming from one address unless you
 [pass on the client's address](#the-clients-address-at-the-mail-server).
 
+## Letting people change their password
+
+Stalwart only, so far. Add the mail server's adapter to the domain's `servers` entry and restart:
+
+```yaml
+servers:
+  - domains: ["example.com"]
+    # imap, smtp ...
+    manage:
+      type: stalwart
+      url: "https://mail.example.com/jmap/"
+```
+
+This needs no key: Imapio acts as the person, with the password they just typed. The backend must
+reach that address from its container. Use `https`, since the passwords travel to it; start-up warns
+about anything else. Other mail apps need the new password, and Stalwart signs out the account's OAuth
+apps. Don't give Imapio a key with `sysAccountUpdate`: on Stalwart 0.16 any credential holding it can
+take over the administrator.
+
+## Forgot password
+
+Needs the above, plus a mailbox for Imapio's own mail (say `no-reply@example.com`, created on your
+mail server like any other) and the site's address for the links in it:
+
+```yaml
+webmail: "https://mail.example.com"   # the default address for links
+systemMail:
+  from: "Mail <no-reply@example.com>"
+  host: "mail.example.com"
+  port: 465
+  tls: "tls"
+  username: "no-reply@example.com"
+```
+
+Its password goes in `.env.prod` as `IMAPIO_SYSTEM_MAIL_PASSWORD`, then restart. The sign-in page then
+offers "Forgot password?", and Settings → Security asks for a recovery address outside the mailbox.
+
+A reset uses the password Imapio already keeps, not an admin key, so it only works for someone who has
+signed in here since their password last changed. Administrators, of Imapio or of the mail server,
+can't reset this way. Check the first mail lands in an outside inbox, not spam.
+
+## Invitations
+
+An invitation names the new mailbox and the person's current email, where it goes. The mailbox is created
+when they open it and choose a password, and that email becomes its recovery address. Needs forgot
+password's setup above, and a key that can create mailboxes and nothing else.
+
+Start one with the command, for any domain you allow, which is how a new domain gets its first mailbox:
+
+```sh
+make invite ADDRESS=info@example.org EMAIL=client@example.net PROD=1
+make invites PROD=1
+make invite-resend ID=... PROD=1
+make invite-cancel ID=... PROD=1
+```
+
+Or as an administrator in Settings → Invitations, for a domain you may sign in to at the address you're on.
+
+1. In Stalwart, create an account for Imapio alone, say `imapio-invites`, with the **User** role and
+   these permissions added, and no others: `sysAccountCreate`, `sysAccountQuery`, `sysDomainGet`,
+   `sysDomainQuery`. Never `sysAccountUpdate`: with it, the key can take over the administrator.
+2. Sign in as that account and create an API key, limited to the address Stalwart sees Imapio
+   connect from (Allowed IPs). Leave its permissions inherited: narrowing them stops it creating.
+3. Put the key in `.env.prod` as `IMAPIO_MAIL_ADMIN_KEY` (or a file named by
+   `IMAPIO_MAIL_ADMIN_KEY_FILE`), add `invitations: true` to the domain's `manage`, and restart.
+
+Before each mailbox it creates, Imapio checks the key can't change other accounts and refuses if it
+can, logging why.
+
+## Each domain at its own address
+
+A client domain can have its own webmail address, served by this same Imapio. Point its DNS at the
+machine, have the proxy serve it and pass the original `Host` on (Caddy does by default), and name it on the
+domain's `servers` entry:
+
+```yaml
+servers:
+  - domains: ["example.org"]
+    # imap, smtp, manage ...
+    webmail: "https://mail.example.org"
+    signIn: own    # the default with webmail; any lets them sign in at any address
+```
+
+With `own`, the domain's people sign in only there; elsewhere they're told where to go, before any password
+is checked. Their reset, confirmation and invitation links use that address. Without `webmail`, a domain signs
+in anywhere and its links use the top-level `webmail`. Adding further mailboxes once signed in isn't limited.
+
 ## The client's address at the mail server
 
 Every connection to the mail server comes from the backend, so to the server all your users are one

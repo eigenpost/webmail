@@ -111,8 +111,8 @@ func TestLoadDevFile(t *testing.T) {
 	if !ok || !reflect.DeepEqual(s, want) {
 		t.Errorf("dev ServerFor(example.com) = %+v, %v; want %+v", s, ok, want)
 	}
-	if _, ok := c.ServerFor("example.org"); ok {
-		t.Error("dev: no default, but example.org got a server")
+	if _, ok := c.ServerFor("example.net"); ok {
+		t.Error("dev: no default, but example.net got a server")
 	}
 }
 

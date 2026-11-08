@@ -61,7 +61,10 @@ type SMTPConfig struct {
 // OutgoingMessage is the caller-supplied message to send, before MIME
 // composition.
 type OutgoingMessage struct {
-	From        string
+	From string
+	// FromName is the display name in the From header, optional. From stays the
+	// bare address, because it is also the envelope sender.
+	FromName    string
 	To, Cc, Bcc []string
 	Subject     string
 	TextBody    string

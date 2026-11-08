@@ -139,6 +139,15 @@ var ErrSignInAddressTaken = fmt.Errorf("auth: sign-in address already belongs to
 // the address or the client IP has reached its failure limit (specs/016
 // R6). Nothing was looked up or dialled. From CompleteTwoFactorLogin it also
 // means the pending sign-in was cancelled.
+// ErrWrongAddress means the address's domain signs in only at SignInAt, and
+// this request came to another address. It's decided from the domain alone,
+// before any password is checked, so it says nothing about the mailbox.
+type ErrWrongAddress struct {
+	SignInAt string
+}
+
+func (e *ErrWrongAddress) Error() string { return "auth: this address signs in at " + e.SignInAt }
+
 type ErrTooManyAttempts struct {
 	// RetryAfter is how long until the oldest counted failure leaves the
 	// window and an attempt is accepted again.

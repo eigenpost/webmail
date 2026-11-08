@@ -27,6 +27,8 @@ frontend/.vite/
 !.env.*.example
 # The production access lists name client domains: operator data, never committed.
 /config/
+# Secrets the dev stacks hand each other, such as the dev Stalwart's key.
+/.dev/
 
 # --- Editor / OS ---
 .vscode/*

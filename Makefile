@@ -2,7 +2,7 @@ GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume creat
 
 .PHONY: hooks up down db-down logs seed dev-backend dev-frontend build build-backend build-frontend \
         test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend \
-        access domain-add domain-remove allow block unlist
+        access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel
 
 DB       = docker compose -f database/compose.yaml
 MAIL     = docker compose -f mail/compose.yaml
@@ -54,9 +54,11 @@ seed:
 ifeq ($(PROD),1)
 PROD_COMPOSE = docker compose -f compose.prod.yaml --env-file .env.prod
 CONFIG_CMD = $(PROD_COMPOSE) run --rm config
+INVITE_CMD = $(PROD_COMPOSE) run --rm invite
 RESTART    = $(PROD_COMPOSE) restart backend
 else
 CONFIG_CMD = $(BACKEND) exec -T backend go run ./cmd/server config
+INVITE_CMD = $(BACKEND) exec -T backend go run ./cmd/server
 RESTART    = $(BACKEND) restart backend
 endif
 
@@ -75,6 +77,22 @@ allow block unlist:
 	$(call need,ENTRY,example.com)
 	$(CONFIG_CMD) $@ $(LIST) '$(ENTRY)'
 	$(RESTART)
+
+# --- Invitations: a new mailbox, for any domain the operator allows. PROD=1 for production ---
+# make invite ADDRESS=info@example.org EMAIL=client@example.net
+# make invites    make invite-resend ID=...    make invite-cancel ID=...
+
+invite:
+	$(call need,ADDRESS,info@example.org)
+	$(call need,EMAIL,client@example.net)
+	$(INVITE_CMD) invite '$(ADDRESS)' '$(EMAIL)'
+
+invites:
+	$(INVITE_CMD) invites
+
+invite-resend invite-cancel:
+	$(call need,ID,the id from make invites)
+	$(INVITE_CMD) $@ '$(ID)'
 
 # --- Without Docker (needs Go, Node, Postgres; backend reads backend/.env) ---
 
