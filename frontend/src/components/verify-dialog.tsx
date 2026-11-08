@@ -1,0 +1,196 @@
+import { useCallback, useEffect, useId, useState, type FormEvent, type ReactNode } from 'react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Notice } from '@/components/ui/notice'
+import { Skeleton } from '@/components/ui/skeleton'
+import {
+  ApiError,
+  getVerifyOptions,
+  sendVerificationCode,
+  verifyAction,
+  type VerifyAction,
+  type VerifyMethod,
+  type VerifyOptions,
+} from '@/lib/api'
+
+export interface VerifiedStep {
+  /** Proof for the action: valid once, for a few minutes. */
+  grant: string
+  /** The action is finished. */
+  close: () => void
+  /** The proof was refused: ask again, with this message. */
+  reverify: (message: string, method?: VerifyMethod) => void
+}
+
+interface VerifyDialogProps {
+  open: boolean
+  onOpenChange: (open: boolean) => void
+  action: VerifyAction
+  title: string
+  /** The action itself, shown once the person has verified. */
+  children: (step: VerifiedStep) => ReactNode
+}
+
+/**
+ * The one modal for every action that needs verifying: it asks who you are, then shows the action.
+ * Its content is only mounted while open, so each opening starts over.
+ */
+export function VerifyDialog({ open, onOpenChange, action, title, children }: VerifyDialogProps) {
+  return (
+    <Dialog open={open} onOpenChange={onOpenChange}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{title}</DialogTitle>
+        </DialogHeader>
+        <VerifySteps action={action} close={() => onOpenChange(false)}>
+          {children}
+        </VerifySteps>
+      </DialogContent>
+    </Dialog>
+  )
+}
+
+interface VerifyStepsProps {
+  action: VerifyAction
+  close: () => void
+  children: (step: VerifiedStep) => ReactNode
+}
+
+function VerifySteps({ action, close, children }: VerifyStepsProps) {
+  const [options, setOptions] = useState<VerifyOptions | null>(null)
+  const [loadFailed, setLoadFailed] = useState(false)
+  const [method, setMethod] = useState<VerifyMethod | null>(null)
+  const [secret, setSecret] = useState('')
+  const [grant, setGrant] = useState<string | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [busy, setBusy] = useState(false)
+  const [codeSent, setCodeSent] = useState(false)
+  const id = useId()
+
+  useEffect(() => {
+    let cancelled = false
+    getVerifyOptions(action)
+      .then((answer) => {
+        if (cancelled) return
+        setOptions(answer)
+        setMethod(answer.methods[0] ?? null)
+      })
+      .catch((err: unknown) => {
+        console.warn('Could not load the ways to verify', err)
+        if (!cancelled) setLoadFailed(true)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [action])
+
+  const reverify = useCallback((message: string, next?: VerifyMethod) => {
+    setGrant(null)
+    setSecret('')
+    setError(message)
+    if (next) setMethod(next)
+  }, [])
+
+  async function sendCode() {
+    setError(null)
+    setBusy(true)
+    try {
+      await sendVerificationCode()
+      setCodeSent(true)
+    } catch (err) {
+      setError(
+        err instanceof ApiError && err.code === 'too_many_attempts'
+          ? 'Too many codes sent. Please wait and try again.'
+          : 'Could not send a code. Please try again.',
+      )
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  function choose(next: VerifyMethod) {
+    setMethod(next)
+    setSecret('')
+    setError(null)
+    if (next === 'email') void sendCode()
+  }
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    if (method === null) return
+    setError(null)
+    setBusy(true)
+    try {
+      setGrant(await verifyAction(action, method, method === 'password' ? secret : secret.trim()))
+      setSecret('')
+    } catch (err) {
+      const code = err instanceof ApiError ? err.code : undefined
+      if (code === 'invalid_password') setError('Wrong password.')
+      else if (code === 'invalid_code') setError("That code wasn't accepted.")
+      else if (code === 'too_many_attempts') setError('Too many attempts. Please wait and try again.')
+      else setError('Could not verify. Please try again.')
+    } finally {
+      setBusy(false)
+    }
+  }
+
+  if (grant !== null) return <>{children({ grant, close, reverify })}</>
+  if (loadFailed) return <Notice tone="danger">Could not load this. Please try again.</Notice>
+  if (options === null) {
+    return (
+      <div role="status" className="flex flex-col gap-2">
+        <span className="sr-only">Loading…</span>
+        <Skeleton className="h-9 w-full" />
+      </div>
+    )
+  }
+  if (method === null) return <Notice tone="neutral">There's no way to verify this on this account.</Notice>
+
+  const others = options.methods.filter((m) => m !== method)
+  const label =
+    method === 'password' ? 'Password' : method === 'email' ? 'Code from your email' : 'Authenticator or recovery code'
+
+  return (
+    <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
+      {method === 'email' && codeSent && (
+        <p className="text-sm text-muted-foreground">Code sent to {options.recoveryAddress}.</p>
+      )}
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`${id}-secret`}>{label}</Label>
+        <Input
+          key={method}
+          id={`${id}-secret`}
+          type={method === 'password' ? 'password' : 'text'}
+          inputMode={method === 'password' ? undefined : 'numeric'}
+          autoComplete={method === 'password' ? 'current-password' : 'one-time-code'}
+          autoFocus
+          required
+          value={secret}
+          aria-invalid={error !== null}
+          aria-describedby={error !== null ? `${id}-error` : undefined}
+          onChange={(event) => setSecret(event.target.value)}
+        />
+        {error !== null && (
+          <p id={`${id}-error`} role="alert" className="text-sm text-destructive">
+            {error}
+          </p>
+        )}
+      </div>
+      <Button type="submit" disabled={busy} className="w-full">
+        Continue
+      </Button>
+      {others.map((other) => (
+        <Button key={other} type="button" variant="link" disabled={busy} className="h-auto p-0" onClick={() => choose(other)}>
+          {other === 'email' ? 'Email me a code instead' : other === 'password' ? 'Use my password instead' : 'Use my authenticator instead'}
+        </Button>
+      ))}
+      {method === 'email' && codeSent && (
+        <Button type="button" variant="link" disabled={busy} className="h-auto p-0" onClick={() => void sendCode()}>
+          Send another code
+        </Button>
+      )}
+    </form>
+  )
+}

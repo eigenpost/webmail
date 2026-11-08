@@ -20,8 +20,11 @@ vi.mock('@/components/account-settings-section', () => ({
 vi.mock('@/components/folder-settings-section', () => ({
   FolderSettingsSection: () => <div>Folders section content</div>,
 }))
-vi.mock('@/components/two-factor-settings', () => ({
-  TwoFactorSettings: () => <div>Security section content</div>,
+vi.mock('@/components/security-settings', () => ({
+  SecuritySettings: () => <div>Security section content</div>,
+}))
+vi.mock('@/components/invitations-section', () => ({
+  InvitationsSection: () => <div>Invitations section content</div>,
 }))
 vi.mock('@/components/trusted-senders-section', () => ({
   TrustedSendersSection: () => <div>Trusted senders section content</div>,

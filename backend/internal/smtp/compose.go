@@ -166,7 +166,11 @@ func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
 	var h mail.Header
 
 	if msg.From != "" {
-		h.SetAddressList("From", toMailAddresses([]string{msg.From}))
+		from := toMailAddresses([]string{msg.From})
+		if len(from) == 1 {
+			from[0].Name = msg.FromName
+		}
+		h.SetAddressList("From", from)
 	}
 	if len(msg.To) > 0 {
 		h.SetAddressList("To", toMailAddresses(msg.To))

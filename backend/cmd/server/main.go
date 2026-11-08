@@ -31,6 +31,10 @@ func main() {
 	if len(os.Args) > 1 && os.Args[1] == "config" {
 		os.Exit(config.RunCommand(os.Args[2:], os.Stdout, os.Stderr, os.Getenv("IMAPIO_CONFIG")))
 	}
+	// `imapio invite ...` runs on the server, for the operator, and exits.
+	if len(os.Args) > 1 && isInviteCommand(os.Args[1]) {
+		os.Exit(runInviteCommand(os.Args[1:], os.Stdout, os.Stderr))
+	}
 
 	logger := slog.New(slog.NewJSONHandler(os.Stdout, nil))
 
@@ -100,6 +104,9 @@ func main() {
 	var credentialStore auth.Store
 	var imapPool *pool.Pool
 	var hub *live.Hub
+	// Work that outlives its request, such as mailing a reset link, stops with the server.
+	jobs, stopJobs := context.WithCancel(context.Background())
+	defer stopJobs()
 	authOpts := []auth.ServiceOption{
 		auth.WithServerResolver(resolver), auth.WithDialPolicy(dialFor), auth.WithSignInLists(operatorConfig),
 		// Adding a mailbox checks the add-account lists; mailboxes already
@@ -109,7 +116,9 @@ func main() {
 		// and per client IP; a limit with attempts 0 is off
 		// and was warned about when the configuration loaded.
 		auth.WithLimits(operatorConfig.Limits()),
+		auth.WithBackground(jobs),
 	}
+	authOpts = append(authOpts, accountAccessOptions(operatorConfig, dialFor, logger)...)
 	// closer ends live watches, then the pool's sessions, on logout,
 	// account removal and credential updates; its hub is set below once
 	// the hub exists, before the server starts.
@@ -168,6 +177,23 @@ func main() {
 		mux.Handle("POST /api/v1/auth/2fa/disable", twoFactorHandler)
 		mux.Handle("POST /api/v1/auth/2fa/recovery-codes/regenerate", twoFactorHandler)
 
+		// Changing a password is the caller's own, like two-factor above.
+		accountAccessHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountAccessHandlers(authService, operatorConfig.TrustedProxies()...))
+		mux.Handle("GET /api/v1/auth/password", accountAccessHandler)
+		mux.Handle("POST /api/v1/auth/password", accountAccessHandler)
+		mux.Handle("GET /api/v1/auth/verify", accountAccessHandler)
+		mux.Handle("POST /api/v1/auth/verify", accountAccessHandler)
+		mux.Handle("POST /api/v1/auth/verify/email", accountAccessHandler)
+		mux.Handle("GET /api/v1/auth/recovery-address", accountAccessHandler)
+		mux.Handle("PUT /api/v1/auth/recovery-address", accountAccessHandler)
+		// Signed out: forgetting a password, and the links Imapio mails.
+		accountRecoveryHandler := api.NewAccountRecoveryHandlers(authService, secureCookies(), operatorConfig.TrustedProxies()...)
+		mux.Handle("GET /api/v1/auth/options", accountRecoveryHandler)
+		mux.Handle("POST /api/v1/auth/password/forgot", accountRecoveryHandler)
+		mux.Handle("POST /api/v1/auth/password/reset", accountRecoveryHandler)
+		mux.Handle("POST /api/v1/auth/recovery-address/confirm", accountRecoveryHandler)
+		mux.Handle("POST /api/v1/auth/invitations/accept", accountRecoveryHandler)
+
 		// --- Account management wiring ---
 		//
 		// GET/POST /api/v1/accounts and DELETE /api/v1/accounts/{accountID}
@@ -214,6 +240,11 @@ func main() {
 		adminHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAdminHandlers(authService))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
+		invitationsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewInvitationHandlers(authService))
+		mux.Handle("GET /api/v1/admin/invitations", invitationsHandler)
+		mux.Handle("POST /api/v1/admin/invitations", invitationsHandler)
+		mux.Handle("POST /api/v1/admin/invitations/{id}/resend", invitationsHandler)
+		mux.Handle("DELETE /api/v1/admin/invitations/{id}", invitationsHandler)
 
 		// --- Trusted senders ---
 		//
@@ -453,6 +484,7 @@ func main() {
 		}
 	}
 
+	stopJobs()
 	// Stop accepting, cancel every in-flight request's context, then wait
 	// (bounded) for the handlers to unwind.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)

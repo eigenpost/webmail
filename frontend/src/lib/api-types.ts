@@ -242,6 +242,18 @@ export type ApiErrorCode =
   | 'invalid_account'
   | 'invalid_code'
   | 'invalid_password'
+  | 'password_rejected'
+  | 'unsupported'
+  | 'link_invalid'
+  | 'two_factor_required'
+  | 'reset_unavailable'
+  | 'invalid_address'
+  | 'address_taken'
+  | 'domain_not_allowed'
+  | 'wrong_address'
+  | 'verification_required'
+  | 'password_needed'
+  | 'no_recovery_address'
   | 'administrator_required'
   | 'unauthenticated'
   | 'primary_account_immutable'
@@ -254,6 +266,8 @@ export interface ApiErrorBody {
   message: string
   /** Only present on a 422 `send_rejected` body — per-recipient rejection reasons. */
   rejected?: Record<string, string>
+  /** Only on `wrong_address`: where this mailbox signs in. */
+  signInAt?: string
 }
 
 /** Mirrors `contracts/rest-api.md`'s send-endpoint amendment request shape. */

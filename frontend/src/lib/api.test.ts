@@ -1595,7 +1595,7 @@ describe('api.ts', () => {
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/enroll`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ password: 'testpass' }),
+        body: JSON.stringify({ grant: 'testpass' }),
       })
       expect(result).toEqual({ provisioningUri })
     })
@@ -1637,7 +1637,7 @@ describe('api.ts', () => {
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/disable`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: '123456' }),
+        body: JSON.stringify({ grant: '123456' }),
       })
     })
   })
@@ -1652,7 +1652,7 @@ describe('api.ts', () => {
       expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/auth/2fa/recovery-codes/regenerate`, {
         method: 'POST',
         headers: { 'Content-Type': 'application/json' },
-        body: JSON.stringify({ code: '123456' }),
+        body: JSON.stringify({ grant: '123456' }),
       })
       expect(result).toEqual({ recoveryCodes })
     })

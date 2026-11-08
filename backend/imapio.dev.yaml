@@ -1,7 +1,7 @@
 # Development configuration: the dev Greenmail serves example.com, so the
 # seeded user signs in as test@example.com. See imapio.example.yaml for every key.
 signin:
-  allow: ["example.com"]
+  allow: ["example.com", "example.org"]
 
 servers:
   - domains: ["example.com"]
@@ -11,3 +11,19 @@ servers:
     # auto-reply is saved and read back here but never fires.
     sieve: {host: "dovecot", port: 4190, tls: "none"}
     username: "localpart"
+  # The dev Stalwart, for changing a password: alice@example.org / Alice-dev-pass-1.
+  - domains: ["example.org"]
+    imap: {host: "stalwart", port: 143, tls: "none"}
+    smtp: {host: "stalwart", port: 25, tls: "none"}
+    # Its own address, so its people sign in only there: open http://127.0.0.1:8080 for them.
+    webmail: "http://127.0.0.1:8080"
+    manage: {type: stalwart, url: "http://stalwart:8080/jmap/", invitations: true}
+
+# Imapio's own mail (reset and confirmation links) goes through Greenmail, so it is read by
+# signing in as test@example.com. Use that as the recovery address.
+webmail: "http://localhost:8080"
+systemMail:
+  from: "Imapio <no-reply@example.com>"
+  host: "greenmail"
+  port: 3025
+  tls: "none"

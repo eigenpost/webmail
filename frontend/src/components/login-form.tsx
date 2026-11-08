@@ -11,9 +11,9 @@
  */
 import { safeReturnTo } from '@/lib/mail-route'
 import { useId, useState, type FormEvent } from 'react'
-import { useNavigate, useSearchParams } from 'react-router'
+import { Link, useNavigate, useSearchParams } from 'react-router'
 import { AuthShell } from '@/components/auth-shell'
-import { Button } from '@/components/ui/button'
+import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
@@ -52,10 +52,12 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
   const [form, setForm] = useState(initialFormState)
   const [submitting, setSubmitting] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(initialError)
+  const [signInAt, setSignInAt] = useState<string | null>(null)
 
   async function handleSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault()
     setErrorMessage(null)
+    setSignInAt(null)
     setSubmitting(true)
 
     const request: LoginRequest = { email: form.email.trim(), password: form.password }
@@ -75,7 +77,8 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
 
       navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
     } catch (err) {
-      setErrorMessage(loginErrorText(err))
+      if (err instanceof ApiError && err.code === 'wrong_address' && err.signInAt) setSignInAt(err.signInAt)
+      else setErrorMessage(loginErrorText(err))
     } finally {
       setSubmitting(false)
     }
@@ -83,6 +86,15 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
 
   return (
     <AuthShell title="Sign in">
+      {signInAt !== null && (
+        <Notice tone="neutral" className="mb-4">
+          This mailbox signs in at{' '}
+          <a href={signInAt} className="underline">
+            {signInAt.replace(/^https?:\/\//, '')}
+          </a>
+          .
+        </Notice>
+      )}
       {errorMessage && (
         <Notice tone="danger" className="mb-4">
           {errorMessage}
@@ -119,6 +131,9 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
           {submitting ? 'Signing in…' : 'Sign in'}
         </Button>
       </form>
+      <Link to="/forgot-password" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>
+        Forgot password?
+      </Link>
     </AuthShell>
   )
 }

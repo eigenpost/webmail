@@ -10,6 +10,10 @@ import {
 import { ConnectionBanner } from '@/components/connection-banner'
 import { LoginScreen } from '@/components/login-screen'
 import { NotifyProvider } from '@/components/notice-host'
+import { AcceptInvitationScreen } from '@/components/accept-invitation-screen'
+import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
+import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
+import { ResetPasswordScreen } from '@/components/reset-password-screen'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
@@ -132,6 +136,10 @@ function App() {
                 <ShortcutsProvider>
                   <Routes>
                     <Route path="/login" element={<LoginRoute />} />
+                    <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
+                    <Route path="/reset-password" element={<ResetPasswordScreen />} />
+                    <Route path="/confirm-recovery" element={<ConfirmRecoveryScreen />} />
+                    <Route path="/invite" element={<AcceptInvitationScreen />} />
                     <Route path="/mail" element={<Navigate to="/" replace />} />
                     <Route path="/settings" element={<Navigate to="/settings/appearance" replace />} />
                     <Route

@@ -3,6 +3,7 @@ import {
   buildCsp,
   buildMailDocument,
   findCidReferences,
+  mailAppearance,
   normalizeCid,
   quoteForSending,
   sanitizeMail,
@@ -693,5 +694,26 @@ describe('quoteForSending (contract vectors)', () => {
   it('still removes anything executable', () => {
     const out = quoteForSending('<p onclick="x()">Hi</p><script>alert(1)</script>')
     expect(out).toBe('<p>Hi</p>')
+  })
+})
+
+describe('mailAppearance', () => {
+  const app = { background: 'black', foreground: 'white' }
+  const dark = '<html><head><style>@media (prefers-color-scheme: dark){p{color:white!important}}</style></head><body><p style="color:black">x</p></body></html>'
+  const designed = '<html><body><p style="color:black">x</p></body></html>'
+  const plain = '<html><body><p>x</p></body></html>'
+
+  it('lets mail with its own dark styles use them in dark mode', () => {
+    expect(mailAppearance(dark, app)).toEqual({ theme: null, ownDark: true, dark: true })
+    expect(buildMailDocument(dark, { remote: false, ownDark: true })).toContain('color-scheme:light dark')
+  })
+  it('keeps designed mail without dark styles on its white page', () => {
+    expect(mailAppearance(designed, app)).toEqual({ theme: null, ownDark: false, dark: false })
+  })
+  it('draws mail with no colours in the theme', () => {
+    expect(mailAppearance(plain, app)).toEqual({ theme: app, ownDark: false, dark: true })
+  })
+  it('stays light in light mode', () => {
+    expect(mailAppearance(dark, null)).toEqual({ theme: null, ownDark: false, dark: false })
   })
 })

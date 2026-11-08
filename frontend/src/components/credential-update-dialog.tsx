@@ -11,7 +11,7 @@
  * stays open (FR-015: "MUST leave the account flagged if the corrected details still
  * fail live verification") — it does not close, and the caller's flag remains until a
  * successful submission. A successful update closes the dialog and reports
- * "Credentials updated" in the bottom message.
+ * "Connection details saved" in the bottom message.
  *
  * No secret (IMAP/SMTP/Sieve password) is ever logged to the console; each is held
  * only in this component's local form state and included solely in the outgoing
@@ -144,7 +144,7 @@ export function CredentialUpdateDialog({
       await updateAccountCredentials(accountId, cfg)
       onUpdated?.()
       handleOpenChange(false)
-      notify({ tone: 'success', text: 'Credentials updated', startedAt })
+      notify({ tone: 'success', text: 'Connection details saved', startedAt })
     } catch (err) {
       if (err instanceof ApiError) {
         // FR-015: a clear error, and the account remains flagged — this dialog stays
@@ -162,7 +162,7 @@ export function CredentialUpdateDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Update credentials</DialogTitle>
+          <DialogTitle>Connection details</DialogTitle>
           <DialogDescription className="break-all">{imapUsername}</DialogDescription>
         </DialogHeader>
 
@@ -399,7 +399,7 @@ export function CredentialUpdateDialog({
 
         <DialogFooter>
           <Button type="submit" form={formId} disabled={submitting}>
-            {submitting ? 'Updating…' : 'Update credentials'}
+            {submitting ? 'Saving…' : 'Save'}
           </Button>
         </DialogFooter>
       </DialogContent>

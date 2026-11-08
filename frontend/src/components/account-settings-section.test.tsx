@@ -141,7 +141,7 @@ describe('AccountSettingsSection', () => {
     renderSection('acct-1')
 
     expect(screen.queryByRole('button', { name: 'Switch to' })).not.toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Update password' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Connection details' })).toBeInTheDocument()
   })
 
   it('offers no removal for the primary account', () => {
@@ -222,9 +222,9 @@ describe('AccountSettingsSection', () => {
     mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
 
     renderSection('acct-1')
-    fireEvent.click(screen.getByRole('button', { name: 'Update password' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Connection details' }))
 
-    expect(screen.getByRole('heading', { name: /update credentials/i })).toBeInTheDocument()
+    expect(screen.getByRole('heading', { name: /connection details/i })).toBeInTheDocument()
   })
 
   it('flags an account with credentialStatus needs_update distinctly', () => {
@@ -294,7 +294,7 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
     for (const row of screen.getAllByRole('button', { name: /alice@example/ })) {
       expect(row).toHaveAttribute('aria-expanded', 'false')
     }
-    expect(screen.queryByRole('button', { name: 'Update password' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Connection details' })).not.toBeInTheDocument()
   })
 
   it('expands a row at its URL and collapses it back', () => {
@@ -306,7 +306,7 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
     expect(row).toHaveAttribute('aria-expanded', 'true')
     expect(row).toHaveAttribute('aria-controls', 'account-acct-2-actions')
     expect(screen.getByRole('button', { name: 'Switch to' })).toBeInTheDocument()
-    expect(screen.getByRole('button', { name: 'Update password' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Connection details' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Remove' })).toBeInTheDocument()
 
     fireEvent.click(row)

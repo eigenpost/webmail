@@ -44,7 +44,7 @@ export interface SessionContextValue {
    * switcher). */
   setActiveAccountId: (id: string | null) => void
   /** Updates only the `authenticated` session's `twoFactorEnabled` flag in place —
-   * called by `two-factor-settings.tsx` after a successful enroll/disable so
+   * called by `security-settings.tsx` after a successful enroll/disable so
    * `two-factor-challenge.tsx` (via a fresh `getSession` on the next login) reflects
    * the current state without requiring a full re-authentication round-trip. A no-op
    * if `session.status` isn't currently `authenticated` (defensive; this setter is

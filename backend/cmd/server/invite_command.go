@@ -1,0 +1,118 @@
+package main
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"io"
+	"log/slog"
+	"os"
+	"time"
+
+	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/discovery"
+	"github.com/imapio/imapio/backend/internal/mailadmin"
+)
+
+const inviteUsage = `usage:
+  imapio invite <new-mailbox> <their-current-email>
+  imapio invites
+  imapio invite-resend <id>
+  imapio invite-cancel <id>
+`
+
+func isInviteCommand(name string) bool {
+	switch name {
+	case "invite", "invites", "invite-resend", "invite-cancel":
+		return true
+	}
+	return false
+}
+
+// inviteService is what the command needs from the auth service.
+type inviteService interface {
+	CreateInvitation(ctx context.Context, by auth.Inviter, address, recoveryAddress string) (auth.Invitation, error)
+	ListInvitations(ctx context.Context, by auth.Inviter) ([]auth.Invitation, error)
+	ResendInvitation(ctx context.Context, by auth.Inviter, id string) error
+	CancelInvitation(ctx context.Context, by auth.Inviter, id string) error
+}
+
+// runInviteCommand connects to what the server uses and runs one command.
+func runInviteCommand(args []string, stdout, stderr io.Writer) int {
+	logger := slog.New(slog.NewTextHandler(stderr, &slog.HandlerOptions{Level: slog.LevelWarn}))
+	cfg, err := loadOperatorConfig(logger, os.Getenv("IMAPIO_CONFIG"))
+	if err != nil {
+		fmt.Fprintf(stderr, "invalid operator configuration: %v\n", err)
+		return 1
+	}
+	resolver := discovery.New(cfg, discovery.WithLogger(logger))
+	dialFor := dialPolicy(cfg, discovery.NewSafeDialer(nil).DialContext)
+	pool, service, _, _, _, ok := setupAuth(logger, resolver, accountAccessOptions(cfg, dialFor, logger)...)
+	if !ok {
+		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
+		return 1
+	}
+	defer pool.Close()
+	ctx, cancel := context.WithTimeout(context.Background(), time.Minute)
+	defer cancel()
+	return inviteCommand(ctx, service, args, stdout, stderr)
+}
+
+// inviteCommand runs one command as the operator, who may invite for any domain
+// the configuration allows.
+func inviteCommand(ctx context.Context, service inviteService, args []string, stdout, stderr io.Writer) int {
+	operator := auth.Inviter{Operator: true}
+	var err error
+	switch {
+	case args[0] == "invite" && len(args) == 3:
+		var invitation auth.Invitation
+		if invitation, err = service.CreateInvitation(ctx, operator, args[1], args[2]); err == nil {
+			fmt.Fprintf(stdout, "invitation for %s sent to %s, valid until %s\n", invitation.Address, invitation.RecoveryAddress, invitation.ExpiresAt.Format(time.RFC1123))
+		}
+	case args[0] == "invites" && len(args) == 1:
+		var list []auth.Invitation
+		if list, err = service.ListInvitations(ctx, operator); err == nil {
+			for _, i := range list {
+				fmt.Fprintf(stdout, "%s  %-8s  %s -> %s\n", i.ID, i.State, i.Address, i.RecoveryAddress)
+			}
+		}
+	case args[0] == "invite-resend" && len(args) == 2:
+		if err = service.ResendInvitation(ctx, operator, args[1]); err == nil {
+			fmt.Fprintln(stdout, "sent again; the old link no longer works")
+		}
+	case args[0] == "invite-cancel" && len(args) == 2:
+		if err = service.CancelInvitation(ctx, operator, args[1]); err == nil {
+			fmt.Fprintln(stdout, "cancelled")
+		}
+	default:
+		fmt.Fprint(stderr, inviteUsage)
+		return 2
+	}
+	if err != nil {
+		fmt.Fprintln(stderr, inviteErrorText(err))
+		return 1
+	}
+	return 0
+}
+
+func inviteErrorText(err error) string {
+	var unavailable *mailadmin.ErrUnavailable
+	switch {
+	case errors.Is(err, auth.ErrInvitationsOff):
+		return "invitations aren't set up: they need systemMail, IMAPIO_MAIL_ADMIN_KEY and manage.invitations (docs/deploy.md)"
+	case errors.Is(err, auth.ErrDomainNotAllowed):
+		return "this domain can't take invitations: check manage.invitations, the sign-in lists, and that the mail server hosts it"
+	case errors.Is(err, auth.ErrAddressTaken):
+		return "that mailbox already exists"
+	case errors.Is(err, auth.ErrInvalidAddress):
+		return "use a valid mailbox, and a current email outside it"
+	case errors.Is(err, auth.ErrLinkInvalid):
+		return "no such invitation"
+	case errors.Is(err, mailadmin.ErrForbidden):
+		return "the mail server refused the key: check its permissions (docs/deploy.md)"
+	case errors.As(err, &unavailable):
+		return "the mail server didn't answer: " + err.Error()
+	default:
+		return err.Error()
+	}
+}

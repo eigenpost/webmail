@@ -422,17 +422,44 @@ export function setsColours(sanitizedHtml: string): boolean {
   return false
 }
 
+/** The rule by which mail brings its own dark design. */
+const DARK_QUERY = /@media[^{]*\(\s*prefers-color-scheme\s*:\s*dark\s*\)/i
+
+/** Whether sanitized mail has its own dark styles, the standard media query. */
+export function hasDarkStyles(sanitizedHtml: string): boolean {
+  const doc = new DOMParser().parseFromString(sanitizedHtml, 'text/html')
+  return Array.from(doc.querySelectorAll('style')).some((style) => DARK_QUERY.test(style.textContent ?? ''))
+}
+
 /** The app's colours for mail that sets none, in dark mode. */
 export interface MailTheme {
   background: string
   foreground: string
 }
 
+/** How a mail is drawn under the app's theme (null `appTheme` is light mode). */
+export interface MailAppearance {
+  /** The app's colours to draw it in, for mail with no colours of its own. */
+  theme: MailTheme | null
+  /** It has its own dark styles, and the app is dark: let them apply. */
+  ownDark: boolean
+  /** The frame is dark, which is what `prefers-color-scheme` inside it reports. */
+  dark: boolean
+}
+
+export function mailAppearance(sanitizedHtml: string, appTheme: MailTheme | null): MailAppearance {
+  if (appTheme === null) return { theme: null, ownDark: false, dark: false }
+  if (hasDarkStyles(sanitizedHtml)) return { theme: null, ownDark: true, dark: true }
+  const theme = setsColours(sanitizedHtml) ? null : appTheme
+  return { theme, ownDark: false, dark: theme !== null }
+}
+
 /** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style, and
- * with `theme` the theme's colours in place of the white page. */
+ * with `theme` the theme's colours in place of the white page. With `ownDark` the page
+ * itself may go dark, under the mail's own dark styles. */
 export function buildMailDocument(
   sanitizedHtml: string,
-  { remote, theme = null }: { remote: boolean; theme?: MailTheme | null },
+  { remote, theme = null, ownDark = false }: { remote: boolean; theme?: MailTheme | null; ownDark?: boolean },
 ): string {
   const themed =
     theme === null
@@ -444,7 +471,8 @@ export function buildMailDocument(
         `:where(a){color:${theme.foreground}}` +
         ':where(blockquote[type=cite]){border-left-color:rgb(128 128 128/.6)}' +
         '</style>'
-  const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}${themed}`
+  const scheme = ownDark ? '<style>:root{color-scheme:light dark}</style>' : ''
+  const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}${themed}${scheme}`
   const match = /<head(?:\s[^>]*)?>/i.exec(sanitizedHtml)
   if (match === null) return `<head>${head}</head>${sanitizedHtml}`
   const at = match.index + match[0].length

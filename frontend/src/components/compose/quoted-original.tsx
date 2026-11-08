@@ -12,7 +12,7 @@ import { Node, NodeViewWrapper, ReactNodeViewRenderer, type ReactNodeViewProps }
 import { XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { useMailTheme } from '@/hooks/use-mail-theme'
-import { buildMailDocument, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
+import { buildMailDocument, mailAppearance, sanitizeMail } from '@/lib/sanitize-mail'
 import { cn } from '@/lib/utils'
 import { PlainQuote } from './plain-quote'
 import { QUOTE_PLACEHOLDER_ATTR, QuoteContext } from './quote-context'
@@ -57,8 +57,8 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
   const { srcDoc, dark } = useMemo(() => {
     if (quote === null || quote.text !== undefined) return { srcDoc: '', dark: false }
     const { html } = sanitizeMail(quote.html, { allowRemote: quote.allowRemote, cidImages: quote.cidImages })
-    const theme = mailTheme !== null && !setsColours(html) ? mailTheme : null
-    return { srcDoc: buildMailDocument(html, { remote: quote.allowRemote, theme }), dark: theme !== null }
+    const { theme, ownDark, dark } = mailAppearance(html, mailTheme)
+    return { srcDoc: buildMailDocument(html, { remote: quote.allowRemote, theme, ownDark }), dark }
   }, [quote, mailTheme])
 
   useEffect(() => {

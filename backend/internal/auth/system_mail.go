@@ -1,0 +1,186 @@
+package auth
+
+import (
+	"context"
+	"fmt"
+	"html/template"
+	"net/mail"
+	"net/url"
+	"strings"
+
+	"github.com/imapio/imapio/backend/internal/smtp"
+)
+
+// SystemMessage is one of Imapio's own emails, before it's rendered.
+type SystemMessage struct {
+	Subject string
+	Lead    string
+	// Code is a one-time code to show large, if any.
+	Code string
+	// Button and URL are the one action, if any.
+	Button string
+	URL    string
+	Foot   string
+}
+
+// Text is the plain-text form, for mail apps that don't show HTML.
+func (m SystemMessage) Text() string {
+	var b strings.Builder
+	b.WriteString(m.Subject + "\n\n" + m.Lead + "\n\n")
+	if m.Code != "" {
+		b.WriteString("Your code is " + m.Code + "\n\n")
+	}
+	if m.URL != "" {
+		b.WriteString(m.URL + "\n\n")
+	}
+	b.WriteString(m.Foot + "\n")
+	return b.String()
+}
+
+// The layout uses tables and inline styles because mail apps strip most else.
+var systemMailLayout = template.Must(template.New("mail").Parse(`<!doctype html>
+<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<style>
+:root{color-scheme:light dark;supported-color-schemes:light dark}
+@media (prefers-color-scheme:dark){
+.m-page{background:#09090b!important}
+.m-card{background:#18181b!important;border-color:#27272a!important}
+.m-text{color:#fafafa!important}
+.m-lead{color:#d4d4d8!important}
+.m-muted{color:#a1a1aa!important}
+.m-code{background:#27272a!important;color:#fafafa!important}
+.m-button{background:#fafafa!important;color:#18181b!important}
+}
+</style></head>
+<body class="m-page" style="margin:0;padding:0;background:#f4f4f5">
+<table role="presentation" class="m-page" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
+<tr><td class="m-text" style="padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{.Brand}}</td></tr>
+<tr><td class="m-card" style="background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px">
+<h1 class="m-text" style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b">{{.Subject}}</h1>
+<p class="m-lead" style="margin:0;font-size:15px;line-height:24px;color:#3f3f46">{{.Lead}}</p>
+{{if .Code}}<p class="m-code" style="margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:8px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px">{{.Code}}</p>{{end}}
+{{if .URL}}<p style="margin:24px 0 0"><a class="m-button" href="{{.URL}}" style="display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:8px">{{.Button}}</a></p>
+<p class="m-muted" style="margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all">Or open this link: {{.URL}}</p>{{end}}
+</td></tr>
+<tr><td class="m-muted" style="padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a">{{.Foot}}</td></tr>
+</table></td></tr></table></body></html>
+`))
+
+// HTML renders the message under brand, the name it's sent from.
+func (m SystemMessage) HTML(brand string) (string, error) {
+	var b strings.Builder
+	data := struct {
+		SystemMessage
+		Brand string
+	}{m, brand}
+	if err := systemMailLayout.Execute(&b, data); err != nil {
+		return "", fmt.Errorf("auth: system mail: render: %w", err)
+	}
+	return b.String(), nil
+}
+
+// SystemMailer sends Imapio's own mail: links and notices, never a person's mail.
+type SystemMailer interface {
+	SendSystemMail(ctx context.Context, to string, msg SystemMessage) error
+}
+
+// SMTPSystemMailer sends through the operator's system mailbox.
+type SMTPSystemMailer struct {
+	Client *smtp.Client
+	Config smtp.SMTPConfig
+	// From is the operator's sender, such as "Mail <no-reply@example.com>".
+	From string
+}
+
+// SendSystemMail implements SystemMailer.
+func (m *SMTPSystemMailer) SendSystemMail(ctx context.Context, to string, msg SystemMessage) error {
+	from, err := mail.ParseAddress(m.From)
+	if err != nil {
+		return fmt.Errorf("auth: system mail: sender: %w", err)
+	}
+	brand := from.Name
+	if brand == "" {
+		brand = "Mail"
+	}
+	html, err := msg.HTML(brand)
+	if err != nil {
+		return err
+	}
+	_, err = m.Client.Send(ctx, m.Config, smtp.OutgoingMessage{
+		From: from.Address, FromName: from.Name, To: []string{to}, Subject: msg.Subject, TextBody: msg.Text(), HTMLBody: html,
+	})
+	if err != nil {
+		return fmt.Errorf("auth: system mail: %w", err)
+	}
+	return nil
+}
+
+// WebmailFinder returns the webmail address a domain's links use.
+type WebmailFinder func(domain string) string
+
+// WithSystemMail lets the Service send mail, with links to each person's own
+// domain's address. Without it there is no password reset.
+func WithSystemMail(m SystemMailer, webmail WebmailFinder) ServiceOption {
+	return func(s *service) {
+		s.mailer = m
+		s.webmailFor = webmail
+	}
+}
+
+// WithBackground bounds work that outlives its request, such as sending a
+// reset link: it stops when ctx ends.
+func WithBackground(ctx context.Context) ServiceOption {
+	return func(s *service) { s.background = ctx }
+}
+
+// link is the address of a screen with token after the #, which browsers don't
+// send to servers, so the token stays out of every proxy's log. It is at the
+// webmail address of address's domain, where its person signs in.
+func (s *service) link(address, path, token string) string {
+	return s.webmailFor(domainOf(address)) + path + "#token=" + url.QueryEscape(token)
+}
+
+func resetMessage(link string) SystemMessage {
+	return SystemMessage{
+		Subject: "Reset your password",
+		Lead:    "Choose a new password.",
+		Button:  "Reset password", URL: link,
+		Foot: "Expires in an hour.",
+	}
+}
+
+func confirmRecoveryMessage(mailbox, link string) SystemMessage {
+	return SystemMessage{
+		Subject: "Confirm your recovery address",
+		Lead:    "Use this address to recover " + mailbox + ".",
+		Button:  "Confirm address", URL: link,
+		Foot: "Expires in a day.",
+	}
+}
+
+func invitationMessage(mailbox, link string) SystemMessage {
+	return SystemMessage{
+		Subject: "Your mailbox is ready",
+		Lead:    mailbox + " is ready. Choose a password to start.",
+		Button:  "Set up mailbox", URL: link,
+		Foot: "Expires in 7 days.",
+	}
+}
+
+func verificationCodeMessage(code string) SystemMessage {
+	return SystemMessage{
+		Subject: "Your verification code",
+		Lead:    "Enter this code to continue.",
+		Code:    code,
+		Foot:    "Expires in 10 minutes.",
+	}
+}
+
+func resetNoticeMessage() SystemMessage {
+	return SystemMessage{
+		Subject: "Your password was reset",
+		Lead:    "Your password was just reset.",
+		Foot:    "Not you? Contact your provider.",
+	}
+}

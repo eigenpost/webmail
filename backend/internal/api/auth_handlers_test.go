@@ -22,6 +22,15 @@ import (
 // invocations, mirroring fakeEngine/fakeSender/fakeManager's convention in
 // this package's other handler test files.
 type fakeAuthService struct {
+	AcceptInvitationFunc        func(token, password string) (auth.LoginResult, error)
+	RecoveryAddressFunc         func(userID string) (auth.RecoveryAddressState, error)
+	ChangeRecoveryAddressFunc   func(userID string, proof auth.TwoFactorProof, address string) error
+	ConfirmRecoveryAddressFunc  func(token string) error
+	RequestPasswordResetFunc    func(email string) error
+	ResetPasswordFunc           func(req auth.PasswordReset) error
+	ResetAvailable              bool
+	PasswordChangeSupportedFunc func(userID string) (bool, error)
+	ChangePasswordFunc          func(userID, keepSession string, change auth.PasswordChange) error
 	LoginFunc                   func(req auth.LoginRequest) (auth.LoginResult, error)
 	CompleteTwoFactorLoginFunc  func(pendingLoginToken, code string, clientIP netip.Addr) (auth.LoginResult, error)
 	LogoutFunc                  func(token string) error
@@ -132,6 +141,96 @@ func (f *fakeAuthService) VerifyTwoFactor(ctx context.Context, userID string, co
 		return f.VerifyTwoFactorFunc(userID, code)
 	}
 	panic("fakeAuthService: VerifyTwoFactorFunc not set")
+}
+
+func (f *fakeAuthService) RecoveryAddress(ctx context.Context, userID string) (auth.RecoveryAddressState, error) {
+	if f.RecoveryAddressFunc != nil {
+		return f.RecoveryAddressFunc(userID)
+	}
+	panic("fakeAuthService: RecoveryAddressFunc not set")
+}
+
+func (f *fakeAuthService) ChangeRecoveryAddress(ctx context.Context, userID string, proof auth.TwoFactorProof, address string) error {
+	if f.ChangeRecoveryAddressFunc != nil {
+		return f.ChangeRecoveryAddressFunc(userID, proof, address)
+	}
+	panic("fakeAuthService: ChangeRecoveryAddressFunc not set")
+}
+
+func (f *fakeAuthService) ConfirmRecoveryAddress(ctx context.Context, token string, _ auth.TwoFactorProof) error {
+	if f.ConfirmRecoveryAddressFunc != nil {
+		return f.ConfirmRecoveryAddressFunc(token)
+	}
+	panic("fakeAuthService: ConfirmRecoveryAddressFunc not set")
+}
+
+func (f *fakeAuthService) PasswordResetAvailable() bool { return f.ResetAvailable }
+
+func (f *fakeAuthService) VerificationOptions(ctx context.Context, userID string, action auth.VerifyAction) (auth.VerifyOptions, error) {
+	panic("fakeAuthService: VerificationOptions not set")
+}
+
+func (f *fakeAuthService) SendVerificationCode(ctx context.Context, userID string, _ netip.Addr) error {
+	panic("fakeAuthService: SendVerificationCode not set")
+}
+
+func (f *fakeAuthService) Verify(ctx context.Context, userID string, req auth.VerifyRequest) (string, error) {
+	panic("fakeAuthService: Verify not set")
+}
+
+func (f *fakeAuthService) InvitationsAvailable(ctx context.Context, by auth.Inviter) (bool, error) {
+	panic("fakeAuthService: InvitationsAvailable not set")
+}
+
+func (f *fakeAuthService) CreateInvitation(ctx context.Context, by auth.Inviter, address, recoveryAddress string) (auth.Invitation, error) {
+	panic("fakeAuthService: CreateInvitation not set")
+}
+
+func (f *fakeAuthService) ListInvitations(ctx context.Context, by auth.Inviter) ([]auth.Invitation, error) {
+	panic("fakeAuthService: ListInvitations not set")
+}
+
+func (f *fakeAuthService) ResendInvitation(ctx context.Context, by auth.Inviter, id string) error {
+	panic("fakeAuthService: ResendInvitation not set")
+}
+
+func (f *fakeAuthService) CancelInvitation(ctx context.Context, by auth.Inviter, id string) error {
+	panic("fakeAuthService: CancelInvitation not set")
+}
+
+func (f *fakeAuthService) AcceptInvitation(ctx context.Context, token, password string, _ netip.Addr) (auth.LoginResult, error) {
+	if f.AcceptInvitationFunc != nil {
+		return f.AcceptInvitationFunc(token, password)
+	}
+	panic("fakeAuthService: AcceptInvitationFunc not set")
+}
+
+func (f *fakeAuthService) RequestPasswordReset(ctx context.Context, email string, _ netip.Addr) error {
+	if f.RequestPasswordResetFunc != nil {
+		return f.RequestPasswordResetFunc(email)
+	}
+	panic("fakeAuthService: RequestPasswordResetFunc not set")
+}
+
+func (f *fakeAuthService) ResetPassword(ctx context.Context, req auth.PasswordReset) error {
+	if f.ResetPasswordFunc != nil {
+		return f.ResetPasswordFunc(req)
+	}
+	panic("fakeAuthService: ResetPasswordFunc not set")
+}
+
+func (f *fakeAuthService) PasswordChangeSupported(ctx context.Context, userID string) (bool, error) {
+	if f.PasswordChangeSupportedFunc != nil {
+		return f.PasswordChangeSupportedFunc(userID)
+	}
+	panic("fakeAuthService: PasswordChangeSupportedFunc not set")
+}
+
+func (f *fakeAuthService) ChangePassword(ctx context.Context, userID, keepSession string, change auth.PasswordChange) error {
+	if f.ChangePasswordFunc != nil {
+		return f.ChangePasswordFunc(userID, keepSession, change)
+	}
+	panic("fakeAuthService: ChangePasswordFunc not set")
 }
 
 func (f *fakeAuthService) DisableTwoFactor(ctx context.Context, userID string, _ auth.TwoFactorProof) error {

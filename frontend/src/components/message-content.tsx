@@ -213,7 +213,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
   const shownDocument = useMemo(() => {
     if (sanitized === null) return null
     if (htmlSplit === null || quoteShown) return sanitized.document
-    return buildMailDocument(htmlSplit.body, { remote: content.allowRemote, theme: sanitized.theme })
+    return buildMailDocument(htmlSplit.body, { remote: content.allowRemote, theme: sanitized.theme, ownDark: sanitized.ownDark })
   }, [sanitized, htmlSplit, quoteShown, content.allowRemote])
 
   return (

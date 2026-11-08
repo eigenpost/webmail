@@ -32,6 +32,9 @@ type fakeStore struct {
 	trusted       map[string]map[string]time.Time // user ID -> address -> created
 	prefs         map[string]fakePreferences      // by user ID
 	signatures    []fakeSignature                 // oldest first
+	recovery      map[string]string               // user ID -> confirmed address
+	links         map[string]AccountLink          // by token
+	nextLink      int
 }
 
 type fakeSignature struct {
@@ -53,7 +56,109 @@ func newFakeStore() *fakeStore {
 		sessions:      make(map[string]Session),
 		trusted:       make(map[string]map[string]time.Time),
 		prefs:         make(map[string]fakePreferences),
+		recovery:      make(map[string]string),
+		links:         make(map[string]AccountLink),
 	}
+}
+
+func (f *fakeStore) GetRecoveryAddress(ctx context.Context, userID string) (string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	address, ok := f.recovery[userID]
+	return address, ok, nil
+}
+
+func (f *fakeStore) SetRecoveryAddress(ctx context.Context, userID, address string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	f.recovery[userID] = address
+	return nil
+}
+
+func (f *fakeStore) CreateAccountLink(ctx context.Context, token string, link AccountLink) (AccountLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for t, old := range f.links {
+		same := old.Kind == link.Kind && old.UsedAt == nil &&
+			((link.UserID != "" && old.UserID == link.UserID) || (link.UserID == "" && old.UserID == "" && old.Address == link.Address))
+		if same {
+			delete(f.links, t)
+		}
+	}
+	f.nextLink++
+	link.ID = fmt.Sprintf("link-%d", f.nextLink)
+	link.CreatedAt = time.Now()
+	f.links[token] = link
+	return link, nil
+}
+
+func (f *fakeStore) FindAccountLink(ctx context.Context, token string, kind LinkKind, now time.Time) (AccountLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l, ok := f.links[token]
+	if !ok || l.Kind != kind || l.UsedAt != nil || !l.ExpiresAt.After(now) {
+		return AccountLink{}, ErrLinkInvalid
+	}
+	return l, nil
+}
+
+func (f *fakeStore) UseAccountLink(ctx context.Context, token string, kind LinkKind, now time.Time) (AccountLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	l, ok := f.links[token]
+	if !ok || l.Kind != kind || l.UsedAt != nil || !l.ExpiresAt.After(now) {
+		return AccountLink{}, ErrLinkInvalid
+	}
+	used := now
+	l.UsedAt = &used
+	f.links[token] = l
+	return l, nil
+}
+
+func (f *fakeStore) ListAccountLinks(ctx context.Context, kind LinkKind) ([]AccountLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	var out []AccountLink
+	for _, l := range f.links {
+		if l.Kind == kind {
+			out = append(out, l)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeStore) GetAccountLink(ctx context.Context, id string, kind LinkKind) (AccountLink, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, l := range f.links {
+		if l.ID == id && l.Kind == kind {
+			return l, nil
+		}
+	}
+	return AccountLink{}, ErrLinkInvalid
+}
+
+func (f *fakeStore) DeleteAccountLink(ctx context.Context, id string, kind LinkKind) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for token, l := range f.links {
+		if l.ID == id && l.Kind == kind {
+			delete(f.links, token)
+			return nil
+		}
+	}
+	return ErrLinkInvalid
+}
+
+func (f *fakeStore) PendingRecoveryAddress(ctx context.Context, userID string, now time.Time) (string, bool, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for _, l := range f.links {
+		if l.Kind == LinkConfirmRecovery && l.UserID == userID && l.UsedAt == nil && l.ExpiresAt.After(now) {
+			return l.Address, true, nil
+		}
+	}
+	return "", false, nil
 }
 
 var _ Store = (*fakeStore)(nil)
@@ -543,6 +648,17 @@ func (f *fakeStore) DeleteSession(ctx context.Context, token string) error {
 	defer f.mu.Unlock()
 
 	delete(f.sessions, token)
+	return nil
+}
+
+func (f *fakeStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	for token, session := range f.sessions {
+		if session.UserID == userID && token != keep {
+			delete(f.sessions, token)
+		}
+	}
 	return nil
 }
 

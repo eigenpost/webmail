@@ -7,7 +7,7 @@
  * management (`account-settings-section.tsx`), folder create/rename/delete/subscribe
  * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
  * hover-menu placement, see that file's doc comment), two-factor authentication
- * (`two-factor-settings.tsx`), new-mail notifications
+ * (`security-settings.tsx`), new-mail notifications
  * (`notification-settings-section.tsx`, spec 014), trusted senders
  * (`trusted-senders-section.tsx`, spec 017), and — for administrators only — account recovery
  * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
@@ -22,6 +22,7 @@ import { useEffect, useRef } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
 import { ArrowLeftIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
+import { InvitationsSection } from '@/components/invitations-section'
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { AutoReplySettingsSection } from '@/components/auto-reply-settings-section'
@@ -32,7 +33,7 @@ import { NotificationSettingsSection } from '@/components/notification-settings-
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { SignaturesSettingsSection } from '@/components/signatures-settings-section'
 import { TrustedSendersSection } from '@/components/trusted-senders-section'
-import { TwoFactorSettings } from '@/components/two-factor-settings'
+import { SecuritySettings } from '@/components/security-settings'
 import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
 import { cn } from '@/lib/utils'
@@ -41,7 +42,7 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery' | 'invitations'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -62,7 +63,12 @@ export function SettingsView() {
     { id: 'notifications', label: 'Notifications' },
     { id: 'trusted-senders', label: 'Trusted senders' },
     { id: 'security', label: 'Security' },
-    ...(isAdministrator ? [{ id: 'recovery' as const, label: 'Recovery' }] : []),
+    ...(isAdministrator
+      ? [
+          { id: 'invitations' as const, label: 'Invitations' },
+          { id: 'recovery' as const, label: 'Recovery' },
+        ]
+      : []),
   ]
   const tab = tabs.find((t) => t.id === requested)?.id
 
@@ -119,7 +125,8 @@ export function SettingsView() {
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}
           {tab === 'trusted-senders' && <TrustedSendersSection />}
-          {tab === 'security' && <TwoFactorSettings />}
+          {tab === 'security' && <SecuritySettings />}
+          {tab === 'invitations' && isAdministrator && <InvitationsSection />}
           {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
         </main>
       </div>

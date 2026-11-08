@@ -26,6 +26,9 @@ type LoginRequest struct {
 	// ClientIP is who is signing in, for the failure limits (specs/016
 	// R6). The zero value counts against the address only.
 	ClientIP netip.Addr
+	// Host is the address the request came to, such as mail.example.org, for
+	// domains that sign in only at their own. Empty when not from a browser.
+	Host string
 }
 
 // LoginResult is returned by a successful (non-2FA-pending) Login, and by
@@ -97,6 +100,9 @@ type AccountConfig struct {
 type TwoFactorProof struct {
 	Password string // never logged
 	Code     string
+	// Grant is a verification already passed in the modal; with one, Password
+	// and Code aren't looked at.
+	Grant    string // never logged
 	ClientIP netip.Addr
 }
 
@@ -245,6 +251,69 @@ type Service interface {
 	// cancellation like every other Service method, for interface
 	// consistency (Constitution Principle I).
 	MintAccessToken(ctx context.Context, user User) (token string, expiresAt time.Time, err error)
+
+	// PasswordChangeSupported reports whether the person's mail server has a way
+	// to change passwords.
+	PasswordChangeSupported(ctx context.Context, userID string) (bool, error)
+
+	// ChangePassword changes the person's mail password, given a grant, with
+	// their own credentials, then updates the stored copy and ends every session but
+	// keepSession. It returns ErrInvalidCredentials, *ErrTooManyAttempts,
+	// ErrPasswordChangeUnsupported, *mailadmin.ErrRejected or
+	// *mailadmin.ErrUnavailable; *imap.ErrUnavailable if checking the current
+	// password found the mail server down.
+	ChangePassword(ctx context.Context, userID, keepSession string, change PasswordChange) error
+
+	// VerificationOptions says how this person can verify this action.
+	VerificationOptions(ctx context.Context, userID string, action VerifyAction) (VerifyOptions, error)
+	// SendVerificationCode mails a code to the confirmed recovery address,
+	// never the mailbox, which a stolen session can read.
+	SendVerificationCode(ctx context.Context, userID string, clientIP netip.Addr) error
+	// Verify checks a proof and returns a grant for that one action.
+	Verify(ctx context.Context, userID string, req VerifyRequest) (string, error)
+
+	// RecoveryAddress returns the person's recovery address, confirmed and
+	// waiting, masked. ErrSystemMailOff when Imapio can't send mail.
+	RecoveryAddress(ctx context.Context, userID string) (RecoveryAddressState, error)
+	// ChangeRecoveryAddress mails a confirmation link to address, given a
+	// grant in proof. The old address keeps working until the link is used.
+	// ErrInvalidAddress, ErrSystemMailOff, or the errors of a password check.
+	ChangeRecoveryAddress(ctx context.Context, userID string, proof TwoFactorProof, address string) error
+	// ConfirmRecoveryAddress makes a confirmation link's address the recovery
+	// address. ErrLinkInvalid or *ErrTooManyAttempts.
+	ConfirmRecoveryAddress(ctx context.Context, token string, proof TwoFactorProof) error
+
+	// PasswordResetAvailable reports whether "forgot password" can work at all.
+	PasswordResetAvailable() bool
+	// RequestPasswordReset answers at once, the same for every address, and
+	// mails a reset link in the background when the address may reset.
+	// *ErrTooManyAttempts or ErrSystemMailOff only.
+	RequestPasswordReset(ctx context.Context, email string, clientIP netip.Addr) error
+	// ResetPassword sets a new password from a reset link, then ends every
+	// session and mails the mailbox a notice. ErrLinkInvalid,
+	// ErrResetCodeRequired, ErrInvalidCode, ErrResetUnavailable,
+	// *mailadmin.ErrRejected, *mailadmin.ErrUnavailable, *imap.ErrUnavailable
+	// or *ErrTooManyAttempts.
+	ResetPassword(ctx context.Context, req PasswordReset) error
+
+	// InvitationsAvailable reports whether an administrator can invite here.
+	InvitationsAvailable(ctx context.Context, by Inviter) (bool, error)
+	// CreateInvitation mails an invitation to a new mailbox to recoveryAddress.
+	// ErrNotAdministrator, ErrInvalidAddress, ErrInvitationsOff,
+	// ErrDomainNotAllowed, ErrAddressTaken, *ErrWrongAddress for an
+	// administrator at the wrong address, or the mail server's errors.
+	CreateInvitation(ctx context.Context, by Inviter, address, recoveryAddress string) (Invitation, error)
+	// ListInvitations returns every invitation kept, newest first.
+	ListInvitations(ctx context.Context, by Inviter) ([]Invitation, error)
+	// ResendInvitation mails a new link; the old one stops working.
+	ResendInvitation(ctx context.Context, by Inviter, id string) error
+	// CancelInvitation deletes an invitation, so its link stops working.
+	CancelInvitation(ctx context.Context, by Inviter, id string) error
+	// AcceptInvitation creates the mailbox with the person's password, signs
+	// them in, and confirms their recovery address. The link stays usable until
+	// that all worked. ErrLinkInvalid, ErrAddressTaken, *mailadmin.ErrRejected,
+	// ErrMailAdminKeyTooPowerful, the errors of Login, or the mail server's.
+	AcceptInvitation(ctx context.Context, token, password string, clientIP netip.Addr) (LoginResult, error)
 }
 
 // imapConnectFunc abstracts internal/imap.Session.Connect for test
@@ -360,6 +429,23 @@ type service struct {
 
 	// signInLimit/twoFactorLimit slow repeated failures.
 	// nil limits nothing.
+	findMailAdmin MailAdminFinder
+	signInAt      SignInAtFinder
+	// mailer sends Imapio's own mail; webmailFor gives its links' address.
+	mailer     SystemMailer
+	webmailFor WebmailFinder
+	// background bounds work that outlives its request; nil means none.
+	background context.Context
+	// resetAddressLimit and resetClientLimit count reset requests, every one,
+	// so nobody floods a recovery mailbox; linkLimit counts links that didn't work.
+	resetAddressLimit *Limiter
+	resetClientLimit  *Limiter
+	linkLimit         *Limiter
+	sendCodeLimit     *Limiter
+	verifications     verifications
+	// inviteKey creates mailboxes in the domains findInvite names.
+	inviteKey      string
+	findInvite     InvitationFinder
 	signInLimit    *Limiter
 	twoFactorLimit *Limiter
 
@@ -512,14 +598,18 @@ func WithConnectionCloser(c ConnectionCloser) ServiceOption {
 // stored secrets with encryptor.
 func NewService(store Store, encryptor *Encryptor, opts ...ServiceOption) Service {
 	s := &service{
-		store:           store,
-		encryptor:       encryptor,
-		sessionDuration: DefaultSessionDuration,
-		now:             time.Now,
-		connectIMAP:     defaultIMAPConnect,
-		connectSMTP:     defaultSMTPConnect,
-		connectSieve:    defaultSieveConnect,
-		pending:         make(map[string]pendingLogin),
+		store:             store,
+		encryptor:         encryptor,
+		sessionDuration:   DefaultSessionDuration,
+		now:               time.Now,
+		connectIMAP:       defaultIMAPConnect,
+		connectSMTP:       defaultSMTPConnect,
+		connectSieve:      defaultSieveConnect,
+		pending:           make(map[string]pendingLogin),
+		resetAddressLimit: NewLimiter(resetAddressLimit),
+		resetClientLimit:  NewLimiter(resetClientLimit),
+		linkLimit:         NewLimiter(badLinkLimit),
+		sendCodeLimit:     NewLimiter(sendCodeLimit),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -542,6 +632,9 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		}
 		slog.Default().InfoContext(ctx, "auth: login refused: not an email address")
 		return LoginResult{}, ErrInvalidCredentials
+	}
+	if err := s.checkSignInAddress(addr, req.Host); err != nil {
+		return LoginResult{}, err
 	}
 	// The limit comes before the lists, any lookup and any connection
 	// (data-model.md "Sign-in order"). The attempt counts as a failure
@@ -1520,6 +1613,13 @@ func (s *service) twoFactorAccountName(ctx context.Context, userID string) (stri
 // under the same limit as the code at sign-in: otherwise a stolen session could
 // simply guess six digits. A recovery code it accepts is used up.
 func (s *service) requireTwoFactorCode(ctx context.Context, userID string, cred TwoFactorCredential, proof TwoFactorProof) error {
+	if proof.Grant != "" {
+		if _, err := s.requireGrant(proof.Grant, userID, ActionTwoFactorManage); err != nil {
+			return err
+		}
+		s.verifications.use(proof.Grant)
+		return nil
+	}
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("auth: two-factor proof: %w", err)
@@ -1540,6 +1640,13 @@ func (s *service) requireTwoFactorCode(ctx context.Context, userID string, cred 
 // requirePassword checks proof.Password against the mail server, the way
 // signing in does and under the same limit.
 func (s *service) requirePassword(ctx context.Context, userID string, proof TwoFactorProof) error {
+	if proof.Grant != "" {
+		if _, err := s.requireGrant(proof.Grant, userID, ActionTwoFactorOn); err != nil {
+			return err
+		}
+		s.verifications.use(proof.Grant)
+		return nil
+	}
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("auth: two-factor proof: %w", err)

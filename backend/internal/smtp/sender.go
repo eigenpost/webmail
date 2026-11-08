@@ -51,6 +51,8 @@ type SMTPConfig struct {
 	TLSMode   imap.TLSMode // reused enum, see research.md §11
 	Username  string
 	Secret    string // never logged; caller owns lifecycle/redaction upstream
+	// TokenAuth sends Secret as a bearer token (OAUTHBEARER), for an API key.
+	TokenAuth bool
 	// Dial opens the TCP connection to Host:Port. Nil dials directly. The
 	// server wiring passes a dialer that refuses private addresses for every
 	// host the operator's configuration doesn't name. TLS
@@ -61,7 +63,10 @@ type SMTPConfig struct {
 // OutgoingMessage is the caller-supplied message to send, before MIME
 // composition.
 type OutgoingMessage struct {
-	From        string
+	From string
+	// FromName is the display name in the From header, optional. From stays the
+	// bare address, because it is also the envelope sender.
+	FromName    string
 	To, Cc, Bcc []string
 	Subject     string
 	TextBody    string

@@ -3,13 +3,16 @@
  * every account with its primary/active/needs-update badges, and Add account.
  * A row expands in place at `/settings/accounts/:accountId` (spec 020 R10; the sidebar's
  * account card links there, and the old `/accounts/:id` redirects there) to Switch to,
- * Update password, Remove and the account's default signatures.
+ * Change password, Connection details, Remove and the account's default signatures.
+ *
+ * Connection details only corrects what Imapio has saved for the account; it never touches the
+ * mail server. Change password does, and only on the primary account, so it lives in Security.
  *
  * Removal: never for the primary account (FR-012; the backend also refuses with
  * `primary_account_immutable`), and removing the active account switches to the
  * primary one. A failed removal goes to the bottom message.
  */
-import { useState } from 'react'
+import { useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ChevronDownIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
@@ -33,7 +36,7 @@ import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
 import { accountAddress } from '@/lib/account-address'
-import { ApiError, removeAccount, setSignatureDefaults } from '@/lib/api'
+import { ApiError, getPasswordChangeSupport, removeAccount, setSignatureDefaults } from '@/lib/api'
 import { dropAccount } from '@/lib/mail-cache/store'
 import type { AccountListItem, Signature } from '@/lib/api-types'
 import { cn } from '@/lib/utils'
@@ -45,6 +48,23 @@ export function AccountSettingsSection() {
   const { activeAccountId, setActiveAccountId } = useSession()
   const { data: signatures } = useSignatures()
   const navigate = useNavigate()
+  const [canChangePassword, setCanChangePassword] = useState<boolean | null>(null)
+
+  useEffect(() => {
+    let cancelled = false
+    getPasswordChangeSupport()
+      .then((supported) => {
+        if (!cancelled) setCanChangePassword(supported)
+      })
+      .catch((err: unknown) => {
+        // The button stays, disabled; the rest of the section still works.
+        console.warn('Could not find out whether passwords can be changed', err)
+        if (!cancelled) setCanChangePassword(false)
+      })
+    return () => {
+      cancelled = true
+    }
+  }, [])
 
   /** Expands `id`'s row, or with `null` collapses it, in place of this entry. */
   function expand(id: string | null) {
@@ -81,6 +101,14 @@ export function AccountSettingsSection() {
               accounts={accounts}
               signatures={signatures ?? []}
               isActive={activeAccountId === account.id}
+              changePasswordReason={
+                !account.isPrimary
+                  ? 'Change password is only for the account you sign in with.'
+                  : canChangePassword === false
+                    ? "This mail server can't change passwords here."
+                    : null
+              }
+              onChangePassword={() => navigate('/settings/security')}
               expanded={expandedId === account.id}
               onToggle={() => expand(expandedId === account.id ? null : account.id)}
               onSwitch={() => setActiveAccountId(account.id)}
@@ -118,6 +146,9 @@ interface AccountRowProps {
   /** The person's signatures, for the defaults. */
   signatures: Signature[]
   isActive: boolean
+  /** Why Change password can't be used here, null when it can. */
+  changePasswordReason: string | null
+  onChangePassword: () => void
   expanded: boolean
   onToggle: () => void
   onSwitch: () => void
@@ -126,7 +157,7 @@ interface AccountRowProps {
   onRemoved: (primaryId: string | null) => void
 }
 
-function AccountRow({ account, accounts, signatures, isActive, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
+function AccountRow({ account, accounts, signatures, isActive, changePasswordReason, onChangePassword, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
   const notify = useNotify()
   const [removing, setRemoving] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
@@ -185,14 +216,18 @@ function AccountRow({ account, accounts, signatures, isActive, expanded, onToggl
               Switch to
             </Button>
           )}
+          <Button type="button" variant="outline" size="sm" disabled={changePasswordReason !== null} onClick={onChangePassword}>
+            Change password
+          </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setUpdateOpen(true)}>
-            Update password
+            Connection details
           </Button>
           {!account.isPrimary && (
             <Button type="button" variant="destructive" size="sm" disabled={removing} onClick={() => setConfirmRemove(true)}>
               {removing ? 'Removing…' : 'Remove'}
             </Button>
           )}
+          {changePasswordReason !== null && <p className="w-full text-xs text-muted-foreground">{changePasswordReason}</p>}
           {signatures.length > 0 && (
             <fieldset className="mt-2 w-full">
               <legend className="mb-2 text-sm font-medium">Signature</legend>

@@ -1,0 +1,310 @@
+package auth
+
+import (
+	"context"
+	"errors"
+	"fmt"
+	"log/slog"
+	"net/netip"
+	"strings"
+	"time"
+
+	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/mailadmin"
+)
+
+var (
+	// ErrInvitationsOff means no domain can take invitations: no key, or no system mail.
+	ErrInvitationsOff = errors.New("auth: invitations are not set up")
+	// ErrDomainNotAllowed means the domain isn't one invitations may create mailboxes in.
+	ErrDomainNotAllowed = errors.New("auth: invitations are not allowed for this domain")
+	// ErrAddressTaken means the mailbox already exists.
+	ErrAddressTaken = errors.New("auth: address taken")
+	// ErrMailAdminKeyTooPowerful means the configured key could change other
+	// accounts' passwords, so Imapio won't use it.
+	ErrMailAdminKeyTooPowerful = errors.New("auth: the mail server key can change passwords; give it only the permissions in docs/deploy.md")
+)
+
+// InvitationState is where an invitation stands.
+type InvitationState string
+
+// The invitation states.
+const (
+	InvitationPending  InvitationState = "pending"
+	InvitationAccepted InvitationState = "accepted"
+	InvitationExpired  InvitationState = "expired"
+)
+
+// Invitation is one invitation, as administrators see it.
+type Invitation struct {
+	ID              string
+	Address         string
+	RecoveryAddress string
+	CreatedAt       time.Time
+	ExpiresAt       time.Time
+	State           InvitationState
+}
+
+// InvitationFinder returns the adapter of a domain that takes invitations, nil for none.
+type InvitationFinder func(domain string) MailAdmin
+
+// WithInvitations lets administrators invite people to the domains find names,
+// creating mailboxes with key. The key must be able to create mailboxes and
+// nothing more; Imapio checks before each use.
+func WithInvitations(key string, find InvitationFinder) ServiceOption {
+	return func(s *service) {
+		s.inviteKey = key
+		s.findInvite = find
+	}
+}
+
+// invitationAdmin returns the adapter to create a mailbox for address with, or why not.
+func (s *service) invitationAdmin(address string) (MailAdmin, error) {
+	if s.mailer == nil || s.inviteKey == "" || s.findInvite == nil {
+		return nil, ErrInvitationsOff
+	}
+	admin := s.findInvite(domainOf(address))
+	if admin == nil || !s.signInAllowed(address) {
+		return nil, ErrDomainNotAllowed
+	}
+	return admin, nil
+}
+
+// Inviter is who starts an invitation: an administrator signed in at Host, or
+// the operator's command, which runs on the server and may invite for any
+// domain the operator allows.
+type Inviter struct {
+	AdminUserID string
+	Host        string
+	Operator    bool
+}
+
+// inviterID checks by and returns the user to record, "" for the operator.
+func (s *service) inviterID(ctx context.Context, by Inviter) (string, error) {
+	if by.Operator {
+		return "", nil
+	}
+	admin, err := s.requireAdministrator(ctx, by.AdminUserID)
+	if err != nil {
+		return "", err
+	}
+	return admin.ID, nil
+}
+
+// checkInviterAddress refuses an administrator inviting for a domain that signs
+// in somewhere other than where they are; the operator may invite for any.
+func (s *service) checkInviterAddress(by Inviter, address string) error {
+	if by.Operator {
+		return nil
+	}
+	return s.checkSignInAddress(address, by.Host)
+}
+
+// InvitationsAvailable implements Service.InvitationsAvailable.
+func (s *service) InvitationsAvailable(ctx context.Context, by Inviter) (bool, error) {
+	if _, err := s.inviterID(ctx, by); err != nil {
+		return false, err
+	}
+	return s.mailer != nil && s.inviteKey != "" && s.findInvite != nil, nil
+}
+
+// CreateInvitation implements Service.CreateInvitation.
+func (s *service) CreateInvitation(ctx context.Context, by Inviter, address, recoveryAddress string) (Invitation, error) {
+	inviter, err := s.inviterID(ctx, by)
+	if err != nil {
+		return Invitation{}, err
+	}
+	address, err = config.NormalizeAddress(address)
+	if err != nil {
+		return Invitation{}, ErrInvalidAddress
+	}
+	recoveryAddress, err = config.NormalizeAddress(recoveryAddress)
+	if err != nil || recoveryAddress == address {
+		return Invitation{}, ErrInvalidAddress
+	}
+	if err := s.checkInviterAddress(by, address); err != nil {
+		return Invitation{}, err
+	}
+	server, err := s.invitationAdmin(address)
+	if err != nil {
+		return Invitation{}, err
+	}
+	if _, err := s.store.FindUserBySignInAddress(ctx, address); err == nil {
+		return Invitation{}, ErrAddressTaken
+	} else if !errors.Is(err, ErrUserNotFound) {
+		return Invitation{}, fmt.Errorf("auth: create invitation: %w", err)
+	}
+	key := mailadmin.APIKey(s.inviteKey)
+	localPart, domain, _ := strings.Cut(address, "@")
+	domainID, err := server.DomainID(ctx, key, domain)
+	if err != nil {
+		return Invitation{}, err
+	}
+	if domainID == "" {
+		return Invitation{}, ErrDomainNotAllowed
+	}
+	taken, err := server.AccountExists(ctx, key, localPart, domainID)
+	if err != nil {
+		return Invitation{}, err
+	}
+	if taken {
+		return Invitation{}, ErrAddressTaken
+	}
+
+	link, err := s.sendInvitation(ctx, inviter, address, recoveryAddress)
+	if err != nil {
+		return Invitation{}, err
+	}
+	slog.Default().InfoContext(ctx, "auth: invitation sent", "event", "invitation_created", "adminUserID", inviter, "operator", by.Operator, "domain", domain)
+	return s.invitation(link), nil
+}
+
+// sendInvitation stores a new invitation link, which replaces any earlier one
+// for the address, and mails it to the recovery address.
+func (s *service) sendInvitation(ctx context.Context, adminID, address, recoveryAddress string) (AccountLink, error) {
+	token, err := newLinkToken()
+	if err != nil {
+		return AccountLink{}, err
+	}
+	link, err := s.store.CreateAccountLink(ctx, token, AccountLink{
+		Kind: LinkInvitation, Address: address, RecoveryAddress: recoveryAddress, CreatedBy: adminID,
+		ExpiresAt: s.now().Add(linkLifetime[LinkInvitation]),
+	})
+	if err != nil {
+		return AccountLink{}, fmt.Errorf("auth: invitation: %w", err)
+	}
+	msg := invitationMessage(address, s.link(address, "/invite", token))
+	if err := s.mailer.SendSystemMail(ctx, recoveryAddress, msg); err != nil {
+		return AccountLink{}, err
+	}
+	return link, nil
+}
+
+func (s *service) invitation(l AccountLink) Invitation {
+	state := InvitationPending
+	switch {
+	case l.UsedAt != nil:
+		state = InvitationAccepted
+	case !l.ExpiresAt.After(s.now()):
+		state = InvitationExpired
+	}
+	return Invitation{ID: l.ID, Address: l.Address, RecoveryAddress: l.RecoveryAddress, CreatedAt: l.CreatedAt, ExpiresAt: l.ExpiresAt, State: state}
+}
+
+// ListInvitations implements Service.ListInvitations.
+func (s *service) ListInvitations(ctx context.Context, by Inviter) ([]Invitation, error) {
+	if _, err := s.inviterID(ctx, by); err != nil {
+		return nil, err
+	}
+	links, err := s.store.ListAccountLinks(ctx, LinkInvitation)
+	if err != nil {
+		return nil, fmt.Errorf("auth: list invitations: %w", err)
+	}
+	out := make([]Invitation, 0, len(links))
+	for _, l := range links {
+		out = append(out, s.invitation(l))
+	}
+	return out, nil
+}
+
+// ResendInvitation implements Service.ResendInvitation.
+func (s *service) ResendInvitation(ctx context.Context, by Inviter, id string) error {
+	inviter, err := s.inviterID(ctx, by)
+	if err != nil {
+		return err
+	}
+	link, err := s.store.GetAccountLink(ctx, id, LinkInvitation)
+	if err != nil {
+		return err
+	}
+	if link.UsedAt != nil {
+		return ErrLinkInvalid
+	}
+	if err := s.checkInviterAddress(by, link.Address); err != nil {
+		return err
+	}
+	if _, err := s.invitationAdmin(link.Address); err != nil {
+		return err
+	}
+	if _, err := s.sendInvitation(ctx, inviter, link.Address, link.RecoveryAddress); err != nil {
+		return err
+	}
+	slog.Default().InfoContext(ctx, "auth: invitation sent again", "event", "invitation_created", "adminUserID", inviter, "operator", by.Operator, "domain", domainOf(link.Address))
+	return nil
+}
+
+// CancelInvitation implements Service.CancelInvitation.
+func (s *service) CancelInvitation(ctx context.Context, by Inviter, id string) error {
+	inviter, err := s.inviterID(ctx, by)
+	if err != nil {
+		return err
+	}
+	if err := s.store.DeleteAccountLink(ctx, id, LinkInvitation); err != nil {
+		return err
+	}
+	slog.Default().InfoContext(ctx, "auth: invitation cancelled", "event", "invitation_cancelled", "adminUserID", inviter, "operator", by.Operator)
+	return nil
+}
+
+// AcceptInvitation implements Service.AcceptInvitation.
+func (s *service) AcceptInvitation(ctx context.Context, token, password string, clientIP netip.Addr) (LoginResult, error) {
+	attempt, wait, ok := s.linkLimit.Acquire(ipKey(clientIP))
+	if !ok {
+		return LoginResult{}, s.tooManyAttempts(ctx, "link", "", wait)
+	}
+	link, err := s.store.FindAccountLink(ctx, token, LinkInvitation, s.now())
+	if err != nil {
+		return LoginResult{}, err // A failure: the attempt stays counted.
+	}
+	attempt.Release()
+	if password == "" {
+		return LoginResult{}, &mailadmin.ErrRejected{Reason: "Enter a password."}
+	}
+	admin, err := s.invitationAdmin(link.Address)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	key := mailadmin.APIKey(s.inviteKey)
+	power, err := admin.HasAccountPower(ctx, key)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if power {
+		slog.Default().ErrorContext(ctx, "auth: invitation refused", "error", ErrMailAdminKeyTooPowerful)
+		return LoginResult{}, ErrMailAdminKeyTooPowerful
+	}
+	localPart, domain, _ := strings.Cut(link.Address, "@")
+	domainID, err := admin.DomainID(ctx, key, domain)
+	if err != nil {
+		return LoginResult{}, err
+	}
+	if domainID == "" {
+		return LoginResult{}, ErrDomainNotAllowed
+	}
+
+	err = admin.CreateMailbox(ctx, key, localPart, domainID, password)
+	retry := errors.Is(err, mailadmin.ErrAddressTaken)
+	if err != nil && !retry {
+		return LoginResult{}, err
+	}
+	// A retry of an acceptance that created the mailbox and then couldn't sign
+	// in finds it taken: the person's own password still opens it.
+	result, err := s.Login(ctx, LoginRequest{Email: link.Address, Password: password, ClientIP: clientIP})
+	if err != nil {
+		if retry && errors.Is(err, ErrInvalidCredentials) {
+			return LoginResult{}, ErrAddressTaken
+		}
+		return LoginResult{}, err
+	}
+
+	ctx = context.WithoutCancel(ctx)
+	log := slog.Default().With("event", "invitation_accepted", "userID", result.Session.UserID, "domain", domain, "clientIP", clientIP)
+	if err := s.store.SetRecoveryAddress(ctx, result.Session.UserID, link.RecoveryAddress); err != nil {
+		log.ErrorContext(ctx, "auth: invitation accepted, but saving the recovery address failed", "error", err)
+	}
+	if _, err := s.store.UseAccountLink(ctx, token, LinkInvitation, s.now()); err != nil {
+		log.WarnContext(ctx, "auth: invitation accepted, but the link was already used by another request", "error", err)
+	}
+	log.InfoContext(ctx, "auth: invitation accepted")
+	return result, nil
+}

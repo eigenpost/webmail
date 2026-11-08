@@ -42,6 +42,16 @@ servers:
     # and bans that client instead of every Imapio user. The server must trust Imapio's network for
     # it, and then refuses connections without it: docs/deploy.md has the order. Default false.
     # proxyProtocol: true
+    # This domain's own webmail address, which its links use. With it, its people sign in only there
+    # (signIn: own); signIn: any lets them sign in at any address. Without it, as the default below.
+    # webmail: "https://mail.example.com"
+    # signIn: own
+    # The mail server's account features: changing passwords, with the person's own credentials,
+    # and creating mailboxes for invitations. Stalwart is the only type so far.
+    # manage:
+    #   type: stalwart
+    #   url: "https://mail.example.com/jmap/"
+    #   invitations: true   # needs systemMail and IMAPIO_MAIL_ADMIN_KEY: docs/deploy.md
 
 # Used when no servers entry matches (optional). Without it, unmatched
 # domains are discovered automatically. Logs in with the full address.
@@ -61,3 +71,17 @@ limits:
 # client addresses are trusted only from these. Empty = use the connection's
 # address. Add Cloudflare's ranges only if you use Cloudflare.
 trustProxy: ["172.16.0.0/12"]
+
+# The default webmail address, for the links of domains without their own. Never taken from a request.
+# webmail: "https://mail.example.com"
+
+# The mailbox Imapio's own mail comes from: reset, confirmation and invitation links. Needs webmail. Its password
+# is IMAPIO_SYSTEM_MAIL_SECRET in the environment; leave username out to send without signing in.
+# Without this section there is no "Forgot password?".
+# systemMail:
+#   from: "Mail <no-reply@example.com>"
+#   host: "mail.example.com"
+#   port: 465
+#   tls: "tls"
+#   username: "no-reply@example.com"
+#   auth: token     # the secret is an API key, not a password. Default: password

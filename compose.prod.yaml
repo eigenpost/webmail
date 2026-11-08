@@ -70,6 +70,19 @@ services:
     entrypoint: ["/imapio", "config"]
     user: "0:0"
 
+  # `make invite ... PROD=1` and friends: the operator's invitations, one-off, with the backend's settings.
+  invite:
+    profiles: [tools]
+    image: imapio-backend
+    env_file: .env.prod
+    environment:
+      IMAPIO_CONFIG: /etc/imapio/imapio.yaml
+    volumes:
+      - ./config:/etc/imapio:ro
+    extra_hosts:
+      - "${IMAPIO_LOCAL_MAIL_HOST:-mail.invalid}:host-gateway"
+    entrypoint: ["/imapio"]
+
   # Only on a server with no proxy of its own: gets the certificate and forwards to the backend.
   caddy:
     <<: *logging
