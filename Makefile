@@ -2,7 +2,7 @@ GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume creat
 
 .PHONY: hooks up down db-down logs seed dev-backend dev-frontend build build-backend build-frontend \
         test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend \
-        access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel
+        access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
 DB       = docker compose -f database/compose.yaml
 MAIL     = docker compose -f mail/compose.yaml
@@ -77,6 +77,17 @@ allow block unlist:
 	$(call need,ENTRY,example.com)
 	$(CONFIG_CMD) $@ $(LIST) '$(ENTRY)'
 	$(RESTART)
+
+# --- Stalwart: prepares a server for Imapio's own mail and invitations (scripts/setup-stalwart.sh) ---
+# make setup-stalwart DOMAIN=example.org URL=https://mail.example.org/jmap/ ADMIN=admin@example.org
+
+ENV_FILE ?= .env.prod
+
+setup-stalwart:
+	$(call need,DOMAIN,example.org)
+	$(call need,URL,https://mail.example.org/jmap/)
+	$(call need,ADMIN,admin@example.org)
+	scripts/setup-stalwart.sh --domain '$(DOMAIN)' --url '$(URL)' --admin '$(ADMIN)' --env-file '$(ENV_FILE)' $(if $(ALLOW_IP),--allow-ip '$(ALLOW_IP)')
 
 # --- Invitations: a new mailbox, for any domain the operator allows. PROD=1 for production ---
 # make invite ADDRESS=info@example.org EMAIL=client@example.net

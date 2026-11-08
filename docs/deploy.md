@@ -56,6 +56,18 @@ in `.env.prod`, and the backend reaches it through the Docker host. The mail ser
 connections from Docker's networks. It then sees every Imapio user coming from one address unless you
 [pass on the client's address](#the-clients-address-at-the-mail-server).
 
+## Preparing Stalwart
+
+With the domain already on the server, this creates the two accounts Imapio uses, with no passwords and an API key
+each, checks the invitations key is limited as it must be, and writes the keys to `.env.prod`:
+
+```sh
+make setup-stalwart DOMAIN=example.org URL=https://mail.example.org/jmap/ ADMIN=admin@example.org
+```
+
+It asks for the administrator's password and doesn't keep it. Safe to run again. It ends by printing the settings to
+add to `config/imapio.yaml`; the sections below explain them.
+
 ## Letting people change their password
 
 Stalwart only, so far. Add the mail server's adapter to the domain's `servers` entry and restart:
@@ -115,12 +127,15 @@ make invite-cancel ID=... PROD=1
 
 Or as an administrator in Settings → Invitations, for a domain you may sign in to at the address you're on.
 
-1. In Stalwart, create an account for Imapio alone, say `imapio-invites`, with the **User** role, no
+`make setup-stalwart` does steps 1 and 2. By hand:
+
+1. In Stalwart, create an account for Imapio alone, say `mail-invites`, with the **User** role, no
    password, and these permissions added, and no others: `sysAccountCreate`, `sysAccountQuery`,
    `sysDomainGet`, `sysDomainQuery`. Never `sysAccountUpdate`: with it, the key can take over the
    administrator.
-2. Save it, then as the administrator add an API key to it, limited to the address Stalwart sees Imapio
-   connect from (Allowed IPs). Leave its permissions inherited: narrowing them stops it creating.
+2. Give it an API key through Stalwart's API (`x:ApiKey/set` with its `accountId`, as the script does):
+   its account form refuses keys. Leave the key's permissions inherited, since narrowing them stops it
+   creating, and limit it to the address Stalwart sees Imapio connect from.
 3. Put the key in `.env.prod` as `IMAPIO_MAIL_ADMIN_KEY` (or a file named by
    `IMAPIO_MAIL_ADMIN_KEY_FILE`), add `invitations: true` to the domain's `manage`, and restart.
 

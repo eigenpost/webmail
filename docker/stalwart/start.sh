@@ -49,8 +49,8 @@ fi
 if [ -n "${STALWART_MAIL_ADMIN_KEY_FILE:-}" ]; then
   permissions='{"@type":"Merge","enabledPermissions":{"sysAccountCreate":true,"sysAccountQuery":true,"sysDomainGet":true,"sysDomainQuery":true},"disabledPermissions":{}}'
   inviter_password=$(head -c 24 /dev/urandom | od -An -tx1 | tr -d ' \n')
-  call "$admin" "[\"x:Account/set\",{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"imapio-invites\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"User\"},\"permissions\":$permissions,\"credentials\":{\"0\":{\"@type\":\"Password\",\"secret\":\"$inviter_password\"}}}}},\"c1\"]" >/dev/null
-  key=$(call "imapio-invites@$STALWART_DOMAIN:$inviter_password" '["x:ApiKey/set",{"create":{"k":{"description":"Imapio invitations"}}},"c1"]' | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
+  call "$admin" "[\"x:Account/set\",{\"create\":{\"a\":{\"@type\":\"User\",\"name\":\"mail-invites\",\"domainId\":\"$domain\",\"roles\":{\"@type\":\"User\"},\"permissions\":$permissions,\"credentials\":{\"0\":{\"@type\":\"Password\",\"secret\":\"$inviter_password\"}}}}},\"c1\"]" >/dev/null
+  key=$(call "mail-invites@$STALWART_DOMAIN:$inviter_password" '["x:ApiKey/set",{"create":{"k":{"description":"Imapio invitations"}}},"c1"]' | sed -n 's/.*"secret":"\([^"]*\)".*/\1/p')
   [ -n "$key" ] || { echo "stalwart setup: no key in the answer" >&2; exit 1; }
   printf '%s' "$key" >"$STALWART_MAIL_ADMIN_KEY_FILE"
 fi
