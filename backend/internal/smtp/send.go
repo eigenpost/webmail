@@ -60,7 +60,7 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 	// Generate the Message-Id once here so composeMIME's header and the
 	// returned SendResult.MessageID report the exact same value.
 	if msg.MessageID == "" {
-		msg.MessageID = GenerateMessageID()
+		msg.MessageID = GenerateMessageID(msg.From)
 	}
 
 	// The whole message is composed before connecting, so invalid input
