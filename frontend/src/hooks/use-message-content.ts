@@ -12,8 +12,7 @@ import { cacheAvailable } from '@/lib/mail-cache/db'
 import { cachedPart, cachedStructure, type MessageIdentity, type ReadOptions } from '@/lib/mail-cache/read-through'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
 import { charsetOf, dataUrlBytes, decodeEncodedWords, decodePartText, formatBytes } from '@/lib/mime'
-import { buildMailDocument, findCidReferences, normalizeCid, sanitizeMail, setsColours } from '@/lib/sanitize-mail'
-import type { MailTheme } from '@/lib/sanitize-mail'
+import { buildMailDocument, findCidReferences, mailAppearance, normalizeCid, sanitizeMail } from '@/lib/sanitize-mail'
 import { useMailTheme } from '@/hooks/use-mail-theme'
 import {
   INLINE_CONCURRENCY,
@@ -268,13 +267,14 @@ export function useMessageContent({
   const sanitized = useMemo(() => {
     if (htmlBody === null) return null
     const result = sanitizeMail(htmlBody.html, { allowRemote, cidImages: htmlBody.cidImages })
-    const theme: MailTheme | null = mailTheme !== null && !setsColours(result.html) ? mailTheme : null
+    const { theme, ownDark, dark } = mailAppearance(result.html, mailTheme)
     return {
       blockedCount: result.blockedCount,
       html: result.html,
       theme,
-      document: buildMailDocument(result.html, { remote: allowRemote, theme }),
-      dark: theme !== null,
+      ownDark,
+      document: buildMailDocument(result.html, { remote: allowRemote, theme, ownDark }),
+      dark,
     }
   }, [htmlBody, allowRemote, mailTheme])
 

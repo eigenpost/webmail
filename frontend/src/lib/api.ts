@@ -59,6 +59,8 @@ export class ApiError extends Error {
   readonly rejected: Record<string, string> | undefined
   /** A 429's `Retry-After` in seconds, when the server sent one. */
   readonly retryAfterSeconds: number | undefined
+  /** On `wrong_address`, where this mailbox signs in. */
+  readonly signInAt: string | undefined
 
   constructor({
     status,
@@ -66,12 +68,14 @@ export class ApiError extends Error {
     message,
     rejected,
     retryAfterSeconds,
+    signInAt,
   }: {
     status: number
     code: ApiErrorCode | undefined
     message: string
     rejected?: Record<string, string>
     retryAfterSeconds?: number
+    signInAt?: string
   }) {
     super(message)
     this.name = 'ApiError'
@@ -79,6 +83,7 @@ export class ApiError extends Error {
     this.code = code
     this.rejected = rejected
     this.retryAfterSeconds = retryAfterSeconds
+    this.signInAt = signInAt
   }
 }
 
@@ -390,6 +395,7 @@ export async function throwApiError(response: Response): Promise<never> {
       message: parsed.message ?? `Request failed with status ${response.status}`,
       rejected: parsed.rejected,
       retryAfterSeconds: retryAfter,
+      signInAt: parsed.signInAt,
     })
   }
 
@@ -1741,7 +1747,7 @@ export async function updateAccountCredentials(
  * amendment. Needs the mail password, so a stolen session can't turn it on.
  */
 export async function enrollTwoFactor(
-  password: string,
+  grant: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<TwoFactorEnrollResponse> {
   const response = await authorizedFetch(
@@ -1749,7 +1755,7 @@ export async function enrollTwoFactor(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ password }),
+      body: JSON.stringify({ grant }),
     },
     baseUrl,
   )
@@ -1785,19 +1791,218 @@ export async function verifyTwoFactor(
   return (await response.json()) as RecoveryCodesResponse
 }
 
+export type VerifyAction = 'change_password' | 'change_recovery' | 'two_factor_on' | 'two_factor_manage'
+export type VerifyMethod = 'password' | 'email' | 'authenticator'
+export interface VerifyOptions {
+  methods: VerifyMethod[]
+  recoveryAddress: string | null
+}
+
+/** GET /api/v1/auth/verify: how this person can verify this action. */
+export async function getVerifyOptions(action: VerifyAction, baseUrl: string = DEFAULT_BASE_URL): Promise<VerifyOptions> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/verify?action=${action}`, { method: 'GET' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as VerifyOptions
+}
+
+/** POST /api/v1/auth/verify/email: mails a code to the confirmed recovery address. */
+export async function sendVerificationCode(baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/verify/email`, { method: 'POST' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** POST /api/v1/auth/verify: resolves with a grant for this one action. */
+export async function verifyAction(
+  action: VerifyAction,
+  method: VerifyMethod,
+  secret: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<string> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/verify`,
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ action, method, secret }) },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return ((await response.json()) as { grant: string }).grant
+}
+
+/** GET /api/v1/auth/options: what the sign-in screen offers. */
+export async function getAuthOptions(baseUrl: string = DEFAULT_BASE_URL): Promise<{ forgotPassword: boolean }> {
+  const response = await send(`${baseUrl}/api/v1/auth/options`, { method: 'GET' })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as { forgotPassword: boolean }
+}
+
+async function postAuth(path: string, body: unknown, baseUrl: string): Promise<void> {
+  const response = await send(`${baseUrl}${path}`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify(body),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** POST /api/v1/auth/password/forgot: answers the same for every address. */
+export function requestPasswordReset(email: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  return postAuth('/api/v1/auth/password/forgot', { email }, baseUrl)
+}
+
+/** POST /api/v1/auth/password/reset, from a reset link. `code` only once asked for. */
+export function resetPassword(
+  req: { token: string; newPassword: string; code?: string },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  return postAuth('/api/v1/auth/password/reset', req, baseUrl)
+}
+
+/** POST /api/v1/auth/recovery-address/confirm, from a confirmation link. */
+export function confirmRecoveryAddress(token: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  return postAuth('/api/v1/auth/recovery-address/confirm', { token }, baseUrl)
+}
+
+/** GET /api/v1/auth/recovery-address: confirmed and waiting, both masked. */
+export async function getRecoveryAddress(
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<{ address: string | null; pending: string | null }> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/recovery-address`, { method: 'GET' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as { address: string | null; pending: string | null }
+}
+
+/** PUT /api/v1/auth/recovery-address: mails a confirmation link to the new address. */
+export async function setRecoveryAddress(
+  grant: string,
+  address: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/recovery-address`,
+    { method: 'PUT', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ grant, address }) },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/** POST /api/v1/auth/invitations/accept: creates the mailbox and signs in, as `login` does. */
+export async function acceptInvitation(token: string, password: string, baseUrl: string = DEFAULT_BASE_URL): Promise<LoginResult> {
+  const response = await send(`${baseUrl}/api/v1/auth/invitations/accept`, {
+    method: 'POST',
+    credentials: 'include',
+    headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ token, password }),
+  })
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as LoginResult
+}
+
+export interface Invitation {
+  id: string
+  address: string
+  recoveryAddress: string
+  createdAt: string
+  expiresAt: string
+  state: 'pending' | 'accepted' | 'expired'
+}
+
+async function adminCall(path: string, init: RequestInit, baseUrl: string): Promise<Response> {
+  const response = await authorizedFetch(`${baseUrl}${path}`, init, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return response
+}
+
+/** GET /api/v1/admin/invitations, newest first. */
+export async function listInvitations(baseUrl: string = DEFAULT_BASE_URL): Promise<Invitation[]> {
+  const response = await adminCall('/api/v1/admin/invitations', { method: 'GET' }, baseUrl)
+  return ((await response.json()) as { invitations: Invitation[] }).invitations
+}
+
+/** POST /api/v1/admin/invitations: mails the invitation to `recoveryAddress`. */
+export async function createInvitation(address: string, recoveryAddress: string, baseUrl: string = DEFAULT_BASE_URL): Promise<Invitation> {
+  const response = await adminCall(
+    '/api/v1/admin/invitations',
+    { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ address, recoveryAddress }) },
+    baseUrl,
+  )
+  return (await response.json()) as Invitation
+}
+
+/** POST /api/v1/admin/invitations/{id}/resend: a new link; the old one stops working. */
+export async function resendInvitation(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await adminCall(`/api/v1/admin/invitations/${encodeURIComponent(id)}/resend`, { method: 'POST' }, baseUrl)
+}
+
+/** DELETE /api/v1/admin/invitations/{id}. */
+export async function cancelInvitation(id: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+  await adminCall(`/api/v1/admin/invitations/${encodeURIComponent(id)}`, { method: 'DELETE' }, baseUrl)
+}
+
+/** GET /api/v1/auth/password: whether this mailbox's server lets a password be changed here. */
+export async function getPasswordChangeSupport(baseUrl: string = DEFAULT_BASE_URL): Promise<boolean> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/password`, { method: 'GET' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  const { supported } = (await response.json()) as { supported: boolean }
+  return supported
+}
+
+/**
+ * POST /api/v1/auth/password
+ *
+ * Changes the signed-in mailbox's password. Resolves on `204`; other sessions have ended and this
+ * one carries on.
+ */
+export async function changePassword(
+  grant: string,
+  newPassword: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/auth/password`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ grant, newPassword }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
 /**
  * POST /api/v1/auth/2fa/disable
  *
  * Disables 2FA for the caller's own account. Resolves on `204`. Needs an
  * authenticator or recovery code, so a stolen session can't remove it.
  */
-export async function disableTwoFactor(code: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
+export async function disableTwoFactor(grant: string, baseUrl: string = DEFAULT_BASE_URL): Promise<void> {
   const response = await authorizedFetch(
     `${baseUrl}/api/v1/auth/2fa/disable`,
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ grant }),
     },
     baseUrl,
   )
@@ -1814,7 +2019,7 @@ export async function disableTwoFactor(code: string, baseUrl: string = DEFAULT_B
  * authenticator or recovery code.
  */
 export async function regenerateRecoveryCodes(
-  code: string,
+  grant: string,
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<RecoveryCodesResponse> {
   const response = await authorizedFetch(
@@ -1822,7 +2027,7 @@ export async function regenerateRecoveryCodes(
     {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ code }),
+      body: JSON.stringify({ grant }),
     },
     baseUrl,
   )

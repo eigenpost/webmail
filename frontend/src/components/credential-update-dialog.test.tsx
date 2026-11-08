@@ -68,7 +68,7 @@ describe('CredentialUpdateDialog', () => {
       />,
     )
     fillImapFields()
-    fireEvent.click(screen.getByRole('button', { name: /update credentials/i }))
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
 
     await waitFor(() => expect(updateAccountCredentials).toHaveBeenCalledTimes(1))
     expect(updateAccountCredentials).toHaveBeenCalledWith('acct-2', {
@@ -86,7 +86,7 @@ describe('CredentialUpdateDialog', () => {
     await waitFor(() => expect(onOpenChange).toHaveBeenCalledWith(false))
   })
 
-  it('reports "Credentials updated" in the bottom message once the dialog has closed', async () => {
+  it('reports "Connection details saved" in the bottom message once the dialog has closed', async () => {
     vi.mocked(updateAccountCredentials).mockResolvedValueOnce(undefined)
 
     /** As account-settings-section.tsx mounts it: `onOpenChange` drives `open`. */
@@ -98,10 +98,10 @@ describe('CredentialUpdateDialog', () => {
     }
     render(<Host />)
     fillImapFields()
-    fireEvent.click(screen.getByRole('button', { name: /update credentials/i }))
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
 
     await waitFor(() => expect(screen.queryByRole('dialog')).not.toBeInTheDocument())
-    await expectBottomMessage('status', 'success', 'Credentials updated')
+    await expectBottomMessage('status', 'success', 'Connection details saved')
   })
 
   it('shows an error and leaves the dialog open (account stays flagged) when the corrected credentials still fail', async () => {
@@ -121,7 +121,7 @@ describe('CredentialUpdateDialog', () => {
       />,
     )
     fillImapFields()
-    fireEvent.click(screen.getByRole('button', { name: /update credentials/i }))
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
 
     await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent('could not connect to mail.example.org'))
     expect(onUpdated).not.toHaveBeenCalled()
@@ -151,7 +151,7 @@ describe('CredentialUpdateDialog', () => {
     fireEvent.change(screen.getAllByLabelText('Username')[1], { target: { value: 'alice@example.org' } })
     fireEvent.change(screen.getAllByLabelText('Password')[1], { target: { value: 'correct-new-password' } })
 
-    fireEvent.click(screen.getByRole('button', { name: /update credentials/i }))
+    fireEvent.click(screen.getByRole('button', { name: /save/i }))
 
     await waitFor(() => expect(updateAccountCredentials).toHaveBeenCalledTimes(1))
     expect(updateAccountCredentials).toHaveBeenCalledWith(
