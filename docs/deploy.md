@@ -88,9 +88,10 @@ systemMail:
   port: 465
   tls: "tls"
   username: "no-reply@example.com"
+  auth: token
 ```
 
-Its password goes in `.env.prod` as `IMAPIO_SYSTEM_MAIL_PASSWORD`, then restart. The sign-in page then
+Give that mailbox an **API key** and put it in `.env.prod` as `IMAPIO_SYSTEM_MAIL_SECRET`, then restart. Create the account first and add the key as a second step; it needs no password of its own. For a mail server without token sign-in, leave out `auth` and use a password or app password. The sign-in page then
 offers "Forgot password?", and Settings → Security asks for a recovery address outside the mailbox.
 
 A reset uses the password Imapio already keeps, not an admin key, so it only works for someone who has
@@ -114,10 +115,11 @@ make invite-cancel ID=... PROD=1
 
 Or as an administrator in Settings → Invitations, for a domain you may sign in to at the address you're on.
 
-1. In Stalwart, create an account for Imapio alone, say `imapio-invites`, with the **User** role and
-   these permissions added, and no others: `sysAccountCreate`, `sysAccountQuery`, `sysDomainGet`,
-   `sysDomainQuery`. Never `sysAccountUpdate`: with it, the key can take over the administrator.
-2. Sign in as that account and create an API key, limited to the address Stalwart sees Imapio
+1. In Stalwart, create an account for Imapio alone, say `imapio-invites`, with the **User** role, no
+   password, and these permissions added, and no others: `sysAccountCreate`, `sysAccountQuery`,
+   `sysDomainGet`, `sysDomainQuery`. Never `sysAccountUpdate`: with it, the key can take over the
+   administrator.
+2. Save it, then as the administrator add an API key to it, limited to the address Stalwart sees Imapio
    connect from (Allowed IPs). Leave its permissions inherited: narrowing them stops it creating.
 3. Put the key in `.env.prod` as `IMAPIO_MAIL_ADMIN_KEY` (or a file named by
    `IMAPIO_MAIL_ADMIN_KEY_FILE`), add `invitations: true` to the domain's `manage`, and restart.

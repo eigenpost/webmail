@@ -67,12 +67,13 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 		opts = append(opts, auth.WithSystemMail(&auth.SMTPSystemMailer{
 			Client: &smtp.Client{Logger: logger},
 			Config: smtp.SMTPConfig{
-				Host:     mailbox.Server.Host,
-				Port:     mailbox.Server.Port,
-				TLSMode:  imap.TLSMode(mailbox.Server.TLS),
-				Username: mailbox.Username,
-				Secret:   os.Getenv("IMAPIO_SYSTEM_MAIL_PASSWORD"),
-				Dial:     dialFor(mailbox.Server.Host),
+				Host:      mailbox.Server.Host,
+				Port:      mailbox.Server.Port,
+				TLSMode:   imap.TLSMode(mailbox.Server.TLS),
+				Username:  mailbox.Username,
+				Secret:    os.Getenv("IMAPIO_SYSTEM_MAIL_SECRET"),
+				TokenAuth: mailbox.Token,
+				Dial:      dialFor(mailbox.Server.Host),
 			},
 			From: mailbox.From,
 		}, cfg.WebmailFor))

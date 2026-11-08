@@ -20,6 +20,8 @@ const (
 	Domain = "example.com"
 	// IMAPPort is plain IMAP, set up by docker/stalwart/start.sh.
 	IMAPPort = 143
+	// SubmissionPort is plain SMTP submission, set up by the same script.
+	SubmissionPort = 587
 )
 
 // Server is the running Stalwart.
@@ -137,6 +139,13 @@ func (s *Server) call(t *testing.T, method string, params any) json.RawMessage {
 // API key on it that inherits them, as an operator would for Imapio.
 func (s *Server) CreateKey(t *testing.T, permissions ...string) string {
 	t.Helper()
+	_, key := s.CreateKeyAccount(t, permissions...)
+	return key
+}
+
+// CreateKeyAccount is CreateKey, also returning the account's address.
+func (s *Server) CreateKeyAccount(t *testing.T, permissions ...string) (address, key string) {
+	t.Helper()
 	domains := s.call(t, "x:Domain/query", map[string]any{})
 	var query struct {
 		IDs []string `json:"ids"`
@@ -166,13 +175,13 @@ func (s *Server) CreateKey(t *testing.T, permissions ...string) string {
 	}
 	owner := &Server{Host: s.Host, JMAPURL: s.JMAPURL, Admin: name + "@" + Domain, AdminKey: password}
 	answer := owner.call(t, "x:ApiKey/set", map[string]any{"create": map[string]any{"k": map[string]string{"description": "test"}}})
-	var key struct {
+	var made struct {
 		Created map[string]struct {
 			Secret string `json:"secret"`
 		} `json:"created"`
 	}
-	if err := json.Unmarshal(answer, &key); err != nil || key.Created["k"].Secret == "" {
+	if err := json.Unmarshal(answer, &made); err != nil || made.Created["k"].Secret == "" {
 		t.Fatalf("create key: %s (%v)", answer, err)
 	}
-	return key.Created["k"].Secret
+	return name + "@" + Domain, made.Created["k"].Secret
 }

@@ -76,7 +76,7 @@ trustProxy: ["172.16.0.0/12"]
 # webmail: "https://mail.example.com"
 
 # The mailbox Imapio's own mail comes from: reset, confirmation and invitation links. Needs webmail. Its password
-# is IMAPIO_SYSTEM_MAIL_PASSWORD in the environment; leave username out to send without signing in.
+# is IMAPIO_SYSTEM_MAIL_SECRET in the environment; leave username out to send without signing in.
 # Without this section there is no "Forgot password?".
 # systemMail:
 #   from: "Mail <no-reply@example.com>"
@@ -84,3 +84,4 @@ trustProxy: ["172.16.0.0/12"]
 #   port: 465
 #   tls: "tls"
 #   username: "no-reply@example.com"
+#   auth: token     # the secret is an API key, not a password. Default: password

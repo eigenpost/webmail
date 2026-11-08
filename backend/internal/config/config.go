@@ -87,6 +87,9 @@ type SystemMail struct {
 	From     string
 	Server   Endpoint
 	Username string
+	// Token means the secret is an API key, sent as a bearer token rather than
+	// a password.
+	Token bool
 }
 
 // Limit is one failure limit: at most Attempts failures per Window.
@@ -420,6 +423,7 @@ type rawSystem struct {
 	Port     yInt    `yaml:"port"`
 	TLS      yString `yaml:"tls"`
 	Username yString `yaml:"username"`
+	Auth     yString `yaml:"auth"`
 }
 
 type rawManage struct {
@@ -603,7 +607,18 @@ func buildSystemMail(r *rawSystem) (SystemMail, error) {
 	if err != nil {
 		return SystemMail{}, err
 	}
-	return SystemMail{From: r.From.val, Server: server, Username: r.Username.val}, nil
+	token := false
+	switch r.Auth.val {
+	case "", "password":
+	case "token":
+		if r.Username.val == "" {
+			return SystemMail{}, fieldErr(key+".username", 0, "required with auth: token")
+		}
+		token = true
+	default:
+		return SystemMail{}, fieldErr(key+".auth", r.Auth.line, "%q must be password or token", r.Auth.val)
+	}
+	return SystemMail{From: r.From.val, Server: server, Username: r.Username.val, Token: token}, nil
 }
 
 func buildManage(key string, r *rawManage) (*Manage, error) {

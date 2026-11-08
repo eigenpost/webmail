@@ -3,7 +3,7 @@
 # (backend/compose.test.yaml). A new Stalwart only accepts being set up, and applies that after a
 # restart, so this sets it up, restarts it, then hands over to the server itself.
 #
-# IMAP has no TLS here, because a new server's certificate is self-signed and Imapio verifies them.
+# IMAP and submission have no TLS here, because a new server's certificate is self-signed and Imapio verifies them.
 # Never use this for real mail.
 set -eu
 
@@ -37,6 +37,7 @@ server=$!
 wait_up
 admin="admin@$STALWART_DOMAIN:$secret"
 call "$admin" '["x:NetworkListener/set",{"create":{"a":{"name":"imap","bind":{"[::]:143":true},"protocol":"imap","useTls":false}}},"c1"]' >/dev/null
+call "$admin" '["x:NetworkListener/set",{"create":{"a":{"name":"submission","bind":{"[::]:587":true},"protocol":"smtp","useTls":false}}},"c1"]' >/dev/null
 call "$admin" '["x:Imap/set",{"update":{"singleton":{"allowPlainTextAuth":true}}},"c1"]' >/dev/null
 domain=$(call "$admin" '["x:Domain/query",{},"c1"]' | sed -n 's/.*"ids":\["\([^"]*\)".*/\1/p')
 if [ -n "${STALWART_DEV_USER:-}" ]; then

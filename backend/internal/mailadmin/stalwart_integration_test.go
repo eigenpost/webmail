@@ -9,8 +9,10 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/mailadmin"
 	"github.com/imapio/imapio/backend/internal/mailadmin/stalwarttest"
+	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
 // Pins what the client was written from, so a Stalwart upgrade that changes it fails here.
@@ -127,5 +129,23 @@ func TestInvitationKey_Stalwart(t *testing.T) {
 	tooMuch := mailadmin.APIKey(server.CreateKey(t, "sysAccountCreate", "sysAccountQuery", "sysDomainGet", "sysDomainQuery", "sysAccountUpdate"))
 	if power, err := client.HasAccountPower(ctx, tooMuch); err != nil || !power {
 		t.Fatalf("key with update: power %v, error %v", power, err)
+	}
+}
+
+// An API key can send mail when it's presented as a token.
+func TestSystemMailByToken_Stalwart(t *testing.T) {
+	server := stalwarttest.Start(t)
+	address, key := server.CreateKeyAccount(t)
+	send := func(token bool) error {
+		_, err := (&smtp.Client{}).Send(context.Background(), smtp.SMTPConfig{
+			Host: server.Host, Port: stalwarttest.SubmissionPort, TLSMode: imap.TLSModeNone, Username: address, Secret: key, TokenAuth: token,
+		}, smtp.OutgoingMessage{From: address, To: []string{address}, Subject: "test", TextBody: "test"})
+		return err
+	}
+	if err := send(true); err != nil {
+		t.Fatalf("by token: %v", err)
+	}
+	if err := send(false); err == nil {
+		t.Fatal("the key was accepted as a password")
 	}
 }

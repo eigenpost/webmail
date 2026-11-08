@@ -225,7 +225,11 @@ func handshake(ctx context.Context, cfg SMTPConfig) (*gosmtp.Client, error) {
 	}
 	if err == nil && cfg.Username != "" {
 		step = "auth"
-		err = client.Auth(sasl.NewPlainClient("", cfg.Username, cfg.Secret))
+		if cfg.TokenAuth {
+			err = client.Auth(sasl.NewOAuthBearerClient(&sasl.OAuthBearerOptions{Username: cfg.Username, Token: cfg.Secret}))
+		} else {
+			err = client.Auth(sasl.NewPlainClient("", cfg.Username, cfg.Secret))
+		}
 	}
 
 	fired := !stop()
