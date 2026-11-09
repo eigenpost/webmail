@@ -398,28 +398,146 @@ const BASE_STYLE =
   `img[${MISSING}]{visibility:hidden}` +
   '</style>'
 
-/** A colour or background set in a style attribute or a `<style>` rule. */
-const STYLED_COLOUR = /(?:^|[\s;{"'])(?:color|background(?:-color|-image)?)\s*:/i
-/** The presentational colour attributes of HTML mail. */
-const COLOUR_ATTRIBUTE = /<[a-z][^>]*\s(?:bgcolor|background|text|link|vlink|alink|color)\s*=/i
+const COLOUR_PROPERTIES = new Set(['color', 'background', 'background-color', 'background-image'])
+const COLOUR_ATTRIBUTES = '[bgcolor],[background],[text],[color],[link],[vlink],[alink]'
+const TEXT_KEYWORDS = new Set(['windowtext', 'auto', 'inherit', 'currentcolor', 'initial', 'unset', 'black'])
+const BACKGROUND_KEYWORDS = new Set(['transparent', 'none', 'inherit', 'initial', 'unset', 'white', 'window'])
+/** How far apart red, green and blue can be for a colour to still read as grey. */
+const GREY_TOLERANCE = 16
+/** Word and Outlook put these in the stylesheet of every message, typed or not. */
+const LINK_SELECTOR = /^(?:a(?::[a-z-]+)?|(?:span)?\.MsoHyperlink(?:Followed)?)$/i
+
+function parseChannels(value: string): { rgb: [number, number, number]; alpha: number } | null {
+  const hex = /^#([0-9a-f]{3}|[0-9a-f]{6})$/i.exec(value)
+  if (hex) {
+    const digits = hex[1].length === 3 ? hex[1].replace(/./g, '$&$&') : hex[1]
+    const channel = (at: number) => parseInt(digits.slice(at, at + 2), 16)
+    return { rgb: [channel(0), channel(2), channel(4)], alpha: 1 }
+  }
+  const fn = /^rgba?\(([^)]*)\)$/i.exec(value)
+  if (!fn) return null
+  const parts = fn[1].split(/[\s,/]+/).filter(Boolean).map(Number)
+  if (parts.length < 3 || parts.some(Number.isNaN)) return null
+  return { rgb: [parts[0], parts[1], parts[2]], alpha: parts[3] ?? 1 }
+}
+
+function cleanValue(value: string): string {
+  return value.replace(/!important/i, '').trim().toLowerCase()
+}
+
+/** Text a mail app added by default: black, or any grey, which a theme can replace. */
+function isNeutralText(raw: string): boolean {
+  const value = cleanValue(raw)
+  if (TEXT_KEYWORDS.has(value)) return true
+  const parsed = parseChannels(value)
+  if (parsed === null) return false
+  return Math.max(...parsed.rgb) - Math.min(...parsed.rgb) <= GREY_TOLERANCE
+}
+
+/** Only pure white or nothing: a tinted panel is the sender's design. */
+function isNeutralBackground(raw: string): boolean {
+  const value = cleanValue(raw)
+  if (BACKGROUND_KEYWORDS.has(value)) return true
+  const parsed = parseChannels(value)
+  if (parsed === null) return false
+  return parsed.alpha === 0 || parsed.rgb.every((channel) => channel === 255)
+}
+
+function isNeutralDeclaration(property: string, value: string, onLink: boolean): boolean {
+  if (property !== 'color') return isNeutralBackground(value)
+  return onLink || isNeutralText(value)
+}
+
+function splitDeclaration(declaration: string): { property: string; value: string } | null {
+  const colon = declaration.indexOf(':')
+  if (colon === -1) return null
+  return { property: declaration.slice(0, colon).trim().toLowerCase(), value: declaration.slice(colon + 1) }
+}
+
+/** Declarations with the colour ones left out; `null` when one of them is a real colour. */
+function withoutNeutralColours(css: string, onLink: boolean): string | null {
+  const kept: string[] = []
+  for (const declaration of css.split(';')) {
+    const parsed = splitDeclaration(declaration)
+    if (parsed === null || !COLOUR_PROPERTIES.has(parsed.property)) {
+      kept.push(declaration)
+    } else if (!isNeutralDeclaration(parsed.property, parsed.value, onLink)) {
+      return null
+    }
+  }
+  return kept.join(';')
+}
+
+function isLinkRule(selectors: string): boolean {
+  return selectors.split(',').every((selector) => LINK_SELECTOR.test(selector.trim()))
+}
+
+/** A stylesheet with the neutral colours out; `null` when it sets a real colour. */
+function stylesheetWithoutNeutralColours(sheet: string): string | null {
+  const css = sheet.replace(/\/\*[\s\S]*?\*\//g, '').replace(/<!--|-->/g, '')
+  let real = false
+  const result = css.replace(/([^{}]+)\{([^{}]*)\}/g, (rule, selectors: string, declarations: string) => {
+    const stripped = withoutNeutralColours(declarations, isLinkRule(selectors))
+    if (stripped === null) {
+      real = true
+      return rule
+    }
+    return `${selectors}{${stripped}}`
+  })
+  return real ? null : result
+}
+
+function hasNeutralColourAttribute(element: Element, name: string): boolean {
+  const value = element.getAttribute(name)
+  if (value === null) return true
+  if (name === 'link' || name === 'vlink' || name === 'alink') return true
+  if (name === 'text' || name === 'color') return isNeutralText(value)
+  if (name === 'bgcolor') return isNeutralBackground(value)
+  return false
+}
+
+const COLOUR_ATTRIBUTE_NAMES = ['bgcolor', 'background', 'text', 'color', 'link', 'vlink', 'alink']
 
 /**
- * Whether sanitized mail sets any colour of its own (specs/022 research R6): a style
- * attribute or `<style>` rule with `color` or `background`, or a colour attribute
- * (`bgcolor`, `<font color>`, `<body text>`…). Mail that sets none can follow the app's
- * theme; mail that sets any keeps its white page, so a sender's design is never
- * recoloured.
+ * The mail with every default colour taken out, or `null` if any colour in it is the
+ * sender's own. Mail apps write black text and white pages into plain typed messages, so
+ * those don't count; one real colour anywhere leaves the whole mail as designed.
  */
-export function setsColours(sanitizedHtml: string): boolean {
-  if (COLOUR_ATTRIBUTE.test(sanitizedHtml)) return true
+function plainMailDocument(sanitizedHtml: string): Document | null {
   const doc = new DOMParser().parseFromString(sanitizedHtml, 'text/html')
   for (const style of Array.from(doc.querySelectorAll('style'))) {
-    if (STYLED_COLOUR.test(style.textContent ?? '')) return true
+    const stripped = stylesheetWithoutNeutralColours(style.textContent ?? '')
+    if (stripped === null) return null
+    style.textContent = stripped
   }
   for (const element of Array.from(doc.querySelectorAll('[style]'))) {
-    if (STYLED_COLOUR.test(element.getAttribute('style') ?? '')) return true
+    const stripped = withoutNeutralColours(element.getAttribute('style') ?? '', element.closest('a') !== null)
+    if (stripped === null) return null
+    element.setAttribute('style', stripped)
   }
-  return false
+  for (const element of Array.from(doc.querySelectorAll(COLOUR_ATTRIBUTES))) {
+    for (const name of COLOUR_ATTRIBUTE_NAMES) {
+      if (!hasNeutralColourAttribute(element, name)) return null
+      element.removeAttribute(name)
+    }
+  }
+  return doc
+}
+
+/**
+ * Whether sanitized mail sets a colour of its own. Mail that doesn't can follow the app's
+ * theme; mail that does keeps its white page, so a sender's design is never recoloured.
+ */
+export function setsColours(sanitizedHtml: string): boolean {
+  return plainMailDocument(sanitizedHtml) === null
+}
+
+/** Inline black would stay black on the dark page, so a themed mail loses its defaults. */
+function withoutDefaultColours(sanitizedHtml: string): string {
+  const doc = plainMailDocument(sanitizedHtml)
+  if (doc === null) return sanitizedHtml
+  const doctype = /^\s*<!doctype[^>]*>/i.exec(sanitizedHtml)?.[0] ?? ''
+  return doctype + doc.documentElement.outerHTML
 }
 
 /** The rule by which mail brings its own dark design. */
@@ -470,13 +588,16 @@ export function buildMailDocument(
         `:where(body:not([text])){color:${theme.foreground}}` +
         `:where(a){color:${theme.foreground}}` +
         ':where(blockquote[type=cite]){border-left-color:rgb(128 128 128/.6)}' +
+        // A dark logo on a transparent background would vanish against the theme.
+        ':where(img[src]){background-color:#fff}' +
         '</style>'
   const scheme = ownDark ? '<style>:root{color-scheme:light dark}</style>' : ''
   const head = `<meta http-equiv="Content-Security-Policy" content="${buildCsp({ remote })}">${BASE_STYLE}${themed}${scheme}`
-  const match = /<head(?:\s[^>]*)?>/i.exec(sanitizedHtml)
-  if (match === null) return `<head>${head}</head>${sanitizedHtml}`
+  const html = theme === null ? sanitizedHtml : withoutDefaultColours(sanitizedHtml)
+  const match = /<head(?:\s[^>]*)?>/i.exec(html)
+  if (match === null) return `<head>${head}</head>${html}`
   const at = match.index + match[0].length
-  return sanitizedHtml.slice(0, at) + head + sanitizedHtml.slice(at)
+  return html.slice(0, at) + head + html.slice(at)
 }
 
 /**
