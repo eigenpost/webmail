@@ -154,7 +154,16 @@ servers:
     # imap, smtp, manage ...
     webmail: "https://mail.example.org"
     signIn: own    # the default with webmail; any lets them sign in at any address
+    brand:
+      name: "Example Co"            # required
+      logo: "brands/example.svg"    # optional, relative to this file; PNG, JPEG, WebP or SVG, 512 KB at most
+      accent: "#0a66c2"             # optional
 ```
+
+A brand shows on the sign-in page at its `webmail` address, in the app for people on its domains, and
+as the name on system mail about them. Restart to apply. An invalid brand stops the start and names
+the domain. A colour that would vanish against the page in light or dark mode uses the default there,
+and the log says so.
 
 With `own`, the domain's people sign in only there; elsewhere they're told where to go, before any password
 is checked. Their reset, confirmation and invitation links use that address. Without `webmail`, a domain signs

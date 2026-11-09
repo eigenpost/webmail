@@ -174,6 +174,7 @@ func (s *service) sendInvitation(ctx context.Context, adminID, address, recovery
 		return AccountLink{}, fmt.Errorf("auth: invitation: %w", err)
 	}
 	msg := invitationMessage(address, s.link(address, "/invite", token))
+	msg.Account = address
 	if err := s.mailer.SendSystemMail(ctx, recoveryAddress, msg); err != nil {
 		return AccountLink{}, err
 	}

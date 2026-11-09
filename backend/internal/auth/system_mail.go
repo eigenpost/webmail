@@ -22,6 +22,9 @@ type SystemMessage struct {
 	Button string
 	URL    string
 	Foot   string
+	// Account is the address the message is about, which decides its brand. It is often
+	// not where the message goes: that can be a recovery address anywhere.
+	Account string
 }
 
 // Text is the plain-text form, for mail apps that don't show HTML.
@@ -92,6 +95,8 @@ type SMTPSystemMailer struct {
 	Config smtp.SMTPConfig
 	// From is the operator's sender, such as "Mail <no-reply@example.com>".
 	From string
+	// BrandName returns a domain's brand name, "" for none.
+	BrandName func(domain string) string
 }
 
 // SendSystemMail implements SystemMailer.
@@ -100,21 +105,32 @@ func (m *SMTPSystemMailer) SendSystemMail(ctx context.Context, to string, msg Sy
 	if err != nil {
 		return fmt.Errorf("auth: system mail: sender: %w", err)
 	}
-	brand := from.Name
-	if brand == "" {
-		brand = "Mail"
-	}
+	brand := m.brandOf(msg, from.Name)
 	html, err := msg.HTML(brand)
 	if err != nil {
 		return err
 	}
 	_, err = m.Client.Send(ctx, m.Config, smtp.OutgoingMessage{
-		From: from.Address, FromName: from.Name, To: []string{to}, Subject: msg.Subject, TextBody: msg.Text(), HTMLBody: html,
+		From: from.Address, FromName: brand, To: []string{to}, Subject: msg.Subject, TextBody: msg.Text(), HTMLBody: html,
 	})
 	if err != nil {
 		return fmt.Errorf("auth: system mail: %w", err)
 	}
 	return nil
+}
+
+// brandOf is the name a message is sent under: the brand of the account it concerns, else the
+// operator's own sender name.
+func (m *SMTPSystemMailer) brandOf(msg SystemMessage, senderName string) string {
+	if m.BrandName != nil {
+		if name := m.BrandName(domainOf(msg.Account)); name != "" {
+			return name
+		}
+	}
+	if senderName != "" {
+		return senderName
+	}
+	return "Mail"
 }
 
 // WebmailFinder returns the webmail address a domain's links use.
@@ -161,7 +177,14 @@ func (s *service) sendSecurityNotice(ctx context.Context, userID string, msg Sys
 }
 
 func (s *service) sendNoticeTo(ctx context.Context, userID, to string, msg SystemMessage) {
-	if err := s.mailer.SendSystemMail(context.WithoutCancel(ctx), to, msg); err != nil {
+	ctx = context.WithoutCancel(ctx)
+	// Sent without a brand rather than not at all: the person must hear of the change.
+	if user, err := s.store.GetUserByID(ctx, userID); err != nil {
+		slog.Default().ErrorContext(ctx, "auth: security notice has no brand", "userID", userID, "error", err)
+	} else {
+		msg.Account = user.SignInSubject()
+	}
+	if err := s.mailer.SendSystemMail(ctx, to, msg); err != nil {
 		slog.Default().ErrorContext(ctx, "auth: security notice not sent", "userID", userID, "error", err)
 	}
 }

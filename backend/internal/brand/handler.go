@@ -1,0 +1,62 @@
+// Package brand serves a client's look to the page: a script that applies it before anything is
+// painted, and its logo.
+package brand
+
+import (
+	"encoding/json"
+	"fmt"
+	"net/http"
+
+	"github.com/imapio/imapio/backend/internal/config"
+)
+
+// apply is shared with the app, which calls it again once it knows who signed in. Nulls fall back
+// to the default look. A file rather than inline because the page's policy allows only scripts
+// from Imapio.
+const apply = `window.imapioApplyBrand=function(b){
+var id='imapio-brand-style',s=document.getElementById(id);
+if(s)s.remove();
+var rule=function(sel,p){return p?sel+'{--brand:'+p.brand+';--brand-foreground:'+p.foreground+'}':''};
+var css=b?rule(':root:not(.dark)',b.light)+rule('.dark.dark',b.dark):'';
+if(css){s=document.createElement('style');s.id=id;s.textContent=css;document.head.appendChild(s)}
+var icon=document.querySelector('link[rel="icon"]');
+if(icon){var logo=b&&b.logoUrl;icon.type=logo?'':'image/svg+xml';icon.href=logo||'/favicon.svg'}
+document.title=b?b.name:'Imapio';
+window.imapioBrand=b};
+`
+
+const load = `(function(){var b=window.imapioHostBrand;
+try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=window.imapioHostBrand}
+window.imapioApplyBrand(b)})();
+`
+
+// Handler serves GET /brand.js and GET /brand/logo/{hash}.
+func Handler(cfg *config.Config) http.Handler {
+	mux := http.NewServeMux()
+	mux.HandleFunc("GET /brand.js", func(w http.ResponseWriter, r *http.Request) {
+		host, err := json.Marshal(cfg.BrandForHost(r.Host))
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
+		w.Header().Set("Cache-Control", "no-cache")
+		fmt.Fprintf(w, "window.imapioHostBrand=%s;\n%s%s", host, apply, load)
+	})
+	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		data, contentType, ok := cfg.BrandLogo(r.PathValue("hash"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		w.Header().Set("Content-Type", contentType)
+		w.Header().Set("Cache-Control", "public, max-age=31536000, immutable")
+		// An SVG opened directly is a document that could run scripts.
+		w.Header().Set("Content-Security-Policy", "default-src 'none'; style-src 'unsafe-inline'; sandbox")
+		w.Header().Set("X-Content-Type-Options", "nosniff")
+		if _, err := w.Write(data); err != nil {
+			return
+		}
+	})
+	return mux
+}

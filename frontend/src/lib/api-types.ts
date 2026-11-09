@@ -3,6 +3,7 @@
  * specs/002-existing-mailso-protocol-core/contracts/rest-api.md.
  * Do not add fields here that aren't in that contract.
  */
+import type { Brand } from '@/lib/brand'
 
 export interface Folder {
   name: string
@@ -388,6 +389,8 @@ export interface SessionResponse {
   accessToken: string
   /** RFC3339 timestamp of `accessToken`'s expiry. */
   accessTokenExpiresAt: string
+  /** The primary account's domain's brand, `null` for none. */
+  brand?: Brand | null
 }
 
 /**

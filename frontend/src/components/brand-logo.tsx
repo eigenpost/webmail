@@ -4,10 +4,12 @@
  * name's first letter as a square mark. Neutral colours only; the brand pair is for
  * highlights, not the logo.
  */
-import { brand } from '@/lib/brand'
+import { brand as currentBrand, useBrand } from '@/lib/brand'
 import { cn } from '@/lib/utils'
 
 export function BrandLogo({ compact = false, className }: { compact?: boolean; className?: string }) {
+  useBrand()
+  const brand = { name: currentBrand.name, logoUrl: currentBrand.logoUrl }
   if (brand.logoUrl) {
     return (
       <img

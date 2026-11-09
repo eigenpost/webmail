@@ -46,6 +46,8 @@ servers:
     # (signIn: own); signIn: any lets them sign in at any address. Without it, as the default below.
     # webmail: "https://mail.example.com"
     # signIn: own
+    # This domain's look; only the name is required. The logo path is relative to this file.
+    # brand: {name: "Example Co", logo: "brands/example.svg", accent: "#0a66c2"}
     # The mail server's account features: changing passwords, with the person's own credentials,
     # and creating mailboxes for invitations. Stalwart is the only type so far.
     # manage:

@@ -1,0 +1,210 @@
+package config
+
+import (
+	"bytes"
+	"crypto/sha256"
+	"encoding/hex"
+	"fmt"
+	"log/slog"
+	"math"
+	"net/http"
+	"os"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"unicode/utf8"
+)
+
+const (
+	maxBrandName = 60
+	maxBrandLogo = 512 << 10
+
+	lightPage = "#ffffff"
+	darkPage  = "#0a0a0a"
+	// The least an accent may contrast with the page and still be visible as a control.
+	minAccentContrast = 3.0
+)
+
+var accentPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+
+// Brand is a client's name, logo and colours. Its JSON is what the page receives.
+type Brand struct {
+	Name    string     `json:"name"`
+	LogoURL string     `json:"logoUrl,omitempty"`
+	Light   *BrandPair `json:"light"`
+	Dark    *BrandPair `json:"dark"`
+	logo    *brandLogo
+}
+
+// BrandPair is an accent and the text colour that reads on it. A nil pair means the
+// default colours apply in that mode.
+type BrandPair struct {
+	Brand      string `json:"brand"`
+	Foreground string `json:"foreground"`
+}
+
+type brandLogo struct {
+	path        string
+	domain      string
+	contentType string
+	data        []byte
+}
+
+type rawBrand struct {
+	Name   yString `yaml:"name"`
+	Logo   yString `yaml:"logo"`
+	Accent yString `yaml:"accent"`
+}
+
+func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
+	if r == nil {
+		return nil, nil
+	}
+	name := strings.TrimSpace(r.Name.val)
+	if name == "" {
+		return nil, fieldErr(key+".name", r.Name.line, "required for %s", domain)
+	}
+	if utf8.RuneCountInString(name) > maxBrandName || strings.ContainsAny(name, "\r\n") {
+		return nil, fieldErr(key+".name", r.Name.line, "for %s must be one line of at most %d characters", domain, maxBrandName)
+	}
+	b := &Brand{Name: name}
+	if r.Accent.set {
+		if !accentPattern.MatchString(r.Accent.val) {
+			return nil, fieldErr(key+".accent", r.Accent.line, "for %s must look like #0a66c2, not %q", domain, r.Accent.val)
+		}
+		accent := strings.ToLower(r.Accent.val)
+		b.Light = accentPair(accent, lightPage)
+		b.Dark = accentPair(accent, darkPage)
+		for mode, pair := range map[string]*BrandPair{"light": b.Light, "dark": b.Dark} {
+			if pair == nil {
+				slog.Default().Warn("config: brand colour too close to the page, using the default", "domain", domain, "mode", mode)
+			}
+		}
+	}
+	if r.Logo.set && r.Logo.val != "" {
+		b.logo = &brandLogo{path: r.Logo.val, domain: domain}
+	}
+	return b, nil
+}
+
+// accentPair is the accent with its better text colour, or nil if it would vanish on page.
+func accentPair(accent, page string) *BrandPair {
+	if contrast(accent, page) < minAccentContrast {
+		return nil
+	}
+	foreground := "#ffffff"
+	if contrast(accent, "#000000") > contrast(accent, foreground) {
+		foreground = "#000000"
+	}
+	return &BrandPair{Brand: accent, Foreground: foreground}
+}
+
+// contrast is the WCAG contrast ratio of two #rrggbb colours.
+func contrast(a, b string) float64 {
+	la, lb := luminance(a), luminance(b)
+	return (math.Max(la, lb) + 0.05) / (math.Min(la, lb) + 0.05)
+}
+
+func luminance(colour string) float64 {
+	linear := func(at int) float64 {
+		n, err := strconv.ParseUint(colour[at:at+2], 16, 8)
+		if err != nil {
+			return 0
+		}
+		v := float64(n) / 255
+		if v <= 0.03928 {
+			return v / 12.92
+		}
+		return math.Pow((v+0.055)/1.055, 2.4)
+	}
+	return 0.2126*linear(1) + 0.7152*linear(3) + 0.0722*linear(5)
+}
+
+// loadBrandLogos reads each brand's logo, relative to dir, so a bad file stops the start.
+func (c *Config) loadBrandLogos(dir string) error {
+	c.brandLogos = make(map[string]*brandLogo)
+	for _, e := range c.servers {
+		b := e.server.Brand
+		if b == nil || b.logo == nil {
+			continue
+		}
+		path := b.logo.path
+		if !filepath.IsAbs(path) {
+			path = filepath.Join(dir, path)
+		}
+		if err := b.logo.read(path); err != nil {
+			return fmt.Errorf("brand logo for %s: %w", b.logo.domain, err)
+		}
+		sum := sha256.Sum256(b.logo.data)
+		hash := hex.EncodeToString(sum[:16])
+		b.LogoURL = "/brand/logo/" + hash
+		c.brandLogos[hash] = b.logo
+	}
+	return nil
+}
+
+func (l *brandLogo) read(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() > maxBrandLogo {
+		return fmt.Errorf("%s is larger than %d KB", path, maxBrandLogo>>10)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	contentType := logoType(path, data)
+	if contentType == "" {
+		return fmt.Errorf("%s must be a PNG, JPEG, WebP or SVG image", path)
+	}
+	l.data, l.contentType = data, contentType
+	return nil
+}
+
+func logoType(path string, data []byte) string {
+	if strings.EqualFold(filepath.Ext(path), ".svg") {
+		if bytes.Contains(data, []byte("<svg")) {
+			return "image/svg+xml"
+		}
+		return ""
+	}
+	switch detected := http.DetectContentType(data); detected {
+	case "image/png", "image/jpeg", "image/webp":
+		return detected
+	}
+	return ""
+}
+
+// BrandFor returns the brand of a mail domain, nil for none.
+func (c *Config) BrandFor(domain string) *Brand {
+	if s, ok := c.ServerFor(domain); ok {
+		return s.Brand
+	}
+	return nil
+}
+
+// BrandForHost returns the brand of the entry whose webmail address is at host, nil for none.
+func (c *Config) BrandForHost(host string) *Brand {
+	host = strings.ToLower(host)
+	for _, e := range c.servers {
+		if e.server.Brand == nil {
+			continue
+		}
+		if _, h, ok := strings.Cut(e.server.Webmail, "://"); ok && h == host {
+			return e.server.Brand
+		}
+	}
+	return nil
+}
+
+// BrandLogo returns a logo's bytes and type by its content hash.
+func (c *Config) BrandLogo(hash string) (data []byte, contentType string, ok bool) {
+	logo, ok := c.brandLogos[hash]
+	if !ok {
+		return nil, "", false
+	}
+	return logo.data, logo.contentType, true
+}

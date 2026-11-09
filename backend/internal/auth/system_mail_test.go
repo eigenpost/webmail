@@ -33,3 +33,23 @@ func TestSystemMessage_Renders(t *testing.T) {
 		t.Errorf("text: %s", text)
 	}
 }
+
+func TestSystemMailBrand(t *testing.T) {
+	m := &SMTPSystemMailer{BrandName: func(domain string) string {
+		if domain == "example.org" {
+			return "Example Co"
+		}
+		return ""
+	}}
+	tests := []struct{ account, sender, want string }{
+		{"alice@example.org", "Mail Service", "Example Co"},
+		{"alice@example.net", "Mail Service", "Mail Service"},
+		{"alice@example.net", "", "Mail"},
+		{"", "Mail Service", "Mail Service"},
+	}
+	for _, tt := range tests {
+		if got := m.brandOf(SystemMessage{Account: tt.account}, tt.sender); got != tt.want {
+			t.Errorf("brandOf(%q, %q) = %q, want %q", tt.account, tt.sender, got, tt.want)
+		}
+	}
+}

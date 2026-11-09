@@ -14,6 +14,7 @@ import (
 
 	"github.com/imapio/imapio/backend/internal/api"
 	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/brand"
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/discovery"
 	"github.com/imapio/imapio/backend/internal/imap"
@@ -149,7 +150,7 @@ func main() {
 
 		// The client IP the limits count comes from X-Forwarded-For only on
 		// connections from a trustProxy range.
-		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies())))
+		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(operatorConfig.BrandFor)))
 
 		// Every access-token request is checked against the sign-in lists
 		// loaded at this start; a refused User's sessions end (specs/016
@@ -433,6 +434,9 @@ func main() {
 	// The frontend, registered last as the catch-all so every API route above wins: the built files
 	// when IMAPIO_WEB_DIR names them (the production image), or the Vite dev server when
 	// IMAPIO_DEV_FRONTEND names it (the dev stack).
+	brandHandler := brand.Handler(operatorConfig)
+	mux.Handle("GET /brand.js", brandHandler)
+	mux.Handle("GET /brand/logo/{hash}", brandHandler)
 	webDir, devFrontend := os.Getenv("IMAPIO_WEB_DIR"), os.Getenv("IMAPIO_DEV_FRONTEND")
 	switch {
 	case webDir != "" && devFrontend != "":

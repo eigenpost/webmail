@@ -15,6 +15,7 @@
  */
 import { createContext, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@/lib/api'
+import { clearSignedInBrand } from '@/lib/brand'
 import { setCacheUser, wipeCaches } from '@/lib/mail-cache/db'
 
 export type SessionState =
@@ -57,6 +58,7 @@ export const SessionContext = createContext<SessionContextValue | undefined>(und
 /** Nobody is signed in: the local mail cache goes before the sign-in screen shows (specs/024
  * SC-006). Without IndexedDB there is nothing to wait for. */
 function endSession(setSession: (update: (previous: SessionState) => SessionState) => void) {
+  clearSignedInBrand()
   if (typeof indexedDB === 'undefined') {
     setCacheUser(null)
     setSession(() => ({ status: 'unauthenticated' }))
