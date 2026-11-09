@@ -20,7 +20,7 @@ var block=function(sel,o){var v='';for(var k in o)if(o[k])v+='--'+k+':'+o[k]+';'
 var l=b&&b.light||{},d=b&&b.dark||{},t=b&&b.surfaces||{},h=t.highlight,tint=h&&'color-mix(in oklch,'+h+' 12%,transparent)';
 var css=b?block(':root:not(.dark)',{brand:l.brand,'brand-foreground':l.foreground,'brand-text':l.text})
 +block('.dark.dark',{brand:d.brand,'brand-foreground':d.foreground,'brand-text':d.text,background:t.background,card:t.card,popover:t.card,sidebar:t.sidebar,
-secondary:t.muted,muted:t.muted,accent:t.muted,ring:h,'sidebar-accent':tint,'sidebar-accent-foreground':h,selection:tint,'selection-bar':h,
+secondary:t.muted,muted:t.muted,accent:t.muted,ring:h,'sidebar-accent':tint,'sidebar-accent-foreground':t.foreground,selection:tint,'selection-bar':h,
 foreground:t.foreground,'card-foreground':t.foreground,'popover-foreground':t.foreground,'secondary-foreground':t.foreground,'accent-foreground':t.foreground,
 'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input})
 +block(':root:root',{radius:b.radius}):'';

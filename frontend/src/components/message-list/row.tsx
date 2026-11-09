@@ -14,6 +14,7 @@ import {
   Trash2Icon,
 } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
+import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
@@ -24,6 +25,7 @@ import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import type { ConversationInfo } from './list-state'
+import type { RowMenuAction } from './types'
 
 /** A touch held this long ticks the row. */
 const LONG_PRESS_MS = 500
@@ -74,6 +76,18 @@ export interface MessageRowProps {
   /** A touch swipe to the left/right; `null` = no swipe that side. */
   swipeLeft?: RowSwipe | null
   swipeRight?: RowSwipe | null
+  /** What the row's hover buttons and right-click menu offer. */
+  actions: RowMenuAction[]
+  onOpenMenu: (x: number, y: number, actions: RowMenuAction[]) => void
+}
+
+const HOVER_ACTIONS: RowMenuAction['id'][] = ['read', 'archive', 'delete']
+
+function RowActionIcon({ id, label }: { id: RowMenuAction['id']; label: string }) {
+  if (id === 'read' && label === 'Mark as unread') return <MailIcon />
+  if (id === 'archive') return <ArchiveIcon />
+  if (id === 'delete') return <Trash2Icon />
+  return <MailOpenIcon />
 }
 
 /** Shared row markup for both the normal accumulated folder list and rendered
@@ -98,7 +112,11 @@ export function MessageRow({
   onSelectMessage,
   swipeLeft = null,
   swipeRight = null,
+  actions,
+  onOpenMenu,
 }: MessageRowProps) {
+  const [hovered, setHovered] = useState(false)
+  const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id)) : []
   const clock = useClock()
   const senderPictures = usePreference('senderPictures')
   const previewLine = usePreference('previewLine')
@@ -247,6 +265,14 @@ export function MessageRow({
       ref={liRef}
       className="group relative overflow-hidden pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
       data-row-key={rowKey}
+      onMouseEnter={() => setHovered(true)}
+      onMouseLeave={() => setHovered(false)}
+      onContextMenu={(event) => {
+        // A touch long press selects the row instead; ticked rows belong to the toolbar.
+        if (window.matchMedia?.('(pointer: coarse)').matches || isChecked || actions.length === 0) return
+        event.preventDefault()
+        onOpenMenu(event.clientX, event.clientY, actions)
+      }}
     >
       {swipeShown !== null && shownSwipe !== null && (
         <div
@@ -266,6 +292,28 @@ export function MessageRow({
       )}
       {/* What a swipe moves: the card, on an opaque layer over the swipe's icon. */}
       <div ref={slideRef} className="relative bg-background transition-transform">
+      {hoverActions.length > 0 && (
+        <div className="absolute top-1.5 right-2 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 shadow-sm ring-1 ring-border pointer-coarse:hidden">
+          {hoverActions.map((action) => (
+            <Button
+              key={action.id}
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              tabIndex={-1}
+              title={action.label}
+              aria-label={action.label}
+              className={cn(action.destructive && 'hover:text-destructive')}
+              onClick={(event) => {
+                event.stopPropagation()
+                action.run()
+              }}
+            >
+              <RowActionIcon id={action.id} label={action.label} />
+            </Button>
+          ))}
+        </div>
+      )}
       {/* The card: checkbox, avatar, and text all live inside this one highlighted
           container, so hover/selected background covers the whole row rather than
           stopping short of the checkbox — previously the checkbox sat outside the
@@ -398,7 +446,7 @@ export function MessageRow({
                 <span
                   role="img"
                   aria-label="Unread"
-                  className="inline-block size-2 shrink-0 rounded-full bg-foreground"
+                  className="inline-block size-2 shrink-0 rounded-full bg-brand-text"
                 />
               )}
               {/* The count sits right after the names: they truncate, it stays. */}
@@ -433,7 +481,12 @@ export function MessageRow({
               {isForwarded && (
                 <ForwardIcon role="img" aria-label="Forwarded" className="size-3.5 shrink-0 text-muted-foreground" />
               )}
-              {dateLabel && <span className="shrink-0 text-xs tabular-nums text-muted-foreground">{dateLabel}</span>}
+              {dateLabel && (
+                // Under the hover buttons: hidden, so it never shows through them.
+                <span className={cn('shrink-0 text-xs tabular-nums text-muted-foreground', hoverActions.length > 0 && 'invisible')}>
+                  {dateLabel}
+                </span>
+              )}
             </span>
             <span
               title={subjectLabel}

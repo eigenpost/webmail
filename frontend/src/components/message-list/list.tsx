@@ -24,7 +24,9 @@ import type React from 'react'
 import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
 import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
+import { InboxIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
@@ -34,7 +36,7 @@ import { cn } from '@/lib/utils'
 import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
-import type { MessageSelection, MoveKind, RowAction } from './types'
+import type { MessageSelection, MoveKind, RowAction, RowMenuAction } from './types'
 
 export interface MessageListBodyProps {
   folder: string | null
@@ -86,6 +88,8 @@ export interface MessageListBodyProps {
     event?: React.SyntheticEvent,
   ) => Promise<void>
   /** Flags or unflags the row's message (a swipe). */
+  /** The spam action's name for a row in this folder, `null` when there's none. */
+  spamLabel: (rowFolder: string) => string | null
   onToggleFlag: (message: MessageSummary, messageFolder: string, isSearchRow: boolean) => Promise<void>
   onMove: (
     message: MessageSummary,
@@ -126,8 +130,10 @@ export function MessageListBody({
   onRowAction,
   onToggleRead,
   onToggleFlag,
+  spamLabel,
   onMove,
 }: MessageListBodyProps) {
+  const [rowMenu, setRowMenu] = useState<{ x: number; y: number; actions: RowMenuAction[] } | null>(null)
   const layoutMode = useLayoutMode()
   // The row drawn as open: J/K's held highlight, else the open message.
   const shownOpenKey = highlightKey ?? selectedKey
@@ -355,6 +361,46 @@ export function MessageListBody({
     }
   }
 
+  /** What a row's menu and hover buttons offer, through the same handlers as its keys. */
+  function rowActions(
+    message: MessageSummary,
+    rowFolder: string,
+    isSearchRow: boolean,
+    conversation?: ConversationInfo,
+  ): RowMenuAction[] {
+    const archive = specialFolders?.archive
+    const trash = specialFolders?.trash
+    const unread = conversation ? conversation.unread : !message.flags.includes('\\Seen')
+    const flagged = conversation ? conversation.flagged : message.flags.includes('\\Flagged')
+    const act = (action: RowAction) => () => onRowAction(message, rowFolder, isSearchRow, action)
+    const spam = spamLabel(rowFolder)
+    const actions: RowMenuAction[] = []
+    if (!ignoresReadState(rowFolder)) {
+      actions.push({
+        id: 'read',
+        label: unread ? 'Mark as read' : 'Mark as unread',
+        run: () => void onToggleRead(message, rowFolder, isSearchRow),
+      })
+    }
+    actions.push({
+      id: 'flag',
+      label: flagged ? 'Remove flag' : 'Flag',
+      run: () => void onToggleFlag(message, rowFolder, isSearchRow),
+    })
+    if (archive) actions.push({ id: 'archive', label: rowFolder === archive ? 'Unarchive' : 'Archive', run: act('archive') })
+    if (spam) actions.push({ id: 'spam', label: spam, run: act('spam') })
+    actions.push({ id: 'select', label: 'Select', run: act('toggleSelect') })
+    if (trash) {
+      actions.push({
+        id: 'delete',
+        label: rowFolder === trash ? 'Permanently delete' : 'Delete',
+        run: act('delete'),
+        destructive: true,
+      })
+    }
+    return actions
+  }
+
   function renderMessageRow(
     message: MessageSummary,
     rowFolder: string,
@@ -383,6 +429,8 @@ export function MessageListBody({
         onKeyDown={(event) => handleRowKeyDown(event, message, rowFolder, isSearchRow, key)}
         swipeLeft={rowSwipe(swipeLeftAction, message, rowFolder, isSearchRow)}
         swipeRight={rowSwipe(swipeRightAction, message, rowFolder, isSearchRow)}
+        actions={rowActions(message, rowFolder, isSearchRow, conversation)}
+        onOpenMenu={(x, y, actions) => setRowMenu({ x, y, actions })}
         onSelectMessage={(selected, selectedFolder) => {
           // Opened from the list: the row is already where the user is looking.
           revealedKey.current = key
@@ -456,7 +504,12 @@ export function MessageListBody({
         </div>
       )
     } else {
-      body = <div className="p-3 text-sm text-muted-foreground">No messages in this folder</div>
+      body = (
+        <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
+          <InboxIcon className="size-6" aria-hidden="true" />
+          No messages in this folder
+        </div>
+      )
     }
   } else {
     let footer: ReactNode = null
@@ -494,11 +547,35 @@ export function MessageListBody({
   }
 
   return (
+    <>
     <ScrollArea className="min-h-0 flex-1" viewportRef={setViewport} viewportClassName="[overflow-anchor:none]">
       {/* On phones the floating Compose button (App.tsx: 3.5rem, 1rem above the safe
           area) sits over the list's end: room under the last row lets it scroll clear. */}
       <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
     </ScrollArea>
+      <DropdownMenu
+        open={rowMenu !== null}
+        onOpenChange={(open) => {
+          if (!open) setRowMenu(null)
+        }}
+      >
+        <DropdownMenuContent
+          anchor={rowMenu ? { getBoundingClientRect: () => new DOMRect(rowMenu.x, rowMenu.y, 0, 0) } : undefined}
+          sideOffset={0}
+          className="w-auto min-w-44"
+        >
+          {rowMenu?.actions.map((action) => (
+            <DropdownMenuItem
+              key={action.id}
+              variant={action.destructive ? 'destructive' : 'default'}
+              onClick={action.run}
+            >
+              {action.label}
+            </DropdownMenuItem>
+          ))}
+        </DropdownMenuContent>
+      </DropdownMenu>
+    </>
   )
 }
 

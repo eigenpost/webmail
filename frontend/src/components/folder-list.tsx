@@ -147,7 +147,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
                 onSelectFolder(folder.name)
               }}
               tooltip={{ children: label, hidden: !iconOnly }}
-              className={cn(RAIL_BUTTON, !iconOnly && 'compact:not-pointer-coarse:h-8', !iconOnly && unread > 0 && 'pr-10')}
+              className={cn(RAIL_BUTTON, 'aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)]', !iconOnly && 'compact:not-pointer-coarse:h-8', !iconOnly && unread > 0 && 'pr-10')}
             >
               <Icon />
               {!iconOnly && <span title={label !== folder.name ? folder.name : undefined}>{label}</span>}

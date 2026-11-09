@@ -51,6 +51,7 @@
  * reply then says `subscriptionKnown: false` and no toggles are shown, since every one
  * would wrongly read "off".
  */
+import { cn } from '@/lib/utils'
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
 import {
   AlertDialog,
@@ -102,6 +103,10 @@ function isSystemFolder(folder: Folder, specialFolders: SpecialFolders | null): 
 
 /** Rows each account's list had when last shown, for the skeleton. */
 const lastFolderCount = new Map<string, number>()
+/** Quiet until the row is pointed at or focused; always there on touch. */
+const ROW_ACTIONS =
+  'flex shrink-0 items-center gap-1 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/folder:opacity-100 pointer-fine:group-focus-within/folder:opacity-100'
+
 const DEFAULT_SKELETON_ROWS = 6
 
 function displayName(folder: Folder): string {
@@ -284,7 +289,7 @@ export function FolderSettingsSection() {
           )}
 
           {folders && !loading && (
-            <ul className="flex max-w-2xl flex-col gap-1">
+            <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
               {folders.map((folder, index) => {
                 const systemFolder = isSystemFolder(folder, specialFolders)
                 const isSubscribed = folder.attributes.includes(SUBSCRIBED_ATTRIBUTE)
@@ -304,7 +309,8 @@ export function FolderSettingsSection() {
                     onClick={() => setDeleteAllTarget(folder.name)}
                     disabled={rowPending || folder.exists === 0}
                     aria-label={empties ? `Empty ${label}` : `Delete all in ${label}`}
-                    className="min-w-22"
+                    // One width for both words, so the counts line up down the list.
+                    className="min-w-22 hover:text-destructive"
                   >
                     {empties ? 'Empty…' : 'Delete all…'}
                   </Button>
@@ -313,7 +319,7 @@ export function FolderSettingsSection() {
                 return (
                   <li
                     key={folder.name}
-                    className="grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 rounded-lg border px-3 py-1.5 text-sm sm:flex"
+                    className="group/folder grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-1.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/40 sm:flex"
                   >
                     <div className="flex min-w-0 flex-col sm:contents">
                       <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
@@ -324,7 +330,7 @@ export function FolderSettingsSection() {
                       </span>
                     </div>
 
-                    {subscriptionKnown && (
+                    {subscriptionKnown && !systemFolder && (
                       <div className="flex shrink-0 items-center gap-1.5 max-sm:col-span-2 max-sm:row-start-2">
                         <Switch
                           id={switchId}
@@ -344,16 +350,11 @@ export function FolderSettingsSection() {
                     )}
 
                     {systemFolder ? (
-                      <div className="flex shrink-0 items-center gap-1">
-                        {/* The widths of Rename and Delete…, so the columns line up down the list. */}
-                        <span aria-hidden className="w-18 max-sm:hidden" />
-                        {deleteAllButton}
-                        <span aria-hidden className="w-18 max-sm:hidden" />
-                      </div>
+                      <div className={ROW_ACTIONS}>{deleteAllButton}</div>
                     ) : (
                       // Named per row: "Rename"/"Delete" alone would repeat down the list. Three of them
                       // take a line of their own on a phone, so the name and count keep theirs.
-                      <div className="flex shrink-0 items-center gap-1 max-sm:col-span-2 max-sm:justify-end">
+                      <div className={cn(ROW_ACTIONS, 'max-sm:col-span-2 max-sm:justify-end')}>
                         <Button
                           type="button"
                           variant="ghost"
@@ -361,7 +362,6 @@ export function FolderSettingsSection() {
                           onClick={() => openRenameDialog(folder)}
                           disabled={rowPending}
                           aria-label={`Rename ${label}`}
-                          className="min-w-18"
                         >
                           Rename
                         </Button>
@@ -373,7 +373,7 @@ export function FolderSettingsSection() {
                           onClick={() => setDeleteTarget(folder.name)}
                           disabled={rowPending}
                           aria-label={`Delete folder ${label}`}
-                          className="min-w-18"
+                          className="hover:text-destructive"
                         >
                           Delete…
                         </Button>

@@ -132,14 +132,19 @@ func TestBrandSurfaces(t *testing.T) {
 }
 
 func TestBrandText(t *testing.T) {
-	tests := []struct{ accent, page, highlight, neutral, want string }{
-		{"#0a66c2", lightPage, "", "#18181b", "#0a66c2"},
-		{"#00796d", "#030303", "#009d90", lightText, "#009d90"},
-		{"#00796d", "#030303", "", lightText, lightText},
+	tests := []struct {
+		accent                   string
+		surfaces                 []string
+		highlight, neutral, want string
+	}{
+		{"#0a66c2", []string{lightPage}, "", "#18181b", "#0a66c2"},
+		{"#00796d", []string{"#030303"}, "#009d90", lightText, "#009d90"},
+		{"#00796d", []string{"#030303"}, "", lightText, lightText},
+		{"#008579", []string{"#030303", "#181c1b"}, "#009a8d", lightText, "#009a8d"},
 	}
 	for _, tt := range tests {
-		if got := textColour(tt.accent, tt.page, tt.highlight, tt.neutral); got != tt.want {
-			t.Errorf("textColour(%s on %s) = %s, want %s", tt.accent, tt.page, got, tt.want)
+		if got := textColour(tt.accent, tt.surfaces, tt.highlight, tt.neutral); got != tt.want {
+			t.Errorf("textColour(%s on %v) = %s, want %s", tt.accent, tt.surfaces, got, tt.want)
 		}
 	}
 }

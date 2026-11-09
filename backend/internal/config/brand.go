@@ -129,14 +129,16 @@ func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
 		b.Light = accentPair(accent, lightPage)
 		b.Dark = accentPair(accent, page)
 		highlight := ""
+		surfaces := []string{page}
 		if b.Surfaces != nil {
 			highlight = b.Surfaces.Highlight
+			surfaces = append(surfaces, b.Surfaces.Card, b.Surfaces.Sidebar, b.Surfaces.Muted)
 		}
 		if b.Light != nil {
-			b.Light.Text = textColour(accent, lightPage, "", "#18181b")
+			b.Light.Text = textColour(accent, []string{lightPage}, "", "#18181b")
 		}
 		if b.Dark != nil {
-			b.Dark.Text = textColour(accent, page, highlight, lightText)
+			b.Dark.Text = textColour(accent, surfaces, highlight, lightText)
 		}
 		for mode, pair := range map[string]*BrandPair{"light": b.Light, "dark": b.Dark} {
 			if pair == nil {
@@ -207,13 +209,21 @@ func buildSurfaces(key, domain string, r *rawSurfaces) (*BrandSurfaces, error) {
 	return s, nil
 }
 
-// textColour is the brand colour to use as text on page: the accent if it reads, else the
-// highlight, else a neutral.
-func textColour(accent, page, highlight, neutral string) string {
-	if contrast(accent, page) >= minTextContrast {
+// textColour is the brand colour to use as text on surfaces: the accent if it reads on all of
+// them, else the highlight, else a neutral.
+func textColour(accent string, surfaces []string, highlight, neutral string) string {
+	reads := func(colour string) bool {
+		for _, surface := range surfaces {
+			if surface != "" && contrast(colour, surface) < minTextContrast {
+				return false
+			}
+		}
+		return true
+	}
+	if reads(accent) {
 		return accent
 	}
-	if highlight != "" && contrast(highlight, page) >= minTextContrast {
+	if highlight != "" && reads(highlight) {
 		return highlight
 	}
 	return neutral
