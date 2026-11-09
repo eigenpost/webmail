@@ -161,8 +161,8 @@ export type MessageSelection = Map<string, BulkTarget>
  * "opposite" to toggle to. */
 export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete' | 'spam' | 'not_spam'
 
-/** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (or
- * restores in Trash), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
+/** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (for
+ * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
 export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam'
 
 /** The kind of a single-message move, which drives the bottom message's wording.
