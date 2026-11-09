@@ -76,6 +76,12 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 				Dial:      dialFor(mailbox.Server.Host),
 			},
 			From: mailbox.From,
+			BrandName: func(domain string) string {
+				if b := cfg.BrandFor(domain); b != nil {
+					return b.Name
+				}
+				return ""
+			},
 		}, cfg.WebmailFor))
 	}
 	return opts

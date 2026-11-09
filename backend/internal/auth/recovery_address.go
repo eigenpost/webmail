@@ -92,6 +92,7 @@ func (s *service) ChangeRecoveryAddress(ctx context.Context, userID string, proo
 		return fmt.Errorf("auth: change recovery address: %w", err)
 	}
 	msg := confirmRecoveryMessage(user.SignInSubject(), s.link(user.SignInSubject(), "/confirm-recovery", token))
+	msg.Account = user.SignInSubject()
 	if err := s.mailer.SendSystemMail(ctx, address, msg); err != nil {
 		return err
 	}

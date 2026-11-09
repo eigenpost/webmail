@@ -251,3 +251,11 @@ Traps:
   makes a change sends its notice: two-factor is Imapio's own, while password and recovery notices move to the mail server
   once it can send them.
 - Features that can't be used stay visible with the reason. Administrator-only screens stay hidden from others.
+
+## Branding (spec 027)
+
+A `servers` entry's `brand` is read at start. `/brand.js`, chosen by the request's host, runs before
+the page paints, and it owns applying a brand: the app calls its `imapioApplyBrand` too. The session
+response carries the primary account's brand, kept under `imapio-brand` so a reload doesn't flash the
+host's; sign-out removes it. System mail takes the name from `SystemMessage.Account`, the address the
+mail is about, because it often goes to a recovery address on another domain.

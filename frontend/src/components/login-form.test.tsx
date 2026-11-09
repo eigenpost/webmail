@@ -81,16 +81,14 @@ describe('LoginForm', () => {
   })
 
   it("shows the brand's logo when one is set", () => {
-    const saved = brand.logoUrl
-    brand.logoUrl = 'https://example.com/logo.svg'
+    window.imapioBrand = { name: brand.name, logoUrl: 'https://example.com/logo.svg', light: null, dark: null }
     try {
       stubSession()
       renderAt('/login')
 
       expect(screen.getByRole('img', { name: brand.name })).toHaveAttribute('src', 'https://example.com/logo.svg')
     } finally {
-      if (saved === undefined) delete brand.logoUrl
-      else brand.logoUrl = saved
+      window.imapioBrand = null
     }
   })
 

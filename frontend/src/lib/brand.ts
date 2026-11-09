@@ -1,6 +1,85 @@
 /**
- * The product's name and optional logo: the one place a client brand sets them (with
- * `--brand` / `--brand-foreground` in index.css). Shown only through `BrandLogo`; a set
- * `logoUrl` also becomes the tab icon (main.tsx).
+ * The product's name and logo as they are right now: the brand of the web address, painted by
+ * `/brand.js` before the app starts, then the signed-in person's once the session says.
  */
-export const brand: { name: string; logoUrl?: string } = { name: 'Imapio' }
+import { useSyncExternalStore } from 'react'
+
+export interface BrandPair {
+  brand: string
+  foreground: string
+}
+
+export interface Brand {
+  name: string
+  logoUrl?: string
+  light: BrandPair | null
+  dark: BrandPair | null
+}
+
+declare global {
+  interface Window {
+    imapioBrand?: Brand | null
+    imapioHostBrand?: Brand | null
+    imapioApplyBrand?: (brand: Brand | null) => void
+  }
+}
+
+const DEFAULT_NAME = 'Imapio'
+/** Keep in step with `/brand.js`, which reads it before the app starts. */
+const STORAGE_KEY = 'imapio-brand'
+
+const listeners = new Set<() => void>()
+
+function currentBrand(): Brand | null {
+  return window.imapioBrand ?? null
+}
+
+export const brand = {
+  get name(): string {
+    return currentBrand()?.name ?? DEFAULT_NAME
+  },
+  get logoUrl(): string | undefined {
+    return currentBrand()?.logoUrl
+  },
+}
+
+function show(next: Brand | null) {
+  if (window.imapioApplyBrand) window.imapioApplyBrand(next)
+  else window.imapioBrand = next
+  listeners.forEach((listener) => listener())
+}
+
+function store(update: (storage: Storage) => void) {
+  try {
+    update(localStorage)
+  } catch (err) {
+    // Blocked storage only costs a flash of the address's brand on the next load.
+    console.warn('brand: storage unavailable', err)
+  }
+}
+
+/** The signed-in person's brand, `null` when their domain has none. */
+export function setSignedInBrand(next: Brand | null) {
+  store((storage) => {
+    if (next) storage.setItem(STORAGE_KEY, JSON.stringify(next))
+    else storage.removeItem(STORAGE_KEY)
+  })
+  show(next ?? window.imapioHostBrand ?? null)
+}
+
+/** Signed out: back to the brand of the web address. */
+export function clearSignedInBrand() {
+  setSignedInBrand(null)
+}
+
+function subscribe(listener: () => void) {
+  listeners.add(listener)
+  return () => {
+    listeners.delete(listener)
+  }
+}
+
+/** Re-renders when the brand changes. */
+export function useBrand(): Brand | null {
+  return useSyncExternalStore(subscribe, currentBrand)
+}

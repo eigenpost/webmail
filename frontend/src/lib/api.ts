@@ -6,6 +6,7 @@
  * Base URL defaults to `import.meta.env.VITE_API_BASE_URL` (see frontend/.env.development)
  * but can be overridden per-call, primarily for tests.
  */
+import { setSignedInBrand } from '@/lib/brand'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
 import type {
   AccountConfigRequest,
@@ -1556,7 +1557,9 @@ export async function getSession(baseUrl: string = DEFAULT_BASE_URL): Promise<Se
   if (!response.ok) {
     await throwApiError(response)
   }
-  return (await response.json()) as SessionResponse
+  const session = (await response.json()) as SessionResponse
+  setSignedInBrand(session.brand ?? null)
+  return session
 }
 
 /**

@@ -115,6 +115,7 @@ func (s *service) sendResetLink(ctx context.Context, address string, clientIP ne
 		return
 	}
 	msg := resetMessage(s.link(address, "/reset-password", token))
+	msg.Account = address
 	if err := s.mailer.SendSystemMail(ctx, recovery, msg); err != nil {
 		log.ErrorContext(ctx, "auth: reset link not sent", "error", err)
 		return
@@ -219,6 +220,7 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 		log.ErrorContext(ctx, "auth: password reset, but ending sessions failed", "error", err)
 	}
 	notice := resetNoticeMessage()
+	notice.Account = user.SignInSubject()
 	if err := s.mailer.SendSystemMail(ctx, user.SignInSubject(), notice); err != nil {
 		log.ErrorContext(ctx, "auth: password reset, but the notice wasn't sent", "error", err)
 	}

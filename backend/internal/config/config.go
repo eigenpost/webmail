@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"os"
+	"path/filepath"
 	"regexp"
 	"slices"
 	"strings"
@@ -66,6 +67,8 @@ type Server struct {
 	SignInOwn bool
 	// Manage is the adapter for this server's account features, nil for none.
 	Manage *Manage
+	// Brand is this domain's look, nil for the default.
+	Brand *Brand
 }
 
 // AdapterStalwart is the only kind of mail server adapter so far.
@@ -122,6 +125,7 @@ type serverEntry struct {
 // Config is the loaded operator configuration. It is immutable: every
 // accessor returns a copy.
 type Config struct {
+	brandLogos map[string]*brandLogo
 	signIn     AccessList
 	addAccount AccessList
 	servers    []serverEntry
@@ -145,6 +149,9 @@ func Load(path string) (*Config, error) {
 	}
 	cfg, err := parse(data)
 	if err != nil {
+		return nil, fmt.Errorf("config: %s: %w", path, err)
+	}
+	if err := cfg.loadBrandLogos(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return cfg, nil
@@ -455,6 +462,7 @@ type rawServer struct {
 	Webmail yString    `yaml:"webmail"`
 	SignIn  yString    `yaml:"signIn"`
 	Manage  *rawManage `yaml:"manage"`
+	Brand   *rawBrand  `yaml:"brand"`
 }
 
 type rawDefault struct {
@@ -711,6 +719,9 @@ func buildServer(key string, r rawServer) (serverEntry, error) {
 		return serverEntry{}, err
 	}
 	if err := buildWebmail(key, r, &e.server); err != nil {
+		return serverEntry{}, err
+	}
+	if e.server.Brand, err = buildBrand(key+".brand", e.domains[0].text, r.Brand); err != nil {
 		return serverEntry{}, err
 	}
 	if e.server.IMAP, err = buildEndpoint(key+".imap", r.IMAP); err != nil {

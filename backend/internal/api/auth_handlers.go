@@ -12,6 +12,7 @@ import (
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
@@ -31,7 +32,7 @@ func NewAuthHandlers(service auth.Service, secureCookies bool, opts ...AuthHandl
 	mux.HandleFunc("POST /api/v1/auth/login", handleLogin(service, secureCookies, o.trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/login/2fa", handleCompleteTwoFactorLogin(service, secureCookies, o.trustProxy))
 	mux.HandleFunc("POST /api/v1/auth/logout", handleLogout(service, secureCookies))
-	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies))
+	mux.HandleFunc("GET /api/v1/auth/session", handleGetSession(service, secureCookies, o.brandFor))
 
 	return mux
 }
@@ -41,6 +42,12 @@ type AuthHandlerOption func(*authHandlerOptions)
 
 type authHandlerOptions struct {
 	trustProxy []netip.Prefix
+	brandFor   func(domain string) *config.Brand
+}
+
+// WithBrands gives the session response each mail domain's brand.
+func WithBrands(brandFor func(domain string) *config.Brand) AuthHandlerOption {
+	return func(o *authHandlerOptions) { o.brandFor = brandFor }
 }
 
 // WithTrustedProxies sets the proxy ranges whose X-Forwarded-For header
@@ -203,7 +210,7 @@ func handleLogout(service auth.Service, secureCookies bool) http.HandlerFunc {
 // "give me a fresh access token" (this endpoint is the two-tier auth
 // design's only refresh mechanism -- there is no separate /auth/refresh
 // endpoint, by design).
-func handleGetSession(service auth.Service, secureCookies bool) http.HandlerFunc {
+func handleGetSession(service auth.Service, secureCookies bool, brandFor func(string) *config.Brand) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		cookie, err := r.Cookie(auth.SessionCookieName)
 		if err != nil {
@@ -226,12 +233,18 @@ func handleGetSession(service auth.Service, secureCookies bool) http.HandlerFunc
 			return
 		}
 
+		var brand *config.Brand
+		if brandFor != nil {
+			_, domain, _ := strings.Cut(user.SignInSubject(), "@")
+			brand = brandFor(domain)
+		}
 		writeJSON(w, http.StatusOK, map[string]any{
 			"userId":               user.ID,
 			"isAdministrator":      user.IsAdministrator,
 			"twoFactorEnabled":     user.TwoFactorEnabled,
 			"accessToken":          accessToken,
 			"accessTokenExpiresAt": accessTokenExpiresAt.Format(time.RFC3339),
+			"brand":                brand,
 		})
 	}
 }

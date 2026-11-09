@@ -3,11 +3,10 @@
  * "(N) Imapio", plain "Imapio" at 0 and once the mailbox unmounts.
  */
 import { useEffect } from 'react'
-
-export const APP_TITLE = 'Imapio'
+import { brand } from '@/lib/brand'
 
 export function unreadTitle(unseen: number): string {
-  return unseen > 0 ? `(${unseen}) ${APP_TITLE}` : APP_TITLE
+  return unseen > 0 ? `(${unseen}) ${brand.name}` : brand.name
 }
 
 export function useUnreadTitle(unseen: number) {
@@ -17,7 +16,7 @@ export function useUnreadTitle(unseen: number) {
 
   useEffect(
     () => () => {
-      document.title = APP_TITLE
+      document.title = brand.name
     },
     [],
   )
