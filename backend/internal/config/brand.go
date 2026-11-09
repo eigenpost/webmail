@@ -49,15 +49,22 @@ type Brand struct {
 type BrandPair struct {
 	Brand      string `json:"brand"`
 	Foreground string `json:"foreground"`
+	// Text is the brand colour for use as text, readable on the page.
+	Text string `json:"text"`
 }
 
 // BrandSurfaces are a brand's dark-mode colours.
 type BrandSurfaces struct {
-	Background string `json:"background,omitempty"`
-	Card       string `json:"card,omitempty"`
-	Sidebar    string `json:"sidebar,omitempty"`
-	Muted      string `json:"muted,omitempty"`
-	Highlight  string `json:"highlight,omitempty"`
+	Background        string `json:"background,omitempty"`
+	Card              string `json:"card,omitempty"`
+	Sidebar           string `json:"sidebar,omitempty"`
+	Muted             string `json:"muted,omitempty"`
+	Highlight         string `json:"highlight,omitempty"`
+	Foreground        string `json:"foreground,omitempty"`
+	MutedForeground   string `json:"mutedForeground,omitempty"`
+	SidebarForeground string `json:"sidebarForeground,omitempty"`
+	Border            string `json:"border,omitempty"`
+	Input             string `json:"input,omitempty"`
 }
 
 type brandLogo struct {
@@ -76,11 +83,16 @@ type rawBrand struct {
 }
 
 type rawSurfaces struct {
-	Background yString `yaml:"background"`
-	Card       yString `yaml:"card"`
-	Sidebar    yString `yaml:"sidebar"`
-	Muted      yString `yaml:"muted"`
-	Highlight  yString `yaml:"highlight"`
+	Background        yString `yaml:"background"`
+	Card              yString `yaml:"card"`
+	Sidebar           yString `yaml:"sidebar"`
+	Muted             yString `yaml:"muted"`
+	Highlight         yString `yaml:"highlight"`
+	Foreground        yString `yaml:"foreground"`
+	MutedForeground   yString `yaml:"mutedForeground"`
+	SidebarForeground yString `yaml:"sidebarForeground"`
+	Border            yString `yaml:"border"`
+	Input             yString `yaml:"input"`
 }
 
 func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
@@ -116,6 +128,16 @@ func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
 		accent := strings.ToLower(r.Accent.val)
 		b.Light = accentPair(accent, lightPage)
 		b.Dark = accentPair(accent, page)
+		highlight := ""
+		if b.Surfaces != nil {
+			highlight = b.Surfaces.Highlight
+		}
+		if b.Light != nil {
+			b.Light.Text = textColour(accent, lightPage, "", "#18181b")
+		}
+		if b.Dark != nil {
+			b.Dark.Text = textColour(accent, page, highlight, lightText)
+		}
 		for mode, pair := range map[string]*BrandPair{"light": b.Light, "dark": b.Dark} {
 			if pair == nil {
 				slog.Default().Warn("config: brand colour too close to the page, using the default", "domain", domain, "mode", mode)
@@ -128,24 +150,27 @@ func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
 	return b, nil
 }
 
-// buildSurfaces reads a brand's dark-mode colours. The app's text stays light on them, so each
-// has to be dark enough to read it on.
+// buildSurfaces reads a brand's dark-mode colours and checks that its text can be read on them.
 func buildSurfaces(key, domain string, r *rawSurfaces) (*BrandSurfaces, error) {
 	if r == nil {
 		return nil, nil
 	}
 	s := &BrandSurfaces{}
 	for _, f := range []struct {
-		name   string
-		raw    yString
-		to     *string
-		isText bool
+		name string
+		raw  yString
+		to   *string
 	}{
-		{"background", r.Background, &s.Background, true},
-		{"card", r.Card, &s.Card, true},
-		{"sidebar", r.Sidebar, &s.Sidebar, true},
-		{"muted", r.Muted, &s.Muted, true},
-		{"highlight", r.Highlight, &s.Highlight, false},
+		{"background", r.Background, &s.Background},
+		{"card", r.Card, &s.Card},
+		{"sidebar", r.Sidebar, &s.Sidebar},
+		{"muted", r.Muted, &s.Muted},
+		{"highlight", r.Highlight, &s.Highlight},
+		{"foreground", r.Foreground, &s.Foreground},
+		{"mutedForeground", r.MutedForeground, &s.MutedForeground},
+		{"sidebarForeground", r.SidebarForeground, &s.SidebarForeground},
+		{"border", r.Border, &s.Border},
+		{"input", r.Input, &s.Input},
 	} {
 		if !f.raw.set {
 			continue
@@ -153,13 +178,45 @@ func buildSurfaces(key, domain string, r *rawSurfaces) (*BrandSurfaces, error) {
 		if !accentPattern.MatchString(f.raw.val) {
 			return nil, fieldErr(key+"."+f.name, f.raw.line, "for %s must look like #0a66c2, not %q", domain, f.raw.val)
 		}
-		value := strings.ToLower(f.raw.val)
-		if f.isText && contrast(value, lightText) < minTextContrast {
-			return nil, fieldErr(key+"."+f.name, f.raw.line, "for %s is too light to read the app's text on", domain)
+		*f.to = strings.ToLower(f.raw.val)
+	}
+	text := func(colour string) string {
+		if colour != "" {
+			return colour
 		}
-		*f.to = value
+		return lightText
+	}
+	content := []string{s.Background, s.Card, s.Muted}
+	for _, check := range []struct {
+		name, colour string
+		on           []string
+	}{
+		{"foreground", text(s.Foreground), content},
+		{"mutedForeground", s.MutedForeground, content},
+		{"sidebarForeground", text(s.SidebarForeground), []string{s.Sidebar}},
+	} {
+		if check.colour == "" {
+			continue
+		}
+		for _, surface := range check.on {
+			if surface != "" && contrast(check.colour, surface) < minTextContrast {
+				return nil, fieldErr(key+"."+check.name, 0, "for %s: %s can't be read on %s", domain, check.colour, surface)
+			}
+		}
 	}
 	return s, nil
+}
+
+// textColour is the brand colour to use as text on page: the accent if it reads, else the
+// highlight, else a neutral.
+func textColour(accent, page, highlight, neutral string) string {
+	if contrast(accent, page) >= minTextContrast {
+		return accent
+	}
+	if highlight != "" && contrast(highlight, page) >= minTextContrast {
+		return highlight
+	}
+	return neutral
 }
 
 // accentPair is the accent with its better text colour, or nil if it would vanish on page.

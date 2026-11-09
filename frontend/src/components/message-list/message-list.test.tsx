@@ -3866,13 +3866,13 @@ describe('mail design pass (spec 019)', () => {
 
         const open = rowCard('Middle')
         expect(rowButton('Middle')).toHaveAttribute('aria-current', 'true')
-        expect(open).toHaveClass('bg-muted', 'shadow-[inset_3px_0_0_var(--foreground)]')
+        expect(open).toHaveClass('bg-selection', 'shadow-[inset_3px_0_0_var(--selection-bar)]')
         expect(open).not.toHaveClass('outline-ring', 'hover:bg-muted/60', 'bg-muted/35')
 
         const other = rowCard('Newest')
         expect(rowButton('Newest')).not.toHaveAttribute('aria-current')
         expect(other).toHaveClass('hover:bg-muted/60', 'outline-ring', 'has-[>button:focus-visible]:outline-1')
-        expect(other).not.toHaveClass('bg-muted', 'shadow-[inset_3px_0_0_var(--foreground)]')
+        expect(other).not.toHaveClass('bg-selection', 'shadow-[inset_3px_0_0_var(--selection-bar)]')
       })
 
       it('a ticked open row keeps the bar under the tint', () => {
@@ -3881,8 +3881,8 @@ describe('mail design pass (spec 019)', () => {
 
         fireEvent.click(rowBox('Middle'))
 
-        expect(rowCard('Middle')).toHaveClass('bg-primary/8', 'shadow-[inset_3px_0_0_var(--foreground)]')
-        expect(rowCard('Middle')).not.toHaveClass('bg-muted')
+        expect(rowCard('Middle')).toHaveClass('bg-primary/8', 'shadow-[inset_3px_0_0_var(--selection-bar)]')
+        expect(rowCard('Middle')).not.toHaveClass('bg-selection')
       })
 
       it("J/K's held highlight is drawn as the open row instead", () => {
@@ -3891,7 +3891,7 @@ describe('mail design pass (spec 019)', () => {
 
         expect(rowButton('Oldest')).toHaveAttribute('aria-current', 'true')
         expect(rowButton('Newest')).not.toHaveAttribute('aria-current')
-        expect(rowCard('Oldest')).toHaveClass('bg-muted')
+        expect(rowCard('Oldest')).toHaveClass('bg-selection')
       })
 
       it('hovering the avatar shows the checkbox in place of the initials, never an empty box on row hover', () => {

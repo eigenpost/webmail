@@ -278,14 +278,14 @@ export function MessageRow({
           // :focus-visible and never on the open row, whose own style already marks it
           // (a key pressed after a click would otherwise outline the clicked row).
           !isSelected && 'outline-ring has-[>button:focus-visible]:outline-1 has-[>button:focus-visible]:-outline-offset-1',
-          // One open style: `muted` plus a foreground bar on its leading edge. Hover is
+          // One open style: `selection` plus its bar on the leading edge. Hover is
           // lighter than that, unread lighter still. A ticked row takes a `primary` tint
           // (the checkbox's own colour) over any of these; open and ticked keeps the bar.
-          isSelected && 'shadow-[inset_3px_0_0_var(--foreground)]',
+          isSelected && 'shadow-[inset_3px_0_0_var(--selection-bar)]',
           isChecked
             ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/20 dark:hover:bg-primary/25'
             : isSelected
-              ? 'bg-muted'
+              ? 'bg-selection'
               : cn('hover:bg-muted/60', isUnread && 'bg-muted/35'),
         )}
       >

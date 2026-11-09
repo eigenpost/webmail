@@ -107,9 +107,9 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                       {script.active && (
                         <span className="flex shrink-0 gap-1">
                           {autoReplyOn && (
-                            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">auto-reply</span>
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">auto-reply</span>
                           )}
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">active</span>
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">active</span>
                         </span>
                       )}
                     </button>

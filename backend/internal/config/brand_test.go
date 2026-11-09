@@ -130,3 +130,23 @@ func TestBrandSurfaces(t *testing.T) {
 		t.Error("accent should be used against this page")
 	}
 }
+
+func TestBrandText(t *testing.T) {
+	tests := []struct{ accent, page, highlight, neutral, want string }{
+		{"#0a66c2", lightPage, "", "#18181b", "#0a66c2"},
+		{"#00796d", "#030303", "#009d90", lightText, "#009d90"},
+		{"#00796d", "#030303", "", lightText, lightText},
+	}
+	for _, tt := range tests {
+		if got := textColour(tt.accent, tt.page, tt.highlight, tt.neutral); got != tt.want {
+			t.Errorf("textColour(%s on %s) = %s, want %s", tt.accent, tt.page, got, tt.want)
+		}
+	}
+}
+
+func TestBrandUnreadableText(t *testing.T) {
+	_, err := Parse([]byte(brandConfig(`    brand: {name: "Example Co", surfaces: {muted: "#181c1b", mutedForeground: "#333333"}}`)))
+	if err == nil || !strings.Contains(err.Error(), "example.org") {
+		t.Fatalf("err = %v, want one naming the domain", err)
+	}
+}

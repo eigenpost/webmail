@@ -7,6 +7,7 @@ import { useSyncExternalStore } from 'react'
 export interface BrandPair {
   brand: string
   foreground: string
+  text: string
 }
 
 export interface Brand {
@@ -21,6 +22,11 @@ export interface Brand {
     sidebar?: string
     muted?: string
     highlight?: string
+    foreground?: string
+    mutedForeground?: string
+    sidebarForeground?: string
+    border?: string
+    input?: string
   }
 }
 

@@ -23,7 +23,7 @@ export function BrandLogo({ compact = false, className }: { compact?: boolean; c
   const mark = (
     <span
       aria-hidden="true"
-      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-foreground text-sm font-semibold text-background"
+      className="flex size-6 shrink-0 items-center justify-center rounded-md bg-primary text-sm font-semibold text-primary-foreground"
     >
       {brand.name.charAt(0).toUpperCase()}
     </span>

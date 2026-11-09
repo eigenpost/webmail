@@ -194,7 +194,7 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <span className="min-w-0 break-all">{accountAddress(account)}</span>
           {account.isPrimary && (
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-primary">primary</span>
+            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">primary</span>
           )}
           {isActive && <span className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-xs">active</span>}
           {account.credentialStatus === 'needs_update' && (

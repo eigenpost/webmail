@@ -38,7 +38,7 @@ export function AutoReplyNotice({ accountId, onDismissed }: AutoReplyNoticeProps
         size="xs"
         aria-label="Auto-reply settings"
         onClick={() => void navigate('/settings/auto-reply')}
-        className="shrink-0 bg-primary/10 text-primary hover:bg-primary/20 hover:text-primary dark:hover:bg-primary/20"
+        className="shrink-0 bg-primary/10 text-brand-text hover:bg-primary/20 hover:text-brand-text dark:hover:bg-primary/20"
       >
         Settings
       </Button>
