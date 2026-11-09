@@ -40,7 +40,9 @@ func Handler(cfg *config.Config) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
+		// Not no-cache: a proxy that caches by file extension turns that into hours in the
+		// browser, and a brand must change on restart.
+		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprintf(w, "window.imapioHostBrand=%s;\n%s%s", host, apply, load)
 	})
 	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {
