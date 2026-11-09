@@ -128,8 +128,26 @@ func (s *service) ConfirmRecoveryAddress(ctx context.Context, token string, proo
 		return err // A failure: the attempt stays counted.
 	}
 	attempt.Release()
+	previous, hadPrevious, err := s.store.GetRecoveryAddress(ctx, link.UserID)
+	if err != nil {
+		return fmt.Errorf("auth: confirm recovery address: %w", err)
+	}
 	if err := s.store.SetRecoveryAddress(ctx, link.UserID, link.Address); err != nil {
 		return fmt.Errorf("auth: confirm recovery address: %w", err)
+	}
+	// The old address must hear of it: changing this is how someone taking over
+	// an account would lock its owner out.
+	notice := securityNotice("Your recovery address was changed", "Your recovery address was just changed to "+MaskAddress(link.Address)+".")
+	switch {
+	case s.mailer == nil, hadPrevious && previous == link.Address:
+	case hadPrevious:
+		s.sendNoticeTo(ctx, link.UserID, previous, notice)
+	default:
+		user, err := s.store.GetUserByID(ctx, link.UserID)
+		if err != nil {
+			return fmt.Errorf("auth: confirm recovery address: %w", err)
+		}
+		s.sendNoticeTo(ctx, link.UserID, user.SignInSubject(), notice)
 	}
 	slog.Default().InfoContext(ctx, "auth: recovery address confirmed", "event", "recovery_address_confirmed",
 		"userID", link.UserID, "clientIP", proof.ClientIP)

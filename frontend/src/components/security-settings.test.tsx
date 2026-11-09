@@ -9,7 +9,7 @@ import {
   changePassword,
   disableTwoFactor,
   enrollTwoFactor,
-  getPasswordChangeSupport,
+  getPasswordStatus,
   getRecoveryAddress,
   getVerifyOptions,
   sendVerificationCode,
@@ -27,7 +27,7 @@ vi.mock('@/lib/api', async () => {
     changePassword: vi.fn(),
     disableTwoFactor: vi.fn(),
     enrollTwoFactor: vi.fn(),
-    getPasswordChangeSupport: vi.fn(),
+    getPasswordStatus: vi.fn(),
     getRecoveryAddress: vi.fn(),
     getVerifyOptions: vi.fn(),
     regenerateRecoveryCodes: vi.fn(),
@@ -82,7 +82,7 @@ async function verifyWithPassword() {
 beforeEach(() => {
   vi.clearAllMocks()
   session(false)
-  vi.mocked(getPasswordChangeSupport).mockResolvedValue(true)
+  vi.mocked(getPasswordStatus).mockResolvedValue({ supported: true, changedAt: null })
   vi.mocked(getRecoveryAddress).mockResolvedValue({ address: 'b***@example.net', pending: null })
   vi.mocked(getVerifyOptions).mockResolvedValue({ methods: ['password', 'email'], recoveryAddress: 'b***@example.net' })
   vi.mocked(verifyAction).mockResolvedValue('grant-1')
@@ -95,10 +95,17 @@ describe('SecuritySettings', () => {
     expect(screen.getByText('Password')).toBeInTheDocument()
     expect(screen.getByText('Two-factor authentication')).toBeInTheDocument()
     expect(screen.getByText('Off')).toBeInTheDocument()
+    expect(await screen.findByText('Last changed: Never')).toBeInTheDocument()
+  })
+
+  it('says when the password last changed', async () => {
+    vi.mocked(getPasswordStatus).mockResolvedValue({ supported: true, changedAt: '2025-03-12T10:00:00Z' })
+    render(<SecuritySettings />)
+    expect(await screen.findByText(/^Last changed: .*2025$/)).toBeInTheDocument()
   })
 
   it('keeps unavailable rows visible, with the reason', async () => {
-    vi.mocked(getPasswordChangeSupport).mockResolvedValue(false)
+    vi.mocked(getPasswordStatus).mockResolvedValue({ supported: false, changedAt: null })
     vi.mocked(getRecoveryAddress).mockRejectedValue(apiError(404, 'unsupported'))
     render(<SecuritySettings />)
     expect(await screen.findByText("This mailbox's mail server can't change passwords here.")).toBeInTheDocument()

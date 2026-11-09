@@ -12,12 +12,15 @@ import {
   changePassword,
   disableTwoFactor,
   enrollTwoFactor,
-  getPasswordChangeSupport,
+  getPasswordStatus,
   getRecoveryAddress,
   regenerateRecoveryCodes,
   setRecoveryAddress,
   verifyTwoFactor,
+  type PasswordStatus,
 } from '@/lib/api'
+import { formatMessageDate } from '@/lib/format-date'
+import { useClock } from '@/hooks/use-clock'
 
 interface RowProps {
   title: string
@@ -66,30 +69,30 @@ export function SecuritySettings() {
 }
 
 function PasswordRow() {
-  const [supported, setSupported] = useState<boolean | 'unknown' | null>(null)
+  const [status, setStatus] = useState<PasswordStatus | 'unknown' | null>(null)
   const [open, setOpen] = useState(false)
+  const clock = useClock()
+  const supported = status === null || status === 'unknown' ? status : status.supported
 
-  useEffect(() => {
-    let cancelled = false
-    getPasswordChangeSupport()
-      .then((answer) => {
-        if (!cancelled) setSupported(answer)
-      })
+  const load = useCallback(() => {
+    getPasswordStatus()
+      .then(setStatus)
       .catch((err: unknown) => {
         console.warn('Could not find out whether passwords can be changed', err)
-        if (!cancelled) setSupported('unknown')
+        setStatus('unknown')
       })
-    return () => {
-      cancelled = true
-    }
   }, [])
+
+  useEffect(load, [load])
 
   const detail =
     supported === false
       ? "This mailbox's mail server can't change passwords here."
       : supported === 'unknown'
         ? 'Not available right now.'
-        : undefined
+        : status === null || status === 'unknown'
+          ? undefined
+          : `Last changed: ${status.changedAt === null ? 'Never' : formatMessageDate(status.changedAt, undefined, undefined, clock)}`
 
   return (
     <Row title="Password" detail={detail}>
@@ -97,13 +100,13 @@ function PasswordRow() {
         Change
       </Button>
       <VerifyDialog open={open} onOpenChange={setOpen} action="change_password" title="Change password">
-        {(step) => <NewPasswordStep step={step} />}
+        {(step) => <NewPasswordStep step={step} onChanged={load} />}
       </VerifyDialog>
     </Row>
   )
 }
 
-function NewPasswordStep({ step }: { step: VerifiedStep }) {
+function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: () => void }) {
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -123,6 +126,7 @@ function NewPasswordStep({ step }: { step: VerifiedStep }) {
     try {
       await changePassword(step.grant, next)
       notify({ tone: 'success', text: 'Password changed', startedAt })
+      onChanged()
       step.close()
     } catch (err) {
       if (needsReverifying(err, step)) return

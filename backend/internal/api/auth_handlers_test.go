@@ -22,6 +22,7 @@ import (
 // invocations, mirroring fakeEngine/fakeSender/fakeManager's convention in
 // this package's other handler test files.
 type fakeAuthService struct {
+	PasswordChangedAtValue      *time.Time
 	AcceptInvitationFunc        func(token, password string) (auth.LoginResult, error)
 	RecoveryAddressFunc         func(userID string) (auth.RecoveryAddressState, error)
 	ChangeRecoveryAddressFunc   func(userID string, proof auth.TwoFactorProof, address string) error
@@ -162,6 +163,10 @@ func (f *fakeAuthService) ConfirmRecoveryAddress(ctx context.Context, token stri
 		return f.ConfirmRecoveryAddressFunc(token)
 	}
 	panic("fakeAuthService: ConfirmRecoveryAddressFunc not set")
+}
+
+func (f *fakeAuthService) PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error) {
+	return f.PasswordChangedAtValue, nil
 }
 
 func (f *fakeAuthService) PasswordResetAvailable() bool { return f.ResetAvailable }

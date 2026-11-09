@@ -656,6 +656,21 @@ func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep st
 	return nil
 }
 
+func (s *PostgresStore) PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error) {
+	var at *time.Time
+	if err := s.pool.QueryRow(ctx, `SELECT password_changed_at FROM users WHERE id = $1`, userID).Scan(&at); err != nil {
+		return nil, fmt.Errorf("auth: postgres: password changed at: %w", err)
+	}
+	return at, nil
+}
+
+func (s *PostgresStore) SetPasswordChangedAt(ctx context.Context, userID string, at time.Time) error {
+	if _, err := s.pool.Exec(ctx, `UPDATE users SET password_changed_at = $2 WHERE id = $1`, userID, at); err != nil {
+		return fmt.Errorf("auth: postgres: set password changed at: %w", err)
+	}
+	return nil
+}
+
 func (s *PostgresStore) GetRecoveryAddress(ctx context.Context, userID string) (string, bool, error) {
 	var address string
 	err := s.pool.QueryRow(ctx, `SELECT address FROM recovery_addresses WHERE user_id = $1`, userID).Scan(&address)

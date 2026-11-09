@@ -247,4 +247,7 @@ Traps:
 - Every action needing verification goes through `verify-dialog.tsx`: verify, then the action, in one modal. Verifying
   gives a grant for one person and one action, once, for 5 minutes, held in memory. An emailed code goes only to the
   confirmed recovery address, never the mailbox, which a stolen session can read.
+- Security notices go to the recovery address, else the mailbox, and a changed recovery address tells the old one. Whoever
+  makes a change sends its notice: two-factor is Imapio's own, while password and recovery notices move to the mail server
+  once it can send them.
 - Features that can't be used stay visible with the reason. Administrator-only screens stay hidden from others.

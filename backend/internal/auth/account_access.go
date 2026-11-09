@@ -9,6 +9,7 @@ import (
 	"net/netip"
 	"net/url"
 	"strings"
+	"time"
 
 	"github.com/imapio/imapio/backend/internal/mailadmin"
 )
@@ -61,6 +62,15 @@ func (s *service) PasswordChangeSupported(ctx context.Context, userID string) (b
 	return s.adminFor(user) != nil, nil
 }
 
+// PasswordChangedAt implements Service.PasswordChangedAt.
+func (s *service) PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error) {
+	at, err := s.store.PasswordChangedAt(ctx, userID)
+	if err != nil {
+		return nil, fmt.Errorf("auth: password changed at: %w", err)
+	}
+	return at, nil
+}
+
 // ChangePassword implements Service.ChangePassword.
 func (s *service) ChangePassword(ctx context.Context, userID, keepSession string, change PasswordChange) error {
 	user, err := s.store.GetUserByID(ctx, userID)
@@ -105,12 +115,16 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 		log.ErrorContext(ctx, "auth: password changed, but saving it failed", "error", err)
 	}
 	s.verifications.use(change.Grant)
+	if err := s.store.SetPasswordChangedAt(ctx, userID, s.now()); err != nil {
+		log.ErrorContext(ctx, "auth: password changed, but recording when failed", "error", err)
+	}
 	if err := s.store.DeleteOtherSessions(ctx, userID, keepSession); err != nil {
 		log.ErrorContext(ctx, "auth: password changed, but ending other sessions failed", "error", err)
 	}
 	if s.closer != nil {
 		s.closeConnections(ctx, "change password", func() error { return s.closer.CloseAccount(ctx, account.ID) })
 	}
+	s.sendSecurityNotice(ctx, userID, securityNotice("Your password was changed", "Your password was just changed."))
 	log.InfoContext(ctx, "auth: password changed")
 	return nil
 }

@@ -212,6 +212,9 @@ func (s *service) ResetPassword(ctx context.Context, req PasswordReset) error {
 	if err := s.storeChangedPassword(ctx, account, PasswordChange{Current: stored, New: req.New}); err != nil {
 		log.ErrorContext(ctx, "auth: password reset, but saving it failed", "error", err)
 	}
+	if err := s.store.SetPasswordChangedAt(ctx, user.ID, s.now()); err != nil {
+		log.ErrorContext(ctx, "auth: password reset, but recording when failed", "error", err)
+	}
 	if err := s.EndSessions(ctx, user.ID); err != nil {
 		log.ErrorContext(ctx, "auth: password reset, but ending sessions failed", "error", err)
 	}

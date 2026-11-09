@@ -256,6 +256,9 @@ type Service interface {
 	// to change passwords.
 	PasswordChangeSupported(ctx context.Context, userID string) (bool, error)
 
+	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
+	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
+
 	// ChangePassword changes the person's mail password, given a grant, with
 	// their own credentials, then updates the stored copy and ends every session but
 	// keepSession. It returns ErrInvalidCredentials, *ErrTooManyAttempts,
@@ -1783,6 +1786,7 @@ func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code strin
 		return nil, fmt.Errorf("auth: verify two-factor: %w", err)
 	}
 
+	s.sendSecurityNotice(ctx, userID, securityNotice("Two-factor authentication turned on", "Two-factor authentication is now on."))
 	return plaintextCodes, nil
 }
 
@@ -1803,7 +1807,17 @@ func (s *service) DisableTwoFactor(ctx context.Context, userID string, proof Two
 			return err
 		}
 	}
-	return s.clearTwoFactor(ctx, userID)
+	if err := s.clearTwoFactor(ctx, userID); err != nil {
+		return err
+	}
+	if ok && len(cred.TOTPSecretEncrypted) > 0 {
+		s.sendTwoFactorOffNotice(ctx, userID)
+	}
+	return nil
+}
+
+func (s *service) sendTwoFactorOffNotice(ctx context.Context, userID string) {
+	s.sendSecurityNotice(ctx, userID, securityNotice("Two-factor authentication turned off", "Two-factor authentication is now off."))
 }
 
 // clearTwoFactor removes userID's Two-Factor Credential and recovery codes.
@@ -1847,6 +1861,7 @@ func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string, pr
 		return nil, fmt.Errorf("auth: regenerate recovery codes: %w", err)
 	}
 
+	s.sendSecurityNotice(ctx, userID, securityNotice("New recovery codes created", "New recovery codes were just created. The old ones no longer work."))
 	return plaintextCodes, nil
 }
 
@@ -1894,6 +1909,7 @@ func (s *service) AdminDisableTwoFactor(ctx context.Context, adminUserID string,
 	if err := s.clearTwoFactor(ctx, targetUserID); err != nil {
 		return fmt.Errorf("auth: admin disable two-factor: %w", err)
 	}
+	s.sendTwoFactorOffNotice(ctx, targetUserID)
 
 	if err := s.store.DeleteSessionsForUser(ctx, targetUserID); err != nil {
 		return fmt.Errorf("auth: admin disable two-factor: invalidate sessions: %w", err)
