@@ -73,7 +73,7 @@ func TestPasswordSupported(t *testing.T) {
 	}), auth.User{ID: "u1"})
 	rec := httptest.NewRecorder()
 	handler.ServeHTTP(rec, httptest.NewRequest(http.MethodGet, "/api/v1/auth/password", nil))
-	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"supported":true`) {
+	if rec.Code != http.StatusOK || !strings.Contains(rec.Body.String(), `"supported":true`) || !strings.Contains(rec.Body.String(), `"changedAt":null`) {
 		t.Fatalf("status %d, body %s", rec.Code, rec.Body)
 	}
 }

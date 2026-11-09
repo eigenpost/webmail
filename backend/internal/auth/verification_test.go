@@ -5,6 +5,7 @@ import (
 	"crypto/sha256"
 	"errors"
 	"net/netip"
+	"net/url"
 	"slices"
 	"strings"
 	"testing"
@@ -214,4 +215,104 @@ func TestVerify_TurningTwoFactorOffTakesTheAuthenticator(t *testing.T) {
 	if err := f.svc.DisableTwoFactor(ctx, f.userID, TwoFactorProof{Grant: grant}); err != nil {
 		t.Fatalf("disable: %v", err)
 	}
+}
+
+func subjects(m *fakeMailer) []string {
+	var out []string
+	for _, s := range m.all() {
+		out = append(out, s.to+": "+s.subject)
+	}
+	return out
+}
+
+func TestSecurityNotices(t *testing.T) {
+	ctx := context.Background()
+
+	t.Run("password change goes to the recovery address", func(t *testing.T) {
+		f := newResetFixture(t)
+		if err := f.change("hunter2", "new-password-1"); err != nil {
+			t.Fatal(err)
+		}
+		if got := subjects(f.mailer); !slices.Equal(got, []string{recoveryAddress + ": Your password was changed"}) {
+			t.Fatalf("sent %v", got)
+		}
+	})
+
+	t.Run("without a recovery address it goes to the mailbox", func(t *testing.T) {
+		f := newResetFixture(t)
+		f.store.mu.Lock()
+		delete(f.store.recovery, f.userID)
+		f.store.mu.Unlock()
+		if err := f.change("hunter2", "new-password-1"); err != nil {
+			t.Fatal(err)
+		}
+		if got := subjects(f.mailer); !slices.Equal(got, []string{"alice@example.com: Your password was changed"}) {
+			t.Fatalf("sent %v", got)
+		}
+	})
+
+	t.Run("a refused change sends nothing", func(t *testing.T) {
+		f := newResetFixture(t)
+		if err := f.change("wrong", "new-password-1"); err == nil {
+			t.Fatal("no error")
+		}
+		if got := subjects(f.mailer); len(got) != 0 {
+			t.Fatalf("sent %v", got)
+		}
+	})
+
+	t.Run("a new recovery address tells the old one", func(t *testing.T) {
+		f := newResetFixture(t)
+		grant, err := f.svc.Verify(ctx, f.userID, VerifyRequest{Action: ActionChangeRecovery, Method: MethodPassword, Secret: "hunter2"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.ChangeRecoveryAddress(ctx, f.userID, TwoFactorProof{Grant: grant}, "carol@example.org"); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.ConfirmRecoveryAddress(ctx, f.mailer.token(t), TwoFactorProof{}); err != nil {
+			t.Fatal(err)
+		}
+		got := subjects(f.mailer)
+		if want := recoveryAddress + ": Your recovery address was changed"; got[len(got)-1] != want {
+			t.Fatalf("sent %v", got)
+		}
+	})
+
+	t.Run("two-factor on, new codes and off", func(t *testing.T) {
+		f := newResetFixture(t)
+		enrollment, err := f.svc.EnrollTwoFactor(ctx, f.userID, TwoFactorProof{Password: "hunter2"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		u, err := url.Parse(enrollment.ProvisioningURI)
+		if err != nil {
+			t.Fatal(err)
+		}
+		secret := u.Query().Get("secret")
+		code := func() string {
+			c, err := totp.GenerateCode(secret, time.Now().UTC())
+			if err != nil {
+				t.Fatal(err)
+			}
+			return c
+		}
+		if _, err := f.svc.VerifyTwoFactor(ctx, f.userID, code()); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := f.svc.RegenerateRecoveryCodes(ctx, f.userID, TwoFactorProof{Code: code()}); err != nil {
+			t.Fatal(err)
+		}
+		if err := f.svc.DisableTwoFactor(ctx, f.userID, TwoFactorProof{Code: code()}); err != nil {
+			t.Fatal(err)
+		}
+		want := []string{
+			recoveryAddress + ": Two-factor authentication turned on",
+			recoveryAddress + ": New recovery codes created",
+			recoveryAddress + ": Two-factor authentication turned off",
+		}
+		if got := subjects(f.mailer); !slices.Equal(got, want) {
+			t.Fatalf("sent %v", got)
+		}
+	})
 }

@@ -69,6 +69,7 @@ services:
       - ./migrations/0005_signatures.up.sql:/docker-entrypoint-initdb.d/0005.sql:ro
       - ./migrations/0006_session_token_hash.up.sql:/docker-entrypoint-initdb.d/0006.sql:ro
       - ./migrations/0007_account_access.up.sql:/docker-entrypoint-initdb.d/0007.sql:ro
+      - ./migrations/0008_password_changed_at.up.sql:/docker-entrypoint-initdb.d/0008.sql:ro
     healthcheck:
       test: ["CMD", "pg_isready", "-U", "imapio", "-d", "imapio"]
       interval: 2s

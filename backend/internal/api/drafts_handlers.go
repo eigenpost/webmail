@@ -144,7 +144,7 @@ func composeDraft(w http.ResponseWriter, r *http.Request, engine imap.Engine, re
 	defer extras.release()
 	extras.add(r.Context(), &msg)
 
-	messageID = smtp.GenerateMessageID()
+	messageID = smtp.GenerateMessageID(msg.From)
 	raw, err := smtp.ComposeStored(msg, messageID, time.Now())
 	if err != nil {
 		if extras.err() != nil {

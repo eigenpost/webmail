@@ -135,7 +135,7 @@ func TestSend_DeliveredMessageHasNoBccButStoredCopyDoes(t *testing.T) {
 	defer cancel()
 
 	msg := fullDraft()
-	msg.MessageID, msg.Date = GenerateMessageID(), fixedDate
+	msg.MessageID, msg.Date = GenerateMessageID(msg.From), fixedDate
 	result, err := (&Client{}).Send(ctx, testSMTPConfig(srv.Addr()), msg)
 	if err != nil {
 		t.Fatalf("Send() error = %v", err)

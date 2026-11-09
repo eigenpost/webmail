@@ -4,6 +4,7 @@ import (
 	"context"
 	"fmt"
 	"html/template"
+	"log/slog"
 	"net/mail"
 	"net/url"
 	"strings"
@@ -134,6 +135,37 @@ func WithBackground(ctx context.Context) ServiceOption {
 	return func(s *service) { s.background = ctx }
 }
 
+// sendSecurityNotice tells the person a security setting changed, at their
+// recovery address when they have one, because someone inside the mailbox could
+// delete a notice sent there. The change has already happened, so a failure is
+// logged and nothing more.
+func (s *service) sendSecurityNotice(ctx context.Context, userID string, msg SystemMessage) {
+	if s.mailer == nil {
+		return
+	}
+	ctx = context.WithoutCancel(ctx)
+	to, ok, err := s.store.GetRecoveryAddress(ctx, userID)
+	if err != nil {
+		slog.Default().ErrorContext(ctx, "auth: security notice not sent", "userID", userID, "error", err)
+		return
+	}
+	if !ok {
+		user, err := s.store.GetUserByID(ctx, userID)
+		if err != nil {
+			slog.Default().ErrorContext(ctx, "auth: security notice not sent", "userID", userID, "error", err)
+			return
+		}
+		to = user.SignInSubject()
+	}
+	s.sendNoticeTo(ctx, userID, to, msg)
+}
+
+func (s *service) sendNoticeTo(ctx context.Context, userID, to string, msg SystemMessage) {
+	if err := s.mailer.SendSystemMail(context.WithoutCancel(ctx), to, msg); err != nil {
+		slog.Default().ErrorContext(ctx, "auth: security notice not sent", "userID", userID, "error", err)
+	}
+}
+
 // link is the address of a screen with token after the #, which browsers don't
 // send to servers, so the token stays out of every proxy's log. It is at the
 // webmail address of address's domain, where its person signs in.
@@ -175,6 +207,11 @@ func verificationCodeMessage(code string) SystemMessage {
 		Code:    code,
 		Foot:    "Expires in 10 minutes.",
 	}
+}
+
+// securityNotice is a short "this just happened" mail.
+func securityNotice(subject, lead string) SystemMessage {
+	return SystemMessage{Subject: subject, Lead: lead, Foot: "Not you? Contact your provider."}
 }
 
 func resetNoticeMessage() SystemMessage {

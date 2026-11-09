@@ -35,6 +35,7 @@ type fakeStore struct {
 	recovery      map[string]string               // user ID -> confirmed address
 	links         map[string]AccountLink          // by token
 	nextLink      int
+	passwordAt    map[string]time.Time
 }
 
 type fakeSignature struct {
@@ -59,6 +60,26 @@ func newFakeStore() *fakeStore {
 		recovery:      make(map[string]string),
 		links:         make(map[string]AccountLink),
 	}
+}
+
+func (f *fakeStore) PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error) {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	at, ok := f.passwordAt[userID]
+	if !ok {
+		return nil, nil
+	}
+	return &at, nil
+}
+
+func (f *fakeStore) SetPasswordChangedAt(ctx context.Context, userID string, at time.Time) error {
+	f.mu.Lock()
+	defer f.mu.Unlock()
+	if f.passwordAt == nil {
+		f.passwordAt = make(map[string]time.Time)
+	}
+	f.passwordAt[userID] = at
+	return nil
 }
 
 func (f *fakeStore) GetRecoveryAddress(ctx context.Context, userID string) (string, bool, error) {

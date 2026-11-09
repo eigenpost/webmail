@@ -124,6 +124,9 @@ func TestChangePassword_UpdatesEverythingAndKeepsThisSession(t *testing.T) {
 	if got := f.storedPassword(t); got != "new-password-1" {
 		t.Fatalf("stored password is %q", got)
 	}
+	if at, err := f.svc.PasswordChangedAt(context.Background(), f.userID); err != nil || at == nil {
+		t.Fatalf("changed at: %v, %v", at, err)
+	}
 	if !f.sessionExists(f.session) {
 		t.Fatal("this session ended")
 	}
@@ -212,6 +215,9 @@ func TestChangePassword_FailureChangesNothing(t *testing.T) {
 			}
 			if got := f.storedPassword(t); got != "hunter2" {
 				t.Fatalf("stored password became %q", got)
+			}
+			if at, _ := f.svc.PasswordChangedAt(context.Background(), f.userID); at != nil {
+				t.Fatal("a failed change was recorded")
 			}
 			if !f.sessionExists(f.session) || !f.sessionExists(f.other) {
 				t.Fatal("a session ended")

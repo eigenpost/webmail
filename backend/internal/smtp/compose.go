@@ -192,7 +192,7 @@ func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
 
 	id := msg.MessageID
 	if id == "" {
-		id = GenerateMessageID()
+		id = GenerateMessageID(msg.From)
 	}
 	h.SetMessageID(id)
 
@@ -221,19 +221,34 @@ func toMailAddresses(addrs []string) []*mail.Address {
 // SendResult.MessageID (Send stores the same value in
 // OutgoingMessage.MessageID before calling composeMIME so both match).
 // Exported so callers storing a copy (drafts, Sent) can fix the ID up front.
-func GenerateMessageID() string {
+// It carries the sender's domain: spam filters look at it, and a made-up one
+// that doesn't match the sender counts against the mail.
+func GenerateMessageID(from string) string {
+	domain := messageIDDomain(from)
 	var h mail.Header
-	// A fixed hostname avoids depending on os.Hostname() (which can fail or
-	// vary by environment); uniqueness comes from the timestamp+nonce that
-	// GenerateMessageIDWithHostname mixes in, not from the hostname itself.
-	if err := h.GenerateMessageIDWithHostname("imapio.local"); err != nil {
+	// Uniqueness comes from the timestamp+nonce that
+	// GenerateMessageIDWithHostname mixes in, not from the domain.
+	if err := h.GenerateMessageIDWithHostname(domain); err != nil {
 		// Extremely unlikely (only fails if crypto/rand.Read fails); fall
 		// back to a timestamp-only id rather than propagating an error from
 		// what's otherwise a non-fallible code path.
-		return time.Now().UTC().Format("20060102T150405.000000000") + "@imapio.local"
+		return time.Now().UTC().Format("20060102T150405.000000000") + "@" + domain
 	}
 	id, _ := h.MessageID()
 	return id
+}
+
+// messageIDDomain is the domain of a sender address, or "localhost" for a draft
+// with no usable sender yet.
+func messageIDDomain(from string) string {
+	_, domain, ok := strings.Cut(strings.TrimSpace(from), "@")
+	valid := ok && domain != "" && strings.IndexFunc(domain, func(r rune) bool {
+		return !(r == '.' || r == '-' || r >= '0' && r <= '9' || r >= 'a' && r <= 'z' || r >= 'A' && r <= 'Z')
+	}) < 0
+	if !valid {
+		return "localhost"
+	}
+	return strings.ToLower(domain)
 }
 
 // writeMessage streams msg's body (per hasAttachments/hasBoth combination)

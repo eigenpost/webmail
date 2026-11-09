@@ -326,6 +326,11 @@ type Store interface {
 	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
 	DeleteOtherSessions(ctx context.Context, userID, keep string) error
 
+	// PasswordChangedAt returns when the password last changed through Imapio, nil for no record.
+	PasswordChangedAt(ctx context.Context, userID string) (*time.Time, error)
+	// SetPasswordChangedAt records that time.
+	SetPasswordChangedAt(ctx context.Context, userID string, at time.Time) error
+
 	// GetRecoveryAddress returns the user's confirmed recovery address, or false.
 	GetRecoveryAddress(ctx context.Context, userID string) (string, bool, error)
 	// SetRecoveryAddress makes address the user's confirmed recovery address.

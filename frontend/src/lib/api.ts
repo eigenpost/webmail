@@ -1955,6 +1955,21 @@ export async function cancelInvitation(id: string, baseUrl: string = DEFAULT_BAS
   await adminCall(`/api/v1/admin/invitations/${encodeURIComponent(id)}`, { method: 'DELETE' }, baseUrl)
 }
 
+export interface PasswordStatus {
+  supported: boolean
+  /** The last change through Imapio; null when there's no record. */
+  changedAt: string | null
+}
+
+/** GET /api/v1/auth/password: whether this mailbox's password can be changed here, and when it last was. */
+export async function getPasswordStatus(baseUrl: string = DEFAULT_BASE_URL): Promise<PasswordStatus> {
+  const response = await authorizedFetch(`${baseUrl}/api/v1/auth/password`, { method: 'GET' }, baseUrl)
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as PasswordStatus
+}
+
 /** GET /api/v1/auth/password: whether this mailbox's server lets a password be changed here. */
 export async function getPasswordChangeSupport(baseUrl: string = DEFAULT_BASE_URL): Promise<boolean> {
   const response = await authorizedFetch(`${baseUrl}/api/v1/auth/password`, { method: 'GET' }, baseUrl)

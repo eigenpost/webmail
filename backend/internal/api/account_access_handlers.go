@@ -246,7 +246,12 @@ func handlePasswordSupported(service auth.Service) http.HandlerFunc {
 			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
 			return
 		}
-		answer := map[string]any{"supported": supported}
+		changedAt, err := service.PasswordChangedAt(r.Context(), user.ID)
+		if err != nil {
+			writeJSON(w, http.StatusInternalServerError, map[string]any{"error": "internal_error", "message": err.Error()})
+			return
+		}
+		answer := map[string]any{"supported": supported, "changedAt": changedAt}
 		if !supported {
 			answer["reason"] = "server"
 		}

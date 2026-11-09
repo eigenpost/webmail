@@ -84,7 +84,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 		// Fixed up front so the Sent copy composed after delivery carries
 		// the same Message-Id and Date as the delivered message
 		// (research.md §7).
-		msg.MessageID = smtp.GenerateMessageID()
+		msg.MessageID = smtp.GenerateMessageID(msg.From)
 		msg.Date = time.Now()
 
 		cfg, err := resolveConfig(r.Context(), accountID)
