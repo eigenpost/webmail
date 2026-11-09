@@ -14,6 +14,14 @@ export interface Brand {
   logoUrl?: string
   light: BrandPair | null
   dark: BrandPair | null
+  radius?: string
+  surfaces?: {
+    background?: string
+    card?: string
+    sidebar?: string
+    muted?: string
+    highlight?: string
+  }
 }
 
 declare global {

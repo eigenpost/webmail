@@ -17,7 +17,7 @@ servers:
     smtp: {host: "stalwart", port: 25, tls: "none"}
     # Its own address, so its people sign in only there: open http://127.0.0.1:8080 for them.
     webmail: "http://127.0.0.1:8080"
-    brand: {name: "Example Co", logo: "dev-brand.svg", accent: "#0a66c2"}
+    brand: {name: "Example Co", logo: "dev-brand.svg", accent: "#00796d", radius: "0.375rem", surfaces: {background: "#030303", card: "#080b0a", sidebar: "#030706", muted: "#121212", highlight: "#009d90"}}
     manage: {type: stalwart, url: "http://stalwart:8080/jmap/", invitations: true}
 
 # Imapio's own mail (reset and confirmation links) goes through Greenmail, so it is read by

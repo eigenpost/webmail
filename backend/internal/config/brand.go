@@ -20,21 +20,28 @@ const (
 	maxBrandName = 60
 	maxBrandLogo = 512 << 10
 
-	lightPage = "#ffffff"
-	darkPage  = "#0a0a0a"
+	lightPage       = "#ffffff"
+	darkPage        = "#0a0a0a"
+	lightText       = "#fafafa"
+	minTextContrast = 4.5
 	// The least an accent may contrast with the page and still be visible as a control.
 	minAccentContrast = 3.0
 )
 
-var accentPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+var (
+	accentPattern = regexp.MustCompile(`^#[0-9a-fA-F]{6}$`)
+	radiusPattern = regexp.MustCompile(`^(0|[01](\.[0-9]{1,3})?|2)rem$`)
+)
 
 // Brand is a client's name, logo and colours. Its JSON is what the page receives.
 type Brand struct {
-	Name    string     `json:"name"`
-	LogoURL string     `json:"logoUrl,omitempty"`
-	Light   *BrandPair `json:"light"`
-	Dark    *BrandPair `json:"dark"`
-	logo    *brandLogo
+	Name     string         `json:"name"`
+	LogoURL  string         `json:"logoUrl,omitempty"`
+	Light    *BrandPair     `json:"light"`
+	Dark     *BrandPair     `json:"dark"`
+	Radius   string         `json:"radius,omitempty"`
+	Surfaces *BrandSurfaces `json:"surfaces,omitempty"`
+	logo     *brandLogo
 }
 
 // BrandPair is an accent and the text colour that reads on it. A nil pair means the
@@ -42,6 +49,15 @@ type Brand struct {
 type BrandPair struct {
 	Brand      string `json:"brand"`
 	Foreground string `json:"foreground"`
+}
+
+// BrandSurfaces are a brand's dark-mode colours.
+type BrandSurfaces struct {
+	Background string `json:"background,omitempty"`
+	Card       string `json:"card,omitempty"`
+	Sidebar    string `json:"sidebar,omitempty"`
+	Muted      string `json:"muted,omitempty"`
+	Highlight  string `json:"highlight,omitempty"`
 }
 
 type brandLogo struct {
@@ -52,9 +68,19 @@ type brandLogo struct {
 }
 
 type rawBrand struct {
-	Name   yString `yaml:"name"`
-	Logo   yString `yaml:"logo"`
-	Accent yString `yaml:"accent"`
+	Name     yString      `yaml:"name"`
+	Logo     yString      `yaml:"logo"`
+	Accent   yString      `yaml:"accent"`
+	Radius   yString      `yaml:"radius"`
+	Surfaces *rawSurfaces `yaml:"surfaces"`
+}
+
+type rawSurfaces struct {
+	Background yString `yaml:"background"`
+	Card       yString `yaml:"card"`
+	Sidebar    yString `yaml:"sidebar"`
+	Muted      yString `yaml:"muted"`
+	Highlight  yString `yaml:"highlight"`
 }
 
 func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
@@ -69,13 +95,27 @@ func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
 		return nil, fieldErr(key+".name", r.Name.line, "for %s must be one line of at most %d characters", domain, maxBrandName)
 	}
 	b := &Brand{Name: name}
+	if r.Radius.set {
+		if !radiusPattern.MatchString(r.Radius.val) {
+			return nil, fieldErr(key+".radius", r.Radius.line, "for %s must look like 0.375rem, not %q", domain, r.Radius.val)
+		}
+		b.Radius = r.Radius.val
+	}
+	var err error
+	if b.Surfaces, err = buildSurfaces(key+".surfaces", domain, r.Surfaces); err != nil {
+		return nil, err
+	}
+	page := darkPage
+	if b.Surfaces != nil && b.Surfaces.Background != "" {
+		page = b.Surfaces.Background
+	}
 	if r.Accent.set {
 		if !accentPattern.MatchString(r.Accent.val) {
 			return nil, fieldErr(key+".accent", r.Accent.line, "for %s must look like #0a66c2, not %q", domain, r.Accent.val)
 		}
 		accent := strings.ToLower(r.Accent.val)
 		b.Light = accentPair(accent, lightPage)
-		b.Dark = accentPair(accent, darkPage)
+		b.Dark = accentPair(accent, page)
 		for mode, pair := range map[string]*BrandPair{"light": b.Light, "dark": b.Dark} {
 			if pair == nil {
 				slog.Default().Warn("config: brand colour too close to the page, using the default", "domain", domain, "mode", mode)
@@ -86,6 +126,40 @@ func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
 		b.logo = &brandLogo{path: r.Logo.val, domain: domain}
 	}
 	return b, nil
+}
+
+// buildSurfaces reads a brand's dark-mode colours. The app's text stays light on them, so each
+// has to be dark enough to read it on.
+func buildSurfaces(key, domain string, r *rawSurfaces) (*BrandSurfaces, error) {
+	if r == nil {
+		return nil, nil
+	}
+	s := &BrandSurfaces{}
+	for _, f := range []struct {
+		name   string
+		raw    yString
+		to     *string
+		isText bool
+	}{
+		{"background", r.Background, &s.Background, true},
+		{"card", r.Card, &s.Card, true},
+		{"sidebar", r.Sidebar, &s.Sidebar, true},
+		{"muted", r.Muted, &s.Muted, true},
+		{"highlight", r.Highlight, &s.Highlight, false},
+	} {
+		if !f.raw.set {
+			continue
+		}
+		if !accentPattern.MatchString(f.raw.val) {
+			return nil, fieldErr(key+"."+f.name, f.raw.line, "for %s must look like #0a66c2, not %q", domain, f.raw.val)
+		}
+		value := strings.ToLower(f.raw.val)
+		if f.isText && contrast(value, lightText) < minTextContrast {
+			return nil, fieldErr(key+"."+f.name, f.raw.line, "for %s is too light to read the app's text on", domain)
+		}
+		*f.to = value
+	}
+	return s, nil
 }
 
 // accentPair is the accent with its better text colour, or nil if it would vanish on page.
