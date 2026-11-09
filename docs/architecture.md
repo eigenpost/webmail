@@ -170,8 +170,8 @@ server with a one-message probe (`imap.ServerQuirks`, shared by the pool's sessi
 headers instead, still never bodies. A row's actions expand to its members: moves
 take the members in the folder read (Sent copies stay), read and flag take all. Cards reuse the
 message view's pieces (`message-content.tsx`, `pane-toolbar.tsx`); a reply's trailing quote hides
-when its parent is a member (`lib/quoted-history.ts`). In dark mode, HTML that sets no colours
-(`setsColours`) draws in the theme; mail with its own `prefers-color-scheme: dark` rules gets a dark frame and
+when its parent is a member (`lib/quoted-history.ts`). In dark mode, HTML whose only colours are a mail app's defaults
+(`setsColours`: black or grey text, white backgrounds, link colours) loses them and draws in the theme; mail with its own `prefers-color-scheme: dark` rules gets a dark frame and
 uses them; other designed mail keeps its white page. `make seed ONLY=022` adds
 the test threads without reseeding everything.
 

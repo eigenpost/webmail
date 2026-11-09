@@ -529,8 +529,8 @@ describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
   const coloured = (html: string) => setsColours(sanitizeMail(html).html)
 
   it.each([
-    ['<p style="color:#333">Hi</p>'],
-    ['<table bgcolor="#fff"><tr><td>Hi</td></tr></table>'],
+    ['<p style="color:#c00">Hi</p>'],
+    ['<table bgcolor="#eee"><tr><td>Hi</td></tr></table>'],
     ['<style>p{background:#eee}</style><p>Hi</p>'],
   ])('%s is coloured: it keeps its white page', (html) => {
     expect(coloured(html)).toBe(true)
@@ -544,7 +544,7 @@ describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
     ['a background-color style', '<div style="background-color: #fafafa">Hi</div>'],
     ['a <font color>', '<font color="red">Hi</font>'],
     ['a <body bgcolor>', '<body bgcolor="#000000"><p>Hi</p></body>'],
-    ['a <style> color rule', '<style>.x { color: #222 }</style><p class="x">Hi</p>'],
+    ['a <style> color rule', '<style>.x { color: #c00 }</style><p class="x">Hi</p>'],
     ['a <style> background-color rule', '<style>body{background-color:#000}</style><p>Hi</p>'],
   ])('%s is coloured', (_name, html) => {
     expect(coloured(html)).toBe(true)
@@ -700,7 +700,7 @@ describe('quoteForSending (contract vectors)', () => {
 describe('mailAppearance', () => {
   const app = { background: 'black', foreground: 'white' }
   const dark = '<html><head><style>@media (prefers-color-scheme: dark){p{color:white!important}}</style></head><body><p style="color:black">x</p></body></html>'
-  const designed = '<html><body><p style="color:black">x</p></body></html>'
+  const designed = '<html><body><p style="color:#c00">x</p></body></html>'
   const plain = '<html><body><p>x</p></body></html>'
 
   it('lets mail with its own dark styles use them in dark mode', () => {

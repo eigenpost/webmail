@@ -125,3 +125,28 @@ export function ConfirmDeleteDialog({ open, onCancel, onConfirm }: ConfirmDelete
     </AlertDialog>
   )
 }
+
+/** One message's permanent delete from Trash. Asks whatever confirm delete says: no Undo. */
+export function ConfirmPermanentDeleteDialog({ open, onCancel, onConfirm }: ConfirmDeleteDialogProps) {
+  return (
+    <AlertDialog
+      open={open}
+      onOpenChange={(next) => {
+        if (!next) onCancel()
+      }}
+    >
+      <AlertDialogContent size="sm">
+        <AlertDialogHeader>
+          <AlertDialogTitle>Permanently delete this message?</AlertDialogTitle>
+          <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogAction variant="destructive" onClick={onConfirm}>
+            Permanently delete
+          </AlertDialogAction>
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
+  )
+}

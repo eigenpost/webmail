@@ -88,6 +88,7 @@ vi.mock('@/lib/api', async () => {
     ...actual,
     setMessageFlags: vi.fn(),
     moveMessage: vi.fn(),
+    permanentlyDeleteMessage: vi.fn(),
     searchMessages: vi.fn(),
     deleteAll: vi.fn(),
     bulkMessageAction: vi.fn(),
@@ -100,10 +101,11 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
-import { bulkMessageAction, deleteAll, fetchPreviews, moveMessage, searchMessages, setMessageFlags } from '@/lib/api'
+import { bulkMessageAction, deleteAll, fetchPreviews, moveMessage, permanentlyDeleteMessage, searchMessages, setMessageFlags } from '@/lib/api'
 
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
+const mockedPermanentlyDeleteMessage = vi.mocked(permanentlyDeleteMessage)
 const mockedSearchMessages = vi.mocked(searchMessages)
 const mockedDeleteAll = vi.mocked(deleteAll)
 const mockedBulkMessageAction = vi.mocked(bulkMessageAction)
@@ -655,9 +657,9 @@ describe('MessageList', () => {
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Moved to Inbox/))
     })
 
-    it('shows Restore instead of Delete when viewing Trash itself, moving the message to INBOX', async () => {
+    it('deletes for good from Trash once confirmed, without moving the message', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
-      mockedMoveMessage.mockResolvedValueOnce({ newUid: 501 })
+      mockedPermanentlyDeleteMessage.mockResolvedValueOnce(undefined)
 
       render(
         <MessageList
@@ -672,8 +674,10 @@ describe('MessageList', () => {
       expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0)
       pressOnOpenRow('#')
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX', 7))
-      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Moved to Inbox/))
+      await userEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+      await waitFor(() => expect(mockedPermanentlyDeleteMessage).toHaveBeenCalledWith('test', 10, 7))
+      expect(mockedMoveMessage).not.toHaveBeenCalled()
+      await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Deleted/))
     })
 
     it('marks a message read via PATCH flags, does not trigger row selection, and notifies onFoldersChanged', async () => {
@@ -1133,9 +1137,8 @@ describe('MessageList', () => {
       await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 10, 'Trash', 7))
     })
 
-    it('"#" restores (moves to Inbox) instead of re-trashing when the focused row is already in Trash', async () => {
+    it('"#" asks to delete for good when the focused row is already in Trash, and moves nothing', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
-      mockedMoveMessage.mockResolvedValueOnce({ newUid: 502 })
 
       render(
         <MessageList
@@ -1151,7 +1154,8 @@ describe('MessageList', () => {
       first.focus()
       pressShortcut(first, '#')
 
-      await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'Trash', 10, 'INBOX', 7))
+      expect(await screen.findByText('Permanently delete this message?')).toBeInTheDocument()
+      expect(mockedMoveMessage).not.toHaveBeenCalled()
     })
 
     it('does nothing for "e"/"#" when the corresponding special folder is unresolved, same as the hover buttons being hidden', () => {

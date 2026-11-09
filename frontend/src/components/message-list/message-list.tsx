@@ -36,6 +36,7 @@ import {
   isUidValidityChanged,
   isUidValidityChangedResult,
   moveMessage,
+  permanentlyDeleteMessage,
   setMessageFlags,
 } from '@/lib/api'
 import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
@@ -51,7 +52,7 @@ import type {
 } from '@/lib/api-types'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
-import { ConfirmDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
+import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import { folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { searchOf, withSearch } from '@/lib/mail-route'
@@ -284,6 +285,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   } | null>(null)
   // A single row's move to Trash waiting on "Delete message?" (confirm delete "always").
   const [pendingDelete, setPendingDelete] = useState<{
+    message: MessageSummary
+    messageFolder: string
+    isSearchRow: boolean
+  } | null>(null)
+  // A row in Trash waiting on its permanent delete, which always asks: there's no Undo.
+  const [pendingPermanentDelete, setPendingPermanentDelete] = useState<{
     message: MessageSummary
     messageFolder: string
     isSearchRow: boolean
@@ -944,6 +951,30 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     void handleMove(pending.message, pending.messageFolder, trash, 'deleted', pending.isSearchRow)
   }
 
+  async function handleConfirmPermanentDelete() {
+    const pending = pendingPermanentDelete
+    setPendingPermanentDelete(null)
+    if (!pending) return
+    const { message, messageFolder, isSearchRow } = pending
+    const uidValidity = uidValidityOf(messageFolder, message.uid, isSearchRow)
+    const gens = currentGenerations()
+    const startedAt = Date.now()
+    try {
+      await permanentlyDeleteMessage(accountId, message.uid, uidValidity)
+      const key = rowKey(messageFolder, message.uid)
+      // Read after the await: the rows and the open message as they are now.
+      const now = latest.current
+      const next = removeEverywhere(isSearchRow ? now.search : now.list, key)
+      if (key === now.selectedKey) {
+        onMessageRemoved?.(next)
+      }
+      report({ tone: 'neutral', text: 'Deleted', startedAt })
+      onFoldersChanged?.()
+    } catch (err) {
+      handleActionError(err, gens, isSearchRow, messageFolder, startedAt)
+    }
+  }
+
   /** Flags or unflags `message` (a row swipe, spec 020 R11); no Undo, like the
    * read toggle. */
   async function handleToggleFlag(message: MessageSummary, messageFolder: string, isSearchRow: boolean) {
@@ -1369,8 +1400,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }
 
   /** A row's E # U X (or Delete key) action, through the same handlers as its buttons
-   * and swipes. Archive in Archive moves back to Inbox, and Delete in Trash restores
-   * there, like the toolbar's own swap. */
+   * and swipes. Archive in Archive moves back to Inbox, and Delete in Trash deletes
+   * for good, after asking. */
   function runRowAction(message: MessageSummary, rowFolder: string, isSearchRow: boolean, action: RowAction) {
     const archive = specialFolders?.archive
     const trash = specialFolders?.trash
@@ -1382,7 +1413,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         return
       case 'delete':
         if (!trash) return
-        if (rowFolder === trash) void requestMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow)
+        if (rowFolder === trash) setPendingPermanentDelete({ message, messageFolder: rowFolder, isSearchRow })
         else void requestMove(message, rowFolder, trash, 'deleted', isSearchRow)
         return
       case 'toggleRead':
@@ -1742,6 +1773,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         open={pendingDelete !== null}
         onCancel={() => setPendingDelete(null)}
         onConfirm={handleConfirmDelete}
+      />
+
+      <ConfirmPermanentDeleteDialog
+        open={pendingPermanentDelete !== null}
+        onCancel={() => setPendingPermanentDelete(null)}
+        onConfirm={() => void handleConfirmPermanentDelete()}
       />
 
       <LargeBulkActionDialog
