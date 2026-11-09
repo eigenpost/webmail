@@ -943,7 +943,7 @@ export function ComposeView({
               <ul className="flex flex-wrap gap-2 pt-1" aria-label="Attachments">
                 {original !== null && (
                   <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5">
-                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                    <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                       <MailIcon className="size-4" aria-hidden="true" />
                     </span>
                     <span className="max-w-36 truncate text-xs font-medium" title={original.filename}>
@@ -969,7 +969,7 @@ export function ComposeView({
                       key={`kept-${item.kept?.path}`}
                       className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
                     >
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <FileIcon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">
@@ -997,7 +997,7 @@ export function ComposeView({
                       key={`${file.name}-${index}`}
                       className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
                     >
-                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary">
+                      <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <Icon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">

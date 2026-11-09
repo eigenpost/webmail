@@ -55,7 +55,7 @@ func TestBrandScript(t *testing.T) {
 	if strings.Contains(body, "</script>") {
 		t.Error("a brand name can break out of the script")
 	}
-	if got := w.Header().Get("Cache-Control"); got != "no-cache" {
+	if got := w.Header().Get("Cache-Control"); got != "no-store" {
 		t.Errorf("Cache-Control = %q", got)
 	}
 	other := get(h, "mail.example.net", "/brand.js").Body.String()

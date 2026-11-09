@@ -68,9 +68,12 @@ func TestBrandLookups(t *testing.T) {
 
 func TestBrandRefused(t *testing.T) {
 	tests := map[string]string{
-		"no name":   `    brand: {accent: "#0a66c2"}`,
-		"bad color": `    brand: {name: "Example Co", accent: "blue"}`,
-		"long name": `    brand: {name: "` + strings.Repeat("x", 61) + `"}`,
+		"no name":       `    brand: {accent: "#0a66c2"}`,
+		"bad color":     `    brand: {name: "Example Co", accent: "blue"}`,
+		"long name":     `    brand: {name: "` + strings.Repeat("x", 61) + `"}`,
+		"light surface": `    brand: {name: "Example Co", surfaces: {card: "#eeeeee"}}`,
+		"bad surface":   `    brand: {name: "Example Co", surfaces: {card: "dark"}}`,
+		"bad radius":    `    brand: {name: "Example Co", radius: "6px"}`,
 	}
 	for name, brand := range tests {
 		t.Run(name, func(t *testing.T) {
@@ -111,5 +114,44 @@ func TestBrandLogo(t *testing.T) {
 	path = write("imapio.yaml", brandConfig(`    brand: {name: "Example Co", logo: "missing.png"}`))
 	if _, err := Load(path); err == nil || !strings.Contains(err.Error(), "example.org") {
 		t.Errorf("missing: err = %v, want one naming the domain", err)
+	}
+}
+
+func TestBrandSurfaces(t *testing.T) {
+	cfg, err := Parse([]byte(brandConfig(`    brand: {name: "Example Co", accent: "#00796d", radius: "0.375rem", surfaces: {background: "#030303", highlight: "#009D90"}}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	b := cfg.BrandFor("example.org")
+	if b.Radius != "0.375rem" || b.Surfaces.Background != "#030303" || b.Surfaces.Highlight != "#009d90" {
+		t.Fatalf("brand = %+v, surfaces %+v", b, b.Surfaces)
+	}
+	if b.Dark == nil {
+		t.Error("accent should be used against this page")
+	}
+}
+
+func TestBrandText(t *testing.T) {
+	tests := []struct {
+		accent                   string
+		surfaces                 []string
+		highlight, neutral, want string
+	}{
+		{"#0a66c2", []string{lightPage}, "", "#18181b", "#0a66c2"},
+		{"#00796d", []string{"#030303"}, "#009d90", lightText, "#009d90"},
+		{"#00796d", []string{"#030303"}, "", lightText, lightText},
+		{"#008579", []string{"#030303", "#181c1b"}, "#009a8d", lightText, "#009a8d"},
+	}
+	for _, tt := range tests {
+		if got := textColour(tt.accent, tt.surfaces, tt.highlight, tt.neutral); got != tt.want {
+			t.Errorf("textColour(%s on %v) = %s, want %s", tt.accent, tt.surfaces, got, tt.want)
+		}
+	}
+}
+
+func TestBrandUnreadableText(t *testing.T) {
+	_, err := Parse([]byte(brandConfig(`    brand: {name: "Example Co", surfaces: {muted: "#181c1b", mutedForeground: "#333333"}}`)))
+	if err == nil || !strings.Contains(err.Error(), "example.org") {
+		t.Fatalf("err = %v, want one naming the domain", err)
 	}
 }

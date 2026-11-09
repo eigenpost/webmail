@@ -16,8 +16,14 @@ import (
 const apply = `window.imapioApplyBrand=function(b){
 var id='imapio-brand-style',s=document.getElementById(id);
 if(s)s.remove();
-var rule=function(sel,p){return p?sel+'{--brand:'+p.brand+';--brand-foreground:'+p.foreground+'}':''};
-var css=b?rule(':root:not(.dark)',b.light)+rule('.dark.dark',b.dark):'';
+var block=function(sel,o){var v='';for(var k in o)if(o[k])v+='--'+k+':'+o[k]+';';return v?sel+'{'+v+'}':''};
+var l=b&&b.light||{},d=b&&b.dark||{},t=b&&b.surfaces||{},h=t.highlight,tint=h&&'color-mix(in oklch,'+h+' 12%,transparent)';
+var css=b?block(':root:not(.dark)',{brand:l.brand,'brand-foreground':l.foreground,'brand-text':l.text})
++block('.dark.dark',{brand:d.brand,'brand-foreground':d.foreground,'brand-text':d.text,background:t.background,card:t.card,popover:t.card,sidebar:t.sidebar,
+secondary:t.muted,muted:t.muted,accent:t.muted,ring:h,'sidebar-accent':tint,'sidebar-accent-foreground':t.foreground,selection:tint,'selection-bar':h,
+foreground:t.foreground,'card-foreground':t.foreground,'popover-foreground':t.foreground,'secondary-foreground':t.foreground,'accent-foreground':t.foreground,
+'muted-foreground':t.mutedForeground,'sidebar-foreground':t.sidebarForeground,border:t.border,'sidebar-border':t.border,input:t.input})
++block(':root:root',{radius:b.radius}):'';
 if(css){s=document.createElement('style');s.id=id;s.textContent=css;document.head.appendChild(s)}
 var icon=document.querySelector('link[rel="icon"]');
 if(icon){var logo=b&&b.logoUrl;icon.type=logo?'':'image/svg+xml';icon.href=logo||'/favicon.svg'}
@@ -40,7 +46,9 @@ func Handler(cfg *config.Config) http.Handler {
 			return
 		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
-		w.Header().Set("Cache-Control", "no-cache")
+		// Not no-cache: a proxy that caches by file extension turns that into hours in the
+		// browser, and a brand must change on restart.
+		w.Header().Set("Cache-Control", "no-store")
 		fmt.Fprintf(w, "window.imapioHostBrand=%s;\n%s%s", host, apply, load)
 	})
 	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {

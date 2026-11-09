@@ -1753,6 +1753,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         selectRange={selectRange}
         ignoresReadState={ignoresReadState}
         onRowAction={runRowAction}
+        spamLabel={(rowFolder) => {
+          const spam = spamMove(rowFolder)
+          return spam === null ? null : spam.kind === 'spam' ? 'Report spam' : 'Not spam'
+        }}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}
         onMove={requestMove}

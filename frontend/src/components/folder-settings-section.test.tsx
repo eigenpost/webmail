@@ -102,6 +102,7 @@ function makeSessionResult(overrides: Partial<SessionContextValue>): SessionCont
 const folders: Folder[] = [
   { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 3, uidNext: 1 },
   { name: 'Sent', delimiter: '/', attributes: [], uidValidity: 1, exists: 2, unseen: 0, uidNext: 1 },
+  { name: 'Clients', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
   { name: 'Receipts', delimiter: '/', attributes: ['\\Subscribed'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
 ]
 
@@ -137,11 +138,11 @@ describe('FolderSettingsSection', () => {
     expect(screen.getByText('Sent')).toBeInTheDocument()
     expect(screen.getByText('Receipts')).toBeInTheDocument()
 
-    // Receipts carries \Subscribed; INBOX/Sent don't.
+    // Only the person's own folders have a switch; Receipts carries \Subscribed.
     const switches = screen.getAllByRole('switch')
-    expect(switches).toHaveLength(3)
+    expect(switches).toHaveLength(2)
     expect(switches[0]).not.toBeChecked()
-    expect(switches[2]).toBeChecked()
+    expect(switches[1]).toBeChecked()
   })
 
   describe('Delete all (specs/023)', () => {
@@ -326,10 +327,10 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
       render(<FolderSettingsSection />)
-      const sentRow = screen.getByText('Sent').closest('li')!
-      fireEvent.click(sentRow.querySelector('[role="switch"]')!)
+      const clientsRow = screen.getByText('Clients').closest('li')!
+      fireEvent.click(clientsRow.querySelector('[role="switch"]')!)
 
-      await waitFor(() => expect(subscribeFolder).toHaveBeenCalledWith('acct-1', 'Sent'))
+      await waitFor(() => expect(subscribeFolder).toHaveBeenCalledWith('acct-1', 'Clients'))
       await waitFor(() => expect(refetch).toHaveBeenCalled())
     })
 
@@ -351,8 +352,8 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      const sentRow = screen.getByText('Sent').closest('li')!
-      fireEvent.click(sentRow.querySelector('[role="switch"]')!)
+      const clientsRow = screen.getByText('Clients').closest('li')!
+      fireEvent.click(clientsRow.querySelector('[role="switch"]')!)
 
       await expectBottomMessage('alert', 'danger', 'folder is already subscribed')
       expect(screen.getAllByRole('alert')).toHaveLength(1)
@@ -667,8 +668,8 @@ describe('FolderSettingsSection account picker and subscriptions (specs/020 R7)'
 
     render(<FolderSettingsSection />)
 
-    expect(screen.getByRole('switch', { name: 'Inbox Subscribed' })).not.toBeChecked()
-    expect(screen.getByRole('switch', { name: 'Sent Subscribed' })).not.toBeChecked()
+    expect(screen.queryByRole('switch', { name: 'Inbox Subscribed' })).not.toBeInTheDocument()
+    expect(screen.getByRole('switch', { name: 'Clients Subscribed' })).not.toBeChecked()
     expect(screen.getByRole('switch', { name: 'Receipts Subscribed' })).toBeChecked()
     expect(screen.getByRole('switch', { name: 'Old mail Subscribed' })).toBeChecked()
     expect(screen.queryByRole('switch', { name: 'Subscribed' })).not.toBeInTheDocument()
@@ -679,11 +680,11 @@ describe('FolderSettingsSection account picker and subscriptions (specs/020 R7)'
     vi.mocked(subscribeFolder).mockResolvedValueOnce(undefined)
 
     render(<FolderSettingsSection />)
-    const sentRow = screen.getByText('Sent').closest('li')
-    if (sentRow === null) throw new Error('no Sent row')
-    fireEvent.click(within(sentRow).getByText('Subscribed'))
+    const clientsRow = screen.getByText('Clients').closest('li')
+    if (clientsRow === null) throw new Error('no Clients row')
+    fireEvent.click(within(clientsRow).getByText('Subscribed'))
 
-    await waitFor(() => expect(subscribeFolder).toHaveBeenCalledWith('acct-1', 'Sent'))
+    await waitFor(() => expect(subscribeFolder).toHaveBeenCalledWith('acct-1', 'Clients'))
   })
 
   it('shows folder display names and keeps the server name as the title', () => {

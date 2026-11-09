@@ -990,6 +990,7 @@ export function ConversationView({
                 >
                   {expanded.has(key) ? (
                     <ExpandedCard
+                    flat={open.members.length === 1}
                       accountId={accountId}
                       member={member}
                       folder={folder}
@@ -1073,7 +1074,7 @@ function CollapsedCard({
     >
       <span className="flex min-w-0 items-center gap-1.5 @sm:w-32 @sm:shrink-0 @min-[36rem]:w-44">
         {unread && (
-          <span role="img" aria-label="Unread" className="inline-block size-2 shrink-0 rounded-full bg-foreground" />
+          <span role="img" aria-label="Unread" className="inline-block size-2 shrink-0 rounded-full bg-brand-text" />
         )}
         <span className={cn('min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
           {senderLabel(member, ownAddresses)}
@@ -1096,6 +1097,7 @@ function CollapsedCard({
 /** An expanded card: the message's header, body and attachments with its own Reply,
  * Reply all, Forward and More. */
 function ExpandedCard({
+  flat,
   accountId,
   member,
   folder,
@@ -1110,6 +1112,8 @@ function ExpandedCard({
   onUidValidityChanged,
   register,
 }: {
+  /** The only message shown: no card, since the pane already frames it. */
+  flat: boolean
   accountId: string
   member: ConversationMember
   folder: string
@@ -1188,7 +1192,7 @@ function ExpandedCard({
   return (
     <article
       aria-label={[senderLabel(member, ownAddresses), cardDate(member.envelope.date, clock).label].filter(Boolean).join(', ')}
-      className="flex flex-col overflow-hidden rounded-xl ring-1 ring-foreground/10"
+      className={cn('flex flex-col overflow-hidden', !flat && 'rounded-xl ring-1 ring-foreground/10')}
     >
       <div className="flex items-start gap-2 p-3">
         <MessageHeader

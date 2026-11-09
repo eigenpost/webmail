@@ -158,6 +158,9 @@ servers:
       name: "Example Co"            # required
       logo: "brands/example.svg"    # optional, relative to this file; PNG, JPEG, WebP or SVG, 512 KB at most
       accent: "#0a66c2"             # optional
+      radius: "0.375rem"            # optional, corner radius
+      surfaces:                     # optional, dark mode only: background, card, sidebar, muted, highlight
+        background: "#030303"
 ```
 
 A brand shows on the sign-in page at its `webmail` address, in the app for people on its domains, and

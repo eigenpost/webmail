@@ -165,6 +165,14 @@ export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | '
  * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
 export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam'
 
+/** One thing a row's right-click menu or hover buttons can do. */
+export interface RowMenuAction {
+  id: 'read' | 'flag' | 'archive' | 'spam' | 'select' | 'delete'
+  label: string
+  run: () => void
+  destructive?: boolean
+}
+
 /** The kind of a single-message move, which drives the bottom message's wording.
  * `spam` and `not_spam` go through the bulk route's actions of that name. */
 export type MoveKind = 'archived' | 'unarchived' | 'deleted' | 'moved' | 'spam' | 'not_spam'

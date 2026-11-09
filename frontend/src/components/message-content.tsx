@@ -63,7 +63,7 @@ function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {
             href={piece.href}
             target="_blank"
             rel="noopener noreferrer"
-            className="text-primary underline underline-offset-2"
+            className="text-brand-text underline underline-offset-2"
           >
             {piece.text}
           </a>

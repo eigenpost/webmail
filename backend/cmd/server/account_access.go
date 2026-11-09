@@ -75,13 +75,8 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 				TokenAuth: mailbox.Token,
 				Dial:      dialFor(mailbox.Server.Host),
 			},
-			From: mailbox.From,
-			BrandName: func(domain string) string {
-				if b := cfg.BrandFor(domain); b != nil {
-					return b.Name
-				}
-				return ""
-			},
+			From:      mailbox.From,
+			BrandLook: func(domain string) auth.MailLook { return mailLook(cfg.BrandFor(domain)) },
 		}, cfg.WebmailFor))
 	}
 	return opts
@@ -98,4 +93,23 @@ func mailAdminKey() (string, error) {
 		return strings.TrimSpace(string(data)), nil
 	}
 	return os.Getenv("IMAPIO_MAIL_ADMIN_KEY"), nil
+}
+
+// mailLook is what a brand changes in system mail.
+func mailLook(b *config.Brand) auth.MailLook {
+	if b == nil {
+		return auth.MailLook{}
+	}
+	look := auth.MailLook{Name: b.Name, Radius: b.Radius, CardRadius: b.Radius}
+	if b.Light != nil {
+		look.ButtonColour, look.ButtonText = b.Light.Brand, b.Light.Foreground
+	}
+	if b.Dark != nil {
+		look.DarkButton, look.DarkButtonText = b.Dark.Brand, b.Dark.Foreground
+	}
+	if s := b.Surfaces; s != nil {
+		look.DarkPage, look.DarkCard, look.DarkBorder = s.Background, s.Card, s.Border
+		look.DarkText, look.DarkLead, look.DarkMuted, look.DarkCode = s.Foreground, s.Foreground, s.MutedForeground, s.Muted
+	}
+	return look
 }

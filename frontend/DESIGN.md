@@ -19,7 +19,9 @@ Only the default tokens: `background`, `foreground`, `card`, `muted`, `muted-for
 
 ## Brand
 
-A client brand sets three things and nothing else:
+A client brand is set per domain in the operator file (`docs/deploy.md`): name, logo, accent, and
+optionally dark-mode surfaces, text, borders, a highlight and the radius. It reaches the page through
+`/brand.js`, which sets these tokens:
 
 - **The brand pair** `--brand` / `--brand-foreground` per theme (`src/index.css`; default
   light `oklch(0.205 0 0)` / `oklch(0.985 0 0)`, dark `oklch(0.922 0 0)` / `oklch(0.205 0 0)`).
@@ -27,10 +29,13 @@ A client brand sets three things and nothing else:
   `--ring`) read from it, so primary buttons, checked/selected states and focus rings follow.
   Set the two together: `--brand-foreground` on `--brand` ≥ 4.5:1, and `--brand` ≥ 3:1 on
   `--background` and `--muted` (it is the focus ring).
-- **The logo slot**: `src/lib/brand.ts` (`name`, optional `logoUrl`), shown only by
+- **The logo slot**: `src/lib/brand.ts` (`name`, optional `logoUrl`, set at run time), shown only by
   `BrandLogo` (sidebar header; the rail shows the logo or the name's first letter).
 - **The tab icon**: `public/favicon.svg`, Imapio's neutral mark (black on light, white on dark
-  tab bars); a set `logoUrl` replaces it at start-up (`main.tsx`).
+  tab bars); a set `logoUrl` replaces it.
+- **`--brand-text`**: the brand as text. Use `text-brand-text`, never `text-primary`: an accent can reach
+  3:1 as a button and still be unreadable as small text.
+- **`--selection` / `--selection-bar`**: the open message; **`--scrim`**: behind dialogs.
 
 Contrast, measured (WCAG 2 relative luminance from the oklch values):
 
