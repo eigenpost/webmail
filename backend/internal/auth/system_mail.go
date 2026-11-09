@@ -47,37 +47,79 @@ var systemMailLayout = template.Must(template.New("mail").Parse(`<!doctype html>
 <style>
 :root{color-scheme:light dark;supported-color-schemes:light dark}
 @media (prefers-color-scheme:dark){
-.m-page{background:#09090b!important}
-.m-card{background:#18181b!important;border-color:#27272a!important}
-.m-text{color:#fafafa!important}
-.m-lead{color:#d4d4d8!important}
-.m-muted{color:#a1a1aa!important}
-.m-code{background:#27272a!important;color:#fafafa!important}
-.m-button{background:#fafafa!important;color:#18181b!important}
+.m-page{background:{{.DarkPage}}!important}
+.m-card{background:{{.DarkCard}}!important;border-color:{{.DarkBorder}}!important}
+.m-text{color:{{.DarkText}}!important}
+.m-lead{color:{{.DarkLead}}!important}
+.m-muted{color:{{.DarkMuted}}!important}
+.m-code{background:{{.DarkCode}}!important;color:{{.DarkText}}!important}
+.m-button{background:{{.DarkButton}}!important;color:{{.DarkButtonText}}!important}
 }
 </style></head>
 <body class="m-page" style="margin:0;padding:0;background:#f4f4f5">
 <table role="presentation" class="m-page" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5"><tr><td align="center" style="padding:32px 16px">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
 <tr><td class="m-text" style="padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{.Brand}}</td></tr>
-<tr><td class="m-card" style="background:#ffffff;border:1px solid #e4e4e7;border-radius:12px;padding:32px">
+<tr><td class="m-card" style="background:#ffffff;border:1px solid #e4e4e7;border-radius:{{.CardRadius}};padding:32px">
 <h1 class="m-text" style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b">{{.Subject}}</h1>
 <p class="m-lead" style="margin:0;font-size:15px;line-height:24px;color:#3f3f46">{{.Lead}}</p>
-{{if .Code}}<p class="m-code" style="margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:8px;text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px">{{.Code}}</p>{{end}}
-{{if .URL}}<p style="margin:24px 0 0"><a class="m-button" href="{{.URL}}" style="display:inline-block;background:#18181b;color:#ffffff;text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:8px">{{.Button}}</a></p>
+{{if .Code}}<p class="m-code" style="margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:{{.Radius}};text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px">{{.Code}}</p>{{end}}
+{{if .URL}}<p style="margin:24px 0 0"><a class="m-button" href="{{.URL}}" style="display:inline-block;background:{{.ButtonColour}};color:{{.ButtonText}};text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:{{.Radius}}">{{.Button}}</a></p>
 <p class="m-muted" style="margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all">Or open this link: {{.URL}}</p>{{end}}
 </td></tr>
 <tr><td class="m-muted" style="padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a">{{.Foot}}</td></tr>
 </table></td></tr></table></body></html>
 `))
 
-// HTML renders the message under brand, the name it's sent from.
+// MailLook is how a brand changes system mail. An empty field keeps the default.
+type MailLook struct {
+	Name           string
+	ButtonColour   string
+	ButtonText     string
+	Radius         string
+	CardRadius     string
+	DarkPage       string
+	DarkCard       string
+	DarkBorder     string
+	DarkText       string
+	DarkLead       string
+	DarkMuted      string
+	DarkCode       string
+	DarkButton     string
+	DarkButtonText string
+}
+
+func (l MailLook) withDefaults() MailLook {
+	for _, f := range []struct {
+		field    *string
+		fallback string
+	}{
+		{&l.ButtonColour, "#18181b"}, {&l.ButtonText, "#ffffff"},
+		{&l.Radius, "8px"}, {&l.CardRadius, "12px"},
+		{&l.DarkPage, "#09090b"}, {&l.DarkCard, "#18181b"}, {&l.DarkBorder, "#27272a"},
+		{&l.DarkText, "#fafafa"}, {&l.DarkLead, "#d4d4d8"}, {&l.DarkMuted, "#a1a1aa"},
+		{&l.DarkCode, "#27272a"}, {&l.DarkButton, "#fafafa"}, {&l.DarkButtonText, "#18181b"},
+	} {
+		if *f.field == "" {
+			*f.field = f.fallback
+		}
+	}
+	return l
+}
+
+// HTML renders the message in the default look under brand, the name it's sent from.
 func (m SystemMessage) HTML(brand string) (string, error) {
+	return m.render(MailLook{Name: brand})
+}
+
+func (m SystemMessage) render(look MailLook) (string, error) {
 	var b strings.Builder
+	look = look.withDefaults()
 	data := struct {
 		SystemMessage
+		MailLook
 		Brand string
-	}{m, brand}
+	}{m, look, look.Name}
 	if err := systemMailLayout.Execute(&b, data); err != nil {
 		return "", fmt.Errorf("auth: system mail: render: %w", err)
 	}
@@ -95,8 +137,8 @@ type SMTPSystemMailer struct {
 	Config smtp.SMTPConfig
 	// From is the operator's sender, such as "Mail <no-reply@example.com>".
 	From string
-	// BrandName returns a domain's brand name, "" for none.
-	BrandName func(domain string) string
+	// BrandLook returns how a domain's brand changes the mail, its name "" for none.
+	BrandLook func(domain string) MailLook
 }
 
 // SendSystemMail implements SystemMailer.
@@ -105,8 +147,9 @@ func (m *SMTPSystemMailer) SendSystemMail(ctx context.Context, to string, msg Sy
 	if err != nil {
 		return fmt.Errorf("auth: system mail: sender: %w", err)
 	}
-	brand := m.brandOf(msg, from.Name)
-	html, err := msg.HTML(brand)
+	look := m.lookOf(msg, from.Name)
+	brand := look.Name
+	html, err := msg.render(look)
 	if err != nil {
 		return err
 	}
@@ -119,18 +162,20 @@ func (m *SMTPSystemMailer) SendSystemMail(ctx context.Context, to string, msg Sy
 	return nil
 }
 
-// brandOf is the name a message is sent under: the brand of the account it concerns, else the
-// operator's own sender name.
-func (m *SMTPSystemMailer) brandOf(msg SystemMessage, senderName string) string {
-	if m.BrandName != nil {
-		if name := m.BrandName(domainOf(msg.Account)); name != "" {
-			return name
-		}
+// lookOf is the look a message is sent in: the brand of the account it concerns, else the
+// operator's own sender name in the default look.
+func (m *SMTPSystemMailer) lookOf(msg SystemMessage, senderName string) MailLook {
+	var look MailLook
+	if m.BrandLook != nil {
+		look = m.BrandLook(domainOf(msg.Account))
 	}
-	if senderName != "" {
-		return senderName
+	if look.Name == "" {
+		look = MailLook{Name: senderName}
 	}
-	return "Mail"
+	if look.Name == "" {
+		look.Name = "Mail"
+	}
+	return look
 }
 
 // WebmailFinder returns the webmail address a domain's links use.
