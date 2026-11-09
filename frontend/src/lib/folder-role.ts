@@ -33,6 +33,18 @@ export function folderRole(name: string, attributes: string[]): FolderRole | nul
   return null
 }
 
+const ROLE_ORDER: FolderRole[] = ['inbox', 'drafts', 'sent', 'archive', 'all', 'flagged', 'junk', 'trash']
+
+/** The order people expect, which the server's own (often alphabetical) one isn't:
+ * special folders first, then the person's own as the server lists them. */
+export function sortFolders(folders: Folder[]): Folder[] {
+  const rank = (folder: Folder) => {
+    const role = folderRole(folder.name, folder.attributes)
+    return role === null ? ROLE_ORDER.length : ROLE_ORDER.indexOf(role)
+  }
+  return [...folders].sort((a, b) => rank(a) - rank(b))
+}
+
 const DISPLAY_NAMES: Record<FolderRole, string> = {
   inbox: 'Inbox',
   sent: 'Sent',
