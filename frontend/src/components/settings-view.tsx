@@ -106,7 +106,8 @@ export function SettingsView() {
                   aria-current={tab === t.id ? 'page' : undefined}
                   className={cn(
                     'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm whitespace-nowrap hover:bg-muted',
-                    tab === t.id && 'bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)]',
+                    tab === t.id &&
+                      'rounded-l-none bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)]',
                   )}
                 >
                   {t.label}
