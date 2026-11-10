@@ -8,6 +8,7 @@
  */
 import { useId, useState } from 'react'
 import { ChevronDownIcon } from 'lucide-react'
+import { AddToContacts } from '@/components/add-to-contacts'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useClock } from '@/hooks/use-clock'
@@ -24,6 +25,8 @@ export interface HeaderAddress {
 }
 
 export interface MessageHeaderProps {
+  /** Offers "Add to contacts" for the sender in the details. */
+  addContact?: boolean
   /** Absent in a conversation card: the conversation's header carries it. */
   subject?: string
   /** `null` while the sender is not known yet (no envelope, structure still loading). */
@@ -78,6 +81,7 @@ export function MessageHeader({
   ownAddresses,
   compact = false,
   onCollapse,
+  addContact = false,
 }: MessageHeaderProps) {
   // Recipients expanded: the details start open.
   const recipientsExpanded = usePreference('recipientsExpanded')
@@ -209,6 +213,9 @@ export function MessageHeader({
             <DetailRow label="To" addresses={to} />
             <DetailRow label="Cc" addresses={cc} />
           </dl>
+        )}
+        {addContact && expanded && sender !== null && !own.has(sender.email.trim().toLowerCase()) && (
+          <AddToContacts sender={sender} className={compact ? 'ml-10.5' : 'ml-13'} />
         )}
       </div>
     </div>

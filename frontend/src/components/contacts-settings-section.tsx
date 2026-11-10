@@ -1,0 +1,301 @@
+/**
+ * Settings → Contacts: the person's address book (specs/028). It lives on their mail server
+ * where that has one, else in Imapio; the page says so only when it can't be reached.
+ */
+import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { Button } from '@/components/ui/button'
+import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
+import { Input } from '@/components/ui/input'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { Textarea } from '@/components/ui/textarea'
+import { useNotify } from '@/context/notify-context'
+import { contactsChanged } from '@/hooks/use-contacts'
+import {
+  ApiError,
+  addContact,
+  deleteContact,
+  exportContacts,
+  getContactsSource,
+  importContacts,
+  listContacts,
+  updateContact,
+} from '@/lib/api'
+import type { Contact, ContactsSource } from '@/lib/api-types'
+
+type Editing = { contact: Contact | null } | null
+
+function message(err: unknown): string {
+  if (err instanceof ApiError && err.code === 'contact_exists') return 'That address is already in your contacts.'
+  return err instanceof ApiError && err.message ? err.message : 'Something went wrong'
+}
+
+export function ContactsSettingsSection() {
+  const [source, setSource] = useState<ContactsSource | null>(null)
+  const [contacts, setContacts] = useState<Contact[] | null>(null)
+  const [error, setError] = useState<string | null>(null)
+  const [query, setQuery] = useState('')
+  const [editing, setEditing] = useState<Editing>(null)
+  const [version, setVersion] = useState(0)
+  const fileRef = useRef<HTMLInputElement>(null)
+  const notify = useNotify()
+
+  useEffect(() => {
+    let current = true
+    void getContactsSource()
+      .then((found) => {
+        if (current) setSource(found)
+        return found.available ? listContacts() : null
+      })
+      .then((list) => {
+        if (current && list) setContacts(list)
+      })
+      .catch((err: unknown) => {
+        if (current) setError(message(err))
+      })
+    return () => {
+      current = false
+    }
+  }, [version])
+
+  function reload() {
+    contactsChanged()
+    setVersion((v) => v + 1)
+  }
+
+  async function handleImport(file: File) {
+    const startedAt = Date.now()
+    try {
+      const { added, skipped } = await importContacts(file)
+      notify({ tone: 'neutral', text: `${added} added, ${skipped} skipped`, startedAt })
+      reload()
+    } catch (err) {
+      notify({ tone: 'danger', text: message(err), startedAt })
+    }
+  }
+
+  async function handleExport() {
+    const startedAt = Date.now()
+    try {
+      const blob = await exportContacts()
+      const url = URL.createObjectURL(blob)
+      const link = document.createElement('a')
+      link.href = url
+      link.download = 'contacts.vcf'
+      link.click()
+      URL.revokeObjectURL(url)
+    } catch (err) {
+      notify({ tone: 'danger', text: message(err), startedAt })
+    }
+  }
+
+  const q = query.trim().toLowerCase()
+  const shown =
+    contacts?.filter((c) => !q || c.name.toLowerCase().includes(q) || c.addresses.some((a) => a.includes(q))) ?? []
+  const unreachable = source !== null && !source.available
+
+  return (
+    <div className="flex max-w-2xl flex-col gap-4">
+      <header className="flex items-center justify-between gap-2">
+        <h2 className="text-lg font-semibold">Contacts</h2>
+        <div className="flex gap-1">
+          <Button type="button" variant="ghost" size="sm" disabled={unreachable} onClick={() => fileRef.current?.click()}>
+            Import
+          </Button>
+          <Button type="button" variant="ghost" size="sm" disabled={!contacts?.length} onClick={() => void handleExport()}>
+            Export
+          </Button>
+          <Button type="button" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
+            Add contact
+          </Button>
+        </div>
+        <input
+          ref={fileRef}
+          type="file"
+          accept=".vcf,text/vcard"
+          className="hidden"
+          onChange={(event) => {
+            const file = event.target.files?.[0]
+            event.target.value = ''
+            if (file) void handleImport(file)
+          }}
+        />
+      </header>
+
+      {unreachable && (
+        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          Your mail server&apos;s address book can&apos;t be reached.
+        </div>
+      )}
+      {error && (
+        <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+          {error}
+        </div>
+      )}
+
+      {contacts === null && !error && !unreachable && (
+        <div className="flex flex-col gap-1" role="status">
+          <span className="sr-only">Loading contacts…</span>
+          {Array.from({ length: 4 }).map((_, i) => (
+            <Skeleton key={i} className="h-11 rounded-lg" />
+          ))}
+        </div>
+      )}
+
+      {contacts !== null && (
+        <>
+          {contacts.length > 0 && (
+            <Input
+              type="search"
+              aria-label="Search contacts"
+              placeholder="Search"
+              value={query}
+              onChange={(event) => setQuery(event.target.value)}
+            />
+          )}
+          {contacts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No contacts yet.</p>
+          ) : (
+            <ul className="flex flex-col divide-y rounded-lg border">
+              {shown.map((contact) => (
+                <li key={contact.id}>
+                  <button
+                    type="button"
+                    onClick={() => setEditing({ contact })}
+                    className="flex w-full min-w-0 flex-col items-start px-3 py-2 text-left text-sm hover:bg-muted/40"
+                  >
+                    <span className="max-w-full truncate font-medium">{contact.name || contact.addresses[0]}</span>
+                    <span className="max-w-full truncate text-xs text-muted-foreground">{contact.addresses.join(', ')}</span>
+                  </button>
+                </li>
+              ))}
+              {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No matches</li>}
+            </ul>
+          )}
+        </>
+      )}
+
+      <ContactDialog
+        editing={editing}
+        onClose={() => setEditing(null)}
+        onSaved={() => {
+          setEditing(null)
+          reload()
+        }}
+      />
+    </div>
+  )
+}
+
+function ContactDialog({
+  editing,
+  onClose,
+  onSaved,
+}: {
+  editing: Editing
+  onClose: () => void
+  onSaved: () => void
+}) {
+  const id = useId()
+  const contact = editing?.contact ?? null
+  const [name, setName] = useState('')
+  const [addresses, setAddresses] = useState('')
+  const [note, setNote] = useState('')
+  const [pending, setPending] = useState(false)
+  const [error, setError] = useState<string | null>(null)
+
+  useEffect(() => {
+    setName(contact?.name ?? '')
+    setAddresses(contact?.addresses.join(', ') ?? '')
+    setNote(contact?.note ?? '')
+    setError(null)
+  }, [editing, contact])
+
+  async function handleSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault()
+    const input = {
+      name,
+      addresses: addresses.split(/[,;\s]+/).filter(Boolean),
+      note,
+    }
+    setPending(true)
+    setError(null)
+    try {
+      if (contact) await updateContact(contact.id, input)
+      else await addContact(input)
+      onSaved()
+    } catch (err) {
+      setError(message(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  async function handleDelete() {
+    if (!contact) return
+    setPending(true)
+    try {
+      await deleteContact(contact.id)
+      onSaved()
+    } catch (err) {
+      setError(message(err))
+    } finally {
+      setPending(false)
+    }
+  }
+
+  return (
+    <Dialog
+      open={editing !== null}
+      onOpenChange={(open) => {
+        if (!open) onClose()
+      }}
+    >
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>{contact ? 'Edit contact' : 'Add contact'}</DialogTitle>
+        </DialogHeader>
+        {error && (
+          <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
+            {error}
+          </div>
+        )}
+        <form id={`${id}-form`} className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-name`}>Name</Label>
+            <Input id={`${id}-name`} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-addresses`}>Email</Label>
+            <Input
+              id={`${id}-addresses`}
+              required
+              value={addresses}
+              onChange={(e) => setAddresses(e.target.value)}
+            />
+          </div>
+          <div className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-note`}>Note</Label>
+            <Textarea id={`${id}-note`} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
+          </div>
+        </form>
+        <DialogFooter>
+          {contact && (
+            <Button
+              type="button"
+              variant="ghost"
+              className="hover:text-destructive sm:mr-auto"
+              disabled={pending}
+              onClick={() => void handleDelete()}
+            >
+              Delete
+            </Button>
+          )}
+          <Button type="submit" form={`${id}-form`} disabled={pending}>
+            {pending ? 'Saving…' : 'Save'}
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  )
+}

@@ -54,6 +54,7 @@ import type {
 import { rowKey } from '@/components/message-list/list-state'
 import type { NotifyInput } from '@/context/notify-context'
 import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
+import { useContacts } from '@/hooks/use-contacts'
 import { senderAddress } from '@/lib/sender-address'
 
 /** An envelope address as the header shows it, its name decoded. */
@@ -186,7 +187,15 @@ export function useMessageContent({
   const [remoteFor, setRemoteFor] = useState<string | null>(null)
   const trustedSenders = useTrustedSenders()
   const sender = state.status === 'done' ? senderAddress(state.structure.headers.from) : null
-  const senderTrusted = isTrusted(trustedSenders.state, sender)
+  // A contact's mail counts as trusted only when the server confirmed it came from them: a From line
+  // alone is easy to fake. Contacts are only looked up for such mail.
+  const verified = state.status === 'done' && state.structure.senderVerified === true
+  const contacts = useContacts(verified)
+  const confirmedContact =
+    verified &&
+    sender !== null &&
+    contacts.some((contact) => contact.addresses.includes(sender))
+  const senderTrusted = isTrusted(trustedSenders.state, sender) || confirmedContact
   // Remote images "always" loads them for every sender, as "Load images" does.
   const remoteImages = usePreference('remoteImages')
   const allowRemote = remoteImages === 'always' || (remoteFor !== null && remoteFor === openKey) || senderTrusted

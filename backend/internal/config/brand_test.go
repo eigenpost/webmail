@@ -155,3 +155,18 @@ func TestBrandUnreadableText(t *testing.T) {
 		t.Fatalf("err = %v, want one naming the domain", err)
 	}
 }
+
+func TestContactsSource(t *testing.T) {
+	cfg, err := Parse([]byte(brandConfig(`    contacts: {type: carddav, url: "https://mail.example.org/dav/card/"}`)))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if s, _ := cfg.ServerFor("example.org"); s.Contacts == nil || s.Contacts.URL != "https://mail.example.org/dav/card/" {
+		t.Fatalf("Contacts = %+v", s.Contacts)
+	}
+	for _, bad := range []string{`{type: ldap, url: "https://x.example/"}`, `{type: carddav, url: "ftp://x.example/"}`, `{type: carddav}`} {
+		if _, err := Parse([]byte(brandConfig(`    contacts: ` + bad))); err == nil {
+			t.Errorf("%s was accepted", bad)
+		}
+	}
+}

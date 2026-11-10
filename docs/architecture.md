@@ -259,3 +259,13 @@ the page paints, and it owns applying a brand: the app calls its `imapioApplyBra
 response carries the primary account's brand, kept under `imapio-brand` so a reload doesn't flash the
 host's; sign-out removes it. System mail takes the name from `SystemMessage.Account`, the address the
 mail is about, because it often goes to a recovery address on another domain.
+
+## Contacts (spec 028)
+
+An address book per person behind one interface (`internal/contacts`): the mail server's over CardDAV
+when the servers entry names one, else a `contacts` table. Each contact is its whole vCard, so fields
+Imapio doesn't show survive an edit. Requests carry only the user's id, so the source loads the user
+before choosing. Compose lists contacts before recent correspondents. A contact's remote images load
+only when `senderVerified`: the first `Authentication-Results` with a `Received` above it and the
+server's own name. Stalwart writes its `Received` and verdict above everything the sender wrote, keeps
+forged verdicts below them, and writes none for mail between its own mailboxes (checked on 0.16.14).

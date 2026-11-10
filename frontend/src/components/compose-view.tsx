@@ -19,7 +19,7 @@
  * App can ask before navigating away from it. The header's Close asks "Save draft?"
  * through App, whose Save calls this instance's `saveDraft` handle.
  */
-import { lazy, Suspense, useEffect, useEffectEvent, useId, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { Suspense, lazy, useEffect, useEffectEvent, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
 import {
@@ -52,6 +52,7 @@ import { useNotify } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useCorrespondents } from '@/hooks/use-correspondents'
+import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
 import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
@@ -300,6 +301,10 @@ function initialForm(initialValues: ComposeInitialValues | undefined) {
   }
 }
 
+/** One header row: label, field, actions, and a hairline below. */
+const HEADER_ROW = 'flex min-h-10 items-center gap-3 border-b px-3 py-1 transition-colors focus-within:bg-muted/30'
+const HEADER_LABEL = 'w-14 shrink-0 text-xs text-muted-foreground'
+
 export function ComposeView({
   accountId,
   fromAddress,
@@ -324,7 +329,9 @@ export function ComposeView({
   const composeFormat = usePreference('composeFormat')
   const [rich] = useState(() => composeFormat === 'rich')
   const navigate = useNavigate()
-  const correspondents = useCorrespondents(sender)
+  const recent = useCorrespondents(sender)
+  const contacts = useContacts()
+  const correspondents = useMemo(() => withContactsFirst(contacts, recent), [contacts, recent])
   // When the current send began, so a later success doesn't hide an older error.
   const sendStartedAt = useRef<number | undefined>(undefined)
   // The signature in the message: the From account's default for this kind
@@ -778,8 +785,10 @@ export function ComposeView({
               }
             }}
           >
-            <div className="flex items-center gap-3">
-              <Label htmlFor={`${formId}-from`} className="w-12 shrink-0 text-xs text-muted-foreground">
+            {/* The header reads as rows, like an open message's, not a stack of boxes. */}
+            <div className="-mx-3 flex flex-col">
+            <div className={HEADER_ROW}>
+              <Label htmlFor={`${formId}-from`} className={HEADER_LABEL}>
                 From
               </Label>
               {fromAccounts.length > 1 ? (
@@ -791,7 +800,12 @@ export function ComposeView({
                   // A forward-as-attachment's original lives in this account.
                   disabled={sending || original !== null}
                 >
-                  <SelectTrigger id={`${formId}-from`} size="sm" className="min-w-0">
+                  <SelectTrigger
+                    id={`${formId}-from`}
+                    size="sm"
+                    // A plain line like the other rows; it shows it can change only on hover.
+                    className="min-w-0 border-0 bg-transparent px-1 shadow-none hover:bg-muted/50 dark:bg-transparent dark:hover:bg-muted/50"
+                  >
                     <SelectValue>{() => senderAddress}</SelectValue>
                   </SelectTrigger>
                   <SelectContent className="w-auto min-w-64">
@@ -809,17 +823,19 @@ export function ComposeView({
                   readOnly
                   tabIndex={-1}
                   value={senderAddress}
-                  className="h-auto border-transparent bg-transparent px-2.5 shadow-none focus-visible:border-transparent focus-visible:ring-0 dark:bg-transparent"
+                  className="h-8 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
                 />
               )}
             </div>
-            <div className="flex items-center gap-3">
-              <Label htmlFor={`${formId}-to`} className="w-12 shrink-0 text-xs text-muted-foreground">
+            <div className={HEADER_ROW}>
+              <Label htmlFor={`${formId}-to`} className={HEADER_LABEL}>
                 To
               </Label>
               <AddressField
                 inputRef={toRef}
                 id={`${formId}-to`}
+                contacts={contacts}
+                label="To"
                 defaultValue={initial.form.to}
                 onChange={(to) => setForm((prev) => ({ ...prev, to }))}
                 correspondents={correspondents}
@@ -851,12 +867,14 @@ export function ComposeView({
               </div>
             </div>
             {showCc && (
-              <div className="flex items-center gap-3">
-                <Label htmlFor={`${formId}-cc`} className="w-12 shrink-0 text-xs text-muted-foreground">
+              <div className={HEADER_ROW}>
+                <Label htmlFor={`${formId}-cc`} className={HEADER_LABEL}>
                   Cc
                 </Label>
                 <AddressField
                   id={`${formId}-cc`}
+                contacts={contacts}
+                label="Cc"
                   defaultValue={initial.form.cc}
                   onChange={(cc) => setForm((prev) => ({ ...prev, cc }))}
                   correspondents={correspondents}
@@ -865,12 +883,14 @@ export function ComposeView({
               </div>
             )}
             {showBcc && (
-              <div className="flex items-center gap-3">
-                <Label htmlFor={`${formId}-bcc`} className="w-12 shrink-0 text-xs text-muted-foreground">
+              <div className={HEADER_ROW}>
+                <Label htmlFor={`${formId}-bcc`} className={HEADER_LABEL}>
                   Bcc
                 </Label>
                 <AddressField
                   id={`${formId}-bcc`}
+                contacts={contacts}
+                label="Bcc"
                   defaultValue={initial.form.bcc}
                   onChange={(bcc) => setForm((prev) => ({ ...prev, bcc }))}
                   correspondents={correspondents}
@@ -892,8 +912,8 @@ export function ComposeView({
                 )}
               </Notice>
             )}
-            <div className="flex items-center gap-3 border-t pt-2">
-              <Label htmlFor={`${formId}-subject`} className="w-12 shrink-0 text-xs text-muted-foreground">
+            <div className={HEADER_ROW}>
+              <Label htmlFor={`${formId}-subject`} className={HEADER_LABEL}>
                 Subject
               </Label>
               <Input
@@ -901,8 +921,9 @@ export function ComposeView({
                 value={form.subject}
                 onChange={(event) => setForm((prev) => ({ ...prev, subject: event.target.value }))}
                 disabled={sending}
-                className="font-medium"
+                className="h-8 border-0 bg-transparent px-1 text-base font-medium shadow-none focus-visible:ring-0 dark:bg-transparent"
               />
+            </div>
             </div>
             <div className="min-h-0 flex-1 pt-1">
               {rich ? (

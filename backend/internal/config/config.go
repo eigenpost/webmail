@@ -69,6 +69,10 @@ type Server struct {
 	Manage *Manage
 	// Brand is this domain's look, nil for the default.
 	Brand *Brand
+	// Contacts is the mail server's address book, nil when Imapio keeps contacts itself.
+	Contacts *Contacts
+	// AuthservID is the name the server signs its sender verdicts with; empty means its IMAP host.
+	AuthservID string
 }
 
 // AdapterStalwart is the only kind of mail server adapter so far.
@@ -459,10 +463,12 @@ type rawServer struct {
 	Proxy    yBool        `yaml:"proxyProtocol"`
 	// These are only on `servers`: a mailbox password is only sent to a server
 	// the operator named for that domain, never one merely found for it.
-	Webmail yString    `yaml:"webmail"`
-	SignIn  yString    `yaml:"signIn"`
-	Manage  *rawManage `yaml:"manage"`
-	Brand   *rawBrand  `yaml:"brand"`
+	Webmail    yString      `yaml:"webmail"`
+	SignIn     yString      `yaml:"signIn"`
+	Manage     *rawManage   `yaml:"manage"`
+	Brand      *rawBrand    `yaml:"brand"`
+	Contacts   *rawContacts `yaml:"contacts"`
+	AuthservID yString      `yaml:"authservId"`
 }
 
 type rawDefault struct {
@@ -646,6 +652,34 @@ func buildManage(key string, r *rawManage) (*Manage, error) {
 	return &Manage{Type: r.Type.val, URL: r.URL.val, Invitations: r.Invitations.val}, nil
 }
 
+// Contacts says where a mail server keeps people's address books.
+type Contacts struct {
+	// URL is the server's CardDAV address, such as https://mail.example.org/dav/card/.
+	URL string
+}
+
+type rawContacts struct {
+	Type yString `yaml:"type"`
+	URL  yString `yaml:"url"`
+}
+
+// ContactsCardDAV is the only kind of address book Imapio reads so far.
+const ContactsCardDAV = "carddav"
+
+func buildContacts(key string, r *rawContacts) (*Contacts, error) {
+	if r == nil {
+		return nil, nil
+	}
+	if r.Type.val != ContactsCardDAV {
+		return nil, fieldErr(key+".type", r.Type.line, "%q must be %s", r.Type.val, ContactsCardDAV)
+	}
+	u, err := url.Parse(r.URL.val)
+	if !r.URL.set || err != nil || (u.Scheme != "https" && u.Scheme != "http") || u.Host == "" || u.User != nil {
+		return nil, fieldErr(key+".url", r.URL.line, "%q must be an address like https://mail.example.com/dav/card/", r.URL.val)
+	}
+	return &Contacts{URL: r.URL.val}, nil
+}
+
 // buildWebmail reads a servers entry's own address and where its people sign in.
 func buildWebmail(key string, r rawServer, s *Server) error {
 	if r.Webmail.set {
@@ -721,6 +755,10 @@ func buildServer(key string, r rawServer) (serverEntry, error) {
 	if err := buildWebmail(key, r, &e.server); err != nil {
 		return serverEntry{}, err
 	}
+	if e.server.Contacts, err = buildContacts(key+".contacts", r.Contacts); err != nil {
+		return serverEntry{}, err
+	}
+	e.server.AuthservID = strings.ToLower(strings.TrimSpace(r.AuthservID.val))
 	if e.server.Brand, err = buildBrand(key+".brand", e.domains[0].text, r.Brand); err != nil {
 		return serverEntry{}, err
 	}

@@ -342,6 +342,7 @@ describe('SettingsView routes (specs/020 R9, contracts/ui.md "Routes")', () => {
       'Filters',
       'Folders',
       'Notifications',
+      'Contacts',
       'Trusted senders',
       'Security',
     ])

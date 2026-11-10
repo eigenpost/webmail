@@ -163,6 +163,17 @@ servers:
         background: "#030303"
 ```
 
+A domain whose mail server keeps address books can say so, and contacts then live there, so phones
+see the same ones. Without it, Imapio keeps each person's contacts itself:
+
+```yaml
+servers:
+  - domains: ["example.org"]
+    contacts: {type: carddav, url: "https://mail.example.org/dav/card/"}
+    # The name the server signs its sender checks with, if not its IMAP host name.
+    authservId: "mail.example.org"
+```
+
 A brand shows on the sign-in page at its `webmail` address, in the app for people on its domains, and
 as the name on system mail about them. Restart to apply. An invalid brand stops the start and names
 the domain. A colour that would vanish against the page in light or dark mode uses the default there,

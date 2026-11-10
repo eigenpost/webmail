@@ -219,6 +219,9 @@ export interface BulkActionResponse {
 
 /** Mirrors `specs/011-review-fixes/contracts/error-codes.md`. */
 export type ApiErrorCode =
+  // Contacts
+  | 'contact_exists'
+  | 'contacts_unavailable'
   // Mail, folder, send, draft and Sieve routes
   | 'bad_request'
   | 'invalid_request'
@@ -535,6 +538,8 @@ export interface MessagePart {
 
 /** `GET .../messages/{uid}/structure`'s `200` body. */
 export interface MessageStructure {
+  /** The receiving server confirmed the sender's domain (specs/028); absent means no. */
+  senderVerified?: boolean
   headers: MessageStructureHeaders
   size: number
   /** Path of the text body to show, if any. */
@@ -619,3 +624,24 @@ export type AutoReply =
       /** On, but its first day is still ahead. */
       scheduled: boolean
     })
+
+/** One contact (specs/028 contracts/contacts.md). */
+export interface Contact {
+  id: string
+  name: string
+  addresses: string[]
+  note: string
+}
+
+/** Where the person's contacts are kept, and whether they can be reached now. */
+export interface ContactsSource {
+  kind: 'server' | 'imapio'
+  available: boolean
+  reason?: 'server_unreachable'
+}
+
+export interface ContactInput {
+  name: string
+  addresses: string[]
+  note: string
+}
