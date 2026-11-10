@@ -723,7 +723,7 @@ export function MessageView({
             onClose={onClose}
           />
           <MessageHeader
-            addContact
+            personMenu
             key={currentKey}
             subject={content.subject}
             from={content.headerFrom}

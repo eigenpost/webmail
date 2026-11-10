@@ -3,7 +3,7 @@
  *
  * On desktop (`mode: 'window'`) composes are tiles in the reading pane, laid out with the
  * open message by `lib/tiling.ts` (App gives each its `tile`): nothing floats or is
- * dragged. Minimise (or a click on the title bar) takes it out of the tiling into a bar
+ * dragged. Minimise takes it out of the tiling into a bar
  * along the pane's bottom edge (`bar`); Maximise gives it the whole pane. Esc minimises.
  * Dragging the title bar carries it out of the layout as a ghost that follows the pointer
  * (App re-tiles the rest and shows where it would land); letting go drops it there. Ctrl +
@@ -102,11 +102,9 @@ export function ComposeWindow({
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   useTileMotion(root, mode === 'window' && !minimised ? tile : null, animate)
-  // A drag ends in a click on the title bar; that click doesn't minimise.
-  const dragged = useRef(false)
 
   const titleBarProps: React.HTMLAttributes<HTMLDivElement> = {
-    className: maximised ? 'cursor-pointer select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
+    className: maximised ? 'select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
     onPointerDown: (event) => {
       if (maximised || event.button !== 0 || (event.target as HTMLElement).closest('button, a, input')) return
       drag.current = { x: event.clientX, y: event.clientY, moved: false }
@@ -131,16 +129,7 @@ export function ComposeWindow({
       event.currentTarget.releasePointerCapture(event.pointerId)
       if (!start.moved) return
       document.body.classList.remove('[&_iframe]:pointer-events-none')
-      dragged.current = true
       onDragEnd(event.clientX, event.clientY)
-    },
-    onClick: (event) => {
-      if (dragged.current) {
-        dragged.current = false
-        return
-      }
-      if ((event.target as HTMLElement).closest('button, a, input')) return
-      onMinimise()
     },
   }
 

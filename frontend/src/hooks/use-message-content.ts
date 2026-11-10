@@ -410,6 +410,7 @@ export function useMessageContent({
       body: quoted,
       ...(quote ? { quote } : {}),
       ...threadValues(original, 'reply'),
+      openedAs: mode,
     })
   }
 
@@ -446,6 +447,7 @@ export function useMessageContent({
       attachments: files,
       ...(quote ? { quote } : {}),
       ...threadValues(original, 'forward'),
+      openedAs: 'forward',
     })
     if (missing.length > 0) {
       report({
@@ -465,6 +467,7 @@ export function useMessageContent({
       subject: forwardSubject(original.subject),
       body: '',
       ...threadValues(original, 'forward'),
+      openedAs: 'forwardAttachment',
       attachOriginal: {
         folder,
         uid,

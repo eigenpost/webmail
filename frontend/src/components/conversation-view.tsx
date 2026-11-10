@@ -1196,14 +1196,15 @@ function ExpandedCard({
     >
       <div className="flex items-start gap-2 p-3">
         <MessageHeader
-            addContact
+          personMenu
+          card
           from={content.headerFrom}
           to={content.headerTo}
           cc={content.headerCc}
           date={content.rawDate}
           ownAddresses={ownAddresses}
           compact={compact}
-          onCollapse={onCollapse}
+          onCollapse={flat ? undefined : onCollapse}
         />
         <div role="toolbar" aria-label="Message actions" className="flex shrink-0 items-center gap-0.5">
           <ToolbarIconButton label="Reply" onClick={() => void content.reply('reply')} disabled={!loaded}>

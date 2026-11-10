@@ -23,7 +23,7 @@ import {
 } from '@/lib/api'
 import type { Contact, ContactsSource } from '@/lib/api-types'
 
-type Editing = { contact: Contact | null } | null
+export type Editing = { contact: Contact | null } | null
 
 function message(err: unknown): string {
   if (err instanceof ApiError && err.code === 'contact_exists') return 'That address is already in your contacts.'
@@ -187,7 +187,7 @@ export function ContactsSettingsSection() {
   )
 }
 
-function ContactDialog({
+export function ContactDialog({
   editing,
   onClose,
   onSaved,
