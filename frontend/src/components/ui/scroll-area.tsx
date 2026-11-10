@@ -33,7 +33,9 @@ function ScrollArea({
           viewportClassName
         )}
       >
-        {children}
+        {/* Content is what Base UI watches for size: without it the scrollbar keeps the
+            last measure when the content shrinks (an empty folder after a full one). */}
+        <ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />
       <ScrollAreaPrimitive.Corner />

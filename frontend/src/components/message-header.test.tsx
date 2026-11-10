@@ -49,7 +49,7 @@ describe('MessageHeader (spec 019 R6)', () => {
 
   it("names the person's own message `me` in a conversation card, the address kept", () => {
     const own: HeaderAddress = { name: 'Me Myself', email: 'me@example.com' }
-    renderHeader({ subject: undefined, from: [own], to: [alice], onCollapse: vi.fn() })
+    renderHeader({ subject: undefined, from: [own], to: [alice], onCollapse: vi.fn(), card: true })
     expect(screen.getByText('me')).toHaveAttribute('title', 'Me Myself <me@example.com>')
     fireEvent.click(screen.getByRole('button', { name: /to Alice/ }))
     expect(screen.getByText('Me Myself <me@example.com>')).toBeInTheDocument()
@@ -166,5 +166,19 @@ describe('MessageHeader recipients preference (spec 020 R11)', () => {
 
     expect(screen.getByRole('button', { expanded: false })).toBeInTheDocument()
     expect(screen.queryByText('carol@example.net', { exact: false })).not.toBeInTheDocument()
+  })
+
+  it('collapses a card from the chevron only, never from the name', () => {
+    const onCollapse = vi.fn()
+    renderHeader({ subject: undefined, onCollapse, card: true })
+    fireEvent.click(screen.getByText('Alice'))
+    expect(onCollapse).not.toHaveBeenCalled()
+    fireEvent.click(screen.getByRole('button', { name: 'Collapse' }))
+    expect(onCollapse).toHaveBeenCalledOnce()
+  })
+
+  it('offers no chevron when nothing collapses', () => {
+    renderHeader()
+    expect(screen.queryByRole('button', { name: 'Collapse' })).not.toBeInTheDocument()
   })
 })

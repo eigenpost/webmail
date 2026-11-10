@@ -128,6 +128,8 @@ describe('useDraftAutosave', () => {
     expect(saveDraft).toHaveBeenCalledTimes(1)
     expect(vi.mocked(replaceDraft).mock.calls.map((call) => call[1])).toEqual([10, 11])
     expect(result.current.draftUid()).toBe(12)
+    // A Drafts row can still show an older UID: each one the draft has had still counts.
+    expect(result.current.draftUids()).toEqual([10, 11, 12])
   })
 
   it('runs one save at a time; a change during it saves once it is done', async () => {

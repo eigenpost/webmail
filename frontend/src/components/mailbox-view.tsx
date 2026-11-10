@@ -67,6 +67,7 @@ import {
 import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
+import { sameOpener } from '@/lib/compose-opener'
 import { cn } from '@/lib/utils'
 import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
@@ -576,8 +577,9 @@ function MailboxView({
   /** Opens `row`'s draft in compose, unless compose already has it open. */
   function openDraft(row: ListRow) {
     go(listPath(), true)
+    // Its UID changes with each save, so an older one on the row still counts.
     for (const [id, handle] of composeHandles.current) {
-      if (handle.draftUid() === row.message.uid) {
+      if (handle.draftUids().includes(row.message.uid)) {
         focusCompose(id)
         return
       }
@@ -992,6 +994,13 @@ function MailboxView({
   }
 
   function openCompose(initialValues: ComposeInitialValues | undefined) {
+    // A message's Reply, Reply all, Forward and Forward as attachment each open one compose:
+    // pressing it again brings that one back rather than a second copy of the same email.
+    const open = sameOpener(sessions, initialValues)
+    if (open !== undefined) {
+      focusCompose(open.id)
+      return
+    }
     // Kept from the first compose only: a reply replacing an open draft returns to the
     // same place.
     if (!composing) {

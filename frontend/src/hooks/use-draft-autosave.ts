@@ -58,6 +58,8 @@ export interface DraftAutosave {
   pending: () => Promise<boolean> | null
   /** The saved draft's UID, if any. */
   draftUid: () => number | undefined
+  /** Every UID this compose's draft has had: a Drafts row can still show an older one. */
+  draftUids: () => number[]
   /** The account the saved draft is in: a send from another one saves there first. */
   draftAccount: () => string | undefined
   /** How a send names the attachments: kept part paths, and the items to upload. */
@@ -91,6 +93,7 @@ export function useDraftAutosave({
   const [state, setState] = useState<DraftSaveState>(initialDraftUid === undefined ? 'clean' : 'saved')
   const stateRef = useRef(state)
   const uid = useRef(initialDraftUid)
+  const pastUids = useRef(new Set(initialDraftUid === undefined ? [] : [initialDraftUid]))
   // Where the saved draft is: its account and folder (From can change, specs/021).
   const uidAccount = useRef<string | undefined>(initialDraftUid === undefined ? undefined : accountId)
   const uidFolder = useRef<string | undefined>(initialDraftFolder)
@@ -153,6 +156,7 @@ export function useDraftAutosave({
           ? await saveDraft(account, { ...message, keepAttachments: undefined })
           : await replaceDraft(account, uid.current, message)
       uid.current = saved.uid
+      pastUids.current.add(saved.uid)
       uidAccount.current = account
       uidFolder.current = saved.folder
       paths.current = matchPaths([...uploads, ...keep], saved.attachments)
@@ -260,5 +264,5 @@ export function useDraftAutosave({
 
   const pending = useCallback(() => inFlight.current, [])
 
-  return { state, changed, flush, pending, draftAccount: () => uidAccount.current, draftUid: () => uid.current, attachmentsForSend }
+  return { state, changed, flush, pending, draftAccount: () => uidAccount.current, draftUid: () => uid.current, draftUids: () => [...pastUids.current], attachmentsForSend }
 }

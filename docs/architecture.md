@@ -269,3 +269,17 @@ before choosing. Compose lists contacts before recent correspondents. A contact'
 only when `senderVerified`: the first `Authentication-Results` with a `Received` above it and the
 server's own name. Stalwart writes its `Received` and verdict above everything the sender wrote, keeps
 forged verdicts below them, and writes none for mail between its own mailboxes (checked on 0.16.14).
+
+## Header actions (spec 029)
+
+Each part of a message header does one thing: the sender's name opens the person menu
+(`person-menu.tsx`), the recipients line opens the details, and a chevron collapses a card only in a
+conversation of several. The menu's items mount only while it is open, so contacts and trusted senders
+load when someone looks, and the header renders without those providers in tests. Clicking the compose
+title bar does nothing; dragging it still moves the tile.
+
+A draft or a reply opens in one compose at most. Each compose remembers every UID its draft has had
+(`draftUids`), because a Drafts row can still show the one from before the last autosave. Reply, Reply
+all, Forward and Forward as attachment set `openedAs` with the message's `origin`; the same button on
+the same message brings that compose back instead of opening a second. A reply and a forward of one
+message are different emails, so both may be open.

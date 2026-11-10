@@ -3580,7 +3580,7 @@ describe('mail design pass (spec 019)', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       renderList()
 
-      const content = viewport().firstElementChild
+      const content = viewport().firstElementChild?.firstElementChild
       if (padded) expect(content).toHaveClass('pb-[calc(5.5rem+env(safe-area-inset-bottom))]')
       else expect(content?.className ?? '').not.toContain('pb-[')
     })

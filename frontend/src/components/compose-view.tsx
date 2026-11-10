@@ -95,6 +95,9 @@ export interface ComposeInitialValues {
   /** Forward as attachment: the original, attached server-side (never downloaded).
    * Shown as a chip named `filename`; removing the chip drops it. */
   attachOriginal?: OriginalAttachment
+  /** Which button on `origin`'s message opened this compose: that message and button open
+   * it only once. */
+  openedAs?: 'reply' | 'replyAll' | 'forward' | 'forwardAttachment'
   /** The original to quote in formatted compose, folded (specs/021 R3; a plain-text one
    * since specs/022); `body` keeps the plain-text quote for plain compose. */
   quote?: ComposeQuote
@@ -196,6 +199,8 @@ export interface ComposeHandle {
   flush: () => Promise<boolean>
   /** The UID of the draft this compose last saved, if any. */
   draftUid: () => number | undefined
+  /** Every UID its draft has had, the latest included. */
+  draftUids: () => number[]
 }
 
 const SAVE_STATUS: Partial<Record<string, string>> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved' }
@@ -696,7 +701,7 @@ export function ComposeView({
     ]
   }
 
-  useImperativeHandle(ref, () => ({ flush: autosave.flush, draftUid: autosave.draftUid }))
+  useImperativeHandle(ref, () => ({ flush: autosave.flush, draftUid: autosave.draftUid, draftUids: autosave.draftUids }))
 
   function handleAttachClick() {
     fileInputRef.current?.click()
