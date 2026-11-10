@@ -17,6 +17,16 @@ type imapHandlersConfig struct {
 	// previewParallelism says how many engines POST .../previews may use at
 	// once for an account; nil means one.
 	previewParallelism func(accountID string) int
+	// authservFor names the server whose sender verdicts count for an account; nil means none do.
+	authservFor func(r *http.Request, accountID string) string
+}
+
+// WithAuthservID lets message structures report senderVerified, against the name for(r, accountID)
+// gives the account's server.
+func WithAuthservID(for_ func(r *http.Request, accountID string) string) ImapHandlersOption {
+	return func(c *imapHandlersConfig) {
+		c.authservFor = for_
+	}
 }
 
 // WithPreviewParallelism lets POST .../previews fetch with up to

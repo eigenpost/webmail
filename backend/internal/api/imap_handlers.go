@@ -44,7 +44,7 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages", handleListMessages(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/previews", handleFetchPreviews(resolve, cfg.previewParallelism))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/parts/{partPath...}", handleFetchBodyPart(resolve))
-	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/structure", handleFetchStructure(resolve))
+	mux.HandleFunc("GET /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/structure", handleFetchStructure(resolve, cfg.authservFor))
 	mux.HandleFunc("PATCH /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/flags", handleSetFlags(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/messages/{uid}/move", handleMoveMessage(resolve))
 	mux.HandleFunc("GET /api/v1/accounts/{accountID}/search", handleSearch(resolve))
@@ -987,6 +987,8 @@ type structureResponse struct {
 	Text    string                  `json:"text,omitempty"`
 	HTML    string                  `json:"html,omitempty"`
 	Parts   []structurePartResponse `json:"parts"`
+	// SenderVerified: the receiving server confirmed the sender's domain (specs/028).
+	SenderVerified bool `json:"senderVerified,omitempty"`
 }
 
 type structureHeaders struct {
@@ -1040,7 +1042,7 @@ func newStructureResponse(st imap.MessageStructure) structureResponse {
 // (specs/017 contracts/message-parts.md). The optional uidValidity query
 // parameter is checked like the action routes' body field:
 // a mismatch is 409 uid_validity_changed.
-func handleFetchStructure(resolve ImapResolver) http.HandlerFunc {
+func handleFetchStructure(resolve ImapResolver, authservFor func(*http.Request, string) string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		folder := r.PathValue("folder")
 		uid, ok := parseUID(w, r)
@@ -1058,7 +1060,11 @@ func handleFetchStructure(resolve ImapResolver) http.HandlerFunc {
 				writeImapError(w, r, err)
 				return
 			}
-			writeJSON(w, http.StatusOK, newStructureResponse(st))
+			out := newStructureResponse(st)
+			if authservFor != nil {
+				out.SenderVerified = SenderVerified(st.ServerVerdict, authservFor(r, r.PathValue("accountID")), st.Headers.From)
+			}
+			writeJSON(w, http.StatusOK, out)
 		})
 	}
 }

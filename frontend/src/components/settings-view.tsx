@@ -33,6 +33,7 @@ import { NotificationSettingsSection } from '@/components/notification-settings-
 import { ReadingSettingsSection } from '@/components/reading-settings-section'
 import { SignaturesSettingsSection } from '@/components/signatures-settings-section'
 import { TrustedSendersSection } from '@/components/trusted-senders-section'
+import { ContactsSettingsSection } from '@/components/contacts-settings-section'
 import { SecuritySettings } from '@/components/security-settings'
 import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
@@ -42,7 +43,7 @@ type SettingsTab =
   | 'appearance'
   | 'reading'
   | 'actions'
-  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'trusted-senders' | 'security' | 'recovery' | 'invitations'
+  | 'accounts' | 'signatures' | 'auto-reply' | 'filters' | 'folders' | 'notifications' | 'contacts' | 'trusted-senders' | 'security' | 'recovery' | 'invitations'
 
 export function SettingsView() {
   const { session } = useSession()
@@ -61,6 +62,7 @@ export function SettingsView() {
     { id: 'filters', label: 'Filters' },
     { id: 'folders', label: 'Folders' },
     { id: 'notifications', label: 'Notifications' },
+    { id: 'contacts', label: 'Contacts' },
     { id: 'trusted-senders', label: 'Trusted senders' },
     { id: 'security', label: 'Security' },
     ...(isAdministrator
@@ -104,7 +106,8 @@ export function SettingsView() {
                   aria-current={tab === t.id ? 'page' : undefined}
                   className={cn(
                     'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm whitespace-nowrap hover:bg-muted',
-                    tab === t.id && 'bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)]',
+                    tab === t.id &&
+                      'rounded-l-none bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)]',
                   )}
                 >
                   {t.label}
@@ -124,6 +127,7 @@ export function SettingsView() {
           {tab === 'filters' && <FilterSettingsSection />}
           {tab === 'folders' && <FolderSettingsSection />}
           {tab === 'notifications' && <NotificationSettingsSection />}
+          {tab === 'contacts' && <ContactsSettingsSection />}
           {tab === 'trusted-senders' && <TrustedSendersSection />}
           {tab === 'security' && <SecuritySettings />}
           {tab === 'invitations' && isAdministrator && <InvitationsSection />}

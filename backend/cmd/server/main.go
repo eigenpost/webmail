@@ -256,6 +256,18 @@ func main() {
 		mux.Handle("POST /api/v1/trusted-senders", trustedSendersHandler)
 		mux.Handle("DELETE /api/v1/trusted-senders/{address}", trustedSendersHandler)
 
+		// --- Contacts ---
+		//
+		// Per signed-in User, like trusted senders: the address book is the person's own.
+		contactsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewContactsHandlers(contactsSource(operatorConfig, store, encryptor, dbPool)))
+		for _, route := range []string{
+			"GET /api/v1/contacts/source", "GET /api/v1/contacts", "POST /api/v1/contacts",
+			"PUT /api/v1/contacts/{id}", "DELETE /api/v1/contacts/{id}",
+			"POST /api/v1/contacts/import", "GET /api/v1/contacts/export",
+		} {
+			mux.Handle(route, contactsHandler)
+		}
+
 		// --- Signatures ---
 		//
 		// Per signed-in User like trusted senders: RequireAccessToken alone,
@@ -362,6 +374,9 @@ func main() {
 		var imapOpts []api.ImapHandlersOption
 		if imapPool != nil {
 			imapOpts = append(imapOpts, api.WithPreviewParallelism(api.PoolPreviewParallelism(imapPool)))
+		}
+		if store != nil {
+			imapOpts = append(imapOpts, api.WithAuthservID(authservFor(operatorConfig, store)))
 		}
 		mux.Handle("/api/v1/accounts/", requireAuth(api.NewImapHandlers(resolveIMAPEngine, imapOpts...)))
 

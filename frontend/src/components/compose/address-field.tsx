@@ -9,7 +9,8 @@
 import { useMemo, useRef, useState, type Ref } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
 import { XIcon } from 'lucide-react'
-import type { Correspondent } from '@/lib/api-types'
+import type { Contact, Correspondent } from '@/lib/api-types'
+import { ContactsPicker } from '@/components/compose/contacts-picker'
 import { formatAddress, formatAddressList, parseAddressList, type Address } from '@/lib/reply'
 import { suggest } from '@/hooks/use-correspondents'
 import { cn } from '@/lib/utils'
@@ -23,6 +24,9 @@ export interface AddressFieldProps {
   disabled?: boolean
   inputRef?: Ref<HTMLInputElement>
   className?: string
+  /** With these, a contacts button at the end of the field; `label` names it. */
+  contacts?: Contact[]
+  label?: string
 }
 
 const sameAddress = (a: Address, b: Address) => a.email.toLowerCase() === b.email.toLowerCase()
@@ -32,7 +36,17 @@ function addressesIn(text: string): Address[] {
   return parseAddressList(text).filter((address) => address.email.includes('@'))
 }
 
-export function AddressField({ id, defaultValue, onChange, correspondents, disabled, inputRef, className }: AddressFieldProps) {
+export function AddressField({
+  id,
+  defaultValue,
+  onChange,
+  correspondents,
+  disabled,
+  inputRef,
+  className,
+  contacts,
+  label = 'To',
+}: AddressFieldProps) {
   const [chips, setChips] = useState<Address[]>(() => addressesIn(defaultValue))
   const [pending, setPending] = useState('')
   const [open, setOpen] = useState(false)
@@ -107,7 +121,10 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
     }
   }
 
+  const chosen = useMemo(() => new Set(chips.map((chip) => chip.email.toLowerCase())), [chips])
+
   return (
+    <>
     <Combobox.Root<Address, true>
       multiple
       items={items}
@@ -136,7 +153,7 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
     >
       <Combobox.Chips
         className={cn(
-          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 rounded-lg border border-input bg-transparent px-1.5 py-1 text-sm focus-within:border-ring focus-within:ring-2 focus-within:ring-ring dark:bg-input/30 pointer-coarse:min-h-11',
+          'flex min-h-8 min-w-0 flex-1 flex-wrap items-center gap-1 bg-transparent py-1 text-sm pointer-coarse:min-h-11',
           className,
         )}
       >
@@ -183,5 +200,18 @@ export function AddressField({ id, defaultValue, onChange, correspondents, disab
         </Combobox.Positioner>
       </Combobox.Portal>
     </Combobox.Root>
+    {contacts && (
+      <ContactsPicker
+        field={label}
+        contacts={contacts}
+        chosen={chosen}
+        disabled={disabled}
+        onAdd={(added) => {
+          const fresh = added.filter((address) => !chips.some((chip) => sameAddress(chip, address)))
+          update([...latestChips.current, ...fresh], pending)
+        }}
+      />
+    )}
+    </>
   )
 }

@@ -1196,6 +1196,7 @@ function ExpandedCard({
     >
       <div className="flex items-start gap-2 p-3">
         <MessageHeader
+            addContact
           from={content.headerFrom}
           to={content.headerTo}
           cc={content.headerCc}

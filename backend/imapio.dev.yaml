@@ -19,6 +19,9 @@ servers:
     webmail: "http://127.0.0.1:8080"
     brand: {name: "Example Co", logo: "dev-brand.svg", accent: "#008579", radius: "0.375rem", surfaces: {background: "#030303", card: "#0c1110", sidebar: "#050a09", muted: "#181c1b", highlight: "#009a8d", foreground: "#e8e8e8", mutedForeground: "#949494", sidebarForeground: "#b0b0b0", border: "#222827", input: "#2b3230"}}
     manage: {type: stalwart, url: "http://stalwart:8080/jmap/", invitations: true}
+    # Its address book, so contacts live on the server (specs/028).
+    contacts: {type: carddav, url: "http://stalwart:8080/dav/card/"}
+    authservId: "mail.example.org"
 
 # Imapio's own mail (reset and confirmation links) goes through Greenmail, so it is read by
 # signing in as test@example.com. Use that as the recovery address.

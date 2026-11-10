@@ -19,6 +19,10 @@ import (
 // GET .../messages/{uid}/structure.
 type MessageStructure struct {
 	Headers MessageHeaders
+	// ServerVerdict is the receiving server's Authentication-Results: the first one, and only when a
+	// Received comes before it. A sender can't write above the server's own Received line, so anything
+	// they forge never lands here. Empty for mail without one, such as mail between two mailboxes.
+	ServerVerdict string
 	// Size is the message's RFC822.SIZE.
 	Size int64
 	// Text and HTML are the paths of the parts to show, "" when there is
@@ -141,9 +145,10 @@ func buildStructure(b *imapclient.FetchMessageBuffer) MessageStructure {
 	}
 
 	out := MessageStructure{
-		Headers: parseMessageHeaders(header),
-		Size:    b.RFC822Size,
-		Parts:   []MessagePart{},
+		Headers:       parseMessageHeaders(header),
+		ServerVerdict: serverVerdict(header),
+		Size:          b.RFC822Size,
+		Parts:         []MessagePart{},
 	}
 	parts, text, html := classifyParts(b.BodyStructure)
 	out.Text, out.HTML = text, html
@@ -520,4 +525,44 @@ func parseMessageHeaders(raw []byte) MessageHeaders {
 		ReplyTo:    get("reply-to"),
 		Bcc:        get("bcc"),
 	}
+}
+
+// serverVerdict returns the first Authentication-Results value in raw, if a Received comes before it.
+func serverVerdict(raw []byte) string {
+	received := false
+	var name string
+	var value strings.Builder
+	finish := func() (string, bool) {
+		if name == "authentication-results" {
+			return strings.Join(strings.Fields(value.String()), " "), true
+		}
+		return "", false
+	}
+	for _, line := range strings.Split(strings.ReplaceAll(string(raw), "\r\n", "\n"), "\n") {
+		if line != "" && (line[0] == ' ' || line[0] == '\t') {
+			value.WriteString(" " + strings.TrimSpace(line))
+			continue
+		}
+		if verdict, done := finish(); done {
+			if received {
+				return verdict
+			}
+			return ""
+		}
+		key, rest, ok := strings.Cut(line, ":")
+		if !ok {
+			name = ""
+			continue
+		}
+		name = strings.ToLower(strings.TrimSpace(key))
+		value.Reset()
+		value.WriteString(strings.TrimSpace(rest))
+		if name == "received" {
+			received = true
+		}
+	}
+	if verdict, done := finish(); done && received {
+		return verdict
+	}
+	return ""
 }

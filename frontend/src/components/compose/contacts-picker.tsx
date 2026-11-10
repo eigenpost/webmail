@@ -1,0 +1,148 @@
+/**
+ * The contacts button at the end of a To, Cc or Bcc row (specs/028): search, tick several, Add.
+ * People already in the field show ticked and can't be added twice.
+ */
+import { useId, useMemo, useState } from 'react'
+import { BookUserIcon, CheckIcon } from 'lucide-react'
+import { Button } from '@/components/ui/button'
+import { Input } from '@/components/ui/input'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import type { Contact } from '@/lib/api-types'
+import type { Address } from '@/lib/reply'
+import { cn } from '@/lib/utils'
+
+export interface ContactsPickerProps {
+  /** Which field it adds to, for its name: "To", "Cc" or "Bcc". */
+  field: string
+  contacts: Contact[]
+  /** Addresses already in the field, lower-cased. */
+  chosen: ReadonlySet<string>
+  onAdd: (addresses: Address[]) => void
+  disabled?: boolean
+}
+
+export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: ContactsPickerProps) {
+  const [open, setOpen] = useState(false)
+  const [query, setQuery] = useState('')
+  const [ticked, setTicked] = useState<Map<string, Address>>(new Map())
+  const listId = useId()
+
+  // One entry per address, so a contact with two addresses offers both.
+  const entries = useMemo(() => {
+    const q = query.trim().toLowerCase()
+    return contacts.flatMap((contact) =>
+      contact.addresses
+        .filter((address) => !q || contact.name.toLowerCase().includes(q) || address.includes(q))
+        .map((address) => ({ key: `${contact.id}:${address}`, name: contact.name, email: address })),
+    )
+  }, [contacts, query])
+
+  function toggle(entry: { name: string; email: string }) {
+    if (chosen.has(entry.email)) return
+    setTicked((previous) => {
+      const next = new Map(previous)
+      if (next.has(entry.email)) next.delete(entry.email)
+      else next.set(entry.email, { name: entry.name, email: entry.email })
+      return next
+    })
+  }
+
+  function close(nextOpen: boolean) {
+    setOpen(nextOpen)
+    if (!nextOpen) {
+      setQuery('')
+      setTicked(new Map())
+    }
+  }
+
+  return (
+    <Popover open={open} onOpenChange={close}>
+      <PopoverTrigger
+        render={
+          <Button
+            type="button"
+            variant="ghost"
+            size="icon-xs"
+            disabled={disabled}
+            aria-label={`Add from contacts to ${field}`}
+            title="Contacts"
+            className="shrink-0 text-muted-foreground hover:text-foreground"
+          />
+        }
+      >
+        <BookUserIcon />
+      </PopoverTrigger>
+      <PopoverContent className="flex w-80 flex-col gap-2 p-2">
+        <Input
+          autoFocus
+          type="search"
+          aria-label="Search contacts"
+          aria-controls={listId}
+          placeholder="Search"
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          onKeyDown={(event) => {
+            if (event.key === 'Enter') {
+              event.preventDefault()
+              if (ticked.size > 0) {
+                onAdd([...ticked.values()])
+                close(false)
+              }
+            }
+          }}
+        />
+        {contacts.length === 0 ? (
+          <p className="px-1 py-2 text-sm text-muted-foreground">No contacts yet.</p>
+        ) : (
+          <ul id={listId} aria-label="Contacts" className="flex max-h-72 flex-col overflow-y-auto">
+            {entries.map((entry) => {
+              const already = chosen.has(entry.email)
+              const isTicked = already || ticked.has(entry.email)
+              return (
+                <li key={entry.key}>
+                  <button
+                    type="button"
+                    role="checkbox"
+                    aria-checked={isTicked}
+                    aria-disabled={already}
+                    onClick={() => toggle(entry)}
+                    className={cn(
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted',
+                      already && 'opacity-60',
+                    )}
+                  >
+                    <span
+                      aria-hidden
+                      className={cn(
+                        'flex size-4 shrink-0 items-center justify-center rounded border',
+                        isTicked && 'border-primary bg-primary text-primary-foreground',
+                      )}
+                    >
+                      {isTicked && <CheckIcon className="size-3" />}
+                    </span>
+                    <span className="flex min-w-0 flex-col">
+                      <span className="truncate font-medium">{entry.name || entry.email}</span>
+                      {entry.name && <span className="truncate text-xs text-muted-foreground">{entry.email}</span>}
+                    </span>
+                  </button>
+                </li>
+              )
+            })}
+            {entries.length === 0 && <li className="px-2 py-1.5 text-sm text-muted-foreground">No matches</li>}
+          </ul>
+        )}
+        <Button
+          type="button"
+          size="sm"
+          disabled={ticked.size === 0}
+          onClick={() => {
+            onAdd([...ticked.values()])
+            close(false)
+          }}
+        >
+          {ticked.size > 1 ? `Add ${ticked.size}` : 'Add'}
+        </Button>
+      </PopoverContent>
+    </Popover>
+  )
+}
