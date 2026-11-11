@@ -1,4 +1,4 @@
-import { render, screen, waitFor, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { describe, expect, it, vi } from 'vitest'
 import { AddressField } from '@/components/compose/address-field'
@@ -27,6 +27,14 @@ function setup(defaultValue = '', correspondents = PEOPLE) {
 const chips = () => screen.queryAllByRole('button', { name: /^Remove / }).map((button) => button.getAttribute('aria-label'))
 
 describe('AddressField', () => {
+  it('puts a chip back into the field as text from its menu’s Edit address', async () => {
+    const { input } = setup('Bob <bob@example.org>, carol@example.net')
+    fireEvent.contextMenu(screen.getByText('Bob'))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Edit address' }))
+    expect(chips()).toEqual(['Remove carol@example.net'])
+    expect(input).toHaveValue('Bob <bob@example.org>')
+  })
+
   it('starts with a chip per address in its default value', () => {
     setup('Bob <bob@example.org>, carol@example.net')
     expect(chips()).toEqual(['Remove bob@example.org', 'Remove carol@example.net'])
