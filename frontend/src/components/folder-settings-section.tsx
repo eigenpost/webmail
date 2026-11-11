@@ -52,27 +52,10 @@
  * would wrongly read "off".
  */
 import { cn } from '@/lib/utils'
-import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
-import {
-  AlertDialog,
-  AlertDialogAction,
-  AlertDialogCancel,
-  AlertDialogContent,
-  AlertDialogDescription,
-  AlertDialogFooter,
-  AlertDialogHeader,
-  AlertDialogTitle,
-} from '@/components/ui/alert-dialog'
+import { useEffect, useId, useRef, useState } from 'react'
 import { Button } from '@/components/ui/button'
-import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import {
-  Dialog,
-  DialogContent,
-  DialogFooter,
-  DialogHeader,
-  DialogTitle,
-} from '@/components/ui/dialog'
-import { Input } from '@/components/ui/input'
+import { ActionMenu } from '@/components/action-menu'
+import { folderLabel, folderMenuGroups, isSystemFolder, useFolderDialogs } from '@/components/folder-dialogs'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -83,24 +66,16 @@ import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
-import { folderDisplayName, folderEmpties, folderRole, type FolderRole } from '@/lib/folder-role'
+import { folderEmpties } from '@/lib/folder-role'
 import { formatMessages } from '@/lib/format-count'
-import type { AccountListItem, Folder, SpecialFolders } from '@/lib/api-types'
+import type { AccountListItem } from '@/lib/api-types'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
  * for the known gap on servers that never report it. */
 const SUBSCRIBED_ATTRIBUTE = '\\Subscribed'
 
-const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'])
 
 /** Inbox, Sent, Drafts, Trash, Junk and Archive; see this file's top comment. */
-function isSystemFolder(folder: Folder, specialFolders: SpecialFolders | null): boolean {
-  const role = folderRole(folder.name, folder.attributes)
-  if (role !== null && SYSTEM_ROLES.has(role)) return true
-  if (!specialFolders) return false
-  return folder.name === specialFolders.trash || folder.name === specialFolders.archive
-}
-
 /** Rows each account's list had when last shown, for the skeleton. */
 const lastFolderCount = new Map<string, number>()
 /** Quiet until the row is pointed at or focused; always there on touch. */
@@ -108,10 +83,6 @@ const ROW_ACTIONS =
   'flex shrink-0 items-center gap-1 transition-opacity pointer-fine:opacity-0 pointer-fine:group-hover/folder:opacity-100 pointer-fine:group-focus-within/folder:opacity-100'
 
 const DEFAULT_SKELETON_ROWS = 6
-
-function displayName(folder: Folder): string {
-  return folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))
-}
 
 function accountLabel(account: AccountListItem): string {
   return account.address ?? account.imapUsername
@@ -146,64 +117,14 @@ export function FolderSettingsSection() {
   const notify = useNotify()
   const addFolderRef = useRef<HTMLButtonElement>(null)
 
-  const [addOpen, setAddOpen] = useState(false)
-  const [newFolderName, setNewFolderName] = useState('')
-  const [renameTarget, setRenameTarget] = useState<string | null>(null)
-  const [renameValue, setRenameValue] = useState('')
-  const [deleteTarget, setDeleteTarget] = useState<string | null>(null)
-  // The folder Delete all / Empty is confirming.
-  const [deleteAllTarget, setDeleteAllTarget] = useState<string | null>(null)
-  const deleteAllFolder = folders?.find((folder) => folder.name === deleteAllTarget) ?? null
-  const deleteFolderEntry = folders?.find((folder) => folder.name === deleteTarget)
-  const deleteLabel = deleteFolderEntry ? displayName(deleteFolderEntry) : deleteTarget
-
-  function closeAddDialog(open: boolean) {
-    setAddOpen(open)
-    if (!open) {
-      setNewFolderName('')
-      actions.reset()
-    }
-  }
-
-  async function handleCreateSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    const outcome = await actions.createFolder('', newFolderName.trim())
-    if (outcome.ok) closeAddDialog(false)
-  }
-
-  function openRenameDialog(folder: Folder) {
-    actions.reset()
-    setRenameTarget(folder.name)
-    setRenameValue(folder.name)
-  }
-
-  function closeRenameDialog(open: boolean) {
-    if (!open) {
-      setRenameTarget(null)
-      setRenameValue('')
-      actions.reset()
-    }
-  }
-
-  async function handleRenameSubmit(event: FormEvent<HTMLFormElement>) {
-    event.preventDefault()
-    if (renameTarget === null) return
-    const outcome = await actions.renameFolder(renameTarget, renameValue.trim())
-    if (outcome.ok) closeRenameDialog(false)
-  }
-
-  function closeDeleteDialog(open: boolean) {
-    if (!open) {
-      setDeleteTarget(null)
-      actions.reset()
-    }
-  }
-
-  async function handleDeleteConfirm() {
-    if (deleteTarget === null) return
-    const outcome = await actions.deleteFolder(deleteTarget)
-    if (outcome.ok) closeDeleteDialog(false)
-  }
+  const dialogs = useFolderDialogs({
+    accountId,
+    folders,
+    specialFolders,
+    actions,
+    refetch,
+    focusAfterDeleted: addFolderRef,
+  })
 
   async function handleSubscribedChange(name: string, subscribed: boolean) {
     const startedAt = Date.now()
@@ -216,24 +137,6 @@ export function FolderSettingsSection() {
       startedAt,
     })
   }
-
-  const createPending = actions.state.status === 'pending' && actions.state.kind === 'create'
-  const createError =
-    actions.state.status === 'error' && actions.state.kind === 'create' ? actions.state.message : null
-
-  const renamePending =
-    actions.state.status === 'pending' && actions.state.kind === 'rename' && actions.state.folder === renameTarget
-  const renameError =
-    actions.state.status === 'error' && actions.state.kind === 'rename' && actions.state.folder === renameTarget
-      ? actions.state.message
-      : null
-
-  const deletePending =
-    actions.state.status === 'pending' && actions.state.kind === 'delete' && actions.state.folder === deleteTarget
-  const deleteError =
-    actions.state.status === 'error' && actions.state.kind === 'delete' && actions.state.folder === deleteTarget
-      ? actions.state.message
-      : null
 
   return (
     <div className="flex flex-col gap-4">
@@ -299,26 +202,27 @@ export function FolderSettingsSection() {
                 const switchId = `${formId}-subscribed-${index}`
                 const nameId = `${formId}-folder-${index}`
                 const subscribedLabelId = `${switchId}-label`
-                const label = displayName(folder)
+                const label = folderLabel(folder)
                 const empties = folderEmpties(folder, specialFolders)
                 const deleteAllButton = (
                   <Button
                     type="button"
                     variant="ghost"
                     size="sm"
-                    onClick={() => setDeleteAllTarget(folder.name)}
+                    onClick={() => dialogs.deleteAll(folder.name)}
                     disabled={rowPending || folder.exists === 0}
                     aria-label={empties ? `Empty ${label}` : `Delete all in ${label}`}
-                    // One width for both words, so the counts line up down the list.
-                    className="min-w-22 hover:text-destructive"
+                    // One width for both labels, so the counts line up down the list. Red only
+                    // for Empty, which can't be undone.
+                    className={cn('min-w-28', empties && 'hover:text-destructive')}
                   >
-                    {empties ? 'Empty…' : 'Delete all…'}
+                    {empties ? `Empty ${label}…` : 'Delete all…'}
                   </Button>
                 )
 
                 return (
+                  <ActionMenu key={folder.name} groups={folderMenuGroups(folder, specialFolders, dialogs, rowPending)}>
                   <li
-                    key={folder.name}
                     className="group/folder grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-1.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/40 sm:flex"
                   >
                     <div className="flex min-w-0 flex-col sm:contents">
@@ -359,141 +263,42 @@ export function FolderSettingsSection() {
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => openRenameDialog(folder)}
+                          onClick={() => dialogs.rename(folder)}
                           disabled={rowPending}
                           aria-label={`Rename ${label}`}
                         >
-                          Rename
+                          Rename…
                         </Button>
                         {deleteAllButton}
                         <Button
                           type="button"
                           variant="ghost"
                           size="sm"
-                          onClick={() => setDeleteTarget(folder.name)}
+                          onClick={() => dialogs.remove(folder.name)}
                           disabled={rowPending}
                           aria-label={`Delete folder ${label}`}
                           className="hover:text-destructive"
                         >
-                          Delete…
+                          Delete folder…
                         </Button>
                       </div>
                     )}
                   </li>
+                  </ActionMenu>
                 )
               })}
               {folders.length === 0 && <li className="text-sm text-muted-foreground">No folders yet.</li>}
             </ul>
           )}
 
-          <Button ref={addFolderRef} type="button" variant="outline" onClick={() => setAddOpen(true)} className="self-start">
-            Add folder
+          <Button ref={addFolderRef} type="button" variant="outline" onClick={dialogs.create} className="self-start">
+            New folder…
           </Button>
         </>
       )}
 
-      <Dialog open={addOpen} onOpenChange={closeAddDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Add folder</DialogTitle>
-          </DialogHeader>
-          {createError && (
-            <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-              {createError}
-            </div>
-          )}
-          <form
-            id={`${formId}-create`}
-            className="flex flex-col gap-4"
-            onSubmit={(event) => void handleCreateSubmit(event)}
-          >
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-create-name`}>Name</Label>
-              <Input
-                id={`${formId}-create-name`}
-                required
-                autoFocus
-                value={newFolderName}
-                onChange={(event) => setNewFolderName(event.target.value)}
-                disabled={createPending}
-              />
-            </div>
-          </form>
-          <DialogFooter>
-            <Button type="submit" form={`${formId}-create`} disabled={createPending}>
-              {createPending ? 'Creating…' : 'Create folder'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
 
-      <Dialog open={renameTarget !== null} onOpenChange={closeRenameDialog}>
-        <DialogContent>
-          <DialogHeader>
-            <DialogTitle>Rename folder</DialogTitle>
-          </DialogHeader>
-          {renameError && (
-            <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-              {renameError}
-            </div>
-          )}
-          <form
-            id={`${formId}-rename`}
-            className="flex flex-col gap-4"
-            onSubmit={(event) => void handleRenameSubmit(event)}
-          >
-            <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-rename-name`}>New name</Label>
-              <Input
-                id={`${formId}-rename-name`}
-                required
-                autoFocus
-                value={renameValue}
-                onChange={(event) => setRenameValue(event.target.value)}
-                disabled={renamePending}
-              />
-            </div>
-          </form>
-          <DialogFooter>
-            <Button type="submit" form={`${formId}-rename`} disabled={renamePending}>
-              {renamePending ? 'Saving…' : 'Save'}
-            </Button>
-          </DialogFooter>
-        </DialogContent>
-      </Dialog>
-
-      <DeleteAllDialog
-        open={deleteAllFolder !== null}
-        onOpenChange={(open) => {
-          if (!open) setDeleteAllTarget(null)
-        }}
-        accountId={accountId}
-        folder={deleteAllFolder}
-        specialFolders={specialFolders}
-        onDeleted={refetch}
-        onFoldersChanged={refetch}
-        focusAfterDeleted={addFolderRef}
-      />
-
-      <AlertDialog open={deleteTarget !== null} onOpenChange={closeDeleteDialog}>
-        <AlertDialogContent>
-          <AlertDialogHeader>
-            <AlertDialogTitle>Delete &quot;{deleteLabel}&quot;?</AlertDialogTitle>
-            <AlertDialogDescription>Its messages are deleted too. This can&apos;t be undone.</AlertDialogDescription>
-          </AlertDialogHeader>
-          {deleteError && (
-            <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-              {deleteError}
-            </div>
-          )}
-          <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletePending}>Cancel</AlertDialogCancel>
-            <AlertDialogAction variant="destructive" disabled={deletePending} onClick={() => void handleDeleteConfirm()}>
-              {deletePending ? 'Deleting…' : 'Delete'}
-            </AlertDialogAction>
-          </AlertDialogFooter>
-        </AlertDialogContent>
-      </AlertDialog>
+      {dialogs.dialogs}
     </div>
   )
 }

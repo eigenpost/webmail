@@ -8,7 +8,10 @@
  */
 import { useMemo, useRef, useState, type Ref } from 'react'
 import { Combobox } from '@base-ui/react/combobox'
-import { XIcon } from 'lucide-react'
+import { CopyIcon, PencilIcon, UserPlusIcon, XIcon } from 'lucide-react'
+import { ActionMenu } from '@/components/action-menu'
+import { useAddContact } from '@/hooks/use-add-contact'
+import { useCopyText } from '@/hooks/use-copy-text'
 import type { Contact, Correspondent } from '@/lib/api-types'
 import { ContactsPicker } from '@/components/compose/contacts-picker'
 import { formatAddress, formatAddressList, parseAddressList, type Address } from '@/lib/reply'
@@ -47,6 +50,8 @@ export function AddressField({
   contacts,
   label = 'To',
 }: AddressFieldProps) {
+  const addContact = useAddContact()
+  const copyAddress = useCopyText()
   const [chips, setChips] = useState<Address[]>(() => addressesIn(defaultValue))
   const [pending, setPending] = useState('')
   const [open, setOpen] = useState(false)
@@ -81,6 +86,15 @@ export function AddressField({
     update([...chips, ...added], '')
     setOpen(false)
     return true
+  }
+
+  /** Edit: the chip goes back into the field as text, to change and commit again. */
+  function editChip(chip: Address) {
+    update(
+      chips.filter((other) => other !== chip),
+      formatAddress(chip),
+    )
+    requestAnimationFrame(() => document.getElementById(id)?.focus())
   }
 
   function pick(address: Address) {
@@ -158,8 +172,20 @@ export function AddressField({
         )}
       >
         {chips.map((chip) => (
-          <Combobox.Chip
+          <ActionMenu
             key={chip.email.toLowerCase()}
+            groups={[
+              [
+                { id: 'copy', label: 'Copy address', icon: <CopyIcon />, run: () => void copyAddress(chip.email) },
+                { id: 'edit', label: 'Edit address', icon: <PencilIcon />, run: () => editChip(chip) },
+                ...(addContact && contacts && !contacts.some((contact) => contact.addresses.includes(chip.email.toLowerCase()))
+                  ? [{ id: 'add', label: 'Add to contacts', icon: <UserPlusIcon />, run: () => void addContact(chip) }]
+                  : []),
+              ],
+              [{ id: 'remove', label: 'Remove', icon: <XIcon />, run: () => update(chips.filter((other) => other !== chip), pending) }],
+            ]}
+          >
+          <Combobox.Chip
             className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pr-0.5 pl-2 text-xs"
             title={chip.email}
           >
@@ -171,6 +197,7 @@ export function AddressField({
               <XIcon className="size-3" />
             </Combobox.ChipRemove>
           </Combobox.Chip>
+          </ActionMenu>
         ))}
         <Combobox.Input
           id={id}

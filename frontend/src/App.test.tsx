@@ -2586,14 +2586,14 @@ describe('App compose tiles (spec 021 R9)', () => {
     await waitFor(() => expect(screen.queryByDisplayValue('Plan')).not.toBeInTheDocument())
   })
 
-  it('Maximise toggles to Restore', async () => {
+  it('Full size toggles to Exit full size', async () => {
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
     const pane = await openNew('Plan')
 
-    fireEvent.click(within(pane).getByRole('button', { name: 'Maximise' }))
+    fireEvent.click(within(pane).getByRole('button', { name: 'Full size' }))
 
-    expect(within(pane).getByRole('button', { name: 'Restore' })).toBeInTheDocument()
+    expect(within(pane).getByRole('button', { name: 'Exit full size' })).toBeInTheDocument()
   })
 
   it('Ctrl+Enter sends', async () => {

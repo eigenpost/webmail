@@ -158,7 +158,7 @@ export function FilterEditor({
           disabled={isNew || active || deleting || anyOperationInFlight}
           onClick={() => setConfirmDelete(true)}
         >
-          {deleting ? 'Deleting…' : 'Delete'}
+          {deleting ? 'Deleting…' : 'Delete…'}
         </Button>
       </div>
 

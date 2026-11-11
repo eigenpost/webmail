@@ -674,7 +674,7 @@ describe('MessageList', () => {
       expect(screen.queryAllByRole('button', { name: 'Delete' })).toHaveLength(0)
       pressOnOpenRow('#')
 
-      await userEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+      await userEvent.click(await screen.findByRole('button', { name: 'Delete forever' }))
       await waitFor(() => expect(mockedPermanentlyDeleteMessage).toHaveBeenCalledWith('test', 10, 7))
       expect(mockedMoveMessage).not.toHaveBeenCalled()
       await waitFor(() => expect(screen.getByRole('status')).toHaveTextContent(/^Deleted/))
@@ -1154,7 +1154,7 @@ describe('MessageList', () => {
       first.focus()
       pressShortcut(first, '#')
 
-      expect(await screen.findByText('Permanently delete this message?')).toBeInTheDocument()
+      expect(await screen.findByText('Delete this message forever?')).toBeInTheDocument()
       expect(mockedMoveMessage).not.toHaveBeenCalled()
     })
 
@@ -1336,7 +1336,7 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' }))
-      const markReadButton = screen.getByRole('button', { name: 'Mark read' })
+      const markReadButton = screen.getByRole('button', { name: 'Mark as read' })
       const cluster = markReadButton.parentElement as HTMLElement
       // Every button in the toolbar gets a real gap between it and its neighbors —
       // not just touching icons — so the group never reads as cramped/overlapping.
@@ -1881,7 +1881,7 @@ describe('MessageList', () => {
       { name: 'Trash', delimiter: '/', attributes: [], uidValidity: 4, exists: 2, unseen: 0, uidNext: 10 },
     ]
 
-    it('shows "Empty…" only while viewing the folder specialFolders.trash resolves to', () => {
+    it('shows "Empty Trash…" only while viewing the folder specialFolders.trash resolves to', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       const { rerender } = render(
@@ -1894,7 +1894,7 @@ describe('MessageList', () => {
           folders={trashFolders}
         />,
       )
-      expect(screen.queryByRole('button', { name: 'Empty…' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Empty .+…$/ })).not.toBeInTheDocument()
 
       rerender(
         <MessageList
@@ -1906,7 +1906,7 @@ describe('MessageList', () => {
           folders={trashFolders}
         />,
       )
-      expect(screen.getByRole('button', { name: 'Empty…' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: /^Empty .+…$/ })).toBeInTheDocument()
     })
 
     it('empties trash on confirm with the folder snapshot, and does nothing on cancel', async () => {
@@ -1928,7 +1928,7 @@ describe('MessageList', () => {
 
       expect(screen.getByText('Newest')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Empty .+…$/ }))
       expect(await screen.findByText('Empty Trash?')).toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
@@ -1936,7 +1936,7 @@ describe('MessageList', () => {
       expect(mockedDeleteAll).not.toHaveBeenCalled()
       expect(screen.getByText('Newest')).toBeInTheDocument()
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Empty .+…$/ }))
       const dialog = await screen.findByRole('alertdialog')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
 
@@ -1962,7 +1962,7 @@ describe('MessageList', () => {
         />,
       )
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Empty .+…$/ }))
       const dialog = await screen.findByRole('alertdialog')
       fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
 
@@ -1981,7 +1981,7 @@ describe('MessageList', () => {
     /** Selects `optionName` from the bulk "Move to folder" menu, with `userEvent`'s full
      * pointer sequence. */
     async function chooseMoveDestination(user: ReturnType<typeof userEvent.setup>, optionName: string) {
-      await user.click(screen.getByRole('button', { name: /move to folder/i }))
+      await user.click(screen.getByRole('button', { name: 'Move to' }))
       await user.click(await screen.findByRole('menuitem', { name: optionName }))
     }
 
@@ -2096,7 +2096,7 @@ describe('MessageList', () => {
       )
 
       selectAllVisible()
-      fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
 
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
@@ -2122,7 +2122,7 @@ describe('MessageList', () => {
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      fireEvent.click(screen.getByRole('button', { name: /mark unread/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as unread' }))
 
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
@@ -2213,7 +2213,7 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
 
-      expect(screen.queryByRole('button', { name: /move to folder/i })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Move to' })).not.toBeInTheDocument()
     })
 
     it('excludes Sent/Drafts from the "Move to…" picker — filing an arbitrary message there makes no sense', async () => {
@@ -2242,7 +2242,7 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      await user.click(screen.getByRole('button', { name: /move to folder/i }))
+      await user.click(screen.getByRole('button', { name: 'Move to' }))
 
       expect(await screen.findByRole('menuitem', { name: 'Projects' })).toBeInTheDocument()
       expect(screen.getByRole('menuitem', { name: 'Presentations' })).toBeInTheDocument()
@@ -2462,7 +2462,7 @@ describe('MessageList', () => {
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
 
       selectAllVisible()
-      fireEvent.click(screen.getByRole('button', { name: /mark read/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
 
       await waitFor(() => expect(screen.getByRole('alert')).toHaveTextContent(/^1 not updated/))
       // Partial failure leaves the selection in place — the person can see exactly
@@ -2486,7 +2486,7 @@ describe('MessageList', () => {
 
       // Every fixture row here is already read, so the merged toggle offers "Mark
       // unread" — the cap guard fires regardless of which direction is clicked.
-      fireEvent.click(screen.getByRole('button', { name: /mark unread/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Mark as unread' }))
 
       expect(screen.getByText(`Max ${BULK_ACTION_MAX_TARGETS} messages`)).toBeInTheDocument()
       expect(mockedBulkMessageAction).not.toHaveBeenCalled()
@@ -2627,8 +2627,8 @@ describe('MessageList', () => {
       if (!unreadInSent) throw new Error('row button not found')
       expect(within(unreadInSent).queryByRole('img', { name: 'Unread' })).toBeNull()
       expect(within(unreadInSent).getByText('a@example.com').className).not.toContain('font-semibold')
-      expect(screen.queryByRole('button', { name: 'Mark read' })).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Mark unread' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Mark as read' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Mark as unread' })).toBeNull()
 
       unreadInSent.focus()
       pressShortcut(unreadInSent, 'u')
@@ -2642,8 +2642,8 @@ describe('MessageList', () => {
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Middle' }))
       expect(screen.getByText('1 selected')).toBeInTheDocument()
-      expect(screen.queryByRole('button', { name: 'Mark read' })).toBeNull()
-      expect(screen.queryByRole('button', { name: 'Mark unread' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Mark as read' })).toBeNull()
+      expect(screen.queryByRole('button', { name: 'Mark as unread' })).toBeNull()
     })
 
     it('a mixed search selection marks read only the messages outside Sent and Drafts', async () => {
@@ -2676,7 +2676,7 @@ describe('MessageList', () => {
 
         fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Sent hit' }))
         fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Project hit' }))
-        fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+        fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
         await act(async () => {
           await vi.advanceTimersByTimeAsync(0)
         })
@@ -3090,11 +3090,11 @@ describe('MessageList', () => {
       expect(screen.getByRole('button', { name: 'More' })).toBeInTheDocument()
     })
 
-    it('Mark read in More sends the same flags as the button', async () => {
+    it('Mark as read in More sends the same flags as the button', async () => {
       mockedBulkMessageAction.mockResolvedValueOnce({ results: [{ folder: 'INBOX', uid: 9, error: null }] })
       renderTicked()
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
-      await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark read' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Mark as read' }))
       await waitFor(() =>
         expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
           action: 'set_flags',
@@ -3152,8 +3152,8 @@ describe('MessageList', () => {
       )
       expect(screen.queryByRole('button', { name: 'More' })).not.toBeInTheDocument()
       expect(screen.queryByRole('checkbox', { name: 'Select all visible messages' })).not.toBeInTheDocument()
-      expect(screen.getAllByRole('button', { name: 'Empty…' })).toHaveLength(1)
-      await userEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      expect(screen.getAllByRole('button', { name: /^Empty .+…$/ })).toHaveLength(1)
+      await userEvent.click(screen.getByRole('button', { name: /^Empty .+…$/ }))
       expect(await screen.findByText('Empty Trash?')).toBeInTheDocument()
     })
   })
@@ -3348,7 +3348,7 @@ describe('mail design pass (spec 019)', () => {
       // The folder's total follows its name.
       expect(screen.getByRole('heading', { name: 'Inbox 0 messages' })).toHaveAttribute('title', 'INBOX')
       expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
-      for (const name of ['Archive', 'Delete', 'More', 'Mark read', 'Flag']) {
+      for (const name of ['Archive', 'Delete', 'More', 'Mark as read', 'Flag']) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
       }
       expect(screen.queryByRole('checkbox', { name: /select all visible/i })).not.toBeInTheDocument()
@@ -3362,10 +3362,10 @@ describe('mail design pass (spec 019)', () => {
 
       expect(screen.getByRole('status')).toHaveTextContent('1 selected')
       expect(screen.queryByRole('heading', { name: 'Inbox 0 messages' })).not.toBeInTheDocument()
-      for (const name of ['Archive', 'Delete', 'Mark read', 'Flag', 'More']) {
+      for (const name of ['Archive', 'Delete', 'Mark as read', 'Flag', 'More']) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
       }
-      expect(screen.getByRole('button', { name: 'Move to folder' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Move to' })).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: /clear/i })).not.toBeInTheDocument()
       // The search stays.
       expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
@@ -3544,7 +3544,7 @@ describe('mail design pass (spec 019)', () => {
       renderList({ folder: 'Projects' })
 
       fireEvent.click(rowBox('Newest'))
-      const move = screen.getByRole('button', { name: 'Move to folder' })
+      const move = screen.getByRole('button', { name: 'Move to' })
       expect(move).toHaveClass('hover:bg-muted', 'size-7')
       expect(move).not.toHaveClass('bg-primary')
       expect(move.textContent).toBe('')
@@ -4387,7 +4387,7 @@ describe('everyday essentials (specs/023)', () => {
 
       fireEvent.click(rowBox('Middle'))
       expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
-      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
       await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
       expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', { action: 'spam', targets: [middle] })
@@ -4413,7 +4413,7 @@ describe('everyday essentials (specs/023)', () => {
       renderList({ folder: 'Bulk' })
 
       fireEvent.click(rowBox('Middle'))
-      expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Not spam' }))
 
       await screen.findByText('Moved to Inbox')
@@ -4437,7 +4437,7 @@ describe('everyday essentials (specs/023)', () => {
 
       fireEvent.click(rowBox('Middle'))
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
-      await userEvent.click(await screen.findByRole('menuitem', { name: 'Spam' }))
+      await userEvent.click(await screen.findByRole('menuitem', { name: 'Report spam' }))
 
       await screen.findByText('Marked as spam')
       expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', { action: 'spam', targets: [middle] })
@@ -4447,10 +4447,10 @@ describe('everyday essentials (specs/023)', () => {
       renderList({ folders: noSpam })
 
       fireEvent.click(rowBox('Middle'))
-      expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
       expect(await screen.findByRole('menuitem', { name: 'Flag' })).toBeInTheDocument()
-      expect(screen.queryByRole('menuitem', { name: 'Spam' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('menuitem', { name: 'Report spam' })).not.toBeInTheDocument()
     })
 
     it('a large selection has no confirm', async () => {
@@ -4463,7 +4463,7 @@ describe('everyday essentials (specs/023)', () => {
       renderList()
 
       selectAllVisible()
-      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
       await screen.findByText('Marked as spam')
       expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument()
@@ -4479,7 +4479,7 @@ describe('everyday essentials (specs/023)', () => {
       renderList()
 
       selectAllVisible()
-      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
       expect(await screen.findByText('1 not moved')).toBeInTheDocument()
       expect(screen.getByText('Middle')).toBeInTheDocument()
@@ -4553,10 +4553,10 @@ describe('everyday essentials (specs/023)', () => {
   describe('Empty in the list header', () => {
     it('shows in Spam as well as Trash, not elsewhere; opens the permanent confirm', async () => {
       const { rerender } = renderList()
-      expect(screen.queryByRole('button', { name: 'Empty…' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: /^Empty .+…$/ })).not.toBeInTheDocument()
 
       rerender(<MessageList {...listProps({ folder: 'Bulk' })} />)
-      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Empty .+…$/ }))
 
       const dialog = await screen.findByRole('alertdialog', { name: 'Empty Spam?' })
       expect(dialog).toHaveAccessibleDescription('2 messages will be deleted permanently.')
@@ -4565,14 +4565,14 @@ describe('everyday essentials (specs/023)', () => {
     it('is disabled when the folder holds nothing', () => {
       renderList({ folder: 'Trash' })
 
-      expect(screen.getByRole('button', { name: 'Empty…' })).toBeDisabled()
+      expect(screen.getByRole('button', { name: /^Empty .+…$/ })).toBeDisabled()
     })
 
     it('after a delete, focus lands on Search mail: Empty is disabled by then', async () => {
       mockedDeleteAll.mockResolvedValueOnce({ count: 2, result: 'deleted' })
       renderList({ folder: 'Bulk' })
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Empty .+…$/ }))
       const dialog = await screen.findByRole('alertdialog', { name: 'Empty Spam?' })
       fireEvent.click(within(dialog).getByRole('button', { name: 'Empty' }))
 
@@ -4586,7 +4586,7 @@ describe('everyday essentials (specs/023)', () => {
       const onFoldersChanged = vi.fn()
       renderList({ folder: 'Bulk', selectedKey: rowKey('Bulk', 9), onMessageRemoved, onFoldersChanged })
 
-      fireEvent.click(screen.getByRole('button', { name: 'Empty…' }))
+      fireEvent.click(screen.getByRole('button', { name: /^Empty .+…$/ }))
       fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Empty' }))
 
       await waitFor(() => expect(mockedDeleteAll).toHaveBeenCalledWith('test', 'Bulk', { uidValidity: 3, uidNext: 40 }))

@@ -4,7 +4,7 @@
  * On desktop (`mode: 'window'`) composes are tiles in the reading pane, laid out with the
  * open message by `lib/tiling.ts` (App gives each its `tile`): nothing floats or is
  * dragged. Minimise takes it out of the tiling into a bar
- * along the pane's bottom edge (`bar`); Maximise gives it the whole pane. Esc minimises.
+ * along the pane's bottom edge (`bar`); Full size gives it the whole pane. Esc minimises.
  * Dragging the title bar carries it out of the layout as a ghost that follows the pointer
  * (App re-tiles the rest and shows where it would land); letting go drops it there. Ctrl +
  * Alt + an arrow swaps with the neighbouring tile that way.
@@ -17,16 +17,18 @@ import { useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
-import { Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
+import { ChevronUpIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ActionMenu, type MenuAction } from '@/components/action-menu'
 
 /** What compose's header needs to act as the title bar. */
 export interface ComposeChrome {
-  /** Spread on the header row: a click on it (not on a button) minimises; a drag swaps
-   * tiles. */
+  /** Spread on the header row: a drag swaps tiles. */
   titleBarProps: React.HTMLAttributes<HTMLDivElement>
   /** Minimise, Maximise and Close, in place of the pane's Close. */
   controls: ReactNode
+  /** Minimise, Full size or Exit full size, and Close, for the title bar's right-click menu. */
+  windowActions: MenuAction[]
 }
 
 export interface ComposeWindowProps {
@@ -149,7 +151,7 @@ export function ComposeWindow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={maximised ? 'Restore' : 'Maximise'}
+        aria-label={maximised ? 'Exit full size' : 'Full size'}
         onClick={onToggleMaximise}
         className="text-muted-foreground hover:text-foreground"
       >
@@ -167,6 +169,14 @@ export function ComposeWindow({
       </Button>
     </>
   )
+
+  const windowActions: MenuAction[] = [
+    { id: 'minimise', label: 'Minimise', icon: <MinusIcon />, run: onMinimise },
+    maximised
+      ? { id: 'exitFullSize', label: 'Exit full size', icon: <Minimize2Icon />, run: onToggleMaximise }
+      : { id: 'fullSize', label: 'Full size', icon: <Maximize2Icon />, run: onToggleMaximise },
+    { id: 'close', label: 'Close', icon: <XIcon />, run: onClose },
+  ]
 
   // One element shape in both modes, so the compose inside never remounts when the
   // width crosses 1024 px.
@@ -217,9 +227,17 @@ export function ComposeWindow({
             : 'absolute inset-0 flex flex-col bg-background'
         }
       >
-        {children(isWindow ? { titleBarProps, controls } : undefined)}
+        {children(isWindow ? { titleBarProps, controls, windowActions } : undefined)}
       </div>
       {isWindow && minimised && bar && (
+        <ActionMenu
+          groups={[
+            [
+              { id: 'expand', label: 'Expand', icon: <ChevronUpIcon />, run: onRestore },
+              { id: 'close', label: 'Close', icon: <XIcon />, run: onClose },
+            ],
+          ]}
+        >
         <div
           style={{ ...bar, zIndex }}
           className="absolute flex items-center gap-1 rounded-lg border bg-background pr-1 pl-3"
@@ -236,6 +254,7 @@ export function ComposeWindow({
             <XIcon />
           </Button>
         </div>
+        </ActionMenu>
       )}
     </>
   )

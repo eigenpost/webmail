@@ -136,7 +136,7 @@ export function SelectionBar({
   const readAction: FoldableAction | null = showReadToggle
     ? {
         key: 'read',
-        label: toolbarIsUnread ? 'Mark read' : 'Mark unread',
+        label: toolbarIsUnread ? 'Mark as read' : 'Mark as unread',
         icon: toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />,
         run: () => void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread'),
       }
@@ -150,7 +150,7 @@ export function SelectionBar({
   const spamAction: FoldableAction | null = spam
     ? {
         key: 'spam',
-        label: spam.kind === 'spam' ? 'Spam' : 'Not spam',
+        label: spam.kind === 'spam' ? 'Report spam' : 'Not spam',
         icon: spam.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
         run: () => void handleBulkAction(spam.kind, spam.destFolder),
       }
@@ -198,7 +198,7 @@ export function SelectionBar({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        aria-label="Move to folder"
+                        aria-label="Move to"
                         disabled={bulkPending}
                         className={SHOWN_WHEN_ROOMY}
                       />
@@ -208,7 +208,7 @@ export function SelectionBar({
               >
                 <FolderInputIcon />
               </TooltipTrigger>
-              <TooltipContent>Move to folder</TooltipContent>
+              <TooltipContent>Move to</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" className="w-auto">
               {moveDestinations.map((candidate) => (
@@ -237,7 +237,7 @@ export function SelectionBar({
           specialFolders?.trash && (
             <ToolbarIconButton
               label="Delete"
-              className="text-muted-foreground hover:text-destructive"
+              className="text-muted-foreground"
               disabled={bulkPending}
               onClick={() => requestBulkAction('delete')}
             >
@@ -383,7 +383,7 @@ export function MessageListHeader({
                 onClick={onEmpty}
               >
                 <Trash2Icon />
-                Empty…
+                {`Empty ${folderLabel}…`}
               </Button>
             )}
           </>

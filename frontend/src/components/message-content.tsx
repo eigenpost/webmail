@@ -7,7 +7,8 @@
  * scripts, under a CSP that blocks remote loads until "Load images".
  */
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
-import { DownloadIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
+import { DownloadIcon, ExternalLinkIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
+import { ActionMenu } from '@/components/action-menu'
 import { formatBytes } from '@/lib/mime'
 import { buildMailDocument } from '@/lib/sanitize-mail'
 import { approxDecodedSize, attachmentName, viewableType } from '@/lib/message-parts'
@@ -322,7 +323,18 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                   // Safe types open in a tab (with a separate Download); the rest download.
                   const opens = viewableType(part.type) !== null
                   return (
-                    <li key={part.path} className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70">
+                    <ActionMenu
+                      key={part.path}
+                      groups={[
+                        opens
+                          ? [
+                              { id: 'open', label: 'Open', icon: <ExternalLinkIcon />, run: () => void content.openAttachment(part) },
+                              { id: 'download', label: 'Download', icon: <DownloadIcon />, run: () => void content.saveAttachment(part) },
+                            ]
+                          : [],
+                      ]}
+                    >
+                    <li className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70">
                       {/* Buttons, not links: the part URL needs the `Authorization`
                           header (see `downloadAuthorizedFile` in lib/api.ts). */}
                       <button
@@ -355,6 +367,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                         </Button>
                       )}
                     </li>
+                    </ActionMenu>
                   )
                 })}
               </ul>

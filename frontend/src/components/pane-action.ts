@@ -1,6 +1,7 @@
 /** The reading pane's toolbar actions (`pane-toolbar.tsx`): each defined once, rendered as a
  * button or a More item, folding into More as the pane narrows. */
 import type { ReactNode } from 'react'
+import type { MenuAction } from '@/components/action-menu'
 
 /** Which labels a toolbar button shows when the header has room: Reply's first, once
  * every toolbar action shows, plus the label's own room; then Archive's and Delete's
@@ -54,3 +55,37 @@ export const FOLDS: Record<FoldSlot, string> = {
   spam: 'hidden not-pointer-coarse:@min-[45rem]:inline-flex pointer-coarse:@min-[58rem]:inline-flex',
 }
 
+
+/** `actions` regrouped by id for a right-click menu: answer, mark, file, remove, keep.
+ * Ids not present are skipped, so one grouping fits every folder. */
+export function regroup(actions: PaneAction[], groups: string[][]): PaneAction[][] {
+  return groups.map((ids) => ids.flatMap((id) => actions.filter((action) => action.id === id)))
+}
+
+/** The message grouping used by every message's right-click menu. */
+export const MESSAGE_MENU_GROUPS = [
+  ['reply', 'replyAll', 'forward', 'forwardAttachment'],
+  ['markRead', 'markUnread', 'flag'],
+  ['move', 'copy', 'archive', 'restore', 'spam'],
+  ['delete'],
+  ['download', 'print', 'raw'],
+]
+
+/** The same actions as right-click menu items, in their groups; Move becomes a submenu. */
+export function paneMenuGroups(groups: PaneAction[][]): MenuAction[][] {
+  return groups.map((group) =>
+    group.map((action): MenuAction => {
+      const base = { id: action.id, label: action.label, icon: action.icon, disabled: action.disabled, destructive: action.destructive }
+      if (action.kind === 'command') return { ...base, run: action.onSelect }
+      return {
+        ...base,
+        run: () => undefined,
+        submenu: action.destinations.map((destination) => ({
+          id: destination.value,
+          label: destination.label,
+          run: () => action.onPick(destination.value),
+        })),
+      }
+    }),
+  )
+}

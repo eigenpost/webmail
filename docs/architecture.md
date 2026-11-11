@@ -283,3 +283,26 @@ A draft or a reply opens in one compose at most. Each compose remembers every UI
 all, Forward and Forward as attachment set `openedAs` with the message's `origin`; the same button on
 the same message brings that compose back instead of opening a second. A reply and a forward of one
 message are different emails, so both may be open.
+
+## Right-click menus (spec 030)
+
+`ActionMenu` (`action-menu.tsx`) wraps an element in Base UI's ContextMenu and lists its actions in
+groups; Move-like pickers are submenus. It opens at the pointer, on a long press on touch, and on Shift+F10
+or the context-menu key. Inside a trigger the browser's own menu never opens, so wrap the element alone:
+never a text field, a compose body or the mail's content. The innermost menu wins; the person menu stops
+the event itself. A menu needs two or more actions that already exist elsewhere, or there is none. Message
+rows keep their own menu, because their long press selects. Folder actions and their dialogs are shared
+by the sidebar and Settings through `useFolderDialogs`.
+
+A message row's menu leads with Reply, Reply all and Forward. Choosing one opens the row, and the reading
+view starts compose in an effect once that message (or a conversation's newest open card) has loaded;
+the load is reported before the view re-renders as ready, so the mailbox can't start it itself. A
+right-click on ticked rows offers the selection bar's actions. Move to and Copy to are both folder
+submenus (`use-copy-to.ts`).
+
+### Drafts are kept only with content
+
+The autosave asks compose `keep()` before every save: a recipient, a subject, an attachment, or body text
+beyond the signature and quote it started with. Without one nothing is saved, and a draft this compose
+made earlier is deleted, so opening, touching and closing compose leaves no empty draft. A draft reopened
+from Drafts is never deleted for being empty.

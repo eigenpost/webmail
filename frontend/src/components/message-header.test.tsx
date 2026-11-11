@@ -87,7 +87,7 @@ describe('MessageHeader (spec 019 R6)', () => {
     expect(screen.getByText('From')).toBeInTheDocument()
     expect(screen.getByText('Alice <alice@example.com>')).toBeInTheDocument()
     expect(screen.getByText('me@example.com')).toBeInTheDocument()
-    expect(screen.getByText('Bob <bob@example.org>, carol@example.net')).toBeInTheDocument()
+    expect(screen.getByText('Cc').nextElementSibling).toHaveTextContent('Bob <bob@example.org>, carol@example.net')
   })
 
   it('shows the friendly date with the full date and time as its title', () => {

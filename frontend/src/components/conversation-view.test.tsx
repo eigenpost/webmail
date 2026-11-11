@@ -556,7 +556,7 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     renderView({ folders: withSpam, onMoved, onRestored })
     await waitFor(() => expect(cards()).toHaveLength(3))
 
-    fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
     await waitFor(() => expect(onMoved).toHaveBeenCalledWith(['INBOX:1', 'Sent:4', 'INBOX:3']))
     expect(bulkMessageAction).toHaveBeenCalledWith('test', {
@@ -598,7 +598,7 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     renderView({ folder: 'Bulk', anchor: { folder: 'Bulk', uid: 1, uidValidity: 7 }, folders: withSpam })
     await waitFor(() => expect(cards()).toHaveLength(1))
 
-    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Not spam' }))
 
     expect(await screen.findByText('Moved to Inbox')).toBeInTheDocument()
@@ -628,7 +628,7 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     renderView({ ref, anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
     await waitFor(() => expect(cards()).toHaveLength(1))
 
-    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
     act(() => ref.current?.spam())
 

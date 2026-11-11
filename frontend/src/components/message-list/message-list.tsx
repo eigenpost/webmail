@@ -54,7 +54,7 @@ import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-contex
 import { usePreference } from '@/hooks/use-preference'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
-import { folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
+import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { searchOf, withSearch } from '@/lib/mail-route'
 import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
 import { dropFolderIfRenumbered, readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
@@ -86,6 +86,19 @@ import {
   conversationListRow,
   knownPreviews,
 } from './list-state'
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  FlagIcon,
+  FlagOffIcon,
+  FolderInputIcon,
+  MailIcon,
+  MailOpenIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from 'lucide-react'
 import { MessageListBody } from './list'
 import { MessageListHeader, SelectionBar } from './toolbar'
 import {
@@ -99,6 +112,7 @@ import {
   type PendingBulkUndo,
   type PendingUndo,
   type RowAction,
+  type RowMenuAction,
 } from './types'
 
 /** The generation of the folder list and of the search results when an action started. */
@@ -162,6 +176,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     selectedKey,
     highlightKey = null,
     onSelectMessage,
+    onComposeFrom,
     specialFolders,
     folders,
     onMessageRemoved,
@@ -1422,6 +1437,19 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       case 'toggleSelect':
         toggleSelected(rowFolder, message.uid, false)
         return
+      case 'restore':
+        void requestMove(message, rowFolder, 'INBOX', 'moved', isSearchRow)
+        return
+      case 'reply':
+      case 'replyAll':
+      case 'forward': {
+        // Open it as a click would, then compose once it has loaded.
+        const uidValidity = uidValidityOf(rowFolder, message.uid, isSearchRow)
+        const row = { folder: rowFolder, message, uidValidity }
+        onSelectMessage(row)
+        onComposeFrom?.(row, action)
+        return
+      }
       case 'spam': {
         const spam = spamMove(rowFolder)
         if (spam) void requestMove(message, rowFolder, spam.destFolder, spam.kind, isSearchRow)
@@ -1682,6 +1710,72 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     return row.conversation ? !row.conversation.flagged : !row.message.flags.includes('\\Flagged')
   })
 
+  // A right-click on a ticked row: the selection bar's actions, as one menu.
+  const spamForSelection = folder === null ? null : spamMove(folder)
+  const selectionMenu: RowMenuAction[] = [
+    ...(readTargets.length > 0
+      ? [
+          {
+            id: 'read' as const,
+            group: 1,
+            label: toolbarIsUnread ? 'Mark as read' : 'Mark as unread',
+            icon: toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />,
+            run: () => void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread'),
+          },
+        ]
+      : []),
+    {
+      id: 'flag',
+      group: 1,
+      label: toolbarIsFlagged ? 'Unflag' : 'Flag',
+      icon: toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />,
+      run: () => void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag'),
+    },
+    ...(moveDestinations.length > 0
+      ? [
+          {
+            id: 'move' as const,
+            group: 2,
+            label: 'Move to',
+            icon: <FolderInputIcon />,
+            run: () => undefined,
+            submenu: moveDestinations.map((candidate) => ({
+              id: candidate.name,
+              label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
+              run: () => requestBulkAction('move', candidate.name),
+            })),
+          },
+        ]
+      : []),
+    ...(isViewingTrash
+      ? [{ id: 'restore' as const, group: 2, label: 'Restore', icon: <Undo2Icon />, run: () => requestBulkAction('move', 'INBOX') }]
+      : specialFolders?.archive
+        ? [
+            {
+              id: 'archive' as const,
+              group: 2,
+              label: isViewingArchive ? 'Unarchive' : 'Archive',
+              icon: isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+              run: () => requestBulkAction('move', isViewingArchive ? 'INBOX' : (specialFolders.archive as string)),
+            },
+          ]
+        : []),
+    ...(spamForSelection
+      ? [
+          {
+            id: 'spam' as const,
+            group: 2,
+            label: spamForSelection.kind === 'spam' ? 'Report spam' : 'Not spam',
+            icon: spamForSelection.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
+            run: () => void handleBulkAction(spamForSelection.kind, spamForSelection.destFolder),
+          },
+        ]
+      : []),
+    ...(specialFolders?.trash && !isViewingTrash
+      ? [{ id: 'delete' as const, group: 3, label: 'Delete', icon: <Trash2Icon />, run: () => requestBulkAction('delete') }]
+      : []),
+  ]
+
   const selectionBar = bulkModeActive && (
     <SelectionBar
       specialFolders={specialFolders}
@@ -1753,6 +1847,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         selectRange={selectRange}
         ignoresReadState={ignoresReadState}
         onRowAction={runRowAction}
+        selectionMenu={selectionMenu}
+        moveDestinations={moveDestinations.map((candidate) => ({
+          value: candidate.name,
+          label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
+        }))}
         spamLabel={(rowFolder) => {
           const spam = spamMove(rowFolder)
           return spam === null ? null : spam.kind === 'spam' ? 'Report spam' : 'Not spam'

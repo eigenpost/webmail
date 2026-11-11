@@ -137,13 +137,13 @@ export function ConfirmPermanentDeleteDialog({ open, onCancel, onConfirm }: Conf
     >
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>Permanently delete this message?</AlertDialogTitle>
+          <AlertDialogTitle>Delete this message forever?</AlertDialogTitle>
           <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
           <AlertDialogCancel>Cancel</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm}>
-            Permanently delete
+            Delete forever
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

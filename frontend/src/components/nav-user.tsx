@@ -182,7 +182,7 @@ export function NavUser() {
                 )}
                 <DropdownMenuItem onClick={() => setAddOpen(true)}>
                   <UserPlusIcon />
-                  Add another account
+                  Add another account…
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>

@@ -18,6 +18,7 @@
  */
 import {
   ArchiveIcon,
+  ExternalLinkIcon,
   FileTextIcon,
   FolderIcon,
   InboxIcon,
@@ -29,13 +30,18 @@ import {
 import type { MouseEvent } from 'react'
 import type { ApiError } from '@/lib/api'
 import { loadFailureCode } from '@/lib/load-failure'
-import type { Folder } from '@/lib/api-types'
+import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { usePreference } from '@/hooks/use-preference'
+import { ActionMenu, type MenuAction } from '@/components/action-menu'
+import { folderMenuGroups, useFolderDialogs } from '@/components/folder-dialogs'
+import { useFolderActions } from '@/hooks/use-folder-actions'
 import { cn } from '@/lib/utils'
+
+function noop() {}
 
 export interface FolderListProps {
   folders: Folder[] | null
@@ -46,6 +52,16 @@ export interface FolderListProps {
    * `onSelectFolder`; a modified or middle click is the browser's). */
   folderHref?: (folderName: string) => string
   onSelectFolder: (folderName: string) => void
+  /** Right-click: Open in new tab, Rename, Delete all or Empty, Delete. */
+  menu?: FolderMenuProps
+}
+
+export interface FolderMenuProps {
+  accountId: string
+  specialFolders: SpecialFolders | null
+  refetch: () => void
+  onRenamed: (from: string, to: string) => void
+  onRemoved: (name: string) => void
 }
 
 const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
@@ -66,8 +82,19 @@ function showsUnreadCount(role: FolderRole | null): boolean {
   return role === 'inbox' || role === null
 }
 
-export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder }: FolderListProps) {
+export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder, menu }: FolderListProps) {
   const iconOnly = useIconRail()
+  const folderActions = useFolderActions(menu?.accountId ?? '', menu?.refetch ?? noop)
+  const dialogs = useFolderDialogs({
+    accountId: menu?.accountId ?? '',
+    folders: data,
+    specialFolders: menu?.specialFolders ?? null,
+    actions: folderActions,
+    refetch: menu?.refetch ?? noop,
+    onRenamed: menu?.onRenamed,
+    onRemoved: menu?.onRemoved,
+  })
+  const pendingFolder = folderActions.state.status === 'pending' ? folderActions.state.folder : null
   // Unread counts off: no badge and no count in the name.
   const unreadCounts = usePreference('unreadCounts')
 
@@ -122,6 +149,7 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
   }
 
   return (
+    <>
     <SidebarMenu aria-label="Folders">
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
@@ -132,8 +160,17 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
         const unread = unreadCounts ? (drafts ? folder.exists : showsUnreadCount(role) ? folder.unseen : 0) : 0
         const label = folderDisplayName(folder.name, role)
         const count = unread > 99 ? '99+' : String(unread)
+        const menuGroups: MenuAction[][] = menu
+          ? [
+              folderHref
+                ? [{ id: 'tab', label: 'Open in new tab', icon: <ExternalLinkIcon />, run: () => window.open(folderHref(folder.name), '_blank', 'noopener') }]
+                : [],
+              ...folderMenuGroups(folder, menu.specialFolders, dialogs, pendingFolder === folder.name),
+            ]
+          : []
         return (
-          <SidebarMenuItem key={folder.name} className={cn(iconOnly && 'relative flex flex-col items-center')}>
+          <ActionMenu key={folder.name} groups={menuGroups}>
+          <SidebarMenuItem className={cn(iconOnly && 'relative flex flex-col items-center')}>
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
@@ -176,8 +213,11 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
               </span>
             )}
           </SidebarMenuItem>
+          </ActionMenu>
         )
       })}
     </SidebarMenu>
+    {menu && dialogs.dialogs}
+    </>
   )
 }

@@ -10,7 +10,8 @@
  * HTML goes through `lib/sanitize-mail.ts` and into a sandboxed `srcdoc` frame without
  * scripts or same-origin, under a CSP that blocks remote loads until "Load images".
  */
-import { useEffect, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import { useEffect, useEffectEvent, useImperativeHandle, useRef, useState, type Ref } from 'react'
+import type { ComposeMode } from '@/components/message-list/types'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -29,6 +30,7 @@ import {
   ShieldAlertIcon,
   ShieldCheckIcon,
   Trash2Icon,
+  Undo2Icon,
 } from 'lucide-react'
 import { ApiError, isUidValidityChanged, moveMessage, permanentlyDeleteMessage, setMessageFlags } from '@/lib/api'
 import { usePreference } from '@/hooks/use-preference'
@@ -36,7 +38,8 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneToolbar } from '@/components/pane-toolbar'
-import { FOLDS, paneCommand, type PaneAction } from '@/components/pane-action'
+import { FOLDS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { ActionMenu } from '@/components/action-menu'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -48,8 +51,9 @@ import {
   AlertDialogTitle,
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { formatAddress } from '@/lib/reply'
 import { cn } from '@/lib/utils'
-import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
+import { useCopyTo } from '@/hooks/use-copy-to'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import {
@@ -75,9 +79,10 @@ import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 /** The toolbar's actions for `App.tsx`'s keyboard shortcuts: its
  * own handlers, doing nothing while the toolbar has the action disabled or hidden. */
 export interface MessageViewHandle {
-  reply: () => void
-  replyAll: () => void
-  forward: () => void
+  /** Each starts compose and says so; false while the message isn't ready. */
+  reply: () => boolean
+  replyAll: () => boolean
+  forward: () => boolean
   /** E: Archive (Unarchive in Archive). */
   archive: () => void
   /** #: Delete, asking first when confirm delete says so. */
@@ -116,8 +121,8 @@ export interface MessageViewProps {
    * (FR-015 — never offered outside Trash). */
   specialFolders?: SpecialFolders | null
   /**
-   * The full account-wide folder list (User Story 4, `copy-to-folder-dialog.tsx`'s
-   * destination picker, research.md §8) — the same `Folder[]` `App.tsx`'s one shared
+   * The full account-wide folder list (the Move to and Copy to pickers) — the same
+   * `Folder[]` `App.tsx`'s one shared
    * `useFolders` call already fetches, passed down rather than re-fetched here.
    *
    * Optional (defaults to `null`, under which the copy dialog shows a "no
@@ -158,6 +163,9 @@ export interface MessageViewProps {
   /** The body request for `folder:uid` succeeded (the message exists): `App.tsx`
    * marks it read then, so a missing message sends no flag request. */
   onLoaded?: (folder: string, uid: number) => void
+  /** Reply, Reply all or Forward chosen on this message's row: started once it has loaded. */
+  composeOnLoad?: ComposeMode
+  onComposeStarted?: () => void
   /** The body request for `folder:uid` returned 404: the message is gone. */
   onNotFound?: (folder: string, uid: number) => void
   /** Called after any successful mark-unread/archive/delete — these can change a
@@ -234,6 +242,8 @@ export function MessageView({
   flags,
   onFlagsChanged,
   onLoaded,
+  composeOnLoad,
+  onComposeStarted,
   onNotFound,
   onFoldersChanged,
   onPrevious,
@@ -282,7 +292,6 @@ export function MessageView({
   const confirmDelete = usePreference('confirmDelete')
   const undoSeconds = usePreference('undoSeconds')
   const [actionPending, setActionPending] = useState(false)
-  const [copyDialogOpen, setCopyDialogOpen] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
   // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
@@ -303,7 +312,6 @@ export function MessageView({
 
   useEffect(() => {
     setActionPending(false)
-    setCopyDialogOpen(false)
     setPermanentDeleteOpen(false)
     setPermanentDeletePending(false)
     setPermanentDeleteError(null)
@@ -320,12 +328,15 @@ export function MessageView({
     return {
       reply: () => {
         if (ready) void content.reply('reply')
+        return ready
       },
       replyAll: () => {
         if (ready) void content.reply('replyAll')
+        return ready
       },
       forward: () => {
         if (ready) void content.forward()
+        return ready
       },
       archive: () => {
         if (acts) void handleArchiveToggle()
@@ -340,6 +351,27 @@ export function MessageView({
         if (acts) handleSpam()
       },
     }
+  })
+  // A Reply, Reply all or Forward chosen on the row, once this message is ready for it.
+  const readyToCompose = state.status === 'done' && openKey !== null && !(gone && movingKey !== openKey)
+  const startCompose = useEffectEvent((mode: ComposeMode) => {
+    onComposeStarted?.()
+    if (mode === 'forward') void content.forward()
+    else void content.reply(mode)
+  })
+  useEffect(() => {
+    if (composeOnLoad !== undefined && readyToCompose) startCompose(composeOnLoad)
+  }, [composeOnLoad, readyToCompose])
+
+  // Copy to: a folder submenu beside Move to.
+  const copyAction = useCopyTo({
+    accountId,
+    folder,
+    uid,
+    uidValidity,
+    folders,
+    icon: <CopyIcon />,
+    onUidValidityChanged,
   })
 
   if (gone && movingKey !== openKey) {
@@ -621,7 +653,7 @@ export function MessageView({
       ? {
           kind: 'folders',
           id: 'move',
-          label: 'Move',
+          label: 'Move to',
           icon: <FolderInputIcon />,
           disabled: actionPending,
           destinations: moveDestinations,
@@ -641,7 +673,7 @@ export function MessageView({
     command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
   const messageGroup: PaneAction[] = [
-    specialFolders?.archive
+    specialFolders?.archive && !isViewingTrash
       ? command(
           'archive',
           isViewingArchive ? 'Unarchive' : 'Archive',
@@ -650,11 +682,21 @@ export function MessageView({
           { disabled: actionPending, fold: 'archive', labelled: 'actions' },
         )
       : null,
+    // In Trash a message can only come back or go for good: Restore, and Delete forever… in
+    // Delete's place, red because it can't be undone.
+    isViewingTrash
+      ? command('restore', 'Restore', <Undo2Icon />, () => void moveOpenMessage('INBOX', 'moved'), {
+          disabled: actionPending,
+          fold: 'archive',
+          labelled: 'actions',
+        })
+      : null,
     specialFolders?.trash
-      ? command('delete', 'Delete', <Trash2Icon />, requestDelete, {
+      ? command('delete', isViewingTrash ? 'Delete forever…' : 'Delete', <Trash2Icon />, requestDelete, {
           disabled: actionPending,
           fold: 'delete',
           labelled: 'actions',
+          destructive: isViewingTrash,
         })
       : null,
     command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
@@ -664,7 +706,7 @@ export function MessageView({
     spamMove
       ? command(
           'spam',
-          spamMove.kind === 'spam' ? 'Spam' : 'Not spam',
+          spamMove.kind === 'spam' ? 'Report spam' : 'Not spam',
           spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
           handleSpam,
           { disabled: actionPending, fold: 'spam' },
@@ -674,32 +716,22 @@ export function MessageView({
   const toolbarGroups: PaneAction[][] = listSelecting
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
     : [replyGroup, messageGroup]
-  // Always in More; Move and Copy to folder first, side by side.
-  const copyAction = command('copy', 'Copy to folder', <CopyIcon />, () => setCopyDialogOpen(true))
+  // Always in More; Move to and Copy to first, side by side.
   const menuGroups: PaneAction[][] = [
-    moveAction ? [moveAction, copyAction] : [copyAction],
+    [moveAction, copyAction].filter((action) => action !== null),
     [
       command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
         disabled: !loaded || uidValidity === undefined,
       }),
       ...(showsReadState
-        ? [command('markUnread', 'Mark unread', <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
+        ? [command('markUnread', 'Mark as unread', <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
         : []),
     ],
     [
       command('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
       command('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
-      command('raw', 'View raw source', <FileCodeIcon />, () => void content.viewRaw()),
+      command('raw', 'View source', <FileCodeIcon />, () => void content.viewRaw()),
     ],
-    ...(isViewingTrash
-      ? [
-          [
-            command('permanentDelete', 'Permanently delete', <Trash2Icon />, () => setPermanentDeleteOpen(true), {
-              destructive: true,
-            }),
-          ],
-        ]
-      : []),
   ]
 
   return (
@@ -722,32 +754,27 @@ export function MessageView({
             moreDivider={FOLDS.forward}
             onClose={onClose}
           />
-          <MessageHeader
-            personMenu
-            key={currentKey}
-            subject={content.subject}
-            from={content.headerFrom}
-            to={content.headerTo}
-            cc={content.headerCc}
-            date={content.rawDate}
-            ownAddresses={ownAddresses}
-            compact={compact}
-          />
+          <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
+            <div>
+            <MessageHeader
+              personMenu
+              onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
+              key={currentKey}
+              subject={content.subject}
+              from={content.headerFrom}
+              to={content.headerTo}
+              cc={content.headerCc}
+              date={content.rawDate}
+              ownAddresses={ownAddresses}
+              compact={compact}
+            />
+            </div>
+          </ActionMenu>
         </div>
 
         <MessageBody content={content} />
       </div>
 
-      <CopyToFolderDialog
-        open={copyDialogOpen}
-        onOpenChange={setCopyDialogOpen}
-        accountId={accountId}
-        folder={currentFolder}
-        uid={currentUid}
-        uidValidity={uidValidity}
-        onUidValidityChanged={onUidValidityChanged}
-        folders={folders}
-      />
 
       <ConfirmDeleteDialog
         open={confirmDeleteOpen}
@@ -760,7 +787,7 @@ export function MessageView({
       <AlertDialog open={permanentDeleteOpen} onOpenChange={handlePermanentDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Permanently delete this message?</AlertDialogTitle>
+            <AlertDialogTitle>Delete this message forever?</AlertDialogTitle>
             <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
           </AlertDialogHeader>
           {permanentDeleteError && (
@@ -775,7 +802,7 @@ export function MessageView({
               disabled={permanentDeletePending}
               onClick={() => void handlePermanentDeleteConfirm()}
             >
-              {permanentDeletePending ? 'Deleting…' : 'Permanently delete'}
+              {permanentDeletePending ? 'Deleting…' : 'Delete forever'}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

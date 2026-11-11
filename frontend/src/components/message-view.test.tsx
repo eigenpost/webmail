@@ -815,7 +815,7 @@ describe('MessageView', () => {
     expect(requested()).not.toContain('parts/-')
 
     fireEvent.click(screen.getByRole('button', { name: 'More' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: /view raw source/i }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'View source' }))
 
     await waitFor(() => expect(screen.getByText(/Subject: Hi/)).toBeInTheDocument())
     expect(requested()).toContain('parts/-')
@@ -963,8 +963,8 @@ describe('MessageView', () => {
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       expect(screen.getByRole('button', { name: 'Reply' })).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      await screen.findByRole('menuitem', { name: /copy to folder/i })
-      expect(screen.queryByRole('menuitem', { name: 'Mark unread' })).not.toBeInTheDocument()
+      await screen.findByRole('menuitem', { name: 'Forward as attachment' })
+      expect(screen.queryByRole('menuitem', { name: 'Mark as unread' })).not.toBeInTheDocument()
     })
 
     it('hides Archive when specialFolders.archive is null', async () => {
@@ -1123,7 +1123,7 @@ describe('MessageView', () => {
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
 
       await waitFor(() =>
         expect(mockedSetMessageFlags).toHaveBeenCalledWith('test', 'INBOX', 42, [], ['\\Seen'], 7),
@@ -1186,7 +1186,7 @@ describe('MessageView', () => {
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
 
       await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
     })
@@ -1447,7 +1447,7 @@ describe('MessageView', () => {
       await waitFor(() => expect(bottomMessage('alert')).toHaveTextContent(/^Message not found/))
 
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
       await waitFor(() =>
         expect(bottomMessage('alert')).toHaveTextContent(/^Something went wrong performing that action$/),
       )
@@ -1840,17 +1840,19 @@ describe('MessageView', () => {
   })
 
   describe('copy to folder and permanent delete', () => {
-    it('always shows "Copy to folder" in the overflow menu, regardless of the open folder', async () => {
+    it('always shows Copy to in the overflow menu, regardless of the open folder', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
-      render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
+      render(
+        <MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} folders={allFolders} />,
+      )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      expect(await screen.findByRole('menuitem', { name: /copy to folder/i })).toBeInTheDocument()
+      expect(await screen.findByRole('menuitem', { name: 'Copy to' })).toBeInTheDocument()
     })
 
-    it('opens the copy-to-folder dialog and copies the message on confirm', async () => {
+    it('copies the message to the folder picked from Copy to', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
       mockedCopyMessage.mockResolvedValueOnce({ newUid: 99 })
 
@@ -1865,60 +1867,53 @@ describe('MessageView', () => {
         />,
       )
 
-      const user = userEvent.setup()
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /copy to folder/i }))
-
-      expect(await screen.findByText('Copy to folder')).toBeInTheDocument()
-      // A realistic pointerdown/pointerup/click sequence (`userEvent`, not a raw
-      // `fireEvent.click`) — `@base-ui/react`'s Select popup only commits a selection
-      // from that fuller interaction sequence (see copy-to-folder-dialog.test.tsx).
-      await user.click(screen.getByRole('combobox', { name: /destination folder/i }))
-      await user.click(await screen.findByRole('option', { name: 'Receipts' }))
-      fireEvent.click(screen.getByRole('button', { name: 'Copy' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Copy to' }))
+      fireEvent.click(await screen.findByRole('menuitem', { name: 'Receipts' }))
 
       await waitFor(() => expect(mockedCopyMessage).toHaveBeenCalledWith('test', 'INBOX', 42, 'Receipts', 7))
     })
 
-    it('hides "Permanently delete" when the open folder is not Trash', async () => {
+    it('hides "Delete forever…" when the open folder is not Trash', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
-      render(<MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} />)
+      render(
+        <MessageView accountId="test" folder="INBOX" uid={1} specialFolders={bothSpecialFolders} folders={allFolders} />,
+      )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      await screen.findByRole('menuitem', { name: /copy to folder/i })
-      expect(screen.queryByRole('menuitem', { name: /permanently delete/i })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Delete forever…' })).not.toBeInTheDocument()
     })
 
-    it('shows "Permanently delete" behind a confirmation when viewing Trash, and does nothing on cancel', async () => {
+    it('shows "Delete forever…" behind a confirmation when viewing Trash, and does nothing on cancel', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(<MessageView accountId="test" folder="Trash" uid={1} specialFolders={bothSpecialFolders} />)
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete forever…' }))
 
-      expect(await screen.findByText('Permanently delete this message?')).toBeInTheDocument()
+      expect(await screen.findByText('Delete this message forever?')).toBeInTheDocument()
       fireEvent.click(screen.getByRole('button', { name: 'Cancel' }))
 
       await waitFor(() =>
-        expect(screen.queryByText('Permanently delete this message?')).not.toBeInTheDocument(),
+        expect(screen.queryByText('Delete this message forever?')).not.toBeInTheDocument(),
       )
       expect(mockedPermanentlyDeleteMessage).not.toHaveBeenCalled()
     })
 
-    it('Delete in Trash asks to delete for good, and never moves the message to Trash', async () => {
+    it('Delete forever… in Trash asks first, and never moves the message to Trash', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
       mockedPermanentlyDeleteMessage.mockResolvedValueOnce(undefined)
 
       render(<MessageView accountId="test" folder="Trash" uid={42} uidValidity={3} specialFolders={bothSpecialFolders} />)
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'Delete' }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+      fireEvent.click(screen.getByRole('button', { name: 'Delete forever…' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete forever' }))
 
       await waitFor(() => expect(mockedPermanentlyDeleteMessage).toHaveBeenCalledWith('test', 42, 3))
       expect(mockedMoveMessage).not.toHaveBeenCalled()
@@ -1943,9 +1938,8 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete forever…' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete forever' }))
 
       await waitFor(() => expect(mockedPermanentlyDeleteMessage).toHaveBeenCalledWith('test', 42, 3))
       await waitFor(() => expect(onMessageMoved).toHaveBeenCalledWith('Trash', 42))
@@ -1962,13 +1956,12 @@ describe('MessageView', () => {
       render(<MessageView accountId="test" folder="Trash" uid={42} specialFolders={bothSpecialFolders} />)
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(await screen.findByRole('menuitem', { name: /permanently delete/i }))
-      fireEvent.click(await screen.findByRole('button', { name: 'Permanently delete' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Delete forever…' }))
+      fireEvent.click(await screen.findByRole('button', { name: 'Delete forever' }))
 
       const dialog = await screen.findByRole('alertdialog')
       await waitFor(() => expect(within(dialog).getByRole('alert')).toHaveTextContent(/^Server unreachable$/))
-      expect(screen.getByText('Permanently delete this message?')).toBeInTheDocument()
+      expect(screen.getByText('Delete this message forever?')).toBeInTheDocument()
       expect(screen.queryByRole('button', { name: 'Dismiss' })).not.toBeInTheDocument()
     })
   })
@@ -2075,16 +2068,16 @@ describe('MessageView toolbar by pane width (015)', () => {
     mockedSetMessageFlags.mockResolvedValue(undefined)
     const wide = await renderView()
     fireEvent.click(screen.getByRole('button', { name: 'More' }))
-    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark unread' }))
+    fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
     await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledTimes(1))
     const fromButton = mockedSetMessageFlags.mock.calls[0]
     wide.unmount()
 
     makeNarrow()
     await renderView()
-    expect(screen.queryByRole('button', { name: 'Mark unread' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Mark as unread' })).not.toBeInTheDocument()
     const menu = await openMore()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Mark unread' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Mark as unread' }))
 
     await waitFor(() => expect(mockedSetMessageFlags).toHaveBeenCalledTimes(2))
     expect(mockedSetMessageFlags.mock.calls[1]).toEqual(fromButton)
@@ -2100,7 +2093,7 @@ describe('MessageView toolbar by pane width (015)', () => {
     })
 
     const menu = await openMore()
-    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move' }))
+    fireEvent.click(within(menu).getByRole('menuitem', { name: 'Move to' }))
     const destinations = await screen.findAllByRole('menuitem', { name: /^(INBOX|Trash|Receipts|Drafts)$/ })
     expect(destinations.map((item) => item.textContent)).toEqual(['Trash', 'Receipts'])
     fireEvent.click(screen.getByRole('menuitem', { name: 'Receipts' }))
@@ -2397,13 +2390,13 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
   it('keeps the rest in More, in its own order', async () => {
     await renderView()
     expect(await moreItems()).toEqual([
-      'Move',
-      'Copy to folder',
+      'Move to',
+      'Copy to',
       'Forward as attachment',
-      'Mark unread',
+      'Mark as unread',
       'Download',
       'Print',
-      'View raw source',
+      'View source',
     ])
   })
 
@@ -2411,14 +2404,14 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
     foldAt('41rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'More'])
-    expect((await moreItems()).slice(0, 2)).toEqual(['Flag', 'Move'])
+    expect((await moreItems()).slice(0, 2)).toEqual(['Flag', 'Move to'])
   })
 
   it('a narrower pane folds Delete and Flag together, in reading order', async () => {
     foldAt('41rem', '37rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'More'])
-    expect((await moreItems()).slice(0, 3)).toEqual(['Delete', 'Flag', 'Move'])
+    expect((await moreItems()).slice(0, 3)).toEqual(['Delete', 'Flag', 'Move to'])
   })
 
   it('every action but Reply and More folds in the narrowest pane', async () => {
@@ -2431,8 +2424,8 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
       'Archive',
       'Delete',
       'Flag',
-      'Move',
-      'Copy to folder',
+      'Move to',
+      'Copy to',
     ])
   })
 
@@ -2502,8 +2495,8 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
       await renderView()
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       const items = within(await screen.findByRole('menu')).getAllByRole('menuitem')
-      expect(items[0]).toHaveTextContent('Move')
-      expect(within(toolbar()).queryByRole('button', { name: 'Move' })).not.toBeInTheDocument()
+      expect(items[0]).toHaveTextContent('Move to')
+      expect(within(toolbar()).queryByRole('button', { name: 'Move to' })).not.toBeInTheDocument()
     })
 
     it('labels Reply when the toolbar’s container has room, then Archive and Delete; the others stay icons', async () => {
@@ -2535,7 +2528,7 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
       await renderView({ listSelecting: true, onBack: vi.fn() })
 
       expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward'])
-      for (const name of ['Archive', 'Delete', 'Flag', 'More', 'Move']) {
+      for (const name of ['Archive', 'Delete', 'Flag', 'More', 'Move to']) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
       }
       for (const name of ['Back', 'Previous message', 'Next message']) {
@@ -2805,7 +2798,7 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
     await open({ onMessageMoved, onMessageRestored })
 
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
-    fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
     const message = await findBottomMessage('status')
     expect(message).toHaveTextContent(/^Marked as spam/)
@@ -2836,7 +2829,7 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
     const onMessageRestored = vi.fn()
     await open({ folder: 'Bulk', onMessageRestored })
 
-    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
     fireEvent.click(screen.getByRole('button', { name: 'Not spam' }))
 
     const message = await findBottomMessage('status')
@@ -2863,10 +2856,10 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
         results: [{ folder: 'INBOX', uid: 42, error: null, newUid: 501, uidValidity: 9 }],
       })
       await open()
-      expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
 
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
-      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Spam' }))
+      fireEvent.click(within(await screen.findByRole('menu')).getByRole('menuitem', { name: 'Report spam' }))
 
       expect(await findBottomMessage('status')).toHaveTextContent(/^Marked as spam/)
     } finally {
@@ -2889,7 +2882,7 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
   it('without a Spam folder there is neither button, and ! does nothing', async () => {
     const ref = await open({ folders: [folder('INBOX'), folder('Trash')] })
 
-    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
     act(() => ref.current?.spam())
 
@@ -2899,7 +2892,7 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
   it('goes while rows are ticked: the selection owns the actions', async () => {
     await open({ listSelecting: true })
 
-    expect(screen.queryByRole('button', { name: 'Spam' })).not.toBeInTheDocument()
+    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
   })
 
   it('a refused target reports the error and keeps the message', async () => {
@@ -2909,7 +2902,7 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
     const onMessageMoved = vi.fn()
     await open({ onMessageMoved })
 
-    fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
     expect(await findBottomMessage('alert')).toHaveTextContent(/^Refused by the mail server/)
     expect(onMessageMoved).not.toHaveBeenCalled()

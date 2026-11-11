@@ -151,13 +151,13 @@ describe('FiltersPanel', () => {
     )
   })
 
-  it('creating a new script opens an empty editor bound to the typed name', () => {
+  it('creating a new filter opens an empty editor bound to the typed name', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ scripts: [] }))
 
     render(<FiltersPanel accountId="test" />)
 
-    fireEvent.change(screen.getByLabelText('New script name'), { target: { value: 'my-new-script' } })
-    fireEvent.click(screen.getByRole('button', { name: /new script/i }))
+    fireEvent.change(screen.getByLabelText('New filter name'), { target: { value: 'my-new-script' } })
+    fireEvent.click(screen.getByRole('button', { name: 'New filter' }))
 
     expect(screen.getByText('my-new-script')).toBeInTheDocument()
     expect(document.querySelector('textarea')).toHaveValue('')

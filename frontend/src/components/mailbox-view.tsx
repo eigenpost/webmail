@@ -29,7 +29,7 @@ import {
   type TileNode,
 } from '@/lib/tiling'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
-import type { RowAction } from '@/components/message-list/types'
+import type { ComposeMode, RowAction } from '@/components/message-list/types'
 import { keyOf, nextAfterRemoval, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { ConversationView } from '@/components/conversation-view'
@@ -786,6 +786,17 @@ function MailboxView({
    * the body has shown for `markReadSeconds` (`delay`, cancelled when another message opens) or
    * never (`manual`). A re-selected open message is not refetched, so this runs once
    * per opening. */
+  // Reply, Reply all or Forward chosen on a row: the row opens, and the reading view starts
+  // compose once that message has loaded, never on another message.
+  const [pendingCompose, setPendingCompose] = useState<{ key: string; mode: ComposeMode } | null>(null)
+  function handleComposeFrom(row: ListRow, mode: ComposeMode) {
+    setPendingCompose({ key: keyOf(row), mode })
+  }
+  useEffect(() => {
+    setPendingCompose((pending) => (pending !== null && pending.key !== selectedKey ? null : pending))
+  }, [selectedKey])
+  const composeOnLoad = pendingCompose !== null && pendingCompose.key === selectedKey ? pendingCompose.mode : undefined
+
   function handleBodyLoaded(folder: string, uid: number) {
     const markRead = preferenceOf(preferences, 'markRead')
     if (markRead === 'manual') return
@@ -1455,6 +1466,18 @@ function MailboxView({
           folderHref={(folderName) => mailPath(accountId, folderName)}
           onSelectFolder={handleSelectFolder}
           onCompose={handleCompose}
+          folderMenu={{
+            accountId,
+            specialFolders,
+            refetch: refetchFolders,
+            // The open folder renamed or deleted: follow it, or go back to Inbox.
+            onRenamed: (from, to) => {
+              if (selectedFolder === from) selectFolder(to)
+            },
+            onRemoved: (name) => {
+              if (selectedFolder === name) selectFolder('INBOX')
+            },
+          }}
         />
         <SidebarResizeHandle
           value={sidebarWidth}
@@ -1515,6 +1538,7 @@ function MailboxView({
                 selectedKey={openRowKey}
                 highlightKey={highlightKey}
                 onSelectMessage={handleSelectMessage}
+                onComposeFrom={handleComposeFrom}
                 specialFolders={specialFolders}
                 folders={folders}
                 onMessageRemoved={handleMessageRemoved}
@@ -1589,6 +1613,8 @@ function MailboxView({
                     folders={folders}
                     ownAddresses={ownAddresses}
                     onReply={handleReply}
+                    composeOnLoad={composeOnLoad}
+                    onComposeStarted={() => setPendingCompose(null)}
                     onMoved={handleConversationMoved}
                     onRestored={() => messageListRef.current?.applyLive.reload()}
                     onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
@@ -1630,6 +1656,8 @@ function MailboxView({
                     messageListRef.current?.setFlags(folder, uid, add, remove)
                   }
                   onLoaded={handleBodyLoaded}
+                  composeOnLoad={composeOnLoad}
+                  onComposeStarted={() => setPendingCompose(null)}
                   onNotFound={handleBodyNotFound}
                   onFoldersChanged={refetchFolders}
                   onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
