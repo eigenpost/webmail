@@ -78,17 +78,13 @@ export interface MessageRowProps {
   swipeRight?: RowSwipe | null
   /** What the row's hover buttons and right-click menu offer. */
   actions: RowMenuAction[]
+  /** Offered instead when this row is ticked. */
+  selectionActions: RowMenuAction[]
   onOpenMenu: (x: number, y: number, actions: RowMenuAction[]) => void
 }
 
 const HOVER_ACTIONS: RowMenuAction['id'][] = ['read', 'archive', 'delete']
 
-function RowActionIcon({ id, label }: { id: RowMenuAction['id']; label: string }) {
-  if (id === 'read' && label === 'Mark as unread') return <MailIcon />
-  if (id === 'archive') return <ArchiveIcon />
-  if (id === 'delete') return <Trash2Icon />
-  return <MailOpenIcon />
-}
 
 /** Shared row markup for both the normal accumulated folder list and rendered
  * `SearchResult`s — every action handler acts on `rowFolder`, so the right mailbox is
@@ -113,6 +109,7 @@ export function MessageRow({
   swipeLeft = null,
   swipeRight = null,
   actions,
+  selectionActions,
   onOpenMenu,
 }: MessageRowProps) {
   const [hovered, setHovered] = useState(false)
@@ -268,10 +265,13 @@ export function MessageRow({
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onContextMenu={(event) => {
-        // A touch long press selects the row instead; ticked rows belong to the toolbar.
-        if (window.matchMedia?.('(pointer: coarse)').matches || isChecked || actions.length === 0) return
+        // A touch long press selects the row instead. A ticked row offers what the selection
+        // bar does, for every ticked message.
+        if (window.matchMedia?.('(pointer: coarse)').matches) return
+        const offered = isChecked ? selectionActions : actions
+        if (offered.length === 0) return
         event.preventDefault()
-        onOpenMenu(event.clientX, event.clientY, actions)
+        onOpenMenu(event.clientX, event.clientY, offered)
       }}
     >
       {swipeShown !== null && shownSwipe !== null && (
@@ -309,7 +309,7 @@ export function MessageRow({
                 action.run()
               }}
             >
-              <RowActionIcon id={action.id} label={action.label} />
+              {action.icon}
             </Button>
           ))}
         </div>

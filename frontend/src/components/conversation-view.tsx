@@ -66,8 +66,10 @@ import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import type { MessageViewHandle } from '@/components/message-view'
 import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-toolbar'
-import { paneCommand, type PaneAction } from '@/components/pane-action'
-import { CopyToFolderDialog } from '@/components/copy-to-folder-dialog'
+import { MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { ActionMenu } from '@/components/action-menu'
+import { useCopyTo } from '@/hooks/use-copy-to'
+import type { ComposeMode } from '@/components/message-list/types'
 import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import {
   buildBulkRequest,
@@ -106,6 +108,7 @@ import { formatFullDate, formatMessageDate } from '@/lib/format-date'
 import { decodeEncodedWords } from '@/lib/mime'
 import { snippetBeforeQuote } from '@/lib/quoted-history'
 import { baseSubject } from '@/lib/subject'
+import { formatAddress } from '@/lib/reply'
 import { cn } from '@/lib/utils'
 
 /** Cards shown at first, and how many more "Show N earlier" adds. */
@@ -207,9 +210,9 @@ interface ConversationMove {
 
 /** Reply, Reply all and Forward of one expanded card, for the R, A and F keys. */
 interface CardHandle {
-  reply: () => void
-  replyAll: () => void
-  forward: () => void
+  reply: () => boolean
+  replyAll: () => boolean
+  forward: () => boolean
 }
 
 export interface ConversationViewProps {
@@ -228,6 +231,9 @@ export interface ConversationViewProps {
   /** Every connected mailbox's address, lower-cased. */
   ownAddresses: string[]
   onReply?: (initialValues: ComposeInitialValues) => void
+  /** Reply, Reply all or Forward chosen on the row: the newest open card starts it once loaded. */
+  composeOnLoad?: ComposeMode
+  onComposeStarted?: () => void
   /** The conversation (all its member keys) moved out of the folder. */
   onMoved?: (memberKeys: string[]) => void
   /** An Undo moved it back. */
@@ -259,6 +265,8 @@ export function ConversationView({
   accountId,
   folder,
   anchor,
+  composeOnLoad,
+  onComposeStarted,
   envelope,
   refreshKey,
   specialFolders,
@@ -600,6 +608,7 @@ export function ConversationView({
   }, [])
 
   /** The newest expanded card shown: what R, A and F act on. */
+  const newestExpandedKey = [...visible].reverse().map(memberKey).find((key) => expanded.has(key)) ?? null
   function newestExpanded(): CardHandle | undefined {
     for (let index = visible.length - 1; index >= 0; index--) {
       const key = memberKey(visible[index])
@@ -783,9 +792,9 @@ export function ConversationView({
   useImperativeHandle(ref, () => {
     const acts = open !== null && open.source !== 'row' && !isGone && !listSelecting && !actionPending
     return {
-      reply: () => newestExpanded()?.reply(),
-      replyAll: () => newestExpanded()?.replyAll(),
-      forward: () => newestExpanded()?.forward(),
+      reply: () => newestExpanded()?.reply() ?? false,
+      replyAll: () => newestExpanded()?.replyAll() ?? false,
+      forward: () => newestExpanded()?.forward() ?? false,
       archive: () => {
         if (acts) archiveToggle()
       },
@@ -867,7 +876,7 @@ export function ConversationView({
     spamMove
       ? paneCommand(
           'spam',
-          spamMove.kind === 'spam' ? 'Spam' : 'Not spam',
+          spamMove.kind === 'spam' ? 'Report spam' : 'Not spam',
           spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
           markSpam,
           { disabled, fold: 'spam' },
@@ -881,7 +890,7 @@ export function ConversationView({
             {
               kind: 'folders' as const,
               id: 'move',
-              label: 'Move',
+              label: 'Move to',
               icon: <FolderInputIcon />,
               disabled,
               destinations: moveDestinations,
@@ -894,8 +903,8 @@ export function ConversationView({
       ? [
           [
             anyUnread
-              ? paneCommand('markRead', 'Mark read', <MailOpenIcon />, () => setRead(true), { disabled })
-              : paneCommand('markUnread', 'Mark unread', <MailIcon />, () => setRead(false), { disabled }),
+              ? paneCommand('markRead', 'Mark as read', <MailOpenIcon />, () => setRead(true), { disabled })
+              : paneCommand('markUnread', 'Mark as unread', <MailIcon />, () => setRead(false), { disabled }),
           ],
         ]
       : []),
@@ -1004,6 +1013,8 @@ export function ConversationView({
                       onLoaded={() => handleCardLoaded(member)}
                       onUidValidityChanged={onUidValidityChanged}
                       register={registerCard}
+                      composeOnLoad={key === newestExpandedKey ? composeOnLoad : undefined}
+                      onComposeStarted={onComposeStarted}
                     />
                   ) : (
                     <CollapsedCard
@@ -1111,6 +1122,8 @@ function ExpandedCard({
   onLoaded,
   onUidValidityChanged,
   register,
+  composeOnLoad,
+  onComposeStarted,
 }: {
   /** The only message shown: no card, since the pane already frames it. */
   flat: boolean
@@ -1128,11 +1141,22 @@ function ExpandedCard({
   onLoaded: () => void
   onUidValidityChanged?: (folder?: string) => void
   register: (key: string, handle: CardHandle | null) => void
+  /** A reply chosen on the row, started here once this card has loaded. */
+  composeOnLoad?: ComposeMode
+  onComposeStarted?: () => void
 }) {
   const key = memberKey(member)
   const clock = useClock()
-  const [copyOpen, setCopyOpen] = useState(false)
   const reportUidValidity = () => onUidValidityChanged?.(member.folder === folder ? undefined : member.folder)
+  const copyAction = useCopyTo({
+    accountId,
+    folder: member.folder,
+    uid: member.uid,
+    uidValidity: member.uidValidity,
+    folders,
+    icon: <CopyIcon />,
+    onUidValidityChanged: reportUidValidity,
+  })
   const content = useMessageContent({
     accountId,
     folder: member.folder,
@@ -1152,16 +1176,27 @@ function ExpandedCard({
     register(key, {
       reply: () => {
         if (loaded) void content.reply('reply')
+        return loaded
       },
       replyAll: () => {
         if (loaded) void content.reply('replyAll')
+        return loaded
       },
       forward: () => {
         if (loaded) void content.forward()
+        return loaded
       },
     })
   })
   useEffect(() => () => register(key, null), [key, register])
+  const startCompose = useEffectEvent((mode: ComposeMode) => {
+    onComposeStarted?.()
+    if (mode === 'forward') void content.forward()
+    else void content.reply(mode)
+  })
+  useEffect(() => {
+    if (composeOnLoad !== undefined && loaded) startCompose(composeOnLoad)
+  }, [composeOnLoad, loaded])
 
   // The card answers another message of the conversation: its repeat of that message's
   // text (the trailing quote) folds away (research R5).
@@ -1169,6 +1204,7 @@ function ExpandedCard({
   const parentId = normalizeId(member.inReplyTo) || lastReference(content.headers?.references)
   const foldQuote = parentId !== '' && parentId !== ownId && messageIds.has(parentId)
 
+  const replyAction = paneCommand('reply', 'Reply', <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded })
   // Phones keep Reply beside the header; Reply all and Forward move into More.
   const replyActions: PaneAction[] = [
     paneCommand('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), { disabled: !loaded }),
@@ -1180,12 +1216,12 @@ function ExpandedCard({
       paneCommand('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
         disabled: !loaded,
       }),
-      paneCommand('copy', 'Copy to folder', <CopyIcon />, () => setCopyOpen(true)),
+      ...(copyAction ? [copyAction] : []),
     ],
     [
       paneCommand('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
       paneCommand('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
-      paneCommand('raw', 'View raw source', <FileCodeIcon />, () => void content.viewRaw()),
+      paneCommand('raw', 'View source', <FileCodeIcon />, () => void content.viewRaw()),
     ],
   ]
 
@@ -1194,9 +1230,11 @@ function ExpandedCard({
       aria-label={[senderLabel(member, ownAddresses), cardDate(member.envelope.date, clock).label].filter(Boolean).join(', ')}
       className={cn('flex flex-col overflow-hidden', !flat && 'rounded-xl ring-1 ring-foreground/10')}
     >
+      <ActionMenu groups={paneMenuGroups(regroup([replyAction, ...replyActions, ...menu.slice(compact ? 1 : 0).flat()], MESSAGE_MENU_GROUPS))}>
       <div className="flex items-start gap-2 p-3">
         <MessageHeader
           personMenu
+          onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
           card
           from={content.headerFrom}
           to={content.headerTo}
@@ -1242,17 +1280,8 @@ function ExpandedCard({
           </DropdownMenu>
         </div>
       </div>
+      </ActionMenu>
       <MessageBody content={content} frame="fit" foldQuote={foldQuote} />
-      <CopyToFolderDialog
-        open={copyOpen}
-        onOpenChange={setCopyOpen}
-        accountId={accountId}
-        folder={member.folder}
-        uid={member.uid}
-        uidValidity={member.uidValidity}
-        onUidValidityChanged={reportUidValidity}
-        folders={folders}
-      />
     </article>
   )
 }

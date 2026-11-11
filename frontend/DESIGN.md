@@ -92,3 +92,31 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 
 - Compose from `src/components/ui/`; no reskinned controls or decorative ornaments.
 - Full-height screens use `h-app` / `min-h-app`, not `h-svh` (connection banner offset).
+
+## Actions and menus
+
+One action has one label everywhere: its toolbar button, tooltip, row menu, right-click menu and
+Settings button. Menus (right-click, More, row, account) follow the same rules:
+
+- **Words.** Sentence case, verb first. Name the object only when it isn't what was clicked, or when two
+  items would share a verb ("Edit contact…" on a person; "Delete all…" and "Delete folder…" on a folder).
+  "Delete" destroys or moves to Trash; "Remove" takes something out of a list (a recipient, a trusted
+  sender). No "them", no explanations.
+- **Ellipsis** only when the item opens a dialog that asks for input or confirmation.
+- **Icons** on every action item, the same icon as that action's button. Items in a picker (Move to's
+  folders) are choices, not actions, and carry none.
+- **Red** only for what can't be undone: Delete forever…, Empty Trash…, Delete folder…, contact and filter
+  Delete…. Delete, Delete all… and Discard have Undo and stay neutral.
+- **Settings stay in Settings.** A menu offers what you do to the thing, not preferences about it
+  (images from a sender are decided on the blocked-images bar).
+
+The message vocabulary: Reply, Reply all, Forward, Forward as attachment, Mark as read, Mark as unread,
+Flag, Unflag, Archive, Unarchive, Report spam, Not spam, Move to, Copy to, Delete, Delete forever…,
+Restore, Select, Download, Print, View source. Pickers (Move to, Copy to) are submenus. "Restore" means
+only out of Trash; compose uses Minimise, Full size, Exit full size and Expand. Creating is "New …"
+(New message, New folder…).
+
+In Trash a message offers Restore and Delete forever…, never Delete. A right-click on ticked rows offers
+what the selection bar does. A message's right-click menu groups: answer (Reply, Reply all, Forward,
+Forward as attachment), mark (Mark as read or unread, Flag), file (Move to, Copy to, Archive or Restore,
+Report spam), remove (Delete), keep (Download, Print, View source); Select last on a row.

@@ -27,8 +27,10 @@ export interface HeaderAddress {
 }
 
 export interface MessageHeaderProps {
-  /** The sender's name opens the person menu (contacts, copy, search, images). */
+  /** The sender's name opens the person menu (contacts, copy, search). */
   personMenu?: boolean
+  /** The person menu's New message. */
+  onWrite?: (person: HeaderAddress) => void
   /** Absent in a conversation card: the conversation's header carries it. */
   subject?: string
   /** `null` while the sender is not known yet (no envelope, structure still loading). */
@@ -65,12 +67,41 @@ function recipientSummary(recipients: HeaderAddress[], own: Set<string>): string
   return rest.length > 0 ? `to ${firstLabel}, +${rest.length}` : `to ${firstLabel}`
 }
 
-function DetailRow({ label, addresses }: { label: string; addresses: HeaderAddress[] }) {
+function DetailRow({
+  label,
+  addresses,
+  own,
+  personMenu,
+  onWrite,
+}: {
+  label: string
+  addresses: HeaderAddress[]
+  own: Set<string>
+  personMenu: boolean
+  onWrite?: (person: HeaderAddress) => void
+}) {
   if (addresses.length === 0) return null
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 wrap-break-word text-foreground">{addresses.map(fullAddress).join(', ')}</dd>
+      <dd className="min-w-0 wrap-break-word text-foreground">
+        {addresses.map((address, index) => {
+          const text = fullAddress(address) + (index < addresses.length - 1 ? ', ' : '')
+          // A right-click on a name: that person's menu. A click still selects the text.
+          return personMenu && address.email.trim() !== '' ? (
+            <PersonMenu
+              key={index}
+              contextOnly
+              person={address}
+              onWrite={onWrite}
+              own={own.has(address.email.trim().toLowerCase())}
+              trigger={<span>{text}</span>}
+            />
+          ) : (
+            <span key={index}>{text}</span>
+          )
+        })}
+      </dd>
     </>
   )
 }
@@ -86,6 +117,7 @@ export function MessageHeader({
   onCollapse,
   card = false,
   personMenu = false,
+  onWrite,
 }: MessageHeaderProps) {
   // Recipients expanded: the details start open.
   const recipientsExpanded = usePreference('recipientsExpanded')
@@ -114,6 +146,7 @@ export function MessageHeader({
       <PersonMenu
         person={sender}
         own={isOwn}
+        onWrite={onWrite}
         trigger={
           <button type="button" title={fullAddress(sender)} className={cn(lineButton, 'shrink', nameClass)}>
             {shownName}
@@ -222,9 +255,9 @@ export function MessageHeader({
               compact ? 'ml-10.5' : 'ml-13',
             )}
           >
-            <DetailRow label="From" addresses={sender ? [sender] : []} />
-            <DetailRow label="To" addresses={to} />
-            <DetailRow label="Cc" addresses={cc} />
+            <DetailRow label="From" addresses={sender ? [sender] : []} own={own} personMenu={personMenu} onWrite={onWrite} />
+            <DetailRow label="To" addresses={to} own={own} personMenu={personMenu} onWrite={onWrite} />
+            <DetailRow label="Cc" addresses={cc} own={own} personMenu={personMenu} onWrite={onWrite} />
           </dl>
         )}
       </div>

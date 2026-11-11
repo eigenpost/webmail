@@ -10,7 +10,7 @@ vi.mock('@/lib/api', async () => {
   return { ...actual, saveDraft: vi.fn(), replaceDraft: vi.fn(), deleteDraft: vi.fn(), fetchMessagePart: vi.fn() }
 })
 
-import { ApiError, replaceDraft, saveDraft } from '@/lib/api'
+import { ApiError, deleteDraft, replaceDraft, saveDraft } from '@/lib/api'
 
 const content = () => ({ from: 'alice@example.com', to: ['bob@example.com'], subject: 'Plan', textBody: 'Hi' })
 
@@ -55,6 +55,7 @@ beforeEach(() => {
   vi.useFakeTimers()
   vi.mocked(saveDraft).mockReset()
   vi.mocked(replaceDraft).mockReset()
+  vi.mocked(deleteDraft).mockReset()
   vi.spyOn(console, 'warn').mockImplementation(() => {})
   connection = {
     offline: false,
@@ -82,6 +83,39 @@ describe('useDraftAutosave', () => {
     expect(flushed).toBe(true)
     expect(saveDraft).not.toHaveBeenCalled()
     expect(replaceDraft).not.toHaveBeenCalled()
+  })
+
+  it('saves nothing while the compose holds nothing worth keeping', async () => {
+    const { result } = setup({ keep: () => false })
+    act(() => result.current.changed())
+    await advance(3_000)
+    expect(saveDraft).not.toHaveBeenCalled()
+    expect(result.current.state).toBe('clean')
+  })
+
+  it('removes the draft it made once the compose is emptied', async () => {
+    vi.mocked(saveDraft).mockResolvedValue(saved(10))
+    vi.mocked(deleteDraft).mockResolvedValue(undefined)
+    const worth = { keep: true }
+    const { result } = setup({ keep: () => worth.keep })
+    act(() => result.current.changed())
+    await advance(3_000)
+    expect(result.current.draftUid()).toBe(10)
+
+    worth.keep = false
+    act(() => result.current.changed())
+    await advance(3_000)
+    expect(deleteDraft).toHaveBeenCalledWith('acct-1', 10)
+    expect(result.current.draftUid()).toBeUndefined()
+    expect(result.current.state).toBe('clean')
+  })
+
+  it('never removes a draft reopened from Drafts, however empty', async () => {
+    const { result } = setup({ keep: () => false, initialDraftUid: 7, initialDraftFolder: 'Drafts' })
+    act(() => result.current.changed())
+    await advance(3_000)
+    expect(deleteDraft).not.toHaveBeenCalled()
+    expect(result.current.draftUid()).toBe(7)
   })
 
   it('saves 3 s after the last change', async () => {

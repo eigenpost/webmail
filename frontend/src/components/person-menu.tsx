@@ -1,10 +1,10 @@
 /**
- * The menu on a message's sender: what you can do with that person. Each item goes through
- * the same action as elsewhere in the app (Settings → Contacts, Load images, the search box).
+ * The menu on a person in a message's header: what you do with them (contacts, their address,
+ * a search for it). Each item goes through the same action as elsewhere in the app.
  */
 import { useState, type ReactElement } from 'react'
 import { useLocation, useNavigate } from 'react-router'
-import { CopyIcon, ImageIcon, ImageOffIcon, SearchIcon, UserPenIcon, UserPlusIcon } from 'lucide-react'
+import { CopyIcon, PenSquareIcon, SearchIcon, UserPenIcon, UserPlusIcon } from 'lucide-react'
 import { ContactDialog, type Editing } from '@/components/contacts-settings-section'
 import {
   DropdownMenu,
@@ -13,37 +13,63 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { useNotify } from '@/context/notify-context'
-import { isTrusted, useTrustedSenders } from '@/context/trusted-senders-context'
+import { useAddContact } from '@/hooks/use-add-contact'
+import { useCopyText } from '@/hooks/use-copy-text'
 import { contactsChanged, useContacts } from '@/hooks/use-contacts'
-import { ApiError, addContact } from '@/lib/api'
 import type { Contact } from '@/lib/api-types'
 import { withSearch } from '@/lib/mail-route'
-
-function errorText(err: unknown): string {
-  return err instanceof ApiError && err.message ? err.message : 'Something went wrong'
-}
 
 export function PersonMenu({
   person,
   own,
   trigger,
+  contextOnly = false,
+  onWrite,
 }: {
   person: { name: string; email: string }
   /** The person's own address: nothing to add or trust. */
   own: boolean
   /** The element that opens the menu (the sender's name). */
   trigger: ReactElement
+  /** Opens on right-click only, so a click keeps selecting text (names in the details). */
+  contextOnly?: boolean
+  /** New message: compose to this person. */
+  onWrite?: (person: { name: string; email: string }) => void
 }) {
   const [editing, setEditing] = useState<Editing>(null)
+  const [open, setOpen] = useState(false)
+  // A right-click opens the menu at the pointer; a click opens it under the name.
+  const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
   return (
     <>
-      <DropdownMenu>
-        <DropdownMenuTrigger render={trigger} />
-        <DropdownMenuContent align="start" className="w-auto">
-          <PersonMenuItems person={person} own={own} onEdit={(contact) => setEditing({ contact })} />
-        </DropdownMenuContent>
-      </DropdownMenu>
+      <span
+        className="contents"
+        onContextMenu={(event) => {
+          // This person's menu, not the message's around it.
+          event.preventDefault()
+          event.stopPropagation()
+          setPoint({ x: event.clientX, y: event.clientY })
+          setOpen(true)
+        }}
+      >
+        <DropdownMenu
+          open={open}
+          onOpenChange={(next) => {
+            setOpen(next)
+            if (!next) setPoint(null)
+          }}
+        >
+          {contextOnly ? trigger : <DropdownMenuTrigger render={trigger} />}
+          <DropdownMenuContent
+            align="start"
+            className="w-auto"
+            sideOffset={point ? 0 : undefined}
+            anchor={point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) } : undefined}
+          >
+            <PersonMenuItems person={person} own={own} onWrite={onWrite} onEdit={(contact) => setEditing({ contact })} />
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </span>
       <ContactDialog
         editing={editing}
         onClose={() => setEditing(null)}
@@ -61,53 +87,21 @@ export function PersonMenu({
 function PersonMenuItems({
   person,
   own,
+  onWrite,
   onEdit,
 }: {
   person: { name: string; email: string }
   own: boolean
+  onWrite?: (person: { name: string; email: string }) => void
   onEdit: (contact: Contact) => void
 }) {
   const contacts = useContacts()
-  const trusted = useTrustedSenders()
-  const notify = useNotify()
+  const add = useAddContact()
+  const copy = useCopyText()
   const navigate = useNavigate()
   const location = useLocation()
   const address = person.email.trim().toLowerCase()
   const contact = contacts.find((entry) => entry.addresses.includes(address)) ?? null
-  const imagesTrusted = isTrusted(trusted.state, address)
-
-  async function handleAdd() {
-    const startedAt = Date.now()
-    try {
-      await addContact({ name: person.name, addresses: [address], note: '' })
-      contactsChanged()
-      notify({ tone: 'neutral', text: 'Added to contacts', startedAt })
-    } catch (err) {
-      const exists = err instanceof ApiError && err.code === 'contact_exists'
-      if (exists) contactsChanged()
-      notify({ tone: exists ? 'neutral' : 'danger', text: exists ? 'Already in contacts' : errorText(err), startedAt })
-    }
-  }
-
-  async function handleCopy() {
-    try {
-      await navigator.clipboard.writeText(person.email)
-      notify({ tone: 'neutral', text: 'Copied' })
-    } catch (err) {
-      console.warn('Copying the address failed', err)
-      notify({ tone: 'danger', text: "Couldn't copy" })
-    }
-  }
-
-  async function handleImages() {
-    const startedAt = Date.now()
-    try {
-      if (imagesTrusted) await trusted.untrust(address)
-      else await trusted.trust(address)
-    } catch (err) {
-      notify({ tone: 'danger', text: errorText(err), startedAt })
-    }
-  }
 
   function handleSearch() {
     navigate(location.pathname + withSearch(location.search, { query: address, scope: 'all_folders' }))
@@ -115,35 +109,35 @@ function PersonMenuItems({
 
   return (
     <>
+      {onWrite && (
+        <>
+          <DropdownMenuItem onClick={() => onWrite(person)}>
+            <PenSquareIcon />
+            New message
+          </DropdownMenuItem>
+          <DropdownMenuSeparator />
+        </>
+      )}
       {!own &&
         (contact ? (
           <DropdownMenuItem onClick={() => onEdit(contact)}>
             <UserPenIcon />
-            Edit contact
+            Edit contact…
           </DropdownMenuItem>
         ) : (
-          <DropdownMenuItem onClick={() => void handleAdd()}>
+          <DropdownMenuItem onClick={() => void add?.({ name: person.name, email: address })}>
             <UserPlusIcon />
             Add to contacts
           </DropdownMenuItem>
         ))}
-      <DropdownMenuItem onClick={() => void handleCopy()}>
+      <DropdownMenuItem onClick={() => void copy(person.email)}>
         <CopyIcon />
         Copy address
       </DropdownMenuItem>
       <DropdownMenuItem onClick={handleSearch}>
         <SearchIcon />
-        Search mail from them
+        Search this address
       </DropdownMenuItem>
-      {!own && (
-        <>
-          <DropdownMenuSeparator />
-          <DropdownMenuItem onClick={() => void handleImages()}>
-            {imagesTrusted ? <ImageOffIcon /> : <ImageIcon />}
-            {imagesTrusted ? 'Stop loading images from them' : 'Always load images from them'}
-          </DropdownMenuItem>
-        </>
-      )}
     </>
   )
 }

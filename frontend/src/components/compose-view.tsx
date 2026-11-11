@@ -31,10 +31,12 @@ import {
   PaperclipIcon,
   SendIcon,
   SignatureIcon,
+  SaveIcon,
   Trash2Icon,
   XIcon,
 } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { ActionMenu } from '@/components/action-menu'
 import {
   DropdownMenu,
   DropdownMenuContent,
@@ -423,6 +425,7 @@ export function ComposeView({
     accountId: sender,
     content: draftContent,
     items: attachmentItems,
+    keep: worthKeeping,
     enabled: !sending && status !== 'sent',
     initialDraftUid: initialValues?.draft?.uid,
     initialDraftFolder: initialValues?.draft?.folder,
@@ -670,6 +673,16 @@ export function ComposeView({
   }
 
   /** The compose as it stands, without attachments (drafts and send add those). */
+  /** Anything a person would want back from Drafts: a recipient, a subject, an attachment,
+   * or text of their own in the body (not just the signature or quote it started with). */
+  function worthKeeping(): boolean {
+    if (form.to.trim() || form.cc.trim() || form.bcc.trim() || form.subject.trim()) return true
+    if (attachments.length > 0 || kept.length > 0 || original !== null) return true
+    const words = (value: string) => value.replace(/\s+/g, ' ').trim()
+    const now = words(rich ? htmlToText(bodyHtml) : form.body)
+    return now !== '' && now !== words(rich ? htmlToText(initial.html) : initial.form.body)
+  }
+
   function draftContent(): DraftContent {
     const { html } = outgoingHtml()
     return {
@@ -725,6 +738,15 @@ export function ComposeView({
     <div className="flex h-full min-h-0 flex-1 flex-col">
       {/* Header toolbar: the pane's primary actions, mirroring where a mail client
           puts send/discard when a message occupies the whole reading pane. */}
+      <ActionMenu
+        groups={[
+          chrome?.windowActions ?? [],
+          [
+            { id: 'save', label: 'Save draft', icon: <SaveIcon />, run: () => void autosave.flush() },
+            { id: 'discard', label: 'Discard', icon: <Trash2Icon />, run: () => void handleDiscard() },
+          ],
+        ]}
+      >
       <div
         {...chrome?.titleBarProps}
         className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
@@ -765,6 +787,7 @@ export function ComposeView({
           </Button>
         </div>
       </div>
+      </ActionMenu>
 
       <div data-compose-body className="min-h-0 flex-1 overflow-y-auto p-3">
         {invalidError && (

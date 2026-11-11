@@ -3,6 +3,17 @@
  * where that has one, else in Imapio; the page says so only when it can't be reached.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'
+import { CopyIcon, Trash2Icon, UserPenIcon } from 'lucide-react'
+import { ActionMenu } from '@/components/action-menu'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import { Dialog, DialogContent, DialogFooter, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { Input } from '@/components/ui/input'
@@ -11,6 +22,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
 import { contactsChanged } from '@/hooks/use-contacts'
+import { useCopyText } from '@/hooks/use-copy-text'
 import {
   ApiError,
   addContact,
@@ -39,6 +51,21 @@ export function ContactsSettingsSection() {
   const [version, setVersion] = useState(0)
   const fileRef = useRef<HTMLInputElement>(null)
   const notify = useNotify()
+  const copy = useCopyText()
+  const [deleting, setDeleting] = useState<Contact | null>(null)
+
+  async function handleDeleteConfirm() {
+    const contact = deleting
+    setDeleting(null)
+    if (contact === null) return
+    try {
+      await deleteContact(contact.id)
+      contactsChanged()
+      reload()
+    } catch (err) {
+      notify({ tone: 'danger', text: message(err) })
+    }
+  }
 
   useEffect(() => {
     let current = true
@@ -106,7 +133,7 @@ export function ContactsSettingsSection() {
             Export
           </Button>
           <Button type="button" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
-            Add contact
+            Add contact…
           </Button>
         </div>
         <input
@@ -158,7 +185,19 @@ export function ContactsSettingsSection() {
           ) : (
             <ul className="flex flex-col divide-y rounded-lg border">
               {shown.map((contact) => (
-                <li key={contact.id}>
+                <ActionMenu
+                  key={contact.id}
+                  groups={[
+                    [
+                      { id: 'edit', label: 'Edit…', icon: <UserPenIcon />, run: () => setEditing({ contact }) },
+                      ...(contact.addresses[0]
+                        ? [{ id: 'copy', label: 'Copy address', icon: <CopyIcon />, run: () => void copy(contact.addresses[0]) }]
+                        : []),
+                    ],
+                    [{ id: 'delete', label: 'Delete…', icon: <Trash2Icon />, destructive: true, run: () => setDeleting(contact) }],
+                  ]}
+                >
+                <li>
                   <button
                     type="button"
                     onClick={() => setEditing({ contact })}
@@ -168,6 +207,7 @@ export function ContactsSettingsSection() {
                     <span className="max-w-full truncate text-xs text-muted-foreground">{contact.addresses.join(', ')}</span>
                   </button>
                 </li>
+                </ActionMenu>
               ))}
               {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No matches</li>}
             </ul>
@@ -183,6 +223,27 @@ export function ContactsSettingsSection() {
           reload()
         }}
       />
+
+      <AlertDialog
+        open={deleting !== null}
+        onOpenChange={(open) => {
+          if (!open) setDeleting(null)
+        }}
+      >
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-all">
+              Delete {deleting?.name || deleting?.addresses[0]}?
+            </AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction variant="destructive" onClick={() => void handleDeleteConfirm()}>
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </div>
   )
 }
@@ -203,6 +264,8 @@ export function ContactDialog({
   const [note, setNote] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
+  // Deleting a contact can't be undone: it asks first, as the list's menu does.
+  const [confirmDelete, setConfirmDelete] = useState(false)
 
   useEffect(() => {
     setName(contact?.name ?? '')
@@ -286,9 +349,9 @@ export function ContactDialog({
               variant="ghost"
               className="hover:text-destructive sm:mr-auto"
               disabled={pending}
-              onClick={() => void handleDelete()}
+              onClick={() => setConfirmDelete(true)}
             >
-              Delete
+              Delete…
             </Button>
           )}
           <Button type="submit" form={`${id}-form`} disabled={pending}>
@@ -296,6 +359,25 @@ export function ContactDialog({
           </Button>
         </DialogFooter>
       </DialogContent>
+      <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle className="break-all">Delete {contact?.name || contact?.addresses[0]}?</AlertDialogTitle>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogAction
+              variant="destructive"
+              onClick={() => {
+                setConfirmDelete(false)
+                void handleDelete()
+              }}
+            >
+              Delete
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
     </Dialog>
   )
 }

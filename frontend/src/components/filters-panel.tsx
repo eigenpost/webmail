@@ -1,12 +1,24 @@
 /**
- * `FiltersPanel` lists an account's Sieve scripts, with a "New script" affordance and,
+ * `FiltersPanel` lists an account's Sieve scripts, with a "New filter" affordance and,
  * once a script is selected/created, a `FilterEditor` for its content. It is the body of
  * Settings → Filters (`filter-settings-section.tsx`).
  * `not-configured`/`unsupported`/`error` statuses from `useSieveScripts` are each
  * rendered distinctly in the panel body rather than as a blank list.
  */
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
+import { CheckIcon, Trash2Icon } from 'lucide-react'
+import { ActionMenu } from '@/components/action-menu'
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+} from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
+import { NotifyContext } from '@/context/notify-context'
 import { FilterEditor } from '@/components/filter-editor'
 import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -26,6 +38,8 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
   const [selectedName, setSelectedName] = useState<string | null>(null)
   const [isCreatingNew, setIsCreatingNew] = useState(false)
   const [newScriptName, setNewScriptName] = useState('')
+  const [confirmDelete, setConfirmDelete] = useState<string | null>(null)
+  const notify = useContext(NotifyContext)
 
   // If a previously-selected EXISTING script disappears from the list (e.g. deleted
   // from elsewhere), fall back to no selection rather than showing a stale editor. A
@@ -65,6 +79,16 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
     setIsCreatingNew(false)
   }
 
+  /** Activate or Delete from a row's menu: failures say so, as the editor's buttons do. */
+  async function runFromMenu(operation: () => Promise<void>) {
+    try {
+      await operation()
+    } catch (err) {
+      console.warn('Filter action failed', err)
+      notify?.({ tone: 'danger', text: err instanceof Error && err.message ? err.message : 'Something went wrong' })
+    }
+  }
+
   const selectedScript = selectedName ? scripts.find((script) => script.name === selectedName) : undefined
 
   return (
@@ -88,7 +112,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
 
           {status === 'error' && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-              {error?.message ?? 'Could not load Sieve scripts.'}
+              {error?.message ?? "Couldn't load filters"}
             </div>
           )}
 
@@ -96,7 +120,32 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
             <>
               <ul className="flex flex-col gap-1">
                 {scripts.map((script) => (
-                  <li key={script.name}>
+                  <ActionMenu
+                    key={script.name}
+                    groups={[
+                      [
+                        {
+                          id: 'activate',
+                          label: 'Activate',
+                          icon: <CheckIcon />,
+                          disabled: script.active,
+                          run: () => void runFromMenu(() => activate(script.name)),
+                        },
+                      ],
+                      [
+                        {
+                          id: 'delete',
+                          label: 'Delete…',
+                          icon: <Trash2Icon />,
+                          // The server refuses to delete its active script (RFC 5804).
+                          disabled: script.active,
+                          destructive: true,
+                          run: () => setConfirmDelete(script.name),
+                        },
+                      ],
+                    ]}
+                  >
+                  <li>
                     <button
                       type="button"
                       onClick={() => handleSelect(script.name)}
@@ -114,21 +163,22 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                       )}
                     </button>
                   </li>
+                  </ActionMenu>
                 ))}
                 {scripts.length === 0 && (
-                  <li className="text-sm text-muted-foreground">No scripts yet.</li>
+                  <li className="text-sm text-muted-foreground">No filters yet.</li>
                 )}
               </ul>
 
               <div className="flex gap-2">
                 <Input
-                  aria-label="New script name"
-                  placeholder="New script name"
+                  aria-label="New filter name"
+                  placeholder="New filter name"
                   value={newScriptName}
                   onChange={(event) => setNewScriptName(event.target.value)}
                 />
                 <Button type="button" variant="outline" onClick={handleStartCreate} disabled={!newScriptName.trim()}>
-                  New script
+                  New filter
                 </Button>
               </div>
 
@@ -147,6 +197,31 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
               )}
             </>
           )}
+          <AlertDialog
+            open={confirmDelete !== null}
+            onOpenChange={(open) => {
+              if (!open) setConfirmDelete(null)
+            }}
+          >
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle className="break-all">Delete {confirmDelete}?</AlertDialogTitle>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction
+                  variant="destructive"
+                  onClick={() => {
+                    const name = confirmDelete
+                    setConfirmDelete(null)
+                    if (name !== null) void runFromMenu(() => handleDelete(name))
+                  }}
+                >
+                  Delete
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
         </div>
   )
 }

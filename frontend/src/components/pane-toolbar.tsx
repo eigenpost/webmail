@@ -181,7 +181,8 @@ export function PaneToolbar({
   }
 
   function actionButton(action: PaneAction) {
-    const className = action.fold ? FOLDS[action.fold] : undefined
+    // Red, as in menus, only for what can't be undone (Delete forever… in Trash).
+    const className = cn(action.fold && FOLDS[action.fold], action.destructive && 'text-destructive hover:text-destructive')
     if (action.kind === 'command') {
       return (
         <ToolbarIconButton

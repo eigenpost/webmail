@@ -191,7 +191,7 @@ describe('MessageList with conversations', () => {
     // Back under its members' new UIDs: the row is keyed by its latest member's.
     fireEvent.click(planCheckbox())
     mockedBulk.mockResolvedValueOnce({ results: [] })
-    fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
     await waitFor(() => expect(mockedBulk).toHaveBeenCalledTimes(3))
     expect(mockedBulk.mock.calls[2][1].targets).toEqual([ref('INBOX', 40), ref('Sent', 4, 3), ref('INBOX', 41)])
   })
@@ -246,7 +246,7 @@ describe('MessageList with conversations', () => {
     await screen.findByText('Re: Plan')
 
     fireEvent.click(planCheckbox())
-    fireEvent.click(screen.getByRole('button', { name: 'Mark read' }))
+    fireEvent.click(screen.getByRole('button', { name: 'Mark as read' }))
 
     await waitFor(() => expect(within(planRow()).queryByRole('img', { name: 'Unread' })).not.toBeInTheDocument())
     expect(mockedBulk).toHaveBeenCalledWith('test', {
@@ -290,7 +290,7 @@ describe('MessageList with conversations', () => {
 
     fireEvent.click(planCheckbox())
 
-    expect(screen.getByRole('button', { name: 'Mark unread' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Mark as unread' })).toBeInTheDocument()
     expect(screen.getByRole('button', { name: 'Unflag' })).toBeInTheDocument()
   })
 
@@ -344,7 +344,7 @@ describe('MessageList with conversations', () => {
       await screen.findByText('Re: Plan')
 
       fireEvent.click(planCheckbox())
-      fireEvent.click(screen.getByRole('button', { name: 'Spam' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Report spam' }))
 
       await screen.findByText('Marked as spam')
       expect(mockedBulk).toHaveBeenCalledWith('test', { action: 'spam', targets: [ref('INBOX', 25), ref('INBOX', 30)] })

@@ -41,6 +41,10 @@ export interface DraftAutosaveOptions {
   /** Reads the compose as it stands. */
   content: () => DraftContent
   items: () => DraftAttachmentItem[]
+  /** Whether the compose holds anything a person would want back (a recipient, a subject,
+   * text of their own, an attachment). Without it nothing is saved, and a draft this
+   * compose made earlier is removed. Defaults to always. */
+  keep?: () => boolean
   /** False while sending or after a send: nothing saves. */
   enabled: boolean
   /** The draft this compose was opened from, and its folder. */
@@ -82,10 +86,15 @@ function matchPaths(sent: DraftAttachmentItem[], saved: DraftAttachment[]): Map<
   return paths
 }
 
+function always() {
+  return true
+}
+
 export function useDraftAutosave({
   accountId,
   content,
   items,
+  keep = always,
   enabled,
   initialDraftUid,
   initialDraftFolder,
@@ -104,8 +113,10 @@ export function useDraftAutosave({
   const changedDuring = useRef(false)
   const debounce = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
   const cap = useRef<ReturnType<typeof setTimeout> | undefined>(undefined)
-  const latest = useRef({ accountId, content, items, enabled })
-  latest.current = { accountId, content, items, enabled }
+  // A draft reopened from Drafts is the person's own: emptying it never deletes it.
+  const madeHere = useRef(initialDraftUid === undefined)
+  const latest = useRef({ accountId, content, items, keep, enabled })
+  latest.current = { accountId, content, items, keep, enabled }
   // Set below; a save that ends with new changes schedules the next one through it.
   const scheduleRef = useRef<() => void>(() => {})
 
@@ -133,7 +144,7 @@ export function useDraftAutosave({
       changedDuring.current = true
       return inFlight.current.then(() => (stateRef.current === 'dirty' ? save() : stateRef.current !== 'failed'))
     }
-    const { accountId: account, content: read, items: readItems, enabled: on } = latest.current
+    const { accountId: account, content: read, items: readItems, keep: worthKeeping, enabled: on } = latest.current
     if (!on) return true
     changedDuring.current = false
     set('saving')
@@ -180,8 +191,26 @@ export function useDraftAutosave({
         console.warn('autosave: the draft in the previous account was not removed', err)
       })
     }
+    /** Nothing worth keeping: no draft. One this compose made earlier goes, so clearing a
+     * message and closing it leaves nothing behind in Drafts. */
+    const discardEmpty = async () => {
+      const made = uid.current
+      const madeIn = uidAccount.current
+      if (made !== undefined && madeIn !== undefined && madeHere.current) {
+        await deleteDraft(madeIn, made)
+        uid.current = undefined
+        uidAccount.current = undefined
+        uidFolder.current = undefined
+        paths.current = new Map()
+      }
+      set(changedDuring.current ? 'dirty' : uid.current === undefined ? 'clean' : 'saved')
+    }
     const run = (async () => {
       try {
+        if (!worthKeeping()) {
+          await discardEmpty()
+          return true
+        }
         await move()
         try {
           await attempt(false)

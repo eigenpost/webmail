@@ -3,13 +3,17 @@
  * content at once, each with Remove. The list comes from `TrustedSendersProvider`.
  */
 import { useState } from 'react'
+import { CopyIcon, XIcon } from 'lucide-react'
+import { ActionMenu } from '@/components/action-menu'
 import { Button } from '@/components/ui/button'
+import { useCopyText } from '@/hooks/use-copy-text'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useTrustedSenders } from '@/context/trusted-senders-context'
 
 export function TrustedSendersSection() {
   const { state, reload, untrust } = useTrustedSenders()
   const [removing, setRemoving] = useState<string | null>(null)
+  const copyAddress = useCopyText()
   const [removeError, setRemoveError] = useState<string | null>(null)
 
   async function handleRemove(address: string) {
@@ -64,7 +68,22 @@ export function TrustedSendersSection() {
       {state.status === 'ready' && (
         <ul className="flex max-w-lg flex-col gap-1">
           {state.senders.map((sender) => (
-            <li key={sender.address} className="flex items-center gap-1.5 rounded-lg border p-3 text-sm">
+            <ActionMenu
+              key={sender.address}
+              groups={[
+                [{ id: 'copy', label: 'Copy address', icon: <CopyIcon />, run: () => void copyAddress(sender.address) }],
+                [
+                  {
+                    id: 'remove',
+                    label: 'Remove',
+                    icon: <XIcon />,
+                    disabled: removing === sender.address,
+                    run: () => void handleRemove(sender.address),
+                  },
+                ],
+              ]}
+            >
+            <li className="flex items-center gap-1.5 rounded-lg border p-3 text-sm">
               <span className="min-w-0 flex-1 break-all">{sender.address}</span>
               <Button
                 type="button"
@@ -77,6 +96,7 @@ export function TrustedSendersSection() {
                 Remove
               </Button>
             </li>
+            </ActionMenu>
           ))}
           {state.senders.length === 0 && <li className="text-sm text-muted-foreground">No trusted senders.</li>}
         </ul>

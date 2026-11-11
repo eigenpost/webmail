@@ -1,6 +1,11 @@
 import '@testing-library/jest-dom/vitest'
-import { cleanup } from '@testing-library/react'
+import { cleanup, configure } from '@testing-library/react'
 import { afterEach } from 'vitest'
+
+// The full parallel run loads the machine enough that a view chaining several mocked
+// fetches can take over the default 1 s to show its first element (seen in the pre-push
+// run). findBy and waitFor still return as soon as the element appears.
+configure({ asyncUtilTimeout: 5000 })
 
 afterEach(() => {
   cleanup()

@@ -11,13 +11,15 @@ export interface MessageListProps {
   /** The row opened: its `folder` is the one the message lives in (a search result's
    * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
   onSelectMessage: (row: ListRow) => void
+  /** Reply, Reply all or Forward from a row's menu: the row has just been opened, and
+   * compose starts once its message has loaded. */
+  onComposeFrom?: (row: ListRow, mode: ComposeMode) => void
   /** The row a held J/K has reached: drawn as the open row and kept in
    * view until it opens. */
   highlightKey?: string | null
   specialFolders?: SpecialFolders | null
-  /** The full account-wide folder list (User Story 5's bulk "Move" destination picker,
-   * research.md §8's same "pass the already-fetched list down, don't re-fetch" pattern
-   * `copy-to-folder-dialog.tsx` uses) — `null`/`undefined`/empty is treated as "no
+  /** The full account-wide folder list for the Move to pickers, passed down rather than
+   * fetched again — `null`/`undefined`/empty is treated as "no
    * destinations available yet," which hides the bulk Move control entirely rather
    * than rendering a broken/empty picker. */
   folders?: Folder[] | null
@@ -163,12 +165,21 @@ export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | '
 
 /** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (for
  * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
-export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam'
+export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam' | 'restore' | ComposeMode
+
+/** Reply, Reply all or Forward started from a row: the message opens, then compose. */
+export type ComposeMode = 'reply' | 'replyAll' | 'forward'
 
 /** One thing a row's right-click menu or hover buttons can do. */
 export interface RowMenuAction {
-  id: 'read' | 'flag' | 'archive' | 'spam' | 'select' | 'delete'
+  id: 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'move' | 'archive' | 'restore' | 'spam' | 'select' | 'delete'
   label: string
+  /** Items with the same group sit together; a separator falls between groups. */
+  group: number
+  /** Move to: a folder to pick instead of `run`. */
+  submenu?: { id: string; label: string; run: () => void }[]
+  /** The same icon as the action's toolbar button; the hover buttons show it alone. */
+  icon: ReactNode
   run: () => void
   destructive?: boolean
 }

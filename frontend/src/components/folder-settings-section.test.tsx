@@ -170,8 +170,8 @@ describe('FolderSettingsSection', () => {
       renderRows()
 
       expect(screen.getByRole('button', { name: 'Delete all in Inbox' })).toHaveTextContent('Delete all…')
-      expect(screen.getByRole('button', { name: 'Empty Trash' })).toHaveTextContent('Empty…')
-      expect(screen.getByRole('button', { name: 'Empty Spam' })).toHaveTextContent('Empty…')
+      expect(screen.getByRole('button', { name: 'Empty Trash' })).toHaveTextContent('Empty Trash…')
+      expect(screen.getByRole('button', { name: 'Empty Spam' })).toHaveTextContent('Empty Spam…')
       expect(screen.getByRole('button', { name: 'Delete all in Receipts' })).toHaveTextContent('Delete all…')
     })
 
@@ -194,15 +194,15 @@ describe('FolderSettingsSection', () => {
       expect(screen.queryByText('System folder')).not.toBeInTheDocument()
     })
 
-    it('orders a row Rename, Delete all…, Delete…', () => {
+    it('orders a row Rename…, Delete all…, Delete folder…', () => {
       renderRows()
 
       const row = screen.getByText('Receipts').closest('li')!
-      expect(within(row).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rename', 'Delete all…', 'Delete…'])
-      expect(within(row).getByRole('button', { name: 'Delete folder Receipts' })).toHaveTextContent('Delete…')
+      expect(within(row).getAllByRole('button').map((button) => button.textContent)).toEqual(['Rename…', 'Delete all…', 'Delete folder…'])
+      expect(within(row).getByRole('button', { name: 'Delete folder Receipts' })).toHaveTextContent('Delete folder…')
     })
 
-    it('after a delete, focus lands on Add folder: the row\'s button may be disabled by then', async () => {
+    it('after a delete, focus lands on New folder…: the row\'s button may be disabled by then', async () => {
       vi.mocked(deleteAll).mockResolvedValueOnce({ count: 7, result: 'moved' })
       renderRows()
 
@@ -210,7 +210,7 @@ describe('FolderSettingsSection', () => {
       fireEvent.click(within(await screen.findByRole('alertdialog')).getByRole('button', { name: 'Delete all' }))
 
       await waitFor(() => expect(screen.queryByRole('alertdialog')).not.toBeInTheDocument())
-      await waitFor(() => expect(screen.getByRole('button', { name: 'Add folder' })).toHaveFocus())
+      await waitFor(() => expect(screen.getByRole('button', { name: 'New folder…' })).toHaveFocus())
     })
 
     it('is disabled at 0 messages', () => {
@@ -375,7 +375,7 @@ describe('FolderSettingsSection', () => {
   })
 
   describe('create folder', () => {
-    it('opens a dialog from "Add folder" and creates a top-level folder on submit', async () => {
+    it('opens a dialog from "New folder…" and creates a top-level folder on submit', async () => {
       vi.mocked(createFolder).mockResolvedValueOnce({
         name: 'Receipts 2',
         delimiter: '/',
@@ -390,11 +390,11 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders, refetch }))
 
       render(<FolderSettingsSection />)
-      fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+      fireEvent.click(screen.getByRole('button', { name: 'New folder…' }))
 
       const nameInput = await screen.findByLabelText('Name')
       fireEvent.change(nameInput, { target: { value: 'Receipts 2' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Create folder' }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create' }))
 
       await waitFor(() => expect(createFolder).toHaveBeenCalledWith('acct-1', '', 'Receipts 2'))
       await waitFor(() => expect(refetch).toHaveBeenCalled())
@@ -408,11 +408,11 @@ describe('FolderSettingsSection', () => {
       mockedUseFolders.mockReturnValue(makeFoldersResult({ data: folders }))
 
       render(<FolderSettingsSection />)
-      fireEvent.click(screen.getByRole('button', { name: 'Add folder' }))
+      fireEvent.click(screen.getByRole('button', { name: 'New folder…' }))
 
       const nameInput = await screen.findByLabelText('Name')
       fireEvent.change(nameInput, { target: { value: 'Receipts' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Create folder' }))
+      fireEvent.click(within(screen.getByRole('dialog')).getByRole('button', { name: 'Create' }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent('a folder named Receipts already exists')
       expect(screen.getByLabelText('Name')).toBeInTheDocument()
@@ -433,7 +433,7 @@ describe('FolderSettingsSection', () => {
       const input = await screen.findByLabelText('New name')
       expect(input).toHaveValue('Receipts')
       fireEvent.change(input, { target: { value: 'Receipts 2026' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
 
       await waitFor(() => expect(renameFolder).toHaveBeenCalledWith('acct-1', 'Receipts', 'Receipts 2026'))
       await waitFor(() => expect(refetch).toHaveBeenCalled())
@@ -449,7 +449,7 @@ describe('FolderSettingsSection', () => {
 
       const input = await screen.findByLabelText('New name')
       fireEvent.change(input, { target: { value: 'Sent' } })
-      fireEvent.click(screen.getByRole('button', { name: 'Save' }))
+      fireEvent.click(screen.getByRole('button', { name: 'Rename' }))
 
       expect(await screen.findByRole('alert')).toHaveTextContent('a folder named Sent already exists')
       expect(document.querySelector('[data-slot="notice"]')).toBeNull()
@@ -592,7 +592,7 @@ describe('FolderSettingsSection', () => {
     render(<FolderSettingsSection />)
 
     expect(mockedUseFolders).toHaveBeenLastCalledWith('acct-2')
-    expect(screen.getByRole('button', { name: 'Add folder' })).toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'New folder…' })).toBeInTheDocument()
   })
 })
 

@@ -21,12 +21,37 @@
  *   cancels that.
  */
 import type React from 'react'
-import { useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
 import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
-import { InboxIcon } from 'lucide-react'
+import {
+  ArchiveIcon,
+  ArchiveRestoreIcon,
+  FlagIcon,
+  FlagOffIcon,
+  FolderInputIcon,
+  ForwardIcon,
+  InboxIcon,
+  MailIcon,
+  MailOpenIcon,
+  ReplyAllIcon,
+  ReplyIcon,
+  ShieldAlertIcon,
+  ShieldCheckIcon,
+  SquareCheckIcon,
+  Trash2Icon,
+  Undo2Icon,
+} from 'lucide-react'
 import { Button } from '@/components/ui/button'
-import { DropdownMenu, DropdownMenuContent, DropdownMenuItem } from '@/components/ui/dropdown-menu'
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuSub,
+  DropdownMenuSubContent,
+  DropdownMenuSubTrigger,
+} from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
@@ -90,6 +115,10 @@ export interface MessageListBodyProps {
   /** Flags or unflags the row's message (a swipe). */
   /** The spam action's name for a row in this folder, `null` when there's none. */
   spamLabel: (rowFolder: string) => string | null
+  /** Folders a row can move to (its own is left out per row). */
+  moveDestinations: { value: string; label: string }[]
+  /** A right-click on a ticked row: the selection's actions. */
+  selectionMenu: RowMenuAction[]
   onToggleFlag: (message: MessageSummary, messageFolder: string, isSearchRow: boolean) => Promise<void>
   onMove: (
     message: MessageSummary,
@@ -131,6 +160,8 @@ export function MessageListBody({
   onToggleRead,
   onToggleFlag,
   spamLabel,
+  moveDestinations,
+  selectionMenu,
   onMove,
 }: MessageListBodyProps) {
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; actions: RowMenuAction[] } | null>(null)
@@ -374,30 +405,77 @@ export function MessageListBody({
     const flagged = conversation ? conversation.flagged : message.flags.includes('\\Flagged')
     const act = (action: RowAction) => () => onRowAction(message, rowFolder, isSearchRow, action)
     const spam = spamLabel(rowFolder)
-    const actions: RowMenuAction[] = []
+    const inTrash = trash !== undefined && rowFolder === trash
+    const destinations = moveDestinations.filter((destination) => destination.value !== rowFolder)
+    // A mail client's order: answer it, mark it, file it, remove it; Select last.
+    const actions: RowMenuAction[] = [
+      { id: 'reply', group: 1, label: 'Reply', icon: <ReplyIcon />, run: act('reply') },
+      { id: 'replyAll', group: 1, label: 'Reply all', icon: <ReplyAllIcon />, run: act('replyAll') },
+      { id: 'forward', group: 1, label: 'Forward', icon: <ForwardIcon />, run: act('forward') },
+    ]
     if (!ignoresReadState(rowFolder)) {
       actions.push({
         id: 'read',
+        group: 2,
         label: unread ? 'Mark as read' : 'Mark as unread',
+        icon: unread ? <MailOpenIcon /> : <MailIcon />,
         run: () => void onToggleRead(message, rowFolder, isSearchRow),
       })
     }
     actions.push({
       id: 'flag',
-      label: flagged ? 'Remove flag' : 'Flag',
+      group: 2,
+      label: flagged ? 'Unflag' : 'Flag',
+      icon: flagged ? <FlagOffIcon /> : <FlagIcon />,
       run: () => void onToggleFlag(message, rowFolder, isSearchRow),
     })
-    if (archive) actions.push({ id: 'archive', label: rowFolder === archive ? 'Unarchive' : 'Archive', run: act('archive') })
-    if (spam) actions.push({ id: 'spam', label: spam, run: act('spam') })
-    actions.push({ id: 'select', label: 'Select', run: act('toggleSelect') })
+    if (destinations.length > 0) {
+      actions.push({
+        id: 'move',
+        group: 3,
+        label: 'Move to',
+        icon: <FolderInputIcon />,
+        run: () => undefined,
+        submenu: destinations.map((destination) => ({
+          id: destination.value,
+          label: destination.label,
+          run: () => void onMove(message, rowFolder, destination.value, 'moved', isSearchRow),
+        })),
+      })
+    }
+    if (inTrash) {
+      actions.push({ id: 'restore', group: 3, label: 'Restore', icon: <Undo2Icon />, run: act('restore') })
+    } else if (archive) {
+      const unarchive = rowFolder === archive
+      actions.push({
+        id: 'archive',
+        group: 3,
+        label: unarchive ? 'Unarchive' : 'Archive',
+        icon: unarchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+        run: act('archive'),
+      })
+    }
+    if (spam) {
+      actions.push({
+        id: 'spam',
+        group: 3,
+        label: spam,
+        icon: spam === 'Not spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+        run: act('spam'),
+      })
+    }
     if (trash) {
       actions.push({
         id: 'delete',
-        label: rowFolder === trash ? 'Permanently delete' : 'Delete',
+        group: 4,
+        label: inTrash ? 'Delete forever…' : 'Delete',
+        icon: <Trash2Icon />,
         run: act('delete'),
-        destructive: true,
+        // Red only where it can't be undone: a Delete elsewhere goes to Trash, with Undo.
+        destructive: inTrash,
       })
     }
+    actions.push({ id: 'select', group: 5, label: 'Select', icon: <SquareCheckIcon />, run: act('toggleSelect') })
     return actions
   }
 
@@ -430,6 +508,7 @@ export function MessageListBody({
         swipeLeft={rowSwipe(swipeLeftAction, message, rowFolder, isSearchRow)}
         swipeRight={rowSwipe(swipeRightAction, message, rowFolder, isSearchRow)}
         actions={rowActions(message, rowFolder, isSearchRow, conversation)}
+        selectionActions={selectionMenu}
         onOpenMenu={(x, y, actions) => setRowMenu({ x, y, actions })}
         onSelectMessage={(selected, selectedFolder) => {
           // Opened from the list: the row is already where the user is looking.
@@ -564,14 +643,30 @@ export function MessageListBody({
           sideOffset={0}
           className="w-auto min-w-44"
         >
-          {rowMenu?.actions.map((action) => (
-            <DropdownMenuItem
-              key={action.id}
-              variant={action.destructive ? 'destructive' : 'default'}
-              onClick={action.run}
-            >
-              {action.label}
-            </DropdownMenuItem>
+          {rowMenu?.actions.map((action, index, all) => (
+            <Fragment key={action.id}>
+              {index > 0 && all[index - 1].group !== action.group && <DropdownMenuSeparator />}
+              {action.submenu ? (
+                <DropdownMenuSub>
+                  <DropdownMenuSubTrigger>
+                    {action.icon}
+                    {action.label}
+                  </DropdownMenuSubTrigger>
+                  <DropdownMenuSubContent className="max-h-80 max-w-72">
+                    {action.submenu.map((entry) => (
+                      <DropdownMenuItem key={entry.id} title={entry.id} onClick={entry.run}>
+                        <span className="truncate">{entry.label}</span>
+                      </DropdownMenuItem>
+                    ))}
+                  </DropdownMenuSubContent>
+                </DropdownMenuSub>
+              ) : (
+                <DropdownMenuItem variant={action.destructive ? 'destructive' : 'default'} onClick={action.run}>
+                  {action.icon}
+                  {action.label}
+                </DropdownMenuItem>
+              )}
+            </Fragment>
           ))}
         </DropdownMenuContent>
       </DropdownMenu>
