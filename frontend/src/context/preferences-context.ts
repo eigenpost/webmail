@@ -13,6 +13,8 @@ export interface PreferencesValue {
   setPreference: <K extends PreferenceField>(field: K, value: NonNullable<KnownPreferences[K]> | null) => void
   /** Removes both pane widths. */
   resetLayout: () => void
+  /** Stores `accountId`'s folder order; `null` removes it. */
+  setFolderOrder: (accountId: string, names: string[] | null) => void
 }
 
 export const PreferencesContext = createContext<PreferencesValue | null>(null)

@@ -21,7 +21,7 @@
  *   cancels that.
  */
 import type React from 'react'
-import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
 import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
 import {
@@ -62,6 +62,8 @@ import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
 import type { MessageSelection, MoveKind, RowAction, RowMenuAction } from './types'
+import { UnavailableReason } from '@/components/unavailable-reason'
+import { NO_ARCHIVE_FOLDER, NO_SPAM_FOLDER, NO_TRASH_FOLDER, UNAVAILABLE_ITEM } from '@/lib/unavailable'
 
 export interface MessageListBodyProps {
   folder: string | null
@@ -115,6 +117,11 @@ export interface MessageListBodyProps {
   /** Flags or unflags the row's message (a swipe). */
   /** The spam action's name for a row in this folder, `null` when there's none. */
   spamLabel: (rowFolder: string) => string | null
+  /** The account has no Spam folder: Report spam shows with its reason. */
+  noSpamFolder: boolean
+  /** A row is being dragged toward a folder in the sidebar. */
+  onRowDragStart: (event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) => void
+  onRowDragEnd: () => void
   /** Folders a row can move to (its own is left out per row). */
   moveDestinations: { value: string; label: string }[]
   /** A right-click on a ticked row: the selection's actions. */
@@ -160,6 +167,9 @@ export function MessageListBody({
   onToggleRead,
   onToggleFlag,
   spamLabel,
+  noSpamFolder,
+  onRowDragStart,
+  onRowDragEnd,
   moveDestinations,
   selectionMenu,
   onMove,
@@ -443,6 +453,8 @@ export function MessageListBody({
         })),
       })
     }
+    // What the account lacks stays, with the reason, once its folders are known.
+    const known = specialFolders != null
     if (inTrash) {
       actions.push({ id: 'restore', group: 3, label: 'Restore', icon: <Undo2Icon />, run: act('restore') })
     } else if (archive) {
@@ -454,6 +466,8 @@ export function MessageListBody({
         icon: unarchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
         run: act('archive'),
       })
+    } else if (known) {
+      actions.push({ id: 'archive', group: 3, label: 'Archive', icon: <ArchiveIcon />, run: () => undefined, unavailable: NO_ARCHIVE_FOLDER })
     }
     if (spam) {
       actions.push({
@@ -463,6 +477,11 @@ export function MessageListBody({
         icon: spam === 'Not spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
         run: act('spam'),
       })
+    } else if (noSpamFolder) {
+      actions.push({ id: 'spam', group: 3, label: 'Report spam', icon: <ShieldAlertIcon />, run: () => undefined, unavailable: NO_SPAM_FOLDER })
+    }
+    if (!trash && known) {
+      actions.push({ id: 'delete', group: 4, label: 'Delete', icon: <Trash2Icon />, run: () => undefined, unavailable: NO_TRASH_FOLDER })
     }
     if (trash) {
       actions.push({
@@ -510,6 +529,8 @@ export function MessageListBody({
         actions={rowActions(message, rowFolder, isSearchRow, conversation)}
         selectionActions={selectionMenu}
         onOpenMenu={(x, y, actions) => setRowMenu({ x, y, actions })}
+        onDragStart={(event) => onRowDragStart(event, message, rowFolder, isSearchRow, key)}
+        onDragEnd={onRowDragEnd}
         onSelectMessage={(selected, selectedFolder) => {
           // Opened from the list: the row is already where the user is looking.
           revealedKey.current = key
@@ -661,9 +682,15 @@ export function MessageListBody({
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               ) : (
-                <DropdownMenuItem variant={action.destructive ? 'destructive' : 'default'} onClick={action.run}>
+                <DropdownMenuItem
+                  variant={action.destructive && !action.unavailable ? 'destructive' : 'default'}
+                  disabled={action.unavailable !== undefined}
+                  className={action.unavailable ? UNAVAILABLE_ITEM : undefined}
+                  onClick={action.run}
+                >
                   {action.icon}
                   {action.label}
+                  {action.unavailable && <UnavailableReason reason={action.unavailable} />}
                 </DropdownMenuItem>
               )}
             </Fragment>

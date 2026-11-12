@@ -38,6 +38,7 @@ const PLAIN_COMPOSE: PreferencesValue = {
   preferences: { composeFormat: 'plain' },
   setPreference: () => {},
   resetLayout: () => {},
+  setFolderOrder: () => {},
 }
 
 /** Every render sits inside the app-level router and provider, as in the app. */

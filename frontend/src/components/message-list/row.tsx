@@ -24,6 +24,7 @@ import type { MessageSummary } from '@/lib/api-types'
 import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
+import { dragsWith } from '@/lib/drag'
 import type { ConversationInfo } from './list-state'
 import type { RowMenuAction } from './types'
 
@@ -81,6 +82,9 @@ export interface MessageRowProps {
   /** Offered instead when this row is ticked. */
   selectionActions: RowMenuAction[]
   onOpenMenu: (x: number, y: number, actions: RowMenuAction[]) => void
+  /** A mouse or pen drag of the row began: onto a folder in the sidebar. */
+  onDragStart?: (event: React.DragEvent<HTMLLIElement>) => void
+  onDragEnd?: () => void
 }
 
 const HOVER_ACTIONS: RowMenuAction['id'][] = ['read', 'archive', 'delete']
@@ -111,9 +115,11 @@ export function MessageRow({
   actions,
   selectionActions,
   onOpenMenu,
+  onDragStart,
+  onDragEnd,
 }: MessageRowProps) {
   const [hovered, setHovered] = useState(false)
-  const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id)) : []
+  const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id) && !a.unavailable) : []
   const clock = useClock()
   const senderPictures = usePreference('senderPictures')
   const previewLine = usePreference('previewLine')
@@ -208,6 +214,8 @@ export function MessageRow({
 
   function handlePointerDown(event: React.PointerEvent<HTMLButtonElement>) {
     lastPointerType.current = event.pointerType
+    // Only a mouse or pen drags the row; touch keeps long press for selecting.
+    if (liRef.current) liRef.current.draggable = onDragStart !== undefined && dragsWith(event.pointerType)
     suppressClick.current = false
     cancelPress()
     swipe.current = null
@@ -262,6 +270,8 @@ export function MessageRow({
       ref={liRef}
       className="group relative overflow-hidden pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
       data-row-key={rowKey}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onContextMenu={(event) => {

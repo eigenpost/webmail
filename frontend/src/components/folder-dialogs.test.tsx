@@ -2,7 +2,8 @@ import { describe, expect, it, vi } from 'vitest'
 import { folderMenuGroups, type FolderDialogs } from '@/components/folder-dialogs'
 import type { Folder } from '@/lib/api-types'
 
-const dialogs: FolderDialogs = { create: vi.fn(), rename: vi.fn(), remove: vi.fn(), deleteAll: vi.fn(), dialogs: null }
+const dialogs: FolderDialogs = { create: vi.fn(), rename: vi.fn(), remove: vi.fn(), deleteAll: vi.fn(), dialogs: null,
+  order: { own: [], move: vi.fn(), moveUp: vi.fn(), moveDown: vi.fn(), rename: vi.fn() } }
 
 function folder(name: string, attributes: string[] = [], exists = 3): Folder {
   return { name, delimiter: '/', attributes, uidValidity: 1, exists, unseen: 0, uidNext: 1 }

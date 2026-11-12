@@ -83,6 +83,8 @@ export function buildBulkRequest(kind: BulkActionKind, targets: BulkTarget[], de
       return { action: 'move', targets, destFolder: destFolder ?? '' }
     case 'delete':
       return { action: 'delete', targets }
+    case 'permanent_delete':
+      return { action: 'permanent_delete', targets }
     case 'spam':
       return { action: 'spam', targets }
     case 'not_spam':
@@ -157,6 +159,6 @@ export function describeMove(kind: MoveKind, destFolder: string): string {
 /** The bottom message when some targets of a bulk action failed. */
 export function describeBulkFailures(kind: BulkActionKind, failedCount: number): string {
   if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return `${failedCount} not moved`
-  if (kind === 'delete') return `${failedCount} not deleted`
+  if (kind === 'delete' || kind === 'permanent_delete') return `${failedCount} not deleted`
   return `${failedCount} not updated`
 }

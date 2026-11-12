@@ -92,7 +92,7 @@ const folders: Folder[] = ['INBOX', 'Archive', 'Sent', 'Trash'].map((name) => ({
 }))
 
 function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}, preferences: Preferences = {}) {
-  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn() }
   function Providers({ children }: { children: ReactNode }) {
     return (
       <PreferencesContext value={value}>
@@ -622,13 +622,15 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     expect(await screen.findByText('1 not moved')).toBeInTheDocument()
   })
 
-  it('without a Spam folder there is no button, and ! does nothing', async () => {
+  it('without a Spam folder, Report spam says why, and ! does nothing', async () => {
     serve([member(1, 1)])
     const ref = createRef<MessageViewHandle>()
     renderView({ ref, anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
     await waitFor(() => expect(cards()).toHaveLength(1))
 
-    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
+    const reportSpam = screen.getByRole('button', { name: 'Report spam' })
+    expect(reportSpam).toHaveAttribute('aria-disabled', 'true')
+    expect(reportSpam).toHaveAccessibleDescription('No Spam folder')
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
     act(() => ref.current?.spam())
 

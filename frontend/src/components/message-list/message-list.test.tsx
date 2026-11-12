@@ -591,7 +591,7 @@ describe('MessageList', () => {
       expect(initials?.className).not.toMatch(/(^|\s)opacity-0(\s|$)/)
     })
 
-    it('hides Archive when specialFolders.archive is null', () => {
+    it('shows Archive with its reason when specialFolders.archive is null', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(
@@ -605,11 +605,13 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
+      const archive = screen.getByRole('button', { name: 'Archive' })
+      expect(archive).toHaveAttribute('aria-disabled', 'true')
+      expect(archive).toHaveAccessibleDescription('No Archive folder')
       expect(screen.getAllByRole('button', { name: 'Delete' }).length).toBeGreaterThan(0)
     })
 
-    it('hides Delete when specialFolders.trash is null', () => {
+    it('shows Delete with its reason when specialFolders.trash is null', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(
@@ -623,7 +625,9 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+      const remove = screen.getByRole('button', { name: 'Delete' })
+      expect(remove).toHaveAttribute('aria-disabled', 'true')
+      expect(remove).toHaveAccessibleDescription('No Trash folder')
     })
 
     it('hides both Archive and Delete when specialFolders is not provided', () => {
@@ -3699,7 +3703,7 @@ describe('mail design pass (spec 019)', () => {
 
     /** Like `renderList`, with `preferences` provided as the app's provider would. */
     function renderWith(preferences: Preferences, props: Partial<ComponentProps<typeof MessageList>> = {}) {
-      const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+      const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn() }
       const ui = (
         <MessageList
           accountId="test"
@@ -4443,14 +4447,16 @@ describe('everyday essentials (specs/023)', () => {
       expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', { action: 'spam', targets: [middle] })
     })
 
-    it('without a Spam folder it is hidden, in More too', async () => {
+    it('without a Spam folder it shows why, in More too', async () => {
       renderList({ folders: noSpam })
 
       fireEvent.click(rowBox('Middle'))
-      expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
+      const reportSpam = screen.getByRole('button', { name: 'Report spam' })
+      expect(reportSpam).toHaveAttribute('aria-disabled', 'true')
+      expect(reportSpam).toHaveAccessibleDescription('No Spam folder')
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
       expect(await screen.findByRole('menuitem', { name: 'Flag' })).toBeInTheDocument()
-      expect(screen.queryByRole('menuitem', { name: 'Report spam' })).not.toBeInTheDocument()
+      expect(screen.getByRole('menuitem', { name: 'Report spam No Spam folder' })).toHaveAttribute('aria-disabled', 'true')
     })
 
     it('a large selection has no confirm', async () => {

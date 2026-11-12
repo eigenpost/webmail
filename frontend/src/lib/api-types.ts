@@ -173,6 +173,8 @@ export type BulkActionRequest =
   | { action: 'set_flags'; targets: BulkTarget[]; add: string[]; remove: string[] }
   | { action: 'move'; targets: BulkTarget[]; destFolder: string }
   | { action: 'delete'; targets: BulkTarget[] }
+  /** Trash only: a target elsewhere fails with `not_in_trash`. No Undo. */
+  | { action: 'permanent_delete'; targets: BulkTarget[] }
   /** Keywords where the server allows them, then a move to the junk-role folder
    * (`spam`) or INBOX (`not_spam`). */
   | { action: 'spam'; targets: BulkTarget[] }
@@ -203,6 +205,13 @@ export interface DeleteAllResponse {
   /** Where a move put the messages, as `[first, last]` UID ranges; absent when the server
    * reported no COPYUID. What Undo moves back. */
   moved?: MovedUids
+}
+
+/** Mirrors `POST .../folders/{folder}/mark-all-read`'s `200 OK`. */
+export interface MarkAllReadResponse {
+  count: number
+  /** The UIDs marked read, as `[first, last]` ranges: what Undo marks unread again. */
+  uids?: [number, number][]
 }
 
 /** A set of messages in `folder`. */

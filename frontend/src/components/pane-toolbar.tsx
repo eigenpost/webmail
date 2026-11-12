@@ -5,7 +5,7 @@
  * queries on the pane's own width, never the viewport's). Shared by the single message
  * (`message-view.tsx`) and the conversation (`conversation-view.tsx`, specs/022).
  */
-import { Fragment, useRef, useState, type Ref } from 'react'
+import { Fragment, useContext, useId, useRef, useState, type Ref } from 'react'
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, MoreVerticalIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import {
@@ -21,6 +21,9 @@ import {
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { cn } from '@/lib/utils'
 import { FOLDS, type LabelRoom, type PaneAction } from './pane-action'
+import { NotifyContext } from '@/context/notify-context'
+import { UnavailableReason } from '@/components/unavailable-reason'
+import { UNAVAILABLE_BUTTON, UNAVAILABLE_ITEM } from '@/lib/unavailable'
 
 const LABELLED: Record<LabelRoom, { button: string; text: string }> = {
   reply: {
@@ -42,6 +45,7 @@ export function ToolbarIconButton({
   label,
   onClick,
   disabled,
+  unavailable,
   className,
   buttonRef,
   labelled,
@@ -50,12 +54,17 @@ export function ToolbarIconButton({
   label: string
   onClick?: () => void
   disabled?: boolean
+  /** Why the account or server can't do this. The button stays focusable and hoverable so
+   * the reason can be read: in the tooltip, and as a notice on click or tap. */
+  unavailable?: string
   className?: string
   buttonRef?: Ref<HTMLButtonElement>
   /** Shows `label` beside the icon when the header has this much room. */
   labelled?: LabelRoom
   children: React.ReactNode
 }) {
+  const notify = useContext(NotifyContext)
+  const reasonId = useId()
   return (
     <Tooltip>
       <TooltipTrigger
@@ -65,17 +74,27 @@ export function ToolbarIconButton({
             type="button"
             variant="ghost"
             size="icon-sm"
-            onClick={onClick}
+            onClick={unavailable ? () => notify?.({ tone: 'neutral', text: unavailable }) : onClick}
             disabled={disabled}
             aria-label={label}
-            className={cn(labelled && LABELLED[labelled].button, className)}
+            aria-disabled={unavailable ? true : undefined}
+            aria-describedby={unavailable ? reasonId : undefined}
+            className={cn(labelled && LABELLED[labelled].button, unavailable && UNAVAILABLE_BUTTON, className)}
           />
         }
       >
         {children}
         {labelled && <span className={LABELLED[labelled].text}>{label}</span>}
+        {unavailable && (
+          <span id={reasonId} className="sr-only">
+            {unavailable}
+          </span>
+        )}
       </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
+      <TooltipContent>
+        {label}
+        {unavailable && <span className="block opacity-80">{unavailable}</span>}
+      </TooltipContent>
     </Tooltip>
   )
 }
@@ -117,12 +136,14 @@ export function ActionItem({ action }: { action: PaneAction }) {
   }
   return (
     <DropdownMenuItem
-      variant={action.destructive ? 'destructive' : 'default'}
+      variant={action.destructive && !action.unavailable ? 'destructive' : 'default'}
       onClick={action.onSelect}
-      disabled={action.disabled}
+      disabled={action.disabled || action.unavailable !== undefined}
+      className={action.unavailable ? UNAVAILABLE_ITEM : undefined}
     >
       {action.icon}
       {action.label}
+      {action.unavailable && <UnavailableReason reason={action.unavailable} />}
     </DropdownMenuItem>
   )
 }
@@ -182,7 +203,10 @@ export function PaneToolbar({
 
   function actionButton(action: PaneAction) {
     // Red, as in menus, only for what can't be undone (Delete forever… in Trash).
-    const className = cn(action.fold && FOLDS[action.fold], action.destructive && 'text-destructive hover:text-destructive')
+    const className = cn(
+      action.fold && FOLDS[action.fold],
+      action.destructive && !action.unavailable && 'text-destructive hover:text-destructive',
+    )
     if (action.kind === 'command') {
       return (
         <ToolbarIconButton
@@ -190,6 +214,7 @@ export function PaneToolbar({
           label={action.label}
           onClick={action.onSelect}
           disabled={action.disabled}
+          unavailable={action.unavailable}
           className={className}
           buttonRef={foldingRef(action)}
           labelled={action.labelled}

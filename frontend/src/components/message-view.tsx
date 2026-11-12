@@ -38,7 +38,8 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneToolbar } from '@/components/pane-toolbar'
-import { FOLDS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { cantUndo, NO_ARCHIVE_FOLDER, NO_SPAM_FOLDER, NO_TRASH_FOLDER } from '@/lib/unavailable'
+import { FOLDS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, paneUnavailable, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
 import {
   AlertDialog,
@@ -492,7 +493,7 @@ export function MessageView({
   function reportMoved(move: PaneMove, startedAt: number, undoNow: boolean) {
     report({
       tone: 'neutral',
-      text: describeMove(move.kind, move.destFolder),
+      text: move.newUid === null ? cantUndo(describeMove(move.kind, move.destFolder)) : describeMove(move.kind, move.destFolder),
       startedAt,
       action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) },
       duration: undoSeconds * 1000,
@@ -672,16 +673,22 @@ export function MessageView({
     }),
     command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
+  // Archive, Delete and Spam the account lacks stay, disabled with the reason, once its
+  // folders are known.
   const messageGroup: PaneAction[] = [
-    specialFolders?.archive && !isViewingTrash
-      ? command(
-          'archive',
-          isViewingArchive ? 'Unarchive' : 'Archive',
-          isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-          () => void handleArchiveToggle(),
-          { disabled: actionPending, fold: 'archive', labelled: 'actions' },
-        )
-      : null,
+    isViewingTrash
+      ? null
+      : specialFolders?.archive
+        ? command(
+            'archive',
+            isViewingArchive ? 'Unarchive' : 'Archive',
+            isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+            () => void handleArchiveToggle(),
+            { disabled: actionPending, fold: 'archive', labelled: 'actions' },
+          )
+        : specialFolders
+          ? paneUnavailable('archive', 'Archive', <ArchiveIcon />, NO_ARCHIVE_FOLDER, { fold: 'archive', labelled: 'actions' })
+          : null,
     // In Trash a message can only come back or go for good: Restore, and Delete forever… in
     // Delete's place, red because it can't be undone.
     isViewingTrash
@@ -698,7 +705,9 @@ export function MessageView({
           labelled: 'actions',
           destructive: isViewingTrash,
         })
-      : null,
+      : specialFolders
+        ? paneUnavailable('delete', 'Delete', <Trash2Icon />, NO_TRASH_FOLDER, { fold: 'delete', labelled: 'actions' })
+        : null,
     command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
       disabled: actionPending,
       fold: 'flag',
@@ -711,7 +720,9 @@ export function MessageView({
           handleSpam,
           { disabled: actionPending, fold: 'spam' },
         )
-      : null,
+      : folders && spamFolder === null
+        ? paneUnavailable('spam', 'Report spam', <ShieldAlertIcon />, NO_SPAM_FOLDER, { fold: 'spam' })
+        : null,
   ].filter((action) => action !== null)
   const toolbarGroups: PaneAction[][] = listSelecting
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
@@ -735,44 +746,50 @@ export function MessageView({
   ]
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-auto">
-      <div className={READING_COLUMN}>
-        {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
-        <div className={cn('@container flex flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
-          <PaneToolbar
-            onBack={showBack ? onBack : undefined}
-            onPrevious={onPrevious}
-            onNext={onNext}
-            hasPrevious={hasPrevious}
-            hasNext={hasNext}
-            positionLabel={positionLabel}
-            listSelecting={listSelecting}
-            label="Message actions"
-            groups={toolbarGroups}
-            // Before More: the line shows while the whole reply group does.
-            menuGroups={listSelecting ? null : menuGroups}
-            moreDivider={FOLDS.forward}
-            onClose={onClose}
-          />
-          <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
-            <div>
-            <MessageHeader
-              personMenu
-              onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
-              key={currentKey}
-              subject={content.subject}
-              from={content.headerFrom}
-              to={content.headerTo}
-              cc={content.headerCc}
-              date={content.rawDate}
-              ownAddresses={ownAddresses}
-              compact={compact}
-            />
-            </div>
-          </ActionMenu>
-        </div>
+    <div className="flex h-full min-w-0 flex-col">
+      {/* The pane bar, which stays put while the message scrolls. Also the container the
+          toolbar folds by: the pane's own width, not the viewport's. */}
+      <div className="@container flex h-pane-bar shrink-0 flex-col justify-center border-b px-3">
+        <PaneToolbar
+          onBack={showBack ? onBack : undefined}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          hasPrevious={hasPrevious}
+          hasNext={hasNext}
+          positionLabel={positionLabel}
+          listSelecting={listSelecting}
+          label="Message actions"
+          groups={toolbarGroups}
+          // Before More: the line shows while the whole reply group does.
+          menuGroups={listSelecting ? null : menuGroups}
+          moreDivider={FOLDS.forward}
+          onClose={onClose}
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className={READING_COLUMN}>
+          {/* Starts as far below the bar as the list's search does. */}
+          <div className={cn('border-b px-3', compact ? 'pt-2 pb-2' : 'pb-3')}>
+            <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
+              <div>
+              <MessageHeader
+                personMenu
+                onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
+                key={currentKey}
+                subject={content.subject}
+                from={content.headerFrom}
+                to={content.headerTo}
+                cc={content.headerCc}
+                date={content.rawDate}
+                ownAddresses={ownAddresses}
+                compact={compact}
+              />
+              </div>
+            </ActionMenu>
+          </div>
 
-        <MessageBody content={content} />
+          <MessageBody content={content} />
+        </div>
       </div>
 
 

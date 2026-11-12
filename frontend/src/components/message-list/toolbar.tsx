@@ -1,9 +1,9 @@
 /** The list header: the folder name and search, or, while rows are ticked, the selection
  * bar with the bulk actions in its place. */
-import type React from 'react'
 import type { ReactNode, Ref } from 'react'
 import {
   ArchiveIcon,
+  CheckCheckIcon,
   ArchiveRestoreIcon,
   FlagIcon,
   FlagOffIcon,
@@ -36,6 +36,9 @@ import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { formatCount, formatMessages } from '@/lib/format-count'
 import { displayFolderName } from './helpers'
+import { ToolbarIconButton } from '@/components/pane-toolbar'
+import { UnavailableReason } from '@/components/unavailable-reason'
+import { NO_ARCHIVE_FOLDER, NO_SPAM_FOLDER, NO_TRASH_FOLDER, UNAVAILABLE_ITEM } from '@/lib/unavailable'
 import type { BulkActionKind } from './types'
 
 /** Read, flag, spam and move stay out while the bar is narrow, and at 28rem rather than 22rem on
@@ -43,41 +46,6 @@ import type { BulkActionKind } from './types'
 const SHOWN_WHEN_ROOMY = 'hidden not-pointer-coarse:@min-[22rem]:inline-flex pointer-coarse:@min-[28rem]:inline-flex'
 const HIDDEN_WHEN_ROOMY = 'not-pointer-coarse:@min-[22rem]:hidden pointer-coarse:@min-[28rem]:hidden'
 
-/** Icon-only button with a hover tooltip carrying its accessible name. */
-function ToolbarIconButton({
-  label,
-  onClick,
-  disabled,
-  className,
-  children,
-}: {
-  label: string
-  onClick?: () => void
-  disabled?: boolean
-  className?: string
-  children: React.ReactNode
-}) {
-  return (
-    <Tooltip>
-      <TooltipTrigger
-        render={
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-sm"
-            onClick={onClick}
-            disabled={disabled}
-            aria-label={label}
-            className={className}
-          />
-        }
-      >
-        {children}
-      </TooltipTrigger>
-      <TooltipContent>{label}</TooltipContent>
-    </Tooltip>
-  )
-}
 
 export interface SelectionBarProps {
   specialFolders?: SpecialFolders | null
@@ -96,9 +64,13 @@ export interface SelectionBarProps {
   isViewingTrash: boolean
   /** Spam (or Not spam, in Spam) for the folder shown; `null` hides it. */
   spam: { destFolder: string; kind: 'spam' | 'not_spam' } | null
+  /** The account has no Spam folder: Report spam shows with its reason. */
+  noSpamFolder: boolean
   moveDestinations: Folder[]
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
   requestBulkAction: (kind: 'move' | 'delete', destFolder?: string) => void
+  /** In Trash: Delete forever…, which asks first. */
+  onDeleteForever: () => void
 }
 
 /** A bulk action that folds into More when the bar is narrow: defined once, rendered
@@ -108,6 +80,8 @@ interface FoldableAction {
   label: string
   icon: ReactNode
   run: () => void
+  /** Why the account can't do this: shown disabled, with this reason. */
+  unavailable?: string
 }
 
 /** Replaces the header's title row while one or more rows are ticked: select all (with
@@ -128,9 +102,11 @@ export function SelectionBar({
   isViewingArchive,
   isViewingTrash,
   spam,
+  noSpamFolder,
   moveDestinations,
   handleBulkAction,
   requestBulkAction,
+  onDeleteForever,
 }: SelectionBarProps) {
   // Read/unread and flag/unflag are one toggle each; the direction follows the selection.
   const readAction: FoldableAction | null = showReadToggle
@@ -154,7 +130,9 @@ export function SelectionBar({
         icon: spam.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
         run: () => void handleBulkAction(spam.kind, spam.destFolder),
       }
-    : null
+    : noSpamFolder
+      ? { key: 'spam', label: 'Report spam', icon: <ShieldAlertIcon />, run: () => undefined, unavailable: NO_SPAM_FOLDER }
+      : null
   const folding = [readAction, flagAction, spamAction].filter((action) => action !== null)
 
   function moveTo(value: string) {
@@ -181,6 +159,7 @@ export function SelectionBar({
             key={action.key}
             label={action.label}
             disabled={bulkPending}
+            unavailable={action.unavailable}
             onClick={action.run}
             className={SHOWN_WHEN_ROOMY}
           >
@@ -219,7 +198,7 @@ export function SelectionBar({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {specialFolders?.archive && (
+        {specialFolders?.archive ? (
           <ToolbarIconButton
             label={isViewingArchive ? 'Unarchive' : 'Archive'}
             disabled={bulkPending}
@@ -227,20 +206,41 @@ export function SelectionBar({
           >
             {isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
           </ToolbarIconButton>
+        ) : (
+          specialFolders && (
+            <ToolbarIconButton label="Archive" unavailable={NO_ARCHIVE_FOLDER}>
+              <ArchiveIcon />
+            </ToolbarIconButton>
+          )
         )}
-        {/* In Trash, moving to Trash means nothing: Restore (to Inbox) takes its place. */}
+        {/* In Trash, moving to Trash means nothing: Restore (to Inbox) and Delete forever…
+            take its place. */}
         {isViewingTrash ? (
-          <ToolbarIconButton label="Restore" disabled={bulkPending} onClick={() => requestBulkAction('move', 'INBOX')}>
-            <Undo2Icon />
+          <>
+            <ToolbarIconButton label="Restore" disabled={bulkPending} onClick={() => requestBulkAction('move', 'INBOX')}>
+              <Undo2Icon />
+            </ToolbarIconButton>
+            <ToolbarIconButton
+              label="Delete forever…"
+              className="text-destructive hover:text-destructive"
+              disabled={bulkPending}
+              onClick={onDeleteForever}
+            >
+              <Trash2Icon />
+            </ToolbarIconButton>
+          </>
+        ) : specialFolders?.trash ? (
+          <ToolbarIconButton
+            label="Delete"
+            className="text-muted-foreground"
+            disabled={bulkPending}
+            onClick={() => requestBulkAction('delete')}
+          >
+            <Trash2Icon />
           </ToolbarIconButton>
         ) : (
-          specialFolders?.trash && (
-            <ToolbarIconButton
-              label="Delete"
-              className="text-muted-foreground"
-              disabled={bulkPending}
-              onClick={() => requestBulkAction('delete')}
-            >
+          specialFolders && (
+            <ToolbarIconButton label="Delete" unavailable={NO_TRASH_FOLDER}>
               <Trash2Icon />
             </ToolbarIconButton>
           )
@@ -268,9 +268,15 @@ export function SelectionBar({
           </Tooltip>
           <DropdownMenuContent align="end" className="w-auto">
             {folding.map((action) => (
-              <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
+              <DropdownMenuItem
+                key={action.key}
+                disabled={bulkPending || action.unavailable !== undefined}
+                className={action.unavailable ? UNAVAILABLE_ITEM : undefined}
+                onClick={action.run}
+              >
                 {action.icon}
                 {action.label}
+                {action.unavailable && <UnavailableReason reason={action.unavailable} />}
               </DropdownMenuItem>
             ))}
             {moveDestinations.length > 0 && (
@@ -314,6 +320,10 @@ export interface MessageListHeaderProps {
   onEmpty?: () => void
   /** The folder holds nothing: Empty is not offered. */
   emptyDisabled?: boolean
+  /** Mark all as read, by the title; unset in Sent, Drafts and search results. */
+  onMarkAllRead?: () => void
+  /** Nothing is unread. */
+  markAllReadDisabled?: boolean
   /** The folder's message count, after its name; absent during a search. */
   total?: number
   searchQuery: string
@@ -324,6 +334,8 @@ export interface MessageListHeaderProps {
   trimmedSearchQuery: string
   searchScope: SearchScope
   setSearchScope: (scope: SearchScope) => void
+  /** Banners about this folder or account, between the bar and the search. */
+  notices?: ReactNode
 }
 
 export function MessageListHeader({
@@ -334,6 +346,8 @@ export function MessageListHeader({
   selectionBar,
   onEmpty,
   emptyDisabled = false,
+  onMarkAllRead,
+  markAllReadDisabled = false,
   total,
   searchQuery,
   setSearchQuery,
@@ -342,12 +356,14 @@ export function MessageListHeader({
   trimmedSearchQuery,
   searchScope,
   setSearchScope,
+  notices,
 }: MessageListHeaderProps) {
   return (
-    <div className="flex flex-col gap-2 border-b p-3 compact:gap-1.5 compact:py-2">
-      {/* One fixed-height row, so swapping title and selection bar never moves the list.
-          It is also the container the selection bar folds by. */}
-      <div className="@container flex h-8 min-w-0 items-center gap-1 pointer-coarse:h-11">
+    <div className="flex shrink-0 flex-col">
+      {/* The pane bar: fixed height, so swapping title and selection bar never moves the list
+          and its line meets the message pane's. It is also the container the selection bar
+          folds by. */}
+      <div className="@container flex h-pane-bar min-w-0 shrink-0 items-center gap-1 border-b px-3">
         {selectionBar || (
           <>
             {menuButton}
@@ -373,6 +389,11 @@ export function MessageListHeader({
                 </span>
               )}
             </h2>
+            {onMarkAllRead && (
+              <ToolbarIconButton label="Mark all as read" className="text-muted-foreground" disabled={markAllReadDisabled} onClick={onMarkAllRead}>
+                <CheckCheckIcon />
+              </ToolbarIconButton>
+            )}
             {onEmpty && (
               <Button
                 type="button"
@@ -389,50 +410,54 @@ export function MessageListHeader({
           </>
         )}
       </div>
-      <div className="relative">
-        <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-        <Input
-          ref={searchInputRef}
-          type="search"
-          placeholder="Search mail"
-          value={searchQuery}
-          onChange={(event) => setSearchQuery(event.target.value)}
-          onKeyDown={(event) => {
-            if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
-            // Instead of the browser's own clearing of a search field.
-            event.preventDefault()
-            onSearchEscape()
-          }}
-          // Only our clear button: hide the browser's own.
-          className="pr-8 pl-8 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:appearance-none"
-          aria-label="Search mail"
-        />
-        {searchQuery !== '' && (
-          <Button
-            type="button"
-            variant="ghost"
-            size="icon-xs"
-            aria-label="Clear search"
-            onClick={() => setSearchQuery('')}
-            className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-0"
-          >
-            <XIcon />
-          </Button>
+      {notices}
+      {/* Below the bar, at the same height as the open message's subject. */}
+      <div className="flex flex-col gap-2 px-3 pt-3 pb-2 compact:gap-1.5 compact:pb-1.5">
+        <div className="relative">
+          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <Input
+            ref={searchInputRef}
+            type="search"
+            placeholder="Search mail"
+            value={searchQuery}
+            onChange={(event) => setSearchQuery(event.target.value)}
+            onKeyDown={(event) => {
+              if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
+              // Instead of the browser's own clearing of a search field.
+              event.preventDefault()
+              onSearchEscape()
+            }}
+            // Only our clear button: hide the browser's own.
+            className="pr-8 pl-8 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:appearance-none"
+            aria-label="Search mail"
+          />
+          {searchQuery !== '' && (
+            <Button
+              type="button"
+              variant="ghost"
+              size="icon-xs"
+              aria-label="Clear search"
+              onClick={() => setSearchQuery('')}
+              className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-0"
+            >
+              <XIcon />
+            </Button>
+          )}
+        </div>
+        {trimmedSearchQuery !== '' && (
+          <div className="flex items-center gap-2">
+            <Switch
+              id="search-scope-toggle"
+              size="sm"
+              checked={searchScope === 'all_folders'}
+              onCheckedChange={(checked) => setSearchScope(checked ? 'all_folders' : 'folder')}
+            />
+            <Label htmlFor="search-scope-toggle" className="text-xs font-normal text-muted-foreground">
+              Search all folders
+            </Label>
+          </div>
         )}
       </div>
-      {trimmedSearchQuery !== '' && (
-        <div className="flex items-center gap-2">
-          <Switch
-            id="search-scope-toggle"
-            size="sm"
-            checked={searchScope === 'all_folders'}
-            onCheckedChange={(checked) => setSearchScope(checked ? 'all_folders' : 'folder')}
-          />
-          <Label htmlFor="search-scope-toggle" className="text-xs font-normal text-muted-foreground">
-            Search all folders
-          </Label>
-        </div>
-      )}
     </div>
   )
 }

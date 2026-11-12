@@ -36,13 +36,26 @@ export function folderRole(name: string, attributes: string[]): FolderRole | nul
 const ROLE_ORDER: FolderRole[] = ['inbox', 'drafts', 'sent', 'archive', 'all', 'flagged', 'junk', 'trash']
 
 /** The order people expect, which the server's own (often alphabetical) one isn't:
- * special folders first, then the person's own as the server lists them. */
-export function sortFolders(folders: Folder[]): Folder[] {
+ * special folders first, by role; then the person's own, in `order` (theirs, from a drag
+ * or Move up/down), and any `order` doesn't name last, as the server lists them. */
+export function sortFolders(folders: Folder[], order: readonly string[] | null = null): Folder[] {
+  const own = ROLE_ORDER.length
   const rank = (folder: Folder) => {
     const role = folderRole(folder.name, folder.attributes)
-    return role === null ? ROLE_ORDER.length : ROLE_ORDER.indexOf(role)
+    return role === null ? own : ROLE_ORDER.indexOf(role)
   }
-  return [...folders].sort((a, b) => rank(a) - rank(b))
+  const place = new Map(order?.map((name, index) => [name, index]))
+  const placeOf = (folder: Folder) => place.get(folder.name) ?? place.size
+  return [...folders].sort((a, b) => {
+    const byRole = rank(a) - rank(b)
+    if (byRole !== 0 || rank(a) !== own) return byRole
+    return placeOf(a) - placeOf(b)
+  })
+}
+
+/** Whether `folder` is one the person made: no role, so its place is theirs to choose. */
+export function isOwnFolder(folder: Folder): boolean {
+  return folderRole(folder.name, folder.attributes) === null
 }
 
 const DISPLAY_NAMES: Record<FolderRole, string> = {

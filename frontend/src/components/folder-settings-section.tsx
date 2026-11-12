@@ -64,6 +64,7 @@ import { useNotify } from '@/context/notify-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { useFolders } from '@/hooks/use-folders'
+import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useSession } from '@/hooks/use-session'
 import { ApiError } from '@/lib/api'
 import { folderEmpties } from '@/lib/folder-role'
@@ -109,6 +110,7 @@ export function FolderSettingsSection() {
     refetch,
   } = useFolders(accountId)
   const actions = useFolderActions(accountId, refetch)
+  const markAllRead = useMarkAllRead({ accountId, onChanged: refetch })
   useEffect(() => {
     if (folders && accountId) lastFolderCount.set(accountId, folders.length)
   }, [folders, accountId])
@@ -221,7 +223,7 @@ export function FolderSettingsSection() {
                 )
 
                 return (
-                  <ActionMenu key={folder.name} groups={folderMenuGroups(folder, specialFolders, dialogs, rowPending)}>
+                  <ActionMenu key={folder.name} groups={folderMenuGroups(folder, specialFolders, dialogs, rowPending, { markAllRead: (target) => void markAllRead(target) })}>
                   <li
                     className="group/folder grid min-h-11 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-2 px-3 py-1.5 text-sm transition-colors first:rounded-t-lg last:rounded-b-lg hover:bg-muted/40 sm:flex"
                   >

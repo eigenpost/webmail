@@ -27,11 +27,12 @@ import {
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
-import type { MouseEvent } from 'react'
+import { useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import type { ApiError } from '@/lib/api'
 import { loadFailureCode } from '@/lib/load-failure'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
-import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
+import { folderDisplayName, folderRole, isOwnFolder, type FolderRole } from '@/lib/folder-role'
+import { carries, FOLDER_DRAG_TYPE, MESSAGES_DRAG_TYPE } from '@/lib/drag'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
@@ -52,8 +53,14 @@ export interface FolderListProps {
    * `onSelectFolder`; a modified or middle click is the browser's). */
   folderHref?: (folderName: string) => string
   onSelectFolder: (folderName: string) => void
-  /** Right-click: Open in new tab, Rename, Delete all or Empty, Delete. */
+  /** Right-click: Open in new tab, Rename, Delete all or Empty, Delete. With it, the
+   * person's own folders can also be dragged into a new order. */
   menu?: FolderMenuProps
+  /** Messages dragged from the list drop on a folder (`lib/drag.ts`). */
+  messageDrop?: {
+    accepts: (folder: Folder) => boolean
+    drop: (folder: Folder) => void
+  }
 }
 
 export interface FolderMenuProps {
@@ -62,6 +69,8 @@ export interface FolderMenuProps {
   refetch: () => void
   onRenamed: (from: string, to: string) => void
   onRemoved: (name: string) => void
+  /** Mark all as read through the message list, so the rows it shows follow. */
+  onMarkAllRead: (folder: Folder) => void
 }
 
 const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
@@ -82,8 +91,20 @@ function showsUnreadCount(role: FolderRole | null): boolean {
   return role === 'inbox' || role === null
 }
 
-export function FolderList({ folders: data, loading, error, selectedFolder, folderHref, onSelectFolder, menu }: FolderListProps) {
+export function FolderList({
+  folders: data,
+  loading,
+  error,
+  selectedFolder,
+  folderHref,
+  onSelectFolder,
+  menu,
+  messageDrop,
+}: FolderListProps) {
   const iconOnly = useIconRail()
+  // The folder a drag is over: messages land on it; a folder lands before or after it.
+  const [over, setOver] = useState<{ name: string; edge?: 'before' | 'after' } | null>(null)
+  const draggingFolder = useRef<string | null>(null)
   const folderActions = useFolderActions(menu?.accountId ?? '', menu?.refetch ?? noop)
   const dialogs = useFolderDialogs({
     accountId: menu?.accountId ?? '',
@@ -165,12 +186,57 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
               folderHref
                 ? [{ id: 'tab', label: 'Open in new tab', icon: <ExternalLinkIcon />, run: () => window.open(folderHref(folder.name), '_blank', 'noopener') }]
                 : [],
-              ...folderMenuGroups(folder, menu.specialFolders, dialogs, pendingFolder === folder.name),
+              ...folderMenuGroups(folder, menu.specialFolders, dialogs, pendingFolder === folder.name, {
+                markAllRead: menu.onMarkAllRead,
+              }),
             ]
           : []
+        const sortable = menu !== undefined && isOwnFolder(folder)
+        const overHere = over?.name === folder.name ? over : null
         return (
           <ActionMenu key={folder.name} groups={menuGroups}>
-          <SidebarMenuItem className={cn(iconOnly && 'relative flex flex-col items-center')}>
+          <SidebarMenuItem
+            className={cn(iconOnly && 'relative flex flex-col items-center')}
+            onDragOver={(event) => {
+              if (carries(event, MESSAGES_DRAG_TYPE) && messageDrop?.accepts(folder)) {
+                event.preventDefault()
+                event.dataTransfer.dropEffect = 'move'
+                if (overHere?.edge !== undefined || overHere === null) setOver({ name: folder.name })
+                return
+              }
+              const dragged = draggingFolder.current
+              if (!carries(event, FOLDER_DRAG_TYPE) || !sortable || dragged === null || dragged === folder.name) return
+              event.preventDefault()
+              event.dataTransfer.dropEffect = 'move'
+              const box = event.currentTarget.getBoundingClientRect()
+              const edge = event.clientY < box.top + box.height / 2 ? 'before' : 'after'
+              if (overHere?.edge !== edge) setOver({ name: folder.name, edge })
+            }}
+            onDragLeave={(event) => {
+              if (!event.currentTarget.contains(event.relatedTarget as Node | null)) setOver(null)
+            }}
+            onDrop={(event) => {
+              event.preventDefault()
+              setOver(null)
+              if (carries(event, MESSAGES_DRAG_TYPE)) {
+                messageDrop?.drop(folder)
+                return
+              }
+              const dragged = draggingFolder.current
+              if (dragged === null || overHere?.edge === undefined) return
+              const after = dialogs.order.own[dialogs.order.own.indexOf(folder.name) + 1] ?? null
+              dialogs.order.move(dragged, overHere.edge === 'before' ? folder.name : after)
+            }}
+          >
+            {overHere?.edge && (
+              <span
+                aria-hidden="true"
+                className={cn(
+                  'pointer-events-none absolute inset-x-1 z-10 h-0.5 rounded-full bg-primary',
+                  overHere.edge === 'before' ? '-top-px' : '-bottom-px',
+                )}
+              />
+            )}
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
@@ -184,7 +250,25 @@ export function FolderList({ folders: data, loading, error, selectedFolder, fold
                 onSelectFolder(folder.name)
               }}
               tooltip={{ children: label, hidden: !iconOnly }}
-              className={cn(RAIL_BUTTON, 'aria-[current=true]:rounded-l-none aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)]', !iconOnly && 'compact:not-pointer-coarse:h-8', !iconOnly && unread > 0 && 'pr-10')}
+              // A folder of the person's own drags into a new place; the others keep the
+              // link's own drag (its address).
+              onDragStart={(event: DragEvent) => {
+                if (!sortable) return
+                draggingFolder.current = folder.name
+                event.dataTransfer.effectAllowed = 'move'
+                event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.name)
+              }}
+              onDragEnd={() => {
+                draggingFolder.current = null
+                setOver(null)
+              }}
+              className={cn(
+                RAIL_BUTTON,
+                'aria-[current=true]:rounded-l-none aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)]',
+                !iconOnly && 'compact:not-pointer-coarse:h-8',
+                !iconOnly && unread > 0 && 'pr-10',
+                overHere && overHere.edge === undefined && 'bg-sidebar-accent text-sidebar-accent-foreground',
+              )}
             >
               <Icon />
               {!iconOnly && <span title={label !== folder.name ? folder.name : undefined}>{label}</span>}

@@ -48,6 +48,8 @@ export interface MessageListProps {
   liveReconnecting?: boolean
   /** Shown first in the header (the phone's menu button, spec 015). */
   menuButton?: ReactNode
+  /** Banners about this folder or account, shown under the list's bar. */
+  notices?: ReactNode
   /** The number of ticked rows in the list shown, whenever it changes: the reading
    * pane drops the actions the selection bar owns. */
   onSelectionSizeChanged?: (size: number) => void
@@ -77,6 +79,13 @@ export interface MessageListHandle {
   /** Mirrors the reading pane's Flag/Unflag after it succeeds: adds and removes
    * `folder:uid`'s flags in both lists. */
   setFlags: (folder: string, uid: number, add: string[], remove: string[]) => void
+  /** Mark all as read on `folder`, open or not: the sidebar's folder menu uses it, so the
+   * rows shown follow. */
+  markAllRead: (folder: Folder) => void
+  /** A message drag is over `folder` in the sidebar: whether a drop there would act. */
+  canDropOn: (folder: Folder) => boolean
+  /** The drag dropped on `folder`: runs that folder's own action on what was dragged. */
+  dropOn: (folder: string) => void
   /** An action outside the list (the reading pane) was refused with
    * `uid_validity_changed`: reload the folder's list (once per call), or with
    * `folder`, only if the list shows that folder; and the search results if shown. */
@@ -161,7 +170,16 @@ export type MessageSelection = Map<string, BulkTarget>
  * (like the per-row Mark read/unread button uses) because a multi-message selection
  * can contain a mix of read and unread (or flagged/unflagged) messages with no single
  * "opposite" to toggle to. */
-export type BulkActionKind = 'mark_read' | 'mark_unread' | 'flag' | 'unflag' | 'move' | 'delete' | 'spam' | 'not_spam'
+export type BulkActionKind =
+  | 'mark_read'
+  | 'mark_unread'
+  | 'flag'
+  | 'unflag'
+  | 'move'
+  | 'delete'
+  | 'permanent_delete'
+  | 'spam'
+  | 'not_spam'
 
 /** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (for
  * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
@@ -182,6 +200,9 @@ export interface RowMenuAction {
   icon: ReactNode
   run: () => void
   destructive?: boolean
+  /** Why the account or server can't do this: shown disabled, with this reason; never a
+   * hover button. */
+  unavailable?: string
 }
 
 /** The kind of a single-message move, which drives the bottom message's wording.

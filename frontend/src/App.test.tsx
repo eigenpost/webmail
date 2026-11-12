@@ -94,6 +94,7 @@ vi.mock('@/components/message-list', () => ({
       onSelectMessage,
       onMessagesChanged,
       menuButton,
+      notices,
       onSelectionSizeChanged,
       conversations,
     },
@@ -139,6 +140,9 @@ vi.mock('@/components/message-list', () => ({
       markRead: () => {},
       markUnread: () => {},
       setFlags: () => {},
+      markAllRead: () => {},
+      canDropOn: () => false,
+      dropOn: () => {},
       uidValidityChanged: (changedFolder) => {
         listReloads += 1
         staleFolders.push(changedFolder)
@@ -164,6 +168,7 @@ vi.mock('@/components/message-list', () => ({
     return (
       <>
         {menuButton}
+        {notices}
         <ul aria-label={`List ${folder}`} data-conversations={conversations ? 'on' : 'off'}>
           {shown.map((row) => (
             <li
@@ -1793,9 +1798,9 @@ describe('App shortcuts (spec 020 R13)', () => {
 
     expect(viewHandle.archive).toHaveBeenCalledTimes(1)
     expect(viewHandle.delete).toHaveBeenCalledTimes(1)
-    // U goes through the row's toggle; a message not in the list is marked unread in the pane.
-    expect(listRowAction).toHaveBeenCalledWith('toggleRead', { folder: 'INBOX', uid: 2 })
+    // A read message is marked unread in the pane, which then goes back to the list.
     expect(viewHandle.markUnread).toHaveBeenCalledTimes(1)
+    expect(listRowAction).not.toHaveBeenCalledWith('toggleRead', expect.anything())
     expect(listRowAction).toHaveBeenCalledWith('toggleSelect', { folder: 'INBOX', uid: 2 })
   })
 
@@ -1815,15 +1820,15 @@ describe('App shortcuts (spec 020 R13)', () => {
     expect(listRowAction).not.toHaveBeenCalled()
   })
 
-  it('U on an open message the list shows toggles its row only', async () => {
+  it('U on an open read message marks it unread from the pane, not its row', async () => {
     listRowAction.mockReturnValue(true)
     render(<App />)
     fireEvent.click(await screen.findByRole('button', { name: 'Open message 2' }))
 
     press('u')
 
-    expect(listRowAction).toHaveBeenCalledWith('toggleRead', { folder: 'INBOX', uid: 2 })
-    expect(viewHandle.markUnread).not.toHaveBeenCalled()
+    expect(viewHandle.markUnread).toHaveBeenCalledTimes(1)
+    expect(listRowAction).not.toHaveBeenCalledWith('toggleRead', expect.anything())
   })
 
   it('E # U X with nothing open act on the focused row', async () => {

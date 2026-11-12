@@ -64,7 +64,7 @@ const ACCOUNTS: ComposeViewProps['fromAccounts'] = [
 ]
 
 function preferencesFor(composeFormat: 'rich' | 'plain'): PreferencesValue {
-  return { preferences: { composeFormat }, setPreference: () => {}, resetLayout: () => {} }
+  return { preferences: { composeFormat }, setPreference: () => {}, resetLayout: () => {}, setFolderOrder: () => {} }
 }
 
 let send = vi.fn<(message: OutgoingComposeMessage) => Promise<void>>()

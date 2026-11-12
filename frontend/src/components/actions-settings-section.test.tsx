@@ -6,7 +6,7 @@ import { PreferencesContext, type PreferencesValue } from '@/context/preferences
 import type { Preferences } from '@/lib/preferences'
 
 function renderSection(preferences: Preferences = {}) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn() }
   render(
     <PreferencesContext value={value}>
       <ActionsSettingsSection />

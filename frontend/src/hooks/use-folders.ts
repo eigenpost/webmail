@@ -26,11 +26,13 @@
  * `imap_unavailable`, or a network error), the list is fetched again every
  * `FOLDER_RETRY_MS` until it loads. The error stays shown during a retry.
  */
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState } from 'react'
 import { listFolders } from '@/lib/api'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { ApiError } from '@/lib/api'
 import { sortFolders } from '@/lib/folder-role'
+import { folderOrderOf } from '@/lib/preferences'
+import { PreferencesContext } from '@/context/preferences-context'
 import { readFolders, saveFolders } from '@/lib/mail-cache/store'
 
 /** How long after an unreachable-server failure the folder list is fetched again. */
@@ -163,7 +165,9 @@ export function useFolders(accountId: string): UseFoldersResult {
     )
   }, [])
 
-  const ordered = useMemo(() => (data === null ? null : sortFolders(data)), [data])
+  const preferences = useContext(PreferencesContext)
+  const order = preferences && accountId ? folderOrderOf(preferences.preferences, accountId) : null
+  const ordered = useMemo(() => (data === null ? null : sortFolders(data, order)), [data, order])
 
   if (!accountId) {
     return {

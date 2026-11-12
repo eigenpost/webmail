@@ -67,6 +67,9 @@
 :root {
     /* Height of the connection banner while shown (connection-banner.tsx sets it). */
     --app-top-offset: 0px;
+    /* Every pane's top bar on the mail screen: one height, so the lines under the bars run
+       straight across the panes (DESIGN.md "Pane bars"). */
+    --pane-bar: 3rem;
     /* The brand pair: the only colour a client brand sets (DESIGN.md). Set both
        together; --brand-foreground on --brand stays >= 4.5:1. */
     --brand: oklch(0.205 0 0);
@@ -165,6 +168,17 @@
     --sidebar-border: oklch(0.56 0 0);
 }
 
+/* Compact density tightens the bars; touch keeps room for 44 px controls whatever the density. */
+:root[data-density=compact] {
+    --pane-bar: 2.5rem;
+}
+
+@media (pointer: coarse) {
+    :root, :root[data-density=compact] {
+        --pane-bar: 3.5rem;
+    }
+}
+
 @layer base {
   * {
     @apply border-border outline-ring;
@@ -198,6 +212,10 @@
 /* Full height below the connection banner (spec 013 FR-006). */
 @utility h-app {
   height: calc(100svh - var(--app-top-offset));
+}
+/* A pane's top bar (DESIGN.md "Pane bars"). */
+@utility h-pane-bar {
+  height: var(--pane-bar);
 }
 @utility min-h-app {
   min-height: calc(100svh - var(--app-top-offset));

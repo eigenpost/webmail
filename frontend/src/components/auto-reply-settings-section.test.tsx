@@ -263,7 +263,7 @@ describe('AutoReplySettingsSection', () => {
     mockedGet.mockResolvedValueOnce({ available: false })
     render(<AutoReplySettingsSection />)
 
-    expect(await screen.findByText('Not available for this account.')).toBeInTheDocument()
+    expect(await screen.findByText("This server doesn't offer auto-reply.")).toBeInTheDocument()
     expect(screen.queryByRole('switch')).not.toBeInTheDocument()
     expect(screen.queryByLabelText('Subject')).not.toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'Save' })).not.toBeInTheDocument()

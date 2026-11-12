@@ -440,6 +440,22 @@ function MailboxView({
     navigate(-1)
   }
 
+  /** Mark as unread means "later": the message closes and its row, now unread, takes
+   * focus once the list shows. */
+  const focusListAfterClose = useRef(false)
+  function backToListUnread() {
+    focusListAfterClose.current = true
+    // The list may be reloading its rows; past this, focus is left where the person put it.
+    window.setTimeout(() => {
+      focusListAfterClose.current = false
+    }, 3000)
+    closeMessagePane()
+  }
+  useEffect(() => {
+    if (!focusListAfterClose.current || hasOpenMessage) return
+    if (messageListRef.current?.focusList()) focusListAfterClose.current = false
+  })
+
   /** Back from the open message: pops its entry when the list is below it (below
    * 1024 px), else shows the list in its place. */
   function closeMessagePane() {
@@ -1167,9 +1183,11 @@ function MailboxView({
           view?.delete()
           return
         case 'toggleRead':
-          // The row's toggle reads its current flags; a message not in the list can only
-          // be marked unread from the pane.
-          if (!messageListRef.current?.rowAction('toggleRead', target)) view?.markUnread()
+          // A read message is marked unread from the pane, which then goes back to the list.
+          // An unread one toggles through its row, which reads its current flags; a message
+          // not in the list can only be marked unread from the pane.
+          if (!openRow || openRow.message.flags.includes('\\Seen')) view?.markUnread()
+          else if (!messageListRef.current?.rowAction('toggleRead', target)) view?.markUnread()
           return
         case 'toggleSelect':
           messageListRef.current?.rowAction('toggleSelect', target)
@@ -1477,6 +1495,11 @@ function MailboxView({
             onRemoved: (name) => {
               if (selectedFolder === name) selectFolder('INBOX')
             },
+            onMarkAllRead: (folder) => messageListRef.current?.markAllRead(folder),
+          }}
+          messageDrop={{
+            accepts: (folder) => messageListRef.current?.canDropOn(folder) ?? false,
+            drop: (folder) => messageListRef.current?.dropOn(folder.name),
           }}
         />
         <SidebarResizeHandle
@@ -1515,21 +1538,6 @@ function MailboxView({
                 !listShown && 'invisible',
               )}
             >
-              <AutoReplyNotice accountId={accountId} onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
-              {folderNotice && (
-                <div role="status" className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
-                  <span className="min-w-0 pl-1 wrap-break-word">{folderNotice}</span>
-                  <Button
-                    type="button"
-                    variant="ghost"
-                    size="xs"
-                    onClick={() => setFolderNotice(null)}
-                    className="shrink-0 text-muted-foreground hover:text-foreground"
-                  >
-                    Dismiss
-                  </Button>
-                </div>
-              )}
               <div className="min-h-0 flex-1">
               <MessageList
                 ref={messageListRef}
@@ -1549,6 +1557,25 @@ function MailboxView({
                 }
                 liveReconnecting={live.reconnecting}
                 menuButton={menuButton}
+                notices={
+                  <>
+                    <AutoReplyNotice accountId={accountId} onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
+                    {folderNotice && (
+                      <div role="status" className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
+                        <span className="min-w-0 pl-1 wrap-break-word">{folderNotice}</span>
+                        <Button
+                          type="button"
+                          variant="ghost"
+                          size="xs"
+                          onClick={() => setFolderNotice(null)}
+                          className="shrink-0 text-muted-foreground hover:text-foreground"
+                        >
+                          Dismiss
+                        </Button>
+                      </div>
+                    )}
+                  </>
+                }
                 onSelectionSizeChanged={handleSelectionSizeChanged}
                 conversations={listGroups}
                 ownAddresses={ownAddresses}
@@ -1587,10 +1614,9 @@ function MailboxView({
                 className={cn(
                   'min-h-0 flex-1',
                   (composeFillsPane || (tiling && messageTile === null)) && 'hidden',
-                  // The border is always there, clear while the message fills the pane,
-                  // so becoming a tile only changes its colour, never the layout.
-                  !singlePane && 'border border-transparent',
-                  messageTile && 'overflow-hidden rounded-lg border-border',
+                  // Only a tile has a border: a clear one around the full pane would push its
+                  // bar 1 px below the list's.
+                  messageTile && 'overflow-hidden rounded-lg border',
                 )}
               >
                 {conversationPane ? (
@@ -1619,6 +1645,7 @@ function MailboxView({
                     onRestored={() => messageListRef.current?.applyLive.reload()}
                     onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
                     onFoldersChanged={refetchFolders}
+                    onMarkedUnread={backToListUnread}
                     onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
                     onPrevious={handleSelectPreviousMessage}
                     onNext={handleSelectNextMessage}
@@ -1650,6 +1677,7 @@ function MailboxView({
                   onMarkedUnread={(folder, uid) => {
                     protectUnread(rowKey(folder, uid))
                     messageListRef.current?.markUnread(folder, uid)
+                    backToListUnread()
                   }}
                   flags={selectedMessage?.message.flags}
                   onFlagsChanged={(folder, uid, add, remove) =>
