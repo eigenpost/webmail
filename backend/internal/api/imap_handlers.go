@@ -82,6 +82,7 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/move-uids", handleMoveUIDs(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/mark-all-read", handleMarkAllRead(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/flags-uids", handleFlagsUIDs(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/special-folders/{role}", handleEnsureSpecialFolder(resolve))
 
 	// specs/005-search-and-folder-management User Story 4 (bulk actions,
 	// contracts/search-folder-api.md). A single account-level endpoint (not
@@ -502,6 +503,38 @@ func handleMarkAllRead(resolve ImapResolver) http.HandlerFunc {
 				out["uids"] = ranges
 			}
 			writeJSON(w, http.StatusOK, out)
+		})
+	}
+}
+
+// ensurableRoles are the roles the client may ask to have made: an action
+// that needs the folder (Archive, Delete, Report spam) on an account without it.
+var ensurableRoles = map[string]imap.SpecialFolder{
+	"archive": imap.SpecialFolderArchive,
+	"trash":   imap.SpecialFolderTrash,
+	"junk":    imap.SpecialFolderJunk,
+}
+
+// handleEnsureSpecialFolder implements
+// POST /api/v1/accounts/{accountID}/special-folders/{role}: the folder for
+// role, made first when the account has none. Answers {"name": "Archive"}.
+func handleEnsureSpecialFolder(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		kind, ok := ensurableRoles[r.PathValue("role")]
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "role must be archive, trash or junk",
+			})
+			return
+		}
+		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
+			name, err := engine.EnsureSpecialFolder(r.Context(), kind)
+			if err != nil {
+				writeFolderMutationError(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"name": name})
 		})
 	}
 }
