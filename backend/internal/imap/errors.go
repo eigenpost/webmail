@@ -172,3 +172,16 @@ type ErrAlreadyThere struct {
 func (e *ErrAlreadyThere) Error() string {
 	return fmt.Sprintf("imap: message is already in %q", e.Folder)
 }
+
+// ErrNotInTrash fails one permanent-delete target outside the account's
+// Trash, or every target when the account has no Trash: only mail already
+// in Trash is deleted for good. The API layer renders it as the target's
+// error "not_in_trash".
+type ErrNotInTrash struct {
+	// Folder is the target's folder.
+	Folder string
+}
+
+func (e *ErrNotInTrash) Error() string {
+	return fmt.Sprintf("imap: %q is not Trash", e.Folder)
+}

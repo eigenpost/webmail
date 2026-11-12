@@ -15,7 +15,7 @@ import (
 // maxPreferencesBodyBytes caps a PATCH /api/v1/preferences body
 // (specs/020-settings-preferences/contracts/preferences.md): over it is 400
 // invalid_request, not the 413 other JSON routes answer.
-const maxPreferencesBodyBytes = 8192
+const maxPreferencesBodyBytes = 32768
 
 // PreferencesStore is the part of auth.Store the preferences routes use.
 // Both methods are scoped to the User they are given.

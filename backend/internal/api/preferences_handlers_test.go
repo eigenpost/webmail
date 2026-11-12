@@ -211,8 +211,8 @@ func TestPreferences_ContractVectors(t *testing.T) {
 		{name: "bad conversations", patch: `{"conversations":"yes"}`, status: 400, wantField: "conversations"},
 		{name: "array body", patch: `[]`, status: 400},
 		{name: "string body", patch: `"x"`, status: 400},
-		{name: "document over 4096", patch: big, status: 400},
-		{name: "body over 8192", patch: overBody, status: 400},
+		{name: "document over the cap", patch: big, status: 400},
+		{name: "body over the cap", patch: overBody, status: 400},
 	} {
 		t.Run(tc.name, func(t *testing.T) {
 			store := newMemPreferences()
@@ -262,7 +262,7 @@ func TestPreferences_ContractVectors(t *testing.T) {
 	}
 }
 
-// TestPreferences_BodyLimitBoundary: a body of exactly 8192 bytes is read;
+// TestPreferences_BodyLimitBoundary: a body of exactly the cap is read;
 // one byte more is refused.
 func TestPreferences_BodyLimitBoundary(t *testing.T) {
 	enc, do := preferencesServer(t, newMemPreferences())

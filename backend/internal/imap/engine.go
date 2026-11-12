@@ -185,6 +185,15 @@ type Engine interface {
 	// skipped by the server.
 	MoveUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, destFolder string) error
 
+	// MarkAllRead marks read every unread message of folder whose UID is
+	// below uidNext, the folder's UIDNEXT when the person asked. uidValidity
+	// is checked like SetFlags'. The result's UIDs are what Undo restores.
+	MarkAllRead(ctx context.Context, folder string, uidValidity, uidNext uint32) (MarkAllReadResult, error)
+
+	// SetFlagsUIDs adds and removes flags on uids of folder: Undo of
+	// MarkAllRead. uidValidity is checked like SetFlags'.
+	SetFlagsUIDs(ctx context.Context, folder string, uidValidity uint32, uids []UIDRange, add, remove []string) error
+
 	// BulkSetFlags applies the same add/remove flag change as SetFlags to
 	// every target, grouped by folder to minimize SELECT round trips
 	// (research.md §8). One BulkResult per target, in the same order as
@@ -203,6 +212,10 @@ type Engine interface {
 	// PermanentDelete/DeleteAll's hard-delete path). Grouped by source
 	// folder.
 	BulkDelete(ctx context.Context, targets []BulkTarget) []BulkResult
+
+	// BulkPermanentDelete removes targets for good. Each must be in Trash;
+	// one elsewhere fails with ErrNotInTrash.
+	BulkPermanentDelete(ctx context.Context, targets []BulkTarget) []BulkResult
 
 	// BulkSpam stores the spam keywords where the source folder's
 	// PERMANENTFLAGS allow them (spam: +$Junk -$NotJunk; not spam: the
@@ -327,6 +340,14 @@ type DeleteAllResult struct {
 	// Moved is where a move put the messages, from the server's COPYUID;
 	// nil when nothing moved or the server reported none.
 	Moved *MovedUIDs
+}
+
+// MarkAllReadResult is what MarkAllRead did: Count messages marked read,
+// and UIDs, the ranges it marked; nil when Count is 0 or the ranges pass
+// MaxUIDRanges.
+type MarkAllReadResult struct {
+	Count uint32
+	UIDs  []UIDRange
 }
 
 // MovedUIDs is a set of messages in Folder, as UID ranges.

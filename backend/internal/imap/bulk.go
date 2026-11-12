@@ -2,6 +2,7 @@ package imap
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"sort"
 
@@ -270,6 +271,61 @@ func (s *Session) BulkDelete(ctx context.Context, targets []BulkTarget) []BulkRe
 	}
 
 	return s.BulkMove(ctx, targets, trash)
+}
+
+// BulkPermanentDelete removes targets for good. Implements
+// Engine.BulkPermanentDelete. Every target must be in the account's Trash: one
+// elsewhere, or every one when there is no Trash, fails with ErrNotInTrash.
+// The Trash targets are one folder group (selectGroup), removed with
+// hardDeleteUIDPlusOnly, so a server without UIDPLUS removes nothing and
+// fails them all, as PermanentDelete does.
+func (s *Session) BulkPermanentDelete(ctx context.Context, targets []BulkTarget) []BulkResult {
+	results := newResultsForTargets(targets)
+	if len(targets) == 0 {
+		return results
+	}
+	if err := ctx.Err(); err != nil {
+		setResultsErr(results, allIndices(len(targets)), err)
+		return results
+	}
+
+	trash, err := s.ResolveSpecialFolder(ctx, SpecialFolderTrash)
+	if err != nil {
+		var unsupported *ErrUnsupported
+		if errors.As(err, &unsupported) {
+			for i, t := range targets {
+				results[i].Err = &ErrNotInTrash{Folder: t.Folder}
+			}
+			return results
+		}
+		setResultsErr(results, allIndices(len(targets)), fmt.Errorf("imap: bulk permanent delete: %w", err))
+		return results
+	}
+
+	var idxs []int
+	var uidSet imap.UIDSet
+	for i, t := range targets {
+		if t.Folder != trash {
+			results[i].Err = &ErrNotInTrash{Folder: t.Folder}
+			continue
+		}
+		idxs = append(idxs, i)
+		uidSet.AddNum(imap.UID(t.UID))
+	}
+	if len(idxs) == 0 {
+		return results
+	}
+	if err := s.selectGroup(ctx, "bulk permanent delete", trash, targets, idxs); err != nil {
+		setResultsErr(results, idxs, err)
+		return results
+	}
+	if err := s.hardDeleteUIDPlusOnly(ctx, trash, uidSet); err != nil {
+		setResultsErr(results, idxs, fmt.Errorf("imap: bulk permanent delete: %q: %w", trash, err))
+		return results
+	}
+
+	s.logger().Debug("imap: bulk permanent delete", "accountID", s.AccountID, "count", len(idxs))
+	return results
 }
 
 // allIndices returns []int{0, 1, ..., n-1}, used to fan an error out to
