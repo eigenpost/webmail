@@ -622,18 +622,12 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     expect(await screen.findByText('1 not moved')).toBeInTheDocument()
   })
 
-  it('without a Spam folder, Report spam says why, and ! does nothing', async () => {
+  it('without a Spam folder, Report spam is still offered: its first use makes one', async () => {
     serve([member(1, 1)])
-    const ref = createRef<MessageViewHandle>()
-    renderView({ ref, anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
+    renderView({ anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
     await waitFor(() => expect(cards()).toHaveLength(1))
 
-    const reportSpam = screen.getByRole('button', { name: 'Report spam' })
-    expect(reportSpam).toHaveAttribute('aria-disabled', 'true')
-    expect(reportSpam).toHaveAccessibleDescription('No Spam folder')
+    expect(screen.getByRole('button', { name: 'Report spam' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
-    act(() => ref.current?.spam())
-
-    expect(bulkMessageAction).not.toHaveBeenCalled()
   })
 })

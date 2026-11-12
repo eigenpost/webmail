@@ -119,7 +119,7 @@ export function MessageRow({
   onDragEnd,
 }: MessageRowProps) {
   const [hovered, setHovered] = useState(false)
-  const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id) && !a.unavailable) : []
+  const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id)) : []
   const clock = useClock()
   const senderPictures = usePreference('senderPictures')
   const previewLine = usePreference('previewLine')

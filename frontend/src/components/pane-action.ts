@@ -19,8 +19,6 @@ export type PaneAction = {
   label: string
   icon?: ReactNode
   disabled?: boolean
-  /** Why the account or server can't do this: shown disabled, with this reason. */
-  unavailable?: string
   destructive?: boolean
   /** A toolbar action that folds into More below its width; absent on Reply (never
    * folds) and on actions that live in More. */
@@ -38,20 +36,9 @@ export function paneCommand(
   label: string,
   icon: ReactNode,
   onSelect: () => void,
-  options: { disabled?: boolean; unavailable?: string; fold?: FoldSlot; destructive?: boolean; labelled?: LabelRoom } = {},
+  options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean; labelled?: LabelRoom } = {},
 ): PaneAction {
   return { kind: 'command', id, label, icon, onSelect, ...options }
-}
-
-/** An action the account or server lacks, shown disabled with `reason`. */
-export function paneUnavailable(
-  id: string,
-  label: string,
-  icon: ReactNode,
-  reason: string,
-  options: { fold?: FoldSlot; labelled?: LabelRoom } = {},
-): PaneAction {
-  return { kind: 'command', id, label, icon, onSelect: () => {}, unavailable: reason, ...options }
 }
 
 /** The pane width each folding action needs (spec 015: the header's own width, not the
@@ -88,14 +75,7 @@ export const MESSAGE_MENU_GROUPS = [
 export function paneMenuGroups(groups: PaneAction[][]): MenuAction[][] {
   return groups.map((group) =>
     group.map((action): MenuAction => {
-      const base = {
-        id: action.id,
-        label: action.label,
-        icon: action.icon,
-        disabled: action.disabled,
-        unavailable: action.unavailable,
-        destructive: action.destructive,
-      }
+      const base = { id: action.id, label: action.label, icon: action.icon, disabled: action.disabled, destructive: action.destructive }
       if (action.kind === 'command') return { ...base, run: action.onSelect }
       return {
         ...base,

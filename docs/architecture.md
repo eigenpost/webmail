@@ -333,8 +333,12 @@ Delete, Spam is Report spam, Archive is Archive, else Move. The person's own fol
 and Move up and Move down in their menu do the same. The order is a preference per account
 (`folderOrder:<id>`, `use-folder-order.ts`) applied by `sortFolders` after the special folders.
 
-**Unavailable, not hidden.** An action the account lacks (no Archive, Trash or Spam folder) keeps its place
-with `unavailable` set to the reason (`lib/unavailable.ts`): menus show it muted after the label, and a
-toolbar button keeps the pointer (`aria-disabled`, so the button style dims it) to show it in the tooltip
-and as a notice on click. Row hover buttons and swipes leave it out. One that means nothing where it is
-(Mark as unread in Sent) stays hidden.
+**A missing folder is made.** Archive, Delete and Report spam show on every account once its folders are
+known. The first use without that folder calls `special-folders/{role}` (`use-ensure-folder.ts`); the
+engine's `EnsureSpecialFolder` makes `Archive`, `Trash` or `Junk`, with its special use where the server
+allows, the folder list refetches, and the action runs on the returned name, so Undo knows where the
+mail went. A pending delete confirm keeps its Trash name for the same reason. One that means nothing where
+it is (Mark as unread in Sent) stays hidden.
+
+**Mark all as read in the header** shows, labelled, only while the folder has unread mail, and not in Trash
+or Spam; the folder menu always has it.

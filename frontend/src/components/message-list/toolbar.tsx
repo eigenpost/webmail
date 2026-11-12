@@ -37,8 +37,6 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { formatCount, formatMessages } from '@/lib/format-count'
 import { displayFolderName } from './helpers'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
-import { UnavailableReason } from '@/components/unavailable-reason'
-import { NO_ARCHIVE_FOLDER, NO_SPAM_FOLDER, NO_TRASH_FOLDER, UNAVAILABLE_ITEM } from '@/lib/unavailable'
 import type { BulkActionKind } from './types'
 
 /** Read, flag, spam and move stay out while the bar is narrow, and at 28rem rather than 22rem on
@@ -62,13 +60,14 @@ export interface SelectionBarProps {
   toolbarIsFlagged: boolean
   isViewingArchive: boolean
   isViewingTrash: boolean
-  /** Spam (or Not spam, in Spam) for the folder shown; `null` hides it. */
+  /** Spam (or Not spam, in Spam) for the folder shown; `null` hides it. With no Spam
+   * folder yet `destFolder` is empty and the action makes one. */
   spam: { destFolder: string; kind: 'spam' | 'not_spam' } | null
-  /** The account has no Spam folder: Report spam shows with its reason. */
-  noSpamFolder: boolean
   moveDestinations: Folder[]
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
   requestBulkAction: (kind: 'move' | 'delete', destFolder?: string) => void
+  /** Archive, or Unarchive in Archive; makes Archive first when the account has none. */
+  onArchive: () => void
   /** In Trash: Delete forever…, which asks first. */
   onDeleteForever: () => void
 }
@@ -80,8 +79,6 @@ interface FoldableAction {
   label: string
   icon: ReactNode
   run: () => void
-  /** Why the account can't do this: shown disabled, with this reason. */
-  unavailable?: string
 }
 
 /** Replaces the header's title row while one or more rows are ticked: select all (with
@@ -102,10 +99,10 @@ export function SelectionBar({
   isViewingArchive,
   isViewingTrash,
   spam,
-  noSpamFolder,
   moveDestinations,
   handleBulkAction,
   requestBulkAction,
+  onArchive,
   onDeleteForever,
 }: SelectionBarProps) {
   // Read/unread and flag/unflag are one toggle each; the direction follows the selection.
@@ -130,9 +127,7 @@ export function SelectionBar({
         icon: spam.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
         run: () => void handleBulkAction(spam.kind, spam.destFolder),
       }
-    : noSpamFolder
-      ? { key: 'spam', label: 'Report spam', icon: <ShieldAlertIcon />, run: () => undefined, unavailable: NO_SPAM_FOLDER }
-      : null
+    : null
   const folding = [readAction, flagAction, spamAction].filter((action) => action !== null)
 
   function moveTo(value: string) {
@@ -159,7 +154,6 @@ export function SelectionBar({
             key={action.key}
             label={action.label}
             disabled={bulkPending}
-            unavailable={action.unavailable}
             onClick={action.run}
             className={SHOWN_WHEN_ROOMY}
           >
@@ -198,20 +192,10 @@ export function SelectionBar({
             </DropdownMenuContent>
           </DropdownMenu>
         )}
-        {specialFolders?.archive ? (
-          <ToolbarIconButton
-            label={isViewingArchive ? 'Unarchive' : 'Archive'}
-            disabled={bulkPending}
-            onClick={() => requestBulkAction('move', isViewingArchive ? 'INBOX' : (specialFolders.archive as string))}
-          >
+        {specialFolders && !isViewingTrash && (
+          <ToolbarIconButton label={isViewingArchive ? 'Unarchive' : 'Archive'} disabled={bulkPending} onClick={onArchive}>
             {isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
           </ToolbarIconButton>
-        ) : (
-          specialFolders && (
-            <ToolbarIconButton label="Archive" unavailable={NO_ARCHIVE_FOLDER}>
-              <ArchiveIcon />
-            </ToolbarIconButton>
-          )
         )}
         {/* In Trash, moving to Trash means nothing: Restore (to Inbox) and Delete forever…
             take its place. */}
@@ -229,18 +213,14 @@ export function SelectionBar({
               <Trash2Icon />
             </ToolbarIconButton>
           </>
-        ) : specialFolders?.trash ? (
-          <ToolbarIconButton
-            label="Delete"
-            className="text-muted-foreground"
-            disabled={bulkPending}
-            onClick={() => requestBulkAction('delete')}
-          >
-            <Trash2Icon />
-          </ToolbarIconButton>
         ) : (
           specialFolders && (
-            <ToolbarIconButton label="Delete" unavailable={NO_TRASH_FOLDER}>
+            <ToolbarIconButton
+              label="Delete"
+              className="text-muted-foreground"
+              disabled={bulkPending}
+              onClick={() => requestBulkAction('delete')}
+            >
               <Trash2Icon />
             </ToolbarIconButton>
           )
@@ -268,15 +248,9 @@ export function SelectionBar({
           </Tooltip>
           <DropdownMenuContent align="end" className="w-auto">
             {folding.map((action) => (
-              <DropdownMenuItem
-                key={action.key}
-                disabled={bulkPending || action.unavailable !== undefined}
-                className={action.unavailable ? UNAVAILABLE_ITEM : undefined}
-                onClick={action.run}
-              >
+              <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
                 {action.icon}
                 {action.label}
-                {action.unavailable && <UnavailableReason reason={action.unavailable} />}
               </DropdownMenuItem>
             ))}
             {moveDestinations.length > 0 && (
@@ -320,10 +294,8 @@ export interface MessageListHeaderProps {
   onEmpty?: () => void
   /** The folder holds nothing: Empty is not offered. */
   emptyDisabled?: boolean
-  /** Mark all as read, by the title; unset in Sent, Drafts and search results. */
+  /** Mark all as read, by the title, while the folder has unread mail. */
   onMarkAllRead?: () => void
-  /** Nothing is unread. */
-  markAllReadDisabled?: boolean
   /** The folder's message count, after its name; absent during a search. */
   total?: number
   searchQuery: string
@@ -347,7 +319,6 @@ export function MessageListHeader({
   onEmpty,
   emptyDisabled = false,
   onMarkAllRead,
-  markAllReadDisabled = false,
   total,
   searchQuery,
   setSearchQuery,
@@ -390,9 +361,16 @@ export function MessageListHeader({
               )}
             </h2>
             {onMarkAllRead && (
-              <ToolbarIconButton label="Mark all as read" className="text-muted-foreground" disabled={markAllReadDisabled} onClick={onMarkAllRead}>
+              <Button
+                type="button"
+                variant="ghost"
+                size="xs"
+                className="shrink-0 text-muted-foreground hover:text-foreground"
+                onClick={onMarkAllRead}
+              >
                 <CheckCheckIcon />
-              </ToolbarIconButton>
+                Mark all as read
+              </Button>
             )}
             {onEmpty && (
               <Button

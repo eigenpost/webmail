@@ -62,8 +62,6 @@ import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
 import type { MessageSelection, MoveKind, RowAction, RowMenuAction } from './types'
-import { UnavailableReason } from '@/components/unavailable-reason'
-import { NO_ARCHIVE_FOLDER, NO_SPAM_FOLDER, NO_TRASH_FOLDER, UNAVAILABLE_ITEM } from '@/lib/unavailable'
 
 export interface MessageListBodyProps {
   folder: string | null
@@ -117,8 +115,6 @@ export interface MessageListBodyProps {
   /** Flags or unflags the row's message (a swipe). */
   /** The spam action's name for a row in this folder, `null` when there's none. */
   spamLabel: (rowFolder: string) => string | null
-  /** The account has no Spam folder: Report spam shows with its reason. */
-  noSpamFolder: boolean
   /** A row is being dragged toward a folder in the sidebar. */
   onRowDragStart: (event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) => void
   onRowDragEnd: () => void
@@ -167,7 +163,6 @@ export function MessageListBody({
   onToggleRead,
   onToggleFlag,
   spamLabel,
-  noSpamFolder,
   onRowDragStart,
   onRowDragEnd,
   moveDestinations,
@@ -383,13 +378,14 @@ export function MessageListBody({
     const archive = specialFolders?.archive
     const trash = specialFolders?.trash
     switch (action) {
+      // Through the row's own action, which makes Archive or Trash when the account has none.
       case 'archive':
-        return archive && rowFolder !== archive
-          ? { action, run: () => void onMove(message, rowFolder, archive, 'archived', isSearchRow) }
+        return specialFolders && rowFolder !== archive
+          ? { action, run: () => onRowAction(message, rowFolder, isSearchRow, 'archive') }
           : null
       case 'delete':
-        return trash && rowFolder !== trash
-          ? { action, run: () => void onMove(message, rowFolder, trash, 'deleted', isSearchRow) }
+        return specialFolders && rowFolder !== trash
+          ? { action, run: () => onRowAction(message, rowFolder, isSearchRow, 'delete') }
           : null
       case 'read':
         return ignoresReadState(rowFolder)
@@ -453,12 +449,12 @@ export function MessageListBody({
         })),
       })
     }
-    // What the account lacks stays, with the reason, once its folders are known.
-    const known = specialFolders != null
+    // Archive and Delete show once the account's folders are known; one it lacks is made on
+    // first use.
     if (inTrash) {
       actions.push({ id: 'restore', group: 3, label: 'Restore', icon: <Undo2Icon />, run: act('restore') })
-    } else if (archive) {
-      const unarchive = rowFolder === archive
+    } else if (specialFolders) {
+      const unarchive = archive !== null && rowFolder === archive
       actions.push({
         id: 'archive',
         group: 3,
@@ -466,8 +462,6 @@ export function MessageListBody({
         icon: unarchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
         run: act('archive'),
       })
-    } else if (known) {
-      actions.push({ id: 'archive', group: 3, label: 'Archive', icon: <ArchiveIcon />, run: () => undefined, unavailable: NO_ARCHIVE_FOLDER })
     }
     if (spam) {
       actions.push({
@@ -477,13 +471,8 @@ export function MessageListBody({
         icon: spam === 'Not spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
         run: act('spam'),
       })
-    } else if (noSpamFolder) {
-      actions.push({ id: 'spam', group: 3, label: 'Report spam', icon: <ShieldAlertIcon />, run: () => undefined, unavailable: NO_SPAM_FOLDER })
     }
-    if (!trash && known) {
-      actions.push({ id: 'delete', group: 4, label: 'Delete', icon: <Trash2Icon />, run: () => undefined, unavailable: NO_TRASH_FOLDER })
-    }
-    if (trash) {
+    if (specialFolders) {
       actions.push({
         id: 'delete',
         group: 4,
@@ -682,15 +671,9 @@ export function MessageListBody({
                   </DropdownMenuSubContent>
                 </DropdownMenuSub>
               ) : (
-                <DropdownMenuItem
-                  variant={action.destructive && !action.unavailable ? 'destructive' : 'default'}
-                  disabled={action.unavailable !== undefined}
-                  className={action.unavailable ? UNAVAILABLE_ITEM : undefined}
-                  onClick={action.run}
-                >
+                <DropdownMenuItem variant={action.destructive ? 'destructive' : 'default'} onClick={action.run}>
                   {action.icon}
                   {action.label}
-                  {action.unavailable && <UnavailableReason reason={action.unavailable} />}
                 </DropdownMenuItem>
               )}
             </Fragment>

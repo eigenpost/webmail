@@ -967,7 +967,7 @@ describe('MessageView', () => {
       expect(screen.queryByRole('menuitem', { name: 'Mark as unread' })).not.toBeInTheDocument()
     })
 
-    it('shows Archive with its reason when specialFolders.archive is null', async () => {
+    it('offers Archive when specialFolders.archive is null: its first use makes the folder', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(
@@ -980,13 +980,11 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      const archive = screen.getByRole('button', { name: 'Archive' })
-      expect(archive).toHaveAttribute('aria-disabled', 'true')
-      expect(archive).toHaveAccessibleDescription('No Archive folder')
-      expect(screen.getByRole('button', { name: 'Delete' })).not.toHaveAttribute('aria-disabled')
+      expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()
     })
 
-    it('shows Delete with its reason when specialFolders.trash is null', async () => {
+    it('offers Delete when specialFolders.trash is null: its first use makes Trash', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(
@@ -999,9 +997,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      const remove = screen.getByRole('button', { name: 'Delete' })
-      expect(remove).toHaveAttribute('aria-disabled', 'true')
-      expect(remove).toHaveAccessibleDescription('No Trash folder')
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()
     })
 
     it('hides both Archive and Delete when specialFolders is not provided', async () => {
@@ -2386,8 +2382,8 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
       .map((item) => item.textContent)
   }
 
-  // The account here has no Spam folder: Report spam shows, unavailable, and folds like the rest.
-  // Only its fold uses 58rem, so folding it by 45rem would hide Reply's label class too.
+  // The account here has no Spam folder: Report spam still shows (its first use makes one), and
+  // folds like the rest. Only its fold uses 58rem; 45rem would hide Reply's label class too.
   it('reads Reply, Reply all, Forward | Archive, Delete, Flag, Report spam | More', async () => {
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag', 'Report spam', 'More'])
@@ -2410,14 +2406,14 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
     foldAt('58rem', '41rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'More'])
-    expect((await moreItems()).slice(0, 3)).toEqual(['Flag', 'Report spam No Spam folder', 'Move to'])
+    expect((await moreItems()).slice(0, 3)).toEqual(['Flag', 'Report spam', 'Move to'])
   })
 
   it('a narrower pane folds Delete and Flag together, in reading order', async () => {
     foldAt('58rem', '41rem', '37rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'More'])
-    expect((await moreItems()).slice(0, 4)).toEqual(['Delete', 'Flag', 'Report spam No Spam folder', 'Move to'])
+    expect((await moreItems()).slice(0, 4)).toEqual(['Delete', 'Flag', 'Report spam', 'Move to'])
   })
 
   it('every action but Reply and More folds in the narrowest pane', async () => {
@@ -2430,7 +2426,7 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
       'Archive',
       'Delete',
       'Flag',
-      'Report spam No Spam folder',
+      'Report spam',
       'Move to',
       'Copy to',
     ])
@@ -2909,16 +2905,11 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
     expect(mockedBulkMessageAction).toHaveBeenCalledTimes(1)
   })
 
-  it('without a Spam folder, Report spam says why, and ! does nothing', async () => {
-    const ref = await open({ folders: [folder('INBOX'), folder('Trash')] })
+  it('without a Spam folder, Report spam is still offered: its first use makes one', async () => {
+    await open({ folders: [folder('INBOX'), folder('Trash')] })
 
-    const reportSpam = screen.getByRole('button', { name: 'Report spam' })
-    expect(reportSpam).toHaveAttribute('aria-disabled', 'true')
-    expect(reportSpam).toHaveAccessibleDescription('No Spam folder')
+    expect(screen.getByRole('button', { name: 'Report spam' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
-    act(() => ref.current?.spam())
-
-    expect(mockedBulkMessageAction).not.toHaveBeenCalled()
   })
 
   it('goes while rows are ticked: the selection owns the actions', async () => {

@@ -66,8 +66,8 @@ import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import type { MessageViewHandle } from '@/components/message-view'
 import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-toolbar'
-import { cantUndo, NO_ARCHIVE_FOLDER, NO_SPAM_FOLDER, NO_TRASH_FOLDER } from '@/lib/unavailable'
-import { MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, paneUnavailable, regroup, type PaneAction } from '@/components/pane-action'
+import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
+import { MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
 import { useCopyTo } from '@/hooks/use-copy-to'
 import type { ComposeMode } from '@/components/message-list/types'
@@ -77,6 +77,7 @@ import {
   clearJunkKeyword,
   describeActionError,
   describeBulkFailures,
+  cantUndo,
   describeMove,
   isComposeOnlyFolder,
 } from '@/components/message-list/helpers'
@@ -318,6 +319,7 @@ export function ConversationView({
   // Results go to the bottom message; the pane's last one closes with it.
   const notify = useNotify()
   const undoKey = useUndoKey()
+  const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
   const lastNotice = useRef<(() => void) | null>(null)
   const report = useCallback(
     (input: NotifyInput) => {
@@ -739,19 +741,37 @@ export function ConversationView({
     }
   }
 
-  function archiveToggle() {
-    const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
+  /** The folder for `role`, made first when the account has none; `null` once the
+   * reason it couldn't be is shown. */
+  async function folderFor(role: EnsurableRole, known: string | null | undefined): Promise<string | null> {
+    const startedAt = Date.now()
+    try {
+      return await ensureFolder(role, known)
+    } catch (err) {
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      return null
+    }
+  }
+
+  async function archiveToggle() {
+    // Straight on when the folder is there; only a missing one waits to be made.
+    const destFolder = isViewingArchive ? 'INBOX' : (specialFolders?.archive ?? (await folderFor('archive', null)))
     if (!destFolder) return
-    void moveConversation(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+    await moveConversation(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+  }
+
+  async function deleteConversation() {
+    const trash = specialFolders?.trash ?? (await folderFor('trash', null))
+    if (trash) await moveConversation(trash, 'deleted')
   }
 
   function requestDelete() {
-    if (!specialFolders?.trash) return
+    if (!specialFolders) return
     if (confirmDelete === 'always') {
       setConfirmDeleteOpen(true)
       return
     }
-    void moveConversation(specialFolders.trash, 'deleted')
+    void deleteConversation()
   }
 
   /** Spam / Not spam: only with a Spam folder; in Spam it is Not spam. */
@@ -765,8 +785,14 @@ export function ConversationView({
           : { destFolder: 'INBOX', kind: 'not_spam' }
         : { destFolder: spamFolder, kind: 'spam' }
 
-  function markSpam() {
-    if (spamMove) void moveConversation(spamMove.destFolder, spamMove.kind)
+  /** Report spam with no Spam folder makes one first. */
+  async function markSpam() {
+    if (spamMove) {
+      await moveConversation(spamMove.destFolder, spamMove.kind)
+      return
+    }
+    const junk = await folderFor('junk', null)
+    if (junk) await moveConversation(junk, 'spam')
   }
 
   function setRead(read: boolean) {
@@ -814,7 +840,7 @@ export function ConversationView({
       replyAll: () => newestExpanded()?.replyAll() ?? false,
       forward: () => newestExpanded()?.forward() ?? false,
       archive: () => {
-        if (acts) archiveToggle()
+        if (acts) void archiveToggle()
       },
       delete: () => {
         if (acts) requestDelete()
@@ -823,7 +849,7 @@ export function ConversationView({
         if (acts && showsReadState) setRead(false)
       },
       spam: () => {
-        if (acts) markSpam()
+        if (acts) void markSpam()
       },
     }
   })
@@ -871,23 +897,21 @@ export function ConversationView({
       label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
     }))
   const disabled = actionPending || open === null || open.source === 'row'
+  // Archive, Delete and Spam show once the account's folders are known; one it lacks is
+  // made on first use.
   const conversationGroup: PaneAction[] = [
-    specialFolders?.archive
+    specialFolders
       ? paneCommand(
           'archive',
           isViewingArchive ? 'Unarchive' : 'Archive',
           isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-          archiveToggle,
+          () => void archiveToggle(),
           { disabled, fold: 'archive', labelled: 'actions' },
         )
-      : specialFolders
-        ? paneUnavailable('archive', 'Archive', <ArchiveIcon />, NO_ARCHIVE_FOLDER, { fold: 'archive', labelled: 'actions' })
-        : null,
-    specialFolders?.trash
+      : null,
+    specialFolders
       ? paneCommand('delete', 'Delete', <Trash2Icon />, requestDelete, { disabled, fold: 'delete', labelled: 'actions' })
-      : specialFolders
-        ? paneUnavailable('delete', 'Delete', <Trash2Icon />, NO_TRASH_FOLDER, { fold: 'delete', labelled: 'actions' })
-        : null,
+      : null,
     paneCommand(
       'flag',
       anyFlagged ? 'Unflag' : 'Flag',
@@ -895,17 +919,15 @@ export function ConversationView({
       () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
       { disabled, fold: 'flag' },
     ),
-    spamMove
+    spamMove || (folders && spamFolder === null)
       ? paneCommand(
           'spam',
-          spamMove.kind === 'spam' ? 'Report spam' : 'Not spam',
-          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
-          markSpam,
+          spamMove?.kind === 'not_spam' ? 'Not spam' : 'Report spam',
+          spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+          () => void markSpam(),
           { disabled, fold: 'spam' },
         )
-      : folders && spamFolder === null
-        ? paneUnavailable('spam', 'Report spam', <ShieldAlertIcon />, NO_SPAM_FOLDER, { fold: 'spam' })
-        : null,
+      : null,
   ].filter((action) => action !== null)
   const menuGroups: PaneAction[][] = [
     ...(moveDestinations.length > 0
@@ -1062,7 +1084,7 @@ export function ConversationView({
         onCancel={() => setConfirmDeleteOpen(false)}
         onConfirm={() => {
           setConfirmDeleteOpen(false)
-          if (specialFolders?.trash) void moveConversation(specialFolders.trash, 'deleted')
+          void deleteConversation()
         }}
       />
     </div>

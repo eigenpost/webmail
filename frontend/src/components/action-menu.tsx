@@ -13,8 +13,6 @@ import {
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
 import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu'
-import { UnavailableReason } from '@/components/unavailable-reason'
-import { UNAVAILABLE_ITEM } from '@/lib/unavailable'
 
 export interface MenuAction {
   id: string
@@ -22,8 +20,6 @@ export interface MenuAction {
   icon?: ReactNode
   run: () => void
   disabled?: boolean
-  /** Why the account or server can't do this: shown disabled, with this reason. */
-  unavailable?: string
   destructive?: boolean
   /** A list to pick from instead (Move): `run` is unused. */
   submenu?: { id: string; label: string; run: () => void }[]
@@ -34,7 +30,7 @@ export interface MenuAction {
 export function ActionMenu({ groups, children }: { groups: MenuAction[][]; children: ReactElement }) {
   const shown = groups.filter((group) => group.length > 0)
   const all = shown.flat()
-  if (all.length < 2 || all.every((action) => action.disabled || action.unavailable)) return children
+  if (all.length < 2 || all.every((action) => action.disabled)) return children
   return (
     <ContextMenu>
       <ContextMenuTrigger render={children} />
@@ -60,14 +56,12 @@ export function ActionMenu({ groups, children }: { groups: MenuAction[][]; child
               ) : (
               <ContextMenuItem
                 key={action.id}
-                disabled={action.disabled || action.unavailable !== undefined}
-                variant={action.destructive && !action.unavailable ? 'destructive' : 'default'}
-                className={action.unavailable ? UNAVAILABLE_ITEM : undefined}
+                disabled={action.disabled}
+                variant={action.destructive ? 'destructive' : 'default'}
                 onClick={action.run}
               >
                 {action.icon}
                 {action.label}
-                {action.unavailable && <UnavailableReason reason={action.unavailable} />}
               </ContextMenuItem>
               ),
             )}

@@ -38,8 +38,8 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneToolbar } from '@/components/pane-toolbar'
-import { cantUndo, NO_ARCHIVE_FOLDER, NO_SPAM_FOLDER, NO_TRASH_FOLDER } from '@/lib/unavailable'
-import { FOLDS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, paneUnavailable, regroup, type PaneAction } from '@/components/pane-action'
+import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
+import { FOLDS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
 import {
   AlertDialog,
@@ -69,6 +69,7 @@ import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import {
   clearJunkKeyword,
   describeActionError,
+  cantUndo,
   describeMove,
   isComposeOnlyFolder,
   markOneSpam,
@@ -264,6 +265,7 @@ export function MessageView({
   const notify = useNotify()
   // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
+  const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
   const lastNotice = useRef<(() => void) | null>(null)
   function report(input: NotifyInput) {
     lastNotice.current = notify(input)
@@ -349,7 +351,7 @@ export function MessageView({
         if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
       },
       spam: () => {
-        if (acts) handleSpam()
+        if (acts) void handleSpam()
       },
     }
   })
@@ -441,14 +443,33 @@ export function MessageView({
           : { destFolder: 'INBOX', kind: 'not_spam' }
         : { destFolder: spamFolder, kind: 'spam' }
 
-  function handleSpam() {
-    if (spamMove) void moveOpenMessage(spamMove.destFolder, spamMove.kind)
+  /** Report spam with no Spam folder makes one first. */
+  async function handleSpam() {
+    if (spamMove) {
+      await moveOpenMessage(spamMove.destFolder, spamMove.kind)
+      return
+    }
+    const junk = await folderFor('junk', null)
+    if (junk) await moveOpenMessage(junk, 'spam')
   }
 
   async function handleArchiveToggle() {
-    const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
+    // Straight on when the folder is there; only a missing one waits to be made.
+    const destFolder = isViewingArchive ? 'INBOX' : (specialFolders?.archive ?? (await folderFor('archive', null)))
     if (!destFolder) return
     await moveOpenMessage(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+  }
+
+  /** The folder for `role`, made first when the account has none; `null` once the
+   * reason it couldn't be is shown. */
+  async function folderFor(role: EnsurableRole, known: string | null | undefined): Promise<string | null> {
+    const startedAt = Date.now()
+    try {
+      return await ensureFolder(role, known)
+    } catch (err) {
+      showActionError(err, startedAt)
+      return null
+    }
   }
 
   /** Moves the open message to `destFolder` (archive, unarchive, delete) and reports
@@ -553,7 +574,7 @@ export function MessageView({
   /** Delete: to Trash, asking first with confirm delete "always"; already in Trash, for good,
    * always asking, since a move to the same folder is an error and can't be undone anyway. */
   function requestDelete() {
-    if (!specialFolders?.trash) return
+    if (!specialFolders) return
     if (isViewingTrash) {
       setPermanentDeleteOpen(true)
       return
@@ -566,8 +587,8 @@ export function MessageView({
   }
 
   async function handleDelete() {
-    if (!specialFolders?.trash) return
-    await moveOpenMessage(specialFolders.trash, 'deleted')
+    const trash = specialFolders?.trash ?? (await folderFor('trash', null))
+    if (trash) await moveOpenMessage(trash, 'deleted')
   }
 
   /** Permanently removes the open message from Trash — distinct from
@@ -673,22 +694,18 @@ export function MessageView({
     }),
     command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
-  // Archive, Delete and Spam the account lacks stay, disabled with the reason, once its
-  // folders are known.
+  // Archive, Delete and Spam show once the account's folders are known; one it lacks is
+  // made on first use.
   const messageGroup: PaneAction[] = [
-    isViewingTrash
-      ? null
-      : specialFolders?.archive
-        ? command(
-            'archive',
-            isViewingArchive ? 'Unarchive' : 'Archive',
-            isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-            () => void handleArchiveToggle(),
-            { disabled: actionPending, fold: 'archive', labelled: 'actions' },
-          )
-        : specialFolders
-          ? paneUnavailable('archive', 'Archive', <ArchiveIcon />, NO_ARCHIVE_FOLDER, { fold: 'archive', labelled: 'actions' })
-          : null,
+    !isViewingTrash && specialFolders
+      ? command(
+          'archive',
+          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+          () => void handleArchiveToggle(),
+          { disabled: actionPending, fold: 'archive', labelled: 'actions' },
+        )
+      : null,
     // In Trash a message can only come back or go for good: Restore, and Delete forever… in
     // Delete's place, red because it can't be undone.
     isViewingTrash
@@ -698,31 +715,27 @@ export function MessageView({
           labelled: 'actions',
         })
       : null,
-    specialFolders?.trash
+    specialFolders
       ? command('delete', isViewingTrash ? 'Delete forever…' : 'Delete', <Trash2Icon />, requestDelete, {
           disabled: actionPending,
           fold: 'delete',
           labelled: 'actions',
           destructive: isViewingTrash,
         })
-      : specialFolders
-        ? paneUnavailable('delete', 'Delete', <Trash2Icon />, NO_TRASH_FOLDER, { fold: 'delete', labelled: 'actions' })
-        : null,
+      : null,
     command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
       disabled: actionPending,
       fold: 'flag',
     }),
-    spamMove
+    spamMove || (folders && spamFolder === null)
       ? command(
           'spam',
-          spamMove.kind === 'spam' ? 'Report spam' : 'Not spam',
-          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
-          handleSpam,
+          spamMove?.kind === 'not_spam' ? 'Not spam' : 'Report spam',
+          spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+          () => void handleSpam(),
           { disabled: actionPending, fold: 'spam' },
         )
-      : folders && spamFolder === null
-        ? paneUnavailable('spam', 'Report spam', <ShieldAlertIcon />, NO_SPAM_FOLDER, { fold: 'spam' })
-        : null,
+      : null,
   ].filter((action) => action !== null)
   const toolbarGroups: PaneAction[][] = listSelecting
     ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]

@@ -147,6 +147,12 @@ export function describeMessagesMoved(
   return unrestorable > 0 ? `${base}, ${unrestorable} can't be undone` : base
 }
 
+/** A move's notice when the server didn't say where the message went, so there is
+ * nothing to move back. */
+export function cantUndo(text: string): string {
+  return `${text}. Can't undo on this server`
+}
+
 /** The bottom message after one message moved, from the list or the reading pane. */
 export function describeMove(kind: MoveKind, destFolder: string): string {
   if (kind === 'archived') return 'Archived'

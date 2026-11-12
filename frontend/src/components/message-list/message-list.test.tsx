@@ -591,7 +591,7 @@ describe('MessageList', () => {
       expect(initials?.className).not.toMatch(/(^|\s)opacity-0(\s|$)/)
     })
 
-    it('shows Archive with its reason when specialFolders.archive is null', () => {
+    it('offers Archive when specialFolders.archive is null: its first use makes the folder', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(
@@ -605,13 +605,11 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      const archive = screen.getByRole('button', { name: 'Archive' })
-      expect(archive).toHaveAttribute('aria-disabled', 'true')
-      expect(archive).toHaveAccessibleDescription('No Archive folder')
+      expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled()
       expect(screen.getAllByRole('button', { name: 'Delete' }).length).toBeGreaterThan(0)
     })
 
-    it('shows Delete with its reason when specialFolders.trash is null', () => {
+    it('offers Delete when specialFolders.trash is null: its first use makes Trash', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(
@@ -625,9 +623,7 @@ describe('MessageList', () => {
       )
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Select message from a@example.com: Newest' }))
-      const remove = screen.getByRole('button', { name: 'Delete' })
-      expect(remove).toHaveAttribute('aria-disabled', 'true')
-      expect(remove).toHaveAccessibleDescription('No Trash folder')
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()
     })
 
     it('hides both Archive and Delete when specialFolders is not provided', () => {
@@ -4447,16 +4443,14 @@ describe('everyday essentials (specs/023)', () => {
       expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', { action: 'spam', targets: [middle] })
     })
 
-    it('without a Spam folder it shows why, in More too', async () => {
+    it('without a Spam folder it is still offered, in More too: its first use makes one', async () => {
       renderList({ folders: noSpam })
 
       fireEvent.click(rowBox('Middle'))
-      const reportSpam = screen.getByRole('button', { name: 'Report spam' })
-      expect(reportSpam).toHaveAttribute('aria-disabled', 'true')
-      expect(reportSpam).toHaveAccessibleDescription('No Spam folder')
+      expect(screen.getByRole('button', { name: 'Report spam' })).toBeEnabled()
       await userEvent.click(screen.getByRole('button', { name: 'More' }))
       expect(await screen.findByRole('menuitem', { name: 'Flag' })).toBeInTheDocument()
-      expect(screen.getByRole('menuitem', { name: 'Report spam No Spam folder' })).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByRole('menuitem', { name: 'Report spam' })).not.toHaveAttribute('aria-disabled')
     })
 
     it('a large selection has no confirm', async () => {

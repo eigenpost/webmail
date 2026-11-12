@@ -782,6 +782,28 @@ export async function moveUids(
 }
 
 /**
+ * POST /api/v1/accounts/{accountID}/special-folders/{role}
+ *
+ * The folder for `role`, made first when the account has none, so Archive, Delete and
+ * Report spam work on any account. Resolves with its name.
+ */
+export async function ensureSpecialFolder(
+  accountId: string,
+  role: 'archive' | 'trash' | 'junk',
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<string> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/special-folders/${role}`,
+    { method: 'POST' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return ((await response.json()) as { name: string }).name
+}
+
+/**
  * POST /api/v1/accounts/{accountID}/folders/{folder}/mark-all-read
  *
  * Marks read every unread message below `uidNext`, so mail arriving meanwhile stays
