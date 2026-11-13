@@ -272,10 +272,12 @@ forged verdicts below them, and writes none for mail between its own mailboxes (
 
 ## Header actions (spec 029)
 
-Each part of a message header does one thing: the sender's name opens the person menu
+Each part of a message header does one thing: the sender's name opens the person's card
 (`person-menu.tsx`), the recipients line opens the details, and a chevron collapses a card only in a
-conversation of several. The menu's items mount only while it is open, so contacts and trusted senders
-load when someone looks, and the header renders without those providers in tests. Clicking the compose
+conversation of several. The card shows the name and address in full, what the contacts know, and the
+same actions as the person menu, which a right-click opens. The details list one person a line, and each
+name there opens the same card. The card and the menu mount only while open, so contacts load when
+someone looks, and the header renders without those providers in tests. Clicking the compose
 title bar does nothing; dragging it still moves the tile.
 
 A draft or a reply opens in one compose at most. Each compose remembers every UID its draft has had

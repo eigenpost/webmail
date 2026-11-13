@@ -52,7 +52,8 @@ describe('MessageHeader (spec 019 R6)', () => {
     renderHeader({ subject: undefined, from: [own], to: [alice], onCollapse: vi.fn(), card: true })
     expect(screen.getByText('me')).toHaveAttribute('title', 'Me Myself <me@example.com>')
     fireEvent.click(screen.getByRole('button', { name: /to Alice/ }))
-    expect(screen.getByText('Me Myself <me@example.com>')).toBeInTheDocument()
+    expect(screen.getByText('Me Myself')).toBeInTheDocument()
+    expect(screen.getByText('me@example.com')).toBeInTheDocument()
   })
 
   it('keeps the own name outside a card', () => {
@@ -76,7 +77,7 @@ describe('MessageHeader (spec 019 R6)', () => {
     expect(screen.getByText(summary)).toBeInTheDocument()
   })
 
-  it('expands to the full From, To and Cc', () => {
+  it('expands to the full From, To and Cc, one person a line', () => {
     renderHeader({ to: [me], cc: [bob, carol] })
     const toggle = screen.getByRole('button', { expanded: false })
     expect(screen.queryByText('Cc')).not.toBeInTheDocument()
@@ -84,10 +85,14 @@ describe('MessageHeader (spec 019 R6)', () => {
     fireEvent.click(toggle)
 
     expect(toggle).toHaveAttribute('aria-expanded', 'true')
-    expect(screen.getByText('From')).toBeInTheDocument()
-    expect(screen.getByText('Alice <alice@example.com>')).toBeInTheDocument()
-    expect(screen.getByText('me@example.com')).toBeInTheDocument()
-    expect(screen.getByText('Cc').nextElementSibling).toHaveTextContent('Bob <bob@example.org>, carol@example.net')
+    // Each line: the name, then the address; an address alone when there is no name.
+    const lines = (label: string) =>
+      Array.from(screen.getByText(label).nextElementSibling?.children ?? []).map((line) =>
+        Array.from(line.children).map((part) => part.textContent),
+      )
+    expect(lines('From')).toEqual([['Alice', 'alice@example.com']])
+    expect(lines('To')).toEqual([['me@example.com']])
+    expect(lines('Cc')).toEqual([['Bob', 'bob@example.org'], ['carol@example.net']])
   })
 
   it('shows the friendly date with the full date and time as its title', () => {
