@@ -92,7 +92,7 @@ const folders: Folder[] = ['INBOX', 'Archive', 'Sent', 'Trash'].map((name) => ({
 }))
 
 function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}, preferences: Preferences = {}) {
-  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn() }
   function Providers({ children }: { children: ReactNode }) {
     return (
       <PreferencesContext value={value}>
@@ -527,6 +527,25 @@ describe('ConversationView keys and actions', () => {
     })
     expect(screen.getByRole('button', { name: 'Unflag' })).toBeInTheDocument()
   })
+
+  it('Mark as unread hands back to the mailbox once the server took it, to close the conversation', async () => {
+    serve([member(1, 1), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    const ref = createRef<MessageViewHandle>()
+    const onMarkedUnread = vi.fn()
+    renderView({ ref, onMarkedUnread })
+    await waitFor(() => expect(cards()).toHaveLength(2))
+
+    act(() => ref.current?.markUnread())
+
+    await waitFor(() => expect(onMarkedUnread).toHaveBeenCalledTimes(1))
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', expect.objectContaining({ action: 'set_flags', remove: ['\\Seen'] }))
+  })
 })
 
 describe('ConversationView Spam / Not spam (specs/023)', () => {
@@ -622,16 +641,12 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     expect(await screen.findByText('1 not moved')).toBeInTheDocument()
   })
 
-  it('without a Spam folder there is no button, and ! does nothing', async () => {
+  it('without a Spam folder, Report spam is still offered: its first use makes one', async () => {
     serve([member(1, 1)])
-    const ref = createRef<MessageViewHandle>()
-    renderView({ ref, anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
+    renderView({ anchor: { folder: 'INBOX', uid: 1, uidValidity: 7 } })
     await waitFor(() => expect(cards()).toHaveLength(1))
 
-    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Report spam' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
-    act(() => ref.current?.spam())
-
-    expect(bulkMessageAction).not.toHaveBeenCalled()
   })
 })

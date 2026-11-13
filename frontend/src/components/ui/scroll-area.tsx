@@ -34,8 +34,10 @@ function ScrollArea({
         )}
       >
         {/* Content is what Base UI watches for size: without it the scrollbar keeps the
-            last measure when the content shrinks (an empty folder after a full one). */}
-        <ScrollAreaPrimitive.Content>{children}</ScrollAreaPrimitive.Content>
+            last measure when the content shrinks (an empty folder after a full one). Its
+            default min-width (fit-content, for sideways scrolling) is undone: these areas
+            scroll up and down only, and a long line would widen every row past the pane. */}
+        <ScrollAreaPrimitive.Content style={{ minWidth: 0 }}>{children}</ScrollAreaPrimitive.Content>
       </ScrollAreaPrimitive.Viewport>
       <ScrollBar />
       <ScrollAreaPrimitive.Corner />

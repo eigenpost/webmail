@@ -84,21 +84,37 @@ function DetailRow({
   return (
     <>
       <dt className="text-muted-foreground">{label}</dt>
-      <dd className="min-w-0 wrap-break-word text-foreground">
+      {/* One person a line: the name, then the address muted, cut to fit. A click on a name
+          opens the person's card, with the address in full; a right-click, their menu. */}
+      <dd className="flex min-w-0 flex-col items-start text-foreground">
         {addresses.map((address, index) => {
-          const text = fullAddress(address) + (index < addresses.length - 1 ? ', ' : '')
-          // A right-click on a name: that person's menu. A click still selects the text.
-          return personMenu && address.email.trim() !== '' ? (
+          const name = address.name.trim()
+          const email = address.email.trim()
+          const line = (
+            <>
+              <span className="max-w-full shrink-0 truncate">{name || email}</span>
+              {name && email && <span className="min-w-0 truncate text-muted-foreground">{email}</span>}
+            </>
+          )
+          return personMenu && email !== '' ? (
             <PersonMenu
               key={index}
-              contextOnly
               person={address}
               onWrite={onWrite}
-              own={own.has(address.email.trim().toLowerCase())}
-              trigger={<span>{text}</span>}
+              own={own.has(email.toLowerCase())}
+              trigger={
+                <button
+                  type="button"
+                  className="-mx-1 flex max-w-full min-w-0 cursor-pointer items-baseline gap-1.5 rounded-md px-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center"
+                >
+                  {line}
+                </button>
+              }
             />
           ) : (
-            <span key={index}>{text}</span>
+            <span key={index} className="flex max-w-full min-w-0 items-baseline gap-1.5">
+              {line}
+            </span>
           )
         })}
       </dd>
@@ -149,7 +165,8 @@ export function MessageHeader({
         onWrite={onWrite}
         trigger={
           <button type="button" title={fullAddress(sender)} className={cn(lineButton, 'shrink', nameClass)}>
-            {shownName}
+            {/* A flex button draws no ellipsis itself: its text does. */}
+            <span className="truncate">{shownName}</span>
           </button>
         }
       />
@@ -222,7 +239,10 @@ export function MessageHeader({
                       aria-expanded={expanded}
                       aria-controls={expanded ? detailsId : undefined}
                       onClick={() => setExpanded((open) => !open)}
-                      className={lineButton}
+                      // On touch both lines are 44 px targets: this one tucks up under the
+                      // name with its text at its top, and its lower half reaches over the
+                      // block's padding instead of pushing the line down.
+                      className={cn(lineButton, 'pointer-coarse:-mt-2 pointer-coarse:-mb-6 pointer-coarse:items-start')}
                     >
                       {summaryLine}
                     </button>

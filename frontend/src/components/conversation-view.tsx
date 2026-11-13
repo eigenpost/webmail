@@ -66,6 +66,7 @@ import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import type { MessageViewHandle } from '@/components/message-view'
 import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-toolbar'
+import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
 import { useCopyTo } from '@/hooks/use-copy-to'
@@ -76,6 +77,7 @@ import {
   clearJunkKeyword,
   describeActionError,
   describeBulkFailures,
+  cantUndo,
   describeMove,
   isComposeOnlyFolder,
 } from '@/components/message-list/helpers'
@@ -241,6 +243,8 @@ export interface ConversationViewProps {
   /** Its read or flag state changed here; the list's row follows. */
   onStateChanged?: (memberKeys: string[], state: { unread?: boolean; flagged?: boolean }) => void
   onFoldersChanged?: () => void
+  /** Mark as unread went through: the mailbox goes back to the list. */
+  onMarkedUnread?: () => void
   /** A request was refused with `uid_validity_changed`, for `folder` when it is not the
    * folder read. */
   onUidValidityChanged?: (folder?: string) => void
@@ -277,6 +281,7 @@ export function ConversationView({
   onRestored,
   onStateChanged,
   onFoldersChanged,
+  onMarkedUnread,
   onUidValidityChanged,
   gone = false,
   missing,
@@ -314,6 +319,7 @@ export function ConversationView({
   // Results go to the bottom message; the pane's last one closes with it.
   const notify = useNotify()
   const undoKey = useUndoKey()
+  const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
   const lastNotice = useRef<(() => void) | null>(null)
   const report = useCallback(
     (input: NotifyInput) => {
@@ -655,7 +661,8 @@ export function ConversationView({
       } else {
         report({
           tone: 'neutral',
-          text: describeMove(kind, destFolder),
+          // Moved, but the server didn't say where: nothing to move back.
+          text: move === null && succeeded.length > 0 ? cantUndo(describeMove(kind, destFolder)) : describeMove(kind, destFolder),
           startedAt,
           action,
           duration: undoSeconds * 1000,
@@ -708,9 +715,10 @@ export function ConversationView({
   }
 
   /** Read state and flags take every member, Sent included. */
-  async function setFlagsOnAll(add: string[], remove: string[]) {
+  /** True when at least one member changed. */
+  async function setFlagsOnAll(add: string[], remove: string[]): Promise<boolean> {
     const targets = members.map((member) => ({ folder: member.folder, uid: member.uid, uidValidity: member.uidValidity }))
-    if (targets.length === 0) return
+    if (targets.length === 0) return false
     setActionPending(true)
     const startedAt = Date.now()
     try {
@@ -723,27 +731,47 @@ export function ConversationView({
         onFoldersChanged?.()
       }
       if (failed > 0) report({ tone: 'danger', text: describeBulkFailures('flag', failed), startedAt })
+      return done.length > 0
     } catch (err) {
       report({ tone: 'danger', text: describeActionError(err), startedAt })
       if (isUidValidityChanged(err)) onUidValidityChanged?.()
+      return false
     } finally {
       setActionPending(false)
     }
   }
 
-  function archiveToggle() {
-    const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
+  /** The folder for `role`, made first when the account has none; `null` once the
+   * reason it couldn't be is shown. */
+  async function folderFor(role: EnsurableRole, known: string | null | undefined): Promise<string | null> {
+    const startedAt = Date.now()
+    try {
+      return await ensureFolder(role, known)
+    } catch (err) {
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      return null
+    }
+  }
+
+  async function archiveToggle() {
+    // Straight on when the folder is there; only a missing one waits to be made.
+    const destFolder = isViewingArchive ? 'INBOX' : (specialFolders?.archive ?? (await folderFor('archive', null)))
     if (!destFolder) return
-    void moveConversation(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+    await moveConversation(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+  }
+
+  async function deleteConversation() {
+    const trash = specialFolders?.trash ?? (await folderFor('trash', null))
+    if (trash) await moveConversation(trash, 'deleted')
   }
 
   function requestDelete() {
-    if (!specialFolders?.trash) return
+    if (!specialFolders) return
     if (confirmDelete === 'always') {
       setConfirmDeleteOpen(true)
       return
     }
-    void moveConversation(specialFolders.trash, 'deleted')
+    void deleteConversation()
   }
 
   /** Spam / Not spam: only with a Spam folder; in Spam it is Not spam. */
@@ -757,13 +785,26 @@ export function ConversationView({
           : { destFolder: 'INBOX', kind: 'not_spam' }
         : { destFolder: spamFolder, kind: 'spam' }
 
-  function markSpam() {
-    if (spamMove) void moveConversation(spamMove.destFolder, spamMove.kind)
+  /** Report spam with no Spam folder makes one first. */
+  async function markSpam() {
+    if (spamMove) {
+      await moveConversation(spamMove.destFolder, spamMove.kind)
+      return
+    }
+    const junk = await folderFor('junk', null)
+    if (junk) await moveConversation(junk, 'spam')
   }
 
   function setRead(read: boolean) {
-    if (!read) keptUnread.current = true
-    void (read ? setFlagsOnAll(['\\Seen'], []) : setFlagsOnAll([], ['\\Seen']))
+    if (read) {
+      void setFlagsOnAll(['\\Seen'], [])
+      return
+    }
+    keptUnread.current = true
+    // Unread means "later": back to the list.
+    void setFlagsOnAll([], ['\\Seen']).then((changed) => {
+      if (changed) onMarkedUnread?.()
+    })
   }
 
   // A card just toggled (or revealed): its new toggle takes the focus the old one had.
@@ -782,6 +823,9 @@ export function ConversationView({
     if (open === null || open.source === 'row' || scroller === null || scrolledFor.current === open.key) return
     scrolledFor.current = open.key
     const target = visible.find(isUnread) ?? visible.findLast((member) => expanded.has(memberKey(member)))
+    // The first card is in view already, under the subject; scrolling to it would hide the
+    // subject for nothing.
+    if (target === visible[0]) return
     const item = target === undefined ? undefined : cardItems.current.get(memberKey(target))
     if (item === undefined) return
     const gap = Number.parseFloat(getComputedStyle(item.parentElement ?? item).paddingTop) || 0
@@ -796,7 +840,7 @@ export function ConversationView({
       replyAll: () => newestExpanded()?.replyAll() ?? false,
       forward: () => newestExpanded()?.forward() ?? false,
       archive: () => {
-        if (acts) archiveToggle()
+        if (acts) void archiveToggle()
       },
       delete: () => {
         if (acts) requestDelete()
@@ -805,7 +849,7 @@ export function ConversationView({
         if (acts && showsReadState) setRead(false)
       },
       spam: () => {
-        if (acts) markSpam()
+        if (acts) void markSpam()
       },
     }
   })
@@ -853,17 +897,19 @@ export function ConversationView({
       label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
     }))
   const disabled = actionPending || open === null || open.source === 'row'
+  // Archive, Delete and Spam show once the account's folders are known; one it lacks is
+  // made on first use.
   const conversationGroup: PaneAction[] = [
-    specialFolders?.archive
+    specialFolders
       ? paneCommand(
           'archive',
           isViewingArchive ? 'Unarchive' : 'Archive',
           isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-          archiveToggle,
+          () => void archiveToggle(),
           { disabled, fold: 'archive', labelled: 'actions' },
         )
       : null,
-    specialFolders?.trash
+    specialFolders
       ? paneCommand('delete', 'Delete', <Trash2Icon />, requestDelete, { disabled, fold: 'delete', labelled: 'actions' })
       : null,
     paneCommand(
@@ -873,12 +919,12 @@ export function ConversationView({
       () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
       { disabled, fold: 'flag' },
     ),
-    spamMove
+    spamMove || (folders && spamFolder === null)
       ? paneCommand(
           'spam',
-          spamMove.kind === 'spam' ? 'Report spam' : 'Not spam',
-          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
-          markSpam,
+          spamMove?.kind === 'not_spam' ? 'Not spam' : 'Report spam',
+          spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+          () => void markSpam(),
           { disabled, fold: 'spam' },
         )
       : null,
@@ -912,8 +958,9 @@ export function ConversationView({
 
   return (
     <div className="flex h-full min-w-0 flex-col">
-      {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
-      <div className={cn('@container flex shrink-0 flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
+      {/* The pane bar. Also the container the toolbar folds by: the pane's own width, not
+          the viewport's. */}
+      <div className="@container flex h-pane-bar shrink-0 flex-col justify-center border-b px-3">
         <PaneToolbar
           onBack={onBack !== undefined && singlePane ? onBack : undefined}
           onPrevious={onPrevious}
@@ -927,7 +974,12 @@ export function ConversationView({
           menuGroups={listSelecting || menuGroups.length === 0 ? null : menuGroups}
           onClose={onClose}
         />
-        <div className={cn('flex items-start gap-3', !compact && 'pt-3 pb-1')}>
+      </div>
+
+      <div ref={scrollerRef} className="@container min-h-0 flex-1 overflow-auto">
+        {/* Starts as far below the bar as the list's search does, and scrolls with the cards. */}
+        {/* Expand all sits on the subject's first line, however tall its button. */}
+        <div className={cn('flex items-baseline gap-3 px-3', compact ? 'pt-2' : 'pt-3 pb-1')}>
           <h1
             title={compact ? subject : undefined}
             className={cn(
@@ -950,9 +1002,6 @@ export function ConversationView({
             )
           )}
         </div>
-      </div>
-
-      <div ref={scrollerRef} className="@container min-h-0 flex-1 overflow-auto">
         {open === null ? (
           <div className="flex flex-col gap-2 p-3" role="status">
             <span className="sr-only">Loading message…</span>
@@ -960,7 +1009,9 @@ export function ConversationView({
             <Skeleton className="h-40 w-full rounded-xl" />
           </div>
         ) : (
-          <ol aria-label={subject} className="flex flex-col gap-2 p-3">
+          // Several messages are cards on the pane's edge; a lone one has no card and is
+          // laid out as the message view lays out a message (DESIGN.md "Reading pane").
+          <ol aria-label={subject} className={cn('flex flex-col gap-2', open.members.length === 1 ? 'pb-3' : 'p-3')}>
             {hiddenCount > 0 && (
               <li>
                 <Button type="button" variant="ghost" size="sm" onClick={showEarlier} className="text-muted-foreground">
@@ -1036,7 +1087,7 @@ export function ConversationView({
         onCancel={() => setConfirmDeleteOpen(false)}
         onConfirm={() => {
           setConfirmDeleteOpen(false)
-          if (specialFolders?.trash) void moveConversation(specialFolders.trash, 'deleted')
+          void deleteConversation()
         }}
       />
     </div>
@@ -1231,7 +1282,9 @@ function ExpandedCard({
       className={cn('flex flex-col overflow-hidden', !flat && 'rounded-xl ring-1 ring-foreground/10')}
     >
       <ActionMenu groups={paneMenuGroups(regroup([replyAction, ...replyActions, ...menu.slice(compact ? 1 : 0).flat()], MESSAGE_MENU_GROUPS))}>
-      <div className="flex items-start gap-2 p-3">
+      {/* Alone, the line under the sender, as in the message view; a card's border does
+          that job when there are several. */}
+      <div className={cn('flex items-start gap-2 p-3', flat && 'border-b pb-4')}>
         <MessageHeader
           personMenu
           onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}

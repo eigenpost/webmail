@@ -3,7 +3,7 @@
  * Settings → Folders and the sidebar's right-click menu alike. The caller owns the
  * `useFolderActions` instance, so a row elsewhere can show the same pending state.
  */
-import { FolderPenIcon, FolderPlusIcon, FolderXIcon, Trash2Icon } from 'lucide-react'
+import { ArrowDownIcon, ArrowUpIcon, CheckCheckIcon, FolderPenIcon, FolderPlusIcon, FolderXIcon, Trash2Icon } from 'lucide-react'
 import { useId, useState, type FormEvent, type ReactNode, type RefObject } from 'react'
 import {
   AlertDialog,
@@ -22,7 +22,8 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import type { MenuAction } from '@/components/action-menu'
 import type { UseFolderActionsResult } from '@/hooks/use-folder-actions'
-import { folderDisplayName, folderEmpties, folderRole, type FolderRole } from '@/lib/folder-role'
+import { folderDisplayName, folderEmpties, folderRole, ignoresReadState, isOwnFolder, type FolderRole } from '@/lib/folder-role'
+import { useFolderOrder, type FolderOrder } from '@/hooks/use-folder-order'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 
 const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'])
@@ -39,19 +40,54 @@ export function folderLabel(folder: Folder): string {
   return folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))
 }
 
-/** A folder's right-click items: Rename…, Delete all… or Empty Trash…, Delete folder…, as
- * its row in Settings offers them. A folder the server made keeps only Delete all or Empty. */
+/** What the folder menu offers beyond the dialogs, where its caller can do it. */
+export interface FolderMenuExtras {
+  markAllRead?: (folder: Folder) => void
+}
+
+/** A folder's right-click items: Mark all as read, New folder…, Rename…, Delete all… or
+ * Empty Trash…, Delete folder…, as its row in Settings offers them. A folder the server
+ * made keeps only Delete all or Empty. */
 export function folderMenuGroups(
   folder: Folder,
   specialFolders: SpecialFolders | null,
   dialogs: FolderDialogs,
   pending: boolean,
+  extras: FolderMenuExtras = {},
 ): MenuAction[][] {
   const own = !isSystemFolder(folder, specialFolders)
   const empties = folderEmpties(folder, specialFolders)
+  const { markAllRead } = extras
+  const { order } = dialogs
+  const place = isOwnFolder(folder) ? order.own.indexOf(folder.name) : -1
+  // Sent and Drafts hold the person's own mail: read or unread means nothing there.
+  const readable = markAllRead !== undefined && !ignoresReadState(folderRole(folder.name, folder.attributes))
   return [
+    readable
+      ? [
+          {
+            id: 'markAllRead',
+            label: 'Mark all as read',
+            icon: <CheckCheckIcon />,
+            run: () => markAllRead(folder),
+            disabled: folder.unseen === 0,
+          },
+        ]
+      : [],
     [{ id: 'create', label: 'New folder…', icon: <FolderPlusIcon />, run: dialogs.create, disabled: pending }],
     own ? [{ id: 'rename', label: 'Rename…', icon: <FolderPenIcon />, run: () => dialogs.rename(folder), disabled: pending }] : [],
+    own && place !== -1
+      ? [
+          { id: 'moveUp', label: 'Move up', icon: <ArrowUpIcon />, run: () => order.moveUp(folder.name), disabled: place === 0 },
+          {
+            id: 'moveDown',
+            label: 'Move down',
+            icon: <ArrowDownIcon />,
+            run: () => order.moveDown(folder.name),
+            disabled: place === order.own.length - 1,
+          },
+        ]
+      : [],
     [
       {
         id: 'deleteAll',
@@ -86,6 +122,8 @@ export interface FolderDialogs {
   deleteAll: (name: string) => void
   /** Render once, anywhere: the dialogs portal out. */
   dialogs: ReactNode
+  /** The person's own folders' order: Move up and Move down, and a rename keeps its place. */
+  order: FolderOrder
 }
 
 export function useFolderDialogs({
@@ -108,6 +146,7 @@ export function useFolderDialogs({
   onRemoved?: (name: string) => void
 }): FolderDialogs {
   const formId = useId()
+  const order = useFolderOrder(accountId, folders)
   const [createOpen, setCreateOpen] = useState(false)
   const [newName, setNewName] = useState('')
   const [renameTarget, setRenameTarget] = useState<string | null>(null)
@@ -146,6 +185,7 @@ export function useFolderDialogs({
     const to = renameValue.trim()
     const outcome = await actions.renameFolder(renameTarget, to)
     if (!outcome.ok) return
+    order.rename(renameTarget, to)
     onRenamed?.(renameTarget, to)
     closeRename(false)
   }
@@ -287,5 +327,6 @@ export function useFolderDialogs({
     remove: setDeleteTarget,
     deleteAll: setDeleteAllTarget,
     dialogs,
+    order,
   }
 }

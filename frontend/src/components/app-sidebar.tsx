@@ -38,6 +38,8 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   folderHref?: FolderListProps['folderHref']
   /** Right-click on a folder. */
   folderMenu?: FolderListProps['menu']
+  /** Messages dragged from the list onto a folder. */
+  messageDrop?: FolderListProps['messageDrop']
   onSelectFolder: (folderName: string) => void
   onCompose: () => void
 }
@@ -47,6 +49,7 @@ export function AppSidebar({
   foldersLoading,
   foldersError,
   folderMenu,
+  messageDrop,
   selectedFolder,
   folderHref,
   onSelectFolder,
@@ -58,7 +61,8 @@ export function AppSidebar({
 
   return (
     <Sidebar collapsible="icon" {...props}>
-      <SidebarHeader>
+      {/* As tall as the pane bars, so the logo sits level with the folder's name. */}
+      <SidebarHeader className="h-pane-bar shrink-0 justify-center py-0">
         {/* Not a button: the logo does nothing, so it takes no tab stop. */}
         <div className={cn(RAIL_BUTTON, 'flex items-center px-1.5')}>
           <BrandLogo compact={iconOnly} />
@@ -99,6 +103,7 @@ export function AppSidebar({
               selectedFolder={selectedFolder}
               folderHref={folderHref}
               menu={folderMenu}
+              messageDrop={messageDrop}
               onSelectFolder={(folderName) => {
                 setOpenMobile(false)
                 onSelectFolder(folderName)

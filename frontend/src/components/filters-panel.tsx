@@ -102,12 +102,8 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
             </div>
           )}
 
-          {status === 'not-configured' && (
-            <p className="text-sm text-muted-foreground">Not available for this account.</p>
-          )}
-
-          {status === 'unsupported' && (
-            <p className="text-sm text-muted-foreground">Filters not supported</p>
+          {(status === 'not-configured' || status === 'unsupported') && (
+            <p className="text-sm text-muted-foreground">This server doesn't offer filters.</p>
           )}
 
           {status === 'error' && (

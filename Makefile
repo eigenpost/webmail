@@ -40,10 +40,14 @@ logs:
 	docker compose -f $(or $(STACK),backend)/compose.yaml logs --follow --tail 100
 
 # Sample folders and mail in Greenmail; FORCE=1 adds messages to non-empty folders,
-# ONLY=022 appends just that spec's messages.
+# ONLY=022 appends just that spec's messages. ACCOUNT=alice seeds the dev Stalwart's
+# alice@example.org instead (mail/compose.yaml), which keeps mail in memory: reseed after
+# every restart.
+SEED_ALICE = -e IMAPIO_SEED_IMAP_HOST=stalwart -e IMAPIO_SEED_IMAP_PORT=143 -e IMAPIO_SEED_IMAP_USER=alice \
+	-e IMAPIO_SEED_IMAP_PASS=Alice-dev-pass-1 -e IMAPIO_SEED_ADDRESS=alice@example.org
 seed:
 	$(GO_CACHES)
-	$(MAIL) run --rm seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY)) $(if $(NEW),-new)
+	$(MAIL) run --rm $(if $(filter alice,$(ACCOUNT)),$(SEED_ALICE)) seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY)) $(if $(NEW),-new)
 
 # --- Access lists (spec 016): edit the operator config, then restart the backend ---
 # make domain-add DOMAIN=example.com     make allow LIST=signin ENTRY='*.example.net'

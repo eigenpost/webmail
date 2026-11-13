@@ -80,7 +80,7 @@ export function AutoReplySettingsSection() {
         </div>
       )}
 
-      {data && !data.available && <p className="text-sm text-muted-foreground">Not available for this account.</p>}
+      {data && !data.available && <p className="text-sm text-muted-foreground">This server doesn't offer auto-reply.</p>}
 
       {data && data.available && (
         <AutoReplyForm key={accountId} accountId={accountId} initial={data} onSaved={setData} />

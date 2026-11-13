@@ -27,7 +27,7 @@
  * (its `exists`, kept current by live events through the folder list), except during a
  * search.
  */
-import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState, type RefObject } from 'react'
+import { forwardRef, useCallback, useEffect, useImperativeHandle, useMemo, useReducer, useRef, useState, type DragEvent, type RefObject } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import {
   ApiError,
@@ -46,12 +46,16 @@ import type {
   BulkActionResultItem,
   BulkTarget,
   ConversationRow,
+  Folder,
   MessageRef,
   MessageSummary,
   SearchScope,
 } from '@/lib/api-types'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
+import { useMarkAllRead } from '@/hooks/use-mark-all-read'
+import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
+import { startMessagesDrag } from '@/lib/drag'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
@@ -64,6 +68,7 @@ import {
   describeActionError,
   describeBulkFailures,
   describeMessagesMoved,
+  cantUndo,
   describeMove,
   describeUndo,
   displayFolderName,
@@ -85,6 +90,7 @@ import {
   type ListState,
   conversationListRow,
   knownPreviews,
+  liveConversationFlags,
 } from './list-state'
 import {
   ArchiveIcon,
@@ -185,6 +191,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onReadStateChanged,
     liveReconnecting,
     menuButton,
+    notices,
     onSelectionSizeChanged,
     conversations = false,
     ownAddresses,
@@ -303,6 +310,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     message: MessageSummary
     messageFolder: string
     isSearchRow: boolean
+    /** Trash, which may have been made a moment ago and not be in the folder list yet. */
+    destFolder: string
   } | null>(null)
   // A row in Trash waiting on its permanent delete, which always asks: there's no Undo.
   const [pendingPermanentDelete, setPendingPermanentDelete] = useState<{
@@ -461,6 +470,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // A page or error is applied once, and only if it belongs to the account and folder
   // shown now (`dataFor`): on a switch, `useMessages` still holds the previous folder's
   // result until the new one lands, and that result is ignored.
+  /** The previews `known` from the rows shown before, put back on a fresh page's rows
+   * at once (same render), so they don't flash empty. */
+  function keepKnownPreviews(generation: number, pageFolder: string, uids: number[], known: Map<string, string>) {
+    const kept = uids.filter((uid) => known.has(rowKey(pageFolder, uid)))
+    if (kept.length === 0) return
+    const previews = Object.fromEntries(kept.map((uid) => [uid, known.get(rowKey(pageFolder, uid)) ?? '']))
+    listDispatch({ type: 'previewsLoaded', generation, folder: pageFolder, previews, uids: kept })
+  }
+
   const applied = useRef<{ data: MessageSummary[] | null; error: Error | null }>({ data: null, error: null })
   useEffect(() => {
     const isNewPage = data !== null && data !== applied.current.data
@@ -477,9 +495,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (data === null) return
     const pageFolder = dataFor.folder
     const onCached = pageKind.current === 'first' && latest.current.list.fromCache
-    // Under another UIDVALIDITY the cached rows' previews belong to other messages.
+    // A UID's preview never changes: a reloaded first page keeps the ones already shown
+    // rather than blanking every row while they are fetched again. Under another
+    // UIDVALIDITY they belong to other messages.
     const known =
-      onCached && latest.current.list.uidValidity === dataUidValidity
+      pageKind.current === 'first' && latest.current.list.uidValidity === dataUidValidity
         ? knownPreviews(latest.current.list)
         : new Map<string, string>()
     const generation = pageKind.current === 'more' || onCached ? listGeneration.current : resetList(pageFolder)
@@ -492,6 +512,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       hasMore: data.length >= PAGE_SIZE,
       uidValidity: pageUidValidity,
     })
+    keepKnownPreviews(
+      generation,
+      pageFolder,
+      data.filter((m) => m.previewPending).map((m) => m.uid),
+      known,
+    )
 
     const pending = data.filter((m) => m.previewPending && !known.has(rowKey(pageFolder, m.uid))).map((m) => m.uid)
     if (pending.length === 0) return
@@ -521,7 +547,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const pageFolder = convFor.folder
     const onCached = pageKind.current === 'first' && latest.current.list.fromCache
     const known =
-      onCached && latest.current.list.uidValidity === convUidValidity
+      pageKind.current === 'first' && latest.current.list.uidValidity === convUidValidity
         ? knownPreviews(latest.current.list)
         : new Map<string, string>()
     const generation = pageKind.current === 'more' || onCached ? listGeneration.current : resetList(pageFolder)
@@ -535,6 +561,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       uidValidity: pageUidValidity,
       cursor: convNextBefore ?? undefined,
     })
+    keepKnownPreviews(
+      generation,
+      pageFolder,
+      convData.filter((row) => row.latest.previewPending).map((row) => row.latest.uid),
+      known,
+    )
 
     const pending = convData
       .filter((row) => row.latest.previewPending && !known.has(rowKey(pageFolder, row.latest.uid)))
@@ -642,11 +674,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * destination UID (the server lacks UIDPLUS). `undoNow`: Z was pressed while the
    * move was in flight. */
   function reportMoved(undo: PendingUndo | PendingBulkUndo, startedAt: number, undoNow: boolean) {
+    const action = undoAction(undo)
+    // Moved, but the server didn't say where: nothing to move back. A count of messages
+    // moved already says how many can't be undone.
+    const counted = undo.type === 'bulk' && (undo.kind === 'bulk_moved' || undo.kind === 'bulk_deleted')
     report({
       tone: 'neutral',
-      text: describeUndo(undo),
+      text: action || counted ? describeUndo(undo) : cantUndo(describeUndo(undo)),
       startedAt,
-      action: undoAction(undo),
+      action,
       duration: undoSeconds * 1000,
       runNow: undoNow,
     })
@@ -718,6 +754,24 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     searchDispatch({ type: 'flagsSet', keys: [key], add, remove })
   }
 
+  /** The rows shown from `changedFolder` follow a whole-folder read change; `uids`
+   * limits it to those ranges (an Undo). Conversation rows reload their first page. */
+  function followFolderRead(changedFolder: string, read: boolean, uids?: [number, number][]) {
+    const touched = (uid: number) => uids === undefined || uids.some(([first, last]) => uid >= first && uid <= last)
+    const add = read ? ['\\Seen'] : []
+    const remove = read ? [] : ['\\Seen']
+    if (grouped && changedFolder === folder) requestFirstPage()
+    else {
+      const keys = list.rows.filter((row) => row.folder === changedFolder && touched(row.message.uid)).map(keyOf)
+      if (keys.length > 0) listDispatch({ type: 'flagsSet', keys, add, remove })
+    }
+    const searchKeys = search.rows.filter((row) => row.folder === changedFolder && touched(row.message.uid)).map(keyOf)
+    if (searchKeys.length > 0) searchDispatch({ type: 'flagsSet', keys: searchKeys, add, remove })
+    onFoldersChanged?.()
+  }
+  const markAllReadIn = useMarkAllRead({ accountId, onChanged: followFolderRead })
+  const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
+
   const searchInputRef = useRef<HTMLInputElement>(null)
   /** Where focus goes when what held it is gone; a focused input opens a phone's keyboard. */
   function afterRemovalRef(): RefObject<HTMLElement | null> {
@@ -761,6 +815,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     markRead: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), ['\\Seen'], []),
     markUnread: (rowFolder, uid) => setFlagsEverywhere(rowKey(rowFolder, uid), [], ['\\Seen']),
     setFlags: (rowFolder, uid, add, remove) => setFlagsEverywhere(rowKey(rowFolder, uid), add, remove),
+    markAllRead: (target) => void markAllReadIn(target),
+    canDropOn,
+    dropOn,
     uidValidityChanged: (changedFolder) => {
       const gens = currentGenerations()
       if (changedFolder === undefined || changedFolder === folder) {
@@ -813,7 +870,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       flags: (changes) => {
         if (folder === null) return
         if (grouped) {
-          requestFirstPage()
+          // Opening unread mail marks it read, and the server echoes that back: a change
+          // the rows already show is applied (or ignored) here, and only one they can't
+          // settle reloads the page.
+          const updates = liveConversationFlags(list.rows, folder, changes)
+          if (updates === null) requestFirstPage()
+          else for (const update of updates) listDispatch({ type: 'conversationFlags', ...update })
           return
         }
         listDispatch({
@@ -952,7 +1014,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (kind === 'deleted' && confirmDelete === 'always') {
       event?.stopPropagation()
       event?.preventDefault()
-      setPendingDelete({ message, messageFolder, isSearchRow })
+      setPendingDelete({ message, messageFolder, isSearchRow, destFolder })
       return Promise.resolve()
     }
     return handleMove(message, messageFolder, destFolder, kind, isSearchRow, event)
@@ -961,9 +1023,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   function handleConfirmDelete() {
     const pending = pendingDelete
     setPendingDelete(null)
-    const trash = specialFolders?.trash
-    if (!pending || !trash) return
-    void handleMove(pending.message, pending.messageFolder, trash, 'deleted', pending.isSearchRow)
+    if (!pending) return
+    void handleMove(pending.message, pending.messageFolder, pending.destFolder, 'deleted', pending.isSearchRow)
   }
 
   async function handleConfirmPermanentDelete() {
@@ -1171,7 +1232,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const gens = currentGenerations()
     const undoable = moves ? undoKey?.startUndoable() : undefined
     // Delete has no destination of its own (the server resolves Trash); Undo needs it.
-    const destFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : options.destFolder
+    const destFolder = kind === 'delete' ? (options.destFolder ?? specialFolders?.trash ?? undefined) : options.destFolder
     try {
       const { results } = await bulkMessageAction(accountId, buildBulkRequest(kind, targets, options.destFolder))
       const succeeded = results.filter((r) => r.error === null)
@@ -1422,14 +1483,32 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const trash = specialFolders?.trash
     switch (action) {
       case 'archive':
-        if (!archive) return
-        if (rowFolder === archive) void requestMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow)
-        else void requestMove(message, rowFolder, archive, 'archived', isSearchRow)
+        if (!specialFolders) return
+        if (rowFolder === archive) {
+          void requestMove(message, rowFolder, 'INBOX', 'unarchived', isSearchRow)
+          return
+        }
+        if (archive) {
+          void requestMove(message, rowFolder, archive, 'archived', isSearchRow)
+          return
+        }
+        void folderFor('archive', null).then((dest) => {
+          if (dest) void requestMove(message, rowFolder, dest, 'archived', isSearchRow)
+        })
         return
       case 'delete':
-        if (!trash) return
-        if (rowFolder === trash) setPendingPermanentDelete({ message, messageFolder: rowFolder, isSearchRow })
-        else void requestMove(message, rowFolder, trash, 'deleted', isSearchRow)
+        if (!specialFolders) return
+        if (rowFolder === trash) {
+          setPendingPermanentDelete({ message, messageFolder: rowFolder, isSearchRow })
+          return
+        }
+        if (trash) {
+          void requestMove(message, rowFolder, trash, 'deleted', isSearchRow)
+          return
+        }
+        void folderFor('trash', null).then((dest) => {
+          if (dest) void requestMove(message, rowFolder, dest, 'deleted', isSearchRow)
+        })
         return
       case 'toggleRead':
         void handleToggleRead(message, rowFolder, isSearchRow)
@@ -1453,8 +1532,28 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       case 'spam': {
         const spam = spamMove(rowFolder)
         if (spam) void requestMove(message, rowFolder, spam.destFolder, spam.kind, isSearchRow)
+        else if (canMakeSpamFolder) {
+          void folderFor('junk', null).then((dest) => {
+            if (dest) void requestMove(message, rowFolder, dest, 'spam', isSearchRow)
+          })
+        }
         return
       }
+    }
+  }
+
+  /** No Spam folder yet: Report spam makes one. */
+  const canMakeSpamFolder = folders != null && spamFolder === null
+
+  /** The folder for `role`, made first when the account has none (Archive, Delete and
+   * Report spam work on any account); `null` once the reason it couldn't be is shown. */
+  async function folderFor(role: EnsurableRole, known: string | null | undefined): Promise<string | null> {
+    const startedAt = Date.now()
+    try {
+      return await ensureFolder(role, known)
+    } catch (err) {
+      report({ tone: 'danger', text: describeActionError(err), startedAt })
+      return null
     }
   }
 
@@ -1502,6 +1601,19 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   ): PendingBulkUndo | null {
     if (succeeded.length === 0) return null
     const successKeys = new Set(succeeded.map((r) => rowKey(r.folder, r.uid)))
+
+    if (kind === 'permanent_delete') {
+      // Gone for good: the rows go, and there is nothing to undo.
+      const now = latest.current
+      const from = now.showingSearch ? now.search : now.list
+      const openKey = now.selectedKey
+      const openWasRemoved = openKey !== null && successKeys.has(openKey)
+      const next = openWasRemoved ? nextAfterRemoval(from.rows, successKeys, openKey, afterMove) : null
+      listDispatch({ type: 'moved', keys: [...successKeys] })
+      searchDispatch({ type: 'moved', keys: [...successKeys] })
+      if (openWasRemoved) onMessageRemoved?.(next ? { ...next, message: displayMessage(from.previews, next) } : null)
+      return null
+    }
 
     if (isMoveKind(kind)) {
       const now = latest.current
@@ -1576,6 +1688,18 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * what failed and retry. */
   async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
     if (folder === null) return
+    // Delete and Report spam with no Trash or Spam folder yet make it first, so the server
+    // finds it and Undo knows where the messages went.
+    if (kind === 'delete' && !specialFolders?.trash) {
+      const trash = await folderFor('trash', null)
+      if (!trash) return
+      destFolder = trash
+    }
+    if (kind === 'spam' && !destFolder) {
+      const junk = await folderFor('junk', null)
+      if (!junk) return
+      destFolder = junk
+    }
     if (grouped && !isShowingSearchResults) {
       const rows = list.rows.filter((row) => selection.has(keyOf(row))).filter(isConversationRow)
       return runConversationAction(kind, rows, { destFolder, fromSelection: true })
@@ -1610,7 +1734,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       }
       // Delete has no explicit destFolder of its own (the server resolves Trash),
       // but Undo still needs to know where these messages actually ended up.
-      const undoDestFolder = kind === 'delete' ? (specialFolders?.trash ?? undefined) : destFolder
+      const undoDestFolder = kind === 'delete' ? (destFolder ?? specialFolders?.trash ?? undefined) : destFolder
       const bulkUndo = applyBulkSuccess(kind, succeeded, undoDestFolder)
       // One message: the failures (with the Undo for what did move), else the move.
       const undoNow = undoable?.undoRequested ?? false
@@ -1624,6 +1748,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         })
       } else if (bulkUndo) {
         reportMoved(bulkUndo, startedAt, undoNow)
+      } else if (kind === 'permanent_delete') {
+        report({ tone: 'neutral', text: 'Deleted', startedAt })
       }
       if (failed.length === 0) {
         clearSelections()
@@ -1661,6 +1787,52 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       return
     }
     void handleBulkAction(kind, destFolder)
+  }
+
+  /** What a drag carries toward the sidebar: the ticked rows when it began on one of
+   * them, else that one row. */
+  const dragging = useRef<
+    { kind: 'row'; message: MessageSummary; rowFolder: string; isSearchRow: boolean } | { kind: 'selection' } | null
+  >(null)
+  function handleRowDragStart(event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) {
+    const ticked = selection.has(key)
+    dragging.current = ticked ? { kind: 'selection' } : { kind: 'row', message, rowFolder, isSearchRow }
+    startMessagesDrag(event, ticked ? selection.size : 1)
+  }
+
+  /** Whether `target` takes the drag: not where it came from, and a folder mail can be
+   * filed in (Move to's own list). */
+  function canDropOn(target: Folder): boolean {
+    const drag = dragging.current
+    if (drag === null || isComposeOnlyFolder(target) || target.attributes.includes('\\Noselect')) return false
+    return target.name !== (drag.kind === 'row' ? drag.rowFolder : folder)
+  }
+
+  /** A drop does what the folder's own button does: Trash deletes, Spam reports spam,
+   * Archive archives, anywhere else is Move; each with its question and Undo. */
+  function dropOn(target: string) {
+    const drag = dragging.current
+    dragging.current = null
+    if (drag === null) return
+    const trash = specialFolders?.trash
+    const archive = specialFolders?.archive
+    if (drag.kind === 'row') {
+      const { message, rowFolder, isSearchRow } = drag
+      if (target === trash) runRowAction(message, rowFolder, isSearchRow, 'delete')
+      else if (target === spamFolder) runRowAction(message, rowFolder, isSearchRow, 'spam')
+      else if (target === archive) runRowAction(message, rowFolder, isSearchRow, 'archive')
+      else void requestMove(message, rowFolder, target, 'moved', isSearchRow)
+      return
+    }
+    if (target === trash) requestBulkAction('delete')
+    else if (target === spamFolder) void handleBulkAction('spam', target)
+    else requestBulkAction('move', target)
+  }
+
+  /** Delete forever… for the ticked rows in Trash: always asks, as there is no Undo. */
+  const [permanentBulkPending, setPermanentBulkPending] = useState(false)
+  function requestPermanentBulkDelete() {
+    setPermanentBulkPending(true)
   }
 
   async function handleConfirmLargeBulkAction() {
@@ -1711,7 +1883,25 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   })
 
   // A right-click on a ticked row: the selection bar's actions, as one menu.
-  const spamForSelection = folder === null ? null : spamMove(folder)
+  // Report spam with no Spam folder yet: the bulk action makes it first.
+  const spamForSelection =
+    folder === null ? null : (spamMove(folder) ?? (canMakeSpamFolder ? { destFolder: '', kind: 'spam' as const } : null))
+
+  /** Archive (Unarchive in Archive) for the ticked rows, making Archive first if needed. */
+  function archiveSelection() {
+    if (isViewingArchive) {
+      requestBulkAction('move', 'INBOX')
+      return
+    }
+    if (specialFolders?.archive) {
+      requestBulkAction('move', specialFolders.archive)
+      return
+    }
+    void folderFor('archive', null).then((dest) => {
+      if (dest) requestBulkAction('move', dest)
+    })
+  }
+
   const selectionMenu: RowMenuAction[] = [
     ...(readTargets.length > 0
       ? [
@@ -1749,14 +1939,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       : []),
     ...(isViewingTrash
       ? [{ id: 'restore' as const, group: 2, label: 'Restore', icon: <Undo2Icon />, run: () => requestBulkAction('move', 'INBOX') }]
-      : specialFolders?.archive
+      : specialFolders
         ? [
             {
               id: 'archive' as const,
               group: 2,
               label: isViewingArchive ? 'Unarchive' : 'Archive',
               icon: isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
-              run: () => requestBulkAction('move', isViewingArchive ? 'INBOX' : (specialFolders.archive as string)),
+              run: archiveSelection,
             },
           ]
         : []),
@@ -1771,9 +1961,20 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           },
         ]
       : []),
-    ...(specialFolders?.trash && !isViewingTrash
-      ? [{ id: 'delete' as const, group: 3, label: 'Delete', icon: <Trash2Icon />, run: () => requestBulkAction('delete') }]
-      : []),
+    ...(isViewingTrash
+      ? [
+          {
+            id: 'delete' as const,
+            group: 3,
+            label: 'Delete forever…',
+            icon: <Trash2Icon />,
+            run: requestPermanentBulkDelete,
+            destructive: true,
+          },
+        ]
+      : specialFolders
+        ? [{ id: 'delete' as const, group: 3, label: 'Delete', icon: <Trash2Icon />, run: () => requestBulkAction('delete') }]
+        : []),
   ]
 
   const selectionBar = bulkModeActive && (
@@ -1790,17 +1991,25 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       toolbarIsFlagged={toolbarIsFlagged}
       isViewingArchive={isViewingArchive}
       isViewingTrash={isViewingTrash}
-      spam={folder === null ? null : spamMove(folder)}
+      spam={spamForSelection}
       moveDestinations={moveDestinations}
       handleBulkAction={handleBulkAction}
       requestBulkAction={requestBulkAction}
+      onArchive={archiveSelection}
+      onDeleteForever={requestPermanentBulkDelete}
     />
   )
 
   return (
     <div ref={rootRef} tabIndex={-1} className="flex h-full flex-col outline-none">
-      {/* No folder yet (folders loading or failed): the phone still needs the menu. */}
-      {folder === null && menuButton && <div className="flex items-center border-b p-3">{menuButton}</div>}
+      {/* No folder yet (folders loading or failed): the bar keeps its place, and the phone
+          still needs the menu. */}
+      {folder === null && (
+        <div className="flex shrink-0 flex-col">
+          <div className="flex h-pane-bar shrink-0 items-center border-b px-3">{menuButton}</div>
+          {notices}
+        </div>
+      )}
       {folder !== null && (
         <MessageListHeader
           folder={folder}
@@ -1810,6 +2019,18 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           selectionBar={selectionBar}
           onEmpty={isViewingTrash || isViewingSpam ? () => setDeleteAllOpen(true) : undefined}
           emptyDisabled={folderTotal === 0}
+          // Only with unread mail to clear; Trash and Spam keep Empty there, and the folder
+          // menu still has it.
+          onMarkAllRead={
+            openFolder &&
+            openFolder.unseen > 0 &&
+            !hasActiveSearch &&
+            !isViewingTrash &&
+            !isViewingSpam &&
+            !folderIgnoresReadState(openFolder.name, folders)
+              ? () => void markAllReadIn(openFolder)
+              : undefined
+          }
           total={hasActiveSearch ? undefined : folderTotal}
           searchQuery={searchQuery}
           setSearchQuery={changeSearchQuery}
@@ -1818,6 +2039,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           trimmedSearchQuery={trimmedSearchQuery}
           searchScope={searchScope}
           setSearchScope={changeSearchScope}
+          notices={notices}
         />
       )}
       <MessageListBody
@@ -1854,7 +2076,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         }))}
         spamLabel={(rowFolder) => {
           const spam = spamMove(rowFolder)
-          return spam === null ? null : spam.kind === 'spam' ? 'Report spam' : 'Not spam'
+          if (spam === null) return canMakeSpamFolder ? 'Report spam' : null
+          return spam.kind === 'spam' ? 'Report spam' : 'Not spam'
+        }}
+        onRowDragStart={handleRowDragStart}
+        onRowDragEnd={() => {
+          dragging.current = null
         }}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}
@@ -1882,6 +2109,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         open={pendingPermanentDelete !== null}
         onCancel={() => setPendingPermanentDelete(null)}
         onConfirm={() => void handleConfirmPermanentDelete()}
+      />
+      <ConfirmPermanentDeleteDialog
+        open={permanentBulkPending}
+        count={selection.size}
+        onCancel={() => setPermanentBulkPending(false)}
+        onConfirm={() => {
+          setPermanentBulkPending(false)
+          void handleBulkAction('permanent_delete')
+        }}
       />
 
       <LargeBulkActionDialog

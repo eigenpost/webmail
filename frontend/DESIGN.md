@@ -93,6 +93,35 @@ Monospace only for values the user reads as codes (2FA codes, recovery codes).
 - Compose from `src/components/ui/`; no reskinned controls or decorative ornaments.
 - Full-height screens use `h-app` / `min-h-app`, not `h-svh` (connection banner offset).
 
+## Pane bars
+
+Panes side by side line up, so the eye reads one grid, not three screens.
+
+- Every pane on the mail screen starts with a bar of `h-pane-bar` (`--pane-bar`: 48 px, 40 compact,
+  56 on touch), its controls centred, `px-3`, and `border-b` as its only line. Bars are the sidebar's
+  logo row, the list's title or selection row, and the message or conversation toolbar. Their lines
+  run straight across.
+- A bar holds one row of fixed-height controls. Anything that grows (the subject, search, banners,
+  recipients) goes below the line, never inside the bar.
+- The first thing below a bar starts `pt-3` under it in every pane, so the list's search and the
+  open message's subject share a top edge.
+- Nothing gives a pane a border, padding or banner above its bar: that drops its line below its
+  neighbours'. A compose tile is a window, not a pane, and keeps its own title bar.
+- A new pane, or a new header in one, uses `h-pane-bar`; never a hand-set height or padding.
+
+## Reading pane
+
+One message reads the same wherever it opens.
+
+- Everything sits on the pane's edge, 12 px in (`px-3`) on both sides: the toolbar's first and last
+  buttons, the subject, the sender block, the body, the attachments. An HTML body gets there as `p-1`
+  plus the mail's own 8 px.
+- Top to bottom: the subject 12 px under the bar, the sender block 20 px under the subject, then a line,
+  then the body 12 px under it.
+- A conversation of several messages puts each on a bordered card on that edge, its contents 12 px
+  inside; the card's border stands in for the line. A conversation of one has no card and follows the
+  single message exactly.
+
 ## Actions and menus
 
 One action has one label everywhere: its toolbar button, tooltip, row menu, right-click menu and

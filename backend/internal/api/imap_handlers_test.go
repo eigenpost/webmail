@@ -79,20 +79,23 @@ type fakeEngine struct {
 	// specs/005-search-and-folder-management additions (contracts/
 	// search-folder-engine.go.md). Story-specific tests set the *Func field
 	// they need; an unset field panics on call, same convention as above.
-	SearchFunc            func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error)
-	CreateFolderFunc      func(parent, name string) error
-	RenameFolderFunc      func(folder, newName string) error
-	DeleteFolderFunc      func(folder string) error
-	SubscribeFolderFunc   func(folder string) error
-	UnsubscribeFolderFunc func(folder string) error
-	CopyFunc              func(folder string, uid uint32, destFolder string) (imap.DestUID, error)
-	PermanentDeleteFunc   func(uid uint32) error
-	DeleteAllFunc         func(folder string, uidValidity, uidNext uint32) (imap.DeleteAllResult, error)
-	MoveUIDsFunc          func(folder string, uidValidity uint32, uids []imap.UIDRange, destFolder string) error
-	BulkSetFlagsFunc      func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult
-	BulkMoveFunc          func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult
-	BulkDeleteFunc        func(targets []imap.BulkTarget) []imap.BulkResult
-	BulkSpamFunc          func(targets []imap.BulkTarget, spam bool, destFolder string) []imap.BulkResult
+	SearchFunc              func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error)
+	CreateFolderFunc        func(parent, name string) error
+	RenameFolderFunc        func(folder, newName string) error
+	DeleteFolderFunc        func(folder string) error
+	SubscribeFolderFunc     func(folder string) error
+	UnsubscribeFolderFunc   func(folder string) error
+	CopyFunc                func(folder string, uid uint32, destFolder string) (imap.DestUID, error)
+	PermanentDeleteFunc     func(uid uint32) error
+	DeleteAllFunc           func(folder string, uidValidity, uidNext uint32) (imap.DeleteAllResult, error)
+	MoveUIDsFunc            func(folder string, uidValidity uint32, uids []imap.UIDRange, destFolder string) error
+	MarkAllReadFunc         func(folder string, uidValidity, uidNext uint32) (imap.MarkAllReadResult, error)
+	SetFlagsUIDsFunc        func(folder string, uidValidity uint32, uids []imap.UIDRange, add, remove []string) error
+	BulkPermanentDeleteFunc func(targets []imap.BulkTarget) []imap.BulkResult
+	BulkSetFlagsFunc        func(targets []imap.BulkTarget, add, remove []string) []imap.BulkResult
+	BulkMoveFunc            func(targets []imap.BulkTarget, destFolder string) []imap.BulkResult
+	BulkDeleteFunc          func(targets []imap.BulkTarget) []imap.BulkResult
+	BulkSpamFunc            func(targets []imap.BulkTarget, spam bool, destFolder string) []imap.BulkResult
 
 	// specs/009-drafts-backend additions.
 	EnsureSpecialFolderFunc func(kind imap.SpecialFolder) (string, error)
@@ -353,6 +356,32 @@ func (f *fakeEngine) MoveUIDs(ctx context.Context, folder string, uidValidity ui
 		return f.MoveUIDsFunc(folder, uidValidity, uids, destFolder)
 	}
 	panic("fakeEngine: MoveUIDsFunc not set")
+}
+
+func (f *fakeEngine) MarkAllRead(ctx context.Context, folder string, uidValidity, uidNext uint32) (imap.MarkAllReadResult, error) {
+	f.gotFolder = folder
+	f.gotUIDValidity = uidValidity
+	if f.MarkAllReadFunc != nil {
+		return f.MarkAllReadFunc(folder, uidValidity, uidNext)
+	}
+	panic("fakeEngine: MarkAllReadFunc not set")
+}
+
+func (f *fakeEngine) SetFlagsUIDs(ctx context.Context, folder string, uidValidity uint32, uids []imap.UIDRange, add, remove []string) error {
+	f.gotFolder = folder
+	f.gotUIDValidity = uidValidity
+	if f.SetFlagsUIDsFunc != nil {
+		return f.SetFlagsUIDsFunc(folder, uidValidity, uids, add, remove)
+	}
+	panic("fakeEngine: SetFlagsUIDsFunc not set")
+}
+
+func (f *fakeEngine) BulkPermanentDelete(ctx context.Context, targets []imap.BulkTarget) []imap.BulkResult {
+	f.gotTargets = targets
+	if f.BulkPermanentDeleteFunc != nil {
+		return f.BulkPermanentDeleteFunc(targets)
+	}
+	panic("fakeEngine: BulkPermanentDeleteFunc not set")
 }
 
 func (f *fakeEngine) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {

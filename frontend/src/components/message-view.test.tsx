@@ -967,7 +967,7 @@ describe('MessageView', () => {
       expect(screen.queryByRole('menuitem', { name: 'Mark as unread' })).not.toBeInTheDocument()
     })
 
-    it('hides Archive when specialFolders.archive is null', async () => {
+    it('offers Archive when specialFolders.archive is null: its first use makes the folder', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(
@@ -980,11 +980,11 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      expect(screen.queryByRole('button', { name: 'Archive' })).not.toBeInTheDocument()
-      expect(screen.getByRole('button', { name: 'Delete' })).toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Archive' })).toBeEnabled()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()
     })
 
-    it('hides Delete when specialFolders.trash is null', async () => {
+    it('offers Delete when specialFolders.trash is null: its first use makes Trash', async () => {
       serve(textMessage('Body.', { subject: 'Hi' }))
 
       render(
@@ -997,7 +997,7 @@ describe('MessageView', () => {
       )
 
       await waitFor(() => expect(screen.getByText('Body.')).toBeInTheDocument())
-      expect(screen.queryByRole('button', { name: 'Delete' })).not.toBeInTheDocument()
+      expect(screen.getByRole('button', { name: 'Delete' })).toBeEnabled()
     })
 
     it('hides both Archive and Delete when specialFolders is not provided', async () => {
@@ -2382,9 +2382,11 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
       .map((item) => item.textContent)
   }
 
-  it('reads Reply, Reply all, Forward | Archive, Delete, Flag | More', async () => {
+  // The account here has no Spam folder: Report spam still shows (its first use makes one), and
+  // folds like the rest. Only its fold uses 58rem; 45rem would hide Reply's label class too.
+  it('reads Reply, Reply all, Forward | Archive, Delete, Flag, Report spam | More', async () => {
     await renderView()
-    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag', 'More'])
+    expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'Flag', 'Report spam', 'More'])
   })
 
   it('keeps the rest in More, in its own order', async () => {
@@ -2401,29 +2403,30 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
   })
 
   it('folds from the right: Flag goes to the top of More, above Move', async () => {
-    foldAt('41rem')
+    foldAt('58rem', '41rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'Delete', 'More'])
-    expect((await moreItems()).slice(0, 2)).toEqual(['Flag', 'Move to'])
+    expect((await moreItems()).slice(0, 3)).toEqual(['Flag', 'Report spam', 'Move to'])
   })
 
   it('a narrower pane folds Delete and Flag together, in reading order', async () => {
-    foldAt('41rem', '37rem')
+    foldAt('58rem', '41rem', '37rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'Reply all', 'Forward', 'Archive', 'More'])
-    expect((await moreItems()).slice(0, 3)).toEqual(['Delete', 'Flag', 'Move to'])
+    expect((await moreItems()).slice(0, 4)).toEqual(['Delete', 'Flag', 'Report spam', 'Move to'])
   })
 
   it('every action but Reply and More folds in the narrowest pane', async () => {
-    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem')
+    foldAt('18rem', '16rem', '21rem', '19rem', '33rem', '37rem', '48rem', '41rem', '53rem', '58rem')
     await renderView()
     expect(toolbarLabels()).toEqual(['Reply', 'More'])
-    expect((await moreItems()).slice(0, 7)).toEqual([
+    expect((await moreItems()).slice(0, 8)).toEqual([
       'Reply all',
       'Forward',
       'Archive',
       'Delete',
       'Flag',
+      'Report spam',
       'Move to',
       'Copy to',
     ])
@@ -2486,9 +2489,20 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
     )
 
   describe('toolbar (R14)', () => {
-    it('reads Reply · Reply all · Forward | Archive · Delete · Flag | More, in three groups', async () => {
+    it('reads Reply · Reply all · Forward | Archive · Delete · Flag · Report spam | More, in three groups', async () => {
       await renderView()
-      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward', '|', 'Archive', 'Delete', 'Flag', '|', 'More'])
+      expect(toolbarSequence()).toEqual([
+        'Reply',
+        'Reply all',
+        'Forward',
+        '|',
+        'Archive',
+        'Delete',
+        'Flag',
+        'Report spam',
+        '|',
+        'More',
+      ])
     })
 
     it('has Move as the first item of More', async () => {
@@ -2547,7 +2561,18 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
 
       rerender(view({ listSelecting: false }))
 
-      expect(toolbarSequence()).toEqual(['Reply', 'Reply all', 'Forward', '|', 'Archive', 'Delete', 'Flag', '|', 'More'])
+      expect(toolbarSequence()).toEqual([
+        'Reply',
+        'Reply all',
+        'Forward',
+        '|',
+        'Archive',
+        'Delete',
+        'Flag',
+        'Report spam',
+        '|',
+        'More',
+      ])
     })
   })
 
@@ -2564,7 +2589,8 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
           expect(element.className).not.toMatch(/(^|\s)max-w-(?!\[72ch\])/)
         }
       }
-      expect(toolbar().closest('.\\@container')?.parentElement).toHaveClass('w-full')
+      // The bar sits in the pane itself, above the scrolling column.
+      expect(toolbar().closest('.\\@container')?.parentElement).toBe(pane)
     })
 
     it('keeps plain text at 15 px in a 72ch measure', async () => {
@@ -2626,7 +2652,7 @@ describe('MessageView preferences (spec 020 R11)', () => {
   })
 
   function renderWith(preferences: Preferences, props: Partial<ComponentProps<typeof MessageView>> = {}) {
-    const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn() }
+    const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn() }
     return render(
       <MessageView
         accountId="test"
@@ -2879,14 +2905,11 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
     expect(mockedBulkMessageAction).toHaveBeenCalledTimes(1)
   })
 
-  it('without a Spam folder there is neither button, and ! does nothing', async () => {
-    const ref = await open({ folders: [folder('INBOX'), folder('Trash')] })
+  it('without a Spam folder, Report spam is still offered: its first use makes one', async () => {
+    await open({ folders: [folder('INBOX'), folder('Trash')] })
 
-    expect(screen.queryByRole('button', { name: 'Report spam' })).not.toBeInTheDocument()
+    expect(screen.getByRole('button', { name: 'Report spam' })).toBeEnabled()
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
-    act(() => ref.current?.spam())
-
-    expect(mockedBulkMessageAction).not.toHaveBeenCalled()
   })
 
   it('goes while rows are ticked: the selection owns the actions', async () => {

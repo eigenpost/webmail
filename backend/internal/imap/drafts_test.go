@@ -70,12 +70,20 @@ func TestResolveSpecialFolder_DraftsAndSent(t *testing.T) {
 }
 
 func TestEnsureSpecialFolder(t *testing.T) {
-	t.Run("creates missing drafts and sent", func(t *testing.T) {
+	// Saving a draft or sending needs Drafts or Sent; archiving, deleting or reporting
+	// spam on an account without the folder makes it too.
+	t.Run("creates each missing special folder", func(t *testing.T) {
 		srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxFolder()}))
 		defer srv.Close()
 		s, ctx := connectFake(t, srv)
 
-		for kind, want := range map[SpecialFolder]string{SpecialFolderDrafts: "Drafts", SpecialFolderSent: "Sent"} {
+		for kind, want := range map[SpecialFolder]string{
+			SpecialFolderDrafts:  "Drafts",
+			SpecialFolderSent:    "Sent",
+			SpecialFolderArchive: "Archive",
+			SpecialFolderTrash:   "Trash",
+			SpecialFolderJunk:    "Junk",
+		} {
 			got, err := s.EnsureSpecialFolder(ctx, kind)
 			if err != nil {
 				t.Fatalf("EnsureSpecialFolder(%s) error = %v", kind, err)
@@ -86,20 +94,6 @@ func TestEnsureSpecialFolder(t *testing.T) {
 			if srv.MessagesIn(want) == nil && !folderExists(srv, want) {
 				t.Fatalf("folder %q was not created", want)
 			}
-		}
-	})
-
-	t.Run("never creates trash", func(t *testing.T) {
-		srv := newFakeIMAPServer(t, withFolders([]fakeFolder{inboxFolder()}))
-		defer srv.Close()
-		s, ctx := connectFake(t, srv)
-
-		var unsupported *ErrUnsupported
-		if _, err := s.EnsureSpecialFolder(ctx, SpecialFolderTrash); !errors.As(err, &unsupported) {
-			t.Fatalf("EnsureSpecialFolder(trash) error = %v, want ErrUnsupported", err)
-		}
-		if folderExists(srv, "Trash") {
-			t.Fatal("Trash was created, want it left alone")
 		}
 	})
 }

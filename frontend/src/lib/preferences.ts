@@ -156,6 +156,30 @@ export function isValidPreference(field: PreferenceField, value: unknown): boole
   return (typeof value === 'string' || typeof value === 'number') && rule.includes(value)
 }
 
+/** One field per mail account: the person's own folders, in the order they chose. */
+export const FOLDER_ORDER_PREFIX = 'folderOrder:'
+
+export function folderOrderKey(accountId: string): string {
+  return `${FOLDER_ORDER_PREFIX}${accountId}`
+}
+
+/** The contract's rule: up to 500 distinct names of 1 to 1,000 characters. */
+export function isValidFolderOrder(value: unknown): value is string[] {
+  if (!Array.isArray(value) || value.length > 500) return false
+  const seen = new Set<string>()
+  for (const name of value) {
+    if (typeof name !== 'string' || name.length === 0 || [...name].length > 1000 || seen.has(name)) return false
+    seen.add(name)
+  }
+  return true
+}
+
+/** The folder order stored for `accountId`, or `null`. */
+export function folderOrderOf(prefs: Preferences, accountId: string): string[] | null {
+  const value = prefs[folderOrderKey(accountId)]
+  return isValidFolderOrder(value) ? value : null
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -167,6 +191,7 @@ export function parsePreferences(doc: unknown): Preferences {
   if (!isRecord(doc)) return result
   for (const [key, value] of Object.entries(doc)) {
     if (isKnownField(key) && !isValidPreference(key, value)) continue
+    if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
     if (value === null || value === undefined) continue
     result[key] = value
   }

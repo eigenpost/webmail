@@ -38,6 +38,7 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneToolbar } from '@/components/pane-toolbar'
+import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { FOLDS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
 import {
@@ -68,6 +69,7 @@ import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import {
   clearJunkKeyword,
   describeActionError,
+  cantUndo,
   describeMove,
   isComposeOnlyFolder,
   markOneSpam,
@@ -263,6 +265,7 @@ export function MessageView({
   const notify = useNotify()
   // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
+  const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
   const lastNotice = useRef<(() => void) | null>(null)
   function report(input: NotifyInput) {
     lastNotice.current = notify(input)
@@ -348,7 +351,7 @@ export function MessageView({
         if (acts && !folderIgnoresReadState(folder ?? '', folders)) void handleMarkUnread()
       },
       spam: () => {
-        if (acts) handleSpam()
+        if (acts) void handleSpam()
       },
     }
   })
@@ -440,14 +443,33 @@ export function MessageView({
           : { destFolder: 'INBOX', kind: 'not_spam' }
         : { destFolder: spamFolder, kind: 'spam' }
 
-  function handleSpam() {
-    if (spamMove) void moveOpenMessage(spamMove.destFolder, spamMove.kind)
+  /** Report spam with no Spam folder makes one first. */
+  async function handleSpam() {
+    if (spamMove) {
+      await moveOpenMessage(spamMove.destFolder, spamMove.kind)
+      return
+    }
+    const junk = await folderFor('junk', null)
+    if (junk) await moveOpenMessage(junk, 'spam')
   }
 
   async function handleArchiveToggle() {
-    const destFolder = isViewingArchive ? 'INBOX' : specialFolders?.archive
+    // Straight on when the folder is there; only a missing one waits to be made.
+    const destFolder = isViewingArchive ? 'INBOX' : (specialFolders?.archive ?? (await folderFor('archive', null)))
     if (!destFolder) return
     await moveOpenMessage(destFolder, isViewingArchive ? 'unarchived' : 'archived')
+  }
+
+  /** The folder for `role`, made first when the account has none; `null` once the
+   * reason it couldn't be is shown. */
+  async function folderFor(role: EnsurableRole, known: string | null | undefined): Promise<string | null> {
+    const startedAt = Date.now()
+    try {
+      return await ensureFolder(role, known)
+    } catch (err) {
+      showActionError(err, startedAt)
+      return null
+    }
   }
 
   /** Moves the open message to `destFolder` (archive, unarchive, delete) and reports
@@ -492,7 +514,7 @@ export function MessageView({
   function reportMoved(move: PaneMove, startedAt: number, undoNow: boolean) {
     report({
       tone: 'neutral',
-      text: describeMove(move.kind, move.destFolder),
+      text: move.newUid === null ? cantUndo(describeMove(move.kind, move.destFolder)) : describeMove(move.kind, move.destFolder),
       startedAt,
       action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) },
       duration: undoSeconds * 1000,
@@ -552,7 +574,7 @@ export function MessageView({
   /** Delete: to Trash, asking first with confirm delete "always"; already in Trash, for good,
    * always asking, since a move to the same folder is an error and can't be undone anyway. */
   function requestDelete() {
-    if (!specialFolders?.trash) return
+    if (!specialFolders) return
     if (isViewingTrash) {
       setPermanentDeleteOpen(true)
       return
@@ -565,8 +587,8 @@ export function MessageView({
   }
 
   async function handleDelete() {
-    if (!specialFolders?.trash) return
-    await moveOpenMessage(specialFolders.trash, 'deleted')
+    const trash = specialFolders?.trash ?? (await folderFor('trash', null))
+    if (trash) await moveOpenMessage(trash, 'deleted')
   }
 
   /** Permanently removes the open message from Trash — distinct from
@@ -672,8 +694,10 @@ export function MessageView({
     }),
     command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
+  // Archive, Delete and Spam show once the account's folders are known; one it lacks is
+  // made on first use.
   const messageGroup: PaneAction[] = [
-    specialFolders?.archive && !isViewingTrash
+    !isViewingTrash && specialFolders
       ? command(
           'archive',
           isViewingArchive ? 'Unarchive' : 'Archive',
@@ -691,7 +715,7 @@ export function MessageView({
           labelled: 'actions',
         })
       : null,
-    specialFolders?.trash
+    specialFolders
       ? command('delete', isViewingTrash ? 'Delete forever…' : 'Delete', <Trash2Icon />, requestDelete, {
           disabled: actionPending,
           fold: 'delete',
@@ -703,12 +727,12 @@ export function MessageView({
       disabled: actionPending,
       fold: 'flag',
     }),
-    spamMove
+    spamMove || (folders && spamFolder === null)
       ? command(
           'spam',
-          spamMove.kind === 'spam' ? 'Report spam' : 'Not spam',
-          spamMove.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
-          handleSpam,
+          spamMove?.kind === 'not_spam' ? 'Not spam' : 'Report spam',
+          spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+          () => void handleSpam(),
           { disabled: actionPending, fold: 'spam' },
         )
       : null,
@@ -735,44 +759,50 @@ export function MessageView({
   ]
 
   return (
-    <div className="flex h-full min-w-0 flex-col overflow-auto">
-      <div className={READING_COLUMN}>
-        {/* The container the toolbar folds by: the pane's own width, not the viewport's. */}
-        <div className={cn('@container flex flex-col gap-1 border-b', compact ? 'px-3 pt-1 pb-2' : 'p-3')}>
-          <PaneToolbar
-            onBack={showBack ? onBack : undefined}
-            onPrevious={onPrevious}
-            onNext={onNext}
-            hasPrevious={hasPrevious}
-            hasNext={hasNext}
-            positionLabel={positionLabel}
-            listSelecting={listSelecting}
-            label="Message actions"
-            groups={toolbarGroups}
-            // Before More: the line shows while the whole reply group does.
-            menuGroups={listSelecting ? null : menuGroups}
-            moreDivider={FOLDS.forward}
-            onClose={onClose}
-          />
-          <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
-            <div>
-            <MessageHeader
-              personMenu
-              onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
-              key={currentKey}
-              subject={content.subject}
-              from={content.headerFrom}
-              to={content.headerTo}
-              cc={content.headerCc}
-              date={content.rawDate}
-              ownAddresses={ownAddresses}
-              compact={compact}
-            />
-            </div>
-          </ActionMenu>
-        </div>
+    <div className="flex h-full min-w-0 flex-col">
+      {/* The pane bar, which stays put while the message scrolls. Also the container the
+          toolbar folds by: the pane's own width, not the viewport's. */}
+      <div className="@container flex h-pane-bar shrink-0 flex-col justify-center border-b px-3">
+        <PaneToolbar
+          onBack={showBack ? onBack : undefined}
+          onPrevious={onPrevious}
+          onNext={onNext}
+          hasPrevious={hasPrevious}
+          hasNext={hasNext}
+          positionLabel={positionLabel}
+          listSelecting={listSelecting}
+          label="Message actions"
+          groups={toolbarGroups}
+          // Before More: the line shows while the whole reply group does.
+          menuGroups={listSelecting ? null : menuGroups}
+          moreDivider={FOLDS.forward}
+          onClose={onClose}
+        />
+      </div>
+      <div className="min-h-0 flex-1 overflow-auto">
+        <div className={READING_COLUMN}>
+          {/* Starts as far below the bar as the list's search does. */}
+          <div className={cn('border-b px-3', compact ? 'pt-2 pb-2' : 'pb-3')}>
+            <ActionMenu groups={listSelecting ? [] : paneMenuGroups(regroup([...toolbarGroups, ...menuGroups].flat(), MESSAGE_MENU_GROUPS))}>
+              <div>
+              <MessageHeader
+                personMenu
+                onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
+                key={currentKey}
+                subject={content.subject}
+                from={content.headerFrom}
+                to={content.headerTo}
+                cc={content.headerCc}
+                date={content.rawDate}
+                ownAddresses={ownAddresses}
+                compact={compact}
+              />
+              </div>
+            </ActionMenu>
+          </div>
 
-        <MessageBody content={content} />
+          <MessageBody content={content} />
+        </div>
       </div>
 
 

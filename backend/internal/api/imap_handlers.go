@@ -9,6 +9,7 @@ import (
 	"log/slog"
 	"net/http"
 	"net/url"
+	"slices"
 	"strconv"
 	"strings"
 	"time"
@@ -79,6 +80,9 @@ func NewImapHandlers(resolve ImapResolver, opts ...ImapHandlersOption) http.Hand
 	// POST .../trash/empty.
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/delete-all", handleDeleteAll(resolve))
 	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/move-uids", handleMoveUIDs(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/mark-all-read", handleMarkAllRead(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/folders/{folder}/flags-uids", handleFlagsUIDs(resolve))
+	mux.HandleFunc("POST /api/v1/accounts/{accountID}/special-folders/{role}", handleEnsureSpecialFolder(resolve))
 
 	// specs/005-search-and-folder-management User Story 4 (bulk actions,
 	// contracts/search-folder-api.md). A single account-level endpoint (not
@@ -452,6 +456,126 @@ func handleMoveUIDs(resolve ImapResolver) http.HandlerFunc {
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			if err := engine.MoveUIDs(r.Context(), folder, body.UIDValidity, uids, body.DestFolder); err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			w.WriteHeader(http.StatusNoContent)
+		})
+	}
+}
+
+// handleMarkAllRead implements
+// POST /api/v1/accounts/{accountID}/folders/{folder}/mark-all-read. Body
+// {uidValidity, uidNext}, both required: the folder as the person saw it, so
+// mail arriving meanwhile stays unread. Answers {"count": n, "uids"?: [[first,
+// last], ...]}, the UIDs Undo marks unread again.
+func handleMarkAllRead(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		folder := r.PathValue("folder")
+
+		var body struct {
+			UIDValidity uint32 `json:"uidValidity"`
+			UIDNext     uint32 `json:"uidNext"`
+		}
+		if !decodeJSON(w, r, &body, badRequestBody) {
+			return
+		}
+		if body.UIDValidity == 0 || body.UIDNext == 0 {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "uidValidity and uidNext are required",
+			})
+			return
+		}
+
+		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
+			res, err := engine.MarkAllRead(r.Context(), folder, body.UIDValidity, body.UIDNext)
+			if err != nil {
+				writeImapError(w, r, err)
+				return
+			}
+			out := map[string]any{"count": res.Count}
+			if len(res.UIDs) > 0 {
+				ranges := make([][2]uint32, len(res.UIDs))
+				for i, r := range res.UIDs {
+					ranges[i] = [2]uint32{r.First, r.Last}
+				}
+				out["uids"] = ranges
+			}
+			writeJSON(w, http.StatusOK, out)
+		})
+	}
+}
+
+// ensurableRoles are the roles the client may ask to have made: an action
+// that needs the folder (Archive, Delete, Report spam) on an account without it.
+var ensurableRoles = map[string]imap.SpecialFolder{
+	"archive": imap.SpecialFolderArchive,
+	"trash":   imap.SpecialFolderTrash,
+	"junk":    imap.SpecialFolderJunk,
+}
+
+// handleEnsureSpecialFolder implements
+// POST /api/v1/accounts/{accountID}/special-folders/{role}: the folder for
+// role, made first when the account has none. Answers {"name": "Archive"}.
+func handleEnsureSpecialFolder(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		kind, ok := ensurableRoles[r.PathValue("role")]
+		if !ok {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "role must be archive, trash or junk",
+			})
+			return
+		}
+		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
+			name, err := engine.EnsureSpecialFolder(r.Context(), kind)
+			if err != nil {
+				writeFolderMutationError(w, r, err)
+				return
+			}
+			writeJSON(w, http.StatusOK, map[string]any{"name": name})
+		})
+	}
+}
+
+// handleFlagsUIDs implements
+// POST /api/v1/accounts/{accountID}/folders/{folder}/flags-uids, Undo of
+// Mark all as read. Body {uidValidity, uids: [[first, last], ...], add,
+// remove}; answers 204.
+func handleFlagsUIDs(resolve ImapResolver) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		folder := r.PathValue("folder")
+
+		var body struct {
+			UIDValidity uint32      `json:"uidValidity"`
+			UIDs        [][2]uint32 `json:"uids"`
+			Add         []string    `json:"add"`
+			Remove      []string    `json:"remove"`
+		}
+		if !decodeJSON(w, r, &body, badRequestBody) {
+			return
+		}
+		valid := body.UIDValidity != 0 && len(body.UIDs) > 0 && len(body.UIDs) <= imap.MaxUIDRanges &&
+			len(body.Add)+len(body.Remove) > 0 && !slices.Contains(body.Add, "") && !slices.Contains(body.Remove, "")
+		uids := make([]imap.UIDRange, 0, len(body.UIDs))
+		for _, pair := range body.UIDs {
+			if pair[0] == 0 || pair[0] > pair[1] {
+				valid = false
+				break
+			}
+			uids = append(uids, imap.UIDRange{First: pair[0], Last: pair[1]})
+		}
+		if !valid {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": "uidValidity, uids and a flag to add or remove are required",
+			})
+			return
+		}
+
+		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
+			if err := engine.SetFlagsUIDs(r.Context(), folder, body.UIDValidity, uids, body.Add, body.Remove); err != nil {
 				writeImapError(w, r, err)
 				return
 			}
@@ -1132,7 +1256,7 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		switch body.Action {
-		case "set_flags", "move", "delete", "spam", "not_spam":
+		case "set_flags", "move", "delete", "permanent_delete", "spam", "not_spam":
 			// valid -- handled below.
 		default:
 			writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -1159,6 +1283,8 @@ func handleBulkAction(resolve ImapResolver) http.HandlerFunc {
 				results = engine.BulkMove(r.Context(), targets, body.DestFolder)
 			case "delete":
 				results = engine.BulkDelete(r.Context(), targets)
+			case "permanent_delete":
+				results = engine.BulkPermanentDelete(r.Context(), targets)
 			case "spam":
 				junk, err := engine.ResolveSpecialFolder(r.Context(), imap.SpecialFolderJunk)
 				if err != nil {
@@ -1335,6 +1461,10 @@ func bulkTargetError(err error) string {
 	var alreadyThere *imap.ErrAlreadyThere
 	if errors.As(err, &alreadyThere) {
 		return "already_there"
+	}
+	var notInTrash *imap.ErrNotInTrash
+	if errors.As(err, &notInTrash) {
+		return "not_in_trash"
 	}
 	return publicMailMessage(err)
 }

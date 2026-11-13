@@ -464,6 +464,28 @@ func (l *Lease) MoveUIDs(ctx context.Context, folder string, uidValidity uint32,
 	return err
 }
 
+func (l *Lease) MarkAllRead(ctx context.Context, folder string, uidValidity, uidNext uint32) (imap.MarkAllReadResult, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return imap.MarkAllReadResult{}, err
+	}
+	res, err := c.s.MarkAllRead(c.ctx, folder, uidValidity, uidNext)
+	err = c.end(err)
+	l.check(err)
+	return res, err
+}
+
+func (l *Lease) SetFlagsUIDs(ctx context.Context, folder string, uidValidity uint32, uids []imap.UIDRange, add, remove []string) error {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return err
+	}
+	err = c.s.SetFlagsUIDs(c.ctx, folder, uidValidity, uids, add, remove)
+	err = c.end(err)
+	l.check(err)
+	return err
+}
+
 func (l *Lease) BulkSetFlags(ctx context.Context, targets []imap.BulkTarget, add, remove []string) []imap.BulkResult {
 	c, err := l.begin(ctx)
 	if err != nil {
@@ -486,6 +508,14 @@ func (l *Lease) BulkDelete(ctx context.Context, targets []imap.BulkTarget) []ima
 		return bulkError(targets, err)
 	}
 	return c.endBulk(c.s.BulkDelete(c.ctx, targets))
+}
+
+func (l *Lease) BulkPermanentDelete(ctx context.Context, targets []imap.BulkTarget) []imap.BulkResult {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return bulkError(targets, err)
+	}
+	return c.endBulk(c.s.BulkPermanentDelete(c.ctx, targets))
 }
 
 func (l *Lease) BulkSpam(ctx context.Context, targets []imap.BulkTarget, spam bool, destFolder string) []imap.BulkResult {

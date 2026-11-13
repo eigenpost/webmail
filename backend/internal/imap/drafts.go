@@ -11,19 +11,32 @@ import (
 )
 
 // createdSpecialFolderNames is the top-level folder EnsureSpecialFolder
-// creates for a role that doesn't resolve (specs/009-drafts-backend
-// research.md §10). Trash/Archive are deliberately absent: they are never
-// created implicitly.
+// creates for a role that doesn't resolve: saving a draft or sending needs
+// Drafts or Sent, and archiving, deleting or reporting spam on an account
+// without that folder makes it, as mail apps do.
 var createdSpecialFolderNames = map[SpecialFolder]string{
-	SpecialFolderDrafts: "Drafts",
-	SpecialFolderSent:   "Sent",
+	SpecialFolderDrafts:  "Drafts",
+	SpecialFolderSent:    "Sent",
+	SpecialFolderArchive: "Archive",
+	SpecialFolderTrash:   "Trash",
+	SpecialFolderJunk:    "Junk",
+}
+
+// specialUseAttrs marks a created folder for other mail apps where the server
+// takes it (CREATE-SPECIAL-USE, RFC 6154); the name alone is recognized here.
+var specialUseAttrs = map[SpecialFolder]imap.MailboxAttr{
+	SpecialFolderDrafts:  imap.MailboxAttrDrafts,
+	SpecialFolderSent:    imap.MailboxAttrSent,
+	SpecialFolderArchive: imap.MailboxAttrArchive,
+	SpecialFolderTrash:   imap.MailboxAttrTrash,
+	SpecialFolderJunk:    imap.MailboxAttrJunk,
 }
 
 // draftFlags are the flags every stored draft carries.
 var draftFlags = []imap.Flag{imap.FlagDraft, imap.FlagSeen}
 
-// EnsureSpecialFolder resolves kind and, for Drafts/Sent only, creates the
-// folder when it doesn't resolve. Implements Engine.EnsureSpecialFolder.
+// EnsureSpecialFolder resolves kind and creates the folder when it doesn't
+// resolve. Implements Engine.EnsureSpecialFolder.
 func (s *Session) EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (string, error) {
 	if name, ok := s.cachedSpecialFolder(kind); ok {
 		return name, nil
@@ -40,12 +53,33 @@ func (s *Session) EnsureSpecialFolder(ctx context.Context, kind SpecialFolder) (
 		return "", err
 	}
 
-	if err := s.CreateFolder(ctx, "", name); err != nil {
+	if err := s.createSpecialFolder(ctx, name, specialUseAttrs[kind]); err != nil {
 		return "", fmt.Errorf("imap: ensure special folder %q: %w", kind, err)
 	}
 	s.logger().Info("imap: created missing special folder", "accountID", s.AccountID, "kind", string(kind), "folder", name)
 	s.cacheSpecialFolder(kind, name)
 	return name, nil
+}
+
+// createSpecialFolder creates the top-level folder name, marked with attr when
+// the server has CREATE-SPECIAL-USE, else a plain CREATE.
+func (s *Session) createSpecialFolder(ctx context.Context, name string, attr imap.MailboxAttr) error {
+	caps, err := s.Capabilities(ctx)
+	if err != nil {
+		return err
+	}
+	if attr == "" || !hasCapability(caps, "CREATE-SPECIAL-USE") {
+		return s.CreateFolder(ctx, "", name)
+	}
+	if err := s.runCommand(ctx, func(c *imapclient.Client) error {
+		return c.Create(name, &imap.CreateOptions{SpecialUse: []imap.MailboxAttr{attr}}).Wait()
+	}); err != nil {
+		if !isCtxErr(err) {
+			s.logger().Error("imap: create special folder: CREATE failed", "accountID", s.AccountID, "mailbox", name, "error", err)
+		}
+		return fmt.Errorf("imap: create folder %q: %w", name, err)
+	}
+	return nil
 }
 
 // cachedSpecialFolder returns the name EnsureSpecialFolder found for kind

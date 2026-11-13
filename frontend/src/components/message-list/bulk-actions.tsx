@@ -13,6 +13,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import type { Folder } from '@/lib/api-types'
+import { formatCount } from '@/lib/format-count'
 import { displayFolderName } from './helpers'
 
 export interface LargeBulkActionDialogProps {
@@ -127,7 +128,12 @@ export function ConfirmDeleteDialog({ open, onCancel, onConfirm }: ConfirmDelete
 }
 
 /** One message's permanent delete from Trash. Asks whatever confirm delete says: no Undo. */
-export function ConfirmPermanentDeleteDialog({ open, onCancel, onConfirm }: ConfirmDeleteDialogProps) {
+export function ConfirmPermanentDeleteDialog({
+  open,
+  count = 1,
+  onCancel,
+  onConfirm,
+}: ConfirmDeleteDialogProps & { count?: number }) {
   return (
     <AlertDialog
       open={open}
@@ -137,7 +143,9 @@ export function ConfirmPermanentDeleteDialog({ open, onCancel, onConfirm }: Conf
     >
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete this message forever?</AlertDialogTitle>
+          <AlertDialogTitle>
+            {count === 1 ? 'Delete this message forever?' : `Delete ${formatCount(count)} messages forever?`}
+          </AlertDialogTitle>
           <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>

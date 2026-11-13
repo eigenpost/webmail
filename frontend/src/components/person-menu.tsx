@@ -1,45 +1,45 @@
 /**
- * The menu on a person in a message's header: what you do with them (contacts, their address,
- * a search for it). Each item goes through the same action as elsewhere in the app.
+ * A person in a message's header. A click opens their card: who they are, in full, and what
+ * the contacts know. A right-click opens their menu. Both offer the same actions (contacts,
+ * their address, a search for it), each through the same action as elsewhere in the app.
  */
 import { useState, type ReactElement } from 'react'
 import { useLocation, useNavigate } from 'react-router'
 import { CopyIcon, PenSquareIcon, SearchIcon, UserPenIcon, UserPlusIcon } from 'lucide-react'
 import { ContactDialog, type Editing } from '@/components/contacts-settings-section'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuItem,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
+import { Avatar, AvatarFallback } from '@/components/ui/avatar'
+import { Button } from '@/components/ui/button'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import { useAddContact } from '@/hooks/use-add-contact'
 import { useCopyText } from '@/hooks/use-copy-text'
 import { contactsChanged, useContacts } from '@/hooks/use-contacts'
 import type { Contact } from '@/lib/api-types'
+import { formatInitials } from '@/lib/format-address'
 import { withSearch } from '@/lib/mail-route'
 
 export function PersonMenu({
   person,
   own,
   trigger,
-  contextOnly = false,
   onWrite,
 }: {
   person: { name: string; email: string }
   /** The person's own address: nothing to add or trust. */
   own: boolean
-  /** The element that opens the menu (the sender's name). */
+  /** The element that opens the card (a name). */
   trigger: ReactElement
-  /** Opens on right-click only, so a click keeps selecting text (names in the details). */
-  contextOnly?: boolean
   /** New message: compose to this person. */
   onWrite?: (person: { name: string; email: string }) => void
 }) {
   const [editing, setEditing] = useState<Editing>(null)
-  const [open, setOpen] = useState(false)
-  // A right-click opens the menu at the pointer; a click opens it under the name.
+  // A click opens the person's card under the name; a right-click, their menu at the pointer.
+  const [cardOpen, setCardOpen] = useState(false)
   const [point, setPoint] = useState<{ x: number; y: number } | null>(null)
+  const edit = (contact: Contact) => {
+    setCardOpen(false)
+    setEditing({ contact })
+  }
   return (
     <>
       <span
@@ -48,25 +48,29 @@ export function PersonMenu({
           // This person's menu, not the message's around it.
           event.preventDefault()
           event.stopPropagation()
+          setCardOpen(false)
           setPoint({ x: event.clientX, y: event.clientY })
-          setOpen(true)
         }}
       >
+        <Popover open={cardOpen} onOpenChange={setCardOpen}>
+          <PopoverTrigger render={trigger} />
+          <PopoverContent align="start" className="w-80 p-0">
+            <PersonCard person={person} own={own} onWrite={onWrite} onEdit={edit} onDone={() => setCardOpen(false)} />
+          </PopoverContent>
+        </Popover>
         <DropdownMenu
-          open={open}
+          open={point !== null}
           onOpenChange={(next) => {
-            setOpen(next)
             if (!next) setPoint(null)
           }}
         >
-          {contextOnly ? trigger : <DropdownMenuTrigger render={trigger} />}
           <DropdownMenuContent
             align="start"
             className="w-auto"
-            sideOffset={point ? 0 : undefined}
+            sideOffset={0}
             anchor={point ? { getBoundingClientRect: () => new DOMRect(point.x, point.y, 0, 0) } : undefined}
           >
-            <PersonMenuItems person={person} own={own} onWrite={onWrite} onEdit={(contact) => setEditing({ contact })} />
+            <PersonMenuItems person={person} own={own} onWrite={onWrite} onEdit={edit} />
           </DropdownMenuContent>
         </DropdownMenu>
       </span>
@@ -79,6 +83,99 @@ export function PersonMenu({
         }}
       />
     </>
+  )
+}
+
+/** What the person's card and menu share: their contact, if any, and the actions. */
+function usePerson(person: { name: string; email: string }) {
+  const contacts = useContacts()
+  const add = useAddContact()
+  const copy = useCopyText()
+  const navigate = useNavigate()
+  const location = useLocation()
+  const address = person.email.trim().toLowerCase()
+  const contact = contacts.find((entry) => entry.addresses.includes(address)) ?? null
+  return {
+    address,
+    contact,
+    add: add ? () => void add({ name: person.name, email: address }) : undefined,
+    copy: () => void copy(person.email),
+    search: () => navigate(location.pathname + withSearch(location.search, { query: address, scope: 'all_folders' })),
+  }
+}
+
+/** A click on a name: who it is, in full, with what the contacts know, and the same actions
+ * as the menu. Mounted only while open, so contacts load when someone looks. */
+function PersonCard({
+  person,
+  own,
+  onWrite,
+  onEdit,
+  onDone,
+}: {
+  person: { name: string; email: string }
+  own: boolean
+  onWrite?: (person: { name: string; email: string }) => void
+  onEdit: (contact: Contact) => void
+  onDone: () => void
+}) {
+  const { address, contact, add, copy, search } = usePerson(person)
+  const name = (contact?.name || person.name).trim()
+  const others = contact ? contact.addresses.filter((other) => other !== address) : []
+  const note = contact?.note.trim() ?? ''
+  const run = (action: () => void) => () => {
+    onDone()
+    action()
+  }
+  return (
+    <div className="flex flex-col">
+      <div className="flex items-start gap-3 p-3">
+        <Avatar size="lg" aria-hidden>
+          <AvatarFallback className="font-medium">{formatInitials(name || address)}</AvatarFallback>
+        </Avatar>
+        <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
+          {name && <p className="font-medium wrap-break-word text-foreground">{name}</p>}
+          {/* Selectable, and broken anywhere: an address is one long word. */}
+          <p className="break-all text-muted-foreground select-text">{person.email}</p>
+          {others.map((other) => (
+            <p key={other} className="break-all text-muted-foreground select-text">
+              {other}
+            </p>
+          ))}
+          {note && <p className="mt-1.5 whitespace-pre-wrap wrap-break-word text-foreground">{note}</p>}
+        </div>
+      </div>
+      <div className="flex flex-col border-t p-1">
+        {onWrite && (
+          <Button variant="ghost" size="sm" className="justify-start" onClick={run(() => onWrite(person))}>
+            <PenSquareIcon />
+            New message
+          </Button>
+        )}
+        {!own &&
+          (contact ? (
+            <Button variant="ghost" size="sm" className="justify-start" onClick={() => onEdit(contact)}>
+              <UserPenIcon />
+              Edit contact…
+            </Button>
+          ) : (
+            add && (
+              <Button variant="ghost" size="sm" className="justify-start" onClick={add}>
+                <UserPlusIcon />
+                Add to contacts
+              </Button>
+            )
+          ))}
+        <Button variant="ghost" size="sm" className="justify-start" onClick={run(copy)}>
+          <CopyIcon />
+          Copy address
+        </Button>
+        <Button variant="ghost" size="sm" className="justify-start" onClick={run(search)}>
+          <SearchIcon />
+          Search this address
+        </Button>
+      </div>
+    </div>
   )
 }
 
@@ -95,17 +192,7 @@ function PersonMenuItems({
   onWrite?: (person: { name: string; email: string }) => void
   onEdit: (contact: Contact) => void
 }) {
-  const contacts = useContacts()
-  const add = useAddContact()
-  const copy = useCopyText()
-  const navigate = useNavigate()
-  const location = useLocation()
-  const address = person.email.trim().toLowerCase()
-  const contact = contacts.find((entry) => entry.addresses.includes(address)) ?? null
-
-  function handleSearch() {
-    navigate(location.pathname + withSearch(location.search, { query: address, scope: 'all_folders' }))
-  }
+  const { contact, add, copy, search } = usePerson(person)
 
   return (
     <>
@@ -125,16 +212,16 @@ function PersonMenuItems({
             Edit contact…
           </DropdownMenuItem>
         ) : (
-          <DropdownMenuItem onClick={() => void add?.({ name: person.name, email: address })}>
+          <DropdownMenuItem onClick={add} disabled={!add}>
             <UserPlusIcon />
             Add to contacts
           </DropdownMenuItem>
         ))}
-      <DropdownMenuItem onClick={() => void copy(person.email)}>
+      <DropdownMenuItem onClick={copy}>
         <CopyIcon />
         Copy address
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={handleSearch}>
+      <DropdownMenuItem onClick={search}>
         <SearchIcon />
         Search this address
       </DropdownMenuItem>

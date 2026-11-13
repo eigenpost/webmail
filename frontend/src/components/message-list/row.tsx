@@ -24,6 +24,7 @@ import type { MessageSummary } from '@/lib/api-types'
 import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
+import { dragsWith } from '@/lib/drag'
 import type { ConversationInfo } from './list-state'
 import type { RowMenuAction } from './types'
 
@@ -81,6 +82,9 @@ export interface MessageRowProps {
   /** Offered instead when this row is ticked. */
   selectionActions: RowMenuAction[]
   onOpenMenu: (x: number, y: number, actions: RowMenuAction[]) => void
+  /** A mouse or pen drag of the row began: onto a folder in the sidebar. */
+  onDragStart?: (event: React.DragEvent<HTMLLIElement>) => void
+  onDragEnd?: () => void
 }
 
 const HOVER_ACTIONS: RowMenuAction['id'][] = ['read', 'archive', 'delete']
@@ -111,6 +115,8 @@ export function MessageRow({
   actions,
   selectionActions,
   onOpenMenu,
+  onDragStart,
+  onDragEnd,
 }: MessageRowProps) {
   const [hovered, setHovered] = useState(false)
   const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id)) : []
@@ -208,6 +214,8 @@ export function MessageRow({
 
   function handlePointerDown(event: React.PointerEvent<HTMLButtonElement>) {
     lastPointerType.current = event.pointerType
+    // Only a mouse or pen drags the row; touch keeps long press for selecting.
+    if (liRef.current) liRef.current.draggable = onDragStart !== undefined && dragsWith(event.pointerType)
     suppressClick.current = false
     cancelPress()
     swipe.current = null
@@ -262,6 +270,8 @@ export function MessageRow({
       ref={liRef}
       className="group relative overflow-hidden pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
       data-row-key={rowKey}
+      onDragStart={onDragStart}
+      onDragEnd={onDragEnd}
       onMouseEnter={() => setHovered(true)}
       onMouseLeave={() => setHovered(false)}
       onContextMenu={(event) => {
@@ -320,8 +330,9 @@ export function MessageRow({
           card's own hover background as a visually disconnected sibling. */}
       <div
         className={cn(
-          // Compact: two lines, no snippet, tighter padding; about 48 px.
-          'flex items-start gap-2 px-2 py-2 transition-colors compact:py-1',
+          // Compact: two lines, no snippet, tighter padding; about 48 px. `relative`: the
+          // open button's hit area below stretches over all of it.
+          'relative flex items-start gap-2 px-2 py-2 transition-colors compact:py-1',
           // Keyboard focus: a quiet 1 px outline inside the row, only for
           // :focus-visible and never on the open row, whose own style already marks it
           // (a key pressed after a click would otherwise outline the clicked row).
@@ -358,7 +369,7 @@ export function MessageRow({
             // `size-8` never changes. On a coarse pointer an invisible `before:` square
             // 10px out on every side makes the tap target 52px, spec 015 FR-007.
             className={cn(
-              'group/avatar relative flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,background-color,color] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-2 focus-visible:ring-ring dark:after:mix-blend-lighten',
+              'group/avatar relative z-10 flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,background-color,color] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-2 focus-visible:ring-ring dark:after:mix-blend-lighten',
               isChecked || selectionSize > 0
                 ? 'rounded-lg after:rounded-lg'
                 : 'rounded-full after:rounded-full pointer-fine:hover:rounded-lg pointer-fine:hover:after:rounded-lg any-pointer-coarse:rounded-lg any-pointer-coarse:after:rounded-lg',
@@ -389,7 +400,7 @@ export function MessageRow({
           // long press and show it in selection mode.
           <span
             className={cn(
-              'flex h-5 shrink-0 items-center px-1',
+              'relative z-10 flex h-5 shrink-0 items-center px-1',
               !isChecked &&
                 selectionSize === 0 &&
                 'opacity-0 transition-opacity group-hover:opacity-100 group-focus-within:opacity-100 pointer-coarse:hidden',
@@ -433,7 +444,9 @@ export function MessageRow({
           onClick={handleClick}
           aria-current={isSelected ? 'true' : undefined}
           className={cn(
-            'flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none',
+            // The whole row opens the message, padding included: an invisible layer over
+            // the card takes the clicks the drawn row suggests. The avatar sits above it.
+            "flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none after:absolute after:inset-0 after:content-['']",
             // The browser keeps vertical scrolling; sideways moves come here as a swipe.
             swipeEnabled && 'pointer-coarse:touch-pan-y',
           )}

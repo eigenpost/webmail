@@ -272,10 +272,12 @@ forged verdicts below them, and writes none for mail between its own mailboxes (
 
 ## Header actions (spec 029)
 
-Each part of a message header does one thing: the sender's name opens the person menu
+Each part of a message header does one thing: the sender's name opens the person's card
 (`person-menu.tsx`), the recipients line opens the details, and a chevron collapses a card only in a
-conversation of several. The menu's items mount only while it is open, so contacts and trusted senders
-load when someone looks, and the header renders without those providers in tests. Clicking the compose
+conversation of several. The card shows the name and address in full, what the contacts know, and the
+same actions as the person menu, which a right-click opens. The details list one person a line, and each
+name there opens the same card. The card and the menu mount only while open, so contacts load when
+someone looks, and the header renders without those providers in tests. Clicking the compose
 title bar does nothing; dragging it still moves the tile.
 
 A draft or a reply opens in one compose at most. Each compose remembers every UID its draft has had
@@ -306,3 +308,39 @@ The autosave asks compose `keep()` before every save: a recipient, a subject, an
 beyond the signature and quote it started with. Without one nothing is saved, and a draft this compose
 made earlier is deleted, so opening, touching and closing compose leaves no empty draft. A draft reopened
 from Drafts is never deleted for being empty.
+
+## Pane bars
+
+Every pane on the mail screen starts with a bar of `h-pane-bar` (`--pane-bar` in `index.css`: 48 px,
+40 compact, 56 on touch) whose `border-b` is its only line, so the lines run straight across the sidebar,
+list and message. What grows sits below the line: the list's search and banners (`notices` on
+`MessageList`), the subject. The reading pane has no border of its own until it becomes a tile; a clear
+one pushed its bar 1 px lower. The subject scrolls with the message, so a conversation skips its opening
+scroll when the card to show is already the first.
+
+## Quality of life (spec 031)
+
+**Mark all as read** (`use-mark-all-read.ts`) is one folder action like Delete all: the folder's `uidNext`
+is the line, so new mail stays unread, and the reply's UID ranges are what Undo marks unread through
+`flags-uids`. The sidebar's menu runs it through the list's handle, so the rows shown follow; Settings runs
+it alone. **Delete forever…** for ticked rows is the bulk `permanent_delete`, Trash only, asked first.
+
+**Mark as unread** from the open message or conversation means "later": the mailbox closes it and focuses
+its row once the list has it (it may be reloading), giving up after 3 s.
+
+**Dragging** uses the browser's drag and drop (`lib/drag.ts`). A row sets `draggable` only after a mouse or
+pen press, so touch keeps long press. The list keeps what is dragged (the ticked rows if the drag began on
+one); the sidebar asks `canDropOn` while over a folder and `dropOn` runs that folder's own action: Trash is
+Delete, Spam is Report spam, Archive is Archive, else Move. The person's own folders drag into order too,
+and Move up and Move down in their menu do the same. The order is a preference per account
+(`folderOrder:<id>`, `use-folder-order.ts`) applied by `sortFolders` after the special folders.
+
+**A missing folder is made.** Archive, Delete and Report spam show on every account once its folders are
+known. The first use without that folder calls `special-folders/{role}` (`use-ensure-folder.ts`); the
+engine's `EnsureSpecialFolder` makes `Archive`, `Trash` or `Junk`, with its special use where the server
+allows, the folder list refetches, and the action runs on the returned name, so Undo knows where the
+mail went. A pending delete confirm keeps its Trash name for the same reason. One that means nothing where
+it is (Mark as unread in Sent) stays hidden.
+
+**Mark all as read in the header** shows, labelled, only while the folder has unread mail, and not in Trash
+or Spam; the folder menu always has it.

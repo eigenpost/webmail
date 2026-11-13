@@ -9,7 +9,9 @@ import {
   applyMotion,
   applyTextSize,
   applyTheme,
+  folderOrderKey,
   followSystemTheme,
+  isValidFolderOrder,
   isValidPreference,
   LOCAL_KEY,
   mergedPreferences,
@@ -84,6 +86,16 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   )
 
   const resetLayout = useCallback(() => change({ sidebarWidth: null, listWidth: null }), [change])
+  const setFolderOrder = useCallback<PreferencesValue['setFolderOrder']>(
+    (accountId, names) => {
+      if (names !== null && !isValidFolderOrder(names)) {
+        console.warn('Ignoring an invalid folder order', names)
+        return
+      }
+      change({ [folderOrderKey(accountId)]: names })
+    },
+    [change],
+  )
 
   const preferences = useMemo(() => mergedPreferences(copy), [copy])
 
@@ -100,8 +112,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => applyMotion(reduceMotion), [reduceMotion])
 
   const value = useMemo<PreferencesValue>(
-    () => ({ preferences, setPreference, resetLayout }),
-    [preferences, setPreference, resetLayout],
+    () => ({ preferences, setPreference, resetLayout, setFolderOrder }),
+    [preferences, setPreference, resetLayout, setFolderOrder],
   )
 
   return (

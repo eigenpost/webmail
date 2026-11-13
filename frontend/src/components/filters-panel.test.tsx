@@ -109,20 +109,20 @@ describe('FiltersPanel', () => {
     })
   })
 
-  it('renders a distinct not-configured state', () => {
+  it('says the server has no filters when none is set up', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ status: 'not-configured', scripts: [] }))
 
     render(<FiltersPanel accountId="test" />)
 
-    expect(screen.getByText('Not available for this account.')).toBeInTheDocument()
+    expect(screen.getByText("This server doesn't offer filters.")).toBeInTheDocument()
   })
 
-  it('renders a distinct unsupported state', () => {
+  it('says the server has no filters when it lacks them', () => {
     mockedUseSieveScripts.mockReturnValue(makeResult({ status: 'unsupported', scripts: [] }))
 
     render(<FiltersPanel accountId="test" />)
 
-    expect(screen.getByText('Filters not supported')).toBeInTheDocument()
+    expect(screen.getByText("This server doesn't offer filters.")).toBeInTheDocument()
   })
 
   it('renders a distinct error state with the error message', () => {

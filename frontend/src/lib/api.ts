@@ -23,6 +23,7 @@ import type {
   BulkActionResultItem,
   CopyMessageResponse,
   DeleteAllResponse,
+  MarkAllReadResponse,
   MovedUids,
   Correspondent,
   Folder,
@@ -772,6 +773,83 @@ export async function moveUids(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ uidValidity: moved.uidValidity, uids: moved.uids, destFolder }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/special-folders/{role}
+ *
+ * The folder for `role`, made first when the account has none, so Archive, Delete and
+ * Report spam work on any account. Resolves with its name.
+ */
+export async function ensureSpecialFolder(
+  accountId: string,
+  role: 'archive' | 'trash' | 'junk',
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<string> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/special-folders/${role}`,
+    { method: 'POST' },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return ((await response.json()) as { name: string }).name
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/mark-all-read
+ *
+ * Marks read every unread message below `uidNext`, so mail arriving meanwhile stays
+ * unread. The reply's `uids` are what Undo marks unread again; absent when nothing was
+ * marked or the ranges were too many to send back. 409 `uid_validity_changed` when the
+ * folder's numbering changed.
+ */
+export async function markAllRead(
+  accountId: string,
+  folder: string,
+  snapshot: { uidValidity: number; uidNext: number },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<MarkAllReadResponse> {
+  const response = await authorizedFetch(
+    `${folderUrl(accountId, folder, baseUrl)}/mark-all-read`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ uidValidity: snapshot.uidValidity, uidNext: snapshot.uidNext }),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+  return (await response.json()) as MarkAllReadResponse
+}
+
+/**
+ * POST /api/v1/accounts/{accountID}/folders/{folder}/flags-uids
+ *
+ * Undo of Mark all as read: one flag change on `uids` (`[first, last]` ranges) of
+ * `folder`. UIDs no longer there are skipped.
+ */
+export async function setFlagsUids(
+  accountId: string,
+  folder: string,
+  change: { uidValidity: number; uids: [number, number][]; add: string[]; remove: string[] },
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${folderUrl(accountId, folder, baseUrl)}/flags-uids`,
+    {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(change),
     },
     baseUrl,
   )

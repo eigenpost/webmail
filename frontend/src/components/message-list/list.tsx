@@ -21,7 +21,7 @@
  *   cancels that.
  */
 import type React from 'react'
-import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type ReactNode } from 'react'
+import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
 import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
 import {
@@ -115,6 +115,9 @@ export interface MessageListBodyProps {
   /** Flags or unflags the row's message (a swipe). */
   /** The spam action's name for a row in this folder, `null` when there's none. */
   spamLabel: (rowFolder: string) => string | null
+  /** A row is being dragged toward a folder in the sidebar. */
+  onRowDragStart: (event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) => void
+  onRowDragEnd: () => void
   /** Folders a row can move to (its own is left out per row). */
   moveDestinations: { value: string; label: string }[]
   /** A right-click on a ticked row: the selection's actions. */
@@ -160,6 +163,8 @@ export function MessageListBody({
   onToggleRead,
   onToggleFlag,
   spamLabel,
+  onRowDragStart,
+  onRowDragEnd,
   moveDestinations,
   selectionMenu,
   onMove,
@@ -373,13 +378,14 @@ export function MessageListBody({
     const archive = specialFolders?.archive
     const trash = specialFolders?.trash
     switch (action) {
+      // Through the row's own action, which makes Archive or Trash when the account has none.
       case 'archive':
-        return archive && rowFolder !== archive
-          ? { action, run: () => void onMove(message, rowFolder, archive, 'archived', isSearchRow) }
+        return specialFolders && rowFolder !== archive
+          ? { action, run: () => onRowAction(message, rowFolder, isSearchRow, 'archive') }
           : null
       case 'delete':
-        return trash && rowFolder !== trash
-          ? { action, run: () => void onMove(message, rowFolder, trash, 'deleted', isSearchRow) }
+        return specialFolders && rowFolder !== trash
+          ? { action, run: () => onRowAction(message, rowFolder, isSearchRow, 'delete') }
           : null
       case 'read':
         return ignoresReadState(rowFolder)
@@ -443,10 +449,12 @@ export function MessageListBody({
         })),
       })
     }
+    // Archive and Delete show once the account's folders are known; one it lacks is made on
+    // first use.
     if (inTrash) {
       actions.push({ id: 'restore', group: 3, label: 'Restore', icon: <Undo2Icon />, run: act('restore') })
-    } else if (archive) {
-      const unarchive = rowFolder === archive
+    } else if (specialFolders) {
+      const unarchive = archive !== null && rowFolder === archive
       actions.push({
         id: 'archive',
         group: 3,
@@ -464,7 +472,7 @@ export function MessageListBody({
         run: act('spam'),
       })
     }
-    if (trash) {
+    if (specialFolders) {
       actions.push({
         id: 'delete',
         group: 4,
@@ -510,6 +518,8 @@ export function MessageListBody({
         actions={rowActions(message, rowFolder, isSearchRow, conversation)}
         selectionActions={selectionMenu}
         onOpenMenu={(x, y, actions) => setRowMenu({ x, y, actions })}
+        onDragStart={(event) => onRowDragStart(event, message, rowFolder, isSearchRow, key)}
+        onDragEnd={onRowDragEnd}
         onSelectMessage={(selected, selectedFolder) => {
           // Opened from the list: the row is already where the user is looking.
           revealedKey.current = key

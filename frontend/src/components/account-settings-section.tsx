@@ -12,7 +12,7 @@
  * `primary_account_immutable`), and removing the active account switches to the
  * primary one. A failed removal goes to the bottom message.
  */
-import { useEffect, useState } from 'react'
+import { useContext, useEffect, useState } from 'react'
 import { useNavigate, useParams } from 'react-router'
 import { ChevronDownIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
@@ -32,6 +32,7 @@ import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useNotify } from '@/context/notify-context'
+import { PreferencesContext } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
@@ -159,6 +160,7 @@ interface AccountRowProps {
 
 function AccountRow({ account, accounts, signatures, isActive, changePasswordReason, onChangePassword, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
   const notify = useNotify()
+  const preferences = useContext(PreferencesContext)
   const [removing, setRemoving] = useState(false)
   const [updateOpen, setUpdateOpen] = useState(false)
   const [confirmRemove, setConfirmRemove] = useState(false)
@@ -170,6 +172,8 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
     try {
       await removeAccount(account.id)
       void dropAccount(account.id)
+      // Its folder order goes with it.
+      preferences?.setFolderOrder(account.id, null)
       const primary = accounts.find((a) => a.isPrimary && a.id !== account.id)
       onRemoved(primary?.id ?? null)
     } catch (err) {

@@ -1261,6 +1261,12 @@ func parseSearchKey(tokens []searchToken, pos int) (searchPredicate, int, error)
 		return func(m Message) bool {
 			return left(m) || right(m)
 		}, next2, nil
+	case "SEEN", "ANSWERED", "DELETED", "DRAFT", "FLAGGED":
+		flag := `\` + strings.ToUpper(tok.text[:1]) + strings.ToLower(tok.text[1:])
+		return func(m Message) bool { return hasFlag(m, flag) }, pos + 1, nil
+	case "UNSEEN", "UNANSWERED", "UNDELETED", "UNDRAFT", "UNFLAGGED":
+		flag := `\` + strings.ToUpper(tok.text[2:3]) + strings.ToLower(tok.text[3:])
+		return func(m Message) bool { return !hasFlag(m, flag) }, pos + 1, nil
 	case "UID":
 		if pos+1 >= len(tokens) {
 			return nil, pos, fmt.Errorf("Server: SEARCH: UID needs a set")
@@ -1321,6 +1327,16 @@ func parseSearchKey(tokens []searchToken, pos int) (searchPredicate, int, error)
 // parseParenGroup expects tokens[pos] == "(", parses the sequence of search
 // keys up to (and consuming) the matching ")", and returns the combined
 // predicate.
+// hasFlag reports whether m carries flag, compared without case as IMAP does.
+func hasFlag(m Message, flag string) bool {
+	for _, f := range m.Flags {
+		if strings.EqualFold(f, flag) {
+			return true
+		}
+	}
+	return false
+}
+
 func parseParenGroup(tokens []searchToken, pos int) (searchPredicate, int, error) {
 	if pos >= len(tokens) || tokens[pos].quoted || tokens[pos].text != "(" {
 		return nil, pos, fmt.Errorf("Server: SEARCH: expected '(' at position %d", pos)
