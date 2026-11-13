@@ -277,7 +277,7 @@ export function FolderList({
               <SidebarMenuBadge
                 aria-hidden="true"
                 className={cn(
-                  'top-2 right-1.5 text-xs compact:not-pointer-coarse:top-1.5',
+                  'right-1.5 text-xs',
                   drafts && 'font-normal text-muted-foreground',
                 )}
               >
