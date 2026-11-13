@@ -90,6 +90,7 @@ import {
   type ListState,
   conversationListRow,
   knownPreviews,
+  liveConversationFlags,
 } from './list-state'
 import {
   ArchiveIcon,
@@ -469,6 +470,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // A page or error is applied once, and only if it belongs to the account and folder
   // shown now (`dataFor`): on a switch, `useMessages` still holds the previous folder's
   // result until the new one lands, and that result is ignored.
+  /** The previews `known` from the rows shown before, put back on a fresh page's rows
+   * at once (same render), so they don't flash empty. */
+  function keepKnownPreviews(generation: number, pageFolder: string, uids: number[], known: Map<string, string>) {
+    const kept = uids.filter((uid) => known.has(rowKey(pageFolder, uid)))
+    if (kept.length === 0) return
+    const previews = Object.fromEntries(kept.map((uid) => [uid, known.get(rowKey(pageFolder, uid)) ?? '']))
+    listDispatch({ type: 'previewsLoaded', generation, folder: pageFolder, previews, uids: kept })
+  }
+
   const applied = useRef<{ data: MessageSummary[] | null; error: Error | null }>({ data: null, error: null })
   useEffect(() => {
     const isNewPage = data !== null && data !== applied.current.data
@@ -485,9 +495,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (data === null) return
     const pageFolder = dataFor.folder
     const onCached = pageKind.current === 'first' && latest.current.list.fromCache
-    // Under another UIDVALIDITY the cached rows' previews belong to other messages.
+    // A UID's preview never changes: a reloaded first page keeps the ones already shown
+    // rather than blanking every row while they are fetched again. Under another
+    // UIDVALIDITY they belong to other messages.
     const known =
-      onCached && latest.current.list.uidValidity === dataUidValidity
+      pageKind.current === 'first' && latest.current.list.uidValidity === dataUidValidity
         ? knownPreviews(latest.current.list)
         : new Map<string, string>()
     const generation = pageKind.current === 'more' || onCached ? listGeneration.current : resetList(pageFolder)
@@ -500,6 +512,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       hasMore: data.length >= PAGE_SIZE,
       uidValidity: pageUidValidity,
     })
+    keepKnownPreviews(
+      generation,
+      pageFolder,
+      data.filter((m) => m.previewPending).map((m) => m.uid),
+      known,
+    )
 
     const pending = data.filter((m) => m.previewPending && !known.has(rowKey(pageFolder, m.uid))).map((m) => m.uid)
     if (pending.length === 0) return
@@ -529,7 +547,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const pageFolder = convFor.folder
     const onCached = pageKind.current === 'first' && latest.current.list.fromCache
     const known =
-      onCached && latest.current.list.uidValidity === convUidValidity
+      pageKind.current === 'first' && latest.current.list.uidValidity === convUidValidity
         ? knownPreviews(latest.current.list)
         : new Map<string, string>()
     const generation = pageKind.current === 'more' || onCached ? listGeneration.current : resetList(pageFolder)
@@ -543,6 +561,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       uidValidity: pageUidValidity,
       cursor: convNextBefore ?? undefined,
     })
+    keepKnownPreviews(
+      generation,
+      pageFolder,
+      convData.filter((row) => row.latest.previewPending).map((row) => row.latest.uid),
+      known,
+    )
 
     const pending = convData
       .filter((row) => row.latest.previewPending && !known.has(rowKey(pageFolder, row.latest.uid)))
@@ -846,7 +870,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       flags: (changes) => {
         if (folder === null) return
         if (grouped) {
-          requestFirstPage()
+          // Opening unread mail marks it read, and the server echoes that back: a change
+          // the rows already show is applied (or ignored) here, and only one they can't
+          // settle reloads the page.
+          const updates = liveConversationFlags(list.rows, folder, changes)
+          if (updates === null) requestFirstPage()
+          else for (const update of updates) listDispatch({ type: 'conversationFlags', ...update })
           return
         }
         listDispatch({

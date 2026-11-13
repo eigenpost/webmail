@@ -239,6 +239,41 @@ function normalize(state: ListState): ListState {
   return { ...state, selection, activeKey }
 }
 
+/** A live flag change to members of the conversations shown, as `conversationFlags`
+ * events the list can apply itself: a member unread makes its conversation unread, one
+ * flagged flags it, and a one-message conversation simply takes its member's state.
+ * `null` when only the server knows the answer: a member read or unflagged in a
+ * conversation of several that still shows unread or flagged, where the others decide.
+ * Changes that agree with what a row shows (the echo of the person's own action) ask for
+ * nothing, so they never reload the list. */
+export function liveConversationFlags(
+  rows: ListRow[],
+  folder: string,
+  changes: { uid: number; flags: string[] }[],
+): { keys: string[]; unread?: boolean; flagged?: boolean }[] | null {
+  const updates: { keys: string[]; unread?: boolean; flagged?: boolean }[] = []
+  for (const change of changes) {
+    const key = rowKey(folder, change.uid)
+    const conversation = rows.find((row) =>
+      row.conversation?.members.some((member) => rowKey(member.folder, member.uid) === key),
+    )?.conversation
+    // Not shown: its row reads the server's state when it is.
+    if (!conversation) continue
+    const single = conversation.members.length === 1
+    const unread = !change.flags.includes('\\Seen')
+    const flagged = change.flags.includes('\\Flagged')
+    if (unread !== conversation.unread) {
+      if (!unread && !single) return null
+      updates.push({ keys: [key], unread })
+    }
+    if (flagged !== conversation.flagged) {
+      if (!flagged && !single) return null
+      updates.push({ keys: [key], flagged })
+    }
+  }
+  return updates
+}
+
 /** The previews already known for the rows shown, by key: they never change for a UID, so
  * a server page's pending rows keep them instead of flashing back to pending. */
 export function knownPreviews(state: ListState): Map<string, string> {
