@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import type { Folder } from '@/lib/api-types'
-import { folderDisplayName, folderIgnoresReadState, folderRole, ignoresReadState, type FolderRole } from './folder-role'
+import { folderDisplayName, folderIgnoresReadState, folderRole, ignoresReadState, sortFolders, type FolderRole } from './folder-role'
 
 function folder(name: string, attributes: string[] = []): Folder {
   return { name, delimiter: '/', attributes, uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }
@@ -90,5 +90,24 @@ describe('folderDisplayName (contract vectors, specs/019 contracts/ui.md)', () =
     expect(folderDisplayName('INBOX.Sent Items', folderRole('INBOX.Sent Items', []))).toBe('Sent')
     expect(folderDisplayName('Bulk', folderRole('Bulk', ['\\Junk']))).toBe('Spam')
     expect(folderDisplayName('INBOX/Receipts', folderRole('INBOX/Receipts', []))).toBe('Receipts')
+  })
+})
+
+// The sort vectors in specs/031-quality-of-life/contracts/quality-of-life.md §5.
+describe('sortFolders (contract vectors)', () => {
+  const names = (list: string[], order: string[] | null) =>
+    sortFolders(
+      list.map((name) => folder(name, name === 'Trash' ? ['\\Trash'] : [])),
+      order,
+    ).map((f) => f.name)
+
+  it.each([
+    [['Trash', 'Work', 'INBOX', 'Bills'], null, ['INBOX', 'Trash', 'Work', 'Bills']],
+    [['Trash', 'Work', 'INBOX', 'Bills'], ['Bills', 'Work'], ['INBOX', 'Trash', 'Bills', 'Work']],
+    [['Work', 'Bills', 'Notes'], ['Bills'], ['Bills', 'Work', 'Notes']],
+    [['Work', 'Bills'], ['Old', 'Bills', 'Work'], ['Bills', 'Work']],
+    [['INBOX', 'Work'], ['INBOX', 'Work'], ['INBOX', 'Work']],
+  ])('%j with %j shows %j', (list, order, want) => {
+    expect(names(list, order)).toEqual(want)
   })
 })

@@ -11,6 +11,9 @@ import {
   applyTextSize,
   applyTheme,
   DEFAULT_PREFERENCES,
+  folderOrderKey,
+  folderOrderOf,
+  isValidFolderOrder,
   isValidPreference,
   LEGACY_THEME_KEY,
   LOCAL_KEY,
@@ -298,5 +301,28 @@ describe('attributes on <html>', () => {
 
     applyTheme('light')
     expect(root).not.toHaveClass('dark')
+  })
+})
+
+// The folder order rows in specs/031-quality-of-life/contracts/quality-of-life.md §4.
+describe('folder order (contract vectors)', () => {
+  it.each([
+    [['Work', 'Bills'], true],
+    [[], true],
+    ['Work', false],
+    [['Work', 1], false],
+    [['Work', 'Work'], false],
+    [[''], false],
+    [Array.from({ length: 501 }, (_, i) => `F${i}`), false],
+    [Array.from({ length: 500 }, (_, i) => `F${i}`), true],
+  ])('%j is valid: %s', (value, valid) => {
+    expect(isValidFolderOrder(value)).toBe(valid)
+  })
+
+  it('reads one per account, and drops one that breaks the rule', () => {
+    const prefs = parsePreferences({ [folderOrderKey('a1')]: ['Bills', 'Work'], [folderOrderKey('a2')]: 'Work' })
+    expect(folderOrderOf(prefs, 'a1')).toEqual(['Bills', 'Work'])
+    expect(folderOrderOf(prefs, 'a2')).toBeNull()
+    expect(prefs).not.toHaveProperty(folderOrderKey('a2'))
   })
 })

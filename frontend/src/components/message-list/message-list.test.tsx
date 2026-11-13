@@ -93,6 +93,8 @@ vi.mock('@/lib/api', async () => {
     deleteAll: vi.fn(),
     bulkMessageAction: vi.fn(),
     fetchPreviews: vi.fn(),
+    markAllRead: vi.fn(),
+    ensureSpecialFolder: vi.fn(),
     // Overridden to a small number (rather than the real 500) purely so the
     // batch-cap-guard test below can exceed it without rendering hundreds of real
     // rows — `api.test.ts` is the one place that asserts the real exported value
@@ -101,7 +103,17 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
-import { bulkMessageAction, deleteAll, fetchPreviews, moveMessage, permanentlyDeleteMessage, searchMessages, setMessageFlags } from '@/lib/api'
+import {
+  bulkMessageAction,
+  deleteAll,
+  ensureSpecialFolder,
+  fetchPreviews,
+  markAllRead,
+  moveMessage,
+  permanentlyDeleteMessage,
+  searchMessages,
+  setMessageFlags,
+} from '@/lib/api'
 
 const mockedSetMessageFlags = vi.mocked(setMessageFlags)
 const mockedMoveMessage = vi.mocked(moveMessage)
@@ -4664,5 +4676,102 @@ describe('everyday essentials (specs/023)', () => {
 
       expect(heading('Inbox')).toBeInTheDocument()
     })
+  })
+})
+
+describe('quality of life (spec 031)', () => {
+  const box = (name: string, extra: Partial<Folder> = {}): Folder => ({
+    name,
+    delimiter: '/',
+    attributes: [],
+    uidValidity: 7,
+    exists: 2,
+    unseen: 0,
+    uidNext: 11,
+    ...extra,
+  })
+  const rowBox = (subject: string) =>
+    screen.getByRole('checkbox', { name: `Select message from a@example.com: ${subject}` })
+
+  beforeEach(() => {
+    mockedMoveMessage.mockReset()
+    mockedBulkMessageAction.mockReset()
+    vi.mocked(markAllRead).mockReset()
+    vi.mocked(ensureSpecialFolder).mockReset()
+    mockedUseMessages.mockReset().mockReturnValue(makeResult({ data: page1 }))
+  })
+
+  it('shows Mark all as read by the folder only with unread mail, and marks the folder as listed', async () => {
+    vi.mocked(markAllRead).mockResolvedValue({ count: 1, uids: [[9, 9]] })
+    const props = { accountId: 'test', folder: 'INBOX', selectedKey: null, onSelectMessage: vi.fn(), specialFolders: bothSpecialFolders }
+    const { rerender } = render(<MessageList {...props} folders={[box('INBOX', { unseen: 0 })]} />)
+    expect(screen.queryByRole('button', { name: 'Mark all as read' })).not.toBeInTheDocument()
+
+    rerender(<MessageList {...props} folders={[box('INBOX', { unseen: 1 })]} />)
+    fireEvent.click(screen.getByRole('button', { name: 'Mark all as read' }))
+
+    await waitFor(() => expect(markAllRead).toHaveBeenCalledWith('test', 'INBOX', { uidValidity: 7, uidNext: 11 }))
+    expect(await screen.findByText('Marked 1 as read')).toBeInTheDocument()
+  })
+
+  it('in Trash, Delete forever… for ticked rows asks with the count, then deletes them for good', async () => {
+    mockedBulkMessageAction.mockResolvedValue({
+      results: [
+        { folder: 'Trash', uid: 10, error: null },
+        { folder: 'Trash', uid: 9, error: null },
+      ],
+    })
+    render(<MessageList accountId="test" folder="Trash" selectedKey={null} onSelectMessage={vi.fn()} specialFolders={bothSpecialFolders} folders={[box('INBOX'), box('Trash')]} />)
+
+    fireEvent.click(rowBox('Newest'))
+    fireEvent.click(rowBox('Middle'))
+    fireEvent.click(screen.getByRole('button', { name: 'Delete forever…' }))
+    const dialog = await screen.findByRole('alertdialog', { name: 'Delete 2 messages forever?' })
+    fireEvent.click(within(dialog).getByRole('button', { name: 'Delete forever' }))
+
+    await waitFor(() =>
+      expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+        action: 'permanent_delete',
+        targets: [
+          { folder: 'Trash', uid: 10, uidValidity: 7 },
+          { folder: 'Trash', uid: 9, uidValidity: 7 },
+        ],
+      }),
+    )
+    await waitFor(() => expect(screen.queryByText('Middle')).not.toBeInTheDocument())
+  })
+
+  it('a row dropped on a folder moves there; where it came from takes no drop', async () => {
+    mockedMoveMessage.mockResolvedValue({ newUid: 50, uidValidity: 8 })
+    const ref = createRef<MessageListHandle>()
+    const folders = [box('INBOX'), box('Trash'), box('Work')]
+    render(<MessageList ref={ref} accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} specialFolders={bothSpecialFolders} folders={folders} />)
+
+    const row = screen.getByText('Middle').closest('li') as HTMLElement
+    fireEvent.dragStart(row, { dataTransfer: { setData: vi.fn(), setDragImage: vi.fn(), effectAllowed: '' } })
+
+    expect(ref.current?.canDropOn(box('INBOX'))).toBe(false)
+    expect(ref.current?.canDropOn(box('Work'))).toBe(true)
+    act(() => ref.current?.dropOn('Work'))
+
+    await waitFor(() => expect(mockedMoveMessage).toHaveBeenCalledWith('test', 'INBOX', 9, 'Work', 7))
+  })
+
+  it('Archive on an account without an Archive folder has the server make one, then archives there', async () => {
+    vi.mocked(ensureSpecialFolder).mockResolvedValue('Archive')
+    mockedBulkMessageAction.mockResolvedValue({ results: [{ folder: 'INBOX', uid: 9, error: null, newUid: 1, uidValidity: 3 }] })
+    render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} specialFolders={{ trash: 'Trash', archive: null }} folders={[box('INBOX'), box('Trash')]} />)
+
+    fireEvent.click(rowBox('Middle'))
+    fireEvent.click(screen.getByRole('button', { name: 'Archive' }))
+
+    await waitFor(() => expect(ensureSpecialFolder).toHaveBeenCalledWith('test', 'archive'))
+    await waitFor(() =>
+      expect(mockedBulkMessageAction).toHaveBeenCalledWith('test', {
+        action: 'move',
+        destFolder: 'Archive',
+        targets: [{ folder: 'INBOX', uid: 9, uidValidity: 7 }],
+      }),
+    )
   })
 })

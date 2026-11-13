@@ -44,4 +44,28 @@ describe('folderMenuGroups', () => {
       .find((action) => action.id === 'deleteAll')
     expect(deleteAll?.disabled).toBe(true)
   })
+
+  it('offers Mark all as read where read state means something, disabled with nothing unread', () => {
+    const markAllRead = vi.fn()
+    const menu = (target: Folder) => folderMenuGroups(target, null, dialogs, false, { markAllRead }).flat()
+    const inbox = menu({ ...folder('INBOX'), unseen: 4 }).find((action) => action.id === 'markAllRead')
+    expect(inbox?.label).toBe('Mark all as read')
+    expect(inbox?.disabled).toBe(false)
+    inbox?.run()
+    expect(markAllRead).toHaveBeenCalledWith(expect.objectContaining({ name: 'INBOX' }))
+    expect(menu(folder('Receipts')).find((action) => action.id === 'markAllRead')?.disabled).toBe(true)
+    expect(menu(folder('Sent', ['\\Sent'])).some((action) => action.id === 'markAllRead')).toBe(false)
+  })
+
+  it('moves the person’s own folders up and down, not past either end', () => {
+    const order = { own: ['Bills', 'Receipts', 'Work'], move: vi.fn(), moveUp: vi.fn(), moveDown: vi.fn(), rename: vi.fn() }
+    const menu = (name: string) => folderMenuGroups(folder(name), null, { ...dialogs, order }, false).flat()
+    const middle = menu('Receipts')
+    expect(middle.find((action) => action.id === 'moveUp')?.disabled).toBe(false)
+    middle.find((action) => action.id === 'moveDown')?.run()
+    expect(order.moveDown).toHaveBeenCalledWith('Receipts')
+    expect(menu('Bills').find((action) => action.id === 'moveUp')?.disabled).toBe(true)
+    expect(menu('Work').find((action) => action.id === 'moveDown')?.disabled).toBe(true)
+    expect(menu('INBOX').some((action) => action.id === 'moveUp')).toBe(false)
+  })
 })

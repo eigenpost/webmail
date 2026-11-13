@@ -527,6 +527,25 @@ describe('ConversationView keys and actions', () => {
     })
     expect(screen.getByRole('button', { name: 'Unflag' })).toBeInTheDocument()
   })
+
+  it('Mark as unread hands back to the mailbox once the server took it, to close the conversation', async () => {
+    serve([member(1, 1), member(3, 3)])
+    vi.mocked(bulkMessageAction).mockResolvedValue({
+      results: [
+        { folder: 'INBOX', uid: 1, error: null },
+        { folder: 'INBOX', uid: 3, error: null },
+      ],
+    })
+    const ref = createRef<MessageViewHandle>()
+    const onMarkedUnread = vi.fn()
+    renderView({ ref, onMarkedUnread })
+    await waitFor(() => expect(cards()).toHaveLength(2))
+
+    act(() => ref.current?.markUnread())
+
+    await waitFor(() => expect(onMarkedUnread).toHaveBeenCalledTimes(1))
+    expect(bulkMessageAction).toHaveBeenCalledWith('test', expect.objectContaining({ action: 'set_flags', remove: ['\\Seen'] }))
+  })
 })
 
 describe('ConversationView Spam / Not spam (specs/023)', () => {
