@@ -27,6 +27,7 @@
 //	go run ./cmd/seed     # from the host, against localhost:3143
 //	go run ./cmd/seed -only=023        # 023: Bulk (5,000) and 3 in Junk
 //	go run ./cmd/seed -only=023 -new   # 023: one new INBOX message
+//	go run ./cmd/seed -only=031        # 031: long senders, subjects, words and links
 //
 // Env vars (all optional, defaults match mail/compose.yaml's greenmail
 // service):
@@ -398,10 +399,10 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 // seedOnly appends the messages a later spec added to an already-seeded mailbox, so its
 // test mail can be added without reseeding (and duplicating) everything else.
 func seedOnly(c *imapclient.Client, spec string) {
-	sets := map[string]func(time.Time) []seededMessage{"022": messages022}
+	sets := map[string]func(time.Time) []seededMessage{"022": messages022, "031": messages031}
 	set, ok := sets[spec]
 	if !ok {
-		log.Fatalf("-only %q: no such message set (have: 022, 023)", spec)
+		log.Fatalf("-only %q: no such message set (have: 022, 023, 031)", spec)
 	}
 	msgs := set(time.Now())
 	for _, m := range msgs {
