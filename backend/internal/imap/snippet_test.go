@@ -426,3 +426,22 @@ func TestSnippet_QuotedHistory(t *testing.T) {
 		}
 	}
 }
+
+// TestTruncateSnippetLongWord: a long link early in the text is cut, not dropped,
+// so the preview isn't just the word before it.
+func TestTruncateSnippetLongWord(t *testing.T) {
+	link := "https://example.com/" + strings.Repeat("path/", 40)
+	got := truncateSnippet("See " + link + " for the details.")
+	if !strings.HasPrefix(got, "See https://example.com/path/") || !strings.HasSuffix(got, "…") {
+		t.Fatalf("truncateSnippet() = %q, want the link cut at the budget", got)
+	}
+	if n := len([]rune(got)); n != snippetRuneBudget+1 {
+		t.Fatalf("length = %d, want %d", n, snippetRuneBudget+1)
+	}
+
+	// A short last word still ends on a whole word.
+	words := strings.Repeat("word ", 40)
+	if got := truncateSnippet(words); !strings.HasSuffix(got, "word…") {
+		t.Fatalf("truncateSnippet(words) = %q, want it to end on a whole word", got)
+	}
+}

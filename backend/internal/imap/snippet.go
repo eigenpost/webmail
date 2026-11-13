@@ -336,15 +336,21 @@ func collapseWhitespace(s string) string {
 	return strings.TrimSpace(whitespacePattern.ReplaceAllString(s, " "))
 }
 
+// snippetWordBackoff is how far truncateSnippet backs off to end on a whole
+// word. A long word or link past it is cut instead: backing off further would
+// leave a preview of one or two words ("See…") where the link was the point.
+const snippetWordBackoff = 20
+
 // truncateSnippet caps s to snippetRuneBudget runes, backing off to the
-// last word boundary so the preview doesn't end mid-word.
+// last word boundary so the preview doesn't end mid-word, unless that word is
+// longer than snippetWordBackoff.
 func truncateSnippet(s string) string {
 	runes := []rune(s)
 	if len(runes) <= snippetRuneBudget {
 		return s
 	}
 	truncated := runes[:snippetRuneBudget]
-	for i := len(truncated) - 1; i > 0; i-- {
+	for i := len(truncated) - 1; i > 0 && i >= snippetRuneBudget-snippetWordBackoff; i-- {
 		if truncated[i] == ' ' {
 			truncated = truncated[:i]
 			break
