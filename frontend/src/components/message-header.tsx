@@ -149,7 +149,8 @@ export function MessageHeader({
         onWrite={onWrite}
         trigger={
           <button type="button" title={fullAddress(sender)} className={cn(lineButton, 'shrink', nameClass)}>
-            {shownName}
+            {/* A flex button draws no ellipsis itself: its text does. */}
+            <span className="truncate">{shownName}</span>
           </button>
         }
       />
@@ -222,7 +223,10 @@ export function MessageHeader({
                       aria-expanded={expanded}
                       aria-controls={expanded ? detailsId : undefined}
                       onClick={() => setExpanded((open) => !open)}
-                      className={lineButton}
+                      // On touch both lines are 44 px targets: this one tucks up under the
+                      // name with its text at its top, and its lower half reaches over the
+                      // block's padding instead of pushing the line down.
+                      className={cn(lineButton, 'pointer-coarse:-mt-2 pointer-coarse:-mb-6 pointer-coarse:items-start')}
                     >
                       {summaryLine}
                     </button>

@@ -109,6 +109,19 @@ Panes side by side line up, so the eye reads one grid, not three screens.
   neighbours'. A compose tile is a window, not a pane, and keeps its own title bar.
 - A new pane, or a new header in one, uses `h-pane-bar`; never a hand-set height or padding.
 
+## Reading pane
+
+One message reads the same wherever it opens.
+
+- Everything sits on the pane's edge, 12 px in (`px-3`) on both sides: the toolbar's first and last
+  buttons, the subject, the sender block, the body, the attachments. An HTML body gets there as `p-1`
+  plus the mail's own 8 px.
+- Top to bottom: the subject 12 px under the bar, the sender block 20 px under the subject, then a line,
+  then the body 12 px under it.
+- A conversation of several messages puts each on a bordered card on that edge, its contents 12 px
+  inside; the card's border stands in for the line. A conversation of one has no card and follows the
+  single message exactly.
+
 ## Actions and menus
 
 One action has one label everywhere: its toolbar button, tooltip, row menu, right-click menu and

@@ -978,7 +978,8 @@ export function ConversationView({
 
       <div ref={scrollerRef} className="@container min-h-0 flex-1 overflow-auto">
         {/* Starts as far below the bar as the list's search does, and scrolls with the cards. */}
-        <div className={cn('flex items-start gap-3 px-3', compact ? 'pt-2' : 'pt-3 pb-1')}>
+        {/* Expand all sits on the subject's first line, however tall its button. */}
+        <div className={cn('flex items-baseline gap-3 px-3', compact ? 'pt-2' : 'pt-3 pb-1')}>
           <h1
             title={compact ? subject : undefined}
             className={cn(
@@ -1008,7 +1009,9 @@ export function ConversationView({
             <Skeleton className="h-40 w-full rounded-xl" />
           </div>
         ) : (
-          <ol aria-label={subject} className="flex flex-col gap-2 p-3">
+          // Several messages are cards on the pane's edge; a lone one has no card and is
+          // laid out as the message view lays out a message (DESIGN.md "Reading pane").
+          <ol aria-label={subject} className={cn('flex flex-col gap-2', open.members.length === 1 ? 'pb-3' : 'p-3')}>
             {hiddenCount > 0 && (
               <li>
                 <Button type="button" variant="ghost" size="sm" onClick={showEarlier} className="text-muted-foreground">
@@ -1279,7 +1282,9 @@ function ExpandedCard({
       className={cn('flex flex-col overflow-hidden', !flat && 'rounded-xl ring-1 ring-foreground/10')}
     >
       <ActionMenu groups={paneMenuGroups(regroup([replyAction, ...replyActions, ...menu.slice(compact ? 1 : 0).flat()], MESSAGE_MENU_GROUPS))}>
-      <div className="flex items-start gap-2 p-3">
+      {/* Alone, the line under the sender, as in the message view; a card's border does
+          that job when there are several. */}
+      <div className={cn('flex items-start gap-2 p-3', flat && 'border-b pb-4')}>
         <MessageHeader
           personMenu
           onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
