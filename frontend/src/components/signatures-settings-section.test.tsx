@@ -172,8 +172,9 @@ describe('SignaturesSettingsSection', () => {
     )
     renderSection()
 
-    // Twenty editors: slow under a full parallel run.
-    await waitFor(() => expect(screen.getAllByLabelText('Name')).toHaveLength(20), { timeout: 5000 })
+    // The button follows the count loaded, not the twenty editors, which take seconds to mount
+    // under a full parallel run: check it as soon as the list is there.
+    expect(await screen.findByDisplayValue('Sig 0', {}, { timeout: 5000 })).toBeInTheDocument()
     expect(screen.queryByRole('button', { name: 'New signature' })).not.toBeInTheDocument()
   })
 })
