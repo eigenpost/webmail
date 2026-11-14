@@ -121,12 +121,24 @@ function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
     if (!frame) return
     let observer: ResizeObserver | undefined
     const measure = () => {
-      const body = frame.contentDocument?.body
-      if (!body) return
-      setHeight(body.scrollHeight)
+      const doc = frame.contentDocument
+      const body = doc?.body
+      if (!doc || !body) return
+      // The frame grows to fit the mail, so it never scrolls down itself: a few empty pixels past
+      // the mail's last line would otherwise show a second scrollbar inside the pane's. Important,
+      // to win over the frame's own rule that lets mail too wide scroll sideways, which it still does.
+      doc.documentElement.style.setProperty('overflow-y', 'hidden', 'important')
+      // The body and its own margins. Not the document's height, which never drops below the
+      // frame's, so a mail that gets shorter (a wider pane) would keep the empty space.
+      const fit = () => {
+        const style = doc.defaultView?.getComputedStyle(body)
+        const margins = style ? Number.parseFloat(style.marginTop) + Number.parseFloat(style.marginBottom) : 0
+        setHeight(Math.ceil(body.scrollHeight + (Number.isFinite(margins) ? margins : 0)))
+      }
+      fit()
       observer?.disconnect()
       if (typeof ResizeObserver === 'undefined') return
-      observer = new ResizeObserver(() => setHeight(body.scrollHeight))
+      observer = new ResizeObserver(fit)
       observer.observe(body)
     }
     frame.addEventListener('load', measure)
