@@ -7,7 +7,7 @@ import { useNotify } from '@/context/notify-context'
 import type { PaneAction } from '@/components/pane-action'
 import { ApiError, copyMessage, isUidValidityChanged } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
-import { folderDisplayName, folderRole } from '@/lib/folder-role'
+import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
 
 function describeCopyError(err: unknown): string {
   if (err instanceof ApiError) {
@@ -26,6 +26,8 @@ function describeCopyError(err: unknown): string {
   }
   return "Couldn't copy this message"
 }
+
+const NO_COPY_ROLES = new Set<FolderRole | null>(['sent', 'drafts', 'trash', 'junk'])
 
 /** The Copy to action for `uid` in `folder`; `null` with nowhere to copy to. */
 export function useCopyTo({
@@ -48,9 +50,10 @@ export function useCopyTo({
   onUidValidityChanged?: () => void
 }): PaneAction | null {
   const notify = useNotify()
-  // Copying a message into the folder it is already in means nothing.
+  // Not the folder it is already in, and not where a copy has no use: Sent and Drafts hold what the
+  // person wrote, and a copy in Trash or Spam only clutters them (Delete and Report spam move it).
   const destinations = (folders ?? [])
-    .filter((candidate) => candidate.name !== folder)
+    .filter((candidate) => candidate.name !== folder && !NO_COPY_ROLES.has(folderRole(candidate.name, candidate.attributes)))
     .map((candidate) => ({
       value: candidate.name,
       label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),

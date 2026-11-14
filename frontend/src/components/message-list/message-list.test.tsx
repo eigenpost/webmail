@@ -1770,7 +1770,9 @@ describe('MessageList', () => {
 
       await searchAllFolders()
 
-      expect(onMessagesChanged).toHaveBeenLastCalledWith([archived, inInbox], true, false)
+      // Search mode reports an empty list first, then its results: under a full parallel run the
+      // check can land between the two.
+      await waitFor(() => expect(onMessagesChanged).toHaveBeenLastCalledWith([archived, inInbox], true, false))
     })
   })
 

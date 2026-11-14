@@ -51,6 +51,7 @@ import {
   DropdownMenuSub,
   DropdownMenuSubContent,
   DropdownMenuSubTrigger,
+  DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
@@ -648,6 +649,19 @@ export function MessageListBody({
           if (!open) setRowMenu(null)
         }}
       >
+        {/* A trigger where the pointer was, never seen or reached: Base UI links a submenu to its
+            menu through the menu's trigger, and without one Move to opened as a sibling menu,
+            which closed this one the moment the pointer reached it. */}
+        <DropdownMenuTrigger
+          render={
+            <span
+              aria-hidden="true"
+              tabIndex={-1}
+              className="pointer-events-none fixed size-0"
+              style={rowMenu ? { left: rowMenu.x, top: rowMenu.y } : undefined}
+            />
+          }
+        />
         <DropdownMenuContent
           anchor={rowMenu ? { getBoundingClientRect: () => new DOMRect(rowMenu.x, rowMenu.y, 0, 0) } : undefined}
           sideOffset={0}
