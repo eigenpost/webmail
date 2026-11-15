@@ -192,6 +192,8 @@ describe('defaults (data-model.md)', () => {
       shortcuts: true,
       composeFormat: 'rich',
       conversations: true,
+      notifications: false,
+      notifySound: false,
     })
   })
 

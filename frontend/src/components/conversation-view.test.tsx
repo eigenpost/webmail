@@ -92,7 +92,7 @@ const folders: Folder[] = ['INBOX', 'Archive', 'Sent', 'Trash'].map((name) => ({
 }))
 
 function renderView(props: Partial<ComponentProps<typeof ConversationView>> = {}, preferences: Preferences = {}) {
-  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn() }
+  const value = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   function Providers({ children }: { children: ReactNode }) {
     return (
       <PreferencesContext value={value}>

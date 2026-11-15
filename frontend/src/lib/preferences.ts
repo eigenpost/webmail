@@ -55,6 +55,10 @@ export interface KnownPreferences {
   composeFormat?: ComposeFormat
   /** Group replies into conversations; off is one row per message. */
   conversations?: boolean
+  /** New-mail notifications, for every device of the person. */
+  notifications?: boolean
+  /** A short sound with each new-mail notification. */
+  notifySound?: boolean
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -100,6 +104,8 @@ export const DEFAULT_PREFERENCES = {
   shortcuts: true,
   composeFormat: 'rich',
   conversations: true,
+  notifications: false,
+  notifySound: false,
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
@@ -134,6 +140,8 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   shortcuts: 'boolean',
   composeFormat: ['rich', 'plain'],
   conversations: 'boolean',
+  notifications: 'boolean',
+  notifySound: 'boolean',
 }
 
 function isKnownField(key: string): key is PreferenceField {
@@ -180,6 +188,28 @@ export function folderOrderOf(prefs: Preferences, accountId: string): string[] |
   return isValidFolderOrder(value) ? value : null
 }
 
+/** One field per mail account: the folders whose new mail notifies. Absent is the Inbox
+ * alone; `[]` is none. */
+export const NOTIFY_FOLDERS_PREFIX = 'notifyFolders:'
+
+/** What an account notifies for when it has no choice stored. */
+export const DEFAULT_NOTIFY_FOLDERS: readonly string[] = ['INBOX']
+
+export function notifyFoldersKey(accountId: string): string {
+  return `${NOTIFY_FOLDERS_PREFIX}${accountId}`
+}
+
+/** The contract's rule: up to 100 distinct names of 1 to 1,000 characters. */
+export function isValidNotifyFolders(value: unknown): value is string[] {
+  return Array.isArray(value) && value.length <= 100 && isValidFolderOrder(value)
+}
+
+/** The folders `accountId` notifies for: its stored choice, else the Inbox. */
+export function notifyFoldersOf(prefs: Preferences, accountId: string): readonly string[] {
+  const value = prefs[notifyFoldersKey(accountId)]
+  return isValidNotifyFolders(value) ? value : DEFAULT_NOTIFY_FOLDERS
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -192,6 +222,7 @@ export function parsePreferences(doc: unknown): Preferences {
   for (const [key, value] of Object.entries(doc)) {
     if (isKnownField(key) && !isValidPreference(key, value)) continue
     if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
+    if (key.startsWith(NOTIFY_FOLDERS_PREFIX) && !isValidNotifyFolders(value)) continue
     if (value === null || value === undefined) continue
     result[key] = value
   }

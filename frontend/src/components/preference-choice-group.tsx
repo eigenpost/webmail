@@ -3,7 +3,8 @@
  * (spec 020 R7, R11, R14). `PreferenceChoiceGroup` binds it to a preference: every change goes
  * through `usePreferences()`, which applies it at once and saves it in the background.
  * Booleans use On · Off (`ON_OFF` in lib/preference-choices.ts). `ChoiceGroup` is the same
- * control for an option that isn't a preference (new-mail notifications).
+ * control unbound, for an option whose change needs more than a save (new-mail notifications ask
+ * the browser first).
  *
  * `description` is the one muted line under the label (contracts/ui.md "Settings copy");
  * `renderChoice` replaces a choice's label with its own content (examples), and
