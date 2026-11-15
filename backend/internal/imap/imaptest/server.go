@@ -66,6 +66,9 @@ type Server struct {
 	// headerFieldsQuirk makes HEADER.FIELDS sections come back empty and
 	// leaves In-Reply-To out of ENVELOPE (WithGreenmailHeaderQuirk).
 	headerFieldsQuirk bool
+	// liveStatusUIDNext makes STATUS report each folder's current UIDNEXT
+	// (WithLiveStatusUIDNext).
+	liveStatusUIDNext bool
 	// failCmds holds command verbs (as logged, e.g. "UID SORT") answered
 	// with a tagged NO instead of being handled (WithFailCommand).
 	failCmds map[string]bool
@@ -336,6 +339,14 @@ func WithFolders(folders []Folder) Option {
 	return func(s *Server) {
 		s.folders = folders
 	}
+}
+
+// WithLiveStatusUIDNext makes STATUS answer UIDNEXT with the folder's
+// current next UID, the one SELECT reports, so a client polling STATUS sees
+// mail added with AppendFromOutside. A folder's StatusUIDNext still wins
+// when set.
+func WithLiveStatusUIDNext() Option {
+	return func(s *Server) { s.liveStatusUIDNext = true }
 }
 
 // WithCapabilities overrides the fake server's CAPABILITY response with the
@@ -793,9 +804,15 @@ func (s *Server) handleStatus(w *bufio.Writer, tag, rest string) {
 			}
 		}
 	}
+	s.mu.Lock()
+	live := s.liveStatusUIDNext
+	s.mu.Unlock()
 	uidNext := ""
-	if folder.StatusUIDNext != 0 {
+	switch {
+	case folder.StatusUIDNext != 0:
 		uidNext = fmt.Sprintf(" UIDNEXT %d", folder.StatusUIDNext)
+	case live:
+		uidNext = fmt.Sprintf(" UIDNEXT %d", s.uidNextOf(folder))
 	}
 	writeLine(w, fmt.Sprintf(`* STATUS %q (MESSAGES %d UNSEEN %d UIDVALIDITY %d%s)`,
 		folder.Name, exists, unseen, folder.UIDValidity, uidNext))
