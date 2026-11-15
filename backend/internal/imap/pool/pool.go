@@ -332,16 +332,13 @@ func (p *Pool) Lease(ctx context.Context, userID string, cfg imap.SessionConfig)
 // p.total the caller already raised. On failure it lowers them again.
 func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
 	epoch := p.healthEpoch(sl.accountID)
-	s, err := p.connect(ctx, cfg, watching)
+	s, err := p.login(ctx, sl.userID, cfg, watching)
 	if err != nil && ctx.Err() != nil {
 		// The request gave up; not the server's fault.
 		p.mu.Lock()
 		p.giveBackLocked(sl, watching)
 		p.mu.Unlock()
 		return nil, err
-	}
-	if p.cfg.OnLogin != nil {
-		p.cfg.OnLogin(sl.userID, sl.accountID, err)
 	}
 
 	var reauth *imap.ErrReauthRequired
@@ -381,6 +378,23 @@ func (p *Pool) connectFor(ctx context.Context, sl *accountSlot, cfg imap.Session
 	p.markReachable(sl.accountID, epoch)
 	p.debug("imap pool: session opened", sl.accountID, "watching", watching)
 	return s, nil
+}
+
+// login connects and logs in with cfg, unless StartLogin refuses it, and
+// reports the result to StartLogin's done.
+func (p *Pool) login(ctx context.Context, userID string, cfg imap.SessionConfig, watching bool) (*imap.Session, error) {
+	var done func(error)
+	if p.cfg.StartLogin != nil {
+		var err error
+		if done, err = p.cfg.StartLogin(userID, cfg); err != nil {
+			return nil, err
+		}
+	}
+	s, err := p.connect(ctx, cfg, watching)
+	if done != nil && (err == nil || ctx.Err() == nil) {
+		done(err)
+	}
+	return s, err
 }
 
 // giveBackLocked undoes the counting for a session that was never opened.

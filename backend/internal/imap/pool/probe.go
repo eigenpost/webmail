@@ -172,12 +172,7 @@ func (p *Pool) probe(ctx context.Context, userID string, cfg imap.SessionConfig)
 // probeFresh connects a new session for sl, whose probing and p.total the
 // caller already raised, and sends it a NOOP.
 func (p *Pool) probeFresh(ctx, probeCtx context.Context, sl *accountSlot, cfg imap.SessionConfig, epoch uint64) error {
-	s, err := p.connect(probeCtx, cfg, false)
-	if err == nil || probeCtx.Err() == nil {
-		if p.cfg.OnLogin != nil {
-			p.cfg.OnLogin(sl.userID, sl.accountID, err)
-		}
-	}
+	s, err := p.login(probeCtx, sl.userID, cfg, false)
 	if err != nil {
 		p.mu.Lock()
 		p.dropProbeLocked(sl)

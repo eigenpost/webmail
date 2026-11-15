@@ -2,6 +2,7 @@ package main
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"os"
 	"os/signal"
 	"strings"
+	"sync"
 	"syscall"
 	"time"
 
@@ -100,9 +102,6 @@ func main() {
 		logger.Warn("invalid IMAP pool settings; using the defaults", "error", err)
 		poolCfg = pool.DefaultConfig()
 	}
-	// credentialStore is set once setupAuth succeeds, before the server
-	// starts; the pool's login hook only runs during requests.
-	var credentialStore auth.Store
 	var imapPool *pool.Pool
 	var hub *live.Hub
 	// Work that outlives its request, such as mailing a reset link, stops with the server.
@@ -124,15 +123,20 @@ func main() {
 	// account removal and credential updates; its hub is set below once
 	// the hub exists, before the server starts.
 	closer := &connectionCloser{}
+	// statuses keeps each account's credential status in step with the
+	// logins made with its stored password, and stops those logins while
+	// the server refuses it. Its store is set once setupAuth succeeds,
+	// before the server starts; the pool's login hook only runs during
+	// requests.
+	statuses := newCredentialStatuses(logger)
 	if poolCfg.Enabled {
 		poolCfg.Logger = logger
-		// Every login the pool performs -- for a request, a reconnect or a
-		// replacement -- keeps the account's credential status current.
-		poolCfg.OnLogin = func(userID, accountID string, err error) {
-			recordLoginResult(logger, credentialStore, userID, accountID, err, "")
-		}
+		// Every login the pool performs -- for a request, a watch, a probe,
+		// a reconnect or a replacement -- goes through statuses.
+		poolCfg.StartLogin = statuses.start
 		imapPool = pool.New(poolCfg)
 		closer.pool = imapPool
+		closer.statuses = statuses
 		authOpts = append(authOpts, auth.WithConnectionCloser(closer))
 		logger.Info("imap connection pool on", "perAccount", poolCfg.PerAccount, "maxTotal", poolCfg.MaxTotal, "idleTimeout", poolCfg.IdleTimeout.String())
 	} else {
@@ -146,7 +150,7 @@ func main() {
 	if ok {
 		// dbPool is closed explicitly at the end of main, after the HTTP
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
-		credentialStore = store
+		statuses.store, statuses.encryptor = store, encryptor
 
 		// The client IP the limits count comes from X-Forwarded-For only on
 		// connections from a trustProxy range.
@@ -226,6 +230,7 @@ func main() {
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/credentials", accountsHandler)
+		mux.Handle("PUT /api/v1/accounts/{accountID}/password", accountsHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/signature-defaults", accountsHandler)
 
 		// --- Administrator recovery wiring ---
@@ -353,6 +358,11 @@ func main() {
 			if err != nil {
 				return nil, err
 			}
+			// The account was just read for this request: a stored password
+			// the server refused isn't sent again.
+			if account.CredentialStatus == auth.CredentialStatusNeedsUpdate {
+				return nil, errStoredPasswordRefused
+			}
 
 			if imapPool != nil {
 				lease, err := imapPool.Lease(ctx, user.ID, cfg)
@@ -362,9 +372,18 @@ func main() {
 				return lease, nil
 			}
 
+			// Without the pool nothing closes connections when the password
+			// changes, so the status just read is the one to go by.
+			statuses.seed(accountID, account.CredentialStatus)
+			done, err := statuses.start(user.ID, cfg)
+			if err != nil {
+				return nil, err
+			}
 			sess := &imap.Session{Logger: logger}
 			err = sess.Connect(ctx, cfg)
-			recordLoginResult(logger, store, user.ID, accountID, err, account.CredentialStatus)
+			if err == nil || ctx.Err() == nil {
+				done(err)
+			}
 			if err != nil {
 				return nil, err
 			}
@@ -399,7 +418,10 @@ func main() {
 			closer.hub = hub
 		}
 		resolveLiveConfig := func(ctx context.Context, accountID string) (string, imap.SessionConfig, error) {
-			user, _, cfg, err := resolveIMAPConfig(ctx, accountID, true)
+			user, account, cfg, err := resolveIMAPConfig(ctx, accountID, true)
+			if err == nil && account.CredentialStatus == auth.CredentialStatusNeedsUpdate {
+				return "", imap.SessionConfig{}, errStoredPasswordRefused
+			}
 			return user.ID, cfg, err
 		}
 		mux.Handle("GET /api/v1/accounts/{accountID}/events", requireAuth(api.NewEventsHandler(liveEvents, resolveLiveConfig)))
@@ -597,10 +619,18 @@ func setupAuth(logger *slog.Logger, locateSieve auth.SieveLocator, opts ...auth.
 type connectionCloser struct {
 	hub  auth.ConnectionCloser // nil until the hub exists
 	pool auth.ConnectionCloser
+	// statuses, when set, forgets an account's credential status whenever
+	// its connections are closed: the auth service closes them after every
+	// change it makes to the stored password or status.
+	statuses *credentialStatuses
 }
 
 func (c *connectionCloser) CloseAccount(ctx context.Context, accountID string) error {
-	return c.close(func(cc auth.ConnectionCloser) error { return cc.CloseAccount(ctx, accountID) })
+	err := c.close(func(cc auth.ConnectionCloser) error { return cc.CloseAccount(ctx, accountID) })
+	if c.statuses != nil {
+		c.statuses.forget(accountID)
+	}
+	return err
 }
 
 func (c *connectionCloser) CloseUser(ctx context.Context, userID string) error {
@@ -801,40 +831,167 @@ func sieveConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy, src
 	}
 }
 
-// recordLoginResult keeps a Mail Account's credential status in step with
-// live logins (data-model.md's ok <-> needs_update transitions, FR-009): a
-// login the server rejects (imap.ErrReauthRequired, as opposed to an
-// infrastructure failure) marks the stored secret stale, and any successful
-// login clears a previously set needs_update. known is the account's status
-// when the caller already has it, or "" to look it up. Best-effort: a
-// failure to write the status is logged and never masks the login result.
-func recordLoginResult(logger *slog.Logger, store auth.Store, userID, accountID string, loginErr error, known string) {
-	if store == nil {
+// errStoredPasswordRefused answers a request for an account whose stored
+// password the mail server refused: it isn't tried again until a new one is
+// stored, since a server that bans an address after repeated failures would
+// otherwise ban Imapio's own.
+var errStoredPasswordRefused = &imap.ErrReauthRequired{Err: errors.New("the mail server refused the stored password; waiting for a new one")}
+
+// credentialStatuses keeps each Mail Account's credential status in step
+// with the logins made with its stored password: a login the server refuses
+// (imap.ErrReauthRequired, not a network or server failure) marks the
+// stored password stale, and a later successful one clears that. While it
+// is stale, start refuses further logins without connecting.
+//
+// It remembers each account's status, so the database is read once per
+// account and written only when the status changes. The auth service closes
+// an account's connections (connectionCloser) after every password or
+// status it writes, which makes forget drop the memory. Failing to write
+// the status is logged and never masks the login's own result.
+type credentialStatuses struct {
+	logger *slog.Logger
+	// store and encryptor are set before the server starts; nil store
+	// means no database, and nothing is recorded or refused.
+	store     auth.Store
+	encryptor *auth.Encryptor
+
+	mu    sync.Mutex
+	known map[string]*accountStatus
+}
+
+// accountStatus is one account's remembered status. Its lock is held across
+// the store calls, so a refused and a successful login racing on one
+// account can't leave the memory saying something else than the store.
+type accountStatus struct {
+	mu     sync.Mutex
+	status string // "" until read or written
+	// generation counts the password changes seen (forget): a login that
+	// started under an earlier one used a password no longer stored.
+	generation uint64
+}
+
+func newCredentialStatuses(logger *slog.Logger) *credentialStatuses {
+	return &credentialStatuses{logger: logger, known: make(map[string]*accountStatus)}
+}
+
+func (c *credentialStatuses) entry(accountID string) *accountStatus {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	e := c.known[accountID]
+	if e == nil {
+		e = &accountStatus{}
+		c.known[accountID] = e
+	}
+	return e
+}
+
+// seed sets accountID's remembered status to one just read from the store.
+func (c *credentialStatuses) seed(accountID, status string) {
+	e := c.entry(accountID)
+	e.mu.Lock()
+	e.status = status
+	e.mu.Unlock()
+}
+
+// start is called before a login with cfg, the account's stored
+// credentials. It refuses with errStoredPasswordRefused while the account is
+// needs_update; otherwise done records the login's result.
+func (c *credentialStatuses) start(userID string, cfg imap.SessionConfig) (done func(error), err error) {
+	noop := func(error) {}
+	if c.store == nil {
+		return noop, nil
+	}
+	e := c.entry(cfg.AccountID)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.status == "" {
+		ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+		account, err := c.store.GetMailAccount(ctx, userID, cfg.AccountID)
+		cancel()
+		if err != nil {
+			// Unknown: the login goes ahead and its result decides.
+			c.logger.Warn("failed to read mail account credential status before a login", "accountId", cfg.AccountID, "error", err)
+		} else {
+			e.status = account.CredentialStatus
+		}
+	}
+	if e.status == auth.CredentialStatusNeedsUpdate {
+		return nil, errStoredPasswordRefused
+	}
+	generation := e.generation
+	return func(err error) { c.record(userID, cfg, generation, err) }, nil
+}
+
+// record notes the result of a login with cfg that started at generation.
+func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, generation uint64, loginErr error) {
+	var want string
+	var reauth *imap.ErrReauthRequired
+	switch {
+	case errors.As(loginErr, &reauth):
+		want = auth.CredentialStatusNeedsUpdate
+	case loginErr == nil:
+		want = auth.CredentialStatusOK
+	default:
+		// The server couldn't be reached or failed: nothing is known
+		// about the password.
+		return
+	}
+
+	accountID := cfg.AccountID
+	e := c.entry(accountID)
+	e.mu.Lock()
+	defer e.mu.Unlock()
+	if e.generation != generation {
+		// The password changed while this login ran: its result is about
+		// the old one.
 		return
 	}
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
 	defer cancel()
-
-	var reauth *imap.ErrReauthRequired
-	switch {
-	case errors.As(loginErr, &reauth):
-		if err := store.SetMailAccountCredentialStatus(ctx, userID, accountID, auth.CredentialStatusNeedsUpdate); err != nil {
-			logger.Warn("failed to mark mail account needs_update after a reauth-required connect failure", "accountId", accountID, "error", err)
+	if e.status == "" || want == auth.CredentialStatusNeedsUpdate {
+		account, err := c.store.GetMailAccount(ctx, userID, accountID)
+		if err != nil {
+			c.logger.Warn("failed to read mail account credential status after a login", "accountId", accountID, "error", err)
+			return
 		}
-	case loginErr == nil:
-		status := known
-		if status == "" {
-			account, err := store.GetMailAccount(ctx, userID, accountID)
-			if err != nil {
-				logger.Warn("failed to read mail account credential status after a successful connect", "accountId", accountID, "error", err)
-				return
-			}
-			status = account.CredentialStatus
-		}
-		if status == auth.CredentialStatusNeedsUpdate {
-			if err := store.SetMailAccountCredentialStatus(ctx, userID, accountID, auth.CredentialStatusOK); err != nil {
-				logger.Warn("failed to reset mail account credential status to ok after a successful connect", "accountId", accountID, "error", err)
-			}
+		e.status = account.CredentialStatus
+		// A login can start from settings read before a new password was
+		// stored (another instance, or a request already under way): only
+		// a refusal of the password stored now marks the account.
+		if want == auth.CredentialStatusNeedsUpdate && !c.isStored(account, cfg.Secret) {
+			return
 		}
 	}
+	if e.status != want {
+		if err := c.store.SetMailAccountCredentialStatus(ctx, userID, accountID, want); err != nil {
+			c.logger.Warn("failed to update mail account credential status after a login", "accountId", accountID, "status", want, "error", err)
+			return
+		}
+		c.logger.Info("mail account credential status changed", "accountId", accountID, "status", want)
+	}
+	e.status = want
+}
+
+// isStored reports whether secret is account's stored IMAP password.
+func (c *credentialStatuses) isStored(account auth.MailAccount, secret string) bool {
+	if c.encryptor == nil {
+		return true
+	}
+	stored, err := c.encryptor.Decrypt(account.IMAPSecretEncrypted)
+	if err != nil {
+		c.logger.Warn("failed to read the stored IMAP password after a refused login", "accountId", account.ID, "error", err)
+		return false
+	}
+	return subtle.ConstantTimeCompare(stored, []byte(secret)) == 1
+}
+
+// forget drops what is remembered for accountID after its stored password
+// or status changed elsewhere, and makes logins already under way with the
+// old password record nothing.
+func (c *credentialStatuses) forget(accountID string) {
+	e := c.entry(accountID)
+	e.mu.Lock()
+	e.status = ""
+	e.generation++
+	e.mu.Unlock()
 }

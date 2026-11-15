@@ -675,10 +675,12 @@ func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
 	var current atomic.Value
 	current.Store("p")
 	var failures atomic.Int32
-	onLogin := func(userID, accountID string, err error) {
-		if err != nil {
-			failures.Add(1)
-		}
+	startLogin := func(string, imap.SessionConfig) (func(error), error) {
+		return func(err error) {
+			if err != nil {
+				failures.Add(1)
+			}
+		}, nil
 	}
 	var e *env
 	resolve := func(ctx context.Context, userID, accountID string) (imap.SessionConfig, error) {
@@ -686,7 +688,7 @@ func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
 		cfg.Secret = current.Load().(string)
 		return cfg, nil
 	}
-	e = newEnvWith(t, pool.Config{OnLogin: onLogin}, []HubOption{WithResolver(resolve)})
+	e = newEnvWith(t, pool.Config{StartLogin: startLogin}, []HubOption{WithResolver(resolve)})
 
 	// The credentials are updated: the hub and the pool close the account.
 	sub := e.subscribe(t, "INBOX", "")

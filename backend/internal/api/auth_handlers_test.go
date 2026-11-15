@@ -130,6 +130,10 @@ func (f *fakeAuthService) UpdateCredentials(ctx context.Context, userID string, 
 	panic("fakeAuthService: UpdateCredentialsFunc not set")
 }
 
+func (f *fakeAuthService) ChangeMailPassword(ctx context.Context, userID string, accountID string, password string) error {
+	panic("fakeAuthService: ChangeMailPassword not set")
+}
+
 func (f *fakeAuthService) EnrollTwoFactor(ctx context.Context, userID string, _ auth.TwoFactorProof) (auth.TwoFactorEnrollment, error) {
 	if f.EnrollTwoFactorFunc != nil {
 		return f.EnrollTwoFactorFunc(userID)
