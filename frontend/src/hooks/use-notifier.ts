@@ -12,7 +12,7 @@
  * tabs also tell each other when they have focus: Imapio focused in any tab means the person
  * is looking, and no system notification shows.
  *
- * Each account's style decides what an arrival shows: a system notification, an in-app banner
+ * The person's style decides what an arrival shows: a system notification, an in-app banner
  * (the bottom message, with Open), both, or only the count. Exactly one tab shows a banner: the
  * holder if it has focus, else the focused tab, which the holder sends it to. With no tab
  * focused the holder keeps it and hands it to whichever tab the person comes back to, so it is
@@ -39,13 +39,9 @@ import {
   type FolderCount,
 } from '@/lib/notification-stream'
 import {
-  notifyDetailOf,
   notifyFoldersOf,
-  notifyStyleOf,
   preferenceOf,
   type NotifyDetail,
-  type NotifyStyle,
-  type Preferences,
 } from '@/lib/preferences'
 import { readInboxUnread, showTabTotal, subscribeInboxUnread } from '@/lib/tab-badge'
 
@@ -156,34 +152,11 @@ interface Shown {
   target: MailTarget | null
 }
 
-/** Arrivals shown alike: the accounts sharing one style and detail. */
-interface Group {
-  style: NotifyStyle
-  detail: NotifyDetail
-  messages: ArrivedMessage[]
-  count: number
-}
-
-/** `arrived` split by each account's style and detail. Only five messages are listed, so the
- * ones beyond them, whose accounts aren't known, count with the first group. */
-function groupArrived(arrived: Arrived, prefs: Preferences): Group[] {
-  const groups = new Map<string, Group>()
-  for (const message of arrived.messages) {
-    const style = notifyStyleOf(prefs, message.accountId)
-    const detail = notifyDetailOf(prefs, message.accountId)
-    const key = `${style}/${detail}`
-    const group = groups.get(key) ?? { style, detail, messages: [], count: 0 }
-    group.messages.push(message)
-    group.count += 1
-    groups.set(key, group)
-  }
-  const list = [...groups.values()]
-  if (list.length > 0) list[0].count += arrived.count - arrived.messages.length
-  return list
-}
-
-async function notificationFor(group: Group, accounts: AccountListItem[] | null): Promise<Shown> {
-  const { messages, count, detail } = group
+async function notificationFor(
+  { messages, count }: Arrived,
+  detail: NotifyDetail,
+  accounts: AccountListItem[] | null,
+): Promise<Shown> {
   const first: ArrivedMessage | undefined = messages[0]
   const where = await whereLine(accounts, messages)
   if (count === 1 && first) {
@@ -430,24 +403,21 @@ export function useNotifier(userId: string): void {
   const showArrived = useCallback(
     (arrived: Arrived) => {
       const { accounts: known, refetchAccounts: refetch, preferences: prefs } = latest.current
-      const groups = groupArrived(arrived, prefs).filter((group) => group.style !== 'badge')
-      if (groups.length === 0) return
+      const style = preferenceOf(prefs, 'notifyStyle')
+      if (style === 'badge') return
+      const detail = preferenceOf(prefs, 'notifyDetail')
       if (arrived.messages.some((m) => !known?.some((a) => a.id === m.accountId))) refetch()
       // Judged now, as the mail arrives; a banner goes wherever the person is once it's ready.
       const looking = document.hasFocus() || focusedElsewhere.current.size > 0
       const system = !looking && notificationPermission() === 'granted'
-      void Promise.all(groups.map(async (group) => ({ group, shown: await notificationFor(group, known) }))).then(
-        (described) => {
+      void notificationFor(arrived, detail, known).then(
+        (shown) => {
           let shownAny = false
-          const banners: Banner[] = []
-          for (const { group, shown } of described) {
-            if (group.style === 'banner' || group.style === 'both') banners.push(bannerFor(shown))
-            if ((group.style === 'system' || group.style === 'both') && system && showSystem(shown)) shownAny = true
-          }
-          if (banners.length > 0) {
-            routeBanners(banners)
+          if (style === 'banner' || style === 'both') {
+            routeBanners([bannerFor(shown)])
             shownAny = true
           }
+          if ((style === 'system' || style === 'both') && system && showSystem(shown)) shownAny = true
           if (shownAny && latest.current.sound) playChime()
         },
         (err: unknown) => console.warn('Showing new mail failed', err),

@@ -4,7 +4,7 @@
  * document after sign-in, changes saved in the background.
  */
 import { createContext, useContext } from 'react'
-import type { KnownPreferences, NotifyDetail, NotifyStyle, PreferenceField, Preferences } from '@/lib/preferences'
+import type { KnownPreferences, PreferenceField, Preferences } from '@/lib/preferences'
 
 export interface PreferencesValue {
   /** Absent field = its default (`preferenceOf`). Unknown fields are carried. */
@@ -17,8 +17,6 @@ export interface PreferencesValue {
   setFolderOrder: (accountId: string, names: string[] | null) => void
   /** Stores the folders `accountId` notifies for; `null` removes the choice (the Inbox again). */
   setNotifyFolders: (accountId: string, names: string[] | null) => void
-  /** Stores how `accountId`'s new mail is shown; a `null` field removes it (its default). */
-  setNotifyChoice: (accountId: string, choice: { style?: NotifyStyle | null; detail?: NotifyDetail | null }) => void
 }
 
 export const PreferencesContext = createContext<PreferencesValue | null>(null)

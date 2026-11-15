@@ -28,7 +28,7 @@ function handlers(): Handlers {
 }
 
 function mount(h: GlobalShortcutHandlers, preferences: Preferences = {}) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   const wrapper = ({ children }: { children: ReactNode }) => createElement(PreferencesContext, { value }, children)
   return renderHook(() => useGlobalShortcuts(h), { wrapper })
 }

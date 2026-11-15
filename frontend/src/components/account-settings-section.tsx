@@ -172,10 +172,9 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
     try {
       await removeAccount(account.id)
       void dropAccount(account.id)
-      // Its folder order and notification choices go with it.
+      // Its folder order and notified folders go with it.
       preferences?.setFolderOrder(account.id, null)
       preferences?.setNotifyFolders(account.id, null)
-      preferences?.setNotifyChoice(account.id, { style: null, detail: null })
       const primary = accounts.find((a) => a.isPrimary && a.id !== account.id)
       onRemoved(primary?.id ?? null)
     } catch (err) {

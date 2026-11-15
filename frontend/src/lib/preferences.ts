@@ -21,6 +21,11 @@ export type StartFolder = 'inbox' | 'last'
 export type ConfirmDelete = 'always' | 'several' | 'never'
 export type UndoSeconds = 5 | 10 | 20
 export type SwipeAction = 'none' | 'archive' | 'delete' | 'read' | 'flag'
+/** How new mail is shown: `system` a system notification while Imapio isn't focused; `banner` a
+ * banner inside Imapio; `both`; `badge` only the tab's count. */
+export type NotifyStyle = 'system' | 'banner' | 'both' | 'badge'
+/** What a notification names. `none` is "New mail" with the account. */
+export type NotifyDetail = 'full' | 'sender' | 'none'
 /** How compose writes: formatted, or plain text as before. */
 export type ComposeFormat = 'rich' | 'plain'
 
@@ -59,6 +64,8 @@ export interface KnownPreferences {
   notifications?: boolean
   /** A short sound with each new-mail notification. */
   notifySound?: boolean
+  notifyStyle?: NotifyStyle
+  notifyDetail?: NotifyDetail
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -106,6 +113,8 @@ export const DEFAULT_PREFERENCES = {
   conversations: true,
   notifications: false,
   notifySound: false,
+  notifyStyle: 'system',
+  notifyDetail: 'full',
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
@@ -142,6 +151,8 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   conversations: 'boolean',
   notifications: 'boolean',
   notifySound: 'boolean',
+  notifyStyle: ['system', 'banner', 'both', 'badge'],
+  notifyDetail: ['full', 'sender', 'none'],
 }
 
 function isKnownField(key: string): key is PreferenceField {
@@ -210,43 +221,6 @@ export function notifyFoldersOf(prefs: Preferences, accountId: string): readonly
   return isValidNotifyFolders(value) ? value : DEFAULT_NOTIFY_FOLDERS
 }
 
-/** Per mail account: how its new mail is shown. `system` a system notification while Imapio
- * isn't focused; `banner` a banner inside Imapio; `both`; `badge` only the tab's count. */
-export type NotifyStyle = 'system' | 'banner' | 'both' | 'badge'
-/** Per mail account: what a notification names. `none` is "New mail" with the account. */
-export type NotifyDetail = 'full' | 'sender' | 'none'
-
-export const NOTIFY_STYLE_PREFIX = 'notifyStyle:'
-export const NOTIFY_DETAIL_PREFIX = 'notifyDetail:'
-const NOTIFY_STYLES: readonly NotifyStyle[] = ['system', 'banner', 'both', 'badge']
-const NOTIFY_DETAILS: readonly NotifyDetail[] = ['full', 'sender', 'none']
-
-export function notifyStyleKey(accountId: string): string {
-  return `${NOTIFY_STYLE_PREFIX}${accountId}`
-}
-
-export function notifyDetailKey(accountId: string): string {
-  return `${NOTIFY_DETAIL_PREFIX}${accountId}`
-}
-
-export function isValidNotifyStyle(value: unknown): value is NotifyStyle {
-  return typeof value === 'string' && (NOTIFY_STYLES as readonly string[]).includes(value)
-}
-
-export function isValidNotifyDetail(value: unknown): value is NotifyDetail {
-  return typeof value === 'string' && (NOTIFY_DETAILS as readonly string[]).includes(value)
-}
-
-export function notifyStyleOf(prefs: Preferences, accountId: string): NotifyStyle {
-  const value = prefs[notifyStyleKey(accountId)]
-  return isValidNotifyStyle(value) ? value : 'system'
-}
-
-export function notifyDetailOf(prefs: Preferences, accountId: string): NotifyDetail {
-  const value = prefs[notifyDetailKey(accountId)]
-  return isValidNotifyDetail(value) ? value : 'full'
-}
-
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -260,8 +234,6 @@ export function parsePreferences(doc: unknown): Preferences {
     if (isKnownField(key) && !isValidPreference(key, value)) continue
     if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
     if (key.startsWith(NOTIFY_FOLDERS_PREFIX) && !isValidNotifyFolders(value)) continue
-    if (key.startsWith(NOTIFY_STYLE_PREFIX) && !isValidNotifyStyle(value)) continue
-    if (key.startsWith(NOTIFY_DETAIL_PREFIX) && !isValidNotifyDetail(value)) continue
     if (value === null || value === undefined) continue
     result[key] = value
   }

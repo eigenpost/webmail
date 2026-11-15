@@ -20,7 +20,7 @@ import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
 
 function renderSection() {
   render(
-    <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }}>
+    <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
       <ReadingSettingsSection />
     </PreferencesContext>,
   )

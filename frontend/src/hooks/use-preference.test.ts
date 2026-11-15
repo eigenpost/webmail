@@ -7,7 +7,7 @@ import { usePreference } from '@/hooks/use-preference'
 import type { Preferences } from '@/lib/preferences'
 
 function withPreferences(preferences: Preferences) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   return ({ children }: { children: ReactNode }) => createElement(PreferencesContext, { value }, children)
 }
 

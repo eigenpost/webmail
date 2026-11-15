@@ -147,7 +147,7 @@ describe('MessageHeader (spec 019 R6)', () => {
 describe('MessageHeader recipients preference (spec 020 R11)', () => {
   function renderExpanded(recipientsExpanded: boolean) {
     return render(
-      <PreferencesContext value={{ preferences: { recipientsExpanded }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }}>
+      <PreferencesContext value={{ preferences: { recipientsExpanded }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
         <MessageHeader subject="Plans" from={[alice]} to={[me, bob]} cc={[carol]} date={SENT} ownAddresses={['me@example.com']} />
       </PreferencesContext>,
     )

@@ -79,8 +79,12 @@ var preferenceRules = map[string]preferenceRule{
 	"shortcuts":          jsonBoolean(),
 	"composeFormat":      oneOf("rich", "plain"),
 	"conversations":      jsonBoolean(),
-	"notifications":      jsonBoolean(),
-	"notifySound":        jsonBoolean(),
+	// How new mail shows, and how much of it, for every account alike: the browser shows it, the
+	// server only keeps the choice.
+	"notifyStyle":   oneOf("system", "banner", "both", "badge"),
+	"notifyDetail":  oneOf("full", "sender", "none"),
+	"notifications": jsonBoolean(),
+	"notifySound":   jsonBoolean(),
 }
 
 // folderOrderPrefix starts one field per mail account, its id after the
@@ -95,12 +99,6 @@ const NotifyFoldersPrefix = "notifyFolders:"
 
 // ruleFor is field's rule: a known field's, or the folder list rule for any
 // field starting folderOrderPrefix or NotifyFoldersPrefix.
-// The per-account notification style and detail fields, each an account id after the colon.
-const (
-	notifyStylePrefix  = "notifyStyle:"
-	notifyDetailPrefix = "notifyDetail:"
-)
-
 func ruleFor(field string) (preferenceRule, bool) {
 	if rule, known := preferenceRules[field]; known {
 		return rule, true
@@ -110,14 +108,6 @@ func ruleFor(field string) (preferenceRule, bool) {
 	}
 	if strings.HasPrefix(field, NotifyFoldersPrefix) && len(field) > len(NotifyFoldersPrefix) {
 		return folderNames(100, 1000), true
-	}
-	// How an account's new mail shows, and how much of it: the browser shows it, the server only
-	// keeps the choice with the person's other settings.
-	if strings.HasPrefix(field, notifyStylePrefix) && len(field) > len(notifyStylePrefix) {
-		return oneOf("system", "banner", "both", "badge"), true
-	}
-	if strings.HasPrefix(field, notifyDetailPrefix) && len(field) > len(notifyDetailPrefix) {
-		return oneOf("full", "sender", "none"), true
 	}
 	return nil, false
 }

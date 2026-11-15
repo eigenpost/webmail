@@ -131,6 +131,7 @@ export function PreferenceChoiceGroup<K extends PreferenceField>({
   choices,
   renderChoice,
   choiceExtraEm,
+  disabled = false,
 }: {
   field: K
   label: string
@@ -138,6 +139,7 @@ export function PreferenceChoiceGroup<K extends PreferenceField>({
   choices: ReadonlyArray<Choice<K>>
   renderChoice?: (choice: Choice<K>) => ReactNode
   choiceExtraEm?: number
+  disabled?: boolean
 }) {
   const { preferences, setPreference } = usePreferences()
 
@@ -150,6 +152,7 @@ export function PreferenceChoiceGroup<K extends PreferenceField>({
       onChange={(value) => setPreference(field, value)}
       renderChoice={renderChoice}
       choiceExtraEm={choiceExtraEm}
+      disabled={disabled}
     />
   )
 }

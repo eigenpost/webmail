@@ -7,7 +7,7 @@ import { ON_OFF } from '@/lib/preference-choices'
 import type { Preferences } from '@/lib/preferences'
 
 function renderGroup(preferences: Preferences, ui: React.ReactNode) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
   render(<PreferencesContext value={value}>{ui}</PreferencesContext>)
   return value
 }

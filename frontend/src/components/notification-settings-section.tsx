@@ -1,6 +1,6 @@
 /**
- * Settings → Notifications. On or off, the sound, and for each account the folders whose new
- * mail notifies, all the person's preferences on every device. The browser's own permission is
+ * Settings → Notifications. On or off, the sound, how new mail shows and what it names, and for
+ * each account the folders whose new mail notifies, all the person's preferences on every device. The browser's own permission is
  * per browser: turning notifications on asks it, and when it refused, one line says so.
  *
  * Each account lists its folders but Spam, Trash, Sent and Drafts; its Inbox is ticked until
@@ -8,7 +8,7 @@
  * with the next change.
  */
 import { useId, useState } from 'react'
-import { ChoiceGroup } from '@/components/preference-choice-group'
+import { ChoiceGroup, PreferenceChoiceGroup } from '@/components/preference-choice-group'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
@@ -19,16 +19,8 @@ import { useFolders } from '@/hooks/use-folders'
 import type { AccountListItem, Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
 import { requestNotificationPermission, useNotificationPermission } from '@/lib/notification-permission'
-import { ON_OFF } from '@/lib/preference-choices'
-import {
-  folderOrderOf,
-  notifyDetailOf,
-  notifyFoldersOf,
-  notifyStyleOf,
-  preferenceOf,
-  type NotifyDetail,
-  type NotifyStyle,
-} from '@/lib/preferences'
+import { ON_OFF, type Choice } from '@/lib/preference-choices'
+import { folderOrderOf, notifyFoldersOf, preferenceOf } from '@/lib/preferences'
 
 /** The contract's limit on one account's notified folders. */
 const MAX_NOTIFY_FOLDERS = 100
@@ -44,10 +36,24 @@ function sameFolder(a: string, b: string): boolean {
   return a === b || (a.toUpperCase() === 'INBOX' && b.toUpperCase() === 'INBOX')
 }
 
+const STYLES: ReadonlyArray<Choice<'notifyStyle'>> = [
+  { value: 'system', label: 'System notification' },
+  { value: 'banner', label: 'In-app banner' },
+  { value: 'both', label: 'Both' },
+  { value: 'badge', label: 'Badge only' },
+]
+
+const DETAILS: ReadonlyArray<Choice<'notifyDetail'>> = [
+  { value: 'full', label: 'Sender and subject' },
+  { value: 'sender', label: 'Sender only' },
+  { value: 'none', label: '"New mail"' },
+]
+
 export function NotificationSettingsSection() {
   const { preferences, setPreference } = usePreferences()
   const enabled = preferenceOf(preferences, 'notifications')
   const sound = preferenceOf(preferences, 'notifySound')
+  const style = preferenceOf(preferences, 'notifyStyle')
   const permission = useNotificationPermission()
   const [asking, setAsking] = useState(false)
   const { data: accounts, error: accountsError } = useAccounts()
@@ -99,6 +105,20 @@ export function NotificationSettingsSection() {
         disabled={!enabled}
         onChange={(on) => setPreference('notifySound', on)}
       />
+      <PreferenceChoiceGroup
+        field="notifyStyle"
+        label="Style"
+        description="How new mail shows."
+        choices={STYLES}
+        disabled={!enabled}
+      />
+      <PreferenceChoiceGroup
+        field="notifyDetail"
+        label="Show"
+        description="What a notification names."
+        choices={DETAILS}
+        disabled={!enabled || style === 'badge'}
+      />
       {enabled && (
         <div className="flex flex-col gap-6">
           {accountsError && <p className="text-sm text-destructive">Couldn't load accounts</p>}
@@ -112,24 +132,9 @@ export function NotificationSettingsSection() {
   )
 }
 
-const STYLES: ReadonlyArray<{ value: NotifyStyle; label: string }> = [
-  { value: 'system', label: 'System notification' },
-  { value: 'banner', label: 'In-app banner' },
-  { value: 'both', label: 'Both' },
-  { value: 'badge', label: 'Badge only' },
-]
-
-const DETAILS: ReadonlyArray<{ value: NotifyDetail; label: string }> = [
-  { value: 'full', label: 'Sender and subject' },
-  { value: 'sender', label: 'Sender only' },
-  { value: 'none', label: '"New mail"' },
-]
-
-/** One account's choices: how its mail shows, what it names, and which folders notify. */
+/** One account's folders whose new mail notifies. */
 function AccountNotifications({ account }: { account: AccountListItem }) {
-  const { preferences, setNotifyFolders, setNotifyChoice } = usePreferences()
-  const style = notifyStyleOf(preferences, account.id)
-  const detail = notifyDetailOf(preferences, account.id)
+  const { preferences, setNotifyFolders } = usePreferences()
   const headingId = useId()
   const foldersLabelId = useId()
   const { data: folders, error } = useFolders(account.id)
@@ -151,19 +156,6 @@ function AccountNotifications({ account }: { account: AccountListItem }) {
       <h3 id={headingId} className="truncate text-sm font-semibold">
         {account.address ?? account.imapUsername}
       </h3>
-      <ChoiceGroup
-        label="Style"
-        choices={STYLES}
-        value={style}
-        onChange={(next) => setNotifyChoice(account.id, { style: next === 'system' ? null : next })}
-      />
-      <ChoiceGroup
-        label="Show"
-        choices={DETAILS}
-        value={detail}
-        disabled={style === 'badge'}
-        onChange={(next) => setNotifyChoice(account.id, { detail: next === 'full' ? null : next })}
-      />
       <div className="flex flex-col gap-1">
         <span id={foldersLabelId} className="text-sm font-medium">
           Folders
