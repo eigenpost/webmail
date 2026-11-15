@@ -12,11 +12,15 @@ import {
   folderOrderKey,
   followSystemTheme,
   isValidFolderOrder,
+  isValidNotifyDetail,
   isValidNotifyFolders,
+  isValidNotifyStyle,
   isValidPreference,
   LOCAL_KEY,
   mergedPreferences,
+  notifyDetailKey,
   notifyFoldersKey,
+  notifyStyleKey,
   parsePreferences,
   preferenceOf,
   readLocalCopy,
@@ -110,6 +114,22 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [change],
   )
 
+  const setNotifyChoice = useCallback<PreferencesValue['setNotifyChoice']>(
+    (accountId, { style, detail }) => {
+      const patch: PreferencesPatch = {}
+      if (style !== undefined) {
+        if (style !== null && !isValidNotifyStyle(style)) console.warn('Ignoring an invalid notification style', style)
+        else patch[notifyStyleKey(accountId)] = style
+      }
+      if (detail !== undefined) {
+        if (detail !== null && !isValidNotifyDetail(detail)) console.warn('Ignoring an invalid notification detail', detail)
+        else patch[notifyDetailKey(accountId)] = detail
+      }
+      if (Object.keys(patch).length > 0) change(patch)
+    },
+    [change],
+  )
+
   const preferences = useMemo(() => mergedPreferences(copy), [copy])
 
   const theme = preferenceOf(preferences, 'theme')
@@ -125,8 +145,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => applyMotion(reduceMotion), [reduceMotion])
 
   const value = useMemo<PreferencesValue>(
-    () => ({ preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders }),
-    [preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders],
+    () => ({ preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders, setNotifyChoice }),
+    [preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders, setNotifyChoice],
   )
 
   return (

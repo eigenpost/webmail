@@ -210,6 +210,43 @@ export function notifyFoldersOf(prefs: Preferences, accountId: string): readonly
   return isValidNotifyFolders(value) ? value : DEFAULT_NOTIFY_FOLDERS
 }
 
+/** Per mail account: how its new mail is shown. `system` a system notification while Imapio
+ * isn't focused; `banner` a banner inside Imapio; `both`; `badge` only the tab's count. */
+export type NotifyStyle = 'system' | 'banner' | 'both' | 'badge'
+/** Per mail account: what a notification names. `none` is "New mail" with the account. */
+export type NotifyDetail = 'full' | 'sender' | 'none'
+
+export const NOTIFY_STYLE_PREFIX = 'notifyStyle:'
+export const NOTIFY_DETAIL_PREFIX = 'notifyDetail:'
+const NOTIFY_STYLES: readonly NotifyStyle[] = ['system', 'banner', 'both', 'badge']
+const NOTIFY_DETAILS: readonly NotifyDetail[] = ['full', 'sender', 'none']
+
+export function notifyStyleKey(accountId: string): string {
+  return `${NOTIFY_STYLE_PREFIX}${accountId}`
+}
+
+export function notifyDetailKey(accountId: string): string {
+  return `${NOTIFY_DETAIL_PREFIX}${accountId}`
+}
+
+export function isValidNotifyStyle(value: unknown): value is NotifyStyle {
+  return typeof value === 'string' && (NOTIFY_STYLES as readonly string[]).includes(value)
+}
+
+export function isValidNotifyDetail(value: unknown): value is NotifyDetail {
+  return typeof value === 'string' && (NOTIFY_DETAILS as readonly string[]).includes(value)
+}
+
+export function notifyStyleOf(prefs: Preferences, accountId: string): NotifyStyle {
+  const value = prefs[notifyStyleKey(accountId)]
+  return isValidNotifyStyle(value) ? value : 'system'
+}
+
+export function notifyDetailOf(prefs: Preferences, accountId: string): NotifyDetail {
+  const value = prefs[notifyDetailKey(accountId)]
+  return isValidNotifyDetail(value) ? value : 'full'
+}
+
 function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
@@ -223,6 +260,8 @@ export function parsePreferences(doc: unknown): Preferences {
     if (isKnownField(key) && !isValidPreference(key, value)) continue
     if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
     if (key.startsWith(NOTIFY_FOLDERS_PREFIX) && !isValidNotifyFolders(value)) continue
+    if (key.startsWith(NOTIFY_STYLE_PREFIX) && !isValidNotifyStyle(value)) continue
+    if (key.startsWith(NOTIFY_DETAIL_PREFIX) && !isValidNotifyDetail(value)) continue
     if (value === null || value === undefined) continue
     result[key] = value
   }

@@ -83,6 +83,7 @@ describe('useFolderOrder', () => {
       resetLayout: vi.fn(),
       setFolderOrder,
       setNotifyFolders: vi.fn(),
+      setNotifyChoice: vi.fn(),
     }
     const wrapper = ({ children }: { children: ReactNode }) => <PreferencesContext value={value}>{children}</PreferencesContext>
     // As shown: special folders first, then the person's own.

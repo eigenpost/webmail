@@ -7,7 +7,7 @@ import type { Preferences } from '@/lib/preferences'
 import { brand } from '@/lib/brand'
 
 function renderSection(preferences: Preferences = {}) {
-  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
+  const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }
   render(
     <PreferencesContext value={value}>
       <ReadingSettingsSection />

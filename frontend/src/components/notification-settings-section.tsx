@@ -7,7 +7,7 @@
  * the person unticks it. A folder renamed or deleted on the server drops out of the choice
  * with the next change.
  */
-import { useState } from 'react'
+import { useId, useState } from 'react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
@@ -20,7 +20,15 @@ import type { AccountListItem, Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
 import { requestNotificationPermission, useNotificationPermission } from '@/lib/notification-permission'
 import { ON_OFF } from '@/lib/preference-choices'
-import { folderOrderOf, notifyFoldersOf, preferenceOf } from '@/lib/preferences'
+import {
+  folderOrderOf,
+  notifyDetailOf,
+  notifyFoldersOf,
+  notifyStyleOf,
+  preferenceOf,
+  type NotifyDetail,
+  type NotifyStyle,
+} from '@/lib/preferences'
 
 /** The contract's limit on one account's notified folders. */
 const MAX_NOTIFY_FOLDERS = 100
@@ -92,15 +100,11 @@ export function NotificationSettingsSection() {
         onChange={(on) => setPreference('notifySound', on)}
       />
       {enabled && (
-        <div className="flex flex-col gap-4">
-          <div className="flex flex-col gap-0.5">
-            <h3 className="text-sm font-medium">Folders</h3>
-            <p className="text-xs text-muted-foreground">New mail in the ticked folders notifies.</p>
-          </div>
+        <div className="flex flex-col gap-6">
           {accountsError && <p className="text-sm text-destructive">Couldn't load accounts</p>}
           {accounts === null && !accountsError && <Skeleton className="h-24 rounded-lg" />}
           {accounts?.map((account) => (
-            <AccountFolders key={account.id} account={account} />
+            <AccountNotifications key={account.id} account={account} />
           ))}
         </div>
       )}
@@ -108,8 +112,26 @@ export function NotificationSettingsSection() {
   )
 }
 
-function AccountFolders({ account }: { account: AccountListItem }) {
-  const { preferences, setNotifyFolders } = usePreferences()
+const STYLES: ReadonlyArray<{ value: NotifyStyle; label: string }> = [
+  { value: 'system', label: 'System notification' },
+  { value: 'banner', label: 'In-app banner' },
+  { value: 'both', label: 'Both' },
+  { value: 'badge', label: 'Badge only' },
+]
+
+const DETAILS: ReadonlyArray<{ value: NotifyDetail; label: string }> = [
+  { value: 'full', label: 'Sender and subject' },
+  { value: 'sender', label: 'Sender only' },
+  { value: 'none', label: '"New mail"' },
+]
+
+/** One account's choices: how its mail shows, what it names, and which folders notify. */
+function AccountNotifications({ account }: { account: AccountListItem }) {
+  const { preferences, setNotifyFolders, setNotifyChoice } = usePreferences()
+  const style = notifyStyleOf(preferences, account.id)
+  const detail = notifyDetailOf(preferences, account.id)
+  const headingId = useId()
+  const foldersLabelId = useId()
   const { data: folders, error } = useFolders(account.id)
   const notified = notifyFoldersOf(preferences, account.id)
   const choices = folders ? sortFolders(folders.filter(offered), folderOrderOf(preferences, account.id)) : null
@@ -125,33 +147,51 @@ function AccountFolders({ account }: { account: AccountListItem }) {
   }
 
   return (
-    <fieldset className="flex min-w-0 flex-col gap-1">
-      <legend className="mb-1 max-w-full truncate text-sm text-muted-foreground">
+    <section aria-labelledby={headingId} className="flex min-w-0 flex-col gap-4 border-t pt-4">
+      <h3 id={headingId} className="truncate text-sm font-semibold">
         {account.address ?? account.imapUsername}
-      </legend>
-      {choices === null && !error && <Skeleton className="h-16 rounded-md" />}
-      {choices === null && error && <p className="text-sm text-destructive">Couldn't load folders</p>}
-      {choices !== null && (
-        <ul className="flex flex-col">
-          {choices.map((folder) => {
-            const checked = isNotified(folder.name)
-            return (
-              <li key={folder.name}>
-                <Label className="min-h-8 cursor-pointer font-normal pointer-coarse:min-h-11" title={folder.name}>
-                  <Checkbox
-                    checked={checked}
-                    disabled={!checked && atLimit}
-                    onCheckedChange={(on) => toggle(folder.name, on)}
-                  />
-                  <span className="min-w-0 truncate">
-                    {folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))}
-                  </span>
-                </Label>
-              </li>
-            )
-          })}
-        </ul>
-      )}
-    </fieldset>
+      </h3>
+      <ChoiceGroup
+        label="Style"
+        choices={STYLES}
+        value={style}
+        onChange={(next) => setNotifyChoice(account.id, { style: next === 'system' ? null : next })}
+      />
+      <ChoiceGroup
+        label="Show"
+        choices={DETAILS}
+        value={detail}
+        disabled={style === 'badge'}
+        onChange={(next) => setNotifyChoice(account.id, { detail: next === 'full' ? null : next })}
+      />
+      <div className="flex flex-col gap-1">
+        <span id={foldersLabelId} className="text-sm font-medium">
+          Folders
+        </span>
+        {choices === null && !error && <Skeleton className="h-16 rounded-md" />}
+        {choices === null && error && <p className="text-sm text-destructive">Couldn't load folders</p>}
+        {choices !== null && (
+          <ul aria-labelledby={foldersLabelId} className="flex flex-col">
+            {choices.map((folder) => {
+              const checked = isNotified(folder.name)
+              return (
+                <li key={folder.name}>
+                  <Label className="min-h-8 cursor-pointer font-normal pointer-coarse:min-h-11" title={folder.name}>
+                    <Checkbox
+                      checked={checked}
+                      disabled={!checked && atLimit}
+                      onCheckedChange={(on) => toggle(folder.name, on)}
+                    />
+                    <span className="min-w-0 truncate">
+                      {folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))}
+                    </span>
+                  </Label>
+                </li>
+              )
+            })}
+          </ul>
+        )}
+      </div>
+    </section>
   )
 }

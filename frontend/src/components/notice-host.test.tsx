@@ -276,7 +276,7 @@ describe('Z and the Undo button (spec 020 R13)', () => {
   function renderWith({ handlesZ = true, shortcuts }: { handlesZ?: boolean; shortcuts?: boolean } = {}) {
     const preferences = shortcuts === undefined ? {} : { shortcuts }
     return render(
-      <PreferencesContext value={{ preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
+      <PreferencesContext value={{ preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }}>
         <NotifyProvider>
           <Capture />
           <Screen handlesZ={handlesZ} />
@@ -394,7 +394,7 @@ describe('Z and the Undo button (spec 020 R13)', () => {
     expect(undoButton().querySelector('kbd')).not.toBeNull()
 
     rerender(
-      <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
+      <PreferencesContext value={{ preferences: {}, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn(), setNotifyChoice: vi.fn() }}>
         <NotifyProvider>
           <Capture />
           <Screen handlesZ={false} />
