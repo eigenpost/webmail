@@ -194,7 +194,8 @@ describe('defaults (data-model.md)', () => {
       conversations: true,
       notifications: false,
       notifySound: false,
-      notifyStyle: 'system',
+      notifySystem: true,
+      notifyBanner: false,
       notifyDetail: 'full',
     })
   })

@@ -12,8 +12,8 @@
  * tabs also tell each other when they have focus: Imapio focused in any tab means the person
  * is looking, and no system notification shows.
  *
- * The person's style decides what an arrival shows: a system notification, an in-app banner
- * (the bottom message, with Open), both, or only the count. Exactly one tab shows a banner: the
+ * Two switches decide what an arrival shows: a system notification, an in-app banner (the
+ * bottom message, with Open); both, or neither and only the count. Exactly one tab shows a banner: the
  * holder if it has focus, else the focused tab, which the holder sends it to. With no tab
  * focused the holder keeps it and hands it to whichever tab the person comes back to, so it is
  * there on return and hides like any other message from then on.
@@ -403,8 +403,10 @@ export function useNotifier(userId: string): void {
   const showArrived = useCallback(
     (arrived: Arrived) => {
       const { accounts: known, refetchAccounts: refetch, preferences: prefs } = latest.current
-      const style = preferenceOf(prefs, 'notifyStyle')
-      if (style === 'badge') return
+      const wantSystem = preferenceOf(prefs, 'notifySystem')
+      const wantBanner = preferenceOf(prefs, 'notifyBanner')
+      // Neither: only the tab's count, which the counts already keep.
+      if (!wantSystem && !wantBanner) return
       const detail = preferenceOf(prefs, 'notifyDetail')
       if (arrived.messages.some((m) => !known?.some((a) => a.id === m.accountId))) refetch()
       // Judged now, as the mail arrives; a banner goes wherever the person is once it's ready.
@@ -413,11 +415,11 @@ export function useNotifier(userId: string): void {
       void notificationFor(arrived, detail, known).then(
         (shown) => {
           let shownAny = false
-          if (style === 'banner' || style === 'both') {
+          if (wantBanner) {
             routeBanners([bannerFor(shown)])
             shownAny = true
           }
-          if ((style === 'system' || style === 'both') && system && showSystem(shown)) shownAny = true
+          if (wantSystem && system && showSystem(shown)) shownAny = true
           if (shownAny && latest.current.sound) playChime()
         },
         (err: unknown) => console.warn('Showing new mail failed', err),

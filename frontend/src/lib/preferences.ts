@@ -21,9 +21,6 @@ export type StartFolder = 'inbox' | 'last'
 export type ConfirmDelete = 'always' | 'several' | 'never'
 export type UndoSeconds = 5 | 10 | 20
 export type SwipeAction = 'none' | 'archive' | 'delete' | 'read' | 'flag'
-/** How new mail is shown: `system` a system notification while Imapio isn't focused; `banner` a
- * banner inside Imapio; `both`; `badge` only the tab's count. */
-export type NotifyStyle = 'system' | 'banner' | 'both' | 'badge'
 /** What a notification names. `none` is "New mail" with the account. */
 export type NotifyDetail = 'full' | 'sender' | 'none'
 /** How compose writes: formatted, or plain text as before. */
@@ -64,7 +61,10 @@ export interface KnownPreferences {
   notifications?: boolean
   /** A short sound with each new-mail notification. */
   notifySound?: boolean
-  notifyStyle?: NotifyStyle
+  /** A system notification while Imapio isn't focused. */
+  notifySystem?: boolean
+  /** A banner inside Imapio. With neither, only the tab's count shows. */
+  notifyBanner?: boolean
   notifyDetail?: NotifyDetail
 }
 
@@ -113,7 +113,8 @@ export const DEFAULT_PREFERENCES = {
   conversations: true,
   notifications: false,
   notifySound: false,
-  notifyStyle: 'system',
+  notifySystem: true,
+  notifyBanner: false,
   notifyDetail: 'full',
 } as const satisfies Required<KnownPreferences>
 
@@ -151,7 +152,8 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   conversations: 'boolean',
   notifications: 'boolean',
   notifySound: 'boolean',
-  notifyStyle: ['system', 'banner', 'both', 'badge'],
+  notifySystem: 'boolean',
+  notifyBanner: 'boolean',
   notifyDetail: ['full', 'sender', 'none'],
 }
 
