@@ -354,8 +354,10 @@ decides what notifies (new, unread, not from any of the person's addresses, neve
 Drafts) and sends `arrived` and `counts`. Preference and account changes reach it through `api.AfterChange`.
 
 In the browser one tab holds the Web Lock `imapio-notifier` and the stream (`hooks/use-notifier.ts`); the
-others get the total, focus and banners over the BroadcastChannel of the same name. Per account,
-`notifyStyle:` (system, banner, both, badge) and `notifyDetail:` (full, sender, none) decide what shows.
+others get the total, focus and banners over the BroadcastChannel of the same name. Two switches,
+`notifySystem` and `notifyBanner`, and one `notifyDetail` (full, sender, none) for every account decide
+what shows (neither switch: only the tab's count); only the folders are per account. Only `notifySystem`
+needs the browser's permission, so only it asks.
 
 Traps:
 
