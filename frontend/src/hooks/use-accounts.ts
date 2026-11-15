@@ -16,6 +16,15 @@ export interface UseAccountsResult {
   refetch: () => void
 }
 
+// Every mounted `useAccounts`, so a change made in one place (a password fixed on the mail
+// screen) also clears the "needs update" tag in the account menu, which fetches its own list.
+const mounted = new Set<() => void>()
+
+/** Fetches the account list again in every component that shows it. */
+export function refreshAccounts(): void {
+  for (const refetch of mounted) refetch()
+}
+
 export function useAccounts(): UseAccountsResult {
   const [data, setData] = useState<AccountListItem[] | null>(null)
   const [error, setError] = useState<ApiError | Error | null>(null)
@@ -25,6 +34,13 @@ export function useAccounts(): UseAccountsResult {
   const refetch = useCallback(() => {
     setVersion((v) => v + 1)
   }, [])
+
+  useEffect(() => {
+    mounted.add(refetch)
+    return () => {
+      mounted.delete(refetch)
+    }
+  }, [refetch])
 
   useEffect(() => {
     let cancelled = false

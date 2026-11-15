@@ -254,7 +254,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
           {state.code === 'imap_unavailable'
             ? 'Server unreachable'
             : state.code === 'reauth_required'
-              ? 'Sign in again'
+              ? 'Password changed'
               : state.code === 'not_found'
                 ? 'Message not found'
                 : 'Something went wrong loading this message.'}

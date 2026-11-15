@@ -701,7 +701,7 @@ export function MessageListBody({
 function describeLoadError(error: Error): string {
   const code = loadFailureCode(error)
   if (code === 'imap_unavailable') return 'Server unreachable'
-  if (code === 'reauth_required') return 'Sign in again'
+  if (code === 'reauth_required') return 'Password changed'
   if (code === 'not_found') return 'Folder not found.'
   return 'Something went wrong loading messages.'
 }

@@ -536,7 +536,7 @@ describe('MessageList', () => {
       <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
     )
 
-    expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
+    expect(screen.getByText(/password changed/i)).toBeInTheDocument()
   })
 
   it('renders a distinct message for not_found', () => {
@@ -988,7 +988,7 @@ describe('MessageList', () => {
 
       pressOnOpenRow('u')
 
-      await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/password changed/i)).toBeInTheDocument())
     })
 
     it('renders a distinct message for not_found action failures', async () => {
