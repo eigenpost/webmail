@@ -223,8 +223,9 @@ type Store interface {
 	ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error)
 
 	// GetMailAccount returns the Mail Account identified by id, scoped to
-	// ownerUserID -- returns an error if accountID exists but is not owned
-	// by ownerUserID, never leaking its existence.
+	// ownerUserID. An account that doesn't exist or isn't ownerUserID's is
+	// an error wrapping ErrMailAccountNotFound, the same for both so its
+	// existence never leaks.
 	GetMailAccount(ctx context.Context, ownerUserID string, accountID string) (MailAccount, error)
 
 	// InsertMailAccount creates a new, non-primary Mail Account row.

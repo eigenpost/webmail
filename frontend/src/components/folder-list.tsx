@@ -5,9 +5,8 @@
  * count: on the collapsed rail a small count under the icon (never over it) plus a hover
  * tooltip for the name, expanded the name and the count beside it. Names are display
  * names (`folderDisplayName`); the server name stays the key, the value selected and,
- * when it differs, the label's `title`. Error states are distinguished per `ApiErrorCode`
- * rather than shown as one generic message, since "server unreachable" and "please
- * sign in again" call for different user reactions.
+ * when it differs, the label's `title`. An unreachable server says so; a refused
+ * password says nothing here, since the mail screen shows its own card for it.
  *
  * Deliberately does *not* call `useFolders` itself: it used to, independently of
  * `App.tsx`'s own call for `specialFolders`, which meant the two could never observe
@@ -18,6 +17,7 @@
  */
 import {
   ArchiveIcon,
+  CircleAlertIcon,
   ExternalLinkIcon,
   FileTextIcon,
   FolderIcon,
@@ -138,11 +138,17 @@ export function FolderList({
 
     if (error) {
       const code = loadFailureCode(error)
-      let message = 'Something went wrong loading folders.'
-      if (code === 'imap_unavailable') {
-        message = 'Server unreachable'
-      } else if (code === 'reauth_required') {
-        message = 'Sign in again'
+      // A refused password is fixed on the mail screen's own card; no second line here.
+      if (code === 'reauth_required') return null
+      const message = code === 'imap_unavailable' ? 'Server unreachable' : 'Something went wrong loading folders.'
+      // The rail has no room for words: an icon, named for screen readers and on hover.
+      if (iconOnly) {
+        return (
+          <div className="flex justify-center p-2 text-destructive" role="alert" title={message}>
+            <CircleAlertIcon className="size-4" aria-hidden="true" />
+            <span className="sr-only">{message}</span>
+          </div>
+        )
       }
       return (
         <div className="p-3 text-sm text-destructive" role="alert">

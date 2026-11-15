@@ -253,11 +253,12 @@ async function send(url: string, init: RequestInit): Promise<Response> {
 
 /**
  * What a request said about an account's mail server (spec 013, research R4): a 502
- * `imap_unavailable` means it is not answering, any 2xx that it is.
+ * `imap_unavailable` means it is not answering, any 2xx that it is, and a 409
+ * `reauth_required` that it refused the stored password.
  */
 export interface ConnectionReport {
   accountId: string
-  kind: 'unavailable' | 'ok'
+  kind: 'unavailable' | 'ok' | 'refused'
 }
 
 export type ConnectionReporter = (report: ConnectionReport) => void
@@ -291,20 +292,20 @@ function isEventsRoute(url: string): boolean {
   return MAIL_ROUTE.exec(new URL(url, 'http://localhost').pathname)?.[2] === 'events'
 }
 
-function isImapUnavailable(text: string): boolean {
+function errorCodeOf(text: string): string | null {
   try {
     const parsed: unknown = JSON.parse(text)
-    return isApiErrorBody(parsed) && parsed.error === 'imap_unavailable'
+    return isApiErrorBody(parsed) ? parsed.error : null
   } catch (err) {
-    if (err instanceof SyntaxError) return false
+    if (err instanceof SyntaxError) return null
     throw err
   }
 }
 
-/** Tells the reporter what `response` said about the mail server. A 502's code is read
- * from a clone, so the caller still gets the whole body. */
+/** Tells the reporter what `response` said about the mail server. A 502's or 409's code
+ * is read from a clone, so the caller still gets the whole body. */
 function reportConnection(url: string, response: Response): void {
-  if (connectionReporter === null || !(response.ok || response.status === 502)) return
+  if (connectionReporter === null || !(response.ok || response.status === 502 || response.status === 409)) return
   const accountId = mailRouteAccount(url)
   if (accountId === null) return
   if (response.ok) {
@@ -317,12 +318,14 @@ function reportConnection(url: string, response: Response): void {
     .clone()
     .text()
     .then((text) => {
-      if (isImapUnavailable(text)) connectionReporter?.({ accountId, kind: 'unavailable' })
+      const code = errorCodeOf(text)
+      if (response.status === 502 && code === 'imap_unavailable') connectionReporter?.({ accountId, kind: 'unavailable' })
+      if (response.status === 409 && code === 'reauth_required') connectionReporter?.({ accountId, kind: 'refused' })
     })
     .catch((err: unknown) => {
       // The caller gave up on the request; it no longer matters.
       if (err instanceof DOMException && err.name === 'AbortError') return
-      console.warn('Reading a 502 response failed', err)
+      console.warn('Reading an error response failed', err)
     })
 }
 
@@ -1814,6 +1817,35 @@ export async function updateAccountCredentials(
       method: 'PUT',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify(cfg),
+    },
+    baseUrl,
+  )
+  if (!response.ok) {
+    await throwApiError(response)
+  }
+}
+
+/**
+ * PUT /api/v1/accounts/{accountID}/password
+ *
+ * Stores a new mail password for an account whose password changed at the mail server,
+ * after the server has logged in with it. Resolves on `204` (the account is `ok` again).
+ * Throws `ApiError` 422 `invalid_credentials` when the mail server refuses it, 502
+ * `imap_unavailable` when it can't be reached, 429 `too_many_attempts` after too many
+ * refused tries, 400 `invalid_request` for an empty one and 404 `not_found` for someone
+ * else's account.
+ */
+export async function updateAccountPassword(
+  accountId: string,
+  password: string,
+  baseUrl: string = DEFAULT_BASE_URL,
+): Promise<void> {
+  const response = await authorizedFetch(
+    `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/password`,
+    {
+      method: 'PUT',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ password }),
     },
     baseUrl,
   )

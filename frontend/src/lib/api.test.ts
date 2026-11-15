@@ -2123,9 +2123,17 @@ describe('api.ts', () => {
       await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'unavailable' }))
     })
 
-    it('ignores reauth_required, other 502s and other errors', async () => {
+    it('reports a 409 reauth_required as refused', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(409, { error: 'reauth_required', message: 'x' }))
+
+      await expect(listFolders('acct-1', BASE_URL)).rejects.toBeInstanceOf(ApiError)
+
+      await vi.waitFor(() => expect(reporter).toHaveBeenCalledWith({ accountId: 'acct-1', kind: 'refused' }))
+    })
+
+    it('ignores other 409s, other 502s and other errors', async () => {
       vi.mocked(fetch)
-        .mockResolvedValueOnce(jsonResponse(409, { error: 'reauth_required', message: 'x' }))
+        .mockResolvedValueOnce(jsonResponse(409, { error: 'uid_validity_changed', message: 'x' }))
         .mockResolvedValueOnce(jsonResponse(502, { error: 'internal_error', message: 'x' }))
         .mockResolvedValueOnce(new Response('Bad Gateway', { status: 502 }))
         .mockResolvedValueOnce(jsonResponse(404, { error: 'not_found', message: 'x' }))

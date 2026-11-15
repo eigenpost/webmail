@@ -7,6 +7,8 @@ import (
 	"strconv"
 	"strings"
 	"time"
+
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // Config tunes a Pool (data-model.md "Pool", "Configuration").
@@ -54,10 +56,15 @@ type Config struct {
 	// connection (the early probe, specs/013 research.md R2).
 	StallAfter time.Duration
 
-	// OnLogin, if set, is called after every fresh connect+login the pool
-	// performs, with its error (nil on success), so the caller can keep the
-	// account's credential status current. It must not block for long.
-	OnLogin func(userID, accountID string, err error)
+	// StartLogin, if set, is called before every fresh connect+login the
+	// pool performs (for a lease, a watch, a probe or a replacement), with
+	// the credentials it is about to use. A non-nil error is returned in
+	// place of connecting, so credentials the caller knows the server
+	// refuses are not sent again. Otherwise done, when not nil, is called
+	// with the login's error (nil on success) unless the caller gave up
+	// first, so the caller can keep the account's credential status
+	// current. Neither may block for long.
+	StartLogin func(userID string, cfg imap.SessionConfig) (done func(err error), err error)
 	// Logger receives the pool's Debug lifecycle events, its health
 	// transitions (one Warn down, one Info up) and its sessions' lines;
 	// nil means slog.Default().

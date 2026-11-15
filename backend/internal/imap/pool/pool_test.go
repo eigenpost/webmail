@@ -352,10 +352,12 @@ func TestLease_ConnectBackoff(t *testing.T) {
 
 	var logins []error
 	var mu sync.Mutex
-	p.cfg.OnLogin = func(_, _ string, err error) {
-		mu.Lock()
-		defer mu.Unlock()
-		logins = append(logins, err)
+	p.cfg.StartLogin = func(string, imap.SessionConfig) (func(error), error) {
+		return func(err error) {
+			mu.Lock()
+			defer mu.Unlock()
+			logins = append(logins, err)
+		}, nil
 	}
 
 	srv.SetRefuseConnections(true)
@@ -390,7 +392,7 @@ func TestLease_ConnectBackoff(t *testing.T) {
 	mu.Lock()
 	defer mu.Unlock()
 	if len(logins) != 2 || logins[1] != nil {
-		t.Fatalf("OnLogin calls = %v, want a failure then a success", logins)
+		t.Fatalf("login results = %v, want a failure then a success", logins)
 	}
 }
 
@@ -401,7 +403,9 @@ func TestLease_ReauthFailureReportsAndClosesAccount(t *testing.T) {
 	ctx := testCtx(t)
 
 	var loginErrs []error
-	p.cfg.OnLogin = func(_, _ string, err error) { loginErrs = append(loginErrs, err) }
+	p.cfg.StartLogin = func(string, imap.SessionConfig) (func(error), error) {
+		return func(err error) { loginErrs = append(loginErrs, err) }, nil
+	}
 
 	l := mustLease(t, ctx, p, sessionConfig(t, good, "acct-1"))
 	_ = l.Close(ctx)
@@ -419,7 +423,7 @@ func TestLease_ReauthFailureReportsAndClosesAccount(t *testing.T) {
 		t.Fatalf("Stats() = idle %d, inUse %d after a reauth failure; want 0, 0", idle, inUse)
 	}
 	if len(loginErrs) != 2 || loginErrs[0] != nil || !errors.As(loginErrs[1], &reauth) {
-		t.Fatalf("OnLogin calls = %v, want a success then ErrReauthRequired", loginErrs)
+		t.Fatalf("login results = %v, want a success then ErrReauthRequired", loginErrs)
 	}
 }
 

@@ -245,7 +245,7 @@ func (s *PostgresStore) GetMailAccount(ctx context.Context, ownerUserID string, 
 	m, err := scanMailAccountRow(row)
 	if err != nil {
 		if errors.Is(err, pgx.ErrNoRows) {
-			return MailAccount{}, fmt.Errorf("auth: postgres: mail account %q not found for user %q", accountID, ownerUserID)
+			return MailAccount{}, fmt.Errorf("auth: postgres: mail account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
 		}
 		return MailAccount{}, fmt.Errorf("auth: postgres: get mail account: %w", err)
 	}

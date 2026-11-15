@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"crypto/subtle"
 	"errors"
 	"fmt"
 	"log/slog"
@@ -206,6 +207,15 @@ type Service interface {
 	// additional -- FR-010), and resets CredentialStatus to "ok" on
 	// success.
 	UpdateCredentials(ctx context.Context, userID string, accountID string, cfg AccountConfig) error
+
+	// ChangeMailPassword stores password for accountID after an IMAP login
+	// with the account's stored servers and username accepts it, for when
+	// the mailbox password was changed outside Imapio. A refused password
+	// is ErrInvalidCredentials, a server that can't be reached an
+	// *imap.ErrUnavailable, an account userID doesn't own
+	// ErrMailAccountNotFound, and a sixth refused password for the account
+	// within 15 minutes *ErrTooManyAttempts, without trying it.
+	ChangeMailPassword(ctx context.Context, userID string, accountID string, password string) error
 
 	// EnrollTwoFactor provisions a new pending TOTP secret for userID
 	// (data-model.md "Two-Factor Credential" Pending state) and returns a
@@ -445,6 +455,7 @@ type service struct {
 	resetClientLimit  *Limiter
 	linkLimit         *Limiter
 	sendCodeLimit     *Limiter
+	mailPasswordLimit *Limiter
 	verifications     verifications
 	// inviteKey creates mailboxes in the domains findInvite names.
 	inviteKey      string
@@ -592,7 +603,8 @@ type ConnectionCloser interface {
 type ServiceOption func(*service)
 
 // WithConnectionCloser makes the Service close kept-open connections on
-// UpdateCredentials, RemoveAccount and Logout. A nil closer is ignored.
+// UpdateCredentials, ChangeMailPassword, a sign-in that refreshes the
+// stored password, RemoveAccount and Logout. A nil closer is ignored.
 func WithConnectionCloser(c ConnectionCloser) ServiceOption {
 	return func(s *service) { s.closer = c }
 }
@@ -613,6 +625,7 @@ func NewService(store Store, encryptor *Encryptor, opts ...ServiceOption) Servic
 		resetClientLimit:  NewLimiter(resetClientLimit),
 		linkLimit:         NewLimiter(badLinkLimit),
 		sendCodeLimit:     NewLimiter(sendCodeLimit),
+		mailPasswordLimit: NewLimiter(mailPasswordLimit),
 	}
 	for _, opt := range opts {
 		opt(s)
@@ -916,6 +929,14 @@ func (s *service) recordSignIn(ctx context.Context, addr string, t signIn, passw
 		}
 		slog.Default().InfoContext(ctx, "auth: login updated the account's servers from the operator configuration",
 			"accountID", t.primary.ID, "imapHost", t.imap.host, "imapChanged", t.updateIMAP, "smtpSet", t.smtp != nil)
+	}
+	if t.exists {
+		// The password just opened the mailbox, so it is the mailbox's
+		// password now, even if it was changed outside Imapio since the
+		// last sign-in.
+		if err := s.refreshPassword(ctx, user.ID, t.primary, t.imap.username, password, t.smtp != nil); err != nil {
+			return User{}, fmt.Errorf("refresh password: %w", err)
+		}
 	}
 
 	// Only a User without an address gets this one: a User found by host
@@ -1594,6 +1615,114 @@ func (s *service) UpdateCredentials(ctx context.Context, userID string, accountI
 		s.closeConnections(ctx, "update credentials", func() error { return s.closer.CloseAccount(ctx, accountID) })
 	}
 	return nil
+}
+
+// mailPasswordLimit counts refused passwords per account on
+// ChangeMailPassword: each is a failed login at the mail server, which may
+// ban Imapio's address after too many.
+var mailPasswordLimit = config.Limit{Attempts: 5, Window: 15 * time.Minute}
+
+// ChangeMailPassword implements Service.ChangeMailPassword.
+func (s *service) ChangeMailPassword(ctx context.Context, userID string, accountID string, password string) error {
+	if err := ctx.Err(); err != nil {
+		return err
+	}
+	stored, err := s.store.GetMailAccount(ctx, userID, accountID)
+	if err != nil {
+		return fmt.Errorf("auth: change mail password: %w", err)
+	}
+	// After the ownership check, so nobody can use up another person's
+	// tries. The attempt counts as refused unless it is handed back below.
+	attempt, wait, ok := s.mailPasswordLimit.Acquire("account:" + accountID)
+	if !ok {
+		return s.tooManyAttempts(ctx, "mail-password", "", wait)
+	}
+	err = s.connectIMAP(ctx, imap.SessionConfig{
+		AccountID: accountID,
+		Host:      stored.IMAPHost,
+		Port:      stored.IMAPPort,
+		TLSMode:   stored.IMAPTLSMode,
+		Username:  stored.IMAPUsername,
+		Secret:    password,
+		Dial:      s.dial(stored.IMAPHost),
+	})
+	if err != nil {
+		if ctxErr := ctx.Err(); ctxErr != nil {
+			attempt.Release()
+			return ctxErr
+		}
+		var unavailable *imap.ErrUnavailable
+		if errors.As(err, &unavailable) {
+			attempt.Release()
+			return err
+		}
+		slog.Default().InfoContext(ctx, "auth: mail password refused by the mail server", "accountID", accountID, "error", err)
+		return ErrInvalidCredentials
+	}
+	attempt.Release()
+	if err := s.refreshPassword(ctx, userID, stored, stored.IMAPUsername, password, false); err != nil {
+		return fmt.Errorf("auth: change mail password: %w", err)
+	}
+	return nil
+}
+
+// refreshPassword stores password, which the mail server just accepted for
+// account's IMAP login as imapUsername, as the account's IMAP password, and
+// as its SMTP and ManageSieve password where those log in with the same
+// username (a different username is a different password, which this
+// login says nothing about). smtpStored means the caller already wrote the
+// SMTP password. The account's status becomes ok. Nothing is written when
+// the stored password already matched and the status is ok.
+//
+// Kept-open connections still hold the old password, so they are closed
+// after any write; they reconnect with the new one on the next request.
+func (s *service) refreshPassword(ctx context.Context, userID string, account MailAccount, imapUsername, password string, smtpStored bool) error {
+	current, err := s.encryptor.Decrypt(account.IMAPSecretEncrypted)
+	if err != nil {
+		// Unreadable (say, under an earlier key): the accepted password
+		// replaces it.
+		slog.Default().WarnContext(ctx, "auth: stored IMAP password unreadable; replacing it", "accountID", account.ID, "error", err)
+	}
+	if err == nil && subtle.ConstantTimeCompare(current, []byte(password)) == 1 {
+		if account.CredentialStatus != CredentialStatusNeedsUpdate {
+			return nil
+		}
+		if err := s.store.SetMailAccountCredentialStatus(ctx, userID, account.ID, CredentialStatusOK); err != nil {
+			return fmt.Errorf("set credential status: %w", err)
+		}
+		s.closeAccountConnections(ctx, account.ID)
+		return nil
+	}
+
+	update := MailAccount{CredentialStatus: CredentialStatusOK}
+	if update.IMAPSecretEncrypted, err = s.encryptor.Encrypt([]byte(password)); err != nil {
+		return fmt.Errorf("encrypt imap secret: %w", err)
+	}
+	if !smtpStored && account.SMTPUsername != nil && *account.SMTPUsername == imapUsername {
+		if update.SMTPSecretEncrypted, err = s.encryptor.Encrypt([]byte(password)); err != nil {
+			return fmt.Errorf("encrypt smtp secret: %w", err)
+		}
+	}
+	if account.SieveUsername != nil && *account.SieveUsername == imapUsername {
+		if update.SieveSecretEncrypted, err = s.encryptor.Encrypt([]byte(password)); err != nil {
+			return fmt.Errorf("encrypt sieve secret: %w", err)
+		}
+	}
+	if err := s.store.UpdateMailAccountCredentials(ctx, userID, account.ID, update); err != nil {
+		return fmt.Errorf("store password: %w", err)
+	}
+	slog.Default().InfoContext(ctx, "auth: stored the mail password the mail server accepted", "accountID", account.ID,
+		"smtp", update.SMTPSecretEncrypted != nil, "sieve", update.SieveSecretEncrypted != nil)
+	s.closeAccountConnections(ctx, account.ID)
+	return nil
+}
+
+// closeAccountConnections closes accountID's kept-open connections, when
+// there is a closer.
+func (s *service) closeAccountConnections(ctx context.Context, accountID string) {
+	if s.closer != nil {
+		s.closeConnections(ctx, "password changed", func() error { return s.closer.CloseAccount(ctx, accountID) })
+	}
 }
 
 // twoFactorAccountName resolves the display name (typically the primary
