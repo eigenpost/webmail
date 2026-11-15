@@ -1,23 +1,29 @@
 /**
- * Where an account's mail would be when its mail server no longer takes the stored
- * password (it was changed elsewhere): the new password, tried at the mail server and
- * stored when it works. The pane keeps its bar, so its line meets its neighbours' and
- * phones keep the Menu button to reach other accounts.
+ * What an account shows when its mail server no longer takes the stored password (it was
+ * changed elsewhere). With the password refused there's no mail, no folders and no sending, so
+ * it stands alone, like the sign-in page and built the same way: the new password, tried at the
+ * mail server and stored when it works, and the ways out: another account, or signing out.
  */
-import { useId, useState, type FormEvent, type ReactNode } from 'react'
+import { useEffect, useId, useState, type FormEvent } from 'react'
+import { AuthShell } from '@/components/auth-shell'
 import { Button } from '@/components/ui/button'
-import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card'
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from '@/components/ui/dropdown-menu'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
-import { ApiError, updateAccountPassword } from '@/lib/api'
+import { Notice } from '@/components/ui/notice'
+import { Separator } from '@/components/ui/separator'
+import { useAccountSwitch } from '@/context/account-switch-context'
+import { useSession } from '@/hooks/use-session'
+import { accountAddress } from '@/lib/account-address'
+import { ApiError, logout, updateAccountPassword } from '@/lib/api'
+import type { AccountListItem } from '@/lib/api-types'
+import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
 export interface AccountPasswordCardProps {
   accountId: string
   address: string
-  /** The pane bar's title (the open folder's name). */
-  title: string
-  /** The phone's Menu button, as the list's own bar has it. */
-  menuButton?: ReactNode
+  /** The person's other accounts, from the list the mail screen already holds. */
+  otherAccounts: AccountListItem[]
   /** The mail server took the password. */
   onUpdated: () => void
 }
@@ -26,24 +32,36 @@ function errorText(err: unknown): string {
   if (err instanceof ApiError) {
     if (err.code === 'invalid_credentials') return 'Wrong password'
     if (err.code === 'imap_unavailable') return 'Mail server unreachable'
-    if (err.code === 'too_many_attempts') return 'Too many tries. Try again later.'
-    return err.message || 'Something went wrong'
+    if (err.code === 'too_many_attempts') return tooManyAttemptsText(err.retryAfterSeconds)
   }
   // `fetch` got no answer: Imapio itself is down or the device is offline.
   if (err instanceof TypeError) return 'Server unreachable'
-  return err instanceof Error ? err.message : 'Something went wrong'
+  console.error('Password update failed', err)
+  return 'Sign-in failed'
 }
 
-export function AccountPasswordCard({ accountId, address, title, menuButton, onUpdated }: AccountPasswordCardProps) {
+export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdated }: AccountPasswordCardProps) {
   const [password, setPassword] = useState('')
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
-  const fieldId = useId()
-  const errorId = useId()
+  // While the server refuses more tries, Sign in stays off until the time it gave has passed.
+  const [lockedUntil, setLockedUntil] = useState<number | null>(null)
+  const [signingOut, setSigningOut] = useState(false)
+  const formId = useId()
+  const { requestAccountSwitch } = useAccountSwitch()
+  const { setUnauthenticated } = useSession()
+
+  useEffect(() => {
+    if (lockedUntil === null) return
+    const timer = window.setTimeout(() => setLockedUntil(null), Math.max(0, lockedUntil - Date.now()))
+    return () => window.clearTimeout(timer)
+  }, [lockedUntil])
+
+  const busy = pending || signingOut
 
   async function submit(event: FormEvent) {
     event.preventDefault()
-    if (pending || password === '') return
+    if (busy || lockedUntil !== null || password === '') return
     setPending(true)
     setError(null)
     try {
@@ -51,49 +69,83 @@ export function AccountPasswordCard({ accountId, address, title, menuButton, onU
       onUpdated()
     } catch (err) {
       setError(errorText(err))
+      if (err instanceof ApiError && err.code === 'too_many_attempts') {
+        setLockedUntil(Date.now() + Math.max(1, err.retryAfterSeconds ?? 60) * 1000)
+      }
       setPending(false)
     }
   }
 
+  async function signOut() {
+    setSigningOut(true)
+    try {
+      await logout()
+    } catch (err) {
+      // Signed out here regardless: a failed request must not leave the session usable.
+      console.warn('Sign-out request failed; signed out locally', err)
+    } finally {
+      setUnauthenticated()
+    }
+  }
+
   return (
-    <div className="flex h-full min-h-0 flex-col">
-      <div className="flex h-pane-bar min-w-0 shrink-0 items-center gap-1 border-b px-3">
-        {menuButton}
-        <h2 className="min-w-0 flex-1 truncate pl-1 text-sm font-semibold">{title}</h2>
+    <AuthShell title="Password changed">
+      {error !== null && (
+        <Notice tone="danger" className="mb-4">
+          {error}
+        </Notice>
+      )}
+      <form id={formId} className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${formId}-email`}>Email</Label>
+          {/* Read-only, but a real field: password managers pair the new password with it. */}
+          <Input id={`${formId}-email`} type="email" value={address} readOnly autoComplete="username" />
+        </div>
+        <div className="flex flex-col gap-1.5">
+          <Label htmlFor={`${formId}-password`}>Password</Label>
+          <Input
+            id={`${formId}-password`}
+            type="password"
+            required
+            autoComplete="current-password"
+            autoFocus
+            value={password}
+            onChange={(event) => {
+              setPassword(event.target.value)
+              // A lockout keeps its message: it says why Sign in is off.
+              if (lockedUntil === null) setError(null)
+            }}
+            disabled={busy}
+          />
+        </div>
+        <Button type="submit" className="mt-2 w-full" disabled={busy || lockedUntil !== null}>
+          {pending ? 'Signing in…' : 'Sign in'}
+        </Button>
+      </form>
+      <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
+        <Separator className="flex-1" />
+        or
+        <Separator className="flex-1" />
       </div>
-      <div className="min-h-0 flex-1 overflow-y-auto px-3 pt-3 pb-6">
-        <Card className="mx-auto mt-[8vh] w-full max-w-sm">
-          <CardHeader>
-            <CardTitle className="wrap-break-word text-balance">
-              The password for <span className="font-semibold">{address}</span> changed
-            </CardTitle>
-          </CardHeader>
-          <CardContent>
-            <form className="flex flex-col gap-4" onSubmit={(event) => void submit(event)} noValidate>
-              <div className="flex flex-col gap-2">
-                <Label htmlFor={fieldId}>Password</Label>
-                <Input
-                  id={fieldId}
-                  type="password"
-                  autoComplete="current-password"
-                  value={password}
-                  onChange={(event) => setPassword(event.target.value)}
-                  aria-invalid={error !== null ? true : undefined}
-                  aria-describedby={error !== null ? errorId : undefined}
-                />
-                {error !== null && (
-                  <p id={errorId} role="alert" className="text-sm text-destructive">
-                    {error}
-                  </p>
-                )}
-              </div>
-              <Button type="submit" className="w-full" disabled={pending || password === ''}>
-                {pending ? 'Signing in…' : 'Sign in'}
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
+      <div className="flex gap-2">
+        {otherAccounts.length > 0 && (
+          <DropdownMenu>
+            <DropdownMenuTrigger render={<Button type="button" variant="outline" className="flex-1" disabled={busy} />}>
+              Switch account
+            </DropdownMenuTrigger>
+            <DropdownMenuContent align="start" className="w-auto min-w-(--anchor-width)">
+              {otherAccounts.map((account) => (
+                <DropdownMenuItem key={account.id} onClick={() => requestAccountSwitch(account.id)}>
+                  {accountAddress(account)}
+                </DropdownMenuItem>
+              ))}
+            </DropdownMenuContent>
+          </DropdownMenu>
+        )}
+        <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => void signOut()}>
+          {signingOut ? 'Signing out…' : 'Sign out'}
+        </Button>
       </div>
-    </div>
+    </AuthShell>
   )
 }

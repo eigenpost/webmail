@@ -65,7 +65,7 @@ import {
   setConnectionReporter,
   setMessageFlags,
 } from '@/lib/api'
-import { folderDisplayName, folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
+import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadFailureCode } from '@/lib/load-failure'
 import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
@@ -1471,9 +1471,8 @@ function MailboxView({
     : hasOpenMessage && !needsPassword
       ? 'message'
       : 'list'
-  // The password card lives in the list's place, so it shows whatever pane a phone was on.
-  const listShown = !singlePane || pane === 'list' || needsPassword
-  const mainShown = (!singlePane || pane !== 'list') && !needsPassword
+  const listShown = !singlePane || pane === 'list'
+  const mainShown = !singlePane || pane !== 'list'
   // The list's Menu (phones); the message view has Back instead.
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label="Menu" /> : undefined
   // Phones have no rail: Compose floats over the list pane.
@@ -1505,6 +1504,21 @@ function MailboxView({
     onPreviousMessage: (held) => stepMessage(-1, held),
     onEscape: handleEscape,
   })
+
+  // A refused password leaves nothing to show: no folders, no mail, no sending. The account's
+  // screen is the password and the ways out, on its own like the sign-in page.
+  if (needsPassword) {
+    return (
+      <AccountSwitchContext value={requestAccountSwitch}>
+        <AccountPasswordCard
+          accountId={accountId}
+          address={accountAddress(shownAccount)}
+          otherAccounts={(accounts ?? []).filter((account) => account.id !== accountId)}
+          onUpdated={handlePasswordTaken}
+        />
+      </AccountSwitchContext>
+    )
+  }
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
@@ -1565,33 +1579,19 @@ function MailboxView({
               keeps its live state and its scroll offset for Back. */}
           <div
             ref={mailRef}
-            className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', (singlePane || needsPassword) && 'grid-cols-1')}
-            // While the account's password is refused there's no mail to list or read: the card
-            // takes the whole mail area instead of the list's column.
-            style={singlePane || needsPassword ? undefined : { gridTemplateColumns: `${listWidth}px minmax(0, 1fr)` }}
+            className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', singlePane && 'grid-cols-1')}
+            style={singlePane ? undefined : { gridTemplateColumns: `${listWidth}px minmax(0, 1fr)` }}
           >
             <section
               inert={!listShown}
               className={cn(
                 'relative flex min-h-0 min-w-0 flex-col',
-                singlePane ? 'col-start-1 row-start-1' : !needsPassword && 'border-r',
+                singlePane ? 'col-start-1 row-start-1' : 'border-r',
                 !listShown && 'invisible',
               )}
             >
               <div className="min-h-0 flex-1">
-              {needsPassword ? (
-                <AccountPasswordCard
-                  accountId={accountId}
-                  address={accountAddress(shownAccount)}
-                  title={folderDisplayName(
-                    selectedFolder,
-                    folderRole(selectedFolder, folders?.find((f) => f.name === selectedFolder)?.attributes ?? []),
-                  )}
-                  menuButton={menuButton}
-                  onUpdated={handlePasswordTaken}
-                />
-              ) : (
-              <MessageList
+              {              <MessageList
                 ref={messageListRef}
                 accountId={accountId}
                 folder={selectedFolder}
@@ -1632,9 +1632,9 @@ function MailboxView({
                 conversations={listGroups}
                 ownAddresses={ownAddresses}
               />
-              )}
+              }
               </div>
-              {!singlePane && !needsPassword && (
+              {!singlePane && (
                 <ResizeHandle
                   aria-label="Resize message list"
                   value={listWidth}
@@ -1659,7 +1659,6 @@ function MailboxView({
                 'relative flex min-h-0 min-w-0 flex-col',
                 singlePane && 'col-start-1 row-start-1',
                 !mainShown && 'invisible',
-                needsPassword && 'hidden',
               )}
             >
               <div
@@ -1673,7 +1672,7 @@ function MailboxView({
                   messageTile && 'overflow-hidden rounded-lg border',
                 )}
               >
-                {needsPassword ? null : conversationPane ? (
+                {conversationPane ? (
                   <ConversationView
                     ref={messageViewRef}
                     accountId={accountId}
