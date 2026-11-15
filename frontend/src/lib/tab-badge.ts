@@ -53,7 +53,8 @@ function drawBadge(image: HTMLImageElement, total: number): string | null {
   context.font = `bold ${text.length > 1 ? 26 : 30}px system-ui, sans-serif`
   const width = Math.max(height, context.measureText(text).width + 14)
   const x = SIZE - width
-  const y = SIZE - height
+  // Top right, where app icons carry their unread count.
+  const y = 0
   const radius = height / 2
   context.fillStyle = BADGE_FILL
   context.beginPath()
