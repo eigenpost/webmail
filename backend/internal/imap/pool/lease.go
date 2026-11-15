@@ -321,6 +321,17 @@ func (l *Lease) SpecialFolders(ctx context.Context) (map[imap.SpecialFolder]stri
 	return v, err
 }
 
+func (l *Lease) SilentFolders(ctx context.Context) ([]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.SilentFolders(c.ctx)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
 func (l *Lease) PermanentFlags(ctx context.Context, folder string) ([]string, error) {
 	c, err := l.begin(ctx)
 	if err != nil {

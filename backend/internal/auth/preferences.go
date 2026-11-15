@@ -81,7 +81,8 @@ var preferenceRules = map[string]preferenceRule{
 	"conversations":      jsonBoolean(),
 	// How new mail shows, and how much of it, for every account alike: the browser shows it, the
 	// server only keeps the choice.
-	"notifyStyle":   oneOf("system", "banner", "both", "badge"),
+	"notifySystem":  jsonBoolean(),
+	"notifyBanner":  jsonBoolean(),
 	"notifyDetail":  oneOf("full", "sender", "none"),
 	"notifications": jsonBoolean(),
 	"notifySound":   jsonBoolean(),

@@ -97,7 +97,7 @@ type OffData struct{}
 type NotifyAccount struct {
 	Config imap.SessionConfig
 	// Folders are the folders the person wants to hear about, by server
-	// name, before the hub drops Spam, Trash, Sent and Drafts.
+	// name, before the hub drops the folders that never notify.
 	Folders []string
 }
 
@@ -744,7 +744,7 @@ func (w *accountNotifier) run(ctx context.Context) {
 		release  func() // the Inbox hold, nil when none
 		cfg      imap.SessionConfig
 		chosen   []string
-		roles    map[string]bool         // Spam, Trash, Sent and Drafts by name; nil until read
+		roles    map[string]bool         // folders that never notify, by name; nil until read
 		gone     = make(map[string]bool) // chosen folders the server says don't exist
 		refused  bool                    // the credentials were refused: wait for new ones
 		mayEvict = true                  // a first hold may end another watch; a retry may not
@@ -853,14 +853,14 @@ func (w *accountNotifier) round(ctx context.Context, cfg imap.SessionConfig, cho
 	}()
 
 	if *roles == nil && slices.ContainsFunc(chosen, func(f string) bool { return f != "INBOX" }) {
-		special, err := lease.SpecialFolders(ctx)
+		silent, err := lease.SilentFolders(ctx)
 		if err != nil {
 			if ctx.Err() == nil {
 				h.logger.Debug("live: notifier: reading folder roles failed", "accountID", w.accountID, "error", err)
 			}
 		} else {
-			found := make(map[string]bool, len(special))
-			for _, name := range special {
+			found := make(map[string]bool, len(silent))
+			for _, name := range silent {
 				found[name] = true
 			}
 			*roles = found
@@ -888,7 +888,8 @@ func (w *accountNotifier) round(ctx context.Context, cfg imap.SessionConfig, cho
 }
 
 // watchedFolders is chosen without the folders that never notify (Spam,
-// Trash, Sent, Drafts; all but the Inbox while the roles are unknown) and
+// Trash, Sent, Drafts, and All mail, Starred and Important; all but the Inbox
+// while the roles are unknown) and
 // those that are gone.
 func watchedFolders(chosen []string, roles, gone map[string]bool) []string {
 	out := make([]string, 0, len(chosen))
