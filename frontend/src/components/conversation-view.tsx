@@ -862,7 +862,7 @@ export function ConversationView({
         : error?.code === 'imap_unavailable'
           ? 'Server unreachable'
           : error?.code === 'reauth_required'
-            ? 'Sign in again'
+            ? 'Password changed'
             : error?.code === 'not_found'
               ? 'Message not found'
               : 'Something went wrong loading this message.'

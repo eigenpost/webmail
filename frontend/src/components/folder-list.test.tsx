@@ -155,10 +155,10 @@ describe('FolderList', () => {
     expect(screen.getByText(/^Server unreachable$/)).toBeInTheDocument()
   })
 
-  it('renders a distinct message for reauth_required', () => {
+  it('shows no error line for reauth_required (the mail screen shows its password card)', () => {
     renderFolderList({ error: new ApiError({ status: 409, code: 'reauth_required', message: 'x' }) })
 
-    expect(screen.getByText(/sign in again/i)).toBeInTheDocument()
+    expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
   it('renders a generic fallback for unknown/other errors', () => {
@@ -166,7 +166,7 @@ describe('FolderList', () => {
 
     expect(screen.getByText(/something went wrong/i)).toBeInTheDocument()
     expect(screen.queryByText(/^Server unreachable$/)).not.toBeInTheDocument()
-    expect(screen.queryByText(/sign in again/i)).not.toBeInTheDocument()
+    expect(screen.queryByText(/password changed/i)).not.toBeInTheDocument()
   })
 })
 

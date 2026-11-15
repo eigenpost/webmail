@@ -1188,7 +1188,7 @@ describe('MessageView', () => {
       fireEvent.click(screen.getByRole('button', { name: 'More' }))
       fireEvent.click(await screen.findByRole('menuitem', { name: 'Mark as unread' }))
 
-      await waitFor(() => expect(screen.getByText(/sign in again/i)).toBeInTheDocument())
+      await waitFor(() => expect(screen.getByText(/password changed/i)).toBeInTheDocument())
     })
   })
 

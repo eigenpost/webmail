@@ -19,7 +19,7 @@ export function describeActionError(err: unknown): string {
       case 'imap_unavailable':
         return 'Server unreachable'
       case 'reauth_required':
-        return 'Sign in again'
+        return 'Password changed'
       case 'not_found':
         return 'Message not found'
       case 'uid_validity_changed':
@@ -40,7 +40,7 @@ export function describeSearchError(err: unknown): string {
       case 'imap_unavailable':
         return 'Server unreachable'
       case 'reauth_required':
-        return 'Sign in again'
+        return 'Password changed'
       case 'unsupported_extension':
         return 'Search is not supported by this mail server.'
       default:

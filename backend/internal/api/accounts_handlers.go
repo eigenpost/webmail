@@ -7,12 +7,14 @@ import (
 
 	"github.com/imapio/imapio/backend/internal/auth"
 	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/imap"
 )
 
 // NewAccountsHandlers builds an http.Handler serving the account-management
 // endpoints from contracts/auth-api.md: GET/POST /api/v1/accounts,
-// DELETE /api/v1/accounts/{accountID}, and
-// PUT /api/v1/accounts/{accountID}/credentials. Every handler requires an
+// DELETE /api/v1/accounts/{accountID},
+// PUT /api/v1/accounts/{accountID}/credentials and
+// PUT /api/v1/accounts/{accountID}/password. Every handler requires an
 // authenticated caller (UserFromContext, set by RequireAccessToken -- see
 // cmd/server/main.go's wiring, tasks.md T027/T033); userID scoping for all
 // four is enforced by auth.Service itself, not
@@ -31,6 +33,7 @@ func NewAccountsHandlers(service auth.Service, opts ...AccountsOption) http.Hand
 	mux.HandleFunc("POST /api/v1/accounts", handleAddAccount(service))
 	mux.HandleFunc("DELETE /api/v1/accounts/{accountID}", afterSuccess(handleRemoveAccount(service), o.changed))
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/credentials", afterSuccess(handleUpdateCredentials(service), o.changed))
+	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/password", afterSuccess(handleChangeMailPassword(service), o.changed))
 	mux.HandleFunc("PUT /api/v1/accounts/{accountID}/signature-defaults", handleSetSignatureDefaults(service))
 
 	return mux
@@ -443,6 +446,48 @@ func handleUpdateCredentials(service auth.Service) http.HandlerFunc {
 		}
 
 		w.WriteHeader(http.StatusNoContent)
+	}
+}
+
+// handleChangeMailPassword serves PUT /api/v1/accounts/{accountID}/password:
+// the account's new mailbox password, after it was changed outside
+// Imapio. The password is never logged or echoed.
+func handleChangeMailPassword(service auth.Service) http.HandlerFunc {
+	return func(w http.ResponseWriter, r *http.Request) {
+		user, ok := UserFromContext(r.Context())
+		if !ok {
+			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
+			return
+		}
+
+		var body struct {
+			Password string `json:"password"`
+		}
+		if !decodeJSON(w, r, &body, invalidRequestBody) {
+			return
+		}
+		if body.Password == "" {
+			writeJSON(w, http.StatusBadRequest, map[string]any{"error": "invalid_request", "message": "password is required"})
+			return
+		}
+
+		err := service.ChangeMailPassword(r.Context(), user.ID, r.PathValue("accountID"), body.Password)
+		var unavailable *imap.ErrUnavailable
+		var tooMany *auth.ErrTooManyAttempts
+		switch {
+		case err == nil:
+			w.WriteHeader(http.StatusNoContent)
+		case errors.As(err, &tooMany):
+			writeTooManyAttempts(w, tooMany)
+		case errors.Is(err, auth.ErrInvalidCredentials):
+			writeJSON(w, http.StatusUnprocessableEntity, map[string]any{"error": "invalid_credentials", "message": "The mail server refused the password"})
+		case errors.As(err, &unavailable):
+			writeMailError(w, r, http.StatusBadGateway, "imap_unavailable", msgMailUnavailable, err)
+		case errors.Is(err, auth.ErrMailAccountNotFound):
+			writeJSON(w, http.StatusNotFound, map[string]any{"error": "not_found", "message": "account not found"})
+		default:
+			writeInternalError(w, r, err)
+		}
 	}
 }
 

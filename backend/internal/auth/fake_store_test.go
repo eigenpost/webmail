@@ -349,7 +349,7 @@ func (f *fakeStore) GetMailAccount(ctx context.Context, ownerUserID string, acco
 
 	a, ok := f.mailAccounts[accountID]
 	if !ok || a.OwnerUserID != ownerUserID {
-		return MailAccount{}, fmt.Errorf("auth: fakeStore: mail account %q not found for user %q", accountID, ownerUserID)
+		return MailAccount{}, fmt.Errorf("auth: fakeStore: mail account %q of user %q: %w", accountID, ownerUserID, ErrMailAccountNotFound)
 	}
 	return a, nil
 }

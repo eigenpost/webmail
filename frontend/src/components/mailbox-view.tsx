@@ -46,7 +46,8 @@ import { MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useShowShortcuts } from '@/context/shortcuts-context'
-import { useAccounts } from '@/hooks/use-accounts'
+import { refreshAccounts, useAccounts } from '@/hooks/use-accounts'
+import { AccountPasswordCard } from '@/components/account-password-card'
 import { useFolders } from '@/hooks/use-folders'
 import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
@@ -64,6 +65,7 @@ import {
   setMessageFlags,
 } from '@/lib/api'
 import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
+import { loadFailureCode } from '@/lib/load-failure'
 import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { sameOpener } from '@/lib/compose-opener'
@@ -176,7 +178,9 @@ function MailboxView({
   // accounts' reports are ignored.
   useEffect(() => {
     setConnectionReporter((report) => {
-      if (report.accountId === accountId) setMailDown(report.kind === 'unavailable')
+      if (report.accountId !== accountId) return
+      if (report.kind === 'refused') setListRefused(true)
+      else setMailDown(report.kind === 'unavailable')
     })
     return () => setConnectionReporter(null)
   }, [accountId, setMailDown])
@@ -203,6 +207,9 @@ function MailboxView({
   const selectedKey = selectedMessage ? keyOf(selectedMessage) : null
   // The message the URL names couldn't be opened: what the pane says instead.
   const [missingMessage, setMissingMessage] = useState<string | null>(null)
+  // A mail request of this account answered that the server refused its stored password.
+  // Cleared once a new password is taken.
+  const [listRefused, setListRefused] = useState(false)
   // Open composes: windows on desktop (at most MAX_COMPOSE), the one
   // in front filling the content area below 1024 px. Each keeps its place in this
   // array while open, so its editor never remounts; `z` orders the windows.
@@ -334,7 +341,8 @@ function MailboxView({
         if (cancelled) return
         console.warn('Opening the message in the URL failed', err)
         answered = true
-        if (!painted) setMissingMessage(openErrorText(err))
+        if (isReauthRequired(err)) setListRefused(true)
+        else if (!painted) setMissingMessage(openErrorText(err))
       })
     return () => {
       cancelled = true
@@ -551,6 +559,29 @@ function MailboxView({
     setFolderCounts,
   } = useFolders(accountId)
 
+  // The account's password changed at the mail server: one card where its mail would be.
+  // Known from the account list (`needs_update`) or from a request that answered
+  // `reauth_required`. Once a new password is taken, the account list and folder error
+  // seen at that moment are stale until their refetch answers, so they don't count.
+  const shownAccount = accounts?.find((account) => account.id === accountId)
+  const [passwordTaken, setPasswordTaken] = useState<{
+    accounts: AccountListItem[] | null
+    foldersError: Error | null
+  } | null>(null)
+  const needsPassword =
+    shownAccount !== undefined &&
+    ((shownAccount.credentialStatus === 'needs_update' && accounts !== passwordTaken?.accounts) ||
+      (isReauthRequired(foldersError) && foldersError !== passwordTaken?.foldersError) ||
+      listRefused)
+
+  function handlePasswordTaken() {
+    setPasswordTaken({ accounts, foldersError })
+    setListRefused(false)
+    setMissingMessage(null)
+    refreshAccounts()
+    refetchFolders()
+  }
+
   // Conversations: the list groups replies when the setting is on and the
   // folder is not Drafts, Trash or Spam; the pane then opens a message with its
   // conversation. Search lists messages, but a result opens its conversation too (spec
@@ -648,7 +679,8 @@ function MailboxView({
   })
   useEffect(() => registerMailOpener((target) => openFromOutsideRef.current(target)), [])
 
-  const live = useLiveFolder(accountId, selectedFolder, {
+  // No live stream while the password is refused; it starts again once one is taken.
+  const live = useLiveFolder(accountId, needsPassword ? null : selectedFolder, {
     onInsert: (rows, uidValidity) => {
       messageListRef.current?.applyLive.insert(rows, uidValidity)
       refreshConversation()
@@ -1441,7 +1473,12 @@ function MailboxView({
     }
   }
   // The one pane shown when single-pane; otherwise list and pane both show.
-  const pane: 'list' | 'message' | 'compose' = composeFillsPane ? 'compose' : hasOpenMessage ? 'message' : 'list'
+  // While the password card shows, it is the one pane: the reading pane stays empty.
+  const pane: 'list' | 'message' | 'compose' = composeFillsPane
+    ? 'compose'
+    : hasOpenMessage && !needsPassword
+      ? 'message'
+      : 'list'
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
   // The list's Menu (phones); the message view has Back instead.
@@ -1475,6 +1512,21 @@ function MailboxView({
     onPreviousMessage: (held) => stepMessage(-1, held),
     onEscape: handleEscape,
   })
+
+  // A refused password leaves nothing to show: no folders, no mail, no sending. The account's
+  // screen is the password and the ways out, on its own like the sign-in page.
+  if (needsPassword) {
+    return (
+      <AccountSwitchContext value={requestAccountSwitch}>
+        <AccountPasswordCard
+          accountId={accountId}
+          address={accountAddress(shownAccount)}
+          otherAccounts={(accounts ?? []).filter((account) => account.id !== accountId)}
+          onUpdated={handlePasswordTaken}
+        />
+      </AccountSwitchContext>
+    )
+  }
 
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
@@ -1547,7 +1599,7 @@ function MailboxView({
               )}
             >
               <div className="min-h-0 flex-1">
-              <MessageList
+              {              <MessageList
                 ref={messageListRef}
                 accountId={accountId}
                 folder={selectedFolder}
@@ -1589,6 +1641,7 @@ function MailboxView({
                 conversations={listGroups}
                 ownAddresses={ownAddresses}
               />
+              }
               </div>
               {!singlePane && (
                 <ResizeHandle
@@ -1927,7 +1980,6 @@ const MESSAGE_NOT_FOUND = 'Message not found'
 function openErrorText(err: unknown): string {
   if (err instanceof ApiError && err.code === 'not_found') return MESSAGE_NOT_FOUND
   if (err instanceof ApiError && err.code === 'imap_unavailable') return 'Server unreachable'
-  if (err instanceof ApiError && err.code === 'reauth_required') return 'Sign in again'
   return 'Message not loaded'
 }
 
@@ -1944,4 +1996,9 @@ function nextStillListed(
   const kept = startOrder.filter((row) => keyOf(row) === key || current.has(keyOf(row)))
   const next = nextAfterRemoval(kept, new Set([key]), key, afterMove)
   return next ? (current.get(keyOf(next)) ?? null) : null
+}
+
+/** The mail server refused the account's stored password. */
+function isReauthRequired(err: unknown): boolean {
+  return loadFailureCode(err) === 'reauth_required'
 }

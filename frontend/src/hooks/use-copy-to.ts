@@ -15,7 +15,7 @@ function describeCopyError(err: unknown): string {
       case 'imap_unavailable':
         return 'Server unreachable'
       case 'reauth_required':
-        return 'Sign in again'
+        return 'Password changed'
       case 'not_found':
         return 'Message not found'
       case 'uid_validity_changed':

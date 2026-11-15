@@ -14,7 +14,7 @@ function describe(err: unknown, fallback: string): string {
       case 'imap_unavailable':
         return 'Server unreachable'
       case 'reauth_required':
-        return 'Sign in again'
+        return 'Password changed'
       case 'not_found':
         return 'Folder not found'
       case 'uid_validity_changed':

@@ -346,7 +346,7 @@ describe('ComposeView', () => {
 
     renderCompose()
 
-    expectBottomMessage('alert', 'danger', 'Sign in again')
+    expectBottomMessage('alert', 'danger', 'Password changed')
   })
 
   it('reports other send failures with the server message as a danger bottom message', () => {

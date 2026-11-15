@@ -259,7 +259,7 @@ function sendErrorText(error: ApiError): string | null {
     case 'imap_unavailable':
       return 'Server unreachable'
     case 'reauth_required':
-      return 'Sign in again'
+      return 'Password changed'
     case 'smtp_not_configured':
       return 'No outgoing server'
     default:
