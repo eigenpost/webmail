@@ -692,13 +692,5 @@ func ownedAccountAddresses(w http.ResponseWriter, r *http.Request, service auth.
 		}
 		user.SignInAddress = stored.SignInAddress
 	}
-	own := map[string]bool{}
-	for _, a := range accounts {
-		if addr := accountAddress(user, a); addr != "" {
-			own[addr] = true
-		} else if strings.Contains(a.IMAPUsername, "@") {
-			own[strings.ToLower(a.IMAPUsername)] = true
-		}
-	}
-	return own, true
+	return OwnAddresses(user, accounts), true
 }

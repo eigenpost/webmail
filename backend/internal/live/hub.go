@@ -126,6 +126,12 @@ type Resolver func(ctx context.Context, userID, accountID string) (imap.SessionC
 // HubOption configures NewHub.
 type HubOption func(*Hub)
 
+// WithNotifySource lets the hub serve notification streams (notifier.go),
+// reading each user's choices from source.
+func WithNotifySource(source NotifySource) HubOption {
+	return func(h *Hub) { h.notifySource = source }
+}
+
 // WithResolver makes restarted watches use resolve's current settings
 // instead of the ones their first stream brought.
 func WithResolver(resolve Resolver) HubOption {
@@ -142,6 +148,8 @@ type Hub struct {
 	pool    Pool
 	logger  *slog.Logger
 	resolve Resolver
+	// notifySource is nil when the hub serves no notification streams.
+	notifySource NotifySource
 
 	// Tunables, replaced by tests.
 	idleRefresh time.Duration // re-issue IDLE this often (Gmail ends idles at ~10 min)
@@ -155,6 +163,8 @@ type Hub struct {
 	inboxEvery         time.Duration // inbox count poll while another folder is open
 	minBackoff         time.Duration // first wait between watch restarts
 	maxBackoff         time.Duration // cap between watch restarts (SC-010's 30 s)
+	notifyEvery        time.Duration // STATUS round of a notifier's folders without a watch
+	notifyBurst        time.Duration // arrivals this close together make one notification
 	now                func() time.Time
 
 	nextID atomic.Uint64
@@ -168,6 +178,9 @@ type Hub struct {
 	watches  map[string]*watch
 	inboxes  map[string]*inboxPoller
 	probers  map[string]*prober
+	// notifiers holds one notifier per user with a notification stream
+	// open, by user id.
+	notifiers map[string]*notifier
 }
 
 // NewHub returns a hub using p for its sessions.
@@ -196,12 +209,15 @@ func NewHub(cfg Config, p Pool, logger *slog.Logger, opts ...HubOption) *Hub {
 		inboxEvery:         30 * time.Second,
 		minBackoff:         time.Second,
 		maxBackoff:         10 * time.Second,
+		notifyEvery:        30 * time.Second,
+		notifyBurst:        2 * time.Second,
 		now:                time.Now,
 		ctx:                ctx,
 		cancel:             cancel,
 		watches:            make(map[string]*watch),
 		inboxes:            make(map[string]*inboxPoller),
 		probers:            make(map[string]*prober),
+		notifiers:          make(map[string]*notifier),
 	}
 	for _, opt := range opts {
 		opt(h)
@@ -224,12 +240,17 @@ func (h *Hub) Close() {
 // its credentials change or it is removed (specs/011 B13), so a watch never
 // reconnects with the old credentials.
 func (h *Hub) CloseAccount(ctx context.Context, accountID string) error {
-	return h.endWatches(ctx, func(w *watch) bool { return w.accountID == accountID })
+	err := h.endWatches(ctx, func(w *watch) bool { return w.accountID == accountID })
+	// A notifier watching the account reads its accounts again: the
+	// account is gone, or connects with its new credentials.
+	h.reloadNotifiers(func(n *notifier) bool { return n.watches(accountID) })
+	return err
 }
 
 // CloseUser ends every watch of userID's accounts, as CloseAccount does,
 // for logout.
 func (h *Hub) CloseUser(ctx context.Context, userID string) error {
+	h.endNotifier(userID)
 	return h.endWatches(ctx, func(w *watch) bool { return w.userID == userID })
 }
 
@@ -304,9 +325,15 @@ func (h *Hub) makeRoomLocked(accountID string) <-chan struct{} {
 	return victim.done
 }
 
-// evictBefore reports whether a should end before b: a watch without
-// streams before one with, then the longer unreferenced, then the older.
+// evictBefore reports whether a should end before b: a watch no notifier
+// holds before one a notifier holds, then a watch without streams before
+// one with, then the longer unreferenced, then the older. A notifier's
+// Inbox watch goes last because it is what makes new mail notify within
+// seconds; a folder on screen can reconnect.
 func evictBefore(a, b *watch) bool {
+	if (a.held == 0) != (b.held == 0) {
+		return a.held == 0
+	}
 	if (a.refs == 0) != (b.refs == 0) {
 		return a.refs == 0
 	}
@@ -415,13 +442,85 @@ func (h *Hub) Subscribe(ctx context.Context, userID string, cfg imap.SessionConf
 				w.mu.Lock()
 				if w.subs[sub] {
 					delete(w.subs, sub)
-					close(sub.ch)
+					sub.drop()
 				}
 				w.mu.Unlock()
 				h.unref(w)
 			})
 		},
 	}, nil
+}
+
+// holdWatch puts a notifier on folder's watch, starting the watch when
+// there is none: deliver gets every event the watch sends, and ended once
+// when the watch ends (or the account's credentials stop working, or it is
+// evicted). Unlike Subscribe it neither waits for the watch's first view
+// nor replays anything: a notifier uses the events only as a sign to look.
+// Without makeRoom it starts no watch when the account is at its cap, so a
+// notifier whose watch was evicted for a folder on screen does not evict
+// that one in turn. ok is false when nothing was held.
+func (h *Hub) holdWatch(userID string, cfg imap.SessionConfig, folder string, makeRoom bool, deliver func(e Event, ended bool)) (release func(), ok bool) {
+	key := cfg.AccountID + "\x00" + folder
+
+	h.mu.Lock()
+	if h.ctx.Err() != nil {
+		h.mu.Unlock()
+		return nil, false
+	}
+	w, exists := h.watches[key]
+	if !exists {
+		if !makeRoom && h.accountWatchesLocked(cfg.AccountID) >= h.pool.MaxWatches() {
+			h.mu.Unlock()
+			return nil, false
+		}
+		after := h.makeRoomLocked(cfg.AccountID)
+		w = h.newWatch(key, userID, cfg, folder, after)
+		h.watches[key] = w
+	}
+	w.refs++
+	w.held++
+	if w.stopTimer != nil {
+		w.stopTimer.Stop()
+		w.stopTimer = nil
+	}
+	h.mu.Unlock()
+
+	letGo := func() {
+		h.mu.Lock()
+		w.held--
+		h.mu.Unlock()
+		h.unref(w)
+	}
+	sub := &subscriber{deliver: deliver}
+	w.mu.Lock()
+	if w.ended {
+		w.mu.Unlock()
+		letGo()
+		return nil, false
+	}
+	w.subs[sub] = true
+	w.mu.Unlock()
+
+	var once sync.Once
+	return func() {
+		once.Do(func() {
+			w.mu.Lock()
+			delete(w.subs, sub)
+			w.mu.Unlock()
+			letGo()
+		})
+	}, true
+}
+
+// accountWatchesLocked counts accountID's watches. The caller holds h.mu.
+func (h *Hub) accountWatchesLocked(accountID string) int {
+	n := 0
+	for _, w := range h.watches {
+		if w.accountID == accountID {
+			n++
+		}
+	}
+	return n
 }
 
 // unref drops one stream's hold on w; the last one stops it after
@@ -461,8 +560,38 @@ func (h *Hub) WatchCount() int {
 	return len(h.watches)
 }
 
+// subscriber is one stream's place on a watch: a browser stream's channel,
+// or a notifier's deliver function (holdWatch).
 type subscriber struct {
 	ch chan Event
+	// deliver, when set, takes each event instead of ch, and is called once
+	// with ended true when the subscriber is dropped. It runs under the
+	// watch's lock, so it must not block or call back into the hub.
+	deliver func(e Event, ended bool)
+}
+
+// send gives e to sub, and reports false when sub must be dropped: a
+// channel too full to take it.
+func (sub *subscriber) send(e Event) bool {
+	if sub.deliver != nil {
+		sub.deliver(e, false)
+		return true
+	}
+	select {
+	case sub.ch <- e:
+		return true
+	default:
+		return false
+	}
+}
+
+// drop tells sub it gets nothing more.
+func (sub *subscriber) drop() {
+	if sub.deliver != nil {
+		sub.deliver(Event{}, true)
+		return
+	}
+	close(sub.ch)
 }
 
 // watch is one (account, folder) being watched.
@@ -483,8 +612,10 @@ type watch struct {
 	// wake ends a restart backoff early: the server answers again.
 	wake chan struct{}
 
-	// refs, unrefAt and stopTimer are guarded by h.mu.
+	// refs, held, unrefAt and stopTimer are guarded by h.mu. held counts
+	// the notifiers among refs.
 	refs      int
+	held      int
 	unrefAt   time.Time // when refs last dropped to 0
 	stopTimer *time.Timer
 
@@ -574,11 +705,9 @@ func (w *watch) emit(typ string, data any) {
 	e := Event{ID: w.h.nextID.Add(1), Type: typ, Data: data}
 	w.ring.add(e, w.h.now())
 	for sub := range w.subs {
-		select {
-		case sub.ch <- e:
-		default:
+		if !sub.send(e) {
 			delete(w.subs, sub)
-			close(sub.ch)
+			sub.drop()
 		}
 	}
 }
@@ -590,11 +719,9 @@ func (w *watch) broadcast(e Event) {
 	w.mu.Lock()
 	defer w.mu.Unlock()
 	for sub := range w.subs {
-		select {
-		case sub.ch <- e:
-		default:
+		if !sub.send(e) {
 			delete(w.subs, sub)
-			close(sub.ch)
+			sub.drop()
 		}
 	}
 }
@@ -665,7 +792,7 @@ func (w *watch) end(err error) {
 	w.ended, w.err = true, err
 	for sub := range w.subs {
 		delete(w.subs, sub)
-		close(sub.ch)
+		sub.drop()
 	}
 }
 
