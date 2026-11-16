@@ -114,14 +114,7 @@ func handleCorrespondents(service auth.Service, resolve ImapResolver, cache *Cor
 			}
 			user.SignInAddress = stored.SignInAddress
 		}
-		own := map[string]bool{}
-		for _, a := range accounts {
-			if addr := accountAddress(user, a); addr != "" {
-				own[addr] = true
-			} else if strings.Contains(a.IMAPUsername, "@") {
-				own[strings.ToLower(a.IMAPUsername)] = true
-			}
-		}
+		own := OwnAddresses(user, accounts)
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
 			var sent []imap.EnvelopeAddresses

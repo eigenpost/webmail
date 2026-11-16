@@ -321,6 +321,17 @@ func (l *Lease) SpecialFolders(ctx context.Context) (map[imap.SpecialFolder]stri
 	return v, err
 }
 
+func (l *Lease) SilentFolders(ctx context.Context) ([]string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	v, err := c.s.SilentFolders(c.ctx)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
 func (l *Lease) PermanentFlags(ctx context.Context, folder string) ([]string, error) {
 	c, err := l.begin(ctx)
 	if err != nil {
@@ -623,4 +634,30 @@ func (l *Lease) FolderStatus(ctx context.Context, folder string) (messages, unse
 	err = c.end(err)
 	l.check(err)
 	return messages, unseen, err
+}
+
+// FolderCounts is Session.FolderCounts: one STATUS with the counts and
+// UIDNEXT that tell a notifier mail arrived.
+func (l *Lease) FolderCounts(ctx context.Context, folder string) (imap.FolderCounts, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return imap.FolderCounts{}, err
+	}
+	v, err := c.s.FolderCounts(c.ctx, folder)
+	err = c.end(err)
+	l.check(err)
+	return v, err
+}
+
+// NewArrivals is Session.NewArrivals: the messages from fromUID up, as a
+// notification names them.
+func (l *Lease) NewArrivals(ctx context.Context, folder string, uidValidity, fromUID uint32, counts func(imap.Arrival) bool, keep int) (imap.Arrivals, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return imap.Arrivals{}, err
+	}
+	v, err := c.s.NewArrivals(c.ctx, folder, uidValidity, fromUID, counts, keep)
+	err = c.end(err)
+	l.check(err)
+	return v, err
 }

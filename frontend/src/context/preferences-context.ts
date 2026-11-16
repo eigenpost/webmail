@@ -15,6 +15,8 @@ export interface PreferencesValue {
   resetLayout: () => void
   /** Stores `accountId`'s folder order; `null` removes it. */
   setFolderOrder: (accountId: string, names: string[] | null) => void
+  /** Stores the folders `accountId` notifies for; `null` removes the choice (the Inbox again). */
+  setNotifyFolders: (accountId: string, names: string[] | null) => void
 }
 
 export const PreferencesContext = createContext<PreferencesValue | null>(null)

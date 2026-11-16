@@ -3,6 +3,7 @@ package api
 import (
 	"errors"
 	"net/http"
+	"strings"
 
 	"github.com/imapio/imapio/backend/internal/auth"
 	"github.com/imapio/imapio/backend/internal/config"
@@ -164,6 +165,21 @@ func accountAddress(user auth.User, a auth.AccountSummary) string {
 		return addr
 	}
 	return ""
+}
+
+// OwnAddresses is the person's own addresses, lower-cased: every account's
+// address, else its IMAP username when that has an "@". user's sign-in
+// address names the primary account.
+func OwnAddresses(user auth.User, accounts []auth.AccountSummary) map[string]bool {
+	own := map[string]bool{}
+	for _, a := range accounts {
+		if addr := accountAddress(user, a); addr != "" {
+			own[addr] = true
+		} else if strings.Contains(a.IMAPUsername, "@") {
+			own[strings.ToLower(a.IMAPUsername)] = true
+		}
+	}
+	return own
 }
 
 func hasPrimary(accounts []auth.AccountSummary) bool {

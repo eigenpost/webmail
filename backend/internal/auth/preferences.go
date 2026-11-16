@@ -79,6 +79,13 @@ var preferenceRules = map[string]preferenceRule{
 	"shortcuts":          jsonBoolean(),
 	"composeFormat":      oneOf("rich", "plain"),
 	"conversations":      jsonBoolean(),
+	// How new mail shows, and how much of it, for every account alike: the browser shows it, the
+	// server only keeps the choice.
+	"notifySystem":  jsonBoolean(),
+	"notifyBanner":  jsonBoolean(),
+	"notifyDetail":  oneOf("full", "sender", "none"),
+	"notifications": jsonBoolean(),
+	"notifySound":   jsonBoolean(),
 }
 
 // folderOrderPrefix starts one field per mail account, its id after the
@@ -86,14 +93,22 @@ var preferenceRules = map[string]preferenceRule{
 // account lets two devices sort two accounts without overwriting each other.
 const folderOrderPrefix = "folderOrder:"
 
-// ruleFor is field's rule: a known field's, or the folder order rule for any
-// field starting folderOrderPrefix.
+// NotifyFoldersPrefix starts one field per mail account, its id after the
+// colon: the folders whose new mail notifies the person. Absent means the
+// Inbox alone; an empty array means none.
+const NotifyFoldersPrefix = "notifyFolders:"
+
+// ruleFor is field's rule: a known field's, or the folder list rule for any
+// field starting folderOrderPrefix or NotifyFoldersPrefix.
 func ruleFor(field string) (preferenceRule, bool) {
 	if rule, known := preferenceRules[field]; known {
 		return rule, true
 	}
 	if strings.HasPrefix(field, folderOrderPrefix) && len(field) > len(folderOrderPrefix) {
 		return folderNames(500, 1000), true
+	}
+	if strings.HasPrefix(field, NotifyFoldersPrefix) && len(field) > len(NotifyFoldersPrefix) {
+		return folderNames(100, 1000), true
 	}
 	return nil, false
 }
@@ -292,4 +307,30 @@ func decodePreferences(data []byte) (Preferences, error) {
 		prefs[k] = json.RawMessage(compact.Bytes())
 	}
 	return prefs, nil
+}
+
+// Flag reports whether field holds true. Absent, false, or a value stored
+// before the field had a rule, is false.
+func (p Preferences) Flag(field string) bool {
+	return string(bytes.TrimSpace(p[field])) == "true"
+}
+
+// NotifyFolders returns the folders whose new mail notifies for accountID:
+// the Inbox alone until the person chooses, none for an empty list. A
+// value that isn't a list of names, stored before the field had a rule,
+// counts as not chosen.
+func (p Preferences) NotifyFolders(accountID string) []string {
+	inbox := []string{"INBOX"}
+	raw, ok := p[NotifyFoldersPrefix+accountID]
+	if !ok {
+		return inbox
+	}
+	var names []string
+	if err := json.Unmarshal(raw, &names); err != nil {
+		return inbox
+	}
+	if names == nil {
+		names = []string{}
+	}
+	return names
 }

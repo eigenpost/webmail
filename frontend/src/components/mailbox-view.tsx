@@ -11,6 +11,7 @@ import {
   
 } from 'react-router'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
+import { NotificationOffer } from '@/components/notification-offer'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
 import { BAR_HEIGHT, BAR_WIDTH, ComposeWindow } from '@/components/compose/compose-window'
@@ -52,8 +53,6 @@ import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { useLiveFolder } from '@/hooks/use-live-folder'
-import { useNewMailNotifications, type OpenMessageApi } from '@/hooks/use-new-mail-notifications'
-import { useUnreadTitle } from '@/hooks/use-unread-title'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
 import { useWarmFolders } from '@/hooks/use-warm-folders'
@@ -74,10 +73,12 @@ import { cn } from '@/lib/utils'
 import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
 import { storeLastMailUrl } from '@/lib/last-mail-url'
+import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail-opener'
 import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
 import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
+import { setInboxUnread } from '@/lib/tab-badge'
 
 /** The message pane's floor next to the list (spec 020 contracts/ui.md). */
 const MESSAGE_PANE_MIN = 384
@@ -599,8 +600,12 @@ function MailboxView({
   }
 
   const inboxFolder = folders?.find((f) => f.name.toLowerCase() === 'inbox')
-  // "(N) Imapio" while INBOX has unread mail.
-  useUnreadTitle(inboxFolder?.unseen ?? 0)
+  // The tab's count when notifications are off; with them on, the notifier counts every account.
+  const inboxUnseen = inboxFolder?.unseen ?? 0
+  useEffect(() => {
+    setInboxUnread(inboxUnseen)
+  }, [inboxUnseen])
+  useEffect(() => () => setInboxUnread(0), [])
 
   // A draft opened from Drafts opens compose instead of the reading pane.
   // Its UID changes with every save, so the URL goes back to the folder.
@@ -666,14 +671,14 @@ function MailboxView({
   // open message stay put. Events name messages of `selectedFolder` only, so they touch
   // the open message only when it lives there (a search result may not).
   const openIsInFolder = selectedMessage !== null && selectedMessage.folder === selectedFolder
-  // Function declarations below, hoisted.
-  const openFromOutside: OpenMessageApi = {
-    openMessage: openMessageFromOutside,
-    openFolder: openFolderFromOutside,
-  }
+  // A new-mail notification's click opens its message here, by this screen's rules.
+  // Clicks come long after the render that registered: always the latest function.
+  const openFromOutsideRef = useRef<MailOpener>(() => {})
+  useEffect(() => {
+    openFromOutsideRef.current = openFromOutside
+  })
+  useEffect(() => registerMailOpener((target) => openFromOutsideRef.current(target)), [])
 
-  // The folder list's INBOX count is the baseline new-mail events compare with.
-  const onInboxCount = useNewMailNotifications(accountId, openFromOutside, inboxFolder?.exists ?? null)
   // No live stream while the password is refused; it starts again once one is taken.
   const live = useLiveFolder(accountId, needsPassword ? null : selectedFolder, {
     onInsert: (rows, uidValidity) => {
@@ -695,14 +700,12 @@ function MailboxView({
       refreshConversation()
     },
     // The header's total follows the folder's count after each change.
-    // INBOX's comes with the `inbox` event that follows: taking it here first would move
-    // the new-mail notifications' baseline past the mail they are about.
+    // INBOX's comes with the `inbox` event that follows.
     onExists: (exists) => {
       if (selectedFolder.toUpperCase() !== 'INBOX') setFolderCounts(selectedFolder, { exists })
     },
     onInbox: ({ messages, unseen }) => {
       setFolderCounts('INBOX', { exists: messages, unseen })
-      onInboxCount(messages)
     },
     onServer: (reachable) => setMailDown(!reachable),
     onFolderGone: () => {
@@ -713,19 +716,24 @@ function MailboxView({
     },
   })
 
-  /** Opens `folder` (from a notification, 014 FR-008) once the draft is saved. */
-  function openFolderFromOutside(folder: string) {
-    guardDraft(() => selectFolder(folder))
-  }
-
-  /** Opens `folder` and its message `uid` (from a notification, 014 FR-008) after
-   * the draft is saved, through its URL: the message opens if the folder still has
-   * `uidValidity`, else the pane says it wasn't found. */
-  function openMessageFromOutside(folder: string, uid: number, uidValidity: number) {
+  /** Opens what a notification points at. In this account: the folder, or its message
+   * through its URL (the message opens if the folder still has `uidValidity`, else the pane
+   * says it wasn't found), once the draft is saved. In another: switches to it the way the
+   * account menu does, every open draft saved first. */
+  function openFromOutside({ accountId: target, folder, uid, uidValidity }: MailTarget) {
+    const message = uid === undefined ? null : { uid, uidValidity }
+    if (target !== accountId) {
+      requestAccountSwitch(target, mailPath(target, folder, message))
+      return
+    }
+    if (message === null) {
+      guardDraft(() => selectFolder(folder))
+      return
+    }
     guardDraft(() => {
       setFolderNotice(null)
       leavePaneCompose()
-      go(mailPath(accountId, folder, { uid, uidValidity }), false, { listBelow: !historyRef.current.hasMessage })
+      go(mailPath(accountId, folder, message), false, { listBelow: !historyRef.current.hasMessage })
     })
   }
 
@@ -753,12 +761,12 @@ function MailboxView({
   }
 
   /** The account switcher's request: saves every open draft first, then opens the other
-   * account's inbox (which remounts this view, closing its composes). */
-  function requestAccountSwitch(id: string) {
+   * account's inbox, or `path` in it (which remounts this view, closing its composes). */
+  function requestAccountSwitch(id: string, path = mailPath(id, 'INBOX')) {
     if (id === accountId) return
     if (!sessions.some((session) => dirtyCompose.has(session.id))) {
       closeCompose()
-      go(mailPath(id, 'INBOX'), false)
+      go(path, false)
       return
     }
     void flushAllCompose().then((saved) => {
@@ -767,7 +775,7 @@ function MailboxView({
         return
       }
       closeCompose()
-      go(mailPath(id, 'INBOX'), false)
+      go(path, false)
     })
   }
 
@@ -1611,6 +1619,7 @@ function MailboxView({
                 menuButton={menuButton}
                 notices={
                   <>
+                    <NotificationOffer onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
                     <AutoReplyNotice accountId={accountId} onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
                     {folderNotice && (
                       <div role="status" className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">

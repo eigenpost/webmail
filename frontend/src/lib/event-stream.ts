@@ -91,9 +91,15 @@ export interface OpenEventStreamOptions {
 
 /** Opens one stream on `folder`. Returns a function that closes it. */
 export function openEventStream(accountId: string, folder: string, options: OpenEventStreamOptions): () => void {
+  const path = `/api/v1/accounts/${encodeURIComponent(accountId)}/events?folder=${encodeURIComponent(folder)}`
+  return openEventStreamAt(path, options)
+}
+
+/** Opens one stream on the API path `path` (with its query). Returns a function that closes it. */
+export function openEventStreamAt(path: string, options: OpenEventStreamOptions): () => void {
   const controller = new AbortController()
   const baseUrl = options.baseUrl ?? DEFAULT_BASE_URL
-  const url = `${baseUrl}/api/v1/accounts/${encodeURIComponent(accountId)}/events?folder=${encodeURIComponent(folder)}`
+  const url = `${baseUrl}${path}`
   const headers: Record<string, string> = { Accept: 'text/event-stream' }
   if (options.lastEventId) headers['Last-Event-ID'] = options.lastEventId
 

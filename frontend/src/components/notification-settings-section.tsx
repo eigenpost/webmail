@@ -1,83 +1,224 @@
 /**
- * The new-mail notification setting: off by default, per browser.
- * The browser is asked for permission only when the person turns it on; a refusal
- * leaves it off and shows the browser's answer for a moment. Shown as an On · Off
- * `ChoiceGroup` like every other option, though it lives in this browser,
- * not in the preferences.
+ * Settings → Notifications. On or off, then, for every account alike, how new mail shows, what it
+ * names and the sound; then each account's folders whose new mail notifies. All of it follows the
+ * person to every device.
+ *
+ * Only a system notification needs the browser's permission, which is per browser: turning on
+ * with system notifications on, or turning them on, asks for it. A refusal leaves notifications on
+ * (the banner and the tab count need nothing) and one line under the switch says where to allow
+ * them.
+ *
+ * Each account lists its folders but Spam, Trash, Sent, Drafts and those that only show mail kept
+ * elsewhere (All mail, Starred, Important, which would count each arrival twice); its Inbox is
+ * ticked until the person unticks it. A folder renamed or deleted on the server drops out of the
+ * choice with the next change.
  */
-import { useEffect, useState } from 'react'
+import { useId, useState } from 'react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
-import { ON_OFF } from '@/lib/preference-choices'
-import {
-  notificationsActive,
-  notificationsSupported,
-  storeNotificationsSetting,
-} from '@/lib/notification-setting'
+import { Button } from '@/components/ui/button'
+import { Checkbox } from '@/components/ui/checkbox'
+import { Label } from '@/components/ui/label'
+import { Skeleton } from '@/components/ui/skeleton'
+import { usePreferences } from '@/context/preferences-context'
+import { useAccounts } from '@/hooks/use-accounts'
+import { useFolders } from '@/hooks/use-folders'
+import type { AccountListItem, Folder } from '@/lib/api-types'
+import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
+import { requestNotificationPermission, useNotificationPermission } from '@/lib/notification-permission'
+import { ON_OFF, type Choice } from '@/lib/preference-choices'
+import { folderOrderOf, notifyFoldersOf, preferenceOf } from '@/lib/preferences'
 
-export const NOTIFICATION_REASON_MS = 5000
+/** The contract's limit on one account's notified folders. */
+const MAX_NOTIFY_FOLDERS = 100
+
+/** Folders that only show mail kept in other folders. */
+const COLLECTIONS = new Set(['\\all', '\\flagged', '\\important'])
+
+/** Folders whose mail never notifies, and folders that can't hold mail. */
+function offered(folder: Folder): boolean {
+  const attributes = folder.attributes.map((a) => a.toLowerCase())
+  if (attributes.some((a) => a === '\\noselect' || a === '\\nonexistent' || COLLECTIONS.has(a))) return false
+  const role = folderRole(folder.name, folder.attributes)
+  return role !== 'junk' && role !== 'trash' && role !== 'sent' && role !== 'drafts'
+}
+
+function sameFolder(a: string, b: string): boolean {
+  return a === b || (a.toUpperCase() === 'INBOX' && b.toUpperCase() === 'INBOX')
+}
+
+const DETAILS: ReadonlyArray<Choice<'notifyDetail'>> = [
+  { value: 'full', label: 'Sender and subject' },
+  { value: 'sender', label: 'Sender only' },
+  { value: 'none', label: 'Neither' },
+]
 
 export function NotificationSettingsSection() {
-  const supported = notificationsSupported()
-  const [on, setOn] = useState(notificationsActive)
-  const [busy, setBusy] = useState(false)
-  const [reason, setReason] = useState<string | null>(null)
+  const { preferences, setPreference } = usePreferences()
+  const enabled = preferenceOf(preferences, 'notifications')
+  const sound = preferenceOf(preferences, 'notifySound')
+  const system = preferenceOf(preferences, 'notifySystem')
+  const banner = preferenceOf(preferences, 'notifyBanner')
+  const detail = preferenceOf(preferences, 'notifyDetail')
+  const permission = useNotificationPermission()
+  const [asking, setAsking] = useState(false)
+  const { data: accounts, error: accountsError, refetch: refetchAccounts } = useAccounts()
 
-  useEffect(() => {
-    if (reason === null) return
-    const timer = setTimeout(() => setReason(null), NOTIFICATION_REASON_MS)
-    return () => clearTimeout(timer)
-  }, [reason])
-
-  async function handleChange(checked: boolean) {
-    setReason(null)
-    if (!checked) {
-      if (!storeNotificationsSetting(false)) {
-        setReason("Couldn't save setting")
-        return
-      }
-      setOn(false)
-      return
-    }
-    setBusy(true)
-    let permission: NotificationPermission
-    try {
-      permission = await Notification.requestPermission()
-    } catch (err) {
-      console.warn('Notification permission request failed', err)
-      setReason('Permission request failed')
-      return
-    } finally {
-      setBusy(false)
-    }
-    if (permission !== 'granted') {
-      setReason(permission === 'denied' ? 'Blocked by the browser' : 'Permission not given')
-      return
-    }
-    if (!storeNotificationsSetting(true)) {
-      setReason("Couldn't save setting")
-      return
-    }
-    setOn(true)
+  async function askPermission() {
+    setAsking(true)
+    await requestNotificationPermission()
+    setAsking(false)
   }
 
+  /** Applies a change; system notifications ask the browser, which nothing else needs. */
+  function apply(on: boolean, nextSystem: boolean) {
+    if (on !== enabled) setPreference('notifications', on)
+    if (nextSystem !== system) setPreference('notifySystem', nextSystem)
+    if (on && nextSystem && permission === 'default') void askPermission()
+  }
+
+  const systemShown = enabled && system
+
   return (
-    <div className="flex max-w-xl flex-col gap-6">
+    <div className="flex max-w-xl flex-col gap-8">
       <h2 className="text-lg font-semibold">Notifications</h2>
       <ChoiceGroup
         label="New mail notifications"
-        description="Show a notification when new mail arrives."
+        description="Every account, while Imapio is open."
         choices={ON_OFF}
-        value={on}
-        disabled={!supported || busy}
-        onChange={(checked) => {
-          if (checked !== on) void handleChange(checked)
-        }}
+        value={enabled}
+        onChange={(on) => apply(on, system)}
       />
-      {!supported && <p className="text-sm text-muted-foreground">Not supported by this browser</p>}
-      {reason && (
-        <p role="status" className="text-sm text-muted-foreground">
-          {reason}
-        </p>
+      {enabled && (
+        <section className="flex flex-col gap-6">
+          <h3 className="text-sm font-semibold">All accounts</h3>
+          <div className="flex flex-col gap-2">
+            <ChoiceGroup
+              label="System notifications"
+              description="From your device, while Imapio isn't in front."
+              choices={ON_OFF}
+              value={system}
+              disabled={asking}
+              onChange={(on) => apply(true, on)}
+            />
+            {systemShown && permission === 'unsupported' && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Not supported by this browser
+              </p>
+            )}
+            {systemShown && permission === 'denied' && (
+              <p role="status" className="text-sm text-muted-foreground">
+                Blocked. Allow them in this site's settings, beside the address bar.
+              </p>
+            )}
+            {systemShown && permission === 'default' && (
+              <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
+                <span>Not allowed in this browser</span>
+                <Button type="button" variant="outline" size="xs" disabled={asking} onClick={() => void askPermission()}>
+                  Allow
+                </Button>
+              </div>
+            )}
+          </div>
+          <ChoiceGroup
+            label="In-app banner"
+            description="A message inside Imapio."
+            choices={ON_OFF}
+            value={banner}
+            onChange={(on) => setPreference('notifyBanner', on)}
+          />
+          {(system || banner) && (
+            <>
+              <ChoiceGroup
+                label="Detail"
+                description="What a notification names."
+                choices={DETAILS}
+                value={detail}
+                onChange={(next) => setPreference('notifyDetail', next)}
+              />
+              <ChoiceGroup
+                label="Sound"
+                description="A short sound with each notification."
+                choices={ON_OFF}
+                value={sound}
+                onChange={(on) => setPreference('notifySound', on)}
+              />
+            </>
+          )}
+        </section>
+      )}
+      {enabled && (
+        <section className="flex flex-col gap-6">
+          <h3 className="text-sm font-semibold">Folders</h3>
+          {accountsError && (
+            <LoadError text="Couldn't load accounts" onRetry={refetchAccounts} />
+          )}
+          {accounts === null && !accountsError && <Skeleton className="h-24 rounded-lg" />}
+          {accounts?.map((account) => (
+            <AccountNotifications key={account.id} account={account} />
+          ))}
+        </section>
+      )}
+    </div>
+  )
+}
+
+function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  return (
+    <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
+      <span>{text}</span>
+      <Button type="button" variant="outline" size="xs" onClick={onRetry}>
+        Retry
+      </Button>
+    </div>
+  )
+}
+
+/** One account's folders whose new mail notifies. */
+function AccountNotifications({ account }: { account: AccountListItem }) {
+  const { preferences, setNotifyFolders } = usePreferences()
+  const labelId = useId()
+  const { data: folders, error, refetch } = useFolders(account.id)
+  const notified = notifyFoldersOf(preferences, account.id)
+  const choices = folders ? sortFolders(folders.filter(offered), folderOrderOf(preferences, account.id)) : null
+  const isNotified = (name: string) => notified.some((n) => sameFolder(n, name))
+  const atLimit = choices !== null && choices.filter((f) => isNotified(f.name)).length >= MAX_NOTIFY_FOLDERS
+  const address = account.address ?? account.imapUsername
+
+  function toggle(name: string, on: boolean) {
+    if (choices === null) return
+    // Built from the folders the server lists now, so a renamed or deleted one drops out.
+    const next = choices.map((f) => f.name).filter((n) => (n === name ? on : isNotified(n)))
+    const inboxAlone = next.length === 1 && next[0].toUpperCase() === 'INBOX'
+    setNotifyFolders(account.id, inboxAlone ? null : next)
+  }
+
+  return (
+    <div role="group" aria-labelledby={labelId} className="flex min-w-0 flex-col gap-1">
+      <span id={labelId} className="truncate text-sm font-medium" title={address}>
+        {address}
+      </span>
+      {choices === null && !error && <Skeleton className="h-16 rounded-md" />}
+      {choices === null && error && <LoadError text="Couldn't load folders" onRetry={refetch} />}
+      {choices !== null && (
+        <ul className="flex flex-col">
+          {choices.map((folder) => {
+            const checked = isNotified(folder.name)
+            return (
+              <li key={folder.name}>
+                <Label className="min-h-8 cursor-pointer font-normal pointer-coarse:min-h-11" title={folder.name}>
+                  <Checkbox
+                    checked={checked}
+                    disabled={!checked && atLimit}
+                    onCheckedChange={(on) => toggle(folder.name, on)}
+                  />
+                  <span className="min-w-0 truncate">
+                    {folderDisplayName(folder.name, folderRole(folder.name, folder.attributes))}
+                  </span>
+                </Label>
+              </li>
+            )
+          })}
+        </ul>
       )}
     </div>
   )

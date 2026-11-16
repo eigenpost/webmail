@@ -12,9 +12,11 @@ import {
   folderOrderKey,
   followSystemTheme,
   isValidFolderOrder,
+  isValidNotifyFolders,
   isValidPreference,
   LOCAL_KEY,
   mergedPreferences,
+  notifyFoldersKey,
   parsePreferences,
   preferenceOf,
   readLocalCopy,
@@ -97,6 +99,17 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
     [change],
   )
 
+  const setNotifyFolders = useCallback<PreferencesValue['setNotifyFolders']>(
+    (accountId, names) => {
+      if (names !== null && !isValidNotifyFolders(names)) {
+        console.warn('Ignoring an invalid notified folder list', names)
+        return
+      }
+      change({ [notifyFoldersKey(accountId)]: names })
+    },
+    [change],
+  )
+
   const preferences = useMemo(() => mergedPreferences(copy), [copy])
 
   const theme = preferenceOf(preferences, 'theme')
@@ -112,8 +125,8 @@ export function PreferencesProvider({ children }: { children: ReactNode }) {
   useEffect(() => applyMotion(reduceMotion), [reduceMotion])
 
   const value = useMemo<PreferencesValue>(
-    () => ({ preferences, setPreference, resetLayout, setFolderOrder }),
-    [preferences, setPreference, resetLayout, setFolderOrder],
+    () => ({ preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders }),
+    [preferences, setPreference, resetLayout, setFolderOrder, setNotifyFolders],
   )
 
   return (

@@ -8,7 +8,7 @@
  * management (`folder-settings-section.tsx` — moved here from a rejected sidebar
  * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`security-settings.tsx`), new-mail notifications
- * (`notification-settings-section.tsx`, spec 014), trusted senders
+ * (`notification-settings-section.tsx`), trusted senders
  * (`trusted-senders-section.tsx`, spec 017), and — for administrators only — account recovery
  * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
  * enforcement stays server-side; this is UX, matching the former `/admin` route's

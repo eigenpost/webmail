@@ -344,3 +344,29 @@ it is (Mark as unread in Sent) stays hidden.
 
 **Mark all as read in the header** shows, labelled, only while the folder has unread mail, and not in Trash
 or Spam; the folder menu always has it.
+
+## New-mail notifications (spec 033)
+
+One stream per browser, `GET /api/v1/notifications/events`, across every account. The server's notifier
+(`internal/live/notifier.go`, one per user with an open stream) rides each account's Inbox watch, shared
+with the screen and evicted last, and checks other chosen folders with a STATUS round every 30 s; it
+decides what notifies (new, unread, not from any of the person's addresses, never Spam, Trash, Sent or
+Drafts) and sends `arrived` and `counts`. Preference and account changes reach it through `api.AfterChange`.
+
+In the browser one tab holds the Web Lock `imapio-notifier` and the stream (`hooks/use-notifier.ts`); the
+others get the total, focus and banners over the BroadcastChannel of the same name. Two switches,
+`notifySystem` and `notifyBanner`, and one `notifyDetail` (full, sender, none) for every account decide
+what shows (neither switch: only the tab's count); only the folders are per account. Only `notifySystem`
+needs the browser's permission, so only it asks.
+
+Traps:
+
+- Headless browsers always report focus, so notifications never show there; tests override
+  `Document.prototype.hasFocus`.
+- A banner is held while no Imapio tab has focus and shown in the tab the person returns to, so it
+  doesn't time out unseen. Held banners go if the holder tab closes meanwhile.
+- With notifications off there's no stream: the tab shows the open account's Inbox unread, which the
+  mail screen feeds to `lib/tab-badge.ts`.
+- The first `counts` after connecting replaces the browser's map; mail that arrived while no stream was
+  open shows in the counts, never as a late notification.
+

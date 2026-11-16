@@ -4,6 +4,8 @@ import (
 	"context"
 	"encoding/json"
 	"errors"
+	"fmt"
+	"slices"
 	"strings"
 	"sync"
 	"testing"
@@ -133,6 +135,52 @@ var preferenceVectors = []struct {
 	{name: "bad swipe left", body: `{"swipeLeft":"spam"}`, field: "swipeLeft"},
 	{name: "bad swipe right", body: `{"swipeRight":true}`, field: "swipeRight"},
 	{name: "unknown with html kept unescaped", body: `{"note":"<b>&</b>"}`, want: `{"note":"<b>&</b>"}`},
+
+	// New-mail notifications.
+	{name: "notification switches", body: `{"notifications":true,"notifySound":false,"notifySystem":false,"notifyBanner":true}`,
+		want: `{"notifications":true,"notifySound":false,"notifySystem":false,"notifyBanner":true}`},
+	{name: "notify system as string", body: `{"notifySystem":"true"}`, field: "notifySystem"},
+	{name: "notify system as number", body: `{"notifySystem":1}`, field: "notifySystem"},
+	{name: "notify banner as string", body: `{"notifyBanner":"on"}`, field: "notifyBanner"},
+	{name: "notify banner as object", body: `{"notifyBanner":{}}`, field: "notifyBanner"},
+	{name: "notify detail full", body: `{"notifyDetail":"full"}`, want: `{"notifyDetail":"full"}`},
+	{name: "notify detail sender", body: `{"notifyDetail":"sender"}`, want: `{"notifyDetail":"sender"}`},
+	{name: "notify detail none", body: `{"notifyDetail":"none"}`, want: `{"notifyDetail":"none"}`},
+	{name: "bad notify detail", body: `{"notifyDetail":"subject"}`, field: "notifyDetail"},
+	{name: "notify detail wrong case", body: `{"notifyDetail":"Full"}`, field: "notifyDetail"},
+	{name: "notify detail as boolean", body: `{"notifyDetail":true}`, field: "notifyDetail"},
+	{name: "notify folders", body: `{"notifyFolders:a1":["INBOX","Work"]}`, want: `{"notifyFolders:a1":["INBOX","Work"]}`},
+	{name: "notify folders none", body: `{"notifyFolders:a1":[]}`, want: `{"notifyFolders:a1":[]}`},
+	{name: "notify folders 100 names", body: `{"notifyFolders:a1":` + nameList(100, 1) + `}`, want: `{"notifyFolders:a1":` + nameList(100, 1) + `}`},
+	{name: "notify folders 101 names", body: `{"notifyFolders:a1":` + nameList(101, 1) + `}`, field: "notifyFolders:a1"},
+	{name: "notify folders repeated", body: `{"notifyFolders:a1":["INBOX","Work","INBOX"]}`, field: "notifyFolders:a1"},
+	{name: "notify folders empty name", body: `{"notifyFolders:a1":[""]}`, field: "notifyFolders:a1"},
+	{name: "notify folders 1000 characters", body: `{"notifyFolders:a1":["` + strings.Repeat("é", 1000) + `"]}`,
+		want: `{"notifyFolders:a1":["` + strings.Repeat("é", 1000) + `"]}`},
+	{name: "notify folders 1001 characters", body: `{"notifyFolders:a1":["` + strings.Repeat("x", 1001) + `"]}`, field: "notifyFolders:a1"},
+	{name: "notify folders not a list", body: `{"notifyFolders:a1":"INBOX"}`, field: "notifyFolders:a1"},
+	{name: "notify folders a number in the list", body: `{"notifyFolders:a1":["INBOX",1]}`, field: "notifyFolders:a1"},
+	{name: "notify folders null clears", stored: `{"notifyFolders:a1":["Work"],"notifyFolders:a2":[]}`, body: `{"notifyFolders:a1":null}`,
+		want: `{"notifyFolders:a2":[]}`},
+	{name: "notify folders per account", stored: `{"notifyFolders:a1":["Work"]}`, body: `{"notifyFolders:a2":["INBOX"]}`,
+		want: `{"notifyFolders:a1":["Work"],"notifyFolders:a2":["INBOX"]}`},
+	{name: "notify folders without an account is any field", body: `{"notifyFolders:":"anything"}`, want: `{"notifyFolders:":"anything"}`},
+	// notifyStyle was replaced by notifySystem and notifyBanner: it is an
+	// unknown field now, kept as sent like any other, and null removes it.
+	{name: "old notify style kept as sent", body: `{"notifyStyle":"badge"}`, want: `{"notifyStyle":"badge"}`},
+	{name: "old notify style not checked", body: `{"notifyStyle":42}`, want: `{"notifyStyle":42}`},
+	{name: "old notify style removed by null", stored: `{"notifyStyle":"both","notifySystem":true}`, body: `{"notifyStyle":null}`,
+		want: `{"notifySystem":true}`},
+}
+
+// nameList is a JSON array of n distinct folder names of at least length
+// characters.
+func nameList(n, length int) string {
+	names := make([]string, n)
+	for i := range names {
+		names[i] = fmt.Sprintf("%q", fmt.Sprintf("%0*d", length, i))
+	}
+	return "[" + strings.Join(names, ",") + "]"
 }
 
 func TestMergePreferences_Vectors(t *testing.T) {
@@ -343,4 +391,25 @@ func checkPreferencesStore(t *testing.T, store Store, suffix string) {
 
 func TestFakeStore_Preferences(t *testing.T) {
 	checkPreferencesStore(t, newFakeStore(), "fake")
+}
+
+// TestPreferences_NotifyFolders: absent is the Inbox alone, [] is none,
+// and a value stored before the field had a rule counts as absent.
+func TestPreferences_NotifyFolders(t *testing.T) {
+	tests := []struct {
+		stored string
+		want   []string
+	}{
+		{`{}`, []string{"INBOX"}},
+		{`{"notifyFolders:a2":[]}`, []string{"INBOX"}},
+		{`{"notifyFolders:a1":[]}`, []string{}},
+		{`{"notifyFolders:a1":["Work","INBOX"]}`, []string{"Work", "INBOX"}},
+		{`{"notifyFolders:a1":"Work"}`, []string{"INBOX"}},
+	}
+	for _, tt := range tests {
+		got := docOf(t, tt.stored).NotifyFolders("a1")
+		if got == nil || !slices.Equal(got, tt.want) {
+			t.Errorf("NotifyFolders(a1) of %s = %#v, want %#v", tt.stored, got, tt.want)
+		}
+	}
 }

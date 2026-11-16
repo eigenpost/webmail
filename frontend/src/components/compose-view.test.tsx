@@ -39,6 +39,7 @@ const PLAIN_COMPOSE: PreferencesValue = {
   setPreference: () => {},
   resetLayout: () => {},
   setFolderOrder: () => {},
+  setNotifyFolders: () => {},
 }
 
 /** Every render sits inside the app-level router and provider, as in the app. */

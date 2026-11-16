@@ -184,6 +184,44 @@ func (s *Session) listFolderNames(ctx context.Context) ([]Folder, error) {
 	return folders, nil
 }
 
+// SilentFolders names, from one LIST, the folders whose new mail never
+// notifies: Sent, Drafts, Trash and Junk by ResolveSpecialFolder's rules, and
+// the folders that only show mail kept in other folders (\All, \Flagged,
+// \Important; Gmail's All mail, Starred and Important), which would count
+// every arrival twice.
+func (s *Session) SilentFolders(ctx context.Context) ([]string, error) {
+	if err := ctx.Err(); err != nil {
+		return nil, err
+	}
+	folders, err := s.listFolderNames(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("imap: silent folders: %w", err)
+	}
+	var out []string
+	for _, kind := range []SpecialFolder{SpecialFolderSent, SpecialFolderDrafts, SpecialFolderTrash, SpecialFolderJunk} {
+		if name, err := SpecialFolderIn(folders, kind); err == nil {
+			out = append(out, name)
+		}
+	}
+	for _, f := range folders {
+		if isCollectionFolder(f.Attributes) {
+			out = append(out, f.Name)
+		}
+	}
+	return out, nil
+}
+
+// isCollectionFolder reports a folder that only shows mail kept elsewhere.
+func isCollectionFolder(attrs []string) bool {
+	for _, a := range attrs {
+		switch strings.ToLower(a) {
+		case `\all`, `\flagged`, `\important`:
+			return true
+		}
+	}
+	return false
+}
+
 // folderFromListData maps one LIST response entry onto a Folder (without
 // counts), reporting whether it carries \Noselect.
 func folderFromListData(ld *imap.ListData) (f Folder, noSelect bool) {

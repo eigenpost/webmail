@@ -152,6 +152,15 @@ func main() {
 		// server and the IMAP pool: a defer would be skipped by os.Exit.
 		statuses.store, statuses.encryptor = store, encryptor
 
+		// A user's notification stream reads their choices again after
+		// they change their preferences or accounts; hub is set below,
+		// before the server starts, and stays nil with the pool off.
+		choicesChanged := api.AfterChange(func(userID string) {
+			if hub != nil {
+				hub.ChoicesChanged(userID)
+			}
+		})
+
 		// The client IP the limits count comes from X-Forwarded-For only on
 		// connections from a trustProxy range.
 		mux.Handle("/api/v1/auth/", api.NewAuthHandlers(authService, secureCookies(), api.WithTrustedProxies(operatorConfig.TrustedProxies()), api.WithBrands(operatorConfig.BrandFor)))
@@ -225,7 +234,7 @@ func main() {
 			correspondentsCache.Forget(accountID)
 			conversationIndexes.Forget(accountID)
 		}
-		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAccountsHandlers(authService, api.WithAccountChanged(accountChanged)))
+		accountsHandler := api.RequireAccessToken(encryptor, accessCheck)(choicesChanged(api.NewAccountsHandlers(authService, api.WithAccountChanged(accountChanged))))
 		mux.Handle("GET /api/v1/accounts", accountsHandler)
 		mux.Handle("POST /api/v1/accounts", accountsHandler)
 		mux.Handle("DELETE /api/v1/accounts/{accountID}", accountsHandler)
@@ -287,7 +296,7 @@ func main() {
 		//
 		// Per signed-in User like trusted senders: RequireAccessToken alone,
 		// the Store methods are scoped to the token's User.
-		preferencesHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewPreferencesHandlers(store))
+		preferencesHandler := api.RequireAccessToken(encryptor, accessCheck)(choicesChanged(api.NewPreferencesHandlers(store)))
 		mux.Handle("GET /api/v1/preferences", preferencesHandler)
 		mux.Handle("PATCH /api/v1/preferences", preferencesHandler)
 
@@ -413,7 +422,9 @@ func main() {
 			}
 			// A watch restarting after an error reads the account's current
 			// credentials; one whose account is gone ends (specs/011 B13).
-			hub = live.NewHub(liveCfg, imapPool, logger, live.WithResolver(liveWatchResolver(store.GetMailAccount, encryptor, dialFor)))
+			hub = live.NewHub(liveCfg, imapPool, logger,
+				live.WithResolver(liveWatchResolver(store.GetMailAccount, encryptor, dialFor)),
+				live.WithNotifySource(notifySource(authService, store, encryptor, dialFor)))
 			liveEvents = hub
 			closer.hub = hub
 		}
@@ -425,6 +436,14 @@ func main() {
 			return user.ID, cfg, err
 		}
 		mux.Handle("GET /api/v1/accounts/{accountID}/events", requireAuth(api.NewEventsHandler(liveEvents, resolveLiveConfig)))
+
+		// New mail across every account of the user: per user, so the
+		// access token alone, like the preferences.
+		var notificationEvents api.NotificationEvents
+		if hub != nil {
+			notificationEvents = hub
+		}
+		mux.Handle("GET /api/v1/notifications/events", api.RequireAccessToken(encryptor, accessCheck)(api.NewNotificationsHandler(notificationEvents)))
 
 		// specs/009-drafts-backend: one AccountLocks shared by the draft
 		// endpoints and the send endpoint's draft removal, so a send and a
@@ -678,6 +697,47 @@ func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string
 			return imap.SessionConfig{}, err
 		}
 		return imapSessionConfig(encryptor, dialFor, account)
+	}
+}
+
+// notifySource reads what a user's notification stream watches: whether
+// notifications are on, every account whose credentials work with its
+// notified folders, and the person's own addresses.
+func notifySource(service auth.Service, store auth.Store, encryptor *auth.Encryptor, dialFor auth.DialPolicy) live.NotifySource {
+	return func(ctx context.Context, userID string) (live.NotifyChoices, error) {
+		prefs, _, err := store.GetPreferences(ctx, userID)
+		if err != nil {
+			return live.NotifyChoices{}, err
+		}
+		if !prefs.Flag("notifications") {
+			return live.NotifyChoices{}, nil
+		}
+		user, err := service.GetUser(ctx, userID)
+		if err != nil {
+			return live.NotifyChoices{}, err
+		}
+		summaries, err := service.ListAccounts(ctx, userID)
+		if err != nil {
+			return live.NotifyChoices{}, err
+		}
+		choices := live.NotifyChoices{On: true, Own: api.OwnAddresses(user, summaries)}
+		for _, summary := range summaries {
+			// An account whose credentials stopped working would only log
+			// in and fail every round; it notifies again once updated.
+			if summary.CredentialStatus != auth.CredentialStatusOK {
+				continue
+			}
+			account, err := store.GetMailAccount(ctx, userID, summary.ID)
+			if err != nil {
+				return live.NotifyChoices{}, err
+			}
+			cfg, err := imapSessionConfig(encryptor, dialFor, account)
+			if err != nil {
+				return live.NotifyChoices{}, err
+			}
+			choices.Accounts = append(choices.Accounts, live.NotifyAccount{Config: cfg, Folders: prefs.NotifyFolders(summary.ID)})
+		}
+		return choices, nil
 	}
 }
 

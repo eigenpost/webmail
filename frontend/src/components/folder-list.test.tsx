@@ -173,7 +173,7 @@ describe('FolderList', () => {
 describe('FolderList unread counts preference (spec 020 R11)', () => {
   function renderWithCounts(unreadCounts: boolean) {
     return render(
-      <PreferencesContext value={{ preferences: { unreadCounts }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn() }}>
+      <PreferencesContext value={{ preferences: { unreadCounts }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>
         <SidebarProvider>
           <FolderList folders={folders} loading={false} error={null} selectedFolder={null} onSelectFolder={vi.fn()} />
         </SidebarProvider>

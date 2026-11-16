@@ -10,6 +10,7 @@ import {
 import { ConnectionBanner } from '@/components/connection-banner'
 import { LoginScreen } from '@/components/login-screen'
 import { NotifyProvider } from '@/components/notice-host'
+import { Notifier } from '@/components/notifier'
 import { AcceptInvitationScreen } from '@/components/accept-invitation-screen'
 import { ConfirmRecoveryScreen } from '@/components/confirm-recovery-screen'
 import { ForgotPasswordScreen } from '@/components/forgot-password-screen'
@@ -132,6 +133,7 @@ function App() {
               keys pressed right after a folder click acted on the old folder (R14). */}
           <BrowserRouter useTransitions={false}>
             <NotifyProvider>
+              <Notifier />
               <UserTrustedSenders>
                 <ShortcutsProvider>
                   <Routes>
