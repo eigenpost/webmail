@@ -70,12 +70,11 @@ func (s *service) invitationAdmin(address string) (MailAdmin, error) {
 	return admin, nil
 }
 
-// Inviter is who starts an invitation: an administrator signed in at Host, or
-// the operator's command, which runs on the server and may invite for any
+// Inviter is who starts an invitation: an administrator, at any address, or
+// the operator's command, which runs on the server. Either may invite for any
 // domain the operator allows.
 type Inviter struct {
 	AdminUserID string
-	Host        string
 	Operator    bool
 }
 
@@ -89,15 +88,6 @@ func (s *service) inviterID(ctx context.Context, by Inviter) (string, error) {
 		return "", err
 	}
 	return admin.ID, nil
-}
-
-// checkInviterAddress refuses an administrator inviting for a domain that signs
-// in somewhere other than where they are; the operator may invite for any.
-func (s *service) checkInviterAddress(by Inviter, address string) error {
-	if by.Operator {
-		return nil
-	}
-	return s.checkSignInAddress(address, by.Host)
 }
 
 // InvitationsAvailable implements Service.InvitationsAvailable.
@@ -121,9 +111,6 @@ func (s *service) CreateInvitation(ctx context.Context, by Inviter, address, rec
 	recoveryAddress, err = config.NormalizeAddress(recoveryAddress)
 	if err != nil || recoveryAddress == address {
 		return Invitation{}, ErrInvalidAddress
-	}
-	if err := s.checkInviterAddress(by, address); err != nil {
-		return Invitation{}, err
 	}
 	server, err := s.invitationAdmin(address)
 	if err != nil {
@@ -221,9 +208,6 @@ func (s *service) ResendInvitation(ctx context.Context, by Inviter, id string) e
 	if link.UsedAt != nil {
 		return ErrLinkInvalid
 	}
-	if err := s.checkInviterAddress(by, link.Address); err != nil {
-		return err
-	}
 	if _, err := s.invitationAdmin(link.Address); err != nil {
 		return err
 	}
@@ -305,7 +289,37 @@ func (s *service) AcceptInvitation(ctx context.Context, token, password string, 
 	}
 	if _, err := s.store.UseAccountLink(ctx, token, LinkInvitation, s.now()); err != nil {
 		log.WarnContext(ctx, "auth: invitation accepted, but the link was already used by another request", "error", err)
+	} else {
+		s.tellInviter(ctx, log, link)
 	}
 	log.InfoContext(ctx, "auth: invitation accepted")
 	return result, nil
+}
+
+// tellInviter mails the administrator who sent an invitation that it was
+// accepted. The operator's command leaves no inviter, and someone who is no
+// longer an administrator isn't told. The mailbox exists already, so a failure
+// is only logged.
+func (s *service) tellInviter(ctx context.Context, log *slog.Logger, link AccountLink) {
+	if link.CreatedBy == "" || s.mailer == nil {
+		return
+	}
+	admin, err := s.store.GetUserByID(ctx, link.CreatedBy)
+	switch {
+	case errors.Is(err, ErrUserNotFound):
+		return
+	case err != nil:
+		log.ErrorContext(ctx, "auth: inviter not told of the acceptance", "adminUserID", link.CreatedBy, "error", err)
+		return
+	case !admin.IsAdministrator:
+		return
+	case admin.SignInAddress == nil:
+		log.WarnContext(ctx, "auth: inviter not told of the acceptance: no sign-in address yet", "adminUserID", link.CreatedBy)
+		return
+	}
+	msg := invitationAcceptedMessage(link.Address)
+	msg.Account = link.Address
+	if err := s.mailer.SendSystemMail(ctx, *admin.SignInAddress, msg); err != nil {
+		log.ErrorContext(ctx, "auth: inviter not told of the acceptance", "adminUserID", link.CreatedBy, "error", err)
+	}
 }

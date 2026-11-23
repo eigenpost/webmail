@@ -192,15 +192,23 @@ func WithSignInAddresses(find SignInAtFinder) ServiceOption {
 	return func(s *service) { s.signInAt = find }
 }
 
-// checkSignInAddress refuses an address whose domain signs in only elsewhere.
+// checkSignInAddress refuses an address whose domain signs in only elsewhere,
+// unless it is an administrator's: they work at every client's address.
 // A request without a host isn't from a browser and isn't limited.
-func (s *service) checkSignInAddress(address, host string) error {
+func (s *service) checkSignInAddress(ctx context.Context, address, host string) error {
 	if s.signInAt == nil || host == "" {
 		return nil
 	}
 	at := s.signInAt(domainOf(address))
 	if at == "" || sameHost(at, host) {
 		return nil
+	}
+	user, err := s.store.FindUserBySignInAddress(ctx, address)
+	switch {
+	case err == nil && user.IsAdministrator:
+		return nil
+	case err != nil && !errors.Is(err, ErrUserNotFound):
+		return fmt.Errorf("auth: sign-in address: %w", err)
 	}
 	return &ErrWrongAddress{SignInAt: at}
 }

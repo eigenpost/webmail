@@ -31,8 +31,10 @@ document.title=b?b.name:'Imapio';
 window.imapioBrand=b};
 `
 
+// load shows the address's own brand whenever it has one, whoever signed in. Only an address
+// without one shows the brand its last sign-in stored, which the browser keeps per address.
 const load = `(function(){var b=window.imapioHostBrand;
-try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=window.imapioHostBrand}
+if(b==null)try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}catch(e){b=null}
 window.imapioApplyBrand(b)})();
 `
 

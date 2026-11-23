@@ -313,8 +313,7 @@ type Service interface {
 	InvitationsAvailable(ctx context.Context, by Inviter) (bool, error)
 	// CreateInvitation mails an invitation to a new mailbox to recoveryAddress.
 	// ErrNotAdministrator, ErrInvalidAddress, ErrInvitationsOff,
-	// ErrDomainNotAllowed, ErrAddressTaken, *ErrWrongAddress for an
-	// administrator at the wrong address, or the mail server's errors.
+	// ErrDomainNotAllowed, ErrAddressTaken, or the mail server's errors.
 	CreateInvitation(ctx context.Context, by Inviter, address, recoveryAddress string) (Invitation, error)
 	// ListInvitations returns every invitation kept, newest first.
 	ListInvitations(ctx context.Context, by Inviter) ([]Invitation, error)
@@ -649,15 +648,22 @@ func (s *service) Login(ctx context.Context, req LoginRequest) (LoginResult, err
 		slog.Default().InfoContext(ctx, "auth: login refused: not an email address")
 		return LoginResult{}, ErrInvalidCredentials
 	}
-	if err := s.checkSignInAddress(addr, req.Host); err != nil {
-		return LoginResult{}, err
-	}
 	// The limit comes before the lists, any lookup and any connection
 	// (data-model.md "Sign-in order"). The attempt counts as a failure
 	// unless it is handed back below.
 	attempt, wait, ok := s.signInLimit.Acquire(addressKey(addr), ip)
 	if !ok {
 		return LoginResult{}, s.tooManyAttempts(ctx, "sign-in", addr, wait)
+	}
+	// The address is checked before the password, so a mailbox is never asked
+	// for it where it can't sign in. A refusal stays counted: the administrator
+	// lookup behind it answers whether an address is an administrator's.
+	if err := s.checkSignInAddress(ctx, addr, req.Host); err != nil {
+		var wrong *ErrWrongAddress
+		if !errors.As(err, &wrong) {
+			attempt.Release()
+		}
+		return LoginResult{}, err
 	}
 	result, err := s.login(ctx, addr, req.Password)
 	switch {

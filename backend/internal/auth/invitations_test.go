@@ -235,7 +235,7 @@ func TestInvitation_ResendAndCancel(t *testing.T) {
 	}
 }
 
-func TestInvitation_OnlyFromTheDomainsOwnAddress(t *testing.T) {
+func TestInvitation_FromAnyAddress(t *testing.T) {
 	f := newInviteFixture(t)
 	ctx := context.Background()
 	WithSignInAddresses(func(domain string) string {
@@ -245,15 +245,11 @@ func TestInvitation_OnlyFromTheDomainsOwnAddress(t *testing.T) {
 		return ""
 	})(f.svc)
 
-	var wrong *ErrWrongAddress
-	_, err := f.svc.CreateInvitation(ctx, Inviter{AdminUserID: f.adminID, Host: "mail.example.net"}, "carol@example.com", "carol@example.net")
-	if !errors.As(err, &wrong) || wrong.SignInAt != "https://mail.example.com" {
-		t.Fatalf("from elsewhere: %v", err)
+	// A domain with its own address is invited for like any other: the
+	// administrator's address doesn't matter.
+	if _, err := f.svc.CreateInvitation(ctx, Inviter{AdminUserID: f.adminID}, "carol@example.com", "carol@example.net"); err != nil {
+		t.Fatalf("administrator: %v", err)
 	}
-	if _, err := f.svc.CreateInvitation(ctx, Inviter{AdminUserID: f.adminID, Host: "mail.example.com"}, "carol@example.com", "carol@example.net"); err != nil {
-		t.Fatalf("from its own address: %v", err)
-	}
-	// The operator isn't at any address.
 	if _, err := f.svc.CreateInvitation(ctx, Inviter{Operator: true}, "dave@example.com", "dave@example.net"); err != nil {
 		t.Fatalf("operator: %v", err)
 	}

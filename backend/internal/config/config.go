@@ -62,7 +62,7 @@ type Server struct {
 	// settings at sign-in.
 	IsDefault bool
 	// Webmail is this domain's own webmail address, "" for none: its links
-	// use it, and with SignInOwn its people sign in only there.
+	// use it, and its people sign in only there (SignInOwn), administrators aside.
 	Webmail   string
 	SignInOwn bool
 	// Manage is the adapter for this server's account features, nil for none.
@@ -298,12 +298,38 @@ func (c *Config) WebmailFor(domain string) string {
 }
 
 // SignInAt returns the only webmail address a domain's people may sign in at,
-// or "" when they may sign in anywhere.
+// or "" when they may sign in anywhere. Administrators may sign in anywhere
+// regardless; that is decided at sign-in, not here.
 func (c *Config) SignInAt(domain string) string {
 	if s, ok := c.ServerFor(domain); ok && s.SignInOwn {
 		return s.Webmail
 	}
 	return ""
+}
+
+// InvitationDomains returns, sorted, the domains invitations can create
+// mailboxes in: the literal domains of entries with manage.invitations that
+// the sign-in lists allow. A wildcard entry names no single domain to build an
+// address from, so it isn't offered.
+func (c *Config) InvitationDomains() []string {
+	out := []string{}
+	for _, e := range c.servers {
+		for _, p := range e.domains {
+			d := p.domain
+			if strings.Contains(d, "*") || slices.Contains(out, d) {
+				continue
+			}
+			// An earlier entry may claim the domain; invitations follow the
+			// entry the domain is served by.
+			s, ok := c.ServerFor(d)
+			if !ok || s.Manage == nil || !s.Manage.Invitations || !c.signIn.domainAllowed(d) {
+				continue
+			}
+			out = append(out, d)
+		}
+	}
+	slices.Sort(out)
+	return out
 }
 
 // SystemMailbox returns the mailbox Imapio's own mail is sent from, or false.
@@ -315,7 +341,8 @@ func (c *Config) SystemMailbox() (SystemMail, bool) {
 }
 
 // Warnings returns the start-up warnings: open sign-in, each limit that is
-// off, and account management over an unencrypted connection.
+// off, account management over an unencrypted connection, and a retired
+// signIn: any.
 func (c *Config) Warnings() []string { return append([]string(nil), c.warnings...) }
 
 // --- decoding ---
@@ -512,6 +539,9 @@ func (r rawConfig) build() (*Config, error) {
 			return nil, err
 		}
 		c.servers = append(c.servers, e)
+		if rs.SignIn.val == "any" {
+			c.warnings = append(c.warnings, fmt.Sprintf("servers[%d].signIn: any is ignored; administrators sign in at any address", i))
+		}
 	}
 	if r.Default != nil {
 		imap, err := buildEndpoint("default.imap", r.Default.IMAP)
@@ -689,18 +719,20 @@ func buildWebmail(key string, r rawServer, s *Server) error {
 		}
 		s.Webmail = address
 	}
+	// A domain with its own address always signs in there; only administrators
+	// sign in anywhere. "any" used to open every address to the domain's people,
+	// so it still parses, with a start-up warning that it is ignored, rather than stop a
+	// configuration that started before.
 	switch r.SignIn.val {
-	case "":
-		s.SignInOwn = s.Webmail != ""
+	case "", "any":
 	case "own":
 		if s.Webmail == "" {
 			return fieldErr(key+".signIn", r.SignIn.line, "own needs this entry's webmail")
 		}
-		s.SignInOwn = true
-	case "any":
 	default:
 		return fieldErr(key+".signIn", r.SignIn.line, "%q must be own or any", r.SignIn.val)
 	}
+	s.SignInOwn = s.Webmail != ""
 	return nil
 }
 

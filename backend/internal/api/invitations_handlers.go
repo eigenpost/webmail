@@ -12,10 +12,11 @@ import (
 )
 
 // NewInvitationHandlers serves administrators' invitations. The service checks
-// the administrator role on every call.
-func NewInvitationHandlers(service auth.Service) http.Handler {
+// the administrator role on every call. domains returns the domains the form
+// may offer, sorted; the operator configuration decides them.
+func NewInvitationHandlers(service auth.Service, domains func() []string) http.Handler {
 	mux := http.NewServeMux()
-	mux.HandleFunc("GET /api/v1/admin/invitations", handleListInvitations(service))
+	mux.HandleFunc("GET /api/v1/admin/invitations", handleListInvitations(service, domains))
 	mux.HandleFunc("POST /api/v1/admin/invitations", handleCreateInvitation(service))
 	mux.HandleFunc("POST /api/v1/admin/invitations/{id}/resend", handleInvitationAction(service.ResendInvitation))
 	mux.HandleFunc("DELETE /api/v1/admin/invitations/{id}", handleInvitationAction(service.CancelInvitation))
@@ -29,14 +30,14 @@ func invitationJSON(i auth.Invitation) map[string]any {
 	}
 }
 
-func handleListInvitations(service auth.Service) http.HandlerFunc {
+func handleListInvitations(service auth.Service, domains func() []string) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		caller, ok := UserFromContext(r.Context())
 		if !ok {
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 			return
 		}
-		available, err := service.InvitationsAvailable(r.Context(), inviter(caller, r))
+		available, err := service.InvitationsAvailable(r.Context(), inviter(caller))
 		if err != nil {
 			writeInvitationError(w, err)
 			return
@@ -45,7 +46,7 @@ func handleListInvitations(service auth.Service) http.HandlerFunc {
 			writeInvitationError(w, auth.ErrInvitationsOff)
 			return
 		}
-		list, err := service.ListInvitations(r.Context(), inviter(caller, r))
+		list, err := service.ListInvitations(r.Context(), inviter(caller))
 		if err != nil {
 			writeInvitationError(w, err)
 			return
@@ -54,7 +55,11 @@ func handleListInvitations(service auth.Service) http.HandlerFunc {
 		for _, i := range list {
 			out = append(out, invitationJSON(i))
 		}
-		writeJSON(w, http.StatusOK, map[string]any{"invitations": out})
+		offered := []string{}
+		if domains != nil {
+			offered = append(offered, domains()...)
+		}
+		writeJSON(w, http.StatusOK, map[string]any{"invitations": out, "domains": offered})
 	}
 }
 
@@ -74,7 +79,7 @@ func handleCreateInvitation(service auth.Service) http.HandlerFunc {
 		if !decodeJSON(w, r, &req, invalidRequestBody) {
 			return
 		}
-		invitation, err := service.CreateInvitation(r.Context(), inviter(caller, r), req.Address, req.RecoveryAddress)
+		invitation, err := service.CreateInvitation(r.Context(), inviter(caller), req.Address, req.RecoveryAddress)
 		if err != nil {
 			writeInvitationError(w, err)
 			return
@@ -90,7 +95,7 @@ func handleInvitationAction(action func(ctx context.Context, by auth.Inviter, id
 			writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 			return
 		}
-		if err := action(r.Context(), inviter(caller, r), r.PathValue("id")); err != nil {
+		if err := action(r.Context(), inviter(caller), r.PathValue("id")); err != nil {
 			writeInvitationError(w, err)
 			return
 		}
@@ -118,18 +123,14 @@ func handleAcceptInvitation(service auth.Service, secureCookies bool, trustProxy
 	}
 }
 
-// inviter is the signed-in administrator, at the address this request came to.
-func inviter(caller auth.User, r *http.Request) auth.Inviter {
-	return auth.Inviter{AdminUserID: caller.ID, Host: r.Host}
+// inviter is the signed-in administrator; where the request came to doesn't
+// matter, since an administrator may invite for any domain from any address.
+func inviter(caller auth.User) auth.Inviter {
+	return auth.Inviter{AdminUserID: caller.ID}
 }
 
 func writeInvitationError(w http.ResponseWriter, err error) {
-	var wrongAddress *auth.ErrWrongAddress
 	switch {
-	case errors.As(err, &wrongAddress):
-		writeJSON(w, http.StatusUnprocessableEntity, map[string]any{
-			"error": "wrong_address", "message": "Invite for this domain from its own address, or with the invite command.", "signInAt": wrongAddress.SignInAt,
-		})
 	case errors.Is(err, auth.ErrNotAdministrator):
 		writeJSON(w, http.StatusForbidden, map[string]any{"error": "administrator_required", "message": "administrators only"})
 	case errors.Is(err, auth.ErrInvitationsOff):
