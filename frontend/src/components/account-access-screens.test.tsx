@@ -227,30 +227,25 @@ describe('Invitations', () => {
   }
 
   function send() {
-    fill('New mailbox', 'dave@example.org')
+    fill('New mailbox', 'dave')
     fill('Their current email', 'dave@example.net')
     fireEvent.click(screen.getByRole('button', { name: 'Send invitation' }))
   }
 
   it('sends one and lists it', async () => {
-    vi.mocked(listInvitations).mockResolvedValueOnce([]).mockResolvedValue([pending])
+    vi.mocked(listInvitations)
+      .mockResolvedValueOnce({ invitations: [], domains: ['example.org'] })
+      .mockResolvedValue({ invitations: [pending], domains: ['example.org'] })
     vi.mocked(createInvitation).mockResolvedValue(pending)
     render(<InvitationsSection />)
+    await waitFor(() => expect(screen.getByRole('combobox', { name: 'Domain' })).toHaveTextContent('example.org'))
     send()
     expect(await screen.findByText('carol@example.org')).toBeInTheDocument()
     expect(createInvitation).toHaveBeenCalledWith('dave@example.org', 'dave@example.net')
   })
 
-  it('refuses a domain that signs in elsewhere, on the field', async () => {
-    vi.mocked(listInvitations).mockResolvedValue([])
-    vi.mocked(createInvitation).mockRejectedValue(error(422, 'wrong_address', 'Use its own address.'))
-    render(<InvitationsSection />)
-    send()
-    expect(await screen.findByText('Use its own address.')).toBeInTheDocument()
-  })
-
   it('resends and cancels', async () => {
-    vi.mocked(listInvitations).mockResolvedValue([pending])
+    vi.mocked(listInvitations).mockResolvedValue({ invitations: [pending], domains: ['example.org'] })
     vi.mocked(resendInvitation).mockResolvedValue(undefined)
     vi.mocked(cancelInvitation).mockResolvedValue(undefined)
     render(<InvitationsSection />)
