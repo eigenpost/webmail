@@ -140,8 +140,9 @@ var ErrSignInAddressTaken = fmt.Errorf("auth: sign-in address already belongs to
 // R6). Nothing was looked up or dialled. From CompleteTwoFactorLogin it also
 // means the pending sign-in was cancelled.
 // ErrWrongAddress means the address's domain signs in only at SignInAt, and
-// this request came to another address. It's decided from the domain alone,
-// before any password is checked, so it says nothing about the mailbox.
+// this request came to another address. It's decided before any password is
+// checked, from the domain and whether the address is an administrator's,
+// so it never says whether a password is right.
 type ErrWrongAddress struct {
 	SignInAt string
 }

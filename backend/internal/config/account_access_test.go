@@ -87,7 +87,7 @@ servers:
 		domain, webmail, signInAt string
 	}{
 		{"example.org", "https://mail.example.org", "https://mail.example.org"},
-		{"example.com", "https://mail.example.com", ""},
+		{"example.com", "https://mail.example.com", "https://mail.example.com"},
 		{"example.edu", "https://mail.example.net", ""},
 		{"example.info", "https://mail.example.net", ""},
 	} {

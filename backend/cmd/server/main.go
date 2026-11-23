@@ -255,7 +255,7 @@ func main() {
 		adminHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewAdminHandlers(authService))
 		mux.Handle("POST /api/v1/admin/users/{userID}/2fa/disable", adminHandler)
 		mux.Handle("GET /api/v1/admin/recovery-actions", adminHandler)
-		invitationsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewInvitationHandlers(authService))
+		invitationsHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewInvitationHandlers(authService, operatorConfig.InvitationDomains))
 		mux.Handle("GET /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations", invitationsHandler)
 		mux.Handle("POST /api/v1/admin/invitations/{id}/resend", invitationsHandler)

@@ -268,6 +268,16 @@ func invitationMessage(mailbox, link string) SystemMessage {
 	}
 }
 
+// invitationAcceptedMessage tells the administrator who sent an invitation that
+// it was taken up; the mail's date says when.
+func invitationAcceptedMessage(mailbox string) SystemMessage {
+	return SystemMessage{
+		Subject: "Invitation accepted",
+		Lead:    mailbox + " accepted your invitation and is ready to use.",
+		Foot:    "You sent this invitation.",
+	}
+}
+
 func verificationCodeMessage(code string) SystemMessage {
 	return SystemMessage{
 		Subject: "Your verification code",

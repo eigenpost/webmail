@@ -2045,10 +2045,18 @@ async function adminCall(path: string, init: RequestInit, baseUrl: string): Prom
   return response
 }
 
-/** GET /api/v1/admin/invitations, newest first. */
-export async function listInvitations(baseUrl: string = DEFAULT_BASE_URL): Promise<Invitation[]> {
+export interface InvitationList {
+  /** Newest first. */
+  invitations: Invitation[]
+  /** Sorted; the domains a new mailbox can be created in. Empty when invitations aren't set up. */
+  domains: string[]
+}
+
+/** GET /api/v1/admin/invitations. */
+export async function listInvitations(baseUrl: string = DEFAULT_BASE_URL): Promise<InvitationList> {
   const response = await adminCall('/api/v1/admin/invitations', { method: 'GET' }, baseUrl)
-  return ((await response.json()) as { invitations: Invitation[] }).invitations
+  const body = (await response.json()) as Partial<InvitationList>
+  return { invitations: body.invitations ?? [], domains: body.domains ?? [] }
 }
 
 /** POST /api/v1/admin/invitations: mails the invitation to `recoveryAddress`. */

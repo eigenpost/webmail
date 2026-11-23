@@ -72,13 +72,18 @@ function store(update: (storage: Storage) => void) {
   }
 }
 
-/** The signed-in person's brand, `null` when their domain has none. */
+/**
+ * The signed-in person's brand, `null` when their domain has none. A web address with its own brand
+ * keeps it whoever signs in, and then nothing is remembered, so the next load paints the address's
+ * brand with no flash of someone else's.
+ */
 export function setSignedInBrand(next: Brand | null) {
+  const host = window.imapioHostBrand ?? null
   store((storage) => {
-    if (next) storage.setItem(STORAGE_KEY, JSON.stringify(next))
+    if (next && !host) storage.setItem(STORAGE_KEY, JSON.stringify(next))
     else storage.removeItem(STORAGE_KEY)
   })
-  show(next ?? window.imapioHostBrand ?? null)
+  show(host ?? next)
 }
 
 /** Signed out: back to the brand of the web address. */
