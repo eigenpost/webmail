@@ -242,8 +242,12 @@ Traps:
   `HasAccountPower` asks an update of an account that doesn't exist: nothing changes, and only `forbidden` passes.
 - A wrong password sent to Stalwart's JMAP counts against the caller's address, so passwords are tried over IMAP
   first, which states the client's address.
-- `signIn: own` is decided by the address's domain and the request's host, before any password. Links are never
-  built from the request.
+- A domain with its own `webmail` signs in only there, decided by the address's domain and the request's host after the
+  sign-in limit and before any password. An administrator is let through anywhere after a lookup, which tells an
+  administrator's address apart at a client's address; accepted, since the other order would reveal when a client's
+  password is right. `signIn: any` is ignored with a warning. Links are never built from the request.
+- Invitations: any administrator invites for any domain in the list's `domains`, from any address; the link uses the
+  invited domain's address. Accepting mails the inviter, if they're still an administrator.
 - Every action needing verification goes through `verify-dialog.tsx`: verify, then the action, in one modal. Verifying
   gives a grant for one person and one action, once, for 5 minutes, held in memory. An emailed code goes only to the
   confirmed recovery address, never the mailbox, which a stolen session can read.
@@ -256,8 +260,10 @@ Traps:
 
 A `servers` entry's `brand` is read at start. `/brand.js`, chosen by the request's host, runs before
 the page paints, and it owns applying a brand: the app calls its `imapioApplyBrand` too. The session
-response carries the primary account's brand, kept under `imapio-brand` so a reload doesn't flash the
-host's; sign-out removes it. System mail takes the name from `SystemMessage.Account`, the address the
+response carries the primary account's brand, but the host's brand wins wherever it has one: the
+person's is shown and kept under `imapio-brand` (so a reload doesn't flash) only at an address without a
+brand, and a branded address removes it. Storage is per origin, so one address's brand never reaches
+another. Sign-out removes it. System mail takes the name from `SystemMessage.Account`, the address the
 mail is about, because it often goes to a recovery address on another domain.
 
 ## Contacts (spec 028)

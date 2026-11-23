@@ -125,7 +125,8 @@ make invite-resend ID=... PROD=1
 make invite-cancel ID=... PROD=1
 ```
 
-Or as an administrator in Settings → Invitations, for a domain you may sign in to at the address you're on.
+Or as an administrator in Settings → Invitations, from any address: pick the domain, type the user name. The
+inviting administrator gets an email when it's accepted; the command's invitations send none.
 
 `make setup-stalwart` does steps 1 and 2. By hand:
 
@@ -153,7 +154,6 @@ servers:
   - domains: ["example.org"]
     # imap, smtp, manage ...
     webmail: "https://mail.example.org"
-    signIn: own    # the default with webmail; any lets them sign in at any address
     brand:
       name: "Example Co"            # required
       logo: "brands/example.svg"    # optional, relative to this file; PNG, JPEG, WebP or SVG, 512 KB at most
@@ -179,9 +179,10 @@ as the name on system mail about them. Restart to apply. An invalid brand stops 
 the domain. A colour that would vanish against the page in light or dark mode uses the default there,
 and the log says so.
 
-With `own`, the domain's people sign in only there; elsewhere they're told where to go, before any password
-is checked. Their reset, confirmation and invitation links use that address. Without `webmail`, a domain signs
-in anywhere and its links use the top-level `webmail`. Adding further mailboxes once signed in isn't limited.
+With `webmail`, the domain's people sign in only there; elsewhere they're told where to go, before any password
+is checked. Imapio's administrators sign in at every address. Their reset, confirmation and invitation links use
+that address. Without `webmail`, a domain signs in anywhere and its links use the top-level `webmail`. An older
+`signIn: any` is ignored, with a warning at start. Adding further mailboxes once signed in isn't limited.
 
 ## The client's address at the mail server
 
