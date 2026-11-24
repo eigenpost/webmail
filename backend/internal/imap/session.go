@@ -75,6 +75,10 @@ type Session struct {
 	// connection failed or the server stopped answering: not a NO/BAD
 	// answer, not a cancellation (ConnectionFailed).
 	connFailed bool
+	// malformed reports whether the last command failed because go-imap
+	// could not decode the server's answer (ErrMalformedResponse). The
+	// connection is broken then, but the server answered.
+	malformed bool
 	// lastUsed is when the last command finished (LastUsed).
 	lastUsed time.Time
 	// notify, when set (EnableUnilateralNotifications), receives a signal
@@ -254,6 +258,7 @@ func (s *Session) connectLocked(ctx context.Context, cfg SessionConfig) error {
 	s.cfg = cfg
 	s.broken = false
 	s.connFailed = false
+	s.malformed = false
 	s.specialNames = nil
 	s.lastUsed = time.Now()
 
@@ -337,6 +342,10 @@ func (s *Session) runCommand(ctx context.Context, fn func(*imapclient.Client) er
 		return fn(c)
 	})
 	s.noteResultLocked(conn, err)
+	if s.malformed {
+		s.logger().Info("imap: unreadable response; dropping the connection", "accountID", s.AccountID, "host", s.Host, "error", err)
+		return &ErrMalformedResponse{Err: err}
+	}
 	return err
 }
 
@@ -562,6 +571,10 @@ type setupConn struct {
 	armed   bool      // a command is running
 	expired bool      // a read or write hit the command deadline since arm
 	dead    error     // the error that hit it; the connection is finished
+	// ioErr is the first error a read or write of the socket returned. A
+	// connection whose client stopped while ioErr is nil was ended by a
+	// response the client could not decode, not by the socket failing.
+	ioErr error
 
 	stall      stallHook   // the hook of the command armed now
 	stallTimer *time.Timer // runs stall.fn after stall.after without progress; nil when off
@@ -577,7 +590,27 @@ func (c *setupConn) Read(p []byte) (int, error) {
 		c.progress()
 	}
 	c.noteTimeout(err)
+	c.noteIOErr(err)
 	return n, err
+}
+
+// noteIOErr records the first error the socket returned.
+func (c *setupConn) noteIOErr(err error) {
+	if err == nil {
+		return
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if c.ioErr == nil {
+		c.ioErr = err
+	}
+}
+
+// socketFailed reports whether a read or write of the socket has failed.
+func (c *setupConn) socketFailed() bool {
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	return c.ioErr != nil
 }
 
 // noteTimeout records err if it is an armed read or write hitting the
@@ -603,6 +636,7 @@ func (c *setupConn) Write(p []byte) (int, error) {
 	}
 	n, err := c.Conn.Write(p)
 	c.noteTimeout(err)
+	c.noteIOErr(err)
 	if n > 0 {
 		c.progress()
 		if rerr := c.renew(); rerr != nil && err == nil {
@@ -840,13 +874,29 @@ func (g *greetingRecorder) Line() string {
 func (s *Session) noteResultLocked(conn *imapclient.Client, err error) {
 	s.lastUsed = time.Now()
 	s.connFailed = false
+	s.malformed = false
 	if err == nil {
 		return
 	}
 	if isCtxErr(err) || isTransportErr(err) || connClosed(conn) {
 		s.broken = true
-		s.connFailed = !isCtxErr(err)
+		s.malformed = s.undecodableLocked(conn, err)
+		s.connFailed = !isCtxErr(err) && !s.malformed
 	}
+}
+
+// undecodableLocked reports whether err, which ended conn, came from a
+// response go-imap could not decode rather than from the connection: the
+// socket never failed, nobody gave up and nothing timed out. go-imap
+// reports a decoding error only as text, so the socket's own record is
+// what tells the two apart. Without a socket record for conn it answers
+// false, keeping the old reading of a connection failure.
+func (s *Session) undecodableLocked(conn *imapclient.Client, err error) bool {
+	wire := s.wireFor(conn)
+	if wire == nil || isCtxErr(err) || isTransportErr(err) || errors.Is(err, errCommandTimeout) {
+		return false
+	}
+	return !wire.socketFailed() && !wire.timedOut()
 }
 
 // ConnectionFailed reports whether the last command failed because the

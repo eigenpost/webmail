@@ -1,6 +1,9 @@
 package imap
 
-import "fmt"
+import (
+	"errors"
+	"fmt"
+)
 
 // ErrReauthRequired indicates the IMAP server rejected an in-session operation
 // with a NO/BAD response that signals the current credentials are no longer
@@ -184,4 +187,31 @@ type ErrNotInTrash struct {
 
 func (e *ErrNotInTrash) Error() string {
 	return fmt.Sprintf("imap: %q is not Trash", e.Folder)
+}
+
+// ErrMalformedResponse indicates the server answered but go-imap could not
+// decode the answer, e.g. an ENVELOPE with an address it cannot parse. The
+// server is there and answering; the connection is dropped all the same,
+// because the client lost its place in the response stream. It is kept
+// apart from a connection failure so one unreadable message never makes
+// the whole account look unreachable.
+type ErrMalformedResponse struct {
+	// Err is go-imap's decoding error.
+	Err error
+}
+
+func (e *ErrMalformedResponse) Error() string {
+	return fmt.Sprintf("imap: unreadable response from server: %v", e.Err)
+}
+
+// Unwrap allows errors.Is/errors.As to reach go-imap's decoding error.
+func (e *ErrMalformedResponse) Unwrap() error {
+	return e.Err
+}
+
+// IsMalformedResponse reports whether err is, or wraps, an
+// *ErrMalformedResponse.
+func IsMalformedResponse(err error) bool {
+	var malformed *ErrMalformedResponse
+	return errors.As(err, &malformed)
 }

@@ -182,6 +182,10 @@ type Message struct {
 	// "Name <user@host>" or plain "user@host".
 	From []string
 	To   []string
+	// RawTo, when set, is written as the ENVELOPE's To address list
+	// exactly as given, in place of To: a test can send an address list
+	// the client cannot decode, as some servers do for odd headers.
+	RawTo string
 	// Subject is the envelope subject.
 	Subject string
 	// Date is the envelope date.
@@ -2249,6 +2253,9 @@ func formatEnvelope(m Message) string {
 	}
 	from := formatAddressList(m.From)
 	to := formatAddressList(m.To)
+	if m.RawTo != "" {
+		to = m.RawTo
+	}
 	msgID := "NIL"
 	if m.MessageID != "" {
 		msgID = fmt.Sprintf("%q", "<"+m.MessageID+">")
