@@ -158,9 +158,28 @@ func validateContentIDs(attachments []composeAttachmentRequest) (field, reason s
 	return "", ""
 }
 
+// validateRecipients returns the field and reason of the first to, cc or
+// bcc entry that is not one address, bare or with a display name, or ""
+// when all are. Refused before anything is composed or saved, so a draft
+// is never stored with a recipient it cannot read back.
+func validateRecipients(req *composeRequestBody) (field, reason string) {
+	for _, list := range []struct {
+		name  string
+		items []string
+	}{{"to", req.To}, {"cc", req.Cc}, {"bcc", req.Bcc}} {
+		for i, s := range list.items {
+			if _, err := smtp.ParseRecipient(s); err != nil {
+				field = fmt.Sprintf("%s[%d]", list.name, i)
+				return field, field + " is not a valid address"
+			}
+		}
+	}
+	return "", ""
+}
+
 // decodeComposeBody decodes r's JSON body into dst, enforcing
 // maxComposeRequestBytes, and checks the threading fields (validateThreading,
-// which also trims references) and attachOriginal. On failure it writes the error response
+// which also trims references), attachOriginal and the recipients. On failure it writes the error response
 // itself -- 413 payload_too_large or 400 invalid_request -- and returns false.
 func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeRequestBody) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeRequestBytes)
@@ -187,6 +206,14 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": reason,
+		})
+		return false
+	}
+	if field, reason := validateRecipients(dst); reason != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": reason,
+			"field":   field,
 		})
 		return false
 	}

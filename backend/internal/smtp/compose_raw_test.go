@@ -122,7 +122,7 @@ func TestComposeStored_RawAttachmentWritesThrough(t *testing.T) {
 
 	half := &halfwayReader{r: strings.NewReader(original), at: len(original) / 2, out: out}
 	msg.Attachments[0].Content = half
-	if err := writeMessage(out, buildHeader(msg, true), msg); err != nil {
+	if err := writeMessage(out, buildHeader(msg, recipientLists{}, true), msg); err != nil {
 		t.Fatalf("writeMessage() error = %v", err)
 	}
 	if !half.checked {
