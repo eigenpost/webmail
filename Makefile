@@ -1,6 +1,6 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
-.PHONY: hooks up down db-down logs seed dev-backend dev-frontend build build-backend build-frontend \
+.PHONY: hooks up down db-down logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
         test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend \
         access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
@@ -48,6 +48,11 @@ SEED_ALICE = -e IMAPIO_SEED_IMAP_HOST=stalwart -e IMAPIO_SEED_IMAP_PORT=143 -e I
 seed:
 	$(GO_CACHES)
 	$(MAIL) run --rm $(if $(filter alice,$(ACCOUNT)),$(SEED_ALICE)) seed go run ./cmd/seed $(if $(FORCE),-force) $(if $(ONLY),-only=$(ONLY)) $(if $(NEW),-new)
+
+# Delivers one new message to INBOX, to try new-mail notifications and live counts.
+# ACCOUNT=alice delivers to the dev Stalwart instead.
+new-mail:
+	$(MAKE) seed ONLY=023 NEW=1
 
 # --- Access lists (spec 016): edit the operator config, then restart the backend ---
 # make domain-add DOMAIN=example.com     make allow LIST=signin ENTRY='*.example.net'
