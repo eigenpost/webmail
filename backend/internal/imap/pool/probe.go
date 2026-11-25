@@ -235,10 +235,10 @@ func (p *Pool) probeFailed(ctx, probeCtx context.Context, accountID string, epoc
 }
 
 // serverAnswered reports whether err is the server's tagged NO or BAD
-// reply: it answered, if not with OK.
+// reply, or a reply go-imap could not decode: it answered, if not with OK.
 func serverAnswered(err error) bool {
 	var answer *goimap.Error
-	return errors.As(err, &answer)
+	return errors.As(err, &answer) || imap.IsMalformedResponse(err)
 }
 
 // dropProbeLocked undoes the counting for a probe connection that failed.

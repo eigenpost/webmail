@@ -26,28 +26,43 @@ func (s *Session) runReadCommand(ctx context.Context, fn func(*imapclient.Client
 		return err
 	}
 
-	s.mu.Lock()
-	cfg := s.cfg
-	s.mu.Unlock()
-
 	s.logger().Info("imap: read failed on a dropped connection; reconnecting once", "accountID", s.AccountID, "error", err)
-	if cerr := s.Connect(ctx, cfg); cerr != nil {
-		s.logger().Warn("imap: reconnect for read retry failed", "accountID", s.AccountID, "error", cerr)
+	connectErr, selectErr := s.reconnect(ctx, selected)
+	if connectErr != nil {
 		return err
 	}
-	if selected != "" {
-		if _, serr := s.selectFolder(ctx, selected); serr != nil {
-			return serr
-		}
+	if selectErr != nil {
+		return selectErr
 	}
 	return s.runCommand(ctx, fn)
 }
 
+// reconnect connects again with the last Connect's config and selects
+// folder ("" selects nothing). It returns Connect's failure, logged, or
+// else the SELECT's as selectFolder returns it.
+func (s *Session) reconnect(ctx context.Context, folder string) (connectErr, selectErr error) {
+	s.mu.Lock()
+	cfg := s.cfg
+	s.mu.Unlock()
+
+	if err := s.Connect(ctx, cfg); err != nil {
+		s.logger().Warn("imap: reconnect failed", "accountID", s.AccountID, "error", err)
+		return err, nil
+	}
+	if folder != "" {
+		if _, err := s.selectFolder(ctx, folder); err != nil {
+			return nil, err
+		}
+	}
+	return nil, nil
+}
+
 // shouldRetryRead reports whether err is a connection failure a read may be
 // retried after: not a server answer, not the caller giving up, and a
-// config to reconnect with is known.
+// config to reconnect with is known. An answer go-imap could not decode is
+// not retried: the server would send the same bytes again.
 func (s *Session) shouldRetryRead(ctx context.Context, err error) bool {
-	if err == nil || ctx.Err() != nil || isCtxErr(err) {
+	if err == nil || ctx.Err() != nil || isCtxErr(err) || IsMalformedResponse(err) {
 		return false
 	}
 	s.mu.Lock()

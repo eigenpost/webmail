@@ -118,6 +118,10 @@ func (c *call) end(err error) error {
 		c.l.p.markReachable(accountID, c.epoch)
 	case c.parent.Err() != nil:
 		// The caller gave up; not the server's fault.
+	case imap.IsMalformedResponse(err):
+		// The server answered, in a form go-imap could not decode: one
+		// odd message, not a server gone away. The broken connection is
+		// replaced when the lease ends.
 	case c.s.ConnectionFailed():
 		c.l.p.markUnreachable(accountID)
 	}

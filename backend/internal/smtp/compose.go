@@ -3,6 +3,7 @@ package smtp
 import (
 	"bytes"
 	"errors"
+	"fmt"
 	"io"
 	"strings"
 	"sync/atomic"
@@ -109,7 +110,7 @@ func (b *boundedBuffer) relabelEightBit(start, end int) error {
 //     because it is size-bounded by maxMessageBytes; exceeding it is an
 //     *ErrInvalidMessage too. Attachment content is still read in chunks.
 //   - The returned []string is the full SMTP envelope recipient list
-//     (To ∪ Cc ∪ Bcc) the caller should RCPT TO. Bcc addresses are included
+//     (To ∪ Cc ∪ Bcc, bare addresses) the caller should RCPT TO. Bcc addresses are included
 //     here but are never written into the composed headers, so recipients
 //     can't see each other's Bcc.
 //   - Both TextBody and HTMLBody present composes a multipart/alternative
@@ -119,12 +120,20 @@ func (b *boundedBuffer) relabelEightBit(start, end int) error {
 // enforced by Send before composeMIME is ever called) — an otherwise-odd but
 // not-invalid message (e.g. no Subject) composes without error.
 func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
-	recipients := make([]string, 0, len(msg.To)+len(msg.Cc)+len(msg.Bcc))
-	recipients = append(recipients, msg.To...)
-	recipients = append(recipients, msg.Cc...)
-	recipients = append(recipients, msg.Bcc...)
+	rcpt, err := parseRecipients(msg)
+	if err != nil {
+		return nil, nil, &ErrInvalidMessage{Reason: err.Error(), Err: err}
+	}
+	// The envelope takes the bare addresses: a display name belongs in the
+	// header only, and RCPT TO with one is refused or misrouted.
+	recipients := make([]string, 0, len(rcpt.to)+len(rcpt.cc)+len(rcpt.bcc))
+	for _, list := range [][]*mail.Address{rcpt.to, rcpt.cc, rcpt.bcc} {
+		for _, a := range list {
+			recipients = append(recipients, a.Address)
+		}
+	}
 
-	header := buildHeader(msg, false)
+	header := buildHeader(msg, rcpt, false)
 
 	out := newComposeBuffer(msg)
 	if err := writeMessage(out, header, msg); err != nil {
@@ -143,7 +152,9 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 //     never carries it);
 //   - messageID and date are fixed by the caller, so a Sent copy matches the
 //     delivered message exactly;
-//   - msg is not validated: a draft may have every field empty.
+//   - msg is not validated: a draft may have every field empty. Each
+//     recipient given must still parse (ParseRecipient), or the result is
+//     an *ErrInvalidMessage wrapping *InvalidRecipientError.
 //
 // The result is a []byte because IMAP APPEND needs the literal's length up
 // front. It is bounded like a delivered message: past maxMessageBytes the
@@ -152,34 +163,36 @@ func ComposeStored(msg OutgoingMessage, messageID string, date time.Time) ([]byt
 	msg.MessageID = messageID
 	msg.Date = date
 
+	rcpt, err := parseRecipients(msg)
+	if err != nil {
+		return nil, &ErrInvalidMessage{Reason: err.Error(), Err: err}
+	}
+
 	out := newComposeBuffer(msg)
-	if err := writeMessage(out, buildHeader(msg, true), msg); err != nil {
+	if err := writeMessage(out, buildHeader(msg, rcpt, true), msg); err != nil {
 		return nil, err
 	}
 	return out.buf.Bytes(), nil
 }
 
-// buildHeader constructs the top-level mail.Header for msg. Bcc is written
-// only when includeBcc is set (stored copies); composeMIME, which builds
-// the delivered message, always passes false.
-func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
+// buildHeader constructs the top-level mail.Header for msg, with rcpt
+// (parseRecipients) as its recipients. Bcc is written only when includeBcc
+// is set (stored copies); composeMIME, which builds the delivered message,
+// always passes false.
+func buildHeader(msg OutgoingMessage, rcpt recipientLists, includeBcc bool) mail.Header {
 	var h mail.Header
 
 	if msg.From != "" {
-		from := toMailAddresses([]string{msg.From})
-		if len(from) == 1 {
-			from[0].Name = msg.FromName
-		}
-		h.SetAddressList("From", from)
+		h.SetAddressList("From", []*mail.Address{{Name: msg.FromName, Address: msg.From}})
 	}
-	if len(msg.To) > 0 {
-		h.SetAddressList("To", toMailAddresses(msg.To))
+	if len(rcpt.to) > 0 {
+		h.SetAddressList("To", rcpt.to)
 	}
-	if len(msg.Cc) > 0 {
-		h.SetAddressList("Cc", toMailAddresses(msg.Cc))
+	if len(rcpt.cc) > 0 {
+		h.SetAddressList("Cc", rcpt.cc)
 	}
-	if includeBcc && len(msg.Bcc) > 0 {
-		h.SetAddressList("Bcc", toMailAddresses(msg.Bcc))
+	if includeBcc && len(rcpt.bcc) > 0 {
+		h.SetAddressList("Bcc", rcpt.bcc)
 	}
 	if msg.Subject != "" {
 		h.SetSubject(msg.Subject)
@@ -208,12 +221,38 @@ func buildHeader(msg OutgoingMessage, includeBcc bool) mail.Header {
 	return h
 }
 
-func toMailAddresses(addrs []string) []*mail.Address {
-	out := make([]*mail.Address, len(addrs))
-	for i, a := range addrs {
-		out[i] = &mail.Address{Address: a}
+// recipientLists is an OutgoingMessage's To, Cc and Bcc, parsed.
+type recipientLists struct {
+	to, cc, bcc []*mail.Address
+}
+
+// parseRecipients parses msg's To, Cc and Bcc with ParseRecipient. The
+// error names the first entry that is not an address.
+func parseRecipients(msg OutgoingMessage) (recipientLists, error) {
+	var out recipientLists
+	var err error
+	if out.to, err = parseRecipientList("to", msg.To); err != nil {
+		return recipientLists{}, err
 	}
-	return out
+	if out.cc, err = parseRecipientList("cc", msg.Cc); err != nil {
+		return recipientLists{}, err
+	}
+	if out.bcc, err = parseRecipientList("bcc", msg.Bcc); err != nil {
+		return recipientLists{}, err
+	}
+	return out, nil
+}
+
+func parseRecipientList(field string, list []string) ([]*mail.Address, error) {
+	out := make([]*mail.Address, 0, len(list))
+	for i, s := range list {
+		a, err := ParseRecipient(s)
+		if err != nil {
+			return nil, &InvalidRecipientError{Field: fmt.Sprintf("%s[%d]", field, i), Err: err}
+		}
+		out = append(out, a)
+	}
+	return out, nil
 }
 
 // GenerateMessageID produces a fresh RFC 2822-style Message-Id value

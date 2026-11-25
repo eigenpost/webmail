@@ -443,11 +443,6 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 		return []MessageSummary{}, nil
 	}
 
-	var fetchSet imap.UIDSet
-	for _, uid := range uids {
-		fetchSet.AddNum(imap.UID(uid))
-	}
-
 	// options MUST be computed before entering runCommand's closure below,
 	// not inside it: fetchOptionsFor -> condstoreAvailable -> Capabilities
 	// takes s.mu itself via its own runCommand call, and s.mu is not
@@ -456,14 +451,19 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 	// nothing ever reaching the wire (confirmed live while building this).
 	options := s.fetchOptionsFor(ctx, listMessagesFetchOptions())
 
-	var buffers []*imapclient.FetchMessageBuffer
-	err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
-		bufs, err := c.Fetch(fetchSet, options).Collect()
-		if err != nil {
-			return err
-		}
-		buffers = bufs
-		return nil
+	// A message the server describes in a form go-imap cannot decode is
+	// left out of the page rather than failing it.
+	buffers, err := s.fetchSkippingUnreadable(ctx, folder, uids, func(set imap.UIDSet) ([]*imapclient.FetchMessageBuffer, error) {
+		var buffers []*imapclient.FetchMessageBuffer
+		err := s.runReadCommand(ctx, func(c *imapclient.Client) error {
+			bufs, err := c.Fetch(set, options).Collect()
+			if err != nil {
+				return err
+			}
+			buffers = bufs
+			return nil
+		})
+		return buffers, err
 	})
 	if err != nil {
 		if isCtxErr(err) {
@@ -471,7 +471,7 @@ func (s *Session) fetchSummariesForUIDs(ctx context.Context, folder string, uids
 			return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, err)
 		}
 		s.logger().Error("imap: list messages: FETCH failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, &ErrUnavailable{Err: err})
+		return nil, fmt.Errorf("imap: list messages: fetch %q: %w", folder, readError(err))
 	}
 
 	var snippets map[uint32]string
@@ -632,6 +632,20 @@ func missingMailboxFailure(folder string, err error) error {
 		return &ErrNotFound{Folder: folder, Err: err}
 	}
 	return err
+}
+
+// readError is a failed read's error for the caller: as is when it is
+// already one of this package's answers (a folder that went missing or
+// changed UIDVALIDITY while the connection was replaced, or the server
+// unavailable), else inside ErrUnavailable.
+func readError(err error) error {
+	var stale *ErrUIDValidityChanged
+	var missing *ErrNotFound
+	var unavailable *ErrUnavailable
+	if errors.As(err, &stale) || errors.As(err, &missing) || errors.As(err, &unavailable) {
+		return err
+	}
+	return &ErrUnavailable{Err: err}
 }
 
 // IsConnectionFailure reports whether err is the connection to the server

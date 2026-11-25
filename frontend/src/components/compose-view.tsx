@@ -207,12 +207,34 @@ export interface ComposeHandle {
 
 const SAVE_STATUS: Partial<Record<string, string>> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved' }
 
-/** Splits a comma-or-newline-separated address field into a trimmed, non-empty list. */
+/**
+ * Splits a comma-or-newline-separated address field into a trimmed, non-empty list. A comma inside a
+ * quoted name ("Doe, Alice" <alice@example.com>) or inside angle brackets doesn't split. Entries are
+ * kept as typed, even unparseable ones, so the server refuses a bad recipient rather than it vanishing.
+ */
 function parseAddressList(value: string): string[] {
-  return value
-    .split(/[,\n]/)
-    .map((address) => address.trim())
-    .filter((address) => address.length > 0)
+  const out: string[] = []
+  let current = ''
+  let quoted = false
+  let angled = false
+  for (let i = 0; i < value.length; i++) {
+    const char = value[i]!
+    if (quoted && char === '\\' && i + 1 < value.length) {
+      current += char + value[++i]
+      continue
+    }
+    if (char === '"') quoted = !quoted
+    else if (!quoted && char === '<') angled = true
+    else if (!quoted && char === '>') angled = false
+    if (!quoted && !angled && (char === ',' || char === '\n')) {
+      out.push(current)
+      current = ''
+      continue
+    }
+    current += char
+  }
+  out.push(current)
+  return out.map((address) => address.trim()).filter((address) => address.length > 0)
 }
 
 const initialFormState = {

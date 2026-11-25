@@ -11,6 +11,8 @@ import (
 	"strings"
 	"time"
 
+	"github.com/emersion/go-message/mail"
+
 	"github.com/imapio/imapio/backend/internal/imap"
 )
 
@@ -66,7 +68,9 @@ type OutgoingMessage struct {
 	From string
 	// FromName is the display name in the From header, optional. From stays the
 	// bare address, because it is also the envelope sender.
-	FromName    string
+	FromName string
+	// To, Cc and Bcc each hold one address per entry, bare or with a
+	// display name (ParseRecipient).
 	To, Cc, Bcc []string
 	Subject     string
 	TextBody    string
@@ -153,6 +157,8 @@ func (msg OutgoingMessage) validate() error {
 	}
 	if len(msg.To) == 0 && len(msg.Cc) == 0 && len(msg.Bcc) == 0 {
 		reasons = append(reasons, "at least one of to/cc/bcc is required")
+	} else if _, err := parseRecipients(msg); err != nil {
+		reasons = append(reasons, err.Error())
 	}
 	// A message of attachments only (a forward as attachment, specs/018
 	// US4) is valid; one with neither body nor attachment is not.
@@ -164,6 +170,31 @@ func (msg OutgoingMessage) validate() error {
 		return nil
 	}
 	return &ErrInvalidMessage{Reason: strings.Join(reasons, "; ")}
+}
+
+// ParseRecipient parses one To, Cc or Bcc entry of an OutgoingMessage: a
+// bare address ("alice@example.com") or one with a display name
+// ("Alice <alice@example.com>", "\"Alice\" <alice@example.com>"). Anything
+// else, a list or a group included, is an error: an entry taken as a bare
+// address without parsing turns a display name into a mangled address
+// that grows with every save of a draft.
+func ParseRecipient(s string) (*mail.Address, error) {
+	return mail.ParseAddress(s)
+}
+
+// InvalidRecipientError is an OutgoingMessage recipient ParseRecipient
+// refuses. Field names it as the request does, e.g. "cc[1]".
+type InvalidRecipientError struct {
+	Field string
+	Err   error
+}
+
+func (e *InvalidRecipientError) Error() string {
+	return e.Field + " is not a valid address"
+}
+
+func (e *InvalidRecipientError) Unwrap() error {
+	return e.Err
 }
 
 // SendResult is returned on a successful (possibly partial) send, per

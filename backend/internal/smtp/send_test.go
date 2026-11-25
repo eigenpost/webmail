@@ -407,7 +407,7 @@ func TestComposeMIME_OverCapFails(t *testing.T) {
 	}
 
 	out := &boundedBuffer{max: 16 * 1024}
-	err := writeMessage(out, buildHeader(msg, false), msg)
+	err := writeMessage(out, buildHeader(msg, recipientLists{}, false), msg)
 	if !errors.Is(err, ErrMessageTooLarge) {
 		t.Fatalf("writeMessage() error = %v, want ErrMessageTooLarge", err)
 	}
@@ -460,7 +460,7 @@ func TestComposeStored_OverCapFails(t *testing.T) {
 		Attachments: []Attachment{{Filename: "big.bin", Content: io.LimitReader(zeroReader{}, 64*1024)}},
 	}
 	out := &boundedBuffer{max: 16 * 1024}
-	if err := writeMessage(out, buildHeader(msg, true), msg); !errors.Is(err, ErrMessageTooLarge) {
+	if err := writeMessage(out, buildHeader(msg, recipientLists{}, true), msg); !errors.Is(err, ErrMessageTooLarge) {
 		t.Fatalf("writeMessage() error = %v, want ErrMessageTooLarge", err)
 	}
 }
