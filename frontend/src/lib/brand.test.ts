@@ -42,3 +42,55 @@ describe('brand', () => {
     expect(brand.name).toBe('Host Co')
   })
 })
+
+describe('brand choice: address brand x person brand', () => {
+  const person: Brand = { name: 'Person Co', light: null, dark: null }
+  const earlier: Brand = { name: 'Earlier Co', light: null, dark: null }
+
+  // One row per line of the contract's brand table. "No one signed in" is the sign-out call;
+  // at an address without a brand the page load reads the stored copy, which /brand.js covers.
+  const rows: {
+    row: string
+    host: Brand | null
+    signedIn: 'none' | Brand | null
+    shown: Brand | null
+    stored: Brand | null
+  }[] = [
+    { row: 'branded address, no one signed in', host, signedIn: 'none', shown: host, stored: null },
+    { row: 'branded address, person with another brand', host, signedIn: person, shown: host, stored: null },
+    { row: 'branded address, person without a brand', host, signedIn: null, shown: host, stored: null },
+    { row: 'unbranded address, person with a brand', host: null, signedIn: person, shown: person, stored: person },
+    { row: 'unbranded address, person without a brand', host: null, signedIn: null, shown: null, stored: null },
+  ]
+
+  it.each(rows)('$row', ({ host: hostBrand, signedIn: who, shown, stored }) => {
+    localStorage.setItem('imapio-brand', JSON.stringify(earlier))
+    window.imapioHostBrand = hostBrand
+    const apply = vi.fn((next: Brand | null) => {
+      window.imapioBrand = next
+    })
+    window.imapioApplyBrand = apply
+
+    if (who === 'none') clearSignedInBrand()
+    else setSignedInBrand(who)
+
+    expect(apply).toHaveBeenCalledTimes(1)
+    expect(apply).toHaveBeenCalledWith(shown)
+    const kept = localStorage.getItem('imapio-brand')
+    expect(kept === null ? null : JSON.parse(kept)).toEqual(stored)
+  })
+
+  it('shows the person brand at an unbranded address and replaces an earlier copy', () => {
+    localStorage.setItem('imapio-brand', JSON.stringify(earlier))
+    window.imapioHostBrand = null
+    setSignedInBrand(person)
+    expect(brand.name).toBe('Person Co')
+    expect(JSON.parse(localStorage.getItem('imapio-brand') ?? 'null')).toEqual(person)
+  })
+
+  it('is the default when an unbranded address has nothing to show', () => {
+    window.imapioHostBrand = null
+    setSignedInBrand(null)
+    expect(brand.name).toBe('Imapio')
+  })
+})
