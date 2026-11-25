@@ -109,6 +109,22 @@ describe('ComposeView', () => {
     })
   })
 
+  it.each([
+    ['a quoted name with a comma stays one recipient', '"Doe, Alice" <alice@example.com>, bob@example.org', ['"Doe, Alice" <alice@example.com>', 'bob@example.org']],
+    ['angle brackets do not split', 'Alice <alice@example.com>, Bob <bob@example.org>', ['Alice <alice@example.com>', 'Bob <bob@example.org>']],
+    ['an escaped quote inside a quoted name keeps it quoted', '"Al \\"A, B\\" Ice" <alice@example.com>', ['"Al \\"A, B\\" Ice" <alice@example.com>']],
+    ['an unparseable entry is kept as typed', 'alice@, bob@example.org', ['alice@', 'bob@example.org']],
+  ])('splits recipients: %s', (_, typed, expected) => {
+    const send = vi.fn()
+    mockedUseSendMessage.mockReturnValue(makeResult({ send }))
+    renderCompose()
+    fireEvent.change(screen.getByLabelText('To'), { target: { value: typed } })
+    fireEvent.change(screen.getByLabelText('Subject'), { target: { value: 'Hello' } })
+    fireEvent.change(screen.getByLabelText('Message'), { target: { value: 'Body text' } })
+    fireEvent.click(screen.getByRole('button', { name: /^send/i }))
+    expect(send).toHaveBeenCalledWith(expect.objectContaining({ to: expected }))
+  })
+
   it('reveals Cc/Bcc fields on demand', () => {
     mockedUseSendMessage.mockReturnValue(makeResult({}))
 

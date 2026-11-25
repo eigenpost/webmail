@@ -120,3 +120,122 @@ func TestUnencryptedManageWarns(t *testing.T) {
 		t.Fatalf("Warnings: %q", got)
 	}
 }
+
+// entry is one servers entry for domains, with extra lines indented under it.
+func entry(domains string, extra ...string) string {
+	host := "mail." + strings.Trim(strings.Split(domains, ",")[0], `" *.`)
+	s := "\n  - domains: [" + domains + "]\n" +
+		"    imap: {host: " + host + ", port: 993, tls: tls}\n" +
+		"    smtp: {host: " + host + ", port: 465, tls: tls}\n"
+	for _, e := range extra {
+		s += "    " + e + "\n"
+	}
+	return s
+}
+
+// Every entry with its own webmail address signs in only there, whatever its
+// signIn says; "any" still loads, so a configuration that started before keeps
+// starting, and says it is ignored.
+func TestEveryWebmailIsOwn(t *testing.T) {
+	cfg := mustParse(t, "servers:"+
+		entry(`"example.org"`, `webmail: "https://mail.example.org"`)+
+		entry(`"example.com"`, `webmail: "https://mail.example.com"`, "signIn: own")+
+		entry(`"example.net"`, `webmail: "https://mail.example.net"`, "signIn: any")+
+		entry(`"example.edu"`)+
+		entry(`"example.info"`, "signIn: any"))
+	for _, tc := range []struct{ domain, want string }{
+		{"example.org", "https://mail.example.org"},
+		{"example.com", "https://mail.example.com"},
+		{"example.net", "https://mail.example.net"},
+		{"example.edu", ""},
+		{"example.info", ""},
+	} {
+		if got := cfg.SignInAt(tc.domain); got != tc.want {
+			t.Errorf("SignInAt(%s) = %q, want %q", tc.domain, got, tc.want)
+		}
+	}
+	var retired []string
+	for _, w := range cfg.Warnings() {
+		if strings.Contains(w, "signIn") {
+			retired = append(retired, w)
+		}
+	}
+	want := []string{
+		"servers[2].signIn: any is ignored; administrators sign in at any address",
+		"servers[4].signIn: any is ignored; administrators sign in at any address",
+	}
+	if strings.Join(retired, "\n") != strings.Join(want, "\n") {
+		t.Errorf("signIn warnings = %q, want %q", retired, want)
+	}
+
+	if _, err := Parse([]byte("servers:" + entry(`"example.org"`, "signIn: own"))); err == nil || !strings.Contains(err.Error(), "signIn") {
+		t.Errorf("own without webmail: %v, want an error naming signIn", err)
+	}
+}
+
+const invitationsSetUp = `webmail: "https://mail.example.net"
+systemMail:
+  from: "Mail <no-reply@example.net>"
+  host: "mail.example.net"
+  port: 465
+  tls: "tls"
+  username: "no-reply@example.net"
+`
+
+const invites = `manage: {type: stalwart, url: "https://mail.example.com/jmap/", invitations: true}`
+
+func TestInvitationDomains(t *testing.T) {
+	manageOnly := strings.TrimSpace(manage)
+	for _, tc := range []struct {
+		name, yaml string
+		want       []string
+	}{
+		{name: "nothing configured", yaml: "", want: []string{}},
+		{name: "no entry takes invitations", yaml: "servers:" + entry(`"example.org"`, manageOnly), want: []string{}},
+		{
+			name: "sorted, literal domains of entries that take invitations",
+			yaml: invitationsSetUp + "servers:" +
+				entry(`"example.org", "*.example.org", "example.com"`, invites) +
+				entry(`"example.edu"`, manageOnly) +
+				entry(`"example.biz"`) +
+				entry(`"example.info"`, invites),
+			want: []string{"example.com", "example.info", "example.org"},
+		},
+		{
+			// The domain is served by the first entry that names it, so that
+			// entry decides whether it takes invitations.
+			name: "an earlier entry claiming the domain decides",
+			yaml: invitationsSetUp + "servers:" +
+				entry(`"example.com", "*.example.org"`, manageOnly) +
+				entry(`"example.com", "mail.example.org", "example.info"`, invites) +
+				entry(`"example.info"`, manageOnly),
+			want: []string{"example.info"},
+		},
+		{
+			name: "an earlier entry that takes them lists the domain once",
+			yaml: invitationsSetUp + "servers:" +
+				entry(`"example.com"`, invites) +
+				entry(`"example.com", "example.org"`, manageOnly),
+			want: []string{"example.com"},
+		},
+		{
+			name: "the sign-in lists are respected",
+			yaml: invitationsSetUp +
+				"signin: {allow: [example.com, example.org, alice@example.info], block: [example.org, bob@example.com]}\n" +
+				"servers:" + entry(`"example.com", "example.org", "example.info", "example.edu"`, invites),
+			// example.org is blocked whole and example.edu isn't allowed; one
+			// blocked or allowed mailbox doesn't decide for its domain.
+			want: []string{"example.com", "example.info"},
+		},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got := mustParse(t, tc.yaml).InvitationDomains()
+			if got == nil {
+				t.Fatal("InvitationDomains() = nil, want a list")
+			}
+			if strings.Join(got, ",") != strings.Join(tc.want, ",") {
+				t.Errorf("InvitationDomains() = %q, want %q", got, tc.want)
+			}
+		})
+	}
+}
