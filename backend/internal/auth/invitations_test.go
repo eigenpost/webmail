@@ -264,3 +264,146 @@ func TestInvitation_LinksUseTheDomainsAddress(t *testing.T) {
 		t.Fatalf("mail: %s", sent[len(sent)-1].body)
 	}
 }
+
+// acceptedMail returns the "Invitation accepted" mails sent.
+func (m *fakeMailer) acceptedMail() []sentMail {
+	var out []sentMail
+	for _, s := range m.all() {
+		if s.subject == "Invitation accepted" {
+			out = append(out, s)
+		}
+	}
+	return out
+}
+
+func (f *inviteFixture) setAdmin(t *testing.T, update func(*User)) {
+	t.Helper()
+	f.store.mu.Lock()
+	defer f.store.mu.Unlock()
+	u := f.store.users[f.adminID]
+	update(&u)
+	f.store.users[f.adminID] = u
+}
+
+func TestInvitation_AcceptanceTellsTheInviter(t *testing.T) {
+	f := newInviteFixture(t)
+	token := f.invite(t, "carol@example.com")
+	if _, err := f.accept(token, "Carol-pass-1"); err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	sent := f.mailer.acceptedMail()
+	if len(sent) != 1 {
+		t.Fatalf("acceptance mails: %+v", f.mailer.all())
+	}
+	// To the address the administrator signs in with, not the new mailbox's
+	// recovery address.
+	if sent[0].to != "alice@example.com" {
+		t.Errorf("to %q, want the inviter's sign-in address", sent[0].to)
+	}
+	if !strings.Contains(sent[0].body, "carol@example.com accepted your invitation and is ready to use.") {
+		t.Errorf("body doesn't name the mailbox: %q", sent[0].body)
+	}
+	if strings.Contains(sent[0].body, "http") {
+		t.Errorf("body has a link: %q", sent[0].body)
+	}
+}
+
+// The acceptance mail only informs: it has no button to press.
+func TestInvitation_AcceptedMessage(t *testing.T) {
+	msg := invitationAcceptedMessage("carol@example.com")
+	if msg.Subject != "Invitation accepted" || msg.Lead != "carol@example.com accepted your invitation and is ready to use." {
+		t.Fatalf("message: %+v", msg)
+	}
+	if msg.Button != "" || msg.URL != "" {
+		t.Fatalf("message has a button: %+v", msg)
+	}
+}
+
+func TestInvitation_AcceptanceNotMailed(t *testing.T) {
+	for _, tc := range []struct {
+		name  string
+		setup func(t *testing.T, f *inviteFixture) string // returns the token
+	}{
+		{name: "invited by the operator's command", setup: func(t *testing.T, f *inviteFixture) string {
+			if _, err := f.svc.CreateInvitation(context.Background(), Inviter{Operator: true}, "carol@example.com", "carol@example.net"); err != nil {
+				t.Fatalf("CreateInvitation: %v", err)
+			}
+			return f.mailer.token(t)
+		}},
+		{name: "inviter is no longer an administrator", setup: func(t *testing.T, f *inviteFixture) string {
+			token := f.invite(t, "carol@example.com")
+			f.setAdmin(t, func(u *User) { u.IsAdministrator = false })
+			return token
+		}},
+		{name: "inviter has no sign-in address", setup: func(t *testing.T, f *inviteFixture) string {
+			token := f.invite(t, "carol@example.com")
+			f.setAdmin(t, func(u *User) { u.SignInAddress = nil })
+			return token
+		}},
+		{name: "inviter is gone", setup: func(t *testing.T, f *inviteFixture) string {
+			token := f.invite(t, "carol@example.com")
+			f.store.mu.Lock()
+			delete(f.store.users, f.adminID)
+			f.store.mu.Unlock()
+			return token
+		}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			f := newInviteFixture(t)
+			token := tc.setup(t, f)
+			if _, err := f.accept(token, "Carol-pass-1"); err != nil {
+				t.Fatalf("accept: %v", err)
+			}
+			if sent := f.mailer.acceptedMail(); len(sent) != 0 {
+				t.Fatalf("sent %+v", sent)
+			}
+		})
+	}
+}
+
+// acceptFailMailer fails only the acceptance mail.
+type acceptFailMailer struct {
+	fakeMailer
+	tried int
+}
+
+func (m *acceptFailMailer) SendSystemMail(ctx context.Context, to string, msg SystemMessage) error {
+	if msg.Subject == "Invitation accepted" {
+		m.mu.Lock()
+		m.tried++
+		m.mu.Unlock()
+		return errors.New("smtp: 451 try again later")
+	}
+	return m.fakeMailer.SendSystemMail(ctx, to, msg)
+}
+
+func TestInvitation_AcceptanceStandsWhenTheMailFails(t *testing.T) {
+	f := newInviteFixture(t)
+	mailer := &acceptFailMailer{}
+	WithSystemMail(mailer, func(string) string { return "https://mail.example.com" })(f.svc)
+	if _, err := f.svc.CreateInvitation(context.Background(), Inviter{AdminUserID: f.adminID}, "carol@example.com", "carol@example.net"); err != nil {
+		t.Fatalf("CreateInvitation: %v", err)
+	}
+	token := mailer.token(t)
+
+	result, err := f.accept(token, "Carol-pass-1")
+	if err != nil {
+		t.Fatalf("accept: %v", err)
+	}
+	if result.Session.Token == "" || !f.server.signsIn("carol@example.com", "Carol-pass-1") {
+		t.Fatalf("not accepted: %+v", result)
+	}
+	mailer.mu.Lock()
+	tried := mailer.tried
+	mailer.mu.Unlock()
+	if tried != 1 {
+		t.Fatalf("acceptance mail tried %d times, want 1", tried)
+	}
+	list, err := f.svc.ListInvitations(context.Background(), Inviter{AdminUserID: f.adminID})
+	if err != nil || len(list) != 1 || list[0].State != InvitationAccepted {
+		t.Fatalf("list: %+v %v", list, err)
+	}
+	if _, err := f.accept(token, "Carol-pass-1"); !errors.Is(err, ErrLinkInvalid) {
+		t.Fatalf("second accept: %v", err)
+	}
+}
