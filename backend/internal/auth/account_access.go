@@ -124,7 +124,7 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 	if s.closer != nil {
 		s.closeConnections(ctx, "change password", func() error { return s.closer.CloseAccount(ctx, account.ID) })
 	}
-	s.sendSecurityNotice(ctx, userID, securityNotice("Your password was changed", "Your password was just changed."))
+	s.sendSecurityNotice(ctx, userID, securityNotice(s.personLanguage(ctx, userID, user.SignInSubject()), "passwordChanged", nil))
 	log.InfoContext(ctx, "auth: password changed")
 	return nil
 }

@@ -22,5 +22,16 @@
   "mail.verificationCode.foot": "Expires in 10 minutes.",
   "mail.resetNotice.subject": "Your password was reset",
   "mail.resetNotice.lead": "Your password was just reset.",
-  "mail.resetNotice.foot": "Not you? Contact your provider."
+  "mail.resetNotice.foot": "Not you? Contact your provider.",
+  "mail.securityNotice.passwordChanged.subject": "Your password was changed",
+  "mail.securityNotice.passwordChanged.lead": "Your password was just changed.",
+  "mail.securityNotice.recoveryAddressChanged.subject": "Your recovery address was changed",
+  "mail.securityNotice.recoveryAddressChanged.lead": "Your recovery address was just changed to {{address}}.",
+  "mail.securityNotice.twoFactorOn.subject": "Two-factor authentication turned on",
+  "mail.securityNotice.twoFactorOn.lead": "Two-factor authentication is now on.",
+  "mail.securityNotice.twoFactorOff.subject": "Two-factor authentication turned off",
+  "mail.securityNotice.twoFactorOff.lead": "Two-factor authentication is now off.",
+  "mail.securityNotice.recoveryCodesCreated.subject": "New recovery codes created",
+  "mail.securityNotice.recoveryCodesCreated.lead": "New recovery codes were just created. The old ones no longer work.",
+  "mail.securityNotice.foot": "Not you? Contact your provider."
 }

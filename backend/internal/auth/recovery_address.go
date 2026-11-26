@@ -138,16 +138,18 @@ func (s *service) ConfirmRecoveryAddress(ctx context.Context, token string, proo
 	}
 	// The old address must hear of it: changing this is how someone taking over
 	// an account would lock its owner out.
-	notice := securityNotice("Your recovery address was changed", "Your recovery address was just changed to "+MaskAddress(link.Address)+".")
+	changed := map[string]any{"address": MaskAddress(link.Address)}
 	switch {
 	case s.mailer == nil, hadPrevious && previous == link.Address:
 	case hadPrevious:
+		notice := securityNotice(s.noticeLanguage(ctx, link.UserID), "recoveryAddressChanged", changed)
 		s.sendNoticeTo(ctx, link.UserID, previous, notice)
 	default:
 		user, err := s.store.GetUserByID(ctx, link.UserID)
 		if err != nil {
 			return fmt.Errorf("auth: confirm recovery address: %w", err)
 		}
+		notice := securityNotice(s.personLanguage(ctx, link.UserID, user.SignInSubject()), "recoveryAddressChanged", changed)
 		s.sendNoticeTo(ctx, link.UserID, user.SignInSubject(), notice)
 	}
 	slog.Default().InfoContext(ctx, "auth: recovery address confirmed", "event", "recovery_address_confirmed",

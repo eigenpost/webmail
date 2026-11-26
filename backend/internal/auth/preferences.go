@@ -86,6 +86,11 @@ var preferenceRules = map[string]preferenceRule{
 	"notifyDetail":  oneOf("full", "sender", "none"),
 	"notifications": jsonBoolean(),
 	"notifySound":   jsonBoolean(),
+	// The language the app and system mail use. Any code is kept as sent, even
+	// one this version doesn't know: the app and the server both fall back
+	// from a language they don't have, and a newer app may add it. 35 is the
+	// length the language tag standard asks every program to hold.
+	"language": stringUpTo(35),
 }
 
 // folderOrderPrefix starts one field per mail account, its id after the
@@ -154,6 +159,18 @@ func jsonBoolean() preferenceRule {
 			return json.RawMessage("false"), nil
 		}
 		return nil, errors.New("must be true or false")
+	}
+}
+
+// stringUpTo accepts any JSON string of at most longest characters.
+func stringUpTo(longest int) preferenceRule {
+	return func(raw json.RawMessage) (json.RawMessage, error) {
+		reason := fmt.Errorf("must be a string of up to %d characters", longest)
+		var s string
+		if err := json.Unmarshal(raw, &s); err != nil || utf8.RuneCountInString(s) > longest {
+			return nil, reason
+		}
+		return json.Marshal(s)
 	}
 }
 

@@ -264,6 +264,22 @@ func (s *service) invitationLanguage(ctx context.Context, adminID, address strin
 	return i18n.Choose(s.brandLanguageOf(address), s.preferredLanguage(ctx, adminID))
 }
 
+// noticeLanguage is personLanguage for a security notice to userID, read from
+// their own mailbox address. With no mailer nothing is sent, so nothing is read.
+// A failed read is logged and the notice goes out in the fallback language,
+// since the person must hear of the change either way.
+func (s *service) noticeLanguage(ctx context.Context, userID string) string {
+	if s.mailer == nil {
+		return ""
+	}
+	user, err := s.store.GetUserByID(ctx, userID)
+	if err != nil {
+		slog.Default().ErrorContext(ctx, "auth: security notice: mailbox not read for its language", "userID", userID, "error", err)
+		return s.personLanguage(ctx, userID, "")
+	}
+	return s.personLanguage(ctx, userID, user.SignInSubject())
+}
+
 // WithBackground bounds work that outlives its request, such as sending a
 // reset link: it stops when ctx ends.
 func WithBackground(ctx context.Context) ServiceOption {
@@ -371,9 +387,14 @@ func verificationCodeMessage(lang, code string) SystemMessage {
 	}
 }
 
-// securityNotice is a short "this just happened" mail.
-func securityNotice(subject, lead string) SystemMessage {
-	return SystemMessage{Subject: subject, Lead: lead, Foot: "Not you? Contact your provider."}
+// securityNotice is a short "this just happened" mail about kind, in lang.
+func securityNotice(lang, kind string, values map[string]any) SystemMessage {
+	return SystemMessage{
+		Subject: mailText(lang, "securityNotice."+kind, "subject", values),
+		Lead:    mailText(lang, "securityNotice."+kind, "lead", values),
+		Foot:    i18n.T(lang, "mail.securityNotice.foot", nil),
+		Lang:    lang,
+	}
 }
 
 func resetNoticeMessage(lang string) SystemMessage {
