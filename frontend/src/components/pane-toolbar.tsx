@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FOLDS, type LabelRoom, type PaneAction } from './pane-action'
@@ -103,6 +104,13 @@ function DestinationItems({ action }: { action: Extract<PaneAction, { kind: 'fol
 
 /** An action as a More item (a folder menu as a submenu). */
 export function ActionItem({ action }: { action: PaneAction }) {
+  if (action.unavailableReason !== undefined) {
+    return (
+      <UnavailableMenuItem reason={action.unavailableReason} icon={action.icon}>
+        {action.label}
+      </UnavailableMenuItem>
+    )
+  }
   if (action.kind === 'folders') {
     return (
       <DropdownMenuSub>
@@ -185,6 +193,24 @@ export function PaneToolbar({
   function actionButton(action: PaneAction) {
     // Red, as in menus, only for what can't be undone (Delete forever… in Trash).
     const className = cn(action.fold && FOLDS[action.fold], action.destructive && 'text-destructive hover:text-destructive')
+    if (action.unavailableReason !== undefined) {
+      // The reason takes the tooltip's place; the label stays the accessible name.
+      return (
+        <Unavailable key={action.id} reason={action.unavailableReason}>
+          <Button
+            ref={foldingRef(action)}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={action.label}
+            className={cn(action.labelled && LABELLED[action.labelled].button, className)}
+          >
+            {action.icon}
+            {action.labelled && <span className={LABELLED[action.labelled].text}>{action.label}</span>}
+          </Button>
+        </Unavailable>
+      )
+    }
     if (action.kind === 'command') {
       return (
         <ToolbarIconButton

@@ -778,17 +778,19 @@ export function ConversationView({
 
   /** Spam / Not spam: only with a Spam folder; in Spam it is Not spam. */
   const spamFolder = junkFolderName(folders)
+  const isViewingSpam = spamFolder !== null && folder === spamFolder
+  // In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why.
+  const notSpamNoInbox = isViewingSpam && inboxFolderName(folders) === null
   const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
-    spamFolder === null
+    spamFolder === null || notSpamNoInbox
       ? null
-      : folder === spamFolder
-        ? inboxFolderName(folders) === null
-          ? null
-          : { destFolder: 'INBOX', kind: 'not_spam' }
+      : isViewingSpam
+        ? { destFolder: 'INBOX', kind: 'not_spam' }
         : { destFolder: spamFolder, kind: 'spam' }
 
   /** Report spam with no Spam folder makes one first. */
   async function markSpam() {
+    if (notSpamNoInbox) return
     if (spamMove) {
       await moveConversation(spamMove.destFolder, spamMove.kind)
       return
@@ -921,13 +923,17 @@ export function ConversationView({
       () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
       { disabled, fold: 'flag' },
     ),
-    spamMove || (folders && spamFolder === null)
+    spamMove || notSpamNoInbox || (folders && spamFolder === null)
       ? paneCommand(
           'spam',
-          spamMove?.kind === 'not_spam' ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
-          spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+          isViewingSpam ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
+          isViewingSpam ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
           () => void markSpam(),
-          { disabled, fold: 'spam' },
+          {
+            disabled: disabled || notSpamNoInbox,
+            unavailableReason: notSpamNoInbox ? t('notices.unavailable.noInbox') : undefined,
+            fold: 'spam',
+          },
         )
       : null,
   ].filter((action) => action !== null)
