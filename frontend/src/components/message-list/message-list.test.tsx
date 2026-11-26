@@ -172,15 +172,16 @@ const bothSpecialFolders: SpecialFolders = { trash: 'Trash', archive: 'Archive' 
 class FakeIntersectionObserver {
   static instances: FakeIntersectionObserver[] = []
   callback: IntersectionObserverCallback
-  constructor(callback: IntersectionObserverCallback) {
+  root: Element | Document | null
+  constructor(callback: IntersectionObserverCallback, options?: IntersectionObserverInit) {
     this.callback = callback
+    this.root = options?.root ?? null
     FakeIntersectionObserver.instances.push(this)
   }
   observe = vi.fn()
   unobserve = vi.fn()
   disconnect = vi.fn()
   takeRecords = vi.fn(() => [])
-  root = null
   rootMargin = ''
   thresholds: number[] = []
 }
@@ -401,6 +402,28 @@ describe('MessageList', () => {
       beforeDate: '2026-07-24T10:00:00Z',
     })
     expect(screen.getByText('Newest')).toBeInTheDocument()
+    expect(screen.getByText('Oldest')).toBeInTheDocument()
+  })
+
+  it('scrolls in a plain element that is no Tab stop of its own, and still loads more at its bottom', () => {
+    mockedUseMessages.mockImplementation((_accountId: string, _folder: string | null, win: MessageWindow) =>
+      makeResult({ data: win.before === undefined ? fullPage : page2 }),
+    )
+    render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+
+    const scroller = screen.getByText('Newest').closest('[data-slot="scroll-area-viewport"]')
+    expect(scroller).not.toBeNull()
+    // Chrome makes a scroller a Tab stop unless it opts out; jsdom doesn't model that, so the
+    // opt-out itself is what's checked. The rows carry focus.
+    expect(scroller).toHaveAttribute('tabindex', '-1')
+
+    // Load-more watches the sentinel within the scroller, so reaching its bottom is what counts.
+    const observer = FakeIntersectionObserver.instances[FakeIntersectionObserver.instances.length - 1]
+    expect(observer.root).toBe(scroller)
+    const sentinel = observer.observe.mock.lastCall?.[0] as Element | undefined
+    expect(sentinel !== undefined && scroller?.contains(sentinel)).toBe(true)
+
+    triggerLoadMoreIntersection()
     expect(screen.getByText('Oldest')).toBeInTheDocument()
   })
 
@@ -4579,6 +4602,46 @@ describe('everyday essentials (specs/023)', () => {
       pressShortcut(rowOpen('Middle'), '!')
 
       expect(await screen.findByRole('alert')).toHaveTextContent(/^Refused by the mail server/)
+      expect(screen.getByText('Middle')).toBeInTheDocument()
+    })
+  })
+
+  describe('in Spam, on an account with no Inbox', () => {
+    const noInbox = [box('Archive', 0, 1), box('Trash', 0, 1), SPAM]
+    const REASON = 'This account has no Inbox'
+
+    it('shows Not spam in the selection bar disabled, with the reason, and sends nothing', async () => {
+      renderList({ folder: 'Bulk', folders: noInbox })
+
+      fireEvent.click(rowBox('Middle'))
+      const notSpam = screen.getByRole('button', { name: 'Not spam' })
+      expect(notSpam).toHaveAttribute('aria-disabled', 'true')
+      expect(notSpam).toHaveAttribute('aria-description', REASON)
+      fireEvent.click(notSpam)
+
+      await act(async () => {})
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      expect(screen.getByText('Middle')).toBeInTheDocument()
+    })
+
+    it('shows Not spam on the row menu with the reason', async () => {
+      renderList({ folder: 'Bulk', folders: noInbox })
+
+      fireEvent.contextMenu(screen.getByText('Middle').closest('li') as HTMLElement)
+      const item = await screen.findByRole('menuitem', { name: /Not spam/ })
+      expect(item).toHaveAttribute('aria-disabled', 'true')
+      expect(item).toHaveTextContent(REASON)
+    })
+
+    it('! on a focused row sends no move', async () => {
+      renderList({ folder: 'Bulk', folders: noInbox })
+
+      pressShortcut(rowOpen('Middle'), '!')
+
+      // Give a request the chance to go out before saying none did.
+      await act(async () => {})
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      expect(mockedMoveMessage).not.toHaveBeenCalled()
       expect(screen.getByText('Middle')).toBeInTheDocument()
     })
   })

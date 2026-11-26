@@ -42,4 +42,22 @@ describe('ActionMenu', () => {
     expect(fireEvent.contextMenu(screen.getByText('Row'))).toBe(true)
     expect(screen.queryByRole('menu')).not.toBeInTheDocument()
   })
+
+  it('opens when every action is unavailable but has a reason to read', async () => {
+    render(
+      <ActionMenu
+        groups={[
+          [
+            { id: 'spam', label: 'Spam', run: vi.fn(), disabled: true, unavailableReason: 'No Spam folder on this account' },
+            { id: 'notspam', label: 'Not spam', run: vi.fn(), disabled: true, unavailableReason: 'This account has no Inbox' },
+          ],
+        ]}
+      >
+        <div>Row</div>
+      </ActionMenu>,
+    )
+    expect(fireEvent.contextMenu(screen.getByText('Row'))).toBe(false)
+    const item = await screen.findByRole('menuitem', { name: /Not spam/ })
+    expect(item).toHaveTextContent('This account has no Inbox')
+  })
 })

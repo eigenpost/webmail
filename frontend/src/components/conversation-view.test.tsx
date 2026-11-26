@@ -1,7 +1,7 @@
 /** The conversation view (specs/022 contracts/ui.md "Reading pane", research R5 and R9). */
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
-import { createRef, type ComponentProps, type ReactNode } from 'react'
+import { createRef, type ComponentProps, type RefObject, type ReactNode } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { ConversationView } from '@/components/conversation-view'
 import type { MessageViewHandle } from '@/components/message-view'
@@ -639,6 +639,37 @@ describe('ConversationView Spam / Not spam (specs/023)', () => {
     act(() => ref.current?.spam())
 
     expect(await screen.findByText('1 not moved')).toBeInTheDocument()
+  })
+
+  describe('in Spam, on an account with no Inbox', () => {
+    const noInbox: Folder[] = withSpam.filter((candidate) => candidate.name !== 'INBOX')
+
+    async function openInSpam(ref?: RefObject<MessageViewHandle | null>) {
+      serve([member(1, 1, { folder: 'Bulk' })])
+      renderView({ ref, folder: 'Bulk', anchor: { folder: 'Bulk', uid: 1, uidValidity: 7 }, folders: noInbox })
+      await waitFor(() => expect(cards()).toHaveLength(1))
+    }
+
+    it('shows Not spam disabled, with the reason', async () => {
+      await openInSpam()
+
+      const notSpam = screen.getByRole('button', { name: 'Not spam' })
+      expect(notSpam).toHaveAttribute('aria-disabled', 'true')
+      expect(notSpam).toHaveAttribute('aria-description', 'This account has no Inbox')
+      fireEvent.click(notSpam)
+      expect(bulkMessageAction).not.toHaveBeenCalled()
+    })
+
+    it('! (through the handle) sends no move', async () => {
+      const ref = createRef<MessageViewHandle>()
+      await openInSpam(ref)
+
+      act(() => ref.current?.spam())
+
+      // Give a request the chance to go out before saying none did.
+      await act(async () => {})
+      expect(bulkMessageAction).not.toHaveBeenCalled()
+    })
   })
 
   it('without a Spam folder, Report spam is still offered: its first use makes one', async () => {

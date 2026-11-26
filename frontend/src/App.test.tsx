@@ -10,7 +10,8 @@ import {
   useSyncExternalStore,
   type ReactNode,
 } from 'react'
-import { act, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import { act, createEvent, fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { Link } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi, type Mock } from 'vitest'
 import App from '@/App'
@@ -26,6 +27,7 @@ import type { SessionContextValue } from '@/context/session-context'
 import type { Folder, MessageSummary, SearchResult, SendMessageResponse } from '@/lib/api-types'
 import { ApiError, authorizedFetch } from '@/lib/api'
 import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
+import { MESSAGES_DRAG_TYPE } from '@/lib/drag'
 import { rememberAccount, resolveAccount, setTabAccount } from '@/lib/tab-account'
 
 // The signed-in user's saved preferences; a test sets them with `savePreferences`.
@@ -98,6 +100,7 @@ vi.mock('@/components/message-list', () => ({
       notices,
       onSelectionSizeChanged,
       conversations,
+      onRowDrag,
     },
     ref,
   ) {
@@ -176,6 +179,10 @@ vi.mock('@/components/message-list', () => ({
               key={`${row.folder}:${row.message.uid}`}
               data-open={selectedKey === `${row.folder}:${row.message.uid}` || undefined}
               data-highlight={highlightKey === `${row.folder}:${row.message.uid}` || undefined}
+              // Like the real list: a row's drag tells the mailbox which row it carries.
+              draggable
+              onDragStart={() => onRowDrag?.(row)}
+              onDragEnd={() => onRowDrag?.(null)}
             >
               <button type="button" onClick={() => onSelectMessage(row)}>
                 {results ? `Open ${row.folder} ${row.message.envelope.subject}` : `Open ${row.message.envelope.subject}`}
@@ -2787,5 +2794,116 @@ describe('App conversations (specs/022)', () => {
 
     await waitFor(() => expect(screen.queryByRole('article', { name: 'Conversation 1' })).not.toBeInTheDocument())
     expect(currentUrl()).toBe('/mail/INBOX')
+  })
+})
+
+describe('App message tiles', () => {
+  // jsdom lays nothing out; the reading area measures once (there's no ResizeObserver), so
+  // giving <main> a size is enough for the tiles to be laid out in it.
+  const AREA = { width: 1000, height: 800 }
+  beforeEach(() => {
+    vi.spyOn(HTMLElement.prototype, 'getBoundingClientRect').mockImplementation(function (this: HTMLElement) {
+      return this.tagName === 'MAIN' ? new DOMRect(0, 0, AREA.width, AREA.height) : new DOMRect()
+    })
+  })
+  afterEach(() => {
+    vi.restoreAllMocks()
+  })
+
+  const row = (subject: string) => screen.getByRole('button', { name: `Open ${subject}` }).closest('li') as HTMLElement
+  const slotOf = (uid: number) => screen.getByRole('article', { name: `Message ${uid}` }).parentElement as HTMLElement
+
+  /** A drag event over the right side of the reading area. jsdom has no DragEvent, so the
+   * event is a plain Event and the pointer's place is set on it by hand. */
+  function dragEventAt(type: 'dragOver' | 'drop', target: HTMLElement, dataTransfer: object) {
+    const event = createEvent[type](target, { dataTransfer })
+    Object.defineProperties(event, { clientX: { value: 900 }, clientY: { value: 400 } })
+    return event
+  }
+
+  /** Drags the row for `subject` onto the reading area and lets go, as the browser would:
+   * dragstart on the row, then dragover and drop on the surface that takes row drags. */
+  function dropRow(subject: string) {
+    const dataTransfer = { types: [MESSAGES_DRAG_TYPE], dropEffect: 'none' }
+    fireEvent.dragStart(row(subject), { dataTransfer })
+    // It has no role or name (it's only a drag target, hidden from screen readers), so it's
+    // found by what sets it apart: the layer above every tile.
+    const layer = document.querySelector<HTMLElement>('main > [style*="z-index: 2100"]')
+    if (layer === null) throw new Error('no drop layer while dragging a row')
+    fireEvent(layer, dragEventAt('dragOver', layer, dataTransfer))
+    fireEvent(layer, dragEventAt('drop', layer, dataTransfer))
+    fireEvent.dragEnd(row(subject), { dataTransfer })
+  }
+
+  async function openFirst() {
+    render(<App />)
+    fireEvent.click(await screen.findByRole('button', { name: 'Open message 1' }))
+    await screen.findByText('Body acct-1 1')
+  }
+
+  it('a row dropped on the reading area opens beside the open message', async () => {
+    await openFirst()
+
+    dropRow('message 2')
+
+    expect(await screen.findByText('Body acct-1 2')).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    const first = slotOf(1).style
+    const second = slotOf(2).style
+    // Dropped on the right side: beside the first, same top and height, after it.
+    expect(first.position).toBe('absolute')
+    expect(second.position).toBe('absolute')
+    expect(second.top).toBe(first.top)
+    expect(second.height).toBe(first.height)
+    expect(parseFloat(second.left)).toBeGreaterThan(parseFloat(first.left) + parseFloat(first.width))
+    // The address still names the message opened first.
+    expect(currentUrl()).toBe('/mail/INBOX/1')
+  })
+
+  it('at four tiles, counting composes, a drop is refused with a notice', async () => {
+    await openFirst()
+    dropRow('message 2')
+    await screen.findByText('Body acct-1 2')
+    fireEvent.click(screen.getByRole('button', { name: 'New message' }))
+    fireEvent.click(screen.getByRole('button', { name: 'New message' }))
+    await waitFor(() => expect(screen.getAllByLabelText('Subject')).toHaveLength(2))
+
+    dropRow('message 3')
+
+    expect(await screen.findByText('Close a tile first')).toBeInTheDocument()
+    expect(screen.queryByRole('article', { name: 'Message 3' })).not.toBeInTheDocument()
+  })
+
+  it('focusing a dropped tile puts its message in the address', async () => {
+    await openFirst()
+    dropRow('message 2')
+    await screen.findByText('Body acct-1 2')
+
+    act(() => within(screen.getByRole('article', { name: 'Message 2' })).getByRole('button', { name: 'Reply' }).focus())
+
+    await waitFor(() => expect(currentUrl()).toBe('/mail/INBOX/2'))
+    // Both stay open where they were.
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    expect(screen.getByRole('article', { name: 'Message 2' })).toBeInTheDocument()
+  })
+
+  it('closing a tile gives its space to the tile beside it', async () => {
+    await openFirst()
+    dropRow('message 2')
+    await screen.findByText('Body acct-1 2')
+    dropRow('message 3')
+    await screen.findByText('Body acct-1 3')
+    // Three tiles: the third was dropped on the second's right side and split its space.
+    const shared = parseFloat(slotOf(3).style.width)
+    expect(shared).toBeLessThan(parseFloat(slotOf(1).style.width))
+
+    // A real press: it reaches the tile (making it the one in use) before its Back closes it.
+    await userEvent.click(within(screen.getByRole('article', { name: 'Message 2' })).getByRole('button', { name: 'Back' }))
+
+    await waitFor(() => expect(screen.queryByRole('article', { name: 'Message 2' })).not.toBeInTheDocument())
+    expect(screen.getByRole('article', { name: 'Message 1' })).toBeInTheDocument()
+    // The third takes all of the second's half back.
+    await waitFor(() => expect(parseFloat(slotOf(3).style.width)).toBe(parseFloat(slotOf(1).style.width)))
+    expect(parseFloat(slotOf(3).style.width)).toBeGreaterThan(shared)
   })
 })
