@@ -475,7 +475,7 @@ export function MessageRow({
                 <span
                   title={from}
                   dir="auto"
-                  className={cn('min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
+                  className={cn('bidi-start min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
                 >
                   {from}
                 </span>
@@ -513,7 +513,7 @@ export function MessageRow({
             <span
               title={subjectLabel}
               dir="auto"
-              className={cn('w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+              className={cn('bidi-start w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
             >
               {subjectLabel}
             </span>
@@ -523,7 +523,7 @@ export function MessageRow({
               <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
             ) : (
               message.snippet && (
-                <span dir="auto" className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+                <span dir="auto" className="bidi-start w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
               )
             )}
           </span>

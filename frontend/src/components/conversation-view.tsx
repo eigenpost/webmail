@@ -986,7 +986,7 @@ export function ConversationView({
             title={compact ? subject : undefined}
             dir="auto"
             className={cn(
-              'min-w-0 flex-1 leading-snug font-semibold tracking-tight wrap-break-word',
+              'bidi-start min-w-0 flex-1 leading-snug font-semibold tracking-tight wrap-break-word',
               compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
             )}
           >
@@ -1142,11 +1142,11 @@ function CollapsedCard({
         {unread && (
           <span role="img" aria-label={t('reading.conversationView.unread')} className="inline-block size-2 shrink-0 rounded-full bg-brand-text" />
         )}
-        <span dir="auto" className={cn('min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
+        <span dir="auto" className={cn('bidi-start min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
           {senderLabel(member, ownAddresses, t)}
         </span>
       </span>
-      <span dir="auto" className="col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @sm:flex-1">
+      <span dir="auto" className="bidi-start col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @sm:flex-1">
         {preview}
       </span>
       {dateLabel && (

@@ -109,8 +109,8 @@ function DetailRow({
           const email = address.email.trim()
           const line = (
             <>
-              <span dir="auto" className="max-w-full shrink-0 truncate">{name || email}</span>
-              {name && email && <span dir="auto" className="min-w-0 truncate text-muted-foreground">{email}</span>}
+              <span dir="auto" className="bidi-start max-w-full shrink-0 truncate">{name || email}</span>
+              {name && email && <span dir="auto" className="bidi-start min-w-0 truncate text-muted-foreground">{email}</span>}
             </>
           )
           return personMenu && email !== '' ? (
@@ -184,7 +184,7 @@ export function MessageHeader({
         trigger={
           <button type="button" title={fullAddress(sender)} className={cn(lineButton, 'shrink', nameClass)}>
             {/* A flex button draws no ellipsis itself: its text does. */}
-            <span dir="auto" className="truncate">{shownName}</span>
+            <span dir="auto" className="bidi-start truncate">{shownName}</span>
           </button>
         }
       />
@@ -227,7 +227,7 @@ export function MessageHeader({
           title={compact ? decodedSubject : undefined}
           dir="auto"
           className={cn(
-            'leading-snug font-semibold tracking-tight wrap-break-word',
+            'bidi-start leading-snug font-semibold tracking-tight wrap-break-word',
             compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
           )}
         >

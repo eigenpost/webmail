@@ -230,6 +230,14 @@
 }
 
 /* Full height below the connection banner (spec 013 FR-006). */
+/* Mail text keeps its own reading direction (dir="auto") but lines up with the interface, so an
+   English subject in an Arabic list sits on the right like the rest of the row. Chrome and Safari
+   only know the prefixed value; each browser keeps the declaration it understands. */
+@utility bidi-start {
+  text-align: -webkit-match-parent;
+  text-align: match-parent;
+}
+
 @utility h-app {
   height: calc(100svh - var(--app-top-offset));
 }
