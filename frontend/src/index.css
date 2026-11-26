@@ -20,8 +20,8 @@
 
 @theme inline {
     --font-heading: var(--font-sans);
-    /* Geist covers Latin, Greek and Cyrillic; Arabic, Chinese, Japanese and Korean fall through to the
-       system's own UI font for that script. */
+    /* Geist covers Latin, Greek and Cyrillic; Chinese, Japanese and Korean fall through to the system's
+       own UI font for that script. Arabic has its own font below. */
     --font-sans: 'Geist Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
     --color-sidebar-ring: var(--sidebar-ring);
     --color-sidebar-border: var(--sidebar-border);
@@ -197,6 +197,12 @@
     }
   html[data-text-size=large] {
     font-size: 112.5%;
+    }
+  /* Noto Sans Arabic is only loaded with Arabic; it comes first so Latin letters in Arabic text match
+     its Arabic ones. */
+  html:lang(ar) {
+    --font-sans: 'Geist Variable', 'Noto Sans Arabic Variable', system-ui, -apple-system, 'Segoe UI', sans-serif;
+    font-family: var(--font-sans);
     }
   /* Chinese, Japanese and Korean have no spaces between words: break between phrases, and never
      before closing punctuation or small kana. Mail in its frame is a separate document and keeps its

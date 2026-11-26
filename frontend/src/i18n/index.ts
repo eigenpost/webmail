@@ -5,6 +5,7 @@
  */
 import { useSyncExternalStore } from 'react'
 import type { TranslationKey } from './keys'
+import { loadFontFor } from './fonts'
 import { english, loadCatalog, SOURCE_LANGUAGE, type Catalog } from './languages'
 
 export type { TranslationKey } from './keys'
@@ -25,12 +26,13 @@ export function getLanguage(): string {
 }
 
 /**
- * Loads the language's chunk, then switches to it, so the screen never shows a half-loaded language.
- * Rejects (and keeps the current language) when the code isn't shipped or the chunk fails to load.
+ * Loads the language's chunk and any font it needs, then switches to it, so the screen never shows a
+ * half-loaded language. Rejects (and keeps the current language) when the code isn't shipped or the
+ * chunk fails to load; a font that fails only falls back.
  */
 export async function setLanguage(code: string): Promise<void> {
   const request = ++latestRequest
-  const catalog = await loadCatalog(code)
+  const [catalog] = await Promise.all([loadCatalog(code), loadFontFor(code)])
   if (request !== latestRequest || code === active) return
   active = code
   activeCatalog = catalog
