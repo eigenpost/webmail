@@ -1823,7 +1823,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       stopDragWatch.current = null
       dragging.current = null
       onRowDrag?.(null)
-    })
+    }, { native: true })
     if (ticked) return
     // The row as listed, with its folder's UIDVALIDITY and its conversation, so a tile
     // opened from it acts on exactly this message.

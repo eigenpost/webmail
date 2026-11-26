@@ -12,8 +12,12 @@ let endActive: (() => void) | null = null
  * removes the listeners without cancelling. Starting another drag ends the
  * previous one's listeners without cancelling it.
  */
-export function whileDragging(cancel: () => void): () => void {
+export function whileDragging(cancel: () => void, options: { native?: boolean } = {}): () => void {
   endActive?.()
+  // A native (HTML) drag starts with the browser cancelling the pointer, as the pointer
+  // events standard says it must; listening for that would end every such drag at once.
+  // Native drags only get the focus and visibility exits, plus Esc.
+  const watchPointer = options.native !== true
 
   let live = true
 
@@ -23,8 +27,10 @@ export function whileDragging(cancel: () => void): () => void {
     window.removeEventListener('keydown', onKeyDown, true)
     window.removeEventListener('blur', onAbandon)
     document.removeEventListener('visibilitychange', onVisibilityChange)
-    window.removeEventListener('pointercancel', onAbandon, true)
-    window.removeEventListener('lostpointercapture', onAbandon, true)
+    if (watchPointer) {
+      window.removeEventListener('pointercancel', onAbandon, true)
+      window.removeEventListener('lostpointercapture', onAbandon, true)
+    }
     if (endActive === stop) endActive = null
   }
 
@@ -50,8 +56,10 @@ export function whileDragging(cancel: () => void): () => void {
   window.addEventListener('keydown', onKeyDown, true)
   window.addEventListener('blur', onAbandon)
   document.addEventListener('visibilitychange', onVisibilityChange)
-  window.addEventListener('pointercancel', onAbandon, true)
-  window.addEventListener('lostpointercapture', onAbandon, true)
+  if (watchPointer) {
+    window.addEventListener('pointercancel', onAbandon, true)
+    window.addEventListener('lostpointercapture', onAbandon, true)
+  }
 
   endActive = stop
   return stop

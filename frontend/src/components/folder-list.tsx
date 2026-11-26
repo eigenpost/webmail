@@ -336,7 +336,7 @@ export function FolderList({
                 if (!sortable) return
                 draggingFolder.current = folder.name
                 // dragend can be swallowed; this gives the drag other ways to end.
-                stopFolderDrag.current = whileDragging(resetDrag)
+                stopFolderDrag.current = whileDragging(resetDrag, { native: true })
                 event.dataTransfer.effectAllowed = 'move'
                 event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.name)
               }}
