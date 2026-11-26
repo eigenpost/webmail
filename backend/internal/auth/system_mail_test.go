@@ -6,7 +6,7 @@ import (
 )
 
 func TestSystemMessage_Renders(t *testing.T) {
-	code := verificationCodeMessage("588954")
+	code := verificationCodeMessage("en", "588954")
 	html, err := code.HTML("Mail & Co")
 	if err != nil {
 		t.Fatal(err)
@@ -21,7 +21,7 @@ func TestSystemMessage_Renders(t *testing.T) {
 	}
 
 	link := "https://mail.example.com/invite#token=abc-_1"
-	invite := invitationMessage("<b>info</b>@example.org", link)
+	invite := invitationMessage("en", "<b>info</b>@example.org", link)
 	html, err = invite.HTML("Mail")
 	if err != nil {
 		t.Fatal(err)
@@ -55,7 +55,7 @@ func TestSystemMailBrand(t *testing.T) {
 }
 
 func TestSystemMailColours(t *testing.T) {
-	invite := invitationMessage("alice@example.org", "https://mail.example.org/invite#token=a")
+	invite := invitationMessage("en", "alice@example.org", "https://mail.example.org/invite#token=a")
 	html, err := invite.render(MailLook{
 		Name: "Example Co", ButtonColour: "#00796d", ButtonText: "#ffffff", Radius: "0.375rem",
 		DarkPage: "#030303", DarkButton: "#00796d", DarkButtonText: "#ffffff",

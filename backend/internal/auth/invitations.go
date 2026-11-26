@@ -10,6 +10,7 @@ import (
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/i18n"
 	"github.com/imapio/imapio/backend/internal/mailadmin"
 )
 
@@ -160,7 +161,7 @@ func (s *service) sendInvitation(ctx context.Context, adminID, address, recovery
 	if err != nil {
 		return AccountLink{}, fmt.Errorf("auth: invitation: %w", err)
 	}
-	msg := invitationMessage(address, s.link(address, "/invite", token))
+	msg := invitationMessage(s.invitationLanguage(ctx, adminID, address), address, s.link(address, "/invite", token))
 	msg.Account = address
 	if err := s.mailer.SendSystemMail(ctx, recoveryAddress, msg); err != nil {
 		return AccountLink{}, err
@@ -317,7 +318,9 @@ func (s *service) tellInviter(ctx context.Context, log *slog.Logger, link Accoun
 		log.WarnContext(ctx, "auth: inviter not told of the acceptance: no sign-in address yet", "adminUserID", link.CreatedBy)
 		return
 	}
-	msg := invitationAcceptedMessage(link.Address)
+	// The administrator reads this one, so their choice decides, not the
+	// brand of the mailbox they invited.
+	msg := invitationAcceptedMessage(i18n.Choose(s.preferredLanguage(ctx, admin.ID), ""), link.Address)
 	msg.Account = link.Address
 	if err := s.mailer.SendSystemMail(ctx, *admin.SignInAddress, msg); err != nil {
 		log.ErrorContext(ctx, "auth: inviter not told of the acceptance", "adminUserID", link.CreatedBy, "error", err)

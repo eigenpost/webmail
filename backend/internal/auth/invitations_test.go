@@ -310,7 +310,7 @@ func TestInvitation_AcceptanceTellsTheInviter(t *testing.T) {
 
 // The acceptance mail only informs: it has no button to press.
 func TestInvitation_AcceptedMessage(t *testing.T) {
-	msg := invitationAcceptedMessage("carol@example.com")
+	msg := invitationAcceptedMessage("en", "carol@example.com")
 	if msg.Subject != "Invitation accepted" || msg.Lead != "carol@example.com accepted your invitation and is ready to use." {
 		t.Fatalf("message: %+v", msg)
 	}

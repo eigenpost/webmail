@@ -2,6 +2,7 @@ package auth
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"html/template"
 	"log/slog"
@@ -9,6 +10,7 @@ import (
 	"net/url"
 	"strings"
 
+	"github.com/imapio/imapio/backend/internal/i18n"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
@@ -25,6 +27,9 @@ type SystemMessage struct {
 	// Account is the address the message is about, which decides its brand. It is often
 	// not where the message goes: that can be a recovery address anywhere.
 	Account string
+	// Lang is the language the message is written in, which its own labels
+	// and direction follow. Empty reads as English.
+	Lang string
 }
 
 // Text is the plain-text form, for mail apps that don't show HTML.
@@ -32,18 +37,20 @@ func (m SystemMessage) Text() string {
 	var b strings.Builder
 	b.WriteString(m.Subject + "\n\n" + m.Lead + "\n\n")
 	if m.Code != "" {
-		b.WriteString("Your code is " + m.Code + "\n\n")
+		b.WriteString(i18n.T(m.Lang, "mail.code", nil) + " " + m.Code + "\n\n")
 	}
 	if m.URL != "" {
-		b.WriteString(m.URL + "\n\n")
+		b.WriteString(i18n.T(m.Lang, "mail.openLink", nil) + " " + m.URL + "\n\n")
 	}
 	b.WriteString(m.Foot + "\n")
 	return b.String()
 }
 
 // The layout uses tables and inline styles because mail apps strip most else.
+// The link and the code read left to right even in a right-to-left message,
+// so they're marked that way rather than left to the reader's guess.
 var systemMailLayout = template.Must(template.New("mail").Parse(`<!doctype html>
-<html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
+<html lang="{{.Lang}}" dir="{{.Dir}}"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light dark"><meta name="supported-color-schemes" content="light dark">
 <style>
 :root{color-scheme:light dark;supported-color-schemes:light dark}
 @media (prefers-color-scheme:dark){
@@ -57,17 +64,17 @@ var systemMailLayout = template.Must(template.New("mail").Parse(`<!doctype html>
 }
 </style></head>
 <body class="m-page" style="margin:0;padding:0;background:#f4f4f5">
-<table role="presentation" class="m-page" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5"><tr><td align="center" style="padding:32px 16px">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
-<tr><td class="m-text" style="padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{.Brand}}</td></tr>
-<tr><td class="m-card" style="background:#ffffff;border:1px solid #e4e4e7;border-radius:{{.CardRadius}};padding:32px">
+<table role="presentation" class="m-page" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5"><tr><td align="center" style="padding:32px 16px">
+<table role="presentation" dir="{{.Dir}}" width="100%" cellpadding="0" cellspacing="0" style="max-width:480px;text-align:start;font-family:-apple-system,BlinkMacSystemFont,'Segoe UI',Roboto,Helvetica,Arial,sans-serif;color:#18181b">
+<tr><td class="m-text" style="text-align:start;padding:0 4px 16px;font-size:14px;font-weight:600;color:#18181b">{{.Brand}}</td></tr>
+<tr><td class="m-card" style="text-align:start;background:#ffffff;border:1px solid #e4e4e7;border-radius:{{.CardRadius}};padding:32px">
 <h1 class="m-text" style="margin:0 0 8px;font-size:20px;line-height:28px;font-weight:600;color:#18181b">{{.Subject}}</h1>
 <p class="m-lead" style="margin:0;font-size:15px;line-height:24px;color:#3f3f46">{{.Lead}}</p>
-{{if .Code}}<p class="m-code" style="margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:{{.Radius}};text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px">{{.Code}}</p>{{end}}
+{{if .Code}}<p class="m-code" dir="ltr" style="margin:24px 0 0;padding:16px;background:#f4f4f5;color:#18181b;border-radius:{{.Radius}};text-align:center;font-family:ui-monospace,SFMono-Regular,Menlo,Consolas,monospace;font-size:32px;line-height:40px;font-weight:600;letter-spacing:8px">{{.Code}}</p>{{end}}
 {{if .URL}}<p style="margin:24px 0 0"><a class="m-button" href="{{.URL}}" style="display:inline-block;background:{{.ButtonColour}};color:{{.ButtonText}};text-decoration:none;font-size:15px;font-weight:600;line-height:20px;padding:12px 20px;border-radius:{{.Radius}}">{{.Button}}</a></p>
-<p class="m-muted" style="margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all">Or open this link: {{.URL}}</p>{{end}}
+<p class="m-muted" style="margin:16px 0 0;font-size:12px;line-height:18px;color:#71717a;word-break:break-all">{{.OpenLink}} <span dir="ltr">{{.URL}}</span></p>{{end}}
 </td></tr>
-<tr><td class="m-muted" style="padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a">{{.Foot}}</td></tr>
+<tr><td class="m-muted" style="text-align:start;padding:16px 4px 0;font-size:13px;line-height:20px;color:#71717a">{{.Foot}}</td></tr>
 </table></td></tr></table></body></html>
 `))
 
@@ -115,11 +122,21 @@ func (m SystemMessage) HTML(brand string) (string, error) {
 func (m SystemMessage) render(look MailLook) (string, error) {
 	var b strings.Builder
 	look = look.withDefaults()
+	// An unknown or empty language reads as English, so the page never
+	// claims a language its words aren't in.
+	lang := i18n.Choose(m.Lang, "")
+	dir := "ltr"
+	if i18n.IsRTL(lang) {
+		dir = "rtl"
+	}
 	data := struct {
 		SystemMessage
 		MailLook
-		Brand string
-	}{m, look, look.Name}
+		Brand    string
+		Lang     string
+		Dir      string
+		OpenLink string
+	}{m, look, look.Name, lang, dir, i18n.T(lang, "mail.openLink", nil)}
 	if err := systemMailLayout.Execute(&b, data); err != nil {
 		return "", fmt.Errorf("auth: system mail: render: %w", err)
 	}
@@ -190,6 +207,63 @@ func WithSystemMail(m SystemMailer, webmail WebmailFinder) ServiceOption {
 	}
 }
 
+// BrandLanguageFinder returns the language a domain's brand sets, "" for none.
+type BrandLanguageFinder func(domain string) string
+
+// WithBrandLanguage lets system mail fall back on the language of the brand
+// its address belongs to, for people who haven't chosen one.
+func WithBrandLanguage(f BrandLanguageFinder) ServiceOption {
+	return func(s *service) { s.brandLanguage = f }
+}
+
+// brandLanguageOf is the brand language of address's domain, "" for none.
+func (s *service) brandLanguageOf(address string) string {
+	if s.brandLanguage == nil || address == "" {
+		return ""
+	}
+	return s.brandLanguage(domainOf(address))
+}
+
+// preferredLanguage is the language userID chose in their preferences, ""
+// for none. The mail matters more than its language, so a failed read is
+// logged and the mail goes out in the fallback language.
+func (s *service) preferredLanguage(ctx context.Context, userID string) string {
+	if userID == "" {
+		return ""
+	}
+	prefs, _, err := s.store.GetPreferences(ctx, userID)
+	if err != nil {
+		slog.Default().ErrorContext(ctx, "auth: system mail: language preference not read", "userID", userID, "error", err)
+		return ""
+	}
+	raw, ok := prefs["language"]
+	if !ok {
+		return ""
+	}
+	var lang string
+	if err := json.Unmarshal(raw, &lang); err != nil {
+		// Unknown fields are kept as sent, so this may be anything; a value
+		// that isn't a language name counts as no choice.
+		slog.Default().WarnContext(ctx, "auth: system mail: language preference is not a string", "userID", userID)
+		return ""
+	}
+	return lang
+}
+
+// personLanguage is the language of mail to the person userID about their own
+// mailbox address: their choice, else the brand's, else English.
+func (s *service) personLanguage(ctx context.Context, userID, address string) string {
+	return i18n.Choose(s.preferredLanguage(ctx, userID), s.brandLanguageOf(address))
+}
+
+// invitationLanguage is the language of an invitation to address. The reader
+// is the invited person, not the administrator, so the invited domain's brand
+// comes first and the administrator's own choice only after it. adminID is ""
+// for the operator's command.
+func (s *service) invitationLanguage(ctx context.Context, adminID, address string) string {
+	return i18n.Choose(s.brandLanguageOf(address), s.preferredLanguage(ctx, adminID))
+}
+
 // WithBackground bounds work that outlives its request, such as sending a
 // reset link: it stops when ctx ends.
 func WithBackground(ctx context.Context) ServiceOption {
@@ -241,49 +315,59 @@ func (s *service) link(address, path, token string) string {
 	return s.webmailFor(domainOf(address)) + path + "#token=" + url.QueryEscape(token)
 }
 
-func resetMessage(link string) SystemMessage {
+// mailText reads one part of a system message in lang.
+func mailText(lang, message, part string, values map[string]any) string {
+	return i18n.T(lang, "mail."+message+"."+part, values)
+}
+
+func resetMessage(lang, link string) SystemMessage {
 	return SystemMessage{
-		Subject: "Reset your password",
-		Lead:    "Choose a new password.",
-		Button:  "Reset password", URL: link,
-		Foot: "Expires in an hour.",
+		Subject: mailText(lang, "reset", "subject", nil),
+		Lead:    mailText(lang, "reset", "lead", nil),
+		Button:  mailText(lang, "reset", "button", nil), URL: link,
+		Foot: mailText(lang, "reset", "foot", nil),
+		Lang: lang,
 	}
 }
 
-func confirmRecoveryMessage(mailbox, link string) SystemMessage {
+func confirmRecoveryMessage(lang, mailbox, link string) SystemMessage {
 	return SystemMessage{
-		Subject: "Confirm your recovery address",
-		Lead:    "Use this address to recover " + mailbox + ".",
-		Button:  "Confirm address", URL: link,
-		Foot: "Expires in a day.",
+		Subject: mailText(lang, "confirmRecovery", "subject", nil),
+		Lead:    mailText(lang, "confirmRecovery", "lead", map[string]any{"mailbox": mailbox}),
+		Button:  mailText(lang, "confirmRecovery", "button", nil), URL: link,
+		Foot: mailText(lang, "confirmRecovery", "foot", nil),
+		Lang: lang,
 	}
 }
 
-func invitationMessage(mailbox, link string) SystemMessage {
+func invitationMessage(lang, mailbox, link string) SystemMessage {
 	return SystemMessage{
-		Subject: "Your mailbox is ready",
-		Lead:    mailbox + " is ready. Choose a password to start.",
-		Button:  "Set up mailbox", URL: link,
-		Foot: "Expires in 7 days.",
+		Subject: mailText(lang, "invitation", "subject", nil),
+		Lead:    mailText(lang, "invitation", "lead", map[string]any{"mailbox": mailbox}),
+		Button:  mailText(lang, "invitation", "button", nil), URL: link,
+		Foot: mailText(lang, "invitation", "foot", nil),
+		Lang: lang,
 	}
 }
 
 // invitationAcceptedMessage tells the administrator who sent an invitation that
 // it was taken up; the mail's date says when.
-func invitationAcceptedMessage(mailbox string) SystemMessage {
+func invitationAcceptedMessage(lang, mailbox string) SystemMessage {
 	return SystemMessage{
-		Subject: "Invitation accepted",
-		Lead:    mailbox + " accepted your invitation and is ready to use.",
-		Foot:    "You sent this invitation.",
+		Subject: mailText(lang, "invitationAccepted", "subject", nil),
+		Lead:    mailText(lang, "invitationAccepted", "lead", map[string]any{"mailbox": mailbox}),
+		Foot:    mailText(lang, "invitationAccepted", "foot", nil),
+		Lang:    lang,
 	}
 }
 
-func verificationCodeMessage(code string) SystemMessage {
+func verificationCodeMessage(lang, code string) SystemMessage {
 	return SystemMessage{
-		Subject: "Your verification code",
-		Lead:    "Enter this code to continue.",
+		Subject: mailText(lang, "verificationCode", "subject", nil),
+		Lead:    mailText(lang, "verificationCode", "lead", nil),
 		Code:    code,
-		Foot:    "Expires in 10 minutes.",
+		Foot:    mailText(lang, "verificationCode", "foot", nil),
+		Lang:    lang,
 	}
 }
 
@@ -292,10 +376,11 @@ func securityNotice(subject, lead string) SystemMessage {
 	return SystemMessage{Subject: subject, Lead: lead, Foot: "Not you? Contact your provider."}
 }
 
-func resetNoticeMessage() SystemMessage {
+func resetNoticeMessage(lang string) SystemMessage {
 	return SystemMessage{
-		Subject: "Your password was reset",
-		Lead:    "Your password was just reset.",
-		Foot:    "Not you? Contact your provider.",
+		Subject: mailText(lang, "resetNotice", "subject", nil),
+		Lead:    mailText(lang, "resetNotice", "lead", nil),
+		Foot:    mailText(lang, "resetNotice", "foot", nil),
+		Lang:    lang,
 	}
 }

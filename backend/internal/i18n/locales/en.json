@@ -1,5 +1,26 @@
 {
   "language.name": "English",
   "mail.code": "Your code is",
-  "mail.openLink": "Or open this link:"
+  "mail.openLink": "Or open this link:",
+  "mail.reset.subject": "Reset your password",
+  "mail.reset.lead": "Choose a new password.",
+  "mail.reset.button": "Reset password",
+  "mail.reset.foot": "Expires in an hour.",
+  "mail.confirmRecovery.subject": "Confirm your recovery address",
+  "mail.confirmRecovery.lead": "Use this address to recover {{mailbox}}.",
+  "mail.confirmRecovery.button": "Confirm address",
+  "mail.confirmRecovery.foot": "Expires in a day.",
+  "mail.invitation.subject": "Your mailbox is ready",
+  "mail.invitation.lead": "{{mailbox}} is ready. Choose a password to start.",
+  "mail.invitation.button": "Set up mailbox",
+  "mail.invitation.foot": "Expires in 7 days.",
+  "mail.invitationAccepted.subject": "Invitation accepted",
+  "mail.invitationAccepted.lead": "{{mailbox}} accepted your invitation and is ready to use.",
+  "mail.invitationAccepted.foot": "You sent this invitation.",
+  "mail.verificationCode.subject": "Your verification code",
+  "mail.verificationCode.lead": "Enter this code to continue.",
+  "mail.verificationCode.foot": "Expires in 10 minutes.",
+  "mail.resetNotice.subject": "Your password was reset",
+  "mail.resetNotice.lead": "Your password was just reset.",
+  "mail.resetNotice.foot": "Not you? Contact your provider."
 }

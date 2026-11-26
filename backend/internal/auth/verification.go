@@ -226,11 +226,11 @@ func (s *service) SendVerificationCode(ctx context.Context, userID string, clien
 	}
 	code := fmt.Sprintf("%06d", n.Int64())
 	s.verifications.setCode(userID, emailCode{hash: sha256.Sum256([]byte(code)), expires: s.now().Add(codeLifetime)})
-	msg := verificationCodeMessage(code)
 	user, err := s.store.GetUserByID(ctx, userID)
 	if err != nil {
 		return fmt.Errorf("auth: send code: %w", err)
 	}
+	msg := verificationCodeMessage(s.personLanguage(ctx, userID, user.SignInSubject()), code)
 	msg.Account = user.SignInSubject()
 	return s.mailer.SendSystemMail(ctx, recovery, msg)
 }
