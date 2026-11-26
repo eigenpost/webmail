@@ -70,7 +70,7 @@ export const MESSAGE_MENU_GROUPS = [
   ['markRead', 'markUnread', 'flag'],
   ['move', 'copy', 'archive', 'restore', 'spam'],
   ['delete'],
-  ['download', 'print', 'raw'],
+  ['openWindow', 'download', 'print', 'raw'],
 ]
 
 /** The same actions as right-click menu items, in their groups; Move becomes a submenu. */

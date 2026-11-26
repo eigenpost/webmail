@@ -62,6 +62,7 @@ import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialo
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { searchOf, withSearch } from '@/lib/mail-route'
+import { openMessageWindow } from '@/lib/read-window'
 import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
 import { dropFolderIfRenumbered, readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
 import {
@@ -1533,6 +1534,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         onComposeFrom?.(row, action)
         return
       }
+      case 'openWindow':
+        openMessageWindow(
+          { accountId, folder: rowFolder, uid: message.uid, uidValidity: uidValidityOf(rowFolder, message.uid, isSearchRow) },
+          (path) => void navigate(path),
+        )
+        return
       case 'spam': {
         const spam = spamMove(rowFolder)
         if (spam) void requestMove(message, rowFolder, spam.destFolder, spam.kind, isSearchRow)

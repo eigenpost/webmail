@@ -73,6 +73,8 @@ import { storeLastMailUrl } from '@/lib/last-mail-url'
 import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail-opener'
 import { mailPath, type MailRoute } from '@/lib/mail-route'
 import { rememberAccount } from '@/lib/tab-account'
+import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
+import { openMessageWindow } from '@/lib/read-window'
 import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
@@ -124,48 +126,6 @@ function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
   const t = useT()
   if (state !== 'expanded' || layoutMode === 'phone') return null
   return <ResizeHandle aria-label={t('shell.mailbox.resizeFolders')} {...props} />
-}
-
-// The address names a message by folder and UID only. A server that rebuilds a folder reuses UIDs, so
-// the tab remembers the UIDVALIDITY of each message it opened: a reload then still tells the message it
-// showed from a different one that took its UID. Kept per tab and capped, oldest dropped first.
-const OPENED_KEY = 'imapio-opened-uidvalidity'
-const OPENED_MAX = 100
-
-function openedKey(accountId: string, folder: string, uid: number): string {
-  return JSON.stringify([accountId, folder, uid])
-}
-
-function readOpened(): Record<string, number> {
-  try {
-    const text = window.sessionStorage.getItem(OPENED_KEY)
-    const parsed: unknown = text === null ? null : JSON.parse(text)
-    return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, number>) : {}
-  } catch (err) {
-    console.warn('Could not read the opened messages', err)
-    return {}
-  }
-}
-
-/** The UIDVALIDITY this tab saw `uid` in `folder` with, or `null` when it never opened it. */
-function rememberedUidValidity(accountId: string, folder: string, uid: number): number | null {
-  const value = readOpened()[openedKey(accountId, folder, uid)]
-  return typeof value === 'number' ? value : null
-}
-
-function rememberUidValidity(accountId: string, folder: string, uid: number, uidValidity: number | undefined) {
-  if (uidValidity === undefined) return
-  const key = openedKey(accountId, folder, uid)
-  const opened = readOpened()
-  delete opened[key]
-  opened[key] = uidValidity
-  const keys = Object.keys(opened)
-  for (const old of keys.slice(0, Math.max(0, keys.length - OPENED_MAX))) delete opened[old]
-  try {
-    window.sessionStorage.setItem(OPENED_KEY, JSON.stringify(opened))
-  } catch (err) {
-    console.warn('Could not save the opened message', err)
-  }
 }
 
 /**
@@ -1825,6 +1785,11 @@ function MailboxView({
     ...messageTiles.map((tile) => ({ slot: tile.slot, tile })),
   ].sort((a, b) => Number(a.slot.slice(1)) - Number(b.slot.slice(1)))
 
+  /** Opens a message in a window of its own; a blocked window opens it in this tab. */
+  function openInWindow(message: { folder: string; uid: number; uidValidity?: number }) {
+    openMessageWindow({ accountId, ...message }, (path) => void navigate(path))
+  }
+
   /** A dropped message's view: the message or its conversation, as its folder shows
    * them, with its own toolbar acting on its own folder and UID. */
   function tileView(tile: MessageTile) {
@@ -1863,6 +1828,7 @@ function MailboxView({
           onBackToList={close}
           onClose={close}
           listSelecting={listSelecting}
+          onOpenInWindow={openInWindow}
         />
       )
     }
@@ -1904,6 +1870,7 @@ function MailboxView({
         onBackToList={close}
         onClose={close}
         listSelecting={listSelecting}
+        onOpenInWindow={() => openInWindow({ folder: row.folder, uid: row.message.uid, uidValidity: row.uidValidity })}
       />
     )
   }
@@ -2173,6 +2140,7 @@ function MailboxView({
                         onBack={singlePane ? closeMessagePane : undefined}
                         onClose={singlePane ? undefined : closeAddressMessage}
                         listSelecting={listSelecting}
+                        onOpenInWindow={openInWindow}
                       />
                     ) : (
                     <MessageView
@@ -2215,6 +2183,16 @@ function MailboxView({
                       onBack={singlePane ? closeMessagePane : undefined}
                       onClose={singlePane ? undefined : closeAddressMessage}
                       listSelecting={listSelecting}
+                      onOpenInWindow={
+                        selectedMessage === null || draftRow !== null
+                          ? undefined
+                          : () =>
+                              openInWindow({
+                                folder: selectedMessage.folder,
+                                uid: selectedMessage.message.uid,
+                                uidValidity: selectedMessage.uidValidity,
+                              })
+                      }
                     />
                     )}
                   </MessageSlot>

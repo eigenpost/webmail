@@ -28,6 +28,7 @@ import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-type
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ExternalLinkIcon,
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
@@ -417,8 +418,15 @@ export function MessageListBody({
     const spam = spamKind(rowFolder)
     const inTrash = trash !== undefined && rowFolder === trash
     const destinations = moveDestinations.filter((destination) => destination.value !== rowFolder)
-    // A mail client's order: answer it, mark it, file it, remove it; Select last.
+    // A mail client's order: another way to open it, answer it, mark it, file it, remove it; Select last.
     const actions: RowMenuAction[] = [
+      {
+        id: 'openWindow',
+        group: 0,
+        label: t('list.actions.openInWindow'),
+        icon: <ExternalLinkIcon className="rtl:-scale-x-100" />,
+        run: act('openWindow'),
+      },
       { id: 'reply', group: 1, label: t('list.actions.reply'), icon: <ReplyIcon className="rtl:-scale-x-100" />, run: act('reply') },
       { id: 'replyAll', group: 1, label: t('list.actions.replyAll'), icon: <ReplyAllIcon className="rtl:-scale-x-100" />, run: act('replyAll') },
       { id: 'forward', group: 1, label: t('list.actions.forward'), icon: <ForwardIcon className="rtl:-scale-x-100" />, run: act('forward') },

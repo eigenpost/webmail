@@ -34,9 +34,11 @@ import { useSession } from '@/hooks/use-session'
 import { readLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath, parseMailRoute, safeReturnTo } from '@/lib/mail-route'
+import { parseReadPath } from '@/lib/read-window'
 import type { AccountListItem } from '@/lib/api-types'
 
 import { Mailbox } from '@/components/mailbox-view'
+import { MessageWindow } from '@/components/message-window'
 
 function Loading() {
   const t = useT()
@@ -109,6 +111,17 @@ function MailRedirect() {
 }
 
 /**
+ * The person's accounts for a mail screen. A refetch that fails (after a password is fixed,
+ * say) clears the list; the screen keeps the last one rather than closing with its open drafts.
+ */
+function useEntryAccounts() {
+  const { data, error } = useAccounts()
+  const [lastList, setLastList] = useState<AccountListItem[] | null>(null)
+  if (data !== null && data !== lastList) setLastList(data)
+  return { accounts: data ?? lastList, error }
+}
+
+/**
  * A mailbox address. It is read against the account list, which only this entry fetches
  * for the mail screen: the mailbox below gets the list from here. The mailbox renders
  * once the address is in the current form and the tab has an account: an old address
@@ -119,12 +132,7 @@ function MailEntry() {
   const location = useLocation()
   const navigate = useNavigate()
   const { setActiveAccountId } = useSession()
-  const { data, error } = useAccounts()
-  // A refetch that fails (after a password is fixed, say) clears the list; the mailbox
-  // keeps the last one rather than closing with its open drafts.
-  const [lastList, setLastList] = useState<AccountListItem[] | null>(null)
-  if (data !== null && data !== lastList) setLastList(data)
-  const accounts = data ?? lastList
+  const { accounts, error } = useEntryAccounts()
   const route =
     accounts === null
       ? null
@@ -149,6 +157,33 @@ function MailEntry() {
   if (route === null) return <Navigate to="/" replace />
   if (named !== undefined || rewriteTo !== undefined || accountId === null) return <Loading />
   return <Mailbox accounts={accounts} accountId={accountId} route={route} />
+}
+
+/**
+ * `/read/<folder>/<uid>`: one message in a window of its own, on the tab's account (a window
+ * opened from a tab has a copy of the tab's, see `tab-account.ts`). A uid that isn't one
+ * shows the folder.
+ */
+function ReadEntry() {
+  const location = useLocation()
+  const { accounts, error } = useEntryAccounts()
+  const accountId = useTabAccount(accounts)
+  const route = parseReadPath(location.pathname)
+
+  if (route === null) return <Navigate to="/" replace />
+  if (route.uid === null) return <Navigate to={mailPath(route.folder)} replace />
+  if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
+  if (accounts.length === 0) return <NoAccounts />
+  if (accountId === null) return <Loading />
+  return <MessageWindow accounts={accounts} accountId={accountId} folder={route.folder} uid={route.uid} />
+}
+
+/** New-mail notifications and the tab total, except in a message's own window: its tab shows
+ * the subject, and the tab it came from already notifies. */
+function TabNotifier() {
+  const { pathname } = useLocation()
+  if (parseReadPath(pathname) !== null) return null
+  return <Notifier />
 }
 
 /** `/login`: the sign-in screen, or while signed in the mail screen (`returnTo` when it
@@ -187,7 +222,7 @@ function App() {
                 keys pressed right after a folder click acted on the old folder (R14). */}
             <BrowserRouter useTransitions={false}>
               <NotifyProvider>
-                <Notifier />
+                <TabNotifier />
                 <UserTrustedSenders>
                   <ShortcutsProvider>
                     <Routes>
@@ -228,6 +263,14 @@ function App() {
                         element={
                           <ProtectedRoute>
                             <MailEntry />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/read/:folder/:uid"
+                        element={
+                          <ProtectedRoute>
+                            <ReadEntry />
                           </ProtectedRoute>
                         }
                       />

@@ -81,6 +81,7 @@
   "reading.actions.download": "Download",
   "reading.actions.print": "Print",
   "reading.actions.viewSource": "View source",
+  "reading.actions.openInWindow": "Open in new window",
   "reading.actions.more": "More",
   "reading.actions.retry": "Retry",
   "reading.messageView.deleteForeverTitle": "Delete this message forever?",

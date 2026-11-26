@@ -91,5 +91,6 @@
   "reading.conversationView.more_other": "他{{count}}件",
   "reading.conversationView.notRestored_other": "{{count}}件は元に戻されませんでした",
   "reading.conversationView.unread": "未読",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "新しいウィンドウで開く"
 }

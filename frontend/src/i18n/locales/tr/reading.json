@@ -96,5 +96,6 @@
   "reading.conversationView.notRestored_one": "{{count}} ileti geri yüklenmedi",
   "reading.conversationView.notRestored_other": "{{count}} ileti geri yüklenmedi",
   "reading.conversationView.unread": "Okunmadı",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "Yeni pencerede aç"
 }

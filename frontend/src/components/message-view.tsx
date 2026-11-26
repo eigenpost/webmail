@@ -17,6 +17,7 @@ import {
   ArchiveRestoreIcon,
   CopyIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   FileCodeIcon,
   FlagIcon,
   FlagOffIcon,
@@ -203,6 +204,13 @@ export interface MessageViewProps {
   /** Rows are ticked in the list: the selection bar owns the message actions, so the
    * toolbar keeps only Back, Previous/Next and the reply group. */
   listSelecting?: boolean
+  /** "Open in new window" in More and the right-click menu. */
+  onOpenInWindow?: () => void
+  /** Back's name; when set, Back shows at any width (a window of its own, where Back leaves for the
+   * mailbox). */
+  backLabel?: string
+  /** Previous, Next and the position; off where there is no list to step through. */
+  showNavigation?: boolean
 }
 
 /** The message fills the pane (019 R13, as Gmail): toolbar, header, body and attachments
@@ -260,6 +268,9 @@ export function MessageView({
   onBack,
   onClose,
   listSelecting = false,
+  onOpenInWindow,
+  backLabel,
+  showNavigation = true,
 }: MessageViewProps) {
   // Results go to the bottom message. The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
@@ -309,7 +320,7 @@ export function MessageView({
   // off, spec 020 R11).
   const layoutMode = useLayoutMode()
   const singlePane = useSinglePane()
-  const showBack = onBack !== undefined && singlePane
+  const showBack = onBack !== undefined && (singlePane || backLabel !== undefined)
   // Phones get the compact header: the mail keeps most of the screen.
   const compact = layoutMode === 'phone'
   // Flag/Unflag's result for a message, until another message opens.
@@ -759,6 +770,9 @@ export function MessageView({
         : []),
     ],
     [
+      ...(onOpenInWindow
+        ? [command('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
+        : []),
       command('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
       command('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
       command('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
@@ -772,6 +786,8 @@ export function MessageView({
       <div className="@container flex h-pane-bar shrink-0 flex-col justify-center border-b px-3">
         <PaneToolbar
           onBack={showBack ? onBack : undefined}
+          backLabel={backLabel}
+          showNavigation={showNavigation}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}

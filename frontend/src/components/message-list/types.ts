@@ -186,14 +186,14 @@ export type BulkActionKind =
 
 /** What a row's shortcut does: E archives (or unarchives in Archive), # deletes (for
  * good in Trash, after asking), U toggles read, X ticks, ! marks as spam (Not spam in Spam). */
-export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam' | 'restore' | ComposeMode
+export type RowAction = 'archive' | 'delete' | 'toggleRead' | 'toggleSelect' | 'spam' | 'restore' | 'openWindow' | ComposeMode
 
 /** Reply, Reply all or Forward started from a row: the message opens, then compose. */
 export type ComposeMode = 'reply' | 'replyAll' | 'forward'
 
 /** One thing a row's right-click menu or hover buttons can do. */
 export interface RowMenuAction {
-  id: 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'move' | 'archive' | 'restore' | 'spam' | 'select' | 'delete'
+  id: 'openWindow' | 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'move' | 'archive' | 'restore' | 'spam' | 'select' | 'delete'
   label: string
   /** Items with the same group sit together; a separator falls between groups. */
   group: number

@@ -123,5 +123,6 @@
   "list.errors.searchUnsupported": "Этот почтовый сервер не поддерживает поиск.",
   "list.errors.searchFailed": "Не удалось выполнить поиск по сообщениям.",
   "list.errors.folderNotFound": "Папка не найдена.",
-  "list.errors.loadFailed": "Не удалось загрузить сообщения."
+  "list.errors.loadFailed": "Не удалось загрузить сообщения.",
+  "list.actions.openInWindow": "Открыть в новом окне"
 }

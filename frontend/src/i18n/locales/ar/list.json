@@ -153,5 +153,6 @@
   "list.errors.searchUnsupported": "خادم البريد هذا لا يدعم البحث.",
   "list.errors.searchFailed": "حدث خطأ أثناء البحث في رسائلك.",
   "list.errors.folderNotFound": "المجلد غير موجود.",
-  "list.errors.loadFailed": "حدث خطأ أثناء تحميل الرسائل."
+  "list.errors.loadFailed": "حدث خطأ أثناء تحميل الرسائل.",
+  "list.actions.openInWindow": "فتح في نافذة جديدة"
 }

@@ -106,5 +106,6 @@
   "reading.conversationView.notRestored_many": "Не восстановлено: {{count}}",
   "reading.conversationView.notRestored_other": "Не восстановлено: {{count}}",
   "reading.conversationView.unread": "Не прочитано",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "Открыть в новом окне"
 }
