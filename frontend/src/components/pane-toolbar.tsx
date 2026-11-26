@@ -265,8 +265,9 @@ export function PaneToolbar({
   }
 
   return (
-    // Navigation on the left (Back, Previous, "N of M", Next), actions pushed right.
-    <div className="flex items-center gap-2">
+    // Navigation on the left (Back, Previous, "N of M", Next), actions pushed right. The
+    // marker lets a tiled message find its bar, whose empty space is its drag handle.
+    <div data-pane-toolbar="" className="flex items-center gap-2">
       <div className="flex min-w-0 items-center gap-0.5">
         {onBack && (
           <ToolbarIconButton label={t('shell.paneToolbar.back')} onClick={onBack}>

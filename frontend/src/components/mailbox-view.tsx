@@ -66,6 +66,7 @@ import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { sameOpener } from '@/lib/compose-opener'
 import { cn } from '@/lib/utils'
 import { carries, MESSAGES_DRAG_TYPE } from '@/lib/drag'
+import { whileDragging } from '@/lib/drag-cancel'
 import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
 import { storeLastMailUrl } from '@/lib/last-mail-url'
@@ -1444,10 +1445,10 @@ function MailboxView({
   const [tileTree, setTileTree] = useState<TileNode<TileOwner> | null>(null)
   // While a split's handle is being dragged the tiles follow it at once, unanimated.
   const [resizingTiles, setResizingTiles] = useState(false)
-  // The compose being carried (dragged by its title bar): where it was grabbed, its size,
-  // and the pointer, in the pane's coordinates.
+  // The tile being carried (a compose by its title bar, a message by its bar's empty
+  // space): where it was grabbed, its size, and the pointer, in the pane's coordinates.
   const [carry, setCarry] = useState<{
-    id: number
+    id: TileOwner
     dx: number
     dy: number
     x: number
@@ -1455,8 +1456,8 @@ function MailboxView({
     width: number
     height: number
   } | null>(null)
-  // Where a dragged compose would land; the tiles show that layout while dragging.
-  const [dropTarget, setDropTarget] = useState<{ dragged: number; owner: TileOwner; zone: DropZone } | null>(
+  // Where a carried tile would land; the tiles show that layout while dragging.
+  const [dropTarget, setDropTarget] = useState<{ dragged: TileOwner; owner: TileOwner; zone: DropZone } | null>(
     null,
   )
   const mainSize = useElementSize(mainElement)
@@ -1498,7 +1499,7 @@ function MailboxView({
   // Laid out whenever the list is beside the pane, so a row dragged over the open
   // message alone can already find where it would land.
   const tree = singlePane ? null : reconcile(tileTree, treeTiles, tileArea, TILE_GAP, 'message')
-  // A carried compose leaves the layout: the others re-tile without it (and are what the
+  // A carried tile leaves the layout: the others re-tile without it (and are what the
   // pointer is tested against), and over a drop zone they show the drop's layout, with a
   // dashed slot where the carried one would land. It follows the pointer as a ghost. A
   // dragged row is new, so nothing leaves; over a zone the slot shows where it would open.
@@ -1589,6 +1590,51 @@ function MailboxView({
     if (tree === null) return
     setTileTree(dropTile(tree, dragged, target, zone))
   }
+
+  /** Carrying tile `owner` by its bar, the same for a compose and a message: it leaves the
+   * layout and follows the pointer, and lands where it is let go. Points are in viewport
+   * coordinates. Only the tree moves, so a message tile keeps its message and the address
+   * stays as it is. */
+  function carryHandlers(owner: TileOwner): TileCarry {
+    return {
+      onStart(startX, startY) {
+        const tile = settled.tiles.get(owner)
+        const start = inPane(startX, startY)
+        if (tile === undefined || start === null) return
+        setCarry({
+          id: owner,
+          dx: start.x - tile.left,
+          dy: start.y - tile.top,
+          x: start.x,
+          y: start.y,
+          width: tile.width,
+          height: tile.height,
+        })
+      },
+      onMove(x, y) {
+        const point = inPane(x, y)
+        if (point !== null) setCarry((prev) => (prev === null ? prev : { ...prev, ...point }))
+        const target = dropAt(x, y)
+        setDropTarget((prev) => {
+          const next = target === null || target.owner === owner ? null : { dragged: owner, ...target }
+          if (prev?.owner === next?.owner && prev?.zone === next?.zone) return prev
+          return next
+        })
+      },
+      onEnd(x, y) {
+        const target = dropAt(x, y)
+        setDropTarget(null)
+        setCarry(null)
+        if (target !== null && target.owner !== owner) moveTile(owner, target.owner, target.zone)
+      },
+      onCancel() {
+        // The tree was never changed while carrying, so clearing the carry puts the tile
+        // back where it was.
+        setDropTarget(null)
+        setCarry(null)
+      },
+    }
+  }
   const messageTile = tiling ? tileOf('message') : null
   // With no compose open on desktop the message fills the pane, square and borderless; the
   // motion runs between that and its tile, so it rounds and gains its border as a compose
@@ -1599,6 +1645,8 @@ function MailboxView({
       : null
   // The open message's slot is the dashed drop slot while a row would open there.
   const addressIsSlot = rowIncoming === 'message' && carrySlot !== null
+  // The open message's tile is being carried by its bar.
+  const addressCarried = carry?.id === 'message'
 
   /** Which tile shows `row` already: the open message's, a dropped one's, or none. */
   function openOwnerOf(row: ListRow): TileOwner | null {
@@ -2078,11 +2126,13 @@ function MailboxView({
                 entry.tile === null ? (
                   <MessageSlot
                     key={entry.slot}
-                    rect={onScreen(messageTile ?? messageFill)}
-                    tiled={messageTile !== null}
-                    animate={!resizingTiles}
-                    hidden={composeFillsPane || (tiling && messageTile === null) || addressIsSlot}
+                    rect={onScreen(addressCarried ? ghostRect : (messageTile ?? messageFill))}
+                    tiled={messageTile !== null || addressCarried}
+                    animate={!resizingTiles && !addressCarried}
+                    hidden={composeFillsPane || (tiling && messageTile === null && !addressCarried) || addressIsSlot}
                     inUse={messageTile !== null && messageTiles.length > 0}
+                    ghost={addressCarried}
+                    carry={messageTile !== null || addressCarried ? carryHandlers('message') : undefined}
                   >
                     {conversationPane ? (
                       <ConversationView
@@ -2171,10 +2221,12 @@ function MailboxView({
                 ) : (
                   <MessageSlot
                     key={entry.slot}
-                    rect={onScreen(tileOf(entry.tile.id))}
+                    rect={onScreen(carry?.id === entry.tile.id ? ghostRect : tileOf(entry.tile.id))}
                     tiled
-                    animate={!resizingTiles}
-                    hidden={singlePane || tileOf(entry.tile.id) === null}
+                    animate={!resizingTiles && carry?.id !== entry.tile.id}
+                    hidden={singlePane || (tileOf(entry.tile.id) === null && carry?.id !== entry.tile.id)}
+                    ghost={carry?.id === entry.tile.id}
+                    carry={singlePane || maximisedCompose !== null ? undefined : carryHandlers(entry.tile.id)}
                     onActivate={activateTile}
                     owner={entry.tile.id}
                   >
@@ -2255,6 +2307,7 @@ function MailboxView({
               {sessions.map((session) => {
                 const summary = composeSummaries[session.id]
                 const title = summary?.title ?? t('shell.mailbox.newMessage')
+                const sessionCarry = carryHandlers(session.id)
                 return (
                   <ComposeWindow
                     key={session.id}
@@ -2274,42 +2327,10 @@ function MailboxView({
                     onRestore={() => focusCompose(session.id)}
                     onToggleMaximise={() => updateSession(session.id, { maximised: !session.maximised })}
                     onClose={() => requestCloseSession(session.id)}
-                    onDragStart={(startX, startY) => {
-                      const tile = settled.tiles.get(session.id)
-                      const start = inPane(startX, startY)
-                      if (tile === undefined || start === null) return
-                      setCarry({
-                        id: session.id,
-                        dx: start.x - tile.left,
-                        dy: start.y - tile.top,
-                        x: start.x,
-                        y: start.y,
-                        width: tile.width,
-                        height: tile.height,
-                      })
-                    }}
-                    onDragMove={(x, y) => {
-                      const point = inPane(x, y)
-                      if (point !== null) setCarry((prev) => (prev === null ? prev : { ...prev, ...point }))
-                      const target = dropAt(x, y)
-                      setDropTarget((prev) => {
-                        const next = target === null || target.owner === session.id ? null : { dragged: session.id, ...target }
-                        if (prev?.owner === next?.owner && prev?.zone === next?.zone) return prev
-                        return next
-                      })
-                    }}
-                    onDragEnd={(x, y) => {
-                      const target = dropAt(x, y)
-                      setDropTarget(null)
-                      setCarry(null)
-                      if (target !== null && target.owner !== session.id) moveTile(session.id, target.owner, target.zone)
-                    }}
-                    onDragCancel={() => {
-                      // The tree was never changed while carrying, so clearing the carry
-                      // puts the tile back where it was.
-                      setDropTarget(null)
-                      setCarry(null)
-                    }}
+                    onDragStart={sessionCarry.onStart}
+                    onDragMove={sessionCarry.onMove}
+                    onDragEnd={sessionCarry.onEnd}
+                    onDragCancel={sessionCarry.onCancel}
                     onSwapToward={(direction) => {
                       const target = tileToward(session.id, direction)
                       if (target !== null) moveTile(session.id, target, 'center')
@@ -2411,6 +2432,40 @@ interface MessageTile {
   gone: boolean
 }
 
+/** What a tile's bar does with a drag: viewport points, as `carryHandlers` takes them. */
+interface TileCarry {
+  onStart: (x: number, y: number) => void
+  onMove: (x: number, y: number) => void
+  onEnd: (x: number, y: number) => void
+  /** Esc, the window losing focus or the pointer taken away: the tile goes back. */
+  onCancel: () => void
+}
+
+/** How far the pointer moves before a press on a tile's bar is a drag, not a click. */
+const DRAG_THRESHOLD = 4
+
+/** What in a bar is a control, not empty space to grab it by. */
+const BAR_CONTROL = 'button, a, input, [role="button"], [tabindex]'
+
+/** The bar of the message view in `slot`, if (`target`) is its empty space. The toolbar
+ * marks itself; its parent is the whole bar, padding included, so that counts too. */
+function barHandleAt(slot: HTMLElement | null, target: EventTarget): HTMLElement | null {
+  if (slot === null || !(target instanceof Element)) return null
+  const bar = slot.querySelector('[data-pane-toolbar]')?.parentElement ?? null
+  if (bar === null || !bar.contains(target)) return null
+  const control = target.closest(BAR_CONTROL)
+  return control !== null && bar.contains(control) ? null : bar
+}
+
+/** A tile's bar shows it can be grabbed, on its empty space only: the controls keep the
+ * plain cursor (a disabled one keeps its own). */
+const GRAB_BAR = [
+  '[&_:is([data-pane-toolbar],:has(>[data-pane-toolbar]))]:cursor-grab',
+  '[&_:is([data-pane-toolbar],:has(>[data-pane-toolbar]))]:active:cursor-grabbing',
+  '[&_:has(>[data-pane-toolbar])]:touch-none [&_:has(>[data-pane-toolbar])]:select-none',
+  '[&_[data-pane-toolbar]_:is(button,a,input,[role=button],[tabindex]):not([aria-disabled=true])]:cursor-default',
+].join(' ')
+
 /** One message view in the reading pane, laid out as a tile or filling the pane. */
 function MessageSlot({
   rect,
@@ -2418,6 +2473,8 @@ function MessageSlot({
   animate,
   hidden,
   inUse = false,
+  ghost = false,
+  carry,
   owner,
   onActivate,
   children,
@@ -2428,20 +2485,83 @@ function MessageSlot({
   hidden: boolean
   /** The message the shortcuts act on, among several: marked like its row in the list. */
   inUse?: boolean
+  /** Being carried: a translucent ghost following the pointer. */
+  ghost?: boolean
+  /** Set while it can be carried by its bar's empty space, as a compose by its title bar. */
+  carry?: TileCarry
   owner?: TileOwner
   /** Focus or a press inside: this tile becomes the one in use. */
   onActivate?: (owner: TileOwner) => void
   children: React.ReactNode
 }) {
   const ref = useRef<HTMLDivElement>(null)
+  const drag = useRef<{
+    x: number
+    y: number
+    moved: boolean
+    bar: HTMLElement
+    pointerId: number
+    // Ends the drag's other exits once the press has become a drag.
+    stop: (() => void) | null
+  } | null>(null)
   useTileMotion(ref, rect, animate, tiled)
   const activate = onActivate === undefined || owner === undefined ? undefined : () => onActivate(owner)
   return (
     <div
       ref={ref}
-      style={tiled && rect !== null ? { position: 'absolute', ...rect } : undefined}
-      onPointerDownCapture={activate}
+      style={tiled && rect !== null ? { position: 'absolute', ...rect, zIndex: ghost ? 2000 : undefined } : undefined}
+      onPointerDownCapture={(event) => {
+        // A press on the bar's empty space may be a move, which leaves the address alone;
+        // it makes the tile the one in use only if it ends as a click.
+        if (carry === undefined || barHandleAt(ref.current, event.target) === null) activate?.()
+      }}
       onFocusCapture={activate}
+      onPointerDown={(event) => {
+        if (carry === undefined || event.button !== 0) return
+        const bar = barHandleAt(ref.current, event.target)
+        if (bar === null) return
+        drag.current = { x: event.clientX, y: event.clientY, moved: false, bar, pointerId: event.pointerId, stop: null }
+        bar.setPointerCapture(event.pointerId)
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current
+        if (start === null || carry === undefined) return
+        if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_THRESHOLD) return
+        if (!start.moved) {
+          start.moved = true
+          carry.onStart(start.x, start.y)
+          // The open HTML mail's frame would swallow the pointer once it is crossed.
+          document.body.classList.add('[&_iframe]:pointer-events-none')
+          const cancel = carry.onCancel
+          // Esc, the window losing focus or the pointer being taken away puts the tile back.
+          start.stop = whileDragging(() => {
+            if (drag.current !== start) return
+            drag.current = null
+            if (start.bar.hasPointerCapture(start.pointerId)) start.bar.releasePointerCapture(start.pointerId)
+            document.body.classList.remove('[&_iframe]:pointer-events-none')
+            cancel()
+          })
+        }
+        carry.onMove(event.clientX, event.clientY)
+      }}
+      onPointerUp={(event) => {
+        const start = drag.current
+        drag.current = null
+        if (start === null) return
+        // Before releasing the capture: losing it is one of the ways a drag is abandoned.
+        start.stop?.()
+        if (start.bar.hasPointerCapture(event.pointerId)) start.bar.releasePointerCapture(event.pointerId)
+        if (!start.moved) {
+          activate?.()
+          return
+        }
+        document.body.classList.remove('[&_iframe]:pointer-events-none')
+        carry?.onEnd(event.clientX, event.clientY)
+      }}
+      onPointerCancel={() => {
+        // Taken away before it became a drag: nothing to put back. A drag has its own exit.
+        if (drag.current !== null && !drag.current.moved) drag.current = null
+      }}
       className={cn(
         'min-h-0 flex-1',
         hidden && 'hidden',
@@ -2449,6 +2569,8 @@ function MessageSlot({
         // 1 px below the list's.
         tiled && 'overflow-hidden rounded-lg border',
         inUse && 'border-(--selection-bar)',
+        carry !== undefined && GRAB_BAR,
+        ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
       )}
     >
       {children}
