@@ -1,0 +1,16 @@
+{
+  "common.language.name": "Türkçe",
+  "common.loading": "Yükleniyor…",
+  "common.noAccounts": "Hesap yok",
+  "common.cancel": "İptal",
+  "common.save": "Kaydet",
+  "common.close": "Kapat",
+  "common.delete": "Sil",
+  "common.retry": "Yeniden deneyin",
+  "common.messages_one": "{{count}} ileti",
+  "common.messages_other": "{{count}} ileti",
+  "common.date.today": "Bugün {{time}}",
+  "common.date.yesterday": "Dün {{time}}",
+  "common.date.weekdayTime": "{{weekday}} {{time}}",
+  "common.accountsLoadFailed": "Hesaplarınız yüklenemedi: {{message}}"
+}
