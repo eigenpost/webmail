@@ -689,12 +689,12 @@ export function MessageView({
   // More as the header narrows, from the right end; Reply stays. While rows are ticked
   // in the list only the reply group shows, unfolded, since More is gone.
   const replyGroup: PaneAction[] = [
-    command('reply', t('reading.actions.reply'), <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
-    command('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon />, () => void content.reply('replyAll'), {
+    command('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
+    command('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), {
       disabled: !loaded,
       fold: 'replyAll',
     }),
-    command('forward', t('reading.actions.forward'), <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
+    command('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
   // Archive, Delete and Spam show once the account's folders are known; one it lacks is
   // made on first use.
@@ -711,7 +711,7 @@ export function MessageView({
     // In Trash a message can only come back or go for good: Restore, and Delete forever… in
     // Delete's place, red because it can't be undone.
     isViewingTrash
-      ? command('restore', t('reading.actions.restore'), <Undo2Icon />, () => void moveOpenMessage('INBOX', 'moved'), {
+      ? command('restore', t('reading.actions.restore'), <Undo2Icon className="rtl:-scale-x-100" />, () => void moveOpenMessage('INBOX', 'moved'), {
           disabled: actionPending,
           fold: 'archive',
           labelled: 'actions',

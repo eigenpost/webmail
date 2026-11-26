@@ -23,15 +23,18 @@ import { Notice } from '@/components/ui/notice'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
-/** A plain-text body with its URLs and addresses as links opening a new tab. */
+/** A plain-text body with its URLs and addresses as links opening a new tab. Each line
+ * takes the direction of its own first letter (`unicode-bidi: plaintext`), so a reply in
+ * Arabic above an English quote reads right in both. */
 function PlainTextBody({ text }: { text: string }) {
   const blocks = useMemo(() => quoteBlocks(text), [text])
   const font = usePreference('plainTextFont')
   return (
     // 15 px in rem so the text size preference scales it.
     <div
+      dir="auto"
       className={cn(
-        'max-w-[72ch] text-[0.9375rem] leading-relaxed whitespace-pre-wrap wrap-break-word',
+        'max-w-[72ch] text-[0.9375rem] leading-relaxed whitespace-pre-wrap wrap-break-word [unicode-bidi:plaintext]',
         font === 'monospace' && 'font-mono',
       )}
     >
@@ -47,7 +50,11 @@ function QuotedRun({ depth, text }: { depth: number; text: string }) {
   const pieces = useMemo(() => linkify(text), [text])
   let content: ReactNode = <LinkedText pieces={pieces} />
   for (let level = 0; level < depth; level++) {
-    content = <div className="border-s-2 border-border ps-3 text-muted-foreground">{content}</div>
+    content = (
+      <div dir="auto" className="border-s-2 border-border ps-3 text-muted-foreground [unicode-bidi:plaintext]">
+        {content}
+      </div>
+    )
   }
   // Unquoted text flows in the body itself; quoted runs are blocks of their own.
   return content
@@ -71,6 +78,22 @@ function LinkedText({ pieces }: { pieces: ReturnType<typeof linkify> }) {
           </a>
         ),
       )}
+    </>
+  )
+}
+
+/** Stands in for a value while its sentence is translated, so the value can be put back isolated. */
+const VALUE_SLOT = '\uE000'
+
+/** `phrase` with `value` in place of its slot, in a `<bdi>`: an address keeps its own direction
+ * without reordering the sentence around it. */
+function SentenceWith({ phrase, value }: { phrase: string; value: string }) {
+  const [before, ...after] = phrase.split(VALUE_SLOT)
+  return (
+    <>
+      {before}
+      <bdi>{value}</bdi>
+      {after.join(value)}
     </>
   )
 }
@@ -282,7 +305,9 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                     disabled={trustingFor === openKey}
                     onClick={() => void content.trustSender(sender)}
                   >
-                    <span className="truncate">{t('reading.content.alwaysFrom', { sender })}</span>
+                    <span className="truncate">
+                      <SentenceWith phrase={t('reading.content.alwaysFrom', { sender: VALUE_SLOT })} value={sender} />
+                    </span>
                   </Button>
                 )
               }
@@ -346,7 +371,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                       groups={[
                         opens
                           ? [
-                              { id: 'open', label: t('reading.content.open'), icon: <ExternalLinkIcon />, run: () => void content.openAttachment(part) },
+                              { id: 'open', label: t('reading.content.open'), icon: <ExternalLinkIcon className="rtl:-scale-x-100" />, run: () => void content.openAttachment(part) },
                               { id: 'download', label: t('reading.content.download'), icon: <DownloadIcon />, run: () => void content.saveAttachment(part) },
                             ]
                           : [],
@@ -365,7 +390,9 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                           <Icon className="size-4" aria-hidden="true" />
                         </span>
                         <span className="flex min-w-0 flex-1 flex-col">
-                          <span className="truncate text-sm font-medium text-foreground">{name}</span>
+                          <span dir="auto" className="truncate text-sm font-medium text-foreground">
+                            {name}
+                          </span>
                           <span className="text-xs text-muted-foreground">{formatBytes(approxDecodedSize(part))}</span>
                         </span>
                         {!opens && (
@@ -401,7 +428,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                 </Button>
               </div>
               {raw?.key === openKey && raw.text !== null ? (
-                <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
+                <pre dir="auto" className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
               ) : raw?.key === openKey && raw.failed ? (
                 <p role="alert" className="p-3 text-sm text-destructive">
                   {t('reading.content.rawFailed')}

@@ -136,15 +136,15 @@ function PersonCard({
           <AvatarFallback className="font-medium">{formatInitials(name || address)}</AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-          {name && <p className="font-medium wrap-break-word text-foreground">{name}</p>}
+          {name && <p dir="auto" className="font-medium wrap-break-word text-foreground">{name}</p>}
           {/* Selectable, and broken anywhere: an address is one long word. */}
-          <p className="break-all text-muted-foreground select-text">{person.email}</p>
+          <p dir="auto" className="break-all text-muted-foreground select-text">{person.email}</p>
           {others.map((other) => (
-            <p key={other} className="break-all text-muted-foreground select-text">
+            <p key={other} dir="auto" className="break-all text-muted-foreground select-text">
               {other}
             </p>
           ))}
-          {note && <p className="mt-1.5 whitespace-pre-wrap wrap-break-word text-foreground">{note}</p>}
+          {note && <p dir="auto" className="mt-1.5 whitespace-pre-wrap wrap-break-word text-foreground">{note}</p>}
         </div>
       </div>
       <div className="flex flex-col border-t p-1">

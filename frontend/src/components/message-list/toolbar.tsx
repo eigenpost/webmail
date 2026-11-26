@@ -206,7 +206,7 @@ export function SelectionBar({
         {isViewingTrash ? (
           <>
             <ToolbarIconButton label={t('list.actions.restore')} disabled={bulkPending} onClick={() => requestBulkAction('move', 'INBOX')}>
-              <Undo2Icon />
+              <Undo2Icon className="rtl:-scale-x-100" />
             </ToolbarIconButton>
             <ToolbarIconButton
               label={t('list.actions.deleteForever')}

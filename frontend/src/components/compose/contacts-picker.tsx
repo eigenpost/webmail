@@ -9,6 +9,7 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { Contact } from '@/lib/api-types'
 import type { Address } from '@/lib/reply'
+import { lowerText } from '@/lib/locale-text'
 import { cn } from '@/lib/utils'
 import { useT } from '@/i18n'
 
@@ -31,10 +32,13 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
 
   // One entry per address, so a contact with two addresses offers both.
   const entries = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    // Names lowercase by the language's rules (Turkish İ and I); addresses are ASCII.
+    const typed = query.trim()
+    const nameQuery = lowerText(typed)
+    const addressQuery = typed.toLowerCase()
     return contacts.flatMap((contact) =>
       contact.addresses
-        .filter((address) => !q || contact.name.toLowerCase().includes(q) || address.includes(q))
+        .filter((address) => !typed || lowerText(contact.name).includes(nameQuery) || address.includes(addressQuery))
         .map((address) => ({ key: `${contact.id}:${address}`, name: contact.name, email: address })),
     )
   }, [contacts, query])
@@ -123,8 +127,8 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
                       {isTicked && <CheckIcon className="size-3" />}
                     </span>
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate font-medium">{entry.name || entry.email}</span>
-                      {entry.name && <span className="truncate text-xs text-muted-foreground">{entry.email}</span>}
+                      <span dir="auto" className="truncate font-medium">{entry.name || entry.email}</span>
+                      {entry.name && <span dir="auto" className="truncate text-xs text-muted-foreground">{entry.email}</span>}
                     </span>
                   </button>
                 </li>

@@ -249,7 +249,7 @@ export function ComposeWindow({
             onClick={onRestore}
             className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-start text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
-            <span className="truncate">{title}</span>
+            <span dir="auto" className="truncate">{title}</span>
             {status && <span className="shrink-0 text-xs font-normal text-muted-foreground">{status}</span>}
           </button>
           <Button type="button" variant="ghost" size="icon-sm" aria-label={t('compose.window.closeNamed', { title })} onClick={onClose}>

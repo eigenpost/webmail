@@ -7,7 +7,7 @@
  * avatar, so the mail keeps most of the screen. In a conversation card the person's own
  * messages are from `me`.
  */
-import { useId, useState } from 'react'
+import { useId, useState, type ReactNode } from 'react'
 import { ChevronDownIcon, ChevronUpIcon } from 'lucide-react'
 import { PersonMenu } from '@/components/person-menu'
 import { Button } from '@/components/ui/button'
@@ -61,11 +61,27 @@ function fullAddress(address: HeaderAddress): string {
   return `${name} <${address.email}>`
 }
 
-function recipientSummary(recipients: HeaderAddress[], own: Set<string>, t: Translate): string {
+/** Stands in for the name while the sentence is translated, so the name can be put back isolated. */
+const NAME_SLOT = '\uE000'
+
+/** "to Alice, +2": the name in a `<bdi>`, so a name in another script keeps its own direction
+ * without reordering the sentence around it. */
+function recipientSummary(recipients: HeaderAddress[], own: Set<string>, t: Translate): ReactNode {
   const [first, ...rest] = recipients
-  if (!first) return ''
+  if (!first) return null
   const name = own.has(first.email.toLowerCase()) ? t('reading.header.me') : displayName(first)
-  return rest.length > 0 ? t('reading.header.recipientsMore', { name, more: rest.length }) : t('reading.header.recipients', { name })
+  const sentence =
+    rest.length > 0
+      ? t('reading.header.recipientsMore', { name: NAME_SLOT, more: rest.length })
+      : t('reading.header.recipients', { name: NAME_SLOT })
+  const [before, ...after] = sentence.split(NAME_SLOT)
+  return (
+    <>
+      {before}
+      <bdi>{name}</bdi>
+      {after.join(name)}
+    </>
+  )
 }
 
 function DetailRow({
@@ -93,8 +109,8 @@ function DetailRow({
           const email = address.email.trim()
           const line = (
             <>
-              <span className="max-w-full shrink-0 truncate">{name || email}</span>
-              {name && email && <span className="min-w-0 truncate text-muted-foreground">{email}</span>}
+              <span dir="auto" className="max-w-full shrink-0 truncate">{name || email}</span>
+              {name && email && <span dir="auto" className="min-w-0 truncate text-muted-foreground">{email}</span>}
             </>
           )
           return personMenu && email !== '' ? (
@@ -168,12 +184,12 @@ export function MessageHeader({
         trigger={
           <button type="button" title={fullAddress(sender)} className={cn(lineButton, 'shrink', nameClass)}>
             {/* A flex button draws no ellipsis itself: its text does. */}
-            <span className="truncate">{shownName}</span>
+            <span dir="auto" className="truncate">{shownName}</span>
           </button>
         }
       />
     ) : (
-      <span className={nameClass} title={sender ? fullAddress(sender) : undefined}>
+      <span dir="auto" className={nameClass} title={sender ? fullAddress(sender) : undefined}>
         {shownName}
       </span>
     )
@@ -209,6 +225,7 @@ export function MessageHeader({
       {decodedSubject !== null && (
         <h1
           title={compact ? decodedSubject : undefined}
+          dir="auto"
           className={cn(
             'leading-snug font-semibold tracking-tight wrap-break-word',
             compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',

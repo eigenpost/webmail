@@ -418,9 +418,9 @@ export function MessageListBody({
     const destinations = moveDestinations.filter((destination) => destination.value !== rowFolder)
     // A mail client's order: answer it, mark it, file it, remove it; Select last.
     const actions: RowMenuAction[] = [
-      { id: 'reply', group: 1, label: t('list.actions.reply'), icon: <ReplyIcon />, run: act('reply') },
-      { id: 'replyAll', group: 1, label: t('list.actions.replyAll'), icon: <ReplyAllIcon />, run: act('replyAll') },
-      { id: 'forward', group: 1, label: t('list.actions.forward'), icon: <ForwardIcon />, run: act('forward') },
+      { id: 'reply', group: 1, label: t('list.actions.reply'), icon: <ReplyIcon className="rtl:-scale-x-100" />, run: act('reply') },
+      { id: 'replyAll', group: 1, label: t('list.actions.replyAll'), icon: <ReplyAllIcon className="rtl:-scale-x-100" />, run: act('replyAll') },
+      { id: 'forward', group: 1, label: t('list.actions.forward'), icon: <ForwardIcon className="rtl:-scale-x-100" />, run: act('forward') },
     ]
     if (!ignoresReadState(rowFolder)) {
       actions.push({
@@ -455,7 +455,7 @@ export function MessageListBody({
     // Archive and Delete show once the account's folders are known; one it lacks is made on
     // first use.
     if (inTrash) {
-      actions.push({ id: 'restore', group: 3, label: t('list.actions.restore'), icon: <Undo2Icon />, run: act('restore') })
+      actions.push({ id: 'restore', group: 3, label: t('list.actions.restore'), icon: <Undo2Icon className="rtl:-scale-x-100" />, run: act('restore') })
     } else if (specialFolders) {
       const unarchive = archive !== null && rowFolder === archive
       actions.push({

@@ -1940,7 +1940,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         ]
       : []),
     ...(isViewingTrash
-      ? [{ id: 'restore' as const, group: 2, label: t('list.actions.restore'), icon: <Undo2Icon />, run: () => requestBulkAction('move', 'INBOX') }]
+      ? [{ id: 'restore' as const, group: 2, label: t('list.actions.restore'), icon: <Undo2Icon className="rtl:-scale-x-100" />, run: () => requestBulkAction('move', 'INBOX') }]
       : specialFolders
         ? [
             {

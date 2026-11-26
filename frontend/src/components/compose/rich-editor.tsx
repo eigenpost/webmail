@@ -9,7 +9,10 @@
  */
 import { useEffect, useRef, useState } from 'react'
 import { createPortal } from 'react-dom'
-import { EditorContent, Node, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import { EditorContent, Extension, Node, useEditor, useEditorState, type Editor } from '@tiptap/react'
+import type { Node as ProseMirrorNode } from '@tiptap/pm/model'
+import { Plugin, PluginKey } from '@tiptap/pm/state'
+import { Decoration, DecorationSet } from '@tiptap/pm/view'
 import StarterKit from '@tiptap/starter-kit'
 import {
   BoldIcon,
@@ -50,6 +53,42 @@ const SignatureNode = Node.create({
   },
   renderHTML() {
     return ['div', { class: SIGNATURE_CLASS }, 0]
+  },
+})
+
+/** `dir="auto"` on each paragraph, and on each list as a whole so its bullets sit on the side
+ * its first item reads from. */
+function directionDecorations(doc: ProseMirrorNode): DecorationSet {
+  const decorations: Decoration[] = []
+  doc.descendants((node, pos) => {
+    const isList = node.type.name === 'bulletList' || node.type.name === 'orderedList'
+    if (!isList && !node.isTextblock) return true
+    decorations.push(Decoration.node(pos, pos + node.nodeSize, { dir: 'auto' }))
+    return false
+  })
+  return DecorationSet.create(doc, decorations)
+}
+
+/** Each paragraph is written in the direction of its own first letter, whatever the
+ * interface's: an Arabic line reads right to left in an English Imapio. Only the editor shows
+ * it; the HTML sent and saved is unchanged. Tiptap's own text direction option would write
+ * `dir` into every element of the sent mail. */
+const AutoDirection = Extension.create({
+  name: 'autoDirection',
+  addProseMirrorPlugins() {
+    const key = new PluginKey<DecorationSet>('autoDirection')
+    return [
+      new Plugin<DecorationSet>({
+        key,
+        state: {
+          init: (_config, state) => directionDecorations(state.doc),
+          apply: (tr, previous) => (tr.docChanged ? directionDecorations(tr.doc) : previous),
+        },
+        props: {
+          decorations: (state) => key.getState(state),
+        },
+      }),
+    ]
   },
 })
 
@@ -176,6 +215,7 @@ export default function RichEditor({
       QuotedOriginalNode,
       SignatureNode,
       ImageNode,
+      AutoDirection,
     ],
     content: initialHtml,
     editable,
@@ -357,9 +397,13 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
     const buttons = visibleButtons(event.currentTarget)
     const from = buttons.indexOf(event.target as HTMLButtonElement)
     if (from === -1) return
+    // The arrows follow what the eye sees: in a right-to-left page the next button is on the left.
+    const rtl = getComputedStyle(event.currentTarget).direction === 'rtl'
+    const next = rtl ? 'ArrowLeft' : 'ArrowRight'
+    const previous = rtl ? 'ArrowRight' : 'ArrowLeft'
     const to =
-      event.key === 'ArrowRight' ? (from + 1) % buttons.length
-      : event.key === 'ArrowLeft' ? (from - 1 + buttons.length) % buttons.length
+      event.key === next ? (from + 1) % buttons.length
+      : event.key === previous ? (from - 1 + buttons.length) % buttons.length
       : event.key === 'Home' ? 0
       : event.key === 'End' ? buttons.length - 1
       : -1

@@ -474,6 +474,7 @@ export function MessageRow({
               <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                 <span
                   title={from}
+                  dir="auto"
                   className={cn('min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
                 >
                   {from}
@@ -497,10 +498,10 @@ export function MessageRow({
                 />
               )}
               {isAnswered && (
-                <ReplyIcon role="img" aria-label={t('list.row.answered')} className="size-3.5 shrink-0 text-muted-foreground" />
+                <ReplyIcon role="img" aria-label={t('list.row.answered')} className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
               )}
               {isForwarded && (
-                <ForwardIcon role="img" aria-label={t('list.row.forwarded')} className="size-3.5 shrink-0 text-muted-foreground" />
+                <ForwardIcon role="img" aria-label={t('list.row.forwarded')} className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
               )}
               {dateLabel && (
                 // Under the hover buttons: hidden, so it never shows through them.
@@ -511,6 +512,7 @@ export function MessageRow({
             </span>
             <span
               title={subjectLabel}
+              dir="auto"
               className={cn('w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
             >
               {subjectLabel}
@@ -521,7 +523,7 @@ export function MessageRow({
               <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
             ) : (
               message.snippet && (
-                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+                <span dir="auto" className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
               )
             )}
           </span>

@@ -595,6 +595,9 @@ export function useMessageContent({
     const doc: Document = frameDocument
     win.addEventListener('afterprint', () => frame.remove(), { once: true })
     doc.title = decodeEncodedWords(subject) || t('reading.messageContent.printTitle')
+    // The page around the mail reads like the app; the mail's own text keeps its direction.
+    doc.documentElement.lang = document.documentElement.lang
+    doc.documentElement.dir = document.documentElement.dir
 
     function addLine(label: string | null, value: string) {
       const p = doc.createElement('p')
@@ -603,11 +606,14 @@ export function useMessageContent({
         strong.textContent = t('reading.print.label', { label })
         p.appendChild(strong)
       }
-      p.appendChild(doc.createTextNode(value))
+      const bdi = doc.createElement('bdi')
+      bdi.textContent = value
+      p.appendChild(bdi)
       doc.body.appendChild(p)
     }
 
     const h1 = doc.createElement('h1')
+    h1.dir = 'auto'
     h1.textContent = decodeEncodedWords(subject)
     doc.body.appendChild(h1)
     addLine(t('reading.header.from'), decodeEncodedWords(from))
@@ -623,7 +629,9 @@ export function useMessageContent({
       const ul = doc.createElement('ul')
       for (const part of attachments) {
         const li = doc.createElement('li')
-        li.textContent = `${attachmentName(part)} (${formatBytes(approxDecodedSize(part))})`
+        const name = doc.createElement('bdi')
+        name.textContent = attachmentName(part)
+        li.append(name, ` (${formatBytes(approxDecodedSize(part))})`)
         ul.appendChild(li)
       }
       doc.body.appendChild(ul)
@@ -648,6 +656,9 @@ export function useMessageContent({
       const pre = doc.createElement('pre')
       pre.style.whiteSpace = 'pre-wrap'
       pre.style.fontFamily = 'inherit'
+      // Each line in the direction of its own first letter, as on screen.
+      pre.dir = 'auto'
+      pre.style.unicodeBidi = 'plaintext'
       pre.textContent = shown.kind === 'text' ? shown.text : ''
       doc.body.appendChild(pre)
       finishAndPrint()

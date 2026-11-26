@@ -984,6 +984,7 @@ export function ConversationView({
         <div className={cn('flex items-baseline gap-3 px-3', compact ? 'pt-2' : 'pt-3 pb-1')}>
           <h1
             title={compact ? subject : undefined}
+            dir="auto"
             className={cn(
               'min-w-0 flex-1 leading-snug font-semibold tracking-tight wrap-break-word',
               compact ? 'line-clamp-2 text-lg' : 'text-2xl text-balance',
@@ -1141,11 +1142,13 @@ function CollapsedCard({
         {unread && (
           <span role="img" aria-label={t('reading.conversationView.unread')} className="inline-block size-2 shrink-0 rounded-full bg-brand-text" />
         )}
-        <span className={cn('min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
+        <span dir="auto" className={cn('min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
           {senderLabel(member, ownAddresses, t)}
         </span>
       </span>
-      <span className="col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @sm:flex-1">{preview}</span>
+      <span dir="auto" className="col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @sm:flex-1">
+        {preview}
+      </span>
       {dateLabel && (
         <time
           dateTime={date}
@@ -1259,11 +1262,11 @@ function ExpandedCard({
   const parentId = normalizeId(member.inReplyTo) || lastReference(content.headers?.references)
   const foldQuote = parentId !== '' && parentId !== ownId && messageIds.has(parentId)
 
-  const replyAction = paneCommand('reply', t('reading.actions.reply'), <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded })
+  const replyAction = paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void content.reply('reply'), { disabled: !loaded })
   // Phones keep Reply beside the header; Reply all and Forward move into More.
   const replyActions: PaneAction[] = [
-    paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon />, () => void content.reply('replyAll'), { disabled: !loaded }),
-    paneCommand('forward', t('reading.actions.forward'), <ForwardIcon />, () => void content.forward(), { disabled: !loaded }),
+    paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), { disabled: !loaded }),
+    paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
   ]
   const menu: PaneAction[][] = [
     ...(compact ? [replyActions] : []),
@@ -1303,7 +1306,7 @@ function ExpandedCard({
         />
         <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5">
           <ToolbarIconButton label={t('reading.actions.reply')} onClick={() => void content.reply('reply')} disabled={!loaded}>
-            <ReplyIcon />
+            <ReplyIcon className="rtl:-scale-x-100" />
           </ToolbarIconButton>
           {!compact &&
             replyActions.map((action) =>

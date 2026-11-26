@@ -191,7 +191,7 @@ export function AddressField({
             className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pe-0.5 ps-2 text-xs"
             title={chip.email}
           >
-            <span className="truncate">{chip.name || chip.email}</span>
+            <span dir="auto" className="truncate">{chip.name || chip.email}</span>
             <Combobox.ChipRemove
               aria-label={t('compose.address.removeNamed', { address: chip.email })}
               className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
@@ -207,6 +207,7 @@ export function AddressField({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onBlur={() => commitPending()}
+          dir="auto"
           className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none"
         />
       </Combobox.Chips>
@@ -220,8 +221,8 @@ export function AddressField({
                   value={item}
                   className="flex cursor-default flex-col rounded-md px-2 py-1.5 text-sm outline-none select-none data-[highlighted]:bg-muted pointer-coarse:min-h-11"
                 >
-                  <span className="truncate font-medium">{item.name || item.email}</span>
-                  {item.name && <span className="truncate text-xs text-muted-foreground">{item.email}</span>}
+                  <span dir="auto" className="truncate font-medium">{item.name || item.email}</span>
+                  {item.name && <span dir="auto" className="truncate text-xs text-muted-foreground">{item.email}</span>}
                 </Combobox.Item>
               )}
             </Combobox.List>

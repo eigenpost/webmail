@@ -74,7 +74,10 @@ describe('MessageHeader (spec 019 R6)', () => {
     ['a nameless recipient', [carol], [], 'to carol@example.net'],
   ])('collapses recipients: %s', (_case, to, cc, summary) => {
     renderHeader({ to, cc })
-    expect(screen.getByText(summary)).toBeInTheDocument()
+    // The name sits in its own <bdi>, so the line is matched by its whole text.
+    expect(
+      screen.getByText((_, element) => element?.classList.contains('truncate') === true && element.textContent === summary),
+    ).toBeInTheDocument()
   })
 
   it('expands to the full From, To and Cc, one person a line', () => {

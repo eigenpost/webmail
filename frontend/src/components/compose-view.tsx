@@ -786,7 +786,7 @@ export function ComposeView({
         className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
       >
         {/* h2: the page keeps one h1, and several composes can be open beside a message. */}
-        <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
+        <h2 dir="auto" className="min-w-0 truncate text-sm font-semibold">{title}</h2>
         <div className="flex shrink-0 items-center gap-1">
           {saveStatus && (
             <span role="status" className="me-1 text-xs text-muted-foreground">
@@ -816,7 +816,7 @@ export function ComposeView({
             className="rounded-full px-4 pointer-coarse:h-11"
             disabled={sending || fullySent}
           >
-            <SendIcon />
+            <SendIcon className="rtl:-scale-x-100" />
             {sending ? t('compose.sending') : t('compose.send')}
           </Button>
         </div>
@@ -885,6 +885,7 @@ export function ComposeView({
                   readOnly
                   tabIndex={-1}
                   value={senderAddress}
+                  dir="auto"
                   className="h-8 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
                 />
               )}
@@ -981,6 +982,7 @@ export function ComposeView({
               <Input
                 id={`${formId}-subject`}
                 value={form.subject}
+                dir="auto"
                 onChange={(event) => setForm((prev) => ({ ...prev, subject: event.target.value }))}
                 disabled={sending}
                 className="h-8 border-0 bg-transparent px-1 text-base font-medium shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -1015,9 +1017,11 @@ export function ComposeView({
                   id={`${formId}-body`}
                   aria-label={t('compose.message')}
                   value={form.body}
+                  // Each line in the direction of its own first letter.
+                  dir="auto"
                   onChange={(event) => setForm((prev) => ({ ...prev, body: event.target.value }))}
                   disabled={sending}
-                  className="h-full min-h-48 resize-none"
+                  className="h-full min-h-48 resize-none [unicode-bidi:plaintext]"
                 />
               )}
             </div>
@@ -1029,7 +1033,7 @@ export function ComposeView({
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                       <MailIcon className="size-4" aria-hidden="true" />
                     </span>
-                    <span className="max-w-36 truncate text-xs font-medium" title={original.filename}>
+                    <span dir="auto" className="max-w-36 truncate text-xs font-medium" title={original.filename}>
                       {original.filename}
                     </span>
                     <Button
@@ -1056,7 +1060,7 @@ export function ComposeView({
                         <FileIcon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">
-                        <span className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
+                        <span dir="auto" className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
                         {item.kept && (
                           <span className="text-xs text-muted-foreground">{formatFileSize(t, item.kept.size)}</span>
                         )}
@@ -1084,7 +1088,7 @@ export function ComposeView({
                         <Icon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">
-                        <span className="max-w-36 truncate text-xs font-medium">{file.name}</span>
+                        <span dir="auto" className="max-w-36 truncate text-xs font-medium">{file.name}</span>
                         <span className="text-xs text-muted-foreground">{formatFileSize(t, file.size)}</span>
                       </span>
                       <Button
