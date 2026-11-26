@@ -150,5 +150,6 @@
   "shell.folderDialogs.show": "フォルダ一覧に表示",
   "shell.folderDialogs.newSubfolder": "{{folder}} に新しいフォルダ",
   "shell.folderDialogs.newSubfolderMenu": "新しいサブフォルダ…",
-  "shell.folderDialogs.topLevel": "最上位"
+  "shell.folderDialogs.topLevel": "最上位",
+  "shell.tiles.full": "先にタイルを閉じてください"
 }

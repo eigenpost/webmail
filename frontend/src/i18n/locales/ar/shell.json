@@ -185,5 +185,6 @@
   "shell.folderDialogs.show": "إظهار في قائمة المجلدات",
   "shell.folderDialogs.newSubfolder": "مجلد جديد داخل {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "مجلد فرعي جديد…",
-  "shell.folderDialogs.topLevel": "المستوى الأعلى"
+  "shell.folderDialogs.topLevel": "المستوى الأعلى",
+  "shell.tiles.full": "أغلِق إحدى اللوحات أولًا"
 }

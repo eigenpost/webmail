@@ -150,5 +150,6 @@
   "shell.folderDialogs.show": "在文件夹列表中显示",
   "shell.folderDialogs.newSubfolder": "在 {{folder}} 中新建文件夹",
   "shell.folderDialogs.newSubfolderMenu": "新建子文件夹…",
-  "shell.folderDialogs.topLevel": "顶层"
+  "shell.folderDialogs.topLevel": "顶层",
+  "shell.tiles.full": "请先关闭一个窗格"
 }

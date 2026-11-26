@@ -197,6 +197,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onSelectionSizeChanged,
     conversations = false,
     ownAddresses,
+    onRowDrag,
   },
   ref,
 ) {
@@ -1812,6 +1813,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     stopDragWatch.current?.()
     stopDragWatch.current = null
     dragging.current = null
+    onRowDrag?.(null)
   }
   function handleRowDragStart(event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) {
     const ticked = selection.has(key)
@@ -1820,7 +1822,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     stopDragWatch.current = whileDragging(() => {
       stopDragWatch.current = null
       dragging.current = null
+      onRowDrag?.(null)
     })
+    if (ticked) return
+    // The row as listed, with its folder's UIDVALIDITY and its conversation, so a tile
+    // opened from it acts on exactly this message.
+    const listed = listShown.find((row) => keyOf(row) === key) ?? searchResultsList.find((row) => keyOf(row) === key)
+    onRowDrag?.(listed ?? { folder: rowFolder, message })
   }
 
   /** Whether `target` takes the drag: not where it came from, and a folder mail can be

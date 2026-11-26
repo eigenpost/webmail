@@ -68,6 +68,11 @@ function replaceLeaf<T extends Owner>(node: TileNode<T>, owner: T, next: TileNod
   return { ...node, a: replaceLeaf(node.a, owner, next), b: replaceLeaf(node.b, owner, next) }
 }
 
+/** `node` with `from`'s tile handed to `to`, in the same place and size. */
+export function renameTile<T extends Owner>(node: TileNode<T> | null, from: T, to: T): TileNode<T> | null {
+  return node === null ? null : replaceLeaf(node, from, { kind: 'leaf', owner: to })
+}
+
 /** The tiles and splits of `node` filling `area`, `gap` apart. */
 export function layout<T extends Owner>(
   node: TileNode<T> | null,

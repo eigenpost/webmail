@@ -164,5 +164,6 @@
   "shell.folderDialogs.show": "Mostrar na lista de pastas",
   "shell.folderDialogs.newSubfolder": "Nova pasta em {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Nova subpasta…",
-  "shell.folderDialogs.topLevel": "Nível superior"
+  "shell.folderDialogs.topLevel": "Nível superior",
+  "shell.tiles.full": "Feche um bloco primeiro"
 }

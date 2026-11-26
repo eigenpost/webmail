@@ -151,6 +151,7 @@
   "shell.mailbox.dismiss": "Dismiss",
   "shell.mailbox.resizeList": "Resize message list",
   "shell.mailbox.resizeTiles": "Resize tiles",
+  "shell.tiles.full": "Close a tile first",
   "shell.mailbox.newMessage": "New message",
   "shell.mailbox.compose": "Compose",
   "shell.mailbox.position": "{{index}} of {{total}}",

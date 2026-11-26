@@ -164,5 +164,6 @@
   "shell.folderDialogs.show": "Afficher dans la liste des dossiers",
   "shell.folderDialogs.newSubfolder": "Nouveau dossier dans {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Nouveau sous-dossier…",
-  "shell.folderDialogs.topLevel": "Premier niveau"
+  "shell.folderDialogs.topLevel": "Premier niveau",
+  "shell.tiles.full": "Fermez d’abord une tuile"
 }

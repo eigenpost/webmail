@@ -59,6 +59,9 @@ export interface MessageListProps {
   /** Every connected mailbox's address, lower-cased: shown as `me` among a
    * conversation's participants. */
   ownAddresses?: string[]
+  /** A single row's drag began (its row) or ended (`null`), so the reading area can offer
+   * to open it beside what is there. A drag of the ticked rows reports nothing. */
+  onRowDrag?: (row: ListRow | null) => void
 }
 
 /** Imperative escape hatch so `App.tsx` can keep this component's own accumulated

@@ -164,5 +164,6 @@
   "shell.folderDialogs.show": "Mostrar en la lista de carpetas",
   "shell.folderDialogs.newSubfolder": "Nueva carpeta en {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Nueva subcarpeta…",
-  "shell.folderDialogs.topLevel": "Nivel superior"
+  "shell.folderDialogs.topLevel": "Nivel superior",
+  "shell.tiles.full": "Cierra primero un mosaico"
 }
