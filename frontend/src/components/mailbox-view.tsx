@@ -1872,6 +1872,12 @@ function MailboxView({
                       setCarry(null)
                       if (target !== null && target.owner !== session.id) moveTile(session.id, target.owner, target.zone)
                     }}
+                    onDragCancel={() => {
+                      // The tree was never changed while carrying, so clearing the carry
+                      // puts the tile back where it was.
+                      setDropTarget(null)
+                      setCarry(null)
+                    }}
                     onSwapToward={(direction) => {
                       const target = tileToward(session.id, direction)
                       if (target !== null) moveTile(session.id, target, 'center')
