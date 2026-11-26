@@ -1,11 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canAdd,
   dropTile,
   layout,
   leaves,
+  MAX_TILES,
   MIN_TILE,
   reconcile,
   removeTile,
+  renameTile,
   setRatio,
   zoneAt,
   type Rect,
@@ -158,5 +161,34 @@ describe('zoneAt', () => {
     [161, 150, 'center'],
   ] as const)('(%i, %i) is %s', (x, y, zone) => {
     expect(zoneAt(rect, x, y)).toBe(zone)
+  })
+})
+
+describe('canAdd', () => {
+  it('allows four tiles at most', () => {
+    expect(MAX_TILES).toBe(4)
+  })
+
+  it.each([
+    ['an empty area', null, true],
+    ['three tiles', split('x', leaf('a'), split('y', leaf('b'), leaf('c'))), true],
+    ['four tiles', split('x', split('y', leaf('a'), leaf('d')), split('y', leaf('b'), leaf('c'))), false],
+  ] as const)('with %s is %s', (_name, tree, expected) => {
+    expect(canAdd<string>(tree)).toBe(expected)
+  })
+})
+
+describe('renameTile', () => {
+  it('hands the tile to the new owner in the same place, keeping every split', () => {
+    const tree = split('x', leaf('a'), split('y', leaf('b'), leaf('c'), 0.3), 0.6)
+    const renamed = renameTile(tree, 'b', 'z')
+    expect(renamed).toEqual(split('x', leaf('a'), split('y', leaf('z'), leaf('c'), 0.3), 0.6))
+    expect(layout(renamed, AREA, GAP).tiles.get('z')).toEqual(layout(tree, AREA, GAP).tiles.get('b'))
+  })
+
+  it('changes nothing for an owner not in the tree, and keeps an empty tree empty', () => {
+    const tree = split('x', leaf('a'), leaf('b'))
+    expect(renameTile(tree, 'q', 'z')).toEqual(tree)
+    expect(renameTile<string>(null, 'a', 'z')).toBeNull()
   })
 })
