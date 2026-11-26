@@ -88,7 +88,7 @@ export function SettingsView() {
     <div className="flex h-app flex-col">
       <header className="flex items-center gap-3 border-b p-4">
         <Link to="/" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-          <ArrowLeftIcon />
+          <ArrowLeftIcon className="rtl:-scale-x-100" />
           {t('settings.view.back')}
         </Link>
         <h1 className="text-2xl font-semibold">{t('settings.view.title')}</h1>

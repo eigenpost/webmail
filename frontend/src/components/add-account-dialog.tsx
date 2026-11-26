@@ -295,11 +295,11 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="-ms-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90"
+                  className="-ms-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
                 />
               }
             >
-              <ChevronRightIcon className="transition-transform" />
+              <ChevronRightIcon className="transition-transform rtl:-scale-x-100" />
               {t('shell.addAccount.advanced')}
             </CollapsibleTrigger>
             <CollapsibleContent keepMounted className="flex flex-col gap-5 pt-3">

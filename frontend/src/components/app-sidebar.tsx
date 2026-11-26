@@ -144,7 +144,7 @@ function SidebarToggle() {
           tooltip={label}
           className={cn(RAIL_BUTTON, 'text-sidebar-foreground/70')}
         >
-          {open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
+          {open ? <PanelLeftCloseIcon className="rtl:-scale-x-100" /> : <PanelLeftOpenIcon className="rtl:-scale-x-100" />}
           {!iconOnly && <span>{t('shell.sidebar.collapse')}</span>}
         </SidebarMenuButton>
       </SidebarMenuItem>

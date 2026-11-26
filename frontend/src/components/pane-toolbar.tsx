@@ -244,18 +244,18 @@ export function PaneToolbar({
       <div className="flex min-w-0 items-center gap-0.5">
         {onBack && (
           <ToolbarIconButton label={t('shell.paneToolbar.back')} onClick={onBack}>
-            <ArrowLeftIcon />
+            <ArrowLeftIcon className="rtl:-scale-x-100" />
           </ToolbarIconButton>
         )}
         <div ref={navProbeRef} className={cn('flex shrink-0 items-center gap-0.5', !listSelecting && NAV_FOLDS)}>
           <ToolbarIconButton label={t('shell.paneToolbar.previous')} onClick={onPrevious} disabled={!hasPrevious}>
-            <ChevronLeftIcon />
+            <ChevronLeftIcon className="rtl:-scale-x-100" />
           </ToolbarIconButton>
           {positionLabel && (
             <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{positionLabel}</span>
           )}
           <ToolbarIconButton label={t('shell.paneToolbar.next')} onClick={onNext} disabled={!hasNext}>
-            <ChevronRightIcon />
+            <ChevronRightIcon className="rtl:-scale-x-100" />
           </ToolbarIconButton>
         </div>
       </div>
@@ -293,11 +293,11 @@ export function PaneToolbar({
               {navFolded && (
                 <>
                   <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
-                    <ChevronLeftIcon />
+                    <ChevronLeftIcon className="rtl:-scale-x-100" />
                     {t('shell.paneToolbar.previous')}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
-                    <ChevronRightIcon />
+                    <ChevronRightIcon className="rtl:-scale-x-100" />
                     {t('shell.paneToolbar.next')}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />

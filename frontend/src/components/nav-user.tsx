@@ -142,7 +142,7 @@ export function NavUser() {
                 <span className="truncate text-sm font-semibold">{activeName}</span>
                 <span className="truncate text-xs text-muted-foreground">{activeEmail}</span>
               </div>
-              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground" />
+              <ChevronRightIcon className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
             </DropdownMenuItem>
 
             <DropdownMenuSeparator />
@@ -202,7 +202,7 @@ export function NavUser() {
             )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut} disabled={signingOut}>
-              <LogOutIcon />
+              <LogOutIcon className="rtl:-scale-x-100" />
               {signingOut ? t('shell.navUser.signingOut') : t('shell.navUser.signOut')}
             </DropdownMenuItem>
           </DropdownMenuContent>

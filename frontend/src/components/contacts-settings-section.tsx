@@ -34,6 +34,7 @@ import {
   updateContact,
 } from '@/lib/api'
 import type { Contact, ContactsSource } from '@/lib/api-types'
+import { lowerText } from '@/lib/locale-text'
 import { t as translate, useT } from '@/i18n'
 
 export type Editing = { contact: Contact | null } | null
@@ -118,9 +119,13 @@ export function ContactsSettingsSection() {
     }
   }
 
-  const q = query.trim().toLowerCase()
+  // Names lowercase by the interface language; addresses are ASCII-cased and keep plain lowercasing.
+  const nameQuery = lowerText(query.trim())
+  const addressQuery = query.trim().toLowerCase()
   const shown =
-    contacts?.filter((c) => !q || c.name.toLowerCase().includes(q) || c.addresses.some((a) => a.includes(q))) ?? []
+    contacts?.filter(
+      (c) => !addressQuery || lowerText(c.name).includes(nameQuery) || c.addresses.some((a) => a.includes(addressQuery)),
+    ) ?? []
   const unreachable = source !== null && !source.available
 
   return (
