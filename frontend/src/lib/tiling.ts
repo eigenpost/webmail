@@ -37,9 +37,18 @@ export interface LaidSplit {
 /** The smallest a tile gets along a split. */
 export const MIN_TILE = 200
 
+/** The most tiles the reading area holds, of any kind: past this each one gets too small
+ * to read or write in. */
+export const MAX_TILES = 4
+
 export function leaves<T extends Owner>(node: TileNode<T> | null): T[] {
   if (node === null) return []
   return node.kind === 'leaf' ? [node.owner] : [...leaves(node.a), ...leaves(node.b)]
+}
+
+/** Whether `node` has room for one more tile. */
+export function canAdd<T extends Owner>(node: TileNode<T> | null): boolean {
+  return leaves(node).length < MAX_TILES
 }
 
 /** `node` without `owner`'s tile: its sibling takes the parent's place. */
