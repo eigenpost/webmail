@@ -1395,6 +1395,25 @@ describe('MessageList', () => {
       expect(screen.getByText('This is a short preview of the message body.')).toBeInTheDocument()
     })
 
+    // Mail text keeps its own direction, whatever the interface's.
+    it('gives the sender, subject and snippet their own direction', () => {
+      const message: MessageSummary = {
+        ...summary(1, 'Quarterly numbers', true),
+        envelope: {
+          ...summary(1, 'Quarterly numbers', true).envelope,
+          from: [{ name: 'Alice', mailbox: 'alice', host: 'example.com', email: 'alice@example.com' }],
+        },
+        snippet: 'First words here',
+      }
+      mockedUseMessages.mockReturnValue(makeResult({ data: [message] }))
+
+      render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
+
+      expect(screen.getByText('Alice')).toHaveAttribute('dir', 'auto')
+      expect(screen.getByText('Quarterly numbers')).toHaveAttribute('dir', 'auto')
+      expect(screen.getByText('First words here')).toHaveAttribute('dir', 'auto')
+    })
+
     it('holds the preview line while the preview is pending, then shows the snippet', () => {
       const pending: MessageSummary[] = [{ ...summary(1, 'Newest', true), snippet: '', previewPending: true }]
       mockedUseMessages.mockReturnValue(makeResult({ data: pending }))

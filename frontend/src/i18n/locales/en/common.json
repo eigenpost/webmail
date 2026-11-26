@@ -6,7 +6,6 @@
   "common.save": "Save",
   "common.close": "Close",
   "common.delete": "Delete",
-  "common.retry": "Try again",
   "common.messages_one": "{{count}} message",
   "common.messages_other": "{{count}} messages",
   "common.date.today": "Today {{time}}",

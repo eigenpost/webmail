@@ -6,7 +6,6 @@
   "common.save": "Сохранить",
   "common.close": "Закрыть",
   "common.delete": "Удалить",
-  "common.retry": "Повторить",
   "common.messages_one": "{{count}} сообщение",
   "common.messages_few": "{{count}} сообщения",
   "common.messages_many": "{{count}} сообщений",

@@ -1,10 +1,12 @@
 /** Settings → Appearance (specs/020 R7, R11; contracts/ui.md "Settings copy"). */
-import { fireEvent, render, screen, within } from '@testing-library/react'
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
+import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
 import { AppearanceSettingsSection } from '@/components/appearance-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
 import type { Preferences } from '@/lib/preferences'
 import { brand } from '@/lib/brand'
+import { setLanguage } from '@/i18n'
 
 function renderSection(preferences: Preferences = {}) {
   const value: PreferencesValue = { preferences, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }
@@ -172,5 +174,63 @@ describe('AppearanceSettingsSection', () => {
       expect(value.setPreference).toHaveBeenCalledWith('textSize', 'large')
       expect(scrollIntoView.mock.contexts).toEqual([large])
     })
+  })
+})
+
+describe('Language', () => {
+  afterEach(async () => {
+    await setLanguage('en')
+  })
+
+  const NAMES = [
+    ['en', 'English'],
+    ['ar', 'العربية'],
+    ['de', 'Deutsch'],
+    ['es', 'Español'],
+    ['fr', 'Français'],
+    ['it', 'Italiano'],
+    ['ja', '日本語'],
+    ['ko', '한국어'],
+    ['pl', 'Polski'],
+    ['pt-BR', 'Português (Brasil)'],
+    ['ru', 'Русский'],
+    ['tr', 'Türkçe'],
+    ['zh-Hans', '简体中文'],
+  ]
+
+  it('lists every language by its own name and in its own language, with no Default', async () => {
+    const user = userEvent.setup()
+    renderSection()
+    await user.click(screen.getByRole('combobox', { name: 'Language' }))
+
+    const options = await screen.findAllByRole('option')
+    expect(options.map((option) => [option.getAttribute('lang'), option.textContent])).toEqual(NAMES)
+  })
+
+  it('shows the language in use without a preference', () => {
+    renderSection()
+    expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('English')
+  })
+
+  it('shows another language in use by its own name', async () => {
+    await setLanguage('de')
+    renderSection()
+    const select = screen.getByRole('combobox', { name: 'Sprache' })
+    expect(select).toHaveTextContent('Deutsch')
+    expect(within(select).getByText('Deutsch')).toHaveAttribute('lang', 'de')
+  })
+
+  it('shows the chosen language', () => {
+    renderSection({ language: 'ja' })
+    expect(screen.getByRole('combobox', { name: 'Language' })).toHaveTextContent('日本語')
+  })
+
+  it('saves the choice', async () => {
+    const user = userEvent.setup()
+    const value = renderSection()
+    await user.click(screen.getByRole('combobox', { name: 'Language' }))
+    await user.click(await screen.findByRole('option', { name: 'Deutsch' }))
+
+    await waitFor(() => expect(value.setPreference).toHaveBeenCalledWith('language', 'de'))
   })
 })
