@@ -165,6 +165,18 @@ var preferenceVectors = []struct {
 	{name: "notify folders per account", stored: `{"notifyFolders:a1":["Work"]}`, body: `{"notifyFolders:a2":["INBOX"]}`,
 		want: `{"notifyFolders:a1":["Work"],"notifyFolders:a2":["INBOX"]}`},
 	{name: "notify folders without an account is any field", body: `{"notifyFolders:":"anything"}`, want: `{"notifyFolders:":"anything"}`},
+	// Language: any code is kept as sent, since a newer app may ship one this
+	// server lacks; 35 characters is the longest tag every program must hold.
+	{name: "language", body: `{"language":"de"}`, want: `{"language":"de"}`},
+	{name: "language not shipped kept", body: `{"language":"xx"}`, want: `{"language":"xx"}`},
+	{name: "language 35 characters", body: `{"language":"` + strings.Repeat("a", 35) + `"}`, want: `{"language":"` + strings.Repeat("a", 35) + `"}`},
+	{name: "language counted in characters", body: `{"language":"` + strings.Repeat("é", 35) + `"}`, want: `{"language":"` + strings.Repeat("é", 35) + `"}`},
+	{name: "language empty", body: `{"language":""}`, want: `{"language":""}`},
+	{name: "language 36 characters", body: `{"language":"` + strings.Repeat("a", 36) + `"}`, field: "language"},
+	{name: "language as number", body: `{"language":1}`, field: "language"},
+	{name: "language as list", body: `{"language":["de"]}`, field: "language"},
+	{name: "language null removes", stored: `{"language":"de","theme":"dark"}`, body: `{"language":null}`, want: `{"theme":"dark"}`},
+
 	// notifyStyle was replaced by notifySystem and notifyBanner: it is an
 	// unknown field now, kept as sent like any other, and null removes it.
 	{name: "old notify style kept as sent", body: `{"notifyStyle":"badge"}`, want: `{"notifyStyle":"badge"}`},

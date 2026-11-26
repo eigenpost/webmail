@@ -105,6 +105,11 @@ func (c *Catalog) T(lang, key string, values map[string]any) string {
 			if s, ok := phrases[key+"_"+category]; ok {
 				return interpolate(s, values)
 			}
+			// A form the translation lacks reads better as its own "other" than as English,
+			// and it is what the frontend does.
+			if s, ok := phrases[key+"_"+Other]; ok {
+				return interpolate(s, values)
+			}
 		}
 		if s, ok := phrases[key]; ok {
 			return interpolate(s, values)
