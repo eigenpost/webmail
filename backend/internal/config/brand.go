@@ -14,6 +14,8 @@ import (
 	"strconv"
 	"strings"
 	"unicode/utf8"
+
+	"github.com/imapio/imapio/backend/internal/i18n"
 )
 
 const (
@@ -41,6 +43,9 @@ type Brand struct {
 	Dark     *BrandPair     `json:"dark"`
 	Radius   string         `json:"radius,omitempty"`
 	Surfaces *BrandSurfaces `json:"surfaces,omitempty"`
+	// Language is the shipped language this address opens in for someone who hasn't chosen
+	// one, or "". The page learns it from the brand script, so the brand JSON leaves it out.
+	Language string `json:"-"`
 	logo     *brandLogo
 }
 
@@ -80,6 +85,7 @@ type rawBrand struct {
 	Accent   yString      `yaml:"accent"`
 	Radius   yString      `yaml:"radius"`
 	Surfaces *rawSurfaces `yaml:"surfaces"`
+	Language yString      `yaml:"language"`
 }
 
 type rawSurfaces struct {
@@ -145,6 +151,11 @@ func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
 				slog.Default().Warn("config: brand colour too close to the page, using the default", "domain", domain, "mode", mode)
 			}
 		}
+	}
+	// A language that isn't shipped is ignored rather than refused, so that removing one
+	// doesn't stop a server whose configuration names it; the caller warns.
+	if code, ok := i18n.Match(r.Language.val); ok {
+		b.Language = code
 	}
 	if r.Logo.set && r.Logo.val != "" {
 		b.logo = &brandLogo{path: r.Logo.val, domain: domain}

@@ -15,6 +15,7 @@ import {
   type UndoKey,
 } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
+import { t, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 /**
@@ -85,7 +86,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
           return true
         }
         const message = shownRef.current
-        if (message?.action?.label !== 'Undo' || ran.current.has(message.id)) return false
+        if (message?.action?.label !== t('notices.undo') || ran.current.has(message.id)) return false
         runAction(message)
         return true
       },
@@ -195,7 +196,8 @@ function NoticeHost({
   const [focused, setFocused] = useState(false)
   const remaining = useRef(message.duration)
   const shortcuts = usePreference('shortcuts')
-  const showsKey = undoKeyShown && shortcuts && action?.label === 'Undo'
+  const translate = useT()
+  const showsKey = undoKeyShown && shortcuts && action?.label === translate('notices.undo')
   const timed = !isPersistent(tone)
   const paused = hovered || focused || busy
 

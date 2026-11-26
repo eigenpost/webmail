@@ -1,0 +1,18 @@
+{
+  "common.language.name": "Italiano",
+  "common.loading": "Caricamento…",
+  "common.noAccounts": "Nessun account",
+  "common.cancel": "Annulla",
+  "common.save": "Salva",
+  "common.close": "Chiudi",
+  "common.delete": "Elimina",
+  "common.retry": "Riprova",
+  "common.messages_one": "{{count}} messaggio",
+  "common.messages_many": "{{count}} di messaggi",
+  "common.messages_other": "{{count}} messaggi",
+  "common.date.today": "Oggi {{time}}",
+  "common.date.yesterday": "Ieri {{time}}",
+  "common.date.weekdayTime": "{{weekday}} {{time}}",
+  "common.accountsLoadFailed": "Impossibile caricare i tuoi account: {{message}}",
+  "common.toggleSidebar": "Mostra o nascondi la barra laterale"
+}

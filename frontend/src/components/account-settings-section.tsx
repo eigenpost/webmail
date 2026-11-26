@@ -41,8 +41,10 @@ import { ApiError, getPasswordChangeSupport, removeAccount, setSignatureDefaults
 import { dropAccount } from '@/lib/mail-cache/store'
 import type { AccountListItem, Signature } from '@/lib/api-types'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 export function AccountSettingsSection() {
+  const t = useT()
   const { accountId: expandedId = null } = useParams()
   const [addOpen, setAddOpen] = useState(false)
   const { data: accounts, loading, error, refetch } = useAccounts()
@@ -75,12 +77,12 @@ export function AccountSettingsSection() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h2 className="text-lg font-semibold">Accounts</h2>
+        <h2 className="text-lg font-semibold">{t('settings.section.accounts')}</h2>
       </header>
 
       {loading && (
         <div className="flex max-w-lg flex-col gap-1" role="status">
-          <span className="sr-only">Loading accounts…</span>
+          <span className="sr-only">{t('settings.accounts.loading')}</span>
           {Array.from({ length: 2 }).map((_, i) => (
             <Skeleton key={i} className="h-14 rounded-lg" />
           ))}
@@ -104,9 +106,9 @@ export function AccountSettingsSection() {
               isActive={activeAccountId === account.id}
               changePasswordReason={
                 !account.isPrimary
-                  ? 'Change password is only for the account you sign in with.'
+                  ? t('settings.accounts.passwordOnlyPrimary')
                   : canChangePassword === false
-                    ? "This mail server can't change passwords here."
+                    ? t('settings.accounts.passwordUnsupported')
                     : null
               }
               onChangePassword={() => navigate('/settings/security')}
@@ -121,12 +123,12 @@ export function AccountSettingsSection() {
               }}
             />
           ))}
-          {accounts.length === 0 && <li className="text-sm text-muted-foreground">No accounts yet.</li>}
+          {accounts.length === 0 && <li className="text-sm text-muted-foreground">{t('settings.accounts.none')}</li>}
         </ul>
       )}
 
       <Button type="button" variant="outline" onClick={() => setAddOpen(true)} className="self-start">
-        Add account
+        {t('settings.accounts.add')}
       </Button>
 
       <AddAccountDialog
@@ -159,6 +161,7 @@ interface AccountRowProps {
 }
 
 function AccountRow({ account, accounts, signatures, isActive, changePasswordReason, onChangePassword, expanded, onToggle, onSwitch, onUpdated, onRemoved }: AccountRowProps) {
+  const t = useT()
   const notify = useNotify()
   const preferences = useContext(PreferencesContext)
   const [removing, setRemoving] = useState(false)
@@ -180,7 +183,7 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
     } catch (err) {
       notify({
         tone: 'danger',
-        text: err instanceof ApiError && err.message ? err.message : 'Could not remove this account',
+        text: err instanceof ApiError && err.message ? err.message : t('settings.accounts.removeFailed'),
         startedAt,
       })
       setRemoving(false)
@@ -194,17 +197,17 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="flex w-full items-center gap-1.5 rounded-lg p-3 text-left hover:bg-muted/50"
+        className="flex w-full items-center gap-1.5 rounded-lg p-3 text-start hover:bg-muted/50"
       >
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <span className="min-w-0 break-all">{accountAddress(account)}</span>
           {account.isPrimary && (
-            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">primary</span>
+            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.accounts.badge.primary')}</span>
           )}
-          {isActive && <span className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-xs">active</span>}
+          {isActive && <span className="rounded bg-muted-foreground/10 px-1.5 py-0.5 text-xs">{t('settings.accounts.badge.active')}</span>}
           {account.credentialStatus === 'needs_update' && (
             <span className="rounded bg-amber-500/10 px-1.5 py-0.5 text-xs whitespace-nowrap text-amber-700 dark:text-amber-400">
-              needs update
+              {t('settings.accounts.badge.needsUpdate')}
             </span>
           )}
         </span>
@@ -218,24 +221,24 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
         <div id={panelId} className="flex flex-wrap gap-2 border-t p-3">
           {!isActive && (
             <Button type="button" variant="outline" size="sm" onClick={onSwitch}>
-              Switch to
+              {t('settings.accounts.switchTo')}
             </Button>
           )}
           <Button type="button" variant="outline" size="sm" disabled={changePasswordReason !== null} onClick={onChangePassword}>
-            Change password
+            {t('settings.accounts.changePassword')}
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setUpdateOpen(true)}>
-            Connection details
+            {t('settings.accounts.connectionDetails')}
           </Button>
           {!account.isPrimary && (
             <Button type="button" variant="destructive" size="sm" disabled={removing} onClick={() => setConfirmRemove(true)}>
-              {removing ? 'Removing…' : 'Remove'}
+              {removing ? t('settings.accounts.removing') : t('settings.accounts.remove')}
             </Button>
           )}
           {changePasswordReason !== null && <p className="w-full text-xs text-muted-foreground">{changePasswordReason}</p>}
           {signatures.length > 0 && (
             <fieldset className="mt-2 w-full">
-              <legend className="mb-2 text-sm font-medium">Signature</legend>
+              <legend className="mb-2 text-sm font-medium">{t('settings.accounts.signature.legend')}</legend>
               <div className="grid gap-3 sm:grid-cols-2">
                 <SignatureDefault account={account} kind="new" signatures={signatures} onUpdated={onUpdated} />
                 <SignatureDefault account={account} kind="reply" signatures={signatures} onUpdated={onUpdated} />
@@ -248,11 +251,11 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
       <AlertDialog open={confirmRemove} onOpenChange={setConfirmRemove}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Remove {accountAddress(account)}?</AlertDialogTitle>
-            <AlertDialogDescription>Its mail stays on the server.</AlertDialogDescription>
+            <AlertDialogTitle>{t('settings.accounts.removeTitle', { address: accountAddress(account) })}</AlertDialogTitle>
+            <AlertDialogDescription>{t('settings.accounts.removeDescription')}</AlertDialogDescription>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -260,7 +263,7 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
                 void handleRemove()
               }}
             >
-              Remove
+              {t('settings.accounts.remove')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -289,12 +292,13 @@ interface SignatureDefaultProps {
 
 /** The account's default signature for new messages or for replies and forwards. */
 function SignatureDefault({ account, kind, signatures, onUpdated }: SignatureDefaultProps) {
+  const t = useT()
   const notify = useNotify()
   const id = `account-${account.id}-signature-${kind}`
   const current = (kind === 'new' ? account.newSignatureId : account.replySignatureId) ?? null
   const [value, setValue] = useState(current)
   const name = (signatureId: string | null) =>
-    signatures.find((signature) => signature.id === signatureId)?.name ?? 'None'
+    signatures.find((signature) => signature.id === signatureId)?.name ?? t('settings.accounts.signature.none')
 
   async function choose(next: string | null) {
     const previous = value
@@ -308,13 +312,13 @@ function SignatureDefault({ account, kind, signatures, onUpdated }: SignatureDef
     } catch (err) {
       console.warn('signature default not saved', err)
       setValue(previous)
-      notify({ tone: 'danger', text: 'Signature not saved' })
+      notify({ tone: 'danger', text: t('settings.accounts.signature.notSaved') })
     }
   }
 
   return (
     <div className="flex flex-col gap-1.5">
-      <Label htmlFor={id}>{kind === 'new' ? 'New messages' : 'Replies and forwards'}</Label>
+      <Label htmlFor={id}>{kind === 'new' ? t('settings.accounts.signature.newMessages') : t('settings.accounts.signature.replies')}</Label>
       <Select
         value={value ?? NO_SIGNATURE}
         onValueChange={(next) => {
@@ -325,7 +329,7 @@ function SignatureDefault({ account, kind, signatures, onUpdated }: SignatureDef
           <SelectValue>{() => name(value)}</SelectValue>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value={NO_SIGNATURE}>None</SelectItem>
+          <SelectItem value={NO_SIGNATURE}>{t('settings.accounts.signature.none')}</SelectItem>
           {signatures.map((signature) => (
             <SelectItem key={signature.id} value={signature.id}>
               {signature.name}

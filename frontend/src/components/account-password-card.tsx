@@ -14,6 +14,7 @@ import { Notice } from '@/components/ui/notice'
 import { Separator } from '@/components/ui/separator'
 import { useAccountSwitch } from '@/context/account-switch-context'
 import { useSession } from '@/hooks/use-session'
+import { useT, type Translate } from '@/i18n'
 import { accountAddress } from '@/lib/account-address'
 import { ApiError, logout, updateAccountPassword } from '@/lib/api'
 import type { AccountListItem } from '@/lib/api-types'
@@ -28,16 +29,16 @@ export interface AccountPasswordCardProps {
   onUpdated: () => void
 }
 
-function errorText(err: unknown): string {
+function errorText(err: unknown, t: Translate): string {
   if (err instanceof ApiError) {
-    if (err.code === 'invalid_credentials') return 'Wrong password'
-    if (err.code === 'imap_unavailable') return 'Mail server unreachable'
+    if (err.code === 'invalid_credentials') return t('auth.accountPassword.wrongPassword')
+    if (err.code === 'imap_unavailable') return t('auth.accountPassword.mailServerUnreachable')
     if (err.code === 'too_many_attempts') return tooManyAttemptsText(err.retryAfterSeconds)
   }
   // `fetch` got no answer: Imapio itself is down or the device is offline.
-  if (err instanceof TypeError) return 'Server unreachable'
+  if (err instanceof TypeError) return t('auth.errors.serverUnreachable')
   console.error('Password update failed', err)
-  return 'Sign-in failed'
+  return t('auth.errors.signInFailed')
 }
 
 export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdated }: AccountPasswordCardProps) {
@@ -48,6 +49,7 @@ export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdat
   const [lockedUntil, setLockedUntil] = useState<number | null>(null)
   const [signingOut, setSigningOut] = useState(false)
   const formId = useId()
+  const t = useT()
   const { requestAccountSwitch } = useAccountSwitch()
   const { setUnauthenticated } = useSession()
 
@@ -68,7 +70,7 @@ export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdat
       await updateAccountPassword(accountId, password)
       onUpdated()
     } catch (err) {
-      setError(errorText(err))
+      setError(errorText(err, t))
       if (err instanceof ApiError && err.code === 'too_many_attempts') {
         setLockedUntil(Date.now() + Math.max(1, err.retryAfterSeconds ?? 60) * 1000)
       }
@@ -89,7 +91,7 @@ export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdat
   }
 
   return (
-    <AuthShell title="Password changed">
+    <AuthShell title={t('auth.accountPassword.title')}>
       {error !== null && (
         <Notice tone="danger" className="mb-4">
           {error}
@@ -97,12 +99,12 @@ export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdat
       )}
       <form id={formId} className="flex flex-col gap-3" onSubmit={(event) => void submit(event)}>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-email`}>Email</Label>
+          <Label htmlFor={`${formId}-email`}>{t('auth.fields.email')}</Label>
           {/* Read-only, but a real field: password managers pair the new password with it. */}
           <Input id={`${formId}-email`} type="email" value={address} readOnly autoComplete="username" />
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-password`}>Password</Label>
+          <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
           <Input
             id={`${formId}-password`}
             type="password"
@@ -119,19 +121,19 @@ export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdat
           />
         </div>
         <Button type="submit" className="mt-2 w-full" disabled={busy || lockedUntil !== null}>
-          {pending ? 'Signing in…' : 'Sign in'}
+          {pending ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
         </Button>
       </form>
       <div className="my-4 flex items-center gap-3 text-xs text-muted-foreground">
         <Separator className="flex-1" />
-        or
+        {t('auth.accountPassword.or')}
         <Separator className="flex-1" />
       </div>
       <div className="flex gap-2">
         {otherAccounts.length > 0 && (
           <DropdownMenu>
             <DropdownMenuTrigger render={<Button type="button" variant="outline" className="flex-1" disabled={busy} />}>
-              Switch account
+              {t('auth.accountPassword.switchAccount')}
             </DropdownMenuTrigger>
             <DropdownMenuContent align="start" className="w-auto min-w-(--anchor-width)">
               {otherAccounts.map((account) => (
@@ -143,7 +145,7 @@ export function AccountPasswordCard({ accountId, address, otherAccounts, onUpdat
           </DropdownMenu>
         )}
         <Button type="button" variant="outline" className="flex-1" disabled={busy} onClick={() => void signOut()}>
-          {signingOut ? 'Signing out…' : 'Sign out'}
+          {signingOut ? t('auth.accountPassword.signingOut') : t('auth.accountPassword.signOut')}
         </Button>
       </div>
     </AuthShell>

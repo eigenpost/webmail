@@ -70,6 +70,7 @@ import { ApiError } from '@/lib/api'
 import { folderEmpties } from '@/lib/folder-role'
 import { formatMessages } from '@/lib/format-count'
 import type { AccountListItem } from '@/lib/api-types'
+import { useT } from '@/i18n'
 
 /** IMAP LIST-EXTENDED's subscription marker (RFC 5258) — see this file's top comment
  * for the known gap on servers that never report it. */
@@ -90,6 +91,7 @@ function accountLabel(account: AccountListItem): string {
 }
 
 export function FolderSettingsSection() {
+  const t = useT()
   const { activeAccountId } = useSession()
   const { data: accounts, error: accountsError } = useAccounts()
   // The person's own choice in the picker; until then (or once that account is gone)
@@ -135,7 +137,7 @@ export function FolderSettingsSection() {
     const { error: err } = outcome
     notify({
       tone: 'danger',
-      text: err instanceof ApiError && err.message ? err.message : 'Something went wrong',
+      text: err instanceof ApiError && err.message ? err.message : t('settings.shared.somethingWrong'),
       startedAt,
     })
   }
@@ -143,12 +145,12 @@ export function FolderSettingsSection() {
   return (
     <div className="flex flex-col gap-4">
       <header>
-        <h2 className="text-lg font-semibold">Folders</h2>
+        <h2 className="text-lg font-semibold">{t('settings.section.folders')}</h2>
       </header>
 
       {accounts && accounts.length > 0 && (
         <div className="flex max-w-2xl flex-col gap-1.5">
-          <Label htmlFor={`${formId}-account`}>Account</Label>
+          <Label htmlFor={`${formId}-account`}>{t('settings.shared.account')}</Label>
           <Select
             value={accountId}
             onValueChange={(value) => {
@@ -180,7 +182,7 @@ export function FolderSettingsSection() {
         <>
           {loading && (
             <div className="flex max-w-2xl flex-col gap-1" role="status">
-              <span className="sr-only">Loading folders…</span>
+              <span className="sr-only">{t('settings.folders.loading')}</span>
               {Array.from({ length: skeletonRows }).map((_, i) => (
                 <Skeleton key={i} className="h-11 rounded-lg" />
               ))}
@@ -213,12 +215,16 @@ export function FolderSettingsSection() {
                     size="sm"
                     onClick={() => dialogs.deleteAll(folder.name)}
                     disabled={rowPending || folder.exists === 0}
-                    aria-label={empties ? `Empty ${label}` : `Delete all in ${label}`}
+                    aria-label={
+                      empties
+                        ? t('settings.folders.emptyNamed', { folder: label })
+                        : t('settings.folders.deleteAllNamed', { folder: label })
+                    }
                     // One width for both labels, so the counts line up down the list. Red only
                     // for Empty, which can't be undone.
                     className={cn('min-w-28', empties && 'hover:text-destructive')}
                   >
-                    {empties ? `Empty ${label}…` : 'Delete all…'}
+                    {empties ? t('settings.folders.emptyEllipsis', { folder: label }) : t('settings.folders.deleteAll')}
                   </Button>
                 )
 
@@ -231,7 +237,7 @@ export function FolderSettingsSection() {
                       <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
                         {label}
                       </span>
-                      <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:min-w-24 sm:text-right">
+                      <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:min-w-24 sm:text-end">
                         {formatMessages(folder.exists)}
                       </span>
                     </div>
@@ -250,7 +256,7 @@ export function FolderSettingsSection() {
                           onCheckedChange={(checked) => void handleSubscribedChange(folder.name, checked)}
                         />
                         <Label id={subscribedLabelId} htmlFor={switchId} className="font-normal text-muted-foreground">
-                          Subscribed
+                          {t('settings.folders.subscribed')}
                         </Label>
                       </div>
                     )}
@@ -267,9 +273,9 @@ export function FolderSettingsSection() {
                           size="sm"
                           onClick={() => dialogs.rename(folder)}
                           disabled={rowPending}
-                          aria-label={`Rename ${label}`}
+                          aria-label={t('settings.folders.renameNamed', { folder: label })}
                         >
-                          Rename…
+                          {t('settings.folders.rename')}
                         </Button>
                         {deleteAllButton}
                         <Button
@@ -278,10 +284,10 @@ export function FolderSettingsSection() {
                           size="sm"
                           onClick={() => dialogs.remove(folder.name)}
                           disabled={rowPending}
-                          aria-label={`Delete folder ${label}`}
+                          aria-label={t('settings.folders.deleteFolderNamed', { folder: label })}
                           className="hover:text-destructive"
                         >
-                          Delete folder…
+                          {t('settings.folders.deleteFolder')}
                         </Button>
                       </div>
                     )}
@@ -289,12 +295,12 @@ export function FolderSettingsSection() {
                   </ActionMenu>
                 )
               })}
-              {folders.length === 0 && <li className="text-sm text-muted-foreground">No folders yet.</li>}
+              {folders.length === 0 && <li className="text-sm text-muted-foreground">{t('settings.folders.none')}</li>}
             </ul>
           )}
 
           <Button ref={addFolderRef} type="button" variant="outline" onClick={dialogs.create} className="self-start">
-            New folder…
+            {t('settings.folders.new')}
           </Button>
         </>
       )}

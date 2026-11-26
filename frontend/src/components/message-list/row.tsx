@@ -25,6 +25,8 @@ import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { dragsWith } from '@/lib/drag'
+import { useT, type Translate } from '@/i18n'
+import { formatMessages } from '@/lib/format-count'
 import type { ConversationInfo } from './list-state'
 import type { RowMenuAction } from './types'
 
@@ -118,6 +120,7 @@ export function MessageRow({
   onDragStart,
   onDragEnd,
 }: MessageRowProps) {
+  const t = useT()
   const [hovered, setHovered] = useState(false)
   const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id)) : []
   const clock = useClock()
@@ -133,10 +136,10 @@ export function MessageRow({
   const sender = message.envelope.from[0]
   // No name (or a blank one) → the address.
   const from = conversation
-    ? participantsLabel(conversation.participants, ownAddresses ?? [])
-    : (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
+    ? participantsLabel(conversation.participants, ownAddresses ?? [], t)
+    : (sender && (formatAddressName(sender).trim() || sender.email)) || t('list.row.unknownSender')
   const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date, clock) : ''
-  const subjectLabel = message.envelope.subject || '(no subject)'
+  const subjectLabel = message.envelope.subject || t('list.row.noSubject')
 
   // Long press to select on touch: a held touch ticks the row and the
   // click that follows it is dropped; while anything is ticked, a tap toggles instead
@@ -248,7 +251,10 @@ export function MessageRow({
       message.uid,
       'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
     )
-  const checkboxLabel = `Select ${conversation && conversation.count > 1 ? 'conversation' : 'message'} from ${from}: ${subjectLabel}`
+  const checkboxLabel = t(
+    conversation && conversation.count > 1 ? 'list.row.selectConversation' : 'list.row.selectMessage',
+    { from, subject: subjectLabel },
+  )
 
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (suppressClick.current) {
@@ -289,7 +295,9 @@ export function MessageRow({
           aria-hidden="true"
           className={cn(
             'absolute inset-0 flex items-center px-6 transition-colors',
-            swipeShown.side === 'left' ? 'justify-end' : 'justify-start',
+            // A swipe is physical (it follows the finger), so its icon shows on the side the
+            // row uncovers whichever way the page reads.
+            swipeShown.side === 'left' ? 'justify-end rtl:justify-start' : 'justify-start rtl:justify-end',
             swipeShown.armed ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
           )}
         >
@@ -303,7 +311,7 @@ export function MessageRow({
       {/* What a swipe moves: the card, on an opaque layer over the swipe's icon. */}
       <div ref={slideRef} className="relative bg-background transition-transform">
       {hoverActions.length > 0 && (
-        <div className="absolute top-1.5 right-2 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 shadow-sm ring-1 ring-border pointer-coarse:hidden">
+        <div className="absolute top-1.5 end-2 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 shadow-sm ring-1 ring-border pointer-coarse:hidden">
           {hoverActions.map((action) => (
             <Button
               key={action.id}
@@ -340,7 +348,7 @@ export function MessageRow({
           // One open style: `selection` plus its bar on the leading edge. Hover is
           // lighter than that, unread lighter still. A ticked row takes a `primary` tint
           // (the checkbox's own colour) over any of these; open and ticked keeps the bar.
-          isSelected && 'shadow-[inset_3px_0_0_var(--selection-bar)]',
+          isSelected && 'shadow-[inset_3px_0_0_var(--selection-bar)] rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]',
           isChecked
             ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/20 dark:hover:bg-primary/25'
             : isSelected
@@ -446,7 +454,7 @@ export function MessageRow({
           className={cn(
             // The whole row opens the message, padding included: an invisible layer over
             // the card takes the clicks the drawn row suggests. The avatar sits above it.
-            "flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none after:absolute after:inset-0 after:content-['']",
+            "flex min-w-0 flex-1 items-start gap-2 text-start text-sm outline-none after:absolute after:inset-0 after:content-['']",
             // The browser keeps vertical scrolling; sideways moves come here as a swipe.
             swipeEnabled && 'pointer-coarse:touch-pan-y',
           )}
@@ -458,7 +466,7 @@ export function MessageRow({
               {isUnread && (
                 <span
                   role="img"
-                  aria-label="Unread"
+                  aria-label={t('list.row.unread')}
                   className="inline-block size-2 shrink-0 rounded-full bg-brand-text"
                 />
               )}
@@ -466,14 +474,15 @@ export function MessageRow({
               <span className="flex min-w-0 flex-1 items-baseline gap-1.5">
                 <span
                   title={from}
-                  className={cn('min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
+                  dir="auto"
+                  className={cn('bidi-start min-w-0 truncate text-foreground', isUnread ? 'font-semibold' : 'font-normal')}
                 >
                   {from}
                 </span>
                 {conversation && conversation.count > 1 && (
                   <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                     <span aria-hidden>{conversation.count}</span>
-                    <span className="sr-only">{`${conversation.count} messages`}</span>
+                    <span className="sr-only">{formatMessages(conversation.count)}</span>
                   </span>
                 )}
               </span>
@@ -485,14 +494,14 @@ export function MessageRow({
               {hasAttachments && (
                 <PaperclipIcon
                   className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-label="Has attachments"
+                  aria-label={t('list.row.hasAttachments')}
                 />
               )}
               {isAnswered && (
-                <ReplyIcon role="img" aria-label="Answered" className="size-3.5 shrink-0 text-muted-foreground" />
+                <ReplyIcon role="img" aria-label={t('list.row.answered')} className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
               )}
               {isForwarded && (
-                <ForwardIcon role="img" aria-label="Forwarded" className="size-3.5 shrink-0 text-muted-foreground" />
+                <ForwardIcon role="img" aria-label={t('list.row.forwarded')} className="size-3.5 shrink-0 text-muted-foreground rtl:-scale-x-100" />
               )}
               {dateLabel && (
                 // Under the hover buttons: hidden, so it never shows through them.
@@ -503,7 +512,8 @@ export function MessageRow({
             </span>
             <span
               title={subjectLabel}
-              className={cn('w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
+              dir="auto"
+              className={cn('bidi-start w-full min-w-0 truncate', isUnread ? 'font-semibold text-foreground' : 'text-muted-foreground')}
             >
               {subjectLabel}
             </span>
@@ -513,7 +523,7 @@ export function MessageRow({
               <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
             ) : (
               message.snippet && (
-                <span className="w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
+                <span dir="auto" className="bidi-start w-full min-w-0 truncate text-xs text-muted-foreground">{message.snippet}</span>
               )
             )}
           </span>
@@ -526,7 +536,11 @@ export function MessageRow({
 
 /** A conversation's people: first names, else addresses,
  * the person's own addresses as `me` and last. */
-function participantsLabel(participants: ConversationInfo['participants'], ownAddresses: string[]): string {
+function participantsLabel(
+  participants: ConversationInfo['participants'],
+  ownAddresses: string[],
+  t: Translate,
+): string {
   const own = new Set(ownAddresses)
   const others: string[] = []
   let includesMe = false
@@ -538,8 +552,8 @@ function participantsLabel(participants: ConversationInfo['participants'], ownAd
     const name = participant.name ? decodeEncodedWords(participant.name).trim() : ''
     others.push(name ? name.split(/\s+/)[0].replace(/[,;]$/, '') : participant.address)
   }
-  if (includesMe) others.push('me')
-  return others.join(', ') || '(unknown sender)'
+  if (includesMe) others.push(t('list.row.me'))
+  return others.join(', ') || t('list.row.unknownSender')
 }
 
 /** The icon behind a swiped row: what letting go will do. */

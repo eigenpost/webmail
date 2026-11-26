@@ -8,6 +8,7 @@ import { useState } from 'react'
 import { useNavigate } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { useAutoReply } from '@/hooks/use-auto-reply'
+import { useT } from '@/i18n'
 import { formatCalendarDay } from '@/lib/format-date'
 
 /** Accounts whose line was dismissed. Outside the component so it stays hidden when the mailbox
@@ -23,30 +24,33 @@ export interface AutoReplyNoticeProps {
 export function AutoReplyNotice({ accountId, onDismissed }: AutoReplyNoticeProps) {
   const { data } = useAutoReply(accountId)
   const navigate = useNavigate()
+  const t = useT()
   const [hidden, setHidden] = useState(() => dismissed.has(accountId))
 
   if (hidden || !data || !data.available || !data.on || data.ended) return null
 
   return (
     <div className="flex items-center justify-between gap-1 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
-      <span className="min-w-0 flex-1 pl-1 wrap-break-word">
-        {data.scheduled && data.start ? `Auto-reply from ${formatCalendarDay(data.start)}` : 'Auto-reply on'}
+      <span className="min-w-0 flex-1 ps-1 wrap-break-word">
+        {data.scheduled && data.start
+          ? t('reading.autoReply.from', { date: formatCalendarDay(data.start) })
+          : t('reading.autoReply.on')}
       </span>
       <Button
         type="button"
         variant="ghost"
         size="xs"
-        aria-label="Auto-reply settings"
+        aria-label={t('reading.autoReply.settingsLabel')}
         onClick={() => void navigate('/settings/auto-reply')}
         className="shrink-0 bg-primary/10 text-brand-text hover:bg-primary/20 hover:text-brand-text dark:hover:bg-primary/20"
       >
-        Settings
+        {t('reading.autoReply.settings')}
       </Button>
       <Button
         type="button"
         variant="ghost"
         size="xs"
-        aria-label="Dismiss auto-reply line"
+        aria-label={t('reading.autoReply.dismissLabel')}
         onClick={() => {
           dismissed.add(accountId)
           setHidden(true)
@@ -54,7 +58,7 @@ export function AutoReplyNotice({ accountId, onDismissed }: AutoReplyNoticeProps
         }}
         className="shrink-0 text-muted-foreground hover:text-foreground"
       >
-        Dismiss
+        {t('reading.autoReply.dismiss')}
       </Button>
     </div>
   )

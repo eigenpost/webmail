@@ -47,7 +47,8 @@ servers:
     # webmail: "https://mail.example.com"
     # signIn: own
     # This domain's look; only the name is required. The logo path is relative to this file.
-    # brand: {name: "Example Co", logo: "brands/example.svg", accent: "#0a66c2"}
+    # language is the one its people see until they choose their own (en, ar, de, ...).
+    # brand: {name: "Example Co", logo: "brands/example.svg", accent: "#0a66c2", language: "de"}
     # The mail server's account features: changing passwords, with the person's own credentials,
     # and creating mailboxes for invitations. Stalwart is the only type so far.
     # manage:

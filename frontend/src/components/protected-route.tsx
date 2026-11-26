@@ -12,6 +12,7 @@ import { Navigate, useLocation } from 'react-router'
 import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useSession } from '@/hooks/use-session'
+import { useT } from '@/i18n'
 
 /** Neutral loading state shown while the session bootstrap call is in flight, per
  * research.md §2's "avoids a flash of unauthenticated content on page refresh." Kept
@@ -19,9 +20,10 @@ import { useSession } from '@/hooks/use-session'
  * destination (login, mailbox, settings) isn't known yet, so there's no real shape to
  * mimic. */
 function SessionLoading() {
+  const t = useT()
   return (
     <div className="flex h-app items-center justify-center" role="status">
-      <span className="sr-only">Loading…</span>
+      <span className="sr-only">{t('common.loading')}</span>
       <Skeleton className="size-10 rounded-lg" />
     </div>
   )
@@ -30,11 +32,12 @@ function SessionLoading() {
 /** The session check could not reach the server (offline, 5xx); the session may
  * still be valid, so this offers a retry instead of sign-in. */
 function SessionUnreachable({ onRetry }: { onRetry: () => void }) {
+  const t = useT()
   return (
     <div className="flex h-app flex-col items-center justify-center gap-4" role="alert">
-      <p className="text-sm text-muted-foreground">Can't reach server</p>
+      <p className="text-sm text-muted-foreground">{t('auth.session.unreachable')}</p>
       <Button variant="outline" onClick={onRetry}>
-        Retry
+        {t('auth.session.retry')}
       </Button>
     </div>
   )

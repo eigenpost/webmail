@@ -19,11 +19,15 @@ import { accountAddress } from '@/lib/account-address'
 import { ApiError, saveAutoReply } from '@/lib/api'
 import type { AutoReply, AutoReplyInput } from '@/lib/api-types'
 import { formatCalendarDay } from '@/lib/format-date'
+import { useT } from '@/i18n'
 
 const SUBJECT_MAX = 200
 const BODY_MAX = 4000
+/** Where the days field sits in the "once every N days" phrase. */
+const DAYS_SLOT = /\{\{\s*days\s*\}\}/
 
 export function AutoReplySettingsSection() {
+  const t = useT()
   const { activeAccountId } = useSession()
   const { data: accounts, error: accountsError } = useAccounts()
   const [pickedAccountId, setPickedAccountId] = useState<string | null>(null)
@@ -39,13 +43,13 @@ export function AutoReplySettingsSection() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-col gap-0.5">
-        <h2 className="text-lg font-semibold">Auto-reply</h2>
-        <p className="text-xs text-muted-foreground">Answers new mail while you&apos;re away.</p>
+        <h2 className="text-lg font-semibold">{t('settings.section.autoReply')}</h2>
+        <p className="text-xs text-muted-foreground">{t('settings.autoReply.description')}</p>
       </header>
 
       {accounts && accounts.length > 1 && (
         <div className="flex max-w-lg flex-col gap-1.5">
-          <Label htmlFor={`${formId}-account`}>Account</Label>
+          <Label htmlFor={`${formId}-account`}>{t('settings.shared.account')}</Label>
           <Select
             value={accountId}
             onValueChange={(value) => {
@@ -75,12 +79,12 @@ export function AutoReplySettingsSection() {
 
       {accountId && data === null && error === null && (
         <div className="flex max-w-lg flex-col gap-2" role="status">
-          <span className="sr-only">Loading auto-reply…</span>
+          <span className="sr-only">{t('settings.autoReply.loading')}</span>
           <Skeleton className="h-64 rounded-lg" />
         </div>
       )}
 
-      {data && !data.available && <p className="text-sm text-muted-foreground">This server doesn't offer auto-reply.</p>}
+      {data && !data.available && <p className="text-sm text-muted-foreground">{t('settings.autoReply.unavailable')}</p>}
 
       {data && data.available && (
         <AutoReplyForm key={accountId} accountId={accountId} initial={data} onSaved={setData} />
@@ -96,6 +100,7 @@ interface AutoReplyFormProps {
 }
 
 function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
+  const t = useT()
   const notify = useNotify()
   const id = useId()
   const [on, setOn] = useState(initial.on)
@@ -134,7 +139,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
       onSaved(await saveAutoReply(accountId, input))
       return true
     } catch (err) {
-      setFormError(err instanceof ApiError && err.message ? err.message : 'Auto-reply not saved')
+      setFormError(err instanceof ApiError && err.message ? err.message : t('settings.autoReply.notSaved'))
       return false
     } finally {
       setPending(null)
@@ -155,8 +160,11 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
   async function handleSubmit(event: FormEvent) {
     event.preventDefault()
     if (pending !== null) return
-    if (await save('save', fields(on))) notify({ tone: 'success', text: 'Auto-reply saved' })
+    if (await save('save', fields(on))) notify({ tone: 'success', text: t('settings.autoReply.saved') })
   }
+
+  // One phrase around the field, its plural form picked by the number typed.
+  const [beforeDays, afterDays = ''] = t('settings.autoReply.every', { count: Number(days) }).split(DAYS_SLOT)
 
   return (
     <form ref={formRef} onSubmit={(event) => void handleSubmit(event)} className="flex max-w-lg flex-col gap-4">
@@ -168,17 +176,17 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
             aria-describedby={ended ? endedId : undefined}
             onCheckedChange={(checked) => void handleSwitch(checked)}
           />
-          <Label htmlFor={`${id}-on`}>Auto-reply</Label>
+          <Label htmlFor={`${id}-on`}>{t('settings.section.autoReply')}</Label>
         </div>
         {ended && (
           <p id={endedId} className="text-xs text-muted-foreground">
-            Ended on {formatCalendarDay(ended)}
+            {t('settings.autoReply.endedOn', { date: formatCalendarDay(ended) })}
           </p>
         )}
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-subject`}>Subject</Label>
+        <Label htmlFor={`${id}-subject`}>{t('settings.autoReply.subject')}</Label>
         <Input
           id={`${id}-subject`}
           value={subject}
@@ -189,7 +197,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
       </div>
 
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-body`}>Message</Label>
+        <Label htmlFor={`${id}-body`}>{t('settings.autoReply.message')}</Label>
         <Textarea
           id={`${id}-body`}
           className="min-h-48"
@@ -203,7 +211,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
       {initial.dates && (
         <div className="grid gap-3 sm:grid-cols-2">
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-start`}>First day</Label>
+            <Label htmlFor={`${id}-start`}>{t('settings.autoReply.firstDay')}</Label>
             <Input
               id={`${id}-start`}
               type="date"
@@ -213,7 +221,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-end`}>Last day</Label>
+            <Label htmlFor={`${id}-end`}>{t('settings.autoReply.lastDay')}</Label>
             <Input
               id={`${id}-end`}
               type="date"
@@ -227,7 +235,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
 
       <div className="flex flex-wrap items-center gap-2 text-sm">
         <Label htmlFor={`${id}-days`} className="font-normal">
-          Reply to each sender once every
+          {beforeDays.trim()}
         </Label>
         <Input
           id={`${id}-days`}
@@ -240,7 +248,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
           value={days}
           onChange={(event) => setDays(event.target.value)}
         />
-        <span id={`${id}-days-unit`}>{days === '1' ? 'day' : 'days'}</span>
+        <span id={`${id}-days-unit`}>{afterDays.trim()}</span>
       </div>
 
       {formError && (
@@ -251,7 +259,7 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
 
       <div>
         <Button type="submit" disabled={pending !== null} focusableWhenDisabled>
-          {pending === 'save' ? 'Saving…' : 'Save'}
+          {pending === 'save' ? t('settings.shared.saving') : t('common.save')}
         </Button>
       </div>
     </form>

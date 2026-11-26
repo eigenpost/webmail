@@ -27,6 +27,7 @@ import {
   useSidebar,
 } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
@@ -56,6 +57,7 @@ export function AppSidebar({
   onCompose,
   ...props
 }: AppSidebarProps) {
+  const t = useT()
   const { setOpenMobile } = useSidebar()
   const iconOnly = useIconRail()
 
@@ -79,15 +81,15 @@ export function AppSidebar({
                     setOpenMobile(false)
                     onCompose()
                   }}
-                  aria-label="Compose"
-                  tooltip={{ children: 'Compose', hidden: !iconOnly }}
+                  aria-label={t('shell.sidebar.compose')}
+                  tooltip={{ children: t('shell.sidebar.compose'), hidden: !iconOnly }}
                   className={cn(
                     RAIL_BUTTON,
                     'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
                   )}
                 >
                   <PenSquareIcon />
-                  {!iconOnly && <span>Compose</span>}
+                  {!iconOnly && <span>{t('shell.sidebar.compose')}</span>}
                 </SidebarMenuButton>
               </SidebarMenuItem>
             </SidebarMenu>
@@ -124,12 +126,13 @@ export function AppSidebar({
 
 /** The rail's own expand/collapse button. */
 function SidebarToggle() {
+  const t = useT()
   const { open, isMobile, toggleSidebar } = useSidebar()
   const iconOnly = useIconRail()
   if (isMobile) {
     return null
   }
-  const label = open ? 'Collapse sidebar' : 'Expand sidebar'
+  const label = open ? t('shell.sidebar.collapseSidebar') : t('shell.sidebar.expandSidebar')
 
   return (
     <SidebarMenu>
@@ -141,8 +144,8 @@ function SidebarToggle() {
           tooltip={label}
           className={cn(RAIL_BUTTON, 'text-sidebar-foreground/70')}
         >
-          {open ? <PanelLeftCloseIcon /> : <PanelLeftOpenIcon />}
-          {!iconOnly && <span>Collapse</span>}
+          {open ? <PanelLeftCloseIcon className="rtl:-scale-x-100" /> : <PanelLeftOpenIcon className="rtl:-scale-x-100" />}
+          {!iconOnly && <span>{t('shell.sidebar.collapse')}</span>}
         </SidebarMenuButton>
       </SidebarMenuItem>
     </SidebarMenu>

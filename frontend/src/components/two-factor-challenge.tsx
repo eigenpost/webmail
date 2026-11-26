@@ -25,6 +25,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
+import { useT } from '@/i18n'
 import { ApiError, completeTwoFactorLogin, getSession, setAccessToken } from '@/lib/api'
 import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
@@ -40,6 +41,7 @@ export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: Two
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const formId = useId()
+  const t = useT()
 
   const [code, setCode] = useState('')
   const [submitting, setSubmitting] = useState(false)
@@ -67,7 +69,7 @@ export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: Two
       }
       // FR-015 (generic rejection): never distinguish a wrong code from an
       // expired/invalid pending token.
-      setErrorMessage("That code wasn't accepted. Please try again.")
+      setErrorMessage(t('auth.twoFactor.rejected'))
     } finally {
       setSubmitting(false)
     }
@@ -78,7 +80,7 @@ export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: Two
   }
 
   return (
-    <AuthShell title="Two-factor verification">
+    <AuthShell title={t('auth.twoFactor.title')}>
       {errorMessage && (
         <Notice tone="danger" className="mb-4">
           {errorMessage}
@@ -87,7 +89,7 @@ export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: Two
 
       <form id={formId} className="flex flex-col gap-3" onSubmit={handleSubmit}>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-code`}>Verification or recovery code</Label>
+          <Label htmlFor={`${formId}-code`}>{t('auth.twoFactor.code')}</Label>
           <Input
             id={`${formId}-code`}
             required
@@ -100,10 +102,10 @@ export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: Two
           />
         </div>
         <Button type="submit" disabled={submitting} className="mt-2 w-full">
-          {submitting ? 'Verifying…' : 'Verify'}
+          {submitting ? t('auth.twoFactor.submitting') : t('auth.twoFactor.submit')}
         </Button>
         <Button type="button" variant="ghost" onClick={handleStartOver} disabled={submitting}>
-          Start over
+          {t('auth.twoFactor.startOver')}
         </Button>
       </form>
     </AuthShell>

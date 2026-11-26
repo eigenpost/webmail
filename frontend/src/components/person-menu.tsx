@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useAddContact } from '@/hooks/use-add-contact'
 import { useCopyText } from '@/hooks/use-copy-text'
 import { contactsChanged, useContacts } from '@/hooks/use-contacts'
+import { useT } from '@/i18n'
 import type { Contact } from '@/lib/api-types'
 import { formatInitials } from '@/lib/format-address'
 import { withSearch } from '@/lib/mail-route'
@@ -119,6 +120,7 @@ function PersonCard({
   onEdit: (contact: Contact) => void
   onDone: () => void
 }) {
+  const t = useT()
   const { address, contact, add, copy, search } = usePerson(person)
   const name = (contact?.name || person.name).trim()
   const others = contact ? contact.addresses.filter((other) => other !== address) : []
@@ -134,45 +136,45 @@ function PersonCard({
           <AvatarFallback className="font-medium">{formatInitials(name || address)}</AvatarFallback>
         </Avatar>
         <div className="flex min-w-0 flex-1 flex-col gap-0.5 text-sm">
-          {name && <p className="font-medium wrap-break-word text-foreground">{name}</p>}
+          {name && <p dir="auto" className="bidi-start font-medium wrap-break-word text-foreground">{name}</p>}
           {/* Selectable, and broken anywhere: an address is one long word. */}
-          <p className="break-all text-muted-foreground select-text">{person.email}</p>
+          <p dir="auto" className="bidi-start break-all text-muted-foreground select-text">{person.email}</p>
           {others.map((other) => (
-            <p key={other} className="break-all text-muted-foreground select-text">
+            <p key={other} dir="auto" className="bidi-start break-all text-muted-foreground select-text">
               {other}
             </p>
           ))}
-          {note && <p className="mt-1.5 whitespace-pre-wrap wrap-break-word text-foreground">{note}</p>}
+          {note && <p dir="auto" className="bidi-start mt-1.5 whitespace-pre-wrap wrap-break-word text-foreground">{note}</p>}
         </div>
       </div>
       <div className="flex flex-col border-t p-1">
         {onWrite && (
           <Button variant="ghost" size="sm" className="justify-start" onClick={run(() => onWrite(person))}>
             <PenSquareIcon />
-            New message
+            {t('shell.personMenu.newMessage')}
           </Button>
         )}
         {!own &&
           (contact ? (
             <Button variant="ghost" size="sm" className="justify-start" onClick={() => onEdit(contact)}>
               <UserPenIcon />
-              Edit contact…
+              {t('shell.personMenu.editContact')}
             </Button>
           ) : (
             add && (
               <Button variant="ghost" size="sm" className="justify-start" onClick={add}>
                 <UserPlusIcon />
-                Add to contacts
+                {t('shell.personMenu.addContact')}
               </Button>
             )
           ))}
         <Button variant="ghost" size="sm" className="justify-start" onClick={run(copy)}>
           <CopyIcon />
-          Copy address
+          {t('shell.personMenu.copyAddress')}
         </Button>
         <Button variant="ghost" size="sm" className="justify-start" onClick={run(search)}>
           <SearchIcon />
-          Search this address
+          {t('shell.personMenu.searchAddress')}
         </Button>
       </div>
     </div>
@@ -192,6 +194,7 @@ function PersonMenuItems({
   onWrite?: (person: { name: string; email: string }) => void
   onEdit: (contact: Contact) => void
 }) {
+  const t = useT()
   const { contact, add, copy, search } = usePerson(person)
 
   return (
@@ -200,7 +203,7 @@ function PersonMenuItems({
         <>
           <DropdownMenuItem onClick={() => onWrite(person)}>
             <PenSquareIcon />
-            New message
+            {t('shell.personMenu.newMessage')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
         </>
@@ -209,21 +212,21 @@ function PersonMenuItems({
         (contact ? (
           <DropdownMenuItem onClick={() => onEdit(contact)}>
             <UserPenIcon />
-            Edit contact…
+            {t('shell.personMenu.editContact')}
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem onClick={add} disabled={!add}>
             <UserPlusIcon />
-            Add to contacts
+            {t('shell.personMenu.addContact')}
           </DropdownMenuItem>
         ))}
       <DropdownMenuItem onClick={copy}>
         <CopyIcon />
-        Copy address
+        {t('shell.personMenu.copyAddress')}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={search}>
         <SearchIcon />
-        Search this address
+        {t('shell.personMenu.searchAddress')}
       </DropdownMenuItem>
     </>
   )

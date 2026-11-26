@@ -29,6 +29,7 @@ import { Notice } from '@/components/ui/notice'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { addAccount, addAccountByEmail, ApiError } from '@/lib/api'
 import type { AccountConfigRequest, AccountListItem } from '@/lib/api-types'
+import { t, useT } from '@/i18n'
 
 export interface AddAccountDialogProps {
   open: boolean
@@ -41,10 +42,8 @@ type TlsMode = 'none' | 'starttls' | 'tls'
 
 const TLS_MODES: readonly TlsMode[] = ['tls', 'starttls', 'none']
 
-const TLS_MODE_LABELS: Record<TlsMode, string> = {
-  tls: 'TLS',
-  starttls: 'STARTTLS',
-  none: 'None',
+function tlsModeLabel(mode: TlsMode): string {
+  return mode === 'tls' ? 'TLS' : mode === 'starttls' ? 'STARTTLS' : t('shell.addAccount.securityNone')
 }
 
 function isTlsMode(value: unknown): value is TlsMode {
@@ -106,16 +105,16 @@ function addErrorText(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'discovery_failed':
-        return "Couldn't find this mailbox's servers."
+        return t('shell.addAccount.discoveryFailed')
       case 'account_not_allowed':
-        return "This mailbox can't be added."
+        return t('shell.addAccount.notAllowed')
       case 'invalid_account':
-        return err.message || 'Those connection details could not be verified.'
+        return err.message || t('shell.addAccount.invalid')
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('shell.addAccount.serverUnreachable')
     }
   }
-  return 'Could not add this account.'
+  return t('shell.addAccount.failed')
 }
 
 function ServerFieldset({
@@ -135,11 +134,12 @@ function ServerFieldset({
   hostRequired: boolean
   disabled: boolean
 }) {
+  const t = useT()
   return (
     <fieldset className="flex flex-col gap-3">
       <legend className="mb-3 text-sm font-medium">{legend}</legend>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-host`}>Host</Label>
+        <Label htmlFor={`${id}-host`}>{t('shell.addAccount.host')}</Label>
         <Input
           id={`${id}-host`}
           required={hostRequired}
@@ -152,7 +152,7 @@ function ServerFieldset({
       </div>
       <div className="grid grid-cols-2 gap-3">
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-port`}>Port</Label>
+          <Label htmlFor={`${id}-port`}>{t('shell.addAccount.port')}</Label>
           <Input
             id={`${id}-port`}
             type="number"
@@ -166,7 +166,7 @@ function ServerFieldset({
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-security`}>Security</Label>
+          <Label htmlFor={`${id}-security`}>{t('shell.addAccount.security')}</Label>
           <Select
             value={value.tlsMode}
             onValueChange={(next) => {
@@ -175,12 +175,12 @@ function ServerFieldset({
             disabled={disabled}
           >
             <SelectTrigger id={`${id}-security`} className="w-full">
-              <SelectValue>{(v: TlsMode) => TLS_MODE_LABELS[v]}</SelectValue>
+              <SelectValue>{(v: TlsMode) => tlsModeLabel(v)}</SelectValue>
             </SelectTrigger>
             <SelectContent>
               {TLS_MODES.map((mode) => (
                 <SelectItem key={mode} value={mode}>
-                  {TLS_MODE_LABELS[mode]}
+                  {tlsModeLabel(mode)}
                 </SelectItem>
               ))}
             </SelectContent>
@@ -192,6 +192,7 @@ function ServerFieldset({
 }
 
 export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDialogProps) {
+  const t = useT()
   const [form, setForm] = useState(initialFormState)
   const [advancedOpen, setAdvancedOpen] = useState(false)
   const [submitting, setSubmitting] = useState(false)
@@ -250,7 +251,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Add account</DialogTitle>
+          <DialogTitle>{t('shell.addAccount.title')}</DialogTitle>
         </DialogHeader>
 
         <form
@@ -262,7 +263,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
           {errorMessage && <Notice tone="danger">{errorMessage}</Notice>}
 
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${formId}-email`}>Email</Label>
+            <Label htmlFor={`${formId}-email`}>{t('shell.addAccount.email')}</Label>
             <Input
               id={`${formId}-email`}
               type="email"
@@ -275,7 +276,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${formId}-password`}>Password</Label>
+            <Label htmlFor={`${formId}-password`}>{t('shell.addAccount.password')}</Label>
             <Input
               id={`${formId}-password`}
               type="password"
@@ -294,17 +295,17 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="-ml-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90"
+                  className="-ms-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90 rtl:[&[data-panel-open]>svg]:-rotate-90"
                 />
               }
             >
-              <ChevronRightIcon className="transition-transform" />
-              Advanced
+              <ChevronRightIcon className="transition-transform rtl:-scale-x-100" />
+              {t('shell.addAccount.advanced')}
             </CollapsibleTrigger>
             <CollapsibleContent keepMounted className="flex flex-col gap-5 pt-3">
               <ServerFieldset
                 id={`${formId}-incoming`}
-                legend="Incoming server"
+                legend={t('shell.addAccount.incoming')}
                 kind="incoming"
                 value={form.incoming}
                 onChange={(incoming) => setForm((prev) => ({ ...prev, incoming }))}
@@ -313,7 +314,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
               />
               <ServerFieldset
                 id={`${formId}-outgoing`}
-                legend="Outgoing server"
+                legend={t('shell.addAccount.outgoing')}
                 kind="outgoing"
                 value={form.outgoing}
                 onChange={(outgoing) => setForm((prev) => ({ ...prev, outgoing }))}
@@ -321,7 +322,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
                 disabled={submitting}
               />
               <div className="flex flex-col gap-1.5">
-                <Label htmlFor={`${formId}-username`}>Username</Label>
+                <Label htmlFor={`${formId}-username`}>{t('shell.addAccount.username')}</Label>
                 <Input
                   id={`${formId}-username`}
                   placeholder={form.email.trim() || undefined}
@@ -338,10 +339,10 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
 
         <DialogFooter>
           <Button type="button" variant="outline" onClick={() => handleOpenChange(false)} disabled={submitting}>
-            Cancel
+            {t('common.cancel')}
           </Button>
           <Button type="submit" form={formId} disabled={submitting}>
-            {submitting ? 'Adding…' : 'Add'}
+            {submitting ? t('shell.addAccount.adding') : t('shell.addAccount.add')}
           </Button>
         </DialogFooter>
       </DialogContent>

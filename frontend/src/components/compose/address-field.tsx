@@ -17,6 +17,7 @@ import { ContactsPicker } from '@/components/compose/contacts-picker'
 import { formatAddress, formatAddressList, parseAddressList, type Address } from '@/lib/reply'
 import { suggest } from '@/hooks/use-correspondents'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 export interface AddressFieldProps {
   id: string
@@ -48,8 +49,9 @@ export function AddressField({
   inputRef,
   className,
   contacts,
-  label = 'To',
+  label,
 }: AddressFieldProps) {
+  const t = useT()
   const addContact = useAddContact()
   const copyAddress = useCopyText()
   const [chips, setChips] = useState<Address[]>(() => addressesIn(defaultValue))
@@ -176,22 +178,22 @@ export function AddressField({
             key={chip.email.toLowerCase()}
             groups={[
               [
-                { id: 'copy', label: 'Copy address', icon: <CopyIcon />, run: () => void copyAddress(chip.email) },
-                { id: 'edit', label: 'Edit address', icon: <PencilIcon />, run: () => editChip(chip) },
+                { id: 'copy', label: t('compose.address.copy'), icon: <CopyIcon />, run: () => void copyAddress(chip.email) },
+                { id: 'edit', label: t('compose.address.edit'), icon: <PencilIcon />, run: () => editChip(chip) },
                 ...(addContact && contacts && !contacts.some((contact) => contact.addresses.includes(chip.email.toLowerCase()))
-                  ? [{ id: 'add', label: 'Add to contacts', icon: <UserPlusIcon />, run: () => void addContact(chip) }]
+                  ? [{ id: 'add', label: t('compose.address.addToContacts'), icon: <UserPlusIcon />, run: () => void addContact(chip) }]
                   : []),
               ],
-              [{ id: 'remove', label: 'Remove', icon: <XIcon />, run: () => update(chips.filter((other) => other !== chip), pending) }],
+              [{ id: 'remove', label: t('compose.address.remove'), icon: <XIcon />, run: () => update(chips.filter((other) => other !== chip), pending) }],
             ]}
           >
           <Combobox.Chip
-            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pr-0.5 pl-2 text-xs"
+            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pe-0.5 ps-2 text-xs"
             title={chip.email}
           >
-            <span className="truncate">{chip.name || chip.email}</span>
+            <span dir="auto" className="truncate">{chip.name || chip.email}</span>
             <Combobox.ChipRemove
-              aria-label={`Remove ${chip.email}`}
+              aria-label={t('compose.address.removeNamed', { address: chip.email })}
               className="flex size-5 shrink-0 items-center justify-center rounded text-muted-foreground outline-none hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:size-11"
             >
               <XIcon className="size-3" />
@@ -205,6 +207,7 @@ export function AddressField({
           onKeyDown={handleKeyDown}
           onPaste={handlePaste}
           onBlur={() => commitPending()}
+          dir="auto"
           className="h-6 min-w-24 flex-1 bg-transparent px-1 outline-none"
         />
       </Combobox.Chips>
@@ -218,8 +221,8 @@ export function AddressField({
                   value={item}
                   className="flex cursor-default flex-col rounded-md px-2 py-1.5 text-sm outline-none select-none data-[highlighted]:bg-muted pointer-coarse:min-h-11"
                 >
-                  <span className="truncate font-medium">{item.name || item.email}</span>
-                  {item.name && <span className="truncate text-xs text-muted-foreground">{item.email}</span>}
+                  <span dir="auto" className="truncate font-medium">{item.name || item.email}</span>
+                  {item.name && <span dir="auto" className="truncate text-xs text-muted-foreground">{item.email}</span>}
                 </Combobox.Item>
               )}
             </Combobox.List>
@@ -229,7 +232,7 @@ export function AddressField({
     </Combobox.Root>
     {contacts && (
       <ContactsPicker
-        field={label}
+        field={label ?? t('compose.to')}
         contacts={contacts}
         chosen={chosen}
         disabled={disabled}

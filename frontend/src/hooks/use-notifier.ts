@@ -21,6 +21,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from 'react'
 import { useNavigate } from 'react-router'
 import { useNotify } from '@/context/notify-context'
+import { t } from '@/i18n'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import type { AccountListItem } from '@/lib/api-types'
@@ -163,7 +164,7 @@ async function notificationFor(
     const sender = first.from.name ? decodeEncodedWords(first.from.name) : first.from.email
     const subject = detail === 'full' ? decodeEncodedWords(first.subject) : ''
     return {
-      title: detail === 'none' ? 'New mail' : sender || 'New mail',
+      title: detail === 'none' ? t('notices.newMail') : sender || t('notices.newMail'),
       body: [subject, where].filter(Boolean).join('\n'),
       tag: `imapio-new-mail-${first.accountId}-${first.folder}-${first.uid}`,
       count,
@@ -171,7 +172,7 @@ async function notificationFor(
     }
   }
   return {
-    title: `${count} new messages`,
+    title: t('notices.newMessages', { count }),
     body: where,
     tag: first ? `imapio-new-mail-burst-${first.accountId}-${first.folder}-${first.uid}` : 'imapio-new-mail-burst',
     count,
@@ -189,7 +190,7 @@ function mergeBanners(banners: Banner[]): Banner | null {
   if (banners.length <= 1) return banners[0] ?? null
   const count = banners.reduce((sum, banner) => sum + banner.count, 0)
   const first = banners[0].target
-  return { text: `${count} new messages`, count, target: first ? { accountId: first.accountId, folder: first.folder } : null }
+  return { text: t('notices.newMessages', { count }), count, target: first ? { accountId: first.accountId, folder: first.folder } : null }
 }
 
 export function useNotifier(userId: string): void {
@@ -267,7 +268,7 @@ export function useNotifier(userId: string): void {
       latest.current.notify({
         tone: 'neutral',
         text: banner.text,
-        action: target ? { label: 'Open', onAction: () => openTarget(target) } : undefined,
+        action: target ? { label: t('notices.open'), onAction: () => openTarget(target) } : undefined,
       })
     },
     [openTarget],

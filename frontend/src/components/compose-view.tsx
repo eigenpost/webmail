@@ -51,6 +51,7 @@ import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
+import { getLanguage, useT, type Translate, type TranslationKey } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useCorrespondents } from '@/hooks/use-correspondents'
@@ -205,7 +206,11 @@ export interface ComposeHandle {
   draftUids: () => number[]
 }
 
-const SAVE_STATUS: Partial<Record<string, string>> = { saving: 'Saving…', saved: 'Saved', failed: 'Not saved' }
+const SAVE_STATUS: Partial<Record<string, TranslationKey>> = {
+  saving: 'compose.draft.saving',
+  saved: 'compose.draft.saved',
+  failed: 'compose.draft.notSaved',
+}
 
 /**
  * Splits a comma-or-newline-separated address field into a trimmed, non-empty list. A comma inside a
@@ -245,10 +250,12 @@ const initialFormState = {
   body: '',
 }
 
-function formatFileSize(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`
-  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`
-  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`
+function formatFileSize(t: Translate, bytes: number): string {
+  // In the language's own digits, without grouping ("1000 B") and with one decimal always ("2.0 KB").
+  if (bytes < 1024) return t('compose.size.bytes', { size: new Intl.NumberFormat(getLanguage(), { useGrouping: false }).format(bytes) })
+  const oneDecimal = new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
+  if (bytes < 1024 * 1024) return t('compose.size.kilobytes', { size: oneDecimal.format(bytes / 1024) })
+  return t('compose.size.megabytes', { size: oneDecimal.format(bytes / (1024 * 1024)) })
 }
 
 /** Picks a file-type icon from a `File`'s MIME type/extension for the staged-attachment
@@ -266,24 +273,27 @@ function fileIcon(file: File) {
 }
 
 /** "Not delivered to {a}, {b}, {c} +{n}": the first three refused addresses, no reasons. */
-function notDeliveredText(rejected: Record<string, string>): string {
+function notDeliveredText(t: Translate, rejected: Record<string, string>): string {
   const addresses = Object.keys(rejected)
   const rest = addresses.length - 3
-  return `Not delivered to ${addresses.slice(0, 3).join(', ')}${rest > 0 ? ` +${rest}` : ''}`
+  const first = addresses.slice(0, 3).join(', ')
+  return rest > 0
+    ? t('compose.status.notDeliveredMore', { addresses: first, more: rest })
+    : t('compose.status.notDelivered', { addresses: first })
 }
 
 /** The bottom message for a send failure, or `null` when it stays inline in compose. */
-function sendErrorText(error: ApiError): string | null {
+function sendErrorText(t: Translate, error: ApiError): string | null {
   switch (error.code) {
     case 'send_rejected':
     case 'invalid_request':
       return null
     case 'imap_unavailable':
-      return 'Server unreachable'
+      return t('compose.error.serverUnreachable')
     case 'reauth_required':
-      return 'Password changed'
+      return t('compose.error.passwordChanged')
     case 'smtp_not_configured':
-      return 'No outgoing server'
+      return t('compose.error.noOutgoingServer')
     default:
       return error.message
   }
@@ -354,6 +364,7 @@ export function ComposeView({
   const senderAddress = senderAccount?.address ?? fromAddress
   const { status, result, error, send, reset } = useSendMessage(sender)
   const notify = useNotify()
+  const t = useT()
   // Chosen once per compose: changing the setting mid-message doesn't swap the editor.
   const composeFormat = usePreference('composeFormat')
   const [rich] = useState(() => composeFormat === 'rich')
@@ -465,8 +476,9 @@ export function ComposeView({
     if (edited) markChanged()
   }, [form, bodyHtml, attachments, kept, original, edited, markChanged])
 
-  const title = form.subject.trim() || 'New message'
-  const saveStatus = SAVE_STATUS[autosave.state]
+  const title = form.subject.trim() || t('compose.newMessage')
+  const saveStatusKey = SAVE_STATUS[autosave.state]
+  const saveStatus = saveStatusKey === undefined ? undefined : t(saveStatusKey)
   // The latest report callbacks: App passes new ones each render, and a report is due
   // only when what it says changes.
   const reports = useRef({ onSummaryChange, onDirtyChange })
@@ -494,28 +506,28 @@ export function ComposeView({
     if (result !== null && outcome === result) {
       if (Object.keys(result.rejected).length > 0) {
         // Outranks a lost Sent copy: one slot, and the draft stays open to resend.
-        notify({ tone: 'warning', text: notDeliveredText(result.rejected), startedAt })
+        notify({ tone: 'warning', text: notDeliveredText(t, result.rejected), startedAt })
         return
       }
       if (result.sentCopy === 'failed' || result.sentCopyError !== undefined) {
-        notify({ tone: 'warning', text: 'Sent, but not saved to Sent', startedAt })
+        notify({ tone: 'warning', text: t('compose.status.sentNoCopy'), startedAt })
       } else if (result.draftRemoved === false) {
         // specs/021: the send carried the saved draft, which is still in Drafts.
-        notify({ tone: 'warning', text: 'Sent, but the draft is still in Drafts', startedAt })
+        notify({ tone: 'warning', text: t('compose.status.sentDraftKept'), startedAt })
       } else {
-        notify({ tone: 'success', text: 'Sent', startedAt })
+        notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
       }
       onClose()
     } else if (error !== null) {
-      const text = sendErrorText(error)
+      const text = sendErrorText(t, error)
       if (text === null) return
       const action =
         error.code === 'smtp_not_configured'
-          ? { label: 'Settings', onAction: () => navigate(`/settings/accounts/${encodeURIComponent(sender)}`) }
+          ? { label: t('compose.error.settings'), onAction: () => navigate(`/settings/accounts/${encodeURIComponent(sender)}`) }
           : undefined
       notify({ tone: 'danger', text, action, startedAt })
     }
-  }, [status, result, error, notify, onClose, navigate, sender])
+  }, [status, result, error, notify, onClose, navigate, sender, t])
 
   /** `account`'s default signature for this kind of message, if it still exists. */
   function defaultSignatureFor(account: string): string | null {
@@ -764,8 +776,8 @@ export function ComposeView({
         groups={[
           chrome?.windowActions ?? [],
           [
-            { id: 'save', label: 'Save draft', icon: <SaveIcon />, run: () => void autosave.flush() },
-            { id: 'discard', label: 'Discard', icon: <Trash2Icon />, run: () => void handleDiscard() },
+            { id: 'save', label: t('compose.draft.save'), icon: <SaveIcon />, run: () => void autosave.flush() },
+            { id: 'discard', label: t('compose.draft.discard'), icon: <Trash2Icon />, run: () => void handleDiscard() },
           ],
         ]}
       >
@@ -774,10 +786,10 @@ export function ComposeView({
         className={cn('flex items-center justify-between gap-2 border-b bg-muted/30 p-3', chrome?.titleBarProps.className)}
       >
         {/* h2: the page keeps one h1, and several composes can be open beside a message. */}
-        <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
+        <h2 dir="auto" className="min-w-0 truncate text-sm font-semibold">{title}</h2>
         <div className="flex shrink-0 items-center gap-1">
           {saveStatus && (
-            <span role="status" className="mr-1 text-xs text-muted-foreground">
+            <span role="status" className="me-1 text-xs text-muted-foreground">
               {saveStatus}
             </span>
           )}
@@ -789,7 +801,7 @@ export function ComposeView({
               variant="ghost"
               size="icon-sm"
               onClick={onRequestClose ?? handleClosed}
-              aria-label="Close"
+              aria-label={t('common.close')}
               className="text-muted-foreground hover:text-foreground"
             >
               <XIcon />
@@ -804,8 +816,8 @@ export function ComposeView({
             className="rounded-full px-4 pointer-coarse:h-11"
             disabled={sending || fullySent}
           >
-            <SendIcon />
-            {sending ? 'Sending…' : 'Send'}
+            <SendIcon className="rtl:-scale-x-100" />
+            {sending ? t('compose.sending') : t('compose.send')}
           </Button>
         </div>
       </div>
@@ -820,7 +832,7 @@ export function ComposeView({
 
         {fullySent ? (
           <Button type="button" onClick={handleClosed}>
-            Close
+            {t('common.close')}
           </Button>
         ) : (
           <form
@@ -839,7 +851,7 @@ export function ComposeView({
             <div className="-mx-3 flex flex-col">
             <div className={HEADER_ROW}>
               <Label htmlFor={`${formId}-from`} className={HEADER_LABEL}>
-                From
+                {t('compose.from')}
               </Label>
               {fromAccounts.length > 1 ? (
                 <Select
@@ -873,19 +885,20 @@ export function ComposeView({
                   readOnly
                   tabIndex={-1}
                   value={senderAddress}
+                  dir="auto"
                   className="h-8 border-0 bg-transparent px-1 text-sm shadow-none focus-visible:ring-0 dark:bg-transparent"
                 />
               )}
             </div>
             <div className={HEADER_ROW}>
               <Label htmlFor={`${formId}-to`} className={HEADER_LABEL}>
-                To
+                {t('compose.to')}
               </Label>
               <AddressField
                 inputRef={toRef}
                 id={`${formId}-to`}
                 contacts={contacts}
-                label="To"
+                label={t('compose.to')}
                 defaultValue={initial.form.to}
                 onChange={(to) => setForm((prev) => ({ ...prev, to }))}
                 correspondents={correspondents}
@@ -900,7 +913,7 @@ export function ComposeView({
                     onClick={() => setShowCc(true)}
                     className="text-muted-foreground hover:text-foreground"
                   >
-                    Cc
+                    {t('compose.cc')}
                   </Button>
                 )}
                 {!showBcc && (
@@ -911,7 +924,7 @@ export function ComposeView({
                     onClick={() => setShowBcc(true)}
                     className="text-muted-foreground hover:text-foreground"
                   >
-                    Bcc
+                    {t('compose.bcc')}
                   </Button>
                 )}
               </div>
@@ -919,12 +932,12 @@ export function ComposeView({
             {showCc && (
               <div className={HEADER_ROW}>
                 <Label htmlFor={`${formId}-cc`} className={HEADER_LABEL}>
-                  Cc
+                  {t('compose.cc')}
                 </Label>
                 <AddressField
                   id={`${formId}-cc`}
                 contacts={contacts}
-                label="Cc"
+                label={t('compose.cc')}
                   defaultValue={initial.form.cc}
                   onChange={(cc) => setForm((prev) => ({ ...prev, cc }))}
                   correspondents={correspondents}
@@ -935,12 +948,12 @@ export function ComposeView({
             {showBcc && (
               <div className={HEADER_ROW}>
                 <Label htmlFor={`${formId}-bcc`} className={HEADER_LABEL}>
-                  Bcc
+                  {t('compose.bcc')}
                 </Label>
                 <AddressField
                   id={`${formId}-bcc`}
                 contacts={contacts}
-                label="Bcc"
+                label={t('compose.bcc')}
                   defaultValue={initial.form.bcc}
                   onChange={(bcc) => setForm((prev) => ({ ...prev, bcc }))}
                   correspondents={correspondents}
@@ -964,11 +977,12 @@ export function ComposeView({
             )}
             <div className={HEADER_ROW}>
               <Label htmlFor={`${formId}-subject`} className={HEADER_LABEL}>
-                Subject
+                {t('compose.subject')}
               </Label>
               <Input
                 id={`${formId}-subject`}
                 value={form.subject}
+                dir="auto"
                 onChange={(event) => setForm((prev) => ({ ...prev, subject: event.target.value }))}
                 disabled={sending}
                 className="h-8 border-0 bg-transparent px-1 text-base font-medium shadow-none focus-visible:ring-0 dark:bg-transparent"
@@ -1001,23 +1015,25 @@ export function ComposeView({
                 <Textarea
                   ref={bodyRef}
                   id={`${formId}-body`}
-                  aria-label="Message"
+                  aria-label={t('compose.message')}
                   value={form.body}
+                  // Each line in the direction of its own first letter.
+                  dir="auto"
                   onChange={(event) => setForm((prev) => ({ ...prev, body: event.target.value }))}
                   disabled={sending}
-                  className="h-full min-h-48 resize-none"
+                  className="h-full min-h-48 resize-none [unicode-bidi:plaintext]"
                 />
               )}
             </div>
 
             {(attachments.length > 0 || original !== null || kept.some((item) => item.contentId === undefined)) && (
-              <ul className="flex flex-wrap gap-2 pt-1" aria-label="Attachments">
+              <ul className="flex flex-wrap gap-2 pt-1" aria-label={t('compose.attachments')}>
                 {original !== null && (
-                  <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5">
+                  <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5">
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                       <MailIcon className="size-4" aria-hidden="true" />
                     </span>
-                    <span className="max-w-36 truncate text-xs font-medium" title={original.filename}>
+                    <span dir="auto" className="max-w-36 truncate text-xs font-medium" title={original.filename}>
                       {original.filename}
                     </span>
                     <Button
@@ -1026,8 +1042,8 @@ export function ComposeView({
                       size="icon-xs"
                       onClick={() => setOriginal(null)}
                       disabled={sending}
-                      aria-label={`Remove ${original.filename}`}
-                      className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                      aria-label={t('compose.removeAttachment', { name: original.filename })}
+                      className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                     >
                       <XIcon />
                     </Button>
@@ -1038,15 +1054,15 @@ export function ComposeView({
                   .map((item) => (
                     <li
                       key={`kept-${item.kept?.path}`}
-                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
+                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5"
                     >
                       <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <FileIcon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">
-                        <span className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
+                        <span dir="auto" className="max-w-36 truncate text-xs font-medium">{item.filename}</span>
                         {item.kept && (
-                          <span className="text-xs text-muted-foreground">{formatFileSize(item.kept.size)}</span>
+                          <span className="text-xs text-muted-foreground">{formatFileSize(t, item.kept.size)}</span>
                         )}
                       </span>
                       <Button
@@ -1054,8 +1070,8 @@ export function ComposeView({
                         variant="ghost"
                         size="icon-xs"
                         onClick={() => setKept((prev) => prev.filter((other) => other !== item))}
-                        aria-label={`Remove ${item.filename}`}
-                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                        aria-label={t('compose.removeAttachment', { name: item.filename })}
+                        className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
                         <XIcon />
                       </Button>
@@ -1066,22 +1082,22 @@ export function ComposeView({
                   return (
                     <li
                       key={`${file.name}-${index}`}
-                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
+                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5"
                     >
                       <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <Icon className="size-4" aria-hidden="true" />
                       </span>
                       <span className="flex flex-col leading-tight">
-                        <span className="max-w-36 truncate text-xs font-medium">{file.name}</span>
-                        <span className="text-xs text-muted-foreground">{formatFileSize(file.size)}</span>
+                        <span dir="auto" className="max-w-36 truncate text-xs font-medium">{file.name}</span>
+                        <span className="text-xs text-muted-foreground">{formatFileSize(t, file.size)}</span>
                       </span>
                       <Button
                         type="button"
                         variant="ghost"
                         size="icon-xs"
                         onClick={() => handleRemoveAttachment(index)}
-                        aria-label={`Remove ${file.name}`}
-                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                        aria-label={t('compose.removeAttachment', { name: file.name })}
+                        className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
                         <XIcon />
                       </Button>
@@ -1099,7 +1115,7 @@ export function ComposeView({
               disabled={sending}
               onChange={handleFilesSelected}
               className="hidden"
-              aria-label="Attachments"
+              aria-label={t('compose.attachments')}
             />
           </form>
         )}
@@ -1118,7 +1134,7 @@ export function ComposeView({
               className="rounded-full"
               onClick={handleAttachClick}
               disabled={sending}
-              aria-label="Attach files"
+              aria-label={t('compose.attachFiles')}
             >
               <PaperclipIcon />
             </Button>
@@ -1132,7 +1148,7 @@ export function ComposeView({
                       size="icon-sm"
                       className="rounded-full"
                       disabled={sending}
-                      aria-label="Signature"
+                      aria-label={t('compose.signature.label')}
                     />
                   }
                 >
@@ -1140,7 +1156,7 @@ export function ComposeView({
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="start" className="w-auto min-w-40">
                   <DropdownMenuRadioGroup
-                    aria-label="Signature"
+                    aria-label={t('compose.signature.label')}
                     value={signatureId ?? NO_SIGNATURE}
                     onValueChange={(next) => {
                       if (typeof next === 'string') pickSignature(next === NO_SIGNATURE ? null : next)
@@ -1151,7 +1167,7 @@ export function ComposeView({
                         {signature.name}
                       </DropdownMenuRadioItem>
                     ))}
-                    <DropdownMenuRadioItem value={NO_SIGNATURE}>None</DropdownMenuRadioItem>
+                    <DropdownMenuRadioItem value={NO_SIGNATURE}>{t('compose.signature.none')}</DropdownMenuRadioItem>
                   </DropdownMenuRadioGroup>
                 </DropdownMenuContent>
               </DropdownMenu>
@@ -1163,10 +1179,10 @@ export function ComposeView({
             size="sm"
             onClick={() => void handleDiscard()}
             disabled={sending}
-            className="ml-auto text-muted-foreground hover:text-foreground"
+            className="ms-auto text-muted-foreground hover:text-foreground"
           >
             <Trash2Icon />
-            Discard
+            {t('compose.draft.discard')}
           </Button>
         </div>
       )}

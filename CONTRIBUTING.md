@@ -54,3 +54,8 @@ Common scopes: `backend`, `frontend`, `api`, `imap`, `dev`, or a spec number suc
 
 See [README.md](README.md) for setup. Make sure backend and frontend tests pass and
 the frontend type-checks.
+
+## Translations
+
+Adding or correcting a language touches only that language's files. See
+[docs/translating.md](docs/translating.md).

@@ -3,6 +3,7 @@
  * attachments, what an attachment is called, which types may open in a tab, and the
  * embedded images the HTML references.
  */
+import { t } from '@/i18n'
 import type { MessagePart, MessageStructure } from '@/lib/api-types'
 import { normalizeCid } from '@/lib/sanitize-mail'
 
@@ -96,12 +97,13 @@ const EXTENSIONS: Record<string, string> = {
   'application/msword': 'doc',
 }
 
-/** The part's file name, or one made from its type. */
+/** The part's file name, or one made from its type in the active language. */
 export function attachmentName(part: MessagePart): string {
   if (part.filename) return part.filename
   const sub = part.type.split('/')[1] ?? ''
   const ext = EXTENSIONS[part.type] ?? sub.replace(/^(?:x-|vnd\.)/, '').replace(/\+.*$/, '').split('.').pop()
-  return ext ? `attachment.${ext}` : 'attachment'
+  const base = t('reading.parts.attachment')
+  return ext ? `${base}.${ext}` : base
 }
 
 /** About the decoded size: binary parts are almost always base64 (76 of every 78

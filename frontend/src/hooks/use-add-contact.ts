@@ -3,6 +3,7 @@ import { useContext } from 'react'
 import { NotifyContext } from '@/context/notify-context'
 import { contactsChanged } from '@/hooks/use-contacts'
 import { ApiError, addContact } from '@/lib/api'
+import { t } from '@/i18n'
 
 /** `null` outside the app's notice slot (a component rendered on its own). */
 export function useAddContact(): ((person: { name: string; email: string }) => Promise<void>) | null {
@@ -13,13 +14,17 @@ export function useAddContact(): ((person: { name: string; email: string }) => P
     try {
       await addContact({ name: person.name, addresses: [person.email.trim().toLowerCase()], note: '' })
       contactsChanged()
-      notify({ tone: 'neutral', text: 'Added to contacts', startedAt })
+      notify({ tone: 'neutral', text: t('shell.addContact.added'), startedAt })
     } catch (err) {
       const exists = err instanceof ApiError && err.code === 'contact_exists'
       if (exists) contactsChanged()
       notify({
         tone: exists ? 'neutral' : 'danger',
-        text: exists ? 'Already in contacts' : err instanceof ApiError && err.message ? err.message : 'Something went wrong',
+        text: exists
+          ? t('shell.addContact.exists')
+          : err instanceof ApiError && err.message
+            ? err.message
+            : t('shell.addContact.failed'),
         startedAt,
       })
     }

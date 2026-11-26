@@ -23,6 +23,7 @@
 import type React from 'react'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
+import { t as translate, useT } from '@/i18n'
 import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
 import {
   ArchiveIcon,
@@ -114,8 +115,8 @@ export interface MessageListBodyProps {
     event?: React.SyntheticEvent,
   ) => Promise<void>
   /** Flags or unflags the row's message (a swipe). */
-  /** The spam action's name for a row in this folder, `null` when there's none. */
-  spamLabel: (rowFolder: string) => string | null
+  /** The spam action for a row in this folder, `null` when there's none. */
+  spamKind: (rowFolder: string) => 'spam' | 'not_spam' | null
   /** A row is being dragged toward a folder in the sidebar. */
   onRowDragStart: (event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) => void
   onRowDragEnd: () => void
@@ -163,13 +164,14 @@ export function MessageListBody({
   onRowAction,
   onToggleRead,
   onToggleFlag,
-  spamLabel,
+  spamKind,
   onRowDragStart,
   onRowDragEnd,
   moveDestinations,
   selectionMenu,
   onMove,
 }: MessageListBodyProps) {
+  const t = useT()
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; actions: RowMenuAction[] } | null>(null)
   const layoutMode = useLayoutMode()
   // The row drawn as open: J/K's held highlight, else the open message.
@@ -411,20 +413,20 @@ export function MessageListBody({
     const unread = conversation ? conversation.unread : !message.flags.includes('\\Seen')
     const flagged = conversation ? conversation.flagged : message.flags.includes('\\Flagged')
     const act = (action: RowAction) => () => onRowAction(message, rowFolder, isSearchRow, action)
-    const spam = spamLabel(rowFolder)
+    const spam = spamKind(rowFolder)
     const inTrash = trash !== undefined && rowFolder === trash
     const destinations = moveDestinations.filter((destination) => destination.value !== rowFolder)
     // A mail client's order: answer it, mark it, file it, remove it; Select last.
     const actions: RowMenuAction[] = [
-      { id: 'reply', group: 1, label: 'Reply', icon: <ReplyIcon />, run: act('reply') },
-      { id: 'replyAll', group: 1, label: 'Reply all', icon: <ReplyAllIcon />, run: act('replyAll') },
-      { id: 'forward', group: 1, label: 'Forward', icon: <ForwardIcon />, run: act('forward') },
+      { id: 'reply', group: 1, label: t('list.actions.reply'), icon: <ReplyIcon className="rtl:-scale-x-100" />, run: act('reply') },
+      { id: 'replyAll', group: 1, label: t('list.actions.replyAll'), icon: <ReplyAllIcon className="rtl:-scale-x-100" />, run: act('replyAll') },
+      { id: 'forward', group: 1, label: t('list.actions.forward'), icon: <ForwardIcon className="rtl:-scale-x-100" />, run: act('forward') },
     ]
     if (!ignoresReadState(rowFolder)) {
       actions.push({
         id: 'read',
         group: 2,
-        label: unread ? 'Mark as read' : 'Mark as unread',
+        label: unread ? t('list.actions.markRead') : t('list.actions.markUnread'),
         icon: unread ? <MailOpenIcon /> : <MailIcon />,
         run: () => void onToggleRead(message, rowFolder, isSearchRow),
       })
@@ -432,7 +434,7 @@ export function MessageListBody({
     actions.push({
       id: 'flag',
       group: 2,
-      label: flagged ? 'Unflag' : 'Flag',
+      label: flagged ? t('list.actions.unflag') : t('list.actions.flag'),
       icon: flagged ? <FlagOffIcon /> : <FlagIcon />,
       run: () => void onToggleFlag(message, rowFolder, isSearchRow),
     })
@@ -440,7 +442,7 @@ export function MessageListBody({
       actions.push({
         id: 'move',
         group: 3,
-        label: 'Move to',
+        label: t('list.actions.moveTo'),
         icon: <FolderInputIcon />,
         run: () => undefined,
         submenu: destinations.map((destination) => ({
@@ -453,13 +455,13 @@ export function MessageListBody({
     // Archive and Delete show once the account's folders are known; one it lacks is made on
     // first use.
     if (inTrash) {
-      actions.push({ id: 'restore', group: 3, label: 'Restore', icon: <Undo2Icon />, run: act('restore') })
+      actions.push({ id: 'restore', group: 3, label: t('list.actions.restore'), icon: <Undo2Icon className="rtl:-scale-x-100" />, run: act('restore') })
     } else if (specialFolders) {
       const unarchive = archive !== null && rowFolder === archive
       actions.push({
         id: 'archive',
         group: 3,
-        label: unarchive ? 'Unarchive' : 'Archive',
+        label: unarchive ? t('list.actions.unarchive') : t('list.actions.archive'),
         icon: unarchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
         run: act('archive'),
       })
@@ -468,8 +470,8 @@ export function MessageListBody({
       actions.push({
         id: 'spam',
         group: 3,
-        label: spam,
-        icon: spam === 'Not spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+        label: spam === 'not_spam' ? t('list.actions.notSpam') : t('list.actions.reportSpam'),
+        icon: spam === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
         run: act('spam'),
       })
     }
@@ -477,14 +479,14 @@ export function MessageListBody({
       actions.push({
         id: 'delete',
         group: 4,
-        label: inTrash ? 'Delete forever…' : 'Delete',
+        label: inTrash ? t('list.actions.deleteForever') : t('common.delete'),
         icon: <Trash2Icon />,
         run: act('delete'),
         // Red only where it can't be undone: a Delete elsewhere goes to Trash, with Undo.
         destructive: inTrash,
       })
     }
-    actions.push({ id: 'select', group: 5, label: 'Select', icon: <SquareCheckIcon />, run: act('toggleSelect') })
+    actions.push({ id: 'select', group: 5, label: t('list.actions.select'), icon: <SquareCheckIcon />, run: act('toggleSelect') })
     return actions
   }
 
@@ -532,7 +534,7 @@ export function MessageListBody({
 
   let body: ReactNode
   if (folder === null) {
-    body = <div className="p-3 text-sm text-muted-foreground">Select a folder</div>
+    body = <div className="p-3 text-sm text-muted-foreground">{t('list.body.selectFolder')}</div>
   } else if (hasActiveSearch) {
     if (searchError) {
       body = (
@@ -543,7 +545,7 @@ export function MessageListBody({
     } else if (searchLoading && searchResultsList.length === 0) {
       body = (
         <div className="flex flex-col gap-1 p-2" role="status">
-          <span className="sr-only">Searching…</span>
+          <span className="sr-only">{t('list.body.searching')}</span>
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5">
               <Skeleton className="h-4 w-3/4" />
@@ -555,12 +557,12 @@ export function MessageListBody({
       )
     } else if (searchResultsList.length === 0) {
       body = (
-        <div className="p-3 text-sm text-muted-foreground">No messages match &quot;{trimmedSearchQuery}&quot;</div>
+        <div className="p-3 text-sm text-muted-foreground">{t('list.body.noMatches', { query: trimmedSearchQuery })}</div>
       )
     } else {
       body = (
         <div className="flex flex-col">
-          <ul className="flex flex-col" aria-label="Search results">
+          <ul className="flex flex-col" aria-label={t('list.body.searchResults')}>
             {searchResultsList.map((result) =>
               renderMessageRow(
                 result.message,
@@ -583,7 +585,7 @@ export function MessageListBody({
     } else if (loading) {
       body = (
         <div className="flex flex-col gap-1 p-2" role="status">
-          <span className="sr-only">Loading messages…</span>
+          <span className="sr-only">{t('list.body.loadingMessages')}</span>
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5">
               <Skeleton className="h-4 w-3/4" />
@@ -597,7 +599,7 @@ export function MessageListBody({
       body = (
         <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground">
           <InboxIcon className="size-6" aria-hidden="true" />
-          No messages in this folder
+          {t('list.body.empty')}
         </div>
       )
     }
@@ -606,9 +608,9 @@ export function MessageListBody({
     if (error && !loading) {
       footer = (
         <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-destructive" role="alert">
-          <span>Couldn&apos;t load more</span>
+          <span>{t('list.body.loadMoreFailed')}</span>
           <Button variant="outline" size="sm" onClick={onRetry}>
-            Retry
+            {t('list.body.retry')}
           </Button>
         </div>
       )
@@ -622,13 +624,13 @@ export function MessageListBody({
           className="p-3 text-center text-sm text-muted-foreground"
           role="status"
         >
-          {loading && 'Loading…'}
+          {loading && t('common.loading')}
         </div>
       )
     }
     body = (
       <div className="flex flex-col">
-        <ul className="flex flex-col" aria-label="Messages">
+        <ul className="flex flex-col" aria-label={t('list.body.messages')}>
           {listRows.map((row) => renderMessageRow(row.message, row.folder, false, undefined, row.conversation))}
         </ul>
         {footer}
@@ -700,10 +702,10 @@ export function MessageListBody({
 
 function describeLoadError(error: Error): string {
   const code = loadFailureCode(error)
-  if (code === 'imap_unavailable') return 'Server unreachable'
-  if (code === 'reauth_required') return 'Password changed'
-  if (code === 'not_found') return 'Folder not found.'
-  return 'Something went wrong loading messages.'
+  if (code === 'imap_unavailable') return translate('list.errors.serverUnreachable')
+  if (code === 'reauth_required') return translate('list.errors.passwordChanged')
+  if (code === 'not_found') return translate('list.errors.folderNotFound')
+  return translate('list.errors.loadFailed')
 }
 
 function rows(viewport: HTMLElement): HTMLElement[] {

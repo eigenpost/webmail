@@ -17,6 +17,7 @@ import {
 import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, getScript } from '@/lib/api'
+import { useT } from '@/i18n'
 
 export interface FilterEditorProps {
   accountId: string
@@ -48,6 +49,7 @@ export function FilterEditor({
   onActivate,
   onDelete,
 }: FilterEditorProps) {
+  const t = useT()
   const [content, setContent] = useState('')
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(isNew ? 'loaded' : 'loading')
   const [loadError, setLoadError] = useState<ApiError | null>(null)
@@ -120,9 +122,9 @@ export function FilterEditor({
         <label htmlFor={textareaId} className="text-sm font-medium break-all">
           {name}
           {active && autoReplyOn && (
-            <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">auto-reply</span>
+            <span className="ms-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.autoReply')}</span>
           )}
-          {active && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">active</span>}
+          {active && <span className="ms-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.active')}</span>}
         </label>
         <Textarea
           id={textareaId}
@@ -139,7 +141,7 @@ export function FilterEditor({
           disabled={saving || loadStatus !== 'loaded'}
           onClick={() => runOperation('save', () => onSave(name, content))}
         >
-          {saving ? 'Saving…' : 'Save'}
+          {saving ? t('settings.shared.saving') : t('common.save')}
         </Button>
         <Button
           type="button"
@@ -149,7 +151,7 @@ export function FilterEditor({
           disabled={isNew || active || activating || anyOperationInFlight}
           onClick={() => runOperation('activate', () => onActivate(name))}
         >
-          {activating ? 'Activating…' : 'Activate'}
+          {activating ? t('settings.filters.activating') : t('settings.filters.activate')}
         </Button>
         <Button
           type="button"
@@ -158,17 +160,17 @@ export function FilterEditor({
           disabled={isNew || active || deleting || anyOperationInFlight}
           onClick={() => setConfirmDelete(true)}
         >
-          {deleting ? 'Deleting…' : 'Delete…'}
+          {deleting ? t('settings.filters.deleting') : t('settings.shared.deleteEllipsis')}
         </Button>
       </div>
 
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="break-all">Delete {name}?</AlertDialogTitle>
+            <AlertDialogTitle className="break-all">{t('settings.shared.deleteConfirm', { name })}</AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -176,7 +178,7 @@ export function FilterEditor({
                 runOperation('delete', () => onDelete(name))
               }}
             >
-              Delete
+              {t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

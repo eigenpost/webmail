@@ -78,6 +78,12 @@ func accountAccessOptions(cfg *config.Config, dialFor auth.DialPolicy, logger *s
 			From:      mailbox.From,
 			BrandLook: func(domain string) auth.MailLook { return mailLook(cfg.BrandFor(domain)) },
 		}, cfg.WebmailFor))
+		opts = append(opts, auth.WithBrandLanguage(func(domain string) string {
+			if b := cfg.BrandFor(domain); b != nil {
+				return b.Language
+			}
+			return ""
+		}))
 	}
 	return opts
 }

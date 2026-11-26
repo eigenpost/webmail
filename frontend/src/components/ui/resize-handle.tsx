@@ -1,4 +1,5 @@
 import * as React from "react"
+import { useDirection } from "@base-ui/react/direction-provider"
 
 import { cn } from "@/lib/utils"
 
@@ -30,8 +31,9 @@ type ResizeHandleProps = Omit<
   onCommit: (px: number) => void
   "aria-label": string
   /**
-   * Which edge of the resized pane the handle sits on. "end" (default): the
-   * pane grows as the handle moves right; "start": it grows moving left.
+   * Which edge of the resized pane the handle sits on, in reading order. "end"
+   * (default): the pane grows as the handle moves toward the end (right in left to
+   * right, left in right to left); "start": it grows moving toward the start.
    */
   side?: "start" | "end"
   /**
@@ -84,8 +86,12 @@ function ResizeHandle({
   const keyTimer = React.useRef<number | null>(null)
   const keyPending = React.useRef<number | null>(null)
   const commitRef = React.useRef(onCommit)
-  const sign = side === "end" ? 1 : -1
   const across = orientation === "horizontal"
+  // Pointer and arrow keys move along the screen; in right to left the end edge is
+  // on the left, so a side-by-side pane grows the other way.
+  const direction = useDirection()
+  const flipped = !across && direction === "rtl"
+  const sign = (side === "end" ? 1 : -1) * (flipped ? -1 : 1)
 
   React.useEffect(() => {
     commitRef.current = onCommit

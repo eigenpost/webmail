@@ -446,6 +446,8 @@ type service struct {
 	// mailer sends Imapio's own mail; webmailFor gives its links' address.
 	mailer     SystemMailer
 	webmailFor WebmailFinder
+	// brandLanguage gives a domain's brand language for system mail; nil means none.
+	brandLanguage BrandLanguageFinder
 	// background bounds work that outlives its request; nil means none.
 	background context.Context
 	// resetAddressLimit and resetClientLimit count reset requests, every one,
@@ -1921,7 +1923,7 @@ func (s *service) VerifyTwoFactor(ctx context.Context, userID string, code strin
 		return nil, fmt.Errorf("auth: verify two-factor: %w", err)
 	}
 
-	s.sendSecurityNotice(ctx, userID, securityNotice("Two-factor authentication turned on", "Two-factor authentication is now on."))
+	s.sendSecurityNotice(ctx, userID, securityNotice(s.noticeLanguage(ctx, userID), "twoFactorOn", nil))
 	return plaintextCodes, nil
 }
 
@@ -1952,7 +1954,7 @@ func (s *service) DisableTwoFactor(ctx context.Context, userID string, proof Two
 }
 
 func (s *service) sendTwoFactorOffNotice(ctx context.Context, userID string) {
-	s.sendSecurityNotice(ctx, userID, securityNotice("Two-factor authentication turned off", "Two-factor authentication is now off."))
+	s.sendSecurityNotice(ctx, userID, securityNotice(s.noticeLanguage(ctx, userID), "twoFactorOff", nil))
 }
 
 // clearTwoFactor removes userID's Two-Factor Credential and recovery codes.
@@ -1996,7 +1998,7 @@ func (s *service) RegenerateRecoveryCodes(ctx context.Context, userID string, pr
 		return nil, fmt.Errorf("auth: regenerate recovery codes: %w", err)
 	}
 
-	s.sendSecurityNotice(ctx, userID, securityNotice("New recovery codes created", "New recovery codes were just created. The old ones no longer work."))
+	s.sendSecurityNotice(ctx, userID, securityNotice(s.noticeLanguage(ctx, userID), "recoveryCodesCreated", nil))
 	return plaintextCodes, nil
 }
 

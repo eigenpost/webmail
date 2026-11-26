@@ -9,6 +9,7 @@ import { useContext, useState } from 'react'
 import { Button } from '@/components/ui/button'
 import { PreferencesContext } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
+import { useT } from '@/i18n'
 import {
   dismissOffer,
   offerDismissed,
@@ -22,6 +23,7 @@ export interface NotificationOfferProps {
 }
 
 export function NotificationOffer({ onDismissed }: NotificationOfferProps) {
+  const t = useT()
   const preferences = useContext(PreferencesContext)
   const enabled = usePreference('notifications')
   const permission = useNotificationPermission()
@@ -41,8 +43,8 @@ export function NotificationOffer({ onDismissed }: NotificationOfferProps) {
 
   return (
     <div className="flex items-center justify-between gap-1 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
-      <span className="min-w-0 flex-1 pl-1 wrap-break-word">
-        {enabled ? 'Allow notifications here' : 'Get notified of new mail'}
+      <span className="min-w-0 flex-1 ps-1 wrap-break-word">
+        {enabled ? t('shell.notificationOffer.allowHere') : t('shell.notificationOffer.offer')}
       </span>
       <Button
         type="button"
@@ -52,7 +54,7 @@ export function NotificationOffer({ onDismissed }: NotificationOfferProps) {
         onClick={() => void turnOn()}
         className="shrink-0 bg-primary/10 text-brand-text hover:bg-primary/20 hover:text-brand-text dark:hover:bg-primary/20"
       >
-        {enabled ? 'Allow' : 'Turn on'}
+        {enabled ? t('shell.notificationOffer.allow') : t('shell.notificationOffer.turnOn')}
       </Button>
       <Button
         type="button"
@@ -65,7 +67,7 @@ export function NotificationOffer({ onDismissed }: NotificationOfferProps) {
         }}
         className="shrink-0 text-muted-foreground hover:text-foreground"
       >
-        Not now
+        {t('shell.notificationOffer.notNow')}
       </Button>
     </div>
   )

@@ -6,7 +6,10 @@
  * Base URL defaults to `import.meta.env.VITE_API_BASE_URL` (see frontend/.env.development)
  * but can be overridden per-call, primarily for tests.
  */
+import { getLanguage, t, type TranslationKey } from '@/i18n'
+import { SOURCE_LANGUAGE } from '@/i18n/languages'
 import { setSignedInBrand } from '@/lib/brand'
+import { compareText } from '@/lib/locale-text'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
 import type {
   AccountConfigRequest,
@@ -382,6 +385,54 @@ function retryAfterSeconds(response: Response): number | undefined {
   return Number(value.trim())
 }
 
+/**
+ * The codes whose server message is always the same, so the phrase can stand in for it. A code whose
+ * message varies by case (a reason, a limit, a field) has no phrase and keeps the server's own words.
+ */
+const ERROR_PHRASES: ReadonlyMap<string, TranslationKey> = new Map<string, TranslationKey>([
+  ['account_not_allowed', 'notices.errors.account_not_allowed'],
+  ['address_taken', 'notices.errors.address_taken'],
+  ['conflict', 'notices.errors.conflict'],
+  ['contacts_unavailable', 'notices.errors.contacts_unavailable'],
+  ['discovery_failed', 'notices.errors.discovery_failed'],
+  ['domain_not_allowed', 'notices.errors.domain_not_allowed'],
+  ['draft_gone', 'notices.errors.draft_gone'],
+  ['invalid_address', 'notices.errors.invalid_address'],
+  ['invalid_password', 'notices.errors.invalid_password'],
+  ['link_invalid', 'notices.errors.link_invalid'],
+  ['no_junk_folder', 'notices.errors.no_junk_folder'],
+  ['no_recovery_address', 'notices.errors.no_recovery_address'],
+  ['password_needed', 'notices.errors.password_needed'],
+  ['protected_folder', 'notices.errors.protected_folder'],
+  ['reauth_required', 'notices.errors.reauth_required'],
+  ['reset_unavailable', 'notices.errors.reset_unavailable'],
+  ['send_rejected', 'notices.errors.send_rejected'],
+  ['sieve_not_configured', 'notices.errors.sieve_not_configured'],
+  ['smtp_not_configured', 'notices.errors.smtp_not_configured'],
+  ['too_large', 'notices.errors.too_large'],
+  ['too_many_attempts', 'notices.errors.too_many_attempts'],
+  ['too_many_signatures', 'notices.errors.too_many_signatures'],
+  ['two_factor_required', 'notices.errors.two_factor_required'],
+  ['uid_validity_changed', 'notices.errors.uid_validity_changed'],
+  ['verification_required', 'notices.errors.verification_required'],
+  ['wrong_address', 'notices.errors.wrong_address'],
+])
+
+function requestFailed(status: number): string {
+  return t('notices.errors.requestFailed', { status })
+}
+
+/**
+ * The text a failed response shows: the code's phrase in the active language, else the server's
+ * message, else the generic one. In English the server's message already is the phrase, so it is
+ * used as sent.
+ */
+function errorText(code: string, message: string | undefined, status: number): string {
+  const phrase = ERROR_PHRASES.get(code)
+  if (phrase !== undefined && getLanguage() !== SOURCE_LANGUAGE) return t(phrase)
+  return message ?? requestFailed(status)
+}
+
 export async function throwApiError(response: Response): Promise<never> {
   const retryAfter = response.status === 429 ? retryAfterSeconds(response) : undefined
   let parsed: unknown
@@ -391,7 +442,7 @@ export async function throwApiError(response: Response): Promise<never> {
     throw new ApiError({
       status: response.status,
       code: undefined,
-      message: `Request failed with status ${response.status}`,
+      message: requestFailed(response.status),
       retryAfterSeconds: retryAfter,
     })
   }
@@ -400,7 +451,7 @@ export async function throwApiError(response: Response): Promise<never> {
     throw new ApiError({
       status: response.status,
       code: parsed.error,
-      message: parsed.message ?? `Request failed with status ${response.status}`,
+      message: errorText(parsed.error, parsed.message, response.status),
       rejected: parsed.rejected,
       retryAfterSeconds: retryAfter,
       signInAt: parsed.signInAt,
@@ -410,7 +461,7 @@ export async function throwApiError(response: Response): Promise<never> {
   throw new ApiError({
     status: response.status,
     code: undefined,
-    message: `Request failed with status ${response.status}`,
+    message: requestFailed(response.status),
     retryAfterSeconds: retryAfter,
   })
 }
@@ -2303,11 +2354,15 @@ export async function getContactsSource(baseUrl: string = DEFAULT_BASE_URL): Pro
   return (await response.json()) as ContactsSource
 }
 
-/** GET /api/v1/contacts, all of them, sorted by name. */
+/** GET /api/v1/contacts, all of them, sorted by name in the active language (the server's order
+ * doesn't know it), then by first address. */
 export async function listContacts(baseUrl: string = DEFAULT_BASE_URL): Promise<Contact[]> {
   const response = await authorizedFetch(`${baseUrl}/api/v1/contacts`, {}, baseUrl)
   if (!response.ok) await throwApiError(response)
-  return ((await response.json()) as { contacts: Contact[] }).contacts
+  const { contacts } = (await response.json()) as { contacts: Contact[] }
+  return contacts.toSorted(
+    (a, b) => compareText(a.name, b.name) || compareText(a.addresses[0] ?? '', b.addresses[0] ?? ''),
+  )
 }
 
 /** POST /api/v1/contacts; an address already saved is `ApiError` 409 `contact_exists`. */

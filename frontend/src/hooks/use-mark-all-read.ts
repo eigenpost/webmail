@@ -4,21 +4,21 @@
  * folder's `uidNext` is the line).
  */
 import { useNotify } from '@/context/notify-context'
+import { t } from '@/i18n'
 import { ApiError, markAllRead, setFlagsUids } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
-import { formatCount } from '@/lib/format-count'
 
 function describe(err: unknown, fallback: string): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('shell.markAllRead.serverUnreachable')
       case 'reauth_required':
-        return 'Password changed'
+        return t('shell.markAllRead.passwordChanged')
       case 'not_found':
-        return 'Folder not found'
+        return t('shell.markAllRead.folderNotFound')
       case 'uid_validity_changed':
-        return 'Folder changed'
+        return t('shell.markAllRead.folderChanged')
     }
   }
   return fallback
@@ -41,7 +41,7 @@ export function useMarkAllRead({
       await setFlagsUids(accountId, folder.name, { uidValidity: folder.uidValidity, uids, add: [], remove: ['\\Seen'] })
       onChanged(folder.name, false, uids)
     } catch (err) {
-      notify({ tone: 'danger', text: describe(err, "Couldn't undo"), startedAt })
+      notify({ tone: 'danger', text: describe(err, t('shell.markAllRead.undoFailed')), startedAt })
     }
   }
 
@@ -51,18 +51,18 @@ export function useMarkAllRead({
       const result = await markAllRead(accountId, folder.name, { uidValidity: folder.uidValidity, uidNext: folder.uidNext })
       onChanged(folder.name, true)
       if (result.count === 0) {
-        notify({ tone: 'neutral', text: 'Nothing unread', startedAt })
+        notify({ tone: 'neutral', text: t('shell.markAllRead.nothingUnread'), startedAt })
         return
       }
       const uids = result.uids
       notify({
         tone: 'success',
-        text: `Marked ${formatCount(result.count)} as read`,
+        text: t('shell.markAllRead.marked', { count: result.count }),
         startedAt,
-        action: uids ? { label: 'Undo', onAction: () => undo(folder, uids) } : undefined,
+        action: uids ? { label: t('notices.undo'), onAction: () => undo(folder, uids) } : undefined,
       })
     } catch (err) {
-      notify({ tone: 'danger', text: describe(err, "Couldn't mark as read"), startedAt })
+      notify({ tone: 'danger', text: describe(err, t('shell.markAllRead.failed')), startedAt })
     }
   }
 }

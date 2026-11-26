@@ -1,0 +1,17 @@
+{
+  "common.language.name": "Deutsch",
+  "common.loading": "Wird geladen…",
+  "common.noAccounts": "Keine Konten",
+  "common.cancel": "Abbrechen",
+  "common.save": "Speichern",
+  "common.close": "Schließen",
+  "common.delete": "Löschen",
+  "common.retry": "Erneut versuchen",
+  "common.messages_one": "{{count}} Nachricht",
+  "common.messages_other": "{{count}} Nachrichten",
+  "common.date.today": "Heute {{time}}",
+  "common.date.yesterday": "Gestern {{time}}",
+  "common.date.weekdayTime": "{{weekday}} {{time}}",
+  "common.accountsLoadFailed": "Ihre Konten konnten nicht geladen werden: {{message}}",
+  "common.toggleSidebar": "Seitenleiste ein- oder ausblenden"
+}

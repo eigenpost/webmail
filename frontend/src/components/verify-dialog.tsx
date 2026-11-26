@@ -14,6 +14,7 @@ import {
   type VerifyMethod,
   type VerifyOptions,
 } from '@/lib/api'
+import { useT } from '@/i18n'
 
 export interface VerifiedStep {
   /** Proof for the action: valid once, for a few minutes. */
@@ -68,6 +69,7 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
   const [busy, setBusy] = useState(false)
   const [codeSent, setCodeSent] = useState(false)
   const id = useId()
+  const t = useT()
 
   useEffect(() => {
     let cancelled = false
@@ -102,8 +104,8 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === 'too_many_attempts'
-          ? 'Too many codes sent. Please wait and try again.'
-          : 'Could not send a code. Please try again.',
+          ? t('auth.verify.tooManyCodes')
+          : t('auth.verify.sendFailed'),
       )
     } finally {
       setBusy(false)
@@ -127,35 +129,39 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
       setSecret('')
     } catch (err) {
       const code = err instanceof ApiError ? err.code : undefined
-      if (code === 'invalid_password') setError('Wrong password.')
-      else if (code === 'invalid_code') setError("That code wasn't accepted.")
-      else if (code === 'too_many_attempts') setError('Too many attempts. Please wait and try again.')
-      else setError('Could not verify. Please try again.')
+      if (code === 'invalid_password') setError(t('auth.verify.wrongPassword'))
+      else if (code === 'invalid_code') setError(t('auth.errors.codeRejected'))
+      else if (code === 'too_many_attempts') setError(t('auth.errors.tooManyAttemptsWait'))
+      else setError(t('auth.verify.failed'))
     } finally {
       setBusy(false)
     }
   }
 
   if (grant !== null) return <>{children({ grant, close, reverify })}</>
-  if (loadFailed) return <Notice tone="danger">Could not load this. Please try again.</Notice>
+  if (loadFailed) return <Notice tone="danger">{t('auth.verify.loadFailed')}</Notice>
   if (options === null) {
     return (
       <div role="status" className="flex flex-col gap-2">
-        <span className="sr-only">Loading…</span>
+        <span className="sr-only">{t('common.loading')}</span>
         <Skeleton className="h-9 w-full" />
       </div>
     )
   }
-  if (method === null) return <Notice tone="neutral">There's no way to verify this on this account.</Notice>
+  if (method === null) return <Notice tone="neutral">{t('auth.verify.noMethod')}</Notice>
 
   const others = options.methods.filter((m) => m !== method)
   const label =
-    method === 'password' ? 'Password' : method === 'email' ? 'Code from your email' : 'Authenticator or recovery code'
+    method === 'password'
+      ? t('auth.fields.password')
+      : method === 'email'
+        ? t('auth.verify.emailCode')
+        : t('auth.fields.authenticatorCode')
 
   return (
     <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
       {method === 'email' && codeSent && (
-        <p className="text-sm text-muted-foreground">Code sent to {options.recoveryAddress}.</p>
+        <p className="text-sm text-muted-foreground">{t('auth.verify.codeSent', { address: options.recoveryAddress ?? '' })}</p>
       )}
       <div className="flex flex-col gap-1.5">
         <Label htmlFor={`${id}-secret`}>{label}</Label>
@@ -179,16 +185,20 @@ function VerifySteps({ action, close, children }: VerifyStepsProps) {
         )}
       </div>
       <Button type="submit" disabled={busy} className="w-full">
-        Continue
+        {t('auth.verify.continue')}
       </Button>
       {others.map((other) => (
         <Button key={other} type="button" variant="link" disabled={busy} className="h-auto p-0" onClick={() => choose(other)}>
-          {other === 'email' ? 'Email me a code instead' : other === 'password' ? 'Use my password instead' : 'Use my authenticator instead'}
+          {other === 'email'
+            ? t('auth.verify.useEmail')
+            : other === 'password'
+              ? t('auth.verify.usePassword')
+              : t('auth.verify.useAuthenticator')}
         </Button>
       ))}
       {method === 'email' && codeSent && (
         <Button type="button" variant="link" disabled={busy} className="h-auto p-0" onClick={() => void sendCode()}>
-          Send another code
+          {t('auth.verify.sendAnother')}
         </Button>
       )}
     </form>

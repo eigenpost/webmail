@@ -9,7 +9,9 @@ import { Input } from '@/components/ui/input'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
 import type { Contact } from '@/lib/api-types'
 import type { Address } from '@/lib/reply'
+import { lowerText } from '@/lib/locale-text'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 export interface ContactsPickerProps {
   /** Which field it adds to, for its name: "To", "Cc" or "Bcc". */
@@ -22,6 +24,7 @@ export interface ContactsPickerProps {
 }
 
 export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: ContactsPickerProps) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [ticked, setTicked] = useState<Map<string, Address>>(new Map())
@@ -29,10 +32,13 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
 
   // One entry per address, so a contact with two addresses offers both.
   const entries = useMemo(() => {
-    const q = query.trim().toLowerCase()
+    // Names lowercase by the language's rules (Turkish İ and I); addresses are ASCII.
+    const typed = query.trim()
+    const nameQuery = lowerText(typed)
+    const addressQuery = typed.toLowerCase()
     return contacts.flatMap((contact) =>
       contact.addresses
-        .filter((address) => !q || contact.name.toLowerCase().includes(q) || address.includes(q))
+        .filter((address) => !typed || lowerText(contact.name).includes(nameQuery) || address.includes(addressQuery))
         .map((address) => ({ key: `${contact.id}:${address}`, name: contact.name, email: address })),
     )
   }, [contacts, query])
@@ -64,8 +70,8 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
             variant="ghost"
             size="icon-xs"
             disabled={disabled}
-            aria-label={`Add from contacts to ${field}`}
-            title="Contacts"
+            aria-label={t('compose.contacts.open', { field })}
+            title={t('compose.contacts.title')}
             className="shrink-0 text-muted-foreground hover:text-foreground"
           />
         }
@@ -76,9 +82,9 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
         <Input
           autoFocus
           type="search"
-          aria-label="Search contacts"
+          aria-label={t('compose.contacts.search')}
           aria-controls={listId}
-          placeholder="Search"
+          placeholder={t('compose.contacts.searchPlaceholder')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -92,9 +98,9 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
           }}
         />
         {contacts.length === 0 ? (
-          <p className="px-1 py-2 text-sm text-muted-foreground">No contacts yet.</p>
+          <p className="px-1 py-2 text-sm text-muted-foreground">{t('compose.contacts.empty')}</p>
         ) : (
-          <ul id={listId} aria-label="Contacts" className="flex max-h-72 flex-col overflow-y-auto">
+          <ul id={listId} aria-label={t('compose.contacts.title')} className="flex max-h-72 flex-col overflow-y-auto">
             {entries.map((entry) => {
               const already = chosen.has(entry.email)
               const isTicked = already || ticked.has(entry.email)
@@ -107,7 +113,7 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
                     aria-disabled={already}
                     onClick={() => toggle(entry)}
                     className={cn(
-                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-left text-sm outline-none hover:bg-muted focus-visible:bg-muted',
+                      'flex w-full items-center gap-2 rounded-md px-2 py-1.5 text-start text-sm outline-none hover:bg-muted focus-visible:bg-muted',
                       already && 'opacity-60',
                     )}
                   >
@@ -121,14 +127,14 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
                       {isTicked && <CheckIcon className="size-3" />}
                     </span>
                     <span className="flex min-w-0 flex-col">
-                      <span className="truncate font-medium">{entry.name || entry.email}</span>
-                      {entry.name && <span className="truncate text-xs text-muted-foreground">{entry.email}</span>}
+                      <span dir="auto" className="truncate font-medium">{entry.name || entry.email}</span>
+                      {entry.name && <span dir="auto" className="truncate text-xs text-muted-foreground">{entry.email}</span>}
                     </span>
                   </button>
                 </li>
               )
             })}
-            {entries.length === 0 && <li className="px-2 py-1.5 text-sm text-muted-foreground">No matches</li>}
+            {entries.length === 0 && <li className="px-2 py-1.5 text-sm text-muted-foreground">{t('compose.contacts.noMatches')}</li>}
           </ul>
         )}
         <Button
@@ -140,7 +146,7 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
             close(false)
           }}
         >
-          {ticked.size > 1 ? `Add ${ticked.size}` : 'Add'}
+          {ticked.size === 0 ? t('compose.contacts.add') : t('compose.contacts.addCount', { count: ticked.size })}
         </Button>
       </PopoverContent>
     </Popover>

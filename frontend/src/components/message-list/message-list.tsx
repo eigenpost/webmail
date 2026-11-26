@@ -56,6 +56,7 @@ import { usePreference } from '@/hooks/use-preference'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { startMessagesDrag } from '@/lib/drag'
+import { useT } from '@/i18n'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
@@ -251,6 +252,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // Results go to the bottom message. An Undo lives only in its message's
   // action, so a replaced, dismissed or timed-out message takes its Undo with it.
   // `closeNotice` closes this list's last message, if it still shows.
+  const t = useT()
   const notify = useNotify()
   // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
@@ -665,7 +667,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       tone: 'danger',
       text: describeActionError(err),
       startedAt,
-      action: retry && { label: 'Retry', onAction: retry },
+      action: retry && { label: t('list.notices.retry'), onAction: retry },
     })
     if (isUidValidityChanged(err)) reloadStale(gens, fromSearch, [rowFolder])
   }
@@ -691,9 +693,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** The message stays, its Undo busy, until the move back settles. */
   function undoAction(undo: PendingUndo | PendingBulkUndo): NotifyInput['action'] {
     if (undo.type === 'single') {
-      return undo.uidInDestFolder === null ? undefined : { label: 'Undo', onAction: () => handleUndo(undo) }
+      return undo.uidInDestFolder === null ? undefined : { label: t('notices.undo'), onAction: () => handleUndo(undo) }
     }
-    return undo.items.length === 0 ? undefined : { label: 'Undo', onAction: () => handleUndoBulk(undo) }
+    return undo.items.length === 0 ? undefined : { label: t('notices.undo'), onAction: () => handleUndoBulk(undo) }
   }
 
   /** The UIDVALIDITY to send with an action on `rowFolder:uid`: the row's own, else (a
@@ -1044,7 +1046,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       if (key === now.selectedKey) {
         onMessageRemoved?.(next)
       }
-      report({ tone: 'neutral', text: 'Deleted', startedAt })
+      report({ tone: 'neutral', text: t('list.notices.deleted'), startedAt })
       onFoldersChanged?.()
     } catch (err) {
       handleActionError(err, gens, isSearchRow, messageFolder, startedAt)
@@ -1188,9 +1190,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       const again: PendingBulkUndo = { ...bulkUndo, items: retry, succeededCount: retry.length }
       report({
         tone: 'danger',
-        text: `${failedCount} not restored`,
+        text: t('list.notices.notRestored', { count: failedCount }),
         startedAt,
-        action: retry.length === 0 ? undefined : { label: 'Retry', onAction: () => handleUndoBulk(again) },
+        action: retry.length === 0 ? undefined : { label: t('list.notices.retry'), onAction: () => handleUndoBulk(again) },
       })
     }
     onFoldersChanged?.()
@@ -1225,7 +1227,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (targets.length === 0) return
     const startedAt = Date.now()
     if (targets.length > BULK_ACTION_MAX_TARGETS) {
-      report({ tone: 'danger', text: `Max ${BULK_ACTION_MAX_TARGETS} messages`, startedAt })
+      report({ tone: 'danger', text: t('list.notices.maxMessages', { count: BULK_ACTION_MAX_TARGETS }), startedAt })
       return
     }
     setBulkPending(true)
@@ -1330,7 +1332,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   }
 
   function conversationUndoAction(undo: ConversationUndo): NotifyInput['action'] {
-    return { label: 'Undo', onAction: () => handleConversationUndo(undo) }
+    return { label: t('notices.undo'), onAction: () => handleConversationUndo(undo) }
   }
 
   /** Moves exactly what a conversation move moved back to the folder it was read in,
@@ -1389,7 +1391,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       } else {
         reloadList()
       }
-      if (failedCount > 0) report({ tone: 'danger', text: `${failedCount} not restored`, startedAt })
+      if (failedCount > 0) report({ tone: 'danger', text: t('list.notices.notRestored', { count: failedCount }), startedAt })
       onFoldersChanged?.()
     } catch (err) {
       const retry = isUndoTargetGone(err) ? undefined : () => handleConversationUndo(undo)
@@ -1711,7 +1713,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     if (targets.length === 0) return
     const startedAt = Date.now()
     if (targets.length > BULK_ACTION_MAX_TARGETS) {
-      report({ tone: 'danger', text: `Max ${BULK_ACTION_MAX_TARGETS} messages`, startedAt })
+      report({ tone: 'danger', text: t('list.notices.maxMessages', { count: BULK_ACTION_MAX_TARGETS }), startedAt })
       return
     }
     setBulkPending(true)
@@ -1749,7 +1751,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       } else if (bulkUndo) {
         reportMoved(bulkUndo, startedAt, undoNow)
       } else if (kind === 'permanent_delete') {
-        report({ tone: 'neutral', text: 'Deleted', startedAt })
+        report({ tone: 'neutral', text: t('list.notices.deleted'), startedAt })
       }
       if (failed.length === 0) {
         clearSelections()
@@ -1908,7 +1910,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           {
             id: 'read' as const,
             group: 1,
-            label: toolbarIsUnread ? 'Mark as read' : 'Mark as unread',
+            label: toolbarIsUnread ? t('list.actions.markRead') : t('list.actions.markUnread'),
             icon: toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />,
             run: () => void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread'),
           },
@@ -1917,7 +1919,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     {
       id: 'flag',
       group: 1,
-      label: toolbarIsFlagged ? 'Unflag' : 'Flag',
+      label: toolbarIsFlagged ? t('list.actions.unflag') : t('list.actions.flag'),
       icon: toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />,
       run: () => void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag'),
     },
@@ -1926,7 +1928,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           {
             id: 'move' as const,
             group: 2,
-            label: 'Move to',
+            label: t('list.actions.moveTo'),
             icon: <FolderInputIcon />,
             run: () => undefined,
             submenu: moveDestinations.map((candidate) => ({
@@ -1938,13 +1940,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         ]
       : []),
     ...(isViewingTrash
-      ? [{ id: 'restore' as const, group: 2, label: 'Restore', icon: <Undo2Icon />, run: () => requestBulkAction('move', 'INBOX') }]
+      ? [{ id: 'restore' as const, group: 2, label: t('list.actions.restore'), icon: <Undo2Icon className="rtl:-scale-x-100" />, run: () => requestBulkAction('move', 'INBOX') }]
       : specialFolders
         ? [
             {
               id: 'archive' as const,
               group: 2,
-              label: isViewingArchive ? 'Unarchive' : 'Archive',
+              label: isViewingArchive ? t('list.actions.unarchive') : t('list.actions.archive'),
               icon: isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
               run: archiveSelection,
             },
@@ -1955,7 +1957,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           {
             id: 'spam' as const,
             group: 2,
-            label: spamForSelection.kind === 'spam' ? 'Report spam' : 'Not spam',
+            label: spamForSelection.kind === 'spam' ? t('list.actions.reportSpam') : t('list.actions.notSpam'),
             icon: spamForSelection.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
             run: () => void handleBulkAction(spamForSelection.kind, spamForSelection.destFolder),
           },
@@ -1966,14 +1968,14 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           {
             id: 'delete' as const,
             group: 3,
-            label: 'Delete forever…',
+            label: t('list.actions.deleteForever'),
             icon: <Trash2Icon />,
             run: requestPermanentBulkDelete,
             destructive: true,
           },
         ]
       : specialFolders
-        ? [{ id: 'delete' as const, group: 3, label: 'Delete', icon: <Trash2Icon />, run: () => requestBulkAction('delete') }]
+        ? [{ id: 'delete' as const, group: 3, label: t('common.delete'), icon: <Trash2Icon />, run: () => requestBulkAction('delete') }]
         : []),
   ]
 
@@ -2074,10 +2076,10 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           value: candidate.name,
           label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
         }))}
-        spamLabel={(rowFolder) => {
+        spamKind={(rowFolder) => {
           const spam = spamMove(rowFolder)
-          if (spam === null) return canMakeSpamFolder ? 'Report spam' : null
-          return spam.kind === 'spam' ? 'Report spam' : 'Not spam'
+          if (spam === null) return canMakeSpamFolder ? 'spam' : null
+          return spam.kind
         }}
         onRowDragStart={handleRowDragStart}
         onRowDragEnd={() => {

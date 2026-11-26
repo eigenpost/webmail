@@ -37,6 +37,7 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { usePreference } from '@/hooks/use-preference'
+import { useT } from '@/i18n'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { folderMenuGroups, useFolderDialogs } from '@/components/folder-dialogs'
 import { useFolderActions } from '@/hooks/use-folder-actions'
@@ -101,6 +102,7 @@ export function FolderList({
   menu,
   messageDrop,
 }: FolderListProps) {
+  const t = useT()
   const iconOnly = useIconRail()
   // The folder a drag is over: messages land on it; a folder lands before or after it.
   const [over, setOver] = useState<{ name: string; edge?: 'before' | 'after' } | null>(null)
@@ -128,7 +130,7 @@ export function FolderList({
     if (loading) {
       return (
         <div className={cn('flex flex-col gap-2', iconOnly && 'items-center')} role="status">
-          <span className="sr-only">Loading folders…</span>
+          <span className="sr-only">{t('shell.folderList.loading')}</span>
           {Array.from({ length: 5 }).map((_, i) => (
             <Skeleton key={i} className={cn('h-9 shrink-0 rounded-md', iconOnly ? 'w-9' : 'w-full')} />
           ))}
@@ -140,7 +142,7 @@ export function FolderList({
       const code = loadFailureCode(error)
       // A refused password is fixed on the mail screen's own card; no second line here.
       if (code === 'reauth_required') return null
-      const message = code === 'imap_unavailable' ? 'Server unreachable' : 'Something went wrong loading folders.'
+      const message = code === 'imap_unavailable' ? t('shell.folderList.serverUnreachable') : t('shell.folderList.loadFailed')
       // The rail has no room for words: an icon, named for screen readers and on hover.
       if (iconOnly) {
         return (
@@ -159,7 +161,7 @@ export function FolderList({
   }
 
   if (!data || data.length === 0) {
-    return <div className="p-3 text-sm text-muted-foreground">No folders</div>
+    return <div className="p-3 text-sm text-muted-foreground">{t('shell.folderList.empty')}</div>
   }
 
   // \Noselect folders are pure hierarchy nodes, not real mailboxes — e.g.
@@ -172,12 +174,12 @@ export function FolderList({
   const selectableFolders = data.filter((folder) => !folder.attributes.includes('\\Noselect'))
 
   if (selectableFolders.length === 0) {
-    return <div className="p-3 text-sm text-muted-foreground">No folders</div>
+    return <div className="p-3 text-sm text-muted-foreground">{t('shell.folderList.empty')}</div>
   }
 
   return (
     <>
-    <SidebarMenu aria-label="Folders">
+    <SidebarMenu aria-label={t('shell.folderList.label')}>
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
         const role = folderRole(folder.name, folder.attributes)
@@ -190,7 +192,7 @@ export function FolderList({
         const menuGroups: MenuAction[][] = menu
           ? [
               folderHref
-                ? [{ id: 'tab', label: 'Open in new tab', icon: <ExternalLinkIcon />, run: () => window.open(folderHref(folder.name), '_blank', 'noopener') }]
+                ? [{ id: 'tab', label: t('shell.folderList.openInNewTab'), icon: <ExternalLinkIcon />, run: () => window.open(folderHref(folder.name), '_blank', 'noopener') }]
                 : [],
               ...folderMenuGroups(folder, menu.specialFolders, dialogs, pendingFolder === folder.name, {
                 markAllRead: menu.onMarkAllRead,
@@ -246,7 +248,13 @@ export function FolderList({
             <SidebarMenuButton
               isActive={isSelected}
               aria-current={isSelected ? 'true' : undefined}
-              aria-label={unread > 0 ? `${label}, ${unread} ${drafts ? (unread === 1 ? 'draft' : 'drafts') : 'unread'}` : label}
+              aria-label={
+                unread > 0
+                  ? drafts
+                    ? t('shell.folderList.drafts', { folder: label, count: unread })
+                    : t('shell.folderList.unread', { folder: label, count: unread })
+                  : label
+              }
               render={folderHref ? <a href={folderHref(folder.name)} /> : undefined}
               onClick={(event: MouseEvent) => {
                 if (folderHref && (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey)) {
@@ -270,9 +278,9 @@ export function FolderList({
               }}
               className={cn(
                 RAIL_BUTTON,
-                'aria-[current=true]:rounded-l-none aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)]',
+                'aria-[current=true]:rounded-s-none aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)] aria-[current=true]:rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]',
                 !iconOnly && 'compact:not-pointer-coarse:h-8',
-                !iconOnly && unread > 0 && 'pr-10',
+                !iconOnly && unread > 0 && 'pe-10',
                 overHere && overHere.edge === undefined && 'bg-sidebar-accent text-sidebar-accent-foreground',
               )}
             >
@@ -283,7 +291,7 @@ export function FolderList({
               <SidebarMenuBadge
                 aria-hidden="true"
                 className={cn(
-                  'right-1.5 text-xs',
+                  'end-1.5 text-xs',
                   drafts && 'font-normal text-muted-foreground',
                 )}
               >
@@ -295,7 +303,7 @@ export function FolderList({
                 aria-hidden="true"
                 // On the icon's top-right corner, cut out from it by a ring in the rail's colour.
                 className={cn(
-                  'pointer-events-none absolute -top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums ring-2 ring-sidebar',
+                  'pointer-events-none absolute -top-1 end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums ring-2 ring-sidebar',
                   drafts ? 'bg-muted text-muted-foreground' : 'bg-primary font-semibold text-primary-foreground',
                 )}
               >

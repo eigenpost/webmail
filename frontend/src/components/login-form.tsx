@@ -18,24 +18,39 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
+import { useT, type Translate } from '@/i18n'
 import { ApiError, getSession, login, setAccessToken } from '@/lib/api'
 import type { LoginRequest } from '@/lib/api-types'
 import { tooManyAttemptsText } from '@/lib/sign-in-messages'
 
 const initialFormState = { email: '', password: '' }
 
-function loginErrorText(err: unknown): string {
+function loginErrorText(err: unknown, t: Translate): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'invalid_credentials':
-        return 'Wrong email or password.'
+        return t('auth.login.wrongCredentials')
       case 'too_many_attempts':
         return tooManyAttemptsText(err.retryAfterSeconds)
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('auth.errors.serverUnreachable')
     }
   }
-  return 'Sign-in failed'
+  return t('auth.errors.signInFailed')
+}
+
+/** The sentence with the address as a link where the language puts it. */
+function SignInAt({ t, href }: { t: Translate; href: string }) {
+  const [before, after = ''] = t('auth.login.signInAt').split('{{link}}')
+  return (
+    <>
+      {before}
+      <a href={href} className="underline">
+        {href.replace(/^https?:\/\//, '')}
+      </a>
+      {after}
+    </>
+  )
 }
 
 export interface LoginFormProps {
@@ -48,6 +63,7 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
   const navigate = useNavigate()
   const [searchParams] = useSearchParams()
   const formId = useId()
+  const t = useT()
 
   const [form, setForm] = useState(initialFormState)
   const [submitting, setSubmitting] = useState(false)
@@ -78,21 +94,17 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
       navigate(safeReturnTo(searchParams.get('returnTo')), { replace: true })
     } catch (err) {
       if (err instanceof ApiError && err.code === 'wrong_address' && err.signInAt) setSignInAt(err.signInAt)
-      else setErrorMessage(loginErrorText(err))
+      else setErrorMessage(loginErrorText(err, t))
     } finally {
       setSubmitting(false)
     }
   }
 
   return (
-    <AuthShell title="Sign in">
+    <AuthShell title={t('auth.actions.signIn')}>
       {signInAt !== null && (
         <Notice tone="neutral" className="mb-4">
-          This mailbox signs in at{' '}
-          <a href={signInAt} className="underline">
-            {signInAt.replace(/^https?:\/\//, '')}
-          </a>
-          .
+          <SignInAt t={t} href={signInAt} />
         </Notice>
       )}
       {errorMessage && (
@@ -103,7 +115,7 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
 
       <form id={formId} className="flex flex-col gap-3" onSubmit={handleSubmit}>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-email`}>Email</Label>
+          <Label htmlFor={`${formId}-email`}>{t('auth.fields.email')}</Label>
           <Input
             id={`${formId}-email`}
             type="email"
@@ -115,7 +127,7 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
           />
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${formId}-password`}>Password</Label>
+          <Label htmlFor={`${formId}-password`}>{t('auth.fields.password')}</Label>
           <Input
             id={`${formId}-password`}
             type="password"
@@ -128,11 +140,11 @@ export function LoginForm({ initialError = null }: LoginFormProps = {}) {
         </div>
 
         <Button type="submit" disabled={submitting} className="mt-2 w-full">
-          {submitting ? 'Signing in…' : 'Sign in'}
+          {submitting ? t('auth.actions.signingIn') : t('auth.actions.signIn')}
         </Button>
       </form>
       <Link to="/forgot-password" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>
-        Forgot password?
+        {t('auth.login.forgotPassword')}
       </Link>
     </AuthShell>
   )

@@ -5,6 +5,9 @@
     "typescript",
     "oxc"
   ],
+  "jsPlugins": [
+    "./scripts/oxlint-logical-classes.ts"
+  ],
   "rules": {
     "react/rules-of-hooks": "error",
     "react/only-export-components": [
@@ -13,6 +16,9 @@
         "allowConstantExport": true
       }
     ],
-    "react/exhaustive-deps": "error"
+    "react/exhaustive-deps": "error",
+    // Physical classes (ml-, left-, text-left, border-r…) don't mirror for right-to-left
+    // languages; the layout must use logical ones (ms-, start-, text-start, border-e…).
+    "logical/logical-classes": "error"
   }
 }

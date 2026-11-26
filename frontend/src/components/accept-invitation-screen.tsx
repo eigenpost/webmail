@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
+import { useT } from '@/i18n'
 import { acceptInvitation, ApiError, getSession, logout, setAccessToken } from '@/lib/api'
 import { takeLinkToken } from '@/lib/link-token'
 
@@ -24,6 +25,7 @@ export function AcceptInvitationScreen() {
   const [busy, setBusy] = useState(false)
   const [accepted, setAccepted] = useState(false)
   const id = useId()
+  const t = useT()
 
 
   const signedIn = session.status === 'authenticated'
@@ -38,7 +40,7 @@ export function AcceptInvitationScreen() {
     event.preventDefault()
     if (token === null) return
     if (password !== repeat) {
-      setError({ field: 'password', text: "Passwords don't match." })
+      setError({ field: 'password', text: t('auth.errors.passwordsMismatch') })
       return
     }
     setError(null)
@@ -54,9 +56,9 @@ export function AcceptInvitationScreen() {
       const code = err instanceof ApiError ? err.code : undefined
       if (code === 'link_invalid') setGone(true)
       else if (code === 'password_rejected' && err instanceof ApiError) setError({ field: 'password', text: err.message })
-      else if (code === 'address_taken') setError({ field: 'form', text: 'This mailbox already exists.' })
-      else if (code === 'too_many_attempts') setError({ field: 'form', text: 'Too many attempts. Please wait and try again.' })
-      else setError({ field: 'form', text: 'Could not set up the mailbox. Please try again.' })
+      else if (code === 'address_taken') setError({ field: 'form', text: t('auth.invite.addressTaken') })
+      else if (code === 'too_many_attempts') setError({ field: 'form', text: t('auth.errors.tooManyAttemptsWait') })
+      else setError({ field: 'form', text: t('auth.invite.failed') })
     } finally {
       setBusy(false)
     }
@@ -64,23 +66,23 @@ export function AcceptInvitationScreen() {
 
   if (gone) {
     return (
-      <AuthShell title="Invitation">
+      <AuthShell title={t('auth.invite.expiredTitle')}>
         <Notice tone="neutral" className="mb-4">
-          This invitation has expired.
+          {t('auth.invite.expired')}
         </Notice>
         <Link to="/login" className={buttonVariants({ className: 'w-full' })}>
-          Sign in
+          {t('auth.actions.signIn')}
         </Link>
       </AuthShell>
     )
   }
 
   return (
-    <AuthShell title="Choose your password">
+    <AuthShell title={t('auth.invite.title')}>
       <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
         {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-password`}>Password</Label>
+          <Label htmlFor={`${id}-password`}>{t('auth.fields.password')}</Label>
           <Input
             id={`${id}-password`}
             type="password"
@@ -98,7 +100,7 @@ export function AcceptInvitationScreen() {
           )}
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-repeat`}>Repeat password</Label>
+          <Label htmlFor={`${id}-repeat`}>{t('auth.invite.repeatPassword')}</Label>
           <Input
             id={`${id}-repeat`}
             type="password"
@@ -109,7 +111,7 @@ export function AcceptInvitationScreen() {
           />
         </div>
         <Button type="submit" disabled={busy} className="mt-2 w-full">
-          {busy ? 'Setting up…' : 'Create mailbox'}
+          {busy ? t('auth.invite.submitting') : t('auth.invite.submit')}
         </Button>
       </form>
     </AuthShell>

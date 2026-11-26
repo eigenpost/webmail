@@ -7,6 +7,7 @@
 
 import type { MessageStructureHeaders } from '@/lib/api-types'
 import { type Clock, timeOptions } from '@/lib/format-date'
+import { t, type TranslationKey } from '@/i18n'
 
 /** One mailbox from an address header. `name` is empty when the header had none. */
 export interface Address {
@@ -246,7 +247,7 @@ export function forwardSubject(subject: string | undefined): string {
 function senderName(fromHeader: string | undefined): string {
   const first = parseAddressList(fromHeader)[0]
   if (first !== undefined) return first.name || first.email
-  return fromHeader?.trim() || '(unknown sender)'
+  return fromHeader?.trim() || t('compose.reply.unknownSender')
 }
 
 /** A Date header as a time, or null when it can't be read. Comments ("(UTC)") are dropped. */
@@ -258,7 +259,8 @@ function parseDateHeader(dateHeader: string | undefined): Date | null {
   return Number.isNaN(time) ? null : new Date(time)
 }
 
-/** "On {date}, {name} wrote:", or "{name} wrote:" when the date can't be read. */
+/** "On {date}, {name} wrote:", or "{name} wrote:" when the date can't be read, in the sender's
+ * language: it is written into the outgoing mail. */
 export function attributionLine(
   dateHeader: string | undefined,
   fromHeader: string | undefined,
@@ -268,27 +270,28 @@ export function attributionLine(
 ): string {
   const name = senderName(fromHeader)
   const date = parseDateHeader(dateHeader)
-  if (date === null) return `${name} wrote:`
+  if (date === null) return t('compose.reply.attributionNoDate', { name })
   // With no clock the locale's own medium date + short time stands. With a clock the time
   // uses the same options as every other time (format-date.ts), so 12h never pads the hour.
   const formatted = clock
     ? `${new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeZone }).format(date)}, ${new Intl.DateTimeFormat(locale, { ...timeOptions(locale, clock), timeZone }).format(date)}`
     : new Intl.DateTimeFormat(locale, { dateStyle: 'medium', timeStyle: 'short', timeZone }).format(date)
-  return `On ${formatted}, ${name} wrote:`
+  return t('compose.reply.attribution', { date: formatted, name })
 }
 
-/** The header lines that open a forwarded message; absent headers are left out. */
+/** The header lines that open a forwarded message, in the sender's language; absent headers are
+ * left out. */
 export function forwardHeaderBlock(original: ReplyOriginal): string {
-  const lines = ['---------- Forwarded message ----------']
-  const add = (label: string, value: string | undefined) => {
+  const lines = [t('compose.forward.header')]
+  const add = (key: TranslationKey, value: string | undefined) => {
     const trimmed = value?.trim()
-    if (trimmed) lines.push(`${label}: ${trimmed}`)
+    if (trimmed) lines.push(t(key, { value: trimmed }))
   }
-  add('From', original.from)
-  add('Date', original.date)
-  add('Subject', original.subject)
-  add('To', original.to)
-  add('Cc', original.cc)
+  add('compose.forward.from', original.from)
+  add('compose.forward.date', original.date)
+  add('compose.forward.subject', original.subject)
+  add('compose.forward.to', original.to)
+  add('compose.forward.cc', original.cc)
   return lines.join('\n')
 }
 

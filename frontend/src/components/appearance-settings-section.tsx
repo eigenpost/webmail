@@ -1,54 +1,57 @@
 /**
- * Settings → Appearance (spec 020 US1, US2 AS3, research R7, R11, R14), each option a
- * `PreferenceChoiceGroup`, under two sub-headings: "Theme and text" (theme, clock, text size,
+ * Settings → Appearance (spec 020 US1, US2 AS3, research R7, R11, R14): the language select on top,
+ * then each option a `PreferenceChoiceGroup`, under two sub-headings: "Theme and text" (theme, clock, text size,
  * contrast, reduce motion) and "Message list" (density, sender pictures, preview line,
  * reading pane, and "Reset layout" for the pane widths).
  */
 import { useId } from 'react'
 import { Button } from '@/components/ui/button'
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { PreferenceChoiceGroup } from '@/components/preference-choice-group'
-import { ON_OFF, type Choice } from '@/lib/preference-choices'
+import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
 import { usePreferences } from '@/context/preferences-context'
 import { formatCompactTimestamp } from '@/lib/format-date'
+import { preferenceOf } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { brand } from '@/lib/brand'
+import { getLanguage, languages, useT } from '@/i18n'
 
 const THEMES: Array<Choice<'theme'>> = [
-  { value: 'light', label: 'Light' },
-  { value: 'dark', label: 'Dark' },
-  { value: 'system', label: 'System' },
+  choice('light', 'settings.appearance.theme.light'),
+  choice('dark', 'settings.appearance.theme.dark'),
+  choice('system', 'settings.appearance.theme.system'),
 ]
 
 const DENSITIES: Array<Choice<'density'>> = [
-  { value: 'comfortable', label: 'Comfortable' },
-  { value: 'compact', label: 'Compact' },
+  choice('comfortable', 'settings.appearance.density.comfortable'),
+  choice('compact', 'settings.appearance.density.compact'),
 ]
 
 const CLOCKS: Array<Choice<'clock'>> = [
-  { value: 'locale', label: 'Automatic' },
-  { value: '12h', label: '12-hour' },
-  { value: '24h', label: '24-hour' },
+  choice('locale', 'settings.appearance.clock.automatic'),
+  choice('12h', 'settings.appearance.clock.hour12'),
+  choice('24h', 'settings.appearance.clock.hour24'),
 ]
 
 const TEXT_SIZES: Array<Choice<'textSize'>> = [
-  { value: 'small', label: 'Small' },
-  { value: 'default', label: 'Default' },
-  { value: 'large', label: 'Large' },
+  choice('small', 'settings.appearance.textSize.small'),
+  choice('default', 'settings.appearance.textSize.default'),
+  choice('large', 'settings.appearance.textSize.large'),
 ]
 
 const READING_PANES: Array<Choice<'readingPane'>> = [
-  { value: 'right', label: 'Right' },
-  { value: 'off', label: 'Off' },
+  choice('right', 'settings.appearance.readingPane.right'),
+  choice('off', 'settings.appearance.readingPane.off'),
 ]
 
 const CONTRASTS: Array<Choice<'contrast'>> = [
-  { value: 'standard', label: 'Standard' },
-  { value: 'high', label: 'High' },
+  choice('standard', 'settings.appearance.contrast.standard'),
+  choice('high', 'settings.appearance.contrast.high'),
 ]
 
 const MOTIONS: Array<Choice<'reduceMotion'>> = [
-  { value: 'system', label: 'System' },
-  { value: 'always', label: 'Always' },
+  choice('system', 'settings.appearance.reduceMotion.system'),
+  choice('always', 'settings.appearance.reduceMotion.always'),
 ]
 
 /** "Aa" at each text size, relative to the default (not through the global attribute). */
@@ -65,26 +68,70 @@ function sampleTime(clock: Choice<'clock'>['value']): string {
   return formatCompactTimestamp(sample.toISOString(), clock === 'locale' ? undefined : clock)
 }
 
+/**
+ * Each language by its own name, never translated, with `lang` set so a screen reader pronounces
+ * it in that language. Without a choice of the person's own it shows the language in use (from the
+ * address or the browser); picking one keeps it.
+ */
+function LanguageSelect() {
+  const t = useT()
+  const { preferences, setPreference } = usePreferences()
+  const id = useId()
+  const value = preferenceOf(preferences, 'language') || getLanguage()
+
+  return (
+    <div className="flex flex-col gap-2">
+      <label htmlFor={id} className="text-sm font-medium">
+        {t('settings.appearance.language.label')}
+      </label>
+      <Select
+        value={value}
+        onValueChange={(next) => {
+          if (next) setPreference('language', next)
+        }}
+      >
+        <SelectTrigger id={id} className="w-full max-w-60">
+          <SelectValue>
+            {(code: string) => {
+              const language = languages.find((l) => l.code === code)
+              return language && <span lang={language.code}>{language.name}</span>
+            }}
+          </SelectValue>
+        </SelectTrigger>
+        <SelectContent>
+          {languages.map((language) => (
+            <SelectItem key={language.code} value={language.code} lang={language.code}>
+              {language.name}
+            </SelectItem>
+          ))}
+        </SelectContent>
+      </Select>
+    </div>
+  )
+}
+
 export function AppearanceSettingsSection() {
+  const t = useT()
   const { preferences, resetLayout } = usePreferences()
   const resetId = useId()
   const layoutSet = preferences.sidebarWidth !== undefined || preferences.listWidth !== undefined
 
   return (
     <div className="flex max-w-xl flex-col gap-8">
-      <h2 className="text-lg font-semibold">Appearance</h2>
+      <h2 className="text-lg font-semibold">{t('settings.section.appearance')}</h2>
+      <LanguageSelect />
       <section className="flex flex-col gap-6">
-        <h3 className="text-sm font-semibold">Theme and text</h3>
+        <h3 className="text-sm font-semibold">{t('settings.appearance.themeAndText')}</h3>
         <PreferenceChoiceGroup
           field="theme"
-          label="Theme"
-          description="Light, dark, or follow your device."
+          label={t('settings.appearance.theme.label')}
+          description={t('settings.appearance.theme.description')}
           choices={THEMES}
         />
         <PreferenceChoiceGroup
           field="clock"
-          label="Clock"
-          description="How times are shown everywhere."
+          label={t('settings.appearance.clock.label')}
+          description={t('settings.appearance.clock.description')}
           choices={CLOCKS}
           choiceExtraEm={3.5}
           renderChoice={(choice) => (
@@ -97,14 +144,14 @@ export function AppearanceSettingsSection() {
         />
         <PreferenceChoiceGroup
           field="textSize"
-          label="Text size"
-          description={`Size of text across ${brand.name}. Emails keep their own sizes.`}
+          label={t('settings.appearance.textSize.label')}
+          description={t('settings.appearance.textSize.description', { brand: brand.name })}
           choices={TEXT_SIZES}
           choiceExtraEm={1.75}
           renderChoice={(choice) => (
             <>
               <span aria-hidden="true" className={cn('leading-none', TEXT_SIZE_SAMPLE[choice.value])}>
-                Aa
+                {t('settings.appearance.textSize.sample')}
               </span>
               {choice.label}
             </>
@@ -112,49 +159,49 @@ export function AppearanceSettingsSection() {
         />
         <PreferenceChoiceGroup
           field="contrast"
-          label="Contrast"
-          description="Darker secondary text and borders."
+          label={t('settings.appearance.contrast.label')}
+          description={t('settings.appearance.contrast.description')}
           choices={CONTRASTS}
         />
         <PreferenceChoiceGroup
           field="reduceMotion"
-          label="Reduce motion"
-          description="Turn off animations, even if your device allows them."
+          label={t('settings.appearance.reduceMotion.label')}
+          description={t('settings.appearance.reduceMotion.description')}
           choices={MOTIONS}
         />
       </section>
       <section className="flex flex-col gap-6">
-        <h3 className="text-sm font-semibold">Message list</h3>
+        <h3 className="text-sm font-semibold">{t('settings.appearance.messageList')}</h3>
         <PreferenceChoiceGroup
           field="density"
-          label="Density"
-          description="How much space the message list uses."
+          label={t('settings.appearance.density.label')}
+          description={t('settings.appearance.density.description')}
           choices={DENSITIES}
         />
         <PreferenceChoiceGroup
           field="senderPictures"
-          label="Sender pictures"
-          description="Show the sender's initials beside each message."
+          label={t('settings.appearance.senderPictures.label')}
+          description={t('settings.appearance.senderPictures.description')}
           choices={ON_OFF}
         />
         <PreferenceChoiceGroup
           field="previewLine"
-          label="Preview line"
-          description="Show the first words of each message in the list."
+          label={t('settings.appearance.previewLine.label')}
+          description={t('settings.appearance.previewLine.description')}
           choices={ON_OFF}
         />
         <PreferenceChoiceGroup
           field="readingPane"
-          label="Reading pane"
-          description="Open messages next to the list, or on their own."
+          label={t('settings.appearance.readingPane.label')}
+          description={t('settings.appearance.readingPane.description')}
           choices={READING_PANES}
         />
         <div className="flex flex-col items-start gap-2">
           <Button variant="outline" disabled={!layoutSet} onClick={resetLayout} aria-describedby={resetId}>
-            Reset layout
+            {t('settings.appearance.resetLayout.label')}
           </Button>
           <p id={resetId} className="text-xs text-muted-foreground">
-            Return the folder and message list widths to their defaults.
+            {t('settings.appearance.resetLayout.description')}
           </p>
         </div>
       </section>

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PenSquareIcon } from 'lucide-react'
+import { useDirection } from '@base-ui/react/direction-provider'
 import {
   
   Navigate,
@@ -79,6 +80,7 @@ import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
 import { setInboxUnread } from '@/lib/tab-badge'
+import { t, useT } from '@/i18n'
 
 /** The message pane's floor next to the list (spec 020 contracts/ui.md). */
 const MESSAGE_PANE_MIN = 384
@@ -122,8 +124,9 @@ interface WidthOverride {
 function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
   const { state } = useSidebar()
   const layoutMode = useLayoutMode()
+  const t = useT()
   if (state !== 'expanded' || layoutMode === 'phone') return null
-  return <ResizeHandle aria-label="Resize folders" {...props} />
+  return <ResizeHandle aria-label={t('shell.mailbox.resizeFolders')} {...props} />
 }
 
 /**
@@ -172,6 +175,7 @@ function MailboxView({
   route: MailRoute
   accounts: AccountListItem[] | null
 }) {
+  const t = useT()
   const { mailDown, setMailDown } = useMailConnection()
 
   // Request outcomes for this account mark its mail server down or up (013); other
@@ -302,7 +306,7 @@ function MailboxView({
     setSelectedMessage(null)
     selectedRef.current = null
     if (urlUidValidity === null) {
-      setMissingMessage(MESSAGE_NOT_FOUND)
+      setMissingMessage(messageNotFound())
       return
     }
     const listed = orderRef.current.find((row) => keyOf(row) === key && row.uidValidity === urlUidValidity)
@@ -330,7 +334,7 @@ function MailboxView({
         if (uidValidity !== urlUidValidity || !message) {
           setSelectedMessage(null)
           selectedRef.current = null
-          setMissingMessage(MESSAGE_NOT_FOUND)
+          setMissingMessage(messageNotFound())
           return
         }
         const row: ListRow = { folder: urlFolder, message, uidValidity }
@@ -525,7 +529,7 @@ function MailboxView({
       const saving = handle && dirtyCompose.has(session.id) ? handle.flush() : Promise.resolve(true)
       void saving.then((saved) => {
         if (saved) closeSession(session.id)
-        else notify({ tone: 'danger', text: 'Draft not saved' })
+        else notify({ tone: 'danger', text: draftNotSaved() })
       })
     }
     if (historyRef.current.composing) pushComposeEntry()
@@ -641,7 +645,7 @@ function MailboxView({
         .then((values) => openCompose(values))
         .catch((err: unknown) => {
           console.warn('Opening the draft failed', err)
-          notify({ tone: 'danger', text: "Couldn't open the draft" })
+          notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
         })
     })
   }
@@ -709,7 +713,7 @@ function MailboxView({
     },
     onServer: (reachable) => setMailDown(!reachable),
     onFolderGone: () => {
-      setFolderNotice(`Folder "${selectedFolder}" not found`)
+      setFolderNotice(t('shell.mailbox.folderNotFound', { folder: selectedFolder }))
       // Back to the inbox, in place of the folder that is gone.
       go(mailPath(accountId, inboxFolder?.name ?? 'INBOX'), true)
       refetchFolders()
@@ -748,7 +752,7 @@ function MailboxView({
     }
     void compose.flush().then((saved) => {
       if (saved) action()
-      else notify({ tone: 'danger', text: 'Draft not saved' })
+      else notify({ tone: 'danger', text: draftNotSaved() })
     })
   }
 
@@ -771,7 +775,7 @@ function MailboxView({
     }
     void flushAllCompose().then((saved) => {
       if (!saved) {
-        notify({ tone: 'danger', text: 'Draft not saved' })
+        notify({ tone: 'danger', text: draftNotSaved() })
         return
       }
       closeCompose()
@@ -960,18 +964,18 @@ function MailboxView({
     const drafts = folders?.find((folder) => folderRole(folder.name, folder.attributes) === 'drafts')
     notify({
       tone: 'neutral',
-      text: 'Saved to Drafts',
+      text: t('shell.mailbox.savedToDrafts'),
       action:
         drafts === undefined
           ? undefined
           : {
-              label: 'Open',
+              label: t('shell.mailbox.open'),
               onAction: () => {
                 loadDraft(accountId, drafts.name, uid, undefined)
                   .then((values) => openCompose(values))
                   .catch((err: unknown) => {
                     console.warn('Opening the draft failed', err)
-                    notify({ tone: 'danger', text: "Couldn't open the draft" })
+                    notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
                   })
               },
             },
@@ -992,10 +996,10 @@ function MailboxView({
     const drafts = folders?.find((folder) => folderRole(folder.name, folder.attributes) === 'drafts')
     notify({
       tone: 'neutral',
-      text: 'Draft discarded',
+      text: t('shell.mailbox.draftDiscarded'),
       duration: DEFAULT_NOTICE_MS,
       action: {
-        label: 'Undo',
+        label: t('notices.undo'),
         onAction: () => {
           undone = true
           window.clearTimeout(timer)
@@ -1004,7 +1008,7 @@ function MailboxView({
             .then((values) => openCompose(values))
             .catch((err: unknown) => {
               console.warn('Opening the draft failed', err)
-              notify({ tone: 'danger', text: "Couldn't open the draft" })
+              notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
             })
         },
       },
@@ -1024,7 +1028,7 @@ function MailboxView({
     }
     void handle.flush().then((saved) => {
       if (!saved) {
-        notify({ tone: 'danger', text: 'Draft not saved' })
+        notify({ tone: 'danger', text: draftNotSaved() })
         return
       }
       closeSession(id)
@@ -1093,7 +1097,7 @@ function MailboxView({
       return
     }
     if (sessions.length >= MAX_COMPOSE) {
-      notify({ tone: 'neutral', text: 'Close a draft to open another' })
+      notify({ tone: 'neutral', text: t('shell.mailbox.composeLimit') })
       return
     }
     setSessions((prev) => [...prev, session])
@@ -1371,6 +1375,12 @@ function MailboxView({
     null,
   )
   const mainSize = useElementSize(mainElement)
+  // The tiles are laid out from the reading start: a rect's `left` is its distance from
+  // the pane's start edge, and the pointer is measured the same way. In right to left that
+  // edge is the pane's right one, so a rect is mirrored only when it is put on screen.
+  const rtl = useDirection() === 'rtl'
+  const onScreen = <R extends Rect | null>(rect: R): R =>
+    rect === null || !rtl ? rect : { ...rect, left: mainSize.width - rect.left - rect.width }
   const tiling = composing && !singlePane
   const openComposes = sessions.filter((session) => !session.minimised)
   const maximisedCompose = openComposes.find((session) => session.maximised) ?? null
@@ -1410,7 +1420,7 @@ function MailboxView({
   function inPane(clientX: number, clientY: number): { x: number; y: number } | null {
     if (mainElement === null) return null
     const box = mainElement.getBoundingClientRect()
-    return { x: clientX - box.left, y: clientY - box.top }
+    return { x: rtl ? box.right - clientX : clientX - box.left, y: clientY - box.top }
   }
 
   /** The tile under a pointer at (`clientX`, `clientY`) and the zone of it, if any. */
@@ -1426,8 +1436,11 @@ function MailboxView({
     return null
   }
 
-  /** The nearest tile from `owner`'s in `direction`, by their centres. */
-  function tileToward(owner: TileOwner, direction: 'left' | 'right' | 'up' | 'down'): TileOwner | null {
+  /** The nearest tile from `owner`'s in `direction` on screen, by their centres. */
+  function tileToward(owner: TileOwner, onScreenDirection: 'left' | 'right' | 'up' | 'down'): TileOwner | null {
+    // Tiles are measured from the start edge, which is on the right in right to left.
+    const direction =
+      rtl && onScreenDirection === 'left' ? 'right' : rtl && onScreenDirection === 'right' ? 'left' : onScreenDirection
     const from = tileOf(owner)
     if (from === null) return null
     const cx = from.left + from.width / 2
@@ -1461,7 +1474,7 @@ function MailboxView({
     !singlePane && hasOpenMessage && mainSize.width > 0
       ? { left: 0, top: 0, width: mainSize.width, height: mainSize.height }
       : null
-  useTileMotion(messageTileRef, messageTile ?? messageFill, !resizingTiles, messageTile !== null)
+  useTileMotion(messageTileRef, onScreen(messageTile ?? messageFill), !resizingTiles, messageTile !== null)
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
@@ -1482,7 +1495,7 @@ function MailboxView({
   const listShown = !singlePane || pane === 'list'
   const mainShown = !singlePane || pane !== 'list'
   // The list's Menu (phones); the message view has Back instead.
-  const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label="Menu" /> : undefined
+  const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label={t('shell.mailbox.menu')} /> : undefined
   // Phones have no rail: Compose floats over the list pane.
   const floatingCompose = layoutMode === 'phone' && pane === 'list'
 
@@ -1594,7 +1607,7 @@ function MailboxView({
               inert={!listShown}
               className={cn(
                 'relative flex min-h-0 min-w-0 flex-col',
-                singlePane ? 'col-start-1 row-start-1' : 'border-r',
+                singlePane ? 'col-start-1 row-start-1' : 'border-e',
                 !listShown && 'invisible',
               )}
             >
@@ -1623,7 +1636,7 @@ function MailboxView({
                     <AutoReplyNotice accountId={accountId} onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
                     {folderNotice && (
                       <div role="status" className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
-                        <span className="min-w-0 pl-1 wrap-break-word">{folderNotice}</span>
+                        <span className="min-w-0 ps-1 wrap-break-word">{folderNotice}</span>
                         <Button
                           type="button"
                           variant="ghost"
@@ -1631,7 +1644,7 @@ function MailboxView({
                           onClick={() => setFolderNotice(null)}
                           className="shrink-0 text-muted-foreground hover:text-foreground"
                         >
-                          Dismiss
+                          {t('shell.mailbox.dismiss')}
                         </Button>
                       </div>
                     )}
@@ -1645,7 +1658,7 @@ function MailboxView({
               </div>
               {!singlePane && (
                 <ResizeHandle
-                  aria-label="Resize message list"
+                  aria-label={t('shell.mailbox.resizeList')}
                   value={listWidth}
                   min={listBounds.min}
                   max={listMax}
@@ -1655,7 +1668,7 @@ function MailboxView({
                     setListOverride(null)
                     setPreference('listWidth', px)
                   }}
-                  className="absolute inset-y-0 right-0 mx-0 translate-x-1/2"
+                  className="absolute inset-y-0 end-0 mx-0 translate-x-1/2 rtl:-translate-x-1/2"
                 />
               )}
             </section>
@@ -1672,7 +1685,7 @@ function MailboxView({
             >
               <div
                 ref={messageTileRef}
-                style={messageTile ? { position: 'absolute', ...messageTile } : undefined}
+                style={messageTile ? { position: 'absolute', ...onScreen(messageTile) } : undefined}
                 className={cn(
                   'min-h-0 flex-1',
                   (composeFillsPane || (tiling && messageTile === null)) && 'hidden',
@@ -1767,7 +1780,13 @@ function MailboxView({
               </div>
               {(carry === null ? laid.splits : []).map((split) => {
                 const across = split.axis === 'y'
-                const edge = across ? split.region.top + split.size : split.region.left + split.size
+                const region = onScreen(split.region)
+                // The line between the two sides, from the pane's top or its left edge on screen.
+                const edge = across
+                  ? split.region.top + split.size + TILE_GAP / 2
+                  : rtl
+                    ? mainSize.width - (split.region.left + split.size + TILE_GAP / 2)
+                    : split.region.left + split.size + TILE_GAP / 2
                 const resize = (px: number, done: boolean) => {
                   setResizingTiles(!done)
                   if (tree !== null && split.available > 0) setTileTree(setRatio(tree, split.path, px / split.available))
@@ -1775,7 +1794,7 @@ function MailboxView({
                 return (
                   <ResizeHandle
                     key={`split-${split.path.join('')}`}
-                    aria-label="Resize tiles"
+                    aria-label={t('shell.mailbox.resizeTiles')}
                     orientation={across ? 'horizontal' : 'vertical'}
                     value={split.size}
                     min={Math.min(MIN_TILE, split.available / 2)}
@@ -1785,8 +1804,8 @@ function MailboxView({
                     onCommit={(px) => resize(px, true)}
                     style={
                       across
-                        ? { top: edge + TILE_GAP / 2, left: split.region.left, width: split.region.width, zIndex: 900 }
-                        : { left: edge + TILE_GAP / 2, top: split.region.top, height: split.region.height, zIndex: 900 }
+                        ? { top: edge, left: region.left, width: region.width, zIndex: 900 }
+                        : { left: edge, top: region.top, height: region.height, zIndex: 900 }
                     }
                     className="absolute"
                   />
@@ -1795,7 +1814,7 @@ function MailboxView({
               {carrySlot !== null && (
                 <div
                   aria-hidden="true"
-                  style={carrySlot}
+                  style={onScreen(carrySlot)}
                   className="pointer-events-none absolute rounded-lg border-2 border-dashed border-ring bg-muted/40"
                 />
               )}
@@ -1803,7 +1822,7 @@ function MailboxView({
                   a draft survives the width crossing 1024 px (specs/021 R9). */}
               {sessions.map((session) => {
                 const summary = composeSummaries[session.id]
-                const title = summary?.title ?? 'New message'
+                const title = summary?.title ?? t('shell.mailbox.newMessage')
                 return (
                   <ComposeWindow
                     key={session.id}
@@ -1811,9 +1830,9 @@ function MailboxView({
                     hiddenInPane={singlePane && session.id !== frontCompose?.id}
                     title={title}
                     status={summary?.status}
-                    tile={carry?.id === session.id ? ghostRect : tileOf(session.id)}
+                    tile={onScreen(carry?.id === session.id ? ghostRect : tileOf(session.id))}
                     ghost={carry?.id === session.id}
-                    bar={barOf(session.id)}
+                    bar={onScreen(barOf(session.id))}
                     minimised={session.minimised}
                     maximised={session.maximised}
                     animate={!resizingTiles && carry?.id !== session.id}
@@ -1905,14 +1924,14 @@ function MailboxView({
                     type="button"
                     size="icon"
                     onClick={handleCompose}
-                    aria-label="Compose"
-                    className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
+                    aria-label={t('shell.mailbox.compose')}
+                    className="fixed end-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
                   />
                 }
               >
                 <PenSquareIcon className="size-6" />
               </TooltipTrigger>
-              <TooltipContent side="left">Compose</TooltipContent>
+              <TooltipContent side="inline-start">{t('shell.mailbox.compose')}</TooltipContent>
             </Tooltip>
           )}
           <NoticeSlot />
@@ -1929,7 +1948,7 @@ function MailboxView({
  * yet refreshed after new mail) is raised to them. */
 function positionLabel(index: number, total: number | undefined, loaded: number): string | undefined {
   if (index === -1 || total === undefined) return undefined
-  return `${index + 1} of ${Math.max(total, loaded)}`
+  return t('shell.mailbox.position', { index: index + 1, total: Math.max(total, loaded) })
 }
 
 
@@ -1974,13 +1993,20 @@ function entryOf(state: unknown): HistoryEntry | null {
   return entry.pane === undefined && entry.listBelow === undefined ? null : entry
 }
 
-const MESSAGE_NOT_FOUND = 'Message not found'
+// Outside the component, so effects can say these without depending on the component's `t`.
+function messageNotFound(): string {
+  return t('shell.mailbox.messageNotFound')
+}
+
+function draftNotSaved(): string {
+  return t('shell.mailbox.draftNotSaved')
+}
 
 /** What the pane says when the message in the URL couldn't be looked up. */
 function openErrorText(err: unknown): string {
-  if (err instanceof ApiError && err.code === 'not_found') return MESSAGE_NOT_FOUND
-  if (err instanceof ApiError && err.code === 'imap_unavailable') return 'Server unreachable'
-  return 'Message not loaded'
+  if (err instanceof ApiError && err.code === 'not_found') return messageNotFound()
+  if (err instanceof ApiError && err.code === 'imap_unavailable') return t('shell.mailbox.serverUnreachable')
+  return t('shell.mailbox.messageNotLoaded')
 }
 
 /** The row to open after `key` leaves the list: the first row after it in

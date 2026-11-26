@@ -37,6 +37,7 @@ import { ContactsSettingsSection } from '@/components/contacts-settings-section'
 import { SecuritySettings } from '@/components/security-settings'
 import { buttonVariants } from '@/components/ui/button'
 import { useSession } from '@/hooks/use-session'
+import { useT, type TranslationKey } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 type SettingsTab =
@@ -52,27 +53,29 @@ export function SettingsView() {
   const requested = accountId !== undefined ? 'accounts' : section
   const currentTabRef = useRef<HTMLAnchorElement>(null)
 
-  const tabs: Array<{ id: SettingsTab; label: string }> = [
-    { id: 'appearance', label: 'Appearance' },
-    { id: 'reading', label: 'Reading' },
-    { id: 'actions', label: 'Actions' },
-    { id: 'accounts', label: 'Accounts' },
-    { id: 'signatures', label: 'Signatures' },
-    { id: 'auto-reply', label: 'Auto-reply' },
-    { id: 'filters', label: 'Filters' },
-    { id: 'folders', label: 'Folders' },
-    { id: 'notifications', label: 'Notifications' },
-    { id: 'contacts', label: 'Contacts' },
-    { id: 'trusted-senders', label: 'Trusted senders' },
-    { id: 'security', label: 'Security' },
+  const t = useT()
+
+  const tabs: Array<{ id: SettingsTab; label: TranslationKey }> = [
+    { id: 'appearance', label: 'settings.section.appearance' },
+    { id: 'reading', label: 'settings.section.reading' },
+    { id: 'actions', label: 'settings.section.actions' },
+    { id: 'accounts', label: 'settings.section.accounts' },
+    { id: 'signatures', label: 'settings.section.signatures' },
+    { id: 'auto-reply', label: 'settings.section.autoReply' },
+    { id: 'filters', label: 'settings.section.filters' },
+    { id: 'folders', label: 'settings.section.folders' },
+    { id: 'notifications', label: 'settings.section.notifications' },
+    { id: 'contacts', label: 'settings.section.contacts' },
+    { id: 'trusted-senders', label: 'settings.section.trustedSenders' },
+    { id: 'security', label: 'settings.section.security' },
     ...(isAdministrator
       ? [
-          { id: 'invitations' as const, label: 'Invitations' },
-          { id: 'recovery' as const, label: 'Recovery' },
+          { id: 'invitations' as const, label: 'settings.section.invitations' as const },
+          { id: 'recovery' as const, label: 'settings.section.recovery' as const },
         ]
       : []),
   ]
-  const tab = tabs.find((t) => t.id === requested)?.id
+  const tab = tabs.find((item) => item.id === requested)?.id
 
   // The open section's tab stays in view in the phone's sideways row.
   useEffect(() => {
@@ -85,32 +88,32 @@ export function SettingsView() {
     <div className="flex h-app flex-col">
       <header className="flex items-center gap-3 border-b p-4">
         <Link to="/" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
-          <ArrowLeftIcon />
-          Back to Mail
+          <ArrowLeftIcon className="rtl:-scale-x-100" />
+          {t('settings.view.back')}
         </Link>
-        <h1 className="text-2xl font-semibold">Settings</h1>
+        <h1 className="text-2xl font-semibold">{t('settings.view.title')}</h1>
       </header>
 
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Below 768 px the sections are one row that scrolls sideways. */}
         <nav
-          className="shrink-0 overflow-x-auto border-b p-2 md:w-48 md:overflow-x-visible md:border-r md:border-b-0 md:p-3"
-          aria-label="Settings sections"
+          className="shrink-0 overflow-x-auto border-b p-2 md:w-max md:min-w-48 md:max-w-64 md:overflow-x-visible md:border-e md:border-b-0 md:p-3"
+          aria-label={t('settings.view.sections')}
         >
           <ul className="flex gap-0.5 md:flex-col">
-            {tabs.map((t) => (
-              <li key={t.id} className="shrink-0">
+            {tabs.map((item) => (
+              <li key={item.id} className="shrink-0">
                 <Link
-                  ref={tab === t.id ? currentTabRef : undefined}
-                  to={`/settings/${t.id}`}
-                  aria-current={tab === t.id ? 'page' : undefined}
+                  ref={tab === item.id ? currentTabRef : undefined}
+                  to={`/settings/${item.id}`}
+                  aria-current={tab === item.id ? 'page' : undefined}
                   className={cn(
-                    'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm whitespace-nowrap hover:bg-muted',
-                    tab === t.id &&
-                      'rounded-l-none bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)]',
+                    'block w-full rounded-lg px-2.5 py-1.5 text-start text-sm whitespace-nowrap hover:bg-muted md:whitespace-normal',
+                    tab === item.id &&
+                      'rounded-s-none bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)] rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]',
                   )}
                 >
-                  {t.label}
+                  {t(item.label)}
                 </Link>
               </li>
             ))}

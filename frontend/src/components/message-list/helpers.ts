@@ -1,4 +1,5 @@
 /** Pure helpers shared by the `message-list/` modules. */
+import { t } from '@/i18n'
 import { ApiError, bulkMessageAction } from '@/lib/api'
 import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult } from '@/lib/api-types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
@@ -17,20 +18,20 @@ export function describeActionError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('list.errors.serverUnreachable')
       case 'reauth_required':
-        return 'Password changed'
+        return t('list.errors.passwordChanged')
       case 'not_found':
-        return 'Message not found'
+        return t('list.errors.messageNotFound')
       case 'uid_validity_changed':
-        return 'Folder changed'
+        return t('list.errors.folderChanged')
       default:
-        return err.message || 'Something went wrong performing that action'
+        return err.message || t('list.errors.actionFailed')
     }
   }
   // `fetch` got no answer (offline, Imapio down): its own message reads "Failed to fetch".
-  if (err instanceof TypeError) return 'Server unreachable'
-  return err instanceof Error ? err.message : 'Something went wrong performing that action'
+  if (err instanceof TypeError) return t('list.errors.serverUnreachable')
+  return err instanceof Error ? err.message : t('list.errors.actionFailed')
 }
 
 /** Distinct-per-`ApiErrorCode` copy for a failed search request. */
@@ -38,16 +39,16 @@ export function describeSearchError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('list.errors.serverUnreachable')
       case 'reauth_required':
-        return 'Password changed'
+        return t('list.errors.passwordChanged')
       case 'unsupported_extension':
-        return 'Search is not supported by this mail server.'
+        return t('list.errors.searchUnsupported')
       default:
-        return err.message || 'Something went wrong searching your messages.'
+        return err.message || t('list.errors.searchFailed')
     }
   }
-  return err instanceof Error ? err.message : 'Something went wrong searching your messages.'
+  return err instanceof Error ? err.message : t('list.errors.searchFailed')
 }
 
 /** Sent/Drafts hold copies of messages *you* authored — never a folder a person
@@ -142,29 +143,34 @@ export function describeMessagesMoved(
   count: number,
   unrestorable: number,
 ): string {
-  const verb = kind === 'bulk_moved' ? 'moved' : 'deleted'
-  const base = `${count} message${count === 1 ? '' : 's'} ${verb}`
-  return unrestorable > 0 ? `${base}, ${unrestorable} can't be undone` : base
+  if (kind === 'bulk_moved') {
+    return unrestorable > 0
+      ? t('list.notices.messagesMovedSomeKept', { count, unrestorable })
+      : t('list.notices.messagesMoved', { count })
+  }
+  return unrestorable > 0
+    ? t('list.notices.messagesDeletedSomeKept', { count, unrestorable })
+    : t('list.notices.messagesDeleted', { count })
 }
 
 /** A move's notice when the server didn't say where the message went, so there is
  * nothing to move back. */
 export function cantUndo(text: string): string {
-  return `${text}. Can't undo on this server`
+  return t('list.notices.cantUndo', { text })
 }
 
 /** The bottom message after one message moved, from the list or the reading pane. */
 export function describeMove(kind: MoveKind, destFolder: string): string {
-  if (kind === 'archived') return 'Archived'
-  if (kind === 'unarchived' || kind === 'not_spam') return 'Moved to Inbox'
-  if (kind === 'spam') return 'Marked as spam'
-  if (kind === 'moved') return `Moved to ${displayFolderName(destFolder)}`
-  return 'Deleted'
+  if (kind === 'archived') return t('list.notices.archived')
+  if (kind === 'unarchived' || kind === 'not_spam') return t('list.notices.movedToInbox')
+  if (kind === 'spam') return t('list.notices.markedSpam')
+  if (kind === 'moved') return t('list.notices.movedTo', { folder: displayFolderName(destFolder) })
+  return t('list.notices.deleted')
 }
 
 /** The bottom message when some targets of a bulk action failed. */
 export function describeBulkFailures(kind: BulkActionKind, failedCount: number): string {
-  if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return `${failedCount} not moved`
-  if (kind === 'delete' || kind === 'permanent_delete') return `${failedCount} not deleted`
-  return `${failedCount} not updated`
+  if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return t('list.notices.notMoved', { count: failedCount })
+  if (kind === 'delete' || kind === 'permanent_delete') return t('list.notices.notDeleted', { count: failedCount })
+  return t('list.notices.notUpdated', { count: failedCount })
 }

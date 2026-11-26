@@ -11,8 +11,10 @@ import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { accountAddress } from '@/lib/account-address'
+import { useT } from '@/i18n'
 
 export function FilterSettingsSection() {
+  const t = useT()
   const { activeAccountId } = useSession()
   const { data: accounts, error: accountsError } = useAccounts()
   const [pickedAccountId, setPickedAccountId] = useState<string | null>(null)
@@ -27,13 +29,13 @@ export function FilterSettingsSection() {
   return (
     <div className="flex flex-col gap-4">
       <header className="flex flex-col gap-0.5">
-        <h2 className="text-lg font-semibold">Filters</h2>
-        <p className="text-xs text-muted-foreground">Rules the mail server runs on new mail.</p>
+        <h2 className="text-lg font-semibold">{t('settings.section.filters')}</h2>
+        <p className="text-xs text-muted-foreground">{t('settings.filters.description')}</p>
       </header>
 
       {accounts && accounts.length > 1 && (
         <div className="flex max-w-lg flex-col gap-1.5">
-          <Label htmlFor={`${formId}-account`}>Account</Label>
+          <Label htmlFor={`${formId}-account`}>{t('settings.shared.account')}</Label>
           <Select
             value={accountId}
             onValueChange={(value) => {

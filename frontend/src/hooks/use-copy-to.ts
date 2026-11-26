@@ -8,23 +8,24 @@ import type { PaneAction } from '@/components/pane-action'
 import { ApiError, copyMessage, isUidValidityChanged } from '@/lib/api'
 import type { Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, type FolderRole } from '@/lib/folder-role'
+import { t } from '@/i18n'
 
 function describeCopyError(err: unknown): string {
   if (err instanceof ApiError) {
     switch (err.code) {
       case 'imap_unavailable':
-        return 'Server unreachable'
+        return t('shell.copyTo.serverUnreachable')
       case 'reauth_required':
-        return 'Password changed'
+        return t('shell.copyTo.passwordChanged')
       case 'not_found':
-        return 'Message not found'
+        return t('shell.copyTo.messageNotFound')
       case 'uid_validity_changed':
-        return 'Folder changed'
+        return t('shell.copyTo.folderChanged')
       default:
-        return err.message || "Couldn't copy this message"
+        return err.message || t('shell.copyTo.failed')
     }
   }
-  return "Couldn't copy this message"
+  return t('shell.copyTo.failed')
 }
 
 const NO_COPY_ROLES = new Set<FolderRole | null>(['sent', 'drafts', 'trash', 'junk'])
@@ -66,7 +67,7 @@ export function useCopyTo({
     const label = destinations.find((candidate) => candidate.value === destFolder)?.label ?? destFolder
     try {
       await copyMessage(accountId, folder, uid, destFolder, uidValidity)
-      notify({ tone: 'success', text: `Copied to ${label}`, startedAt })
+      notify({ tone: 'success', text: t('shell.copyTo.copied', { folder: label }), startedAt })
     } catch (err) {
       notify({ tone: 'danger', text: describeCopyError(err), startedAt })
       if (isUidValidityChanged(err)) onUidValidityChanged?.()
@@ -76,7 +77,7 @@ export function useCopyTo({
   return {
     kind: 'folders',
     id: 'copy',
-    label: 'Copy to',
+    label: t('shell.copyTo.label'),
     icon,
     disabled,
     destinations,

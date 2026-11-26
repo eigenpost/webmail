@@ -26,7 +26,7 @@ import { useNotify } from '@/context/notify-context'
 import { deleteAll, isUidValidityChanged, moveUids } from '@/lib/api'
 import type { Folder, MovedUids, SpecialFolders } from '@/lib/api-types'
 import { folderDisplayName, folderEmpties, folderRole } from '@/lib/folder-role'
-import { formatCount, formatMessages } from '@/lib/format-count'
+import { useT } from '@/i18n'
 import { describeActionError } from '@/components/message-list/helpers'
 
 export interface DeleteAllDialogProps {
@@ -56,6 +56,7 @@ export function DeleteAllDialog({
   onFoldersChanged,
   focusAfterDeleted,
 }: DeleteAllDialogProps) {
+  const t = useT()
   const notify = useNotify()
   const [pending, setPending] = useState(false)
   const [error, setError] = useState<string | null>(null)
@@ -76,7 +77,7 @@ export function DeleteAllDialog({
   const name = folderDisplayName(target.name, folderRole(target.name, target.attributes))
   const empties = folderEmpties(target, specialFolders)
   const permanent = empties || !specialFolders?.trash
-  const count = formatMessages(target.exists)
+  const count = target.exists
 
   function handleOpenChange(next: boolean) {
     if (pending) return
@@ -97,9 +98,9 @@ export function DeleteAllDialog({
       if (stale) onFoldersChanged?.()
       notify({
         tone: 'danger',
-        text: 'Not moved back',
+        text: t('shell.deleteAllDialog.notMovedBack'),
         startedAt,
-        action: stale ? undefined : { label: 'Retry', onAction: () => undo(moved, folderName) },
+        action: stale ? undefined : { label: t('shell.deleteAllDialog.retry'), onAction: () => undo(moved, folderName) },
       })
     }
   }
@@ -120,9 +121,12 @@ export function DeleteAllDialog({
       onDeleted?.()
       notify({
         tone: 'neutral',
-        text: result === 'moved' ? `Moved ${formatCount(done)} to Trash` : `Deleted ${formatMessages(done)}`,
+        text:
+          result === 'moved'
+            ? t('shell.deleteAllDialog.moved', { count: done })
+            : t('shell.deleteAllDialog.deleted', { count: done }),
         startedAt,
-        action: moved && done > 0 ? { label: 'Undo', onAction: () => undo(moved, folderName) } : undefined,
+        action: moved && done > 0 ? { label: t('notices.undo'), onAction: () => undo(moved, folderName) } : undefined,
       })
     } catch (err) {
       setError(describeActionError(err))
@@ -136,16 +140,22 @@ export function DeleteAllDialog({
     <AlertDialog open={open} onOpenChange={handleOpenChange}>
       <AlertDialogContent finalFocus={() => (deleted.current ? (focusAfterDeleted?.current ?? true) : true)}>
         <AlertDialogHeader>
-          <AlertDialogTitle>{empties ? `Empty ${name}?` : `Delete all in ${name}?`}</AlertDialogTitle>
+          <AlertDialogTitle>{empties ? t('shell.deleteAllDialog.emptyTitle', { folder: name }) : t('shell.deleteAllDialog.deleteAllTitle', { folder: name })}</AlertDialogTitle>
           <AlertDialogDescription>
-            {permanent ? `${count} will be deleted permanently.` : `${count} will move to Trash.`}
+            {permanent ? t('shell.deleteAllDialog.permanent', { count }) : t('shell.deleteAllDialog.toTrash', { count })}
           </AlertDialogDescription>
         </AlertDialogHeader>
         {error && <Notice tone="danger">{error}</Notice>}
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={pending}>{t('common.cancel')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" disabled={pending} focusableWhenDisabled onClick={() => void handleConfirm()}>
-            {pending ? 'Deleting…' : error ? 'Retry' : empties ? 'Empty' : 'Delete all'}
+            {pending
+              ? t('shell.deleteAllDialog.deleting')
+              : error
+                ? t('shell.deleteAllDialog.retry')
+                : empties
+                  ? t('shell.deleteAllDialog.empty')
+                  : t('shell.deleteAllDialog.deleteAll')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

@@ -5,6 +5,7 @@ import { Button, buttonVariants } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
+import { useT } from '@/i18n'
 import { ApiError, getAuthOptions, requestPasswordReset } from '@/lib/api'
 
 /** `/forgot-password`: the answer is the same for every address, known or not. */
@@ -15,6 +16,7 @@ export function ForgotPasswordScreen() {
   const [busy, setBusy] = useState(false)
   const [available, setAvailable] = useState(true)
   const id = useId()
+  const t = useT()
 
   useEffect(() => {
     let cancelled = false
@@ -41,8 +43,8 @@ export function ForgotPasswordScreen() {
     } catch (err) {
       setError(
         err instanceof ApiError && err.code === 'too_many_attempts'
-          ? 'Too many requests. Please wait and try again.'
-          : 'Could not send the request. Please try again.',
+          ? t('auth.forgot.tooManyRequests')
+          : t('auth.forgot.failed'),
       )
     } finally {
       setBusy(false)
@@ -50,17 +52,17 @@ export function ForgotPasswordScreen() {
   }
 
   return (
-    <AuthShell title="Forgot password">
+    <AuthShell title={t('auth.forgot.title')}>
       {sent ? (
         <Notice tone="neutral" className="mb-4">
-          Check your recovery email. No mail? Ask your provider.
+          {t('auth.forgot.sent')}
         </Notice>
       ) : (
         <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
-          {!available && <Notice tone="neutral">Password reset isn't set up here. Ask your provider.</Notice>}
+          {!available && <Notice tone="neutral">{t('auth.forgot.unavailable')}</Notice>}
           {error !== null && <Notice tone="danger">{error}</Notice>}
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-email`}>Email</Label>
+            <Label htmlFor={`${id}-email`}>{t('auth.fields.email')}</Label>
             <Input
               id={`${id}-email`}
               type="email"
@@ -72,12 +74,12 @@ export function ForgotPasswordScreen() {
             />
           </div>
           <Button type="submit" disabled={busy || !available} className="mt-2 w-full">
-            Send link
+            {t('auth.forgot.submit')}
           </Button>
         </form>
       )}
       <Link to="/login" className={buttonVariants({ variant: 'link', className: 'mt-2 w-full' })}>
-        Back to sign in
+        {t('auth.forgot.backToSignIn')}
       </Link>
     </AuthShell>
   )
