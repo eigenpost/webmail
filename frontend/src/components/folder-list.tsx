@@ -278,9 +278,9 @@ export function FolderList({
               }}
               className={cn(
                 RAIL_BUTTON,
-                'aria-[current=true]:rounded-l-none aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)]',
+                'aria-[current=true]:rounded-s-none aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)] aria-[current=true]:rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]',
                 !iconOnly && 'compact:not-pointer-coarse:h-8',
-                !iconOnly && unread > 0 && 'pr-10',
+                !iconOnly && unread > 0 && 'pe-10',
                 overHere && overHere.edge === undefined && 'bg-sidebar-accent text-sidebar-accent-foreground',
               )}
             >
@@ -291,7 +291,7 @@ export function FolderList({
               <SidebarMenuBadge
                 aria-hidden="true"
                 className={cn(
-                  'right-1.5 text-xs',
+                  'end-1.5 text-xs',
                   drafts && 'font-normal text-muted-foreground',
                 )}
               >
@@ -303,7 +303,7 @@ export function FolderList({
                 aria-hidden="true"
                 // On the icon's top-right corner, cut out from it by a ring in the rail's colour.
                 className={cn(
-                  'pointer-events-none absolute -top-1 right-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums ring-2 ring-sidebar',
+                  'pointer-events-none absolute -top-1 end-0.5 flex h-4 min-w-4 items-center justify-center rounded-full px-1 text-[10px] leading-none tabular-nums ring-2 ring-sidebar',
                   drafts ? 'bg-muted text-muted-foreground' : 'bg-primary font-semibold text-primary-foreground',
                 )}
               >

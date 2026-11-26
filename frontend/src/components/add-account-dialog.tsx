@@ -295,7 +295,7 @@ export function AddAccountDialog({ open, onOpenChange, onAdded }: AddAccountDial
                   type="button"
                   variant="ghost"
                   size="sm"
-                  className="-ml-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90"
+                  className="-ms-2 self-start text-muted-foreground [&[data-panel-open]>svg]:rotate-90"
                 />
               }
             >

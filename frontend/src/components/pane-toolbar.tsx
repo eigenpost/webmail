@@ -259,7 +259,7 @@ export function PaneToolbar({
           </ToolbarIconButton>
         </div>
       </div>
-      <div role="toolbar" aria-label={label} className="ml-auto flex shrink-0 items-center gap-0.5">
+      <div role="toolbar" aria-label={label} className="ms-auto flex shrink-0 items-center gap-0.5">
         {groups.map((group, index) => (
           <Fragment key={group[0]?.id ?? index}>
             {index > 0 && groupDivider(group)}

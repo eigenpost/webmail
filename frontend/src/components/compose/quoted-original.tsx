@@ -126,7 +126,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
         size="icon-xs"
         aria-label={t('compose.quote.remove')}
         onClick={() => deleteNode()}
-        className="absolute top-1 right-1 z-10 rounded-full bg-background/80 text-muted-foreground hover:text-foreground"
+        className="absolute top-1 end-1 z-10 rounded-full bg-background/80 text-muted-foreground hover:text-foreground"
       >
         <XIcon />
       </Button>

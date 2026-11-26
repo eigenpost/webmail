@@ -197,7 +197,7 @@ function AccountRow({ account, accounts, signatures, isActive, changePasswordRea
         onClick={onToggle}
         aria-expanded={expanded}
         aria-controls={panelId}
-        className="flex w-full items-center gap-1.5 rounded-lg p-3 text-left hover:bg-muted/50"
+        className="flex w-full items-center gap-1.5 rounded-lg p-3 text-start hover:bg-muted/50"
       >
         <span className="flex min-w-0 flex-1 flex-wrap items-center gap-1.5">
           <span className="min-w-0 break-all">{accountAddress(account)}</span>

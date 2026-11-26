@@ -9,10 +9,10 @@ export function PlainQuote({ text }: { text: string }) {
     else blocks.push({ cited, lines: [shown] })
   }
   return (
-    <div className="max-h-[60vh] overflow-auto px-3 py-2 pr-9 text-sm wrap-break-word whitespace-pre-wrap">
+    <div className="max-h-[60vh] overflow-auto px-3 py-2 pe-9 text-sm wrap-break-word whitespace-pre-wrap">
       {blocks.map((block, index) =>
         block.cited ? (
-          <blockquote key={index} className="border-l-2 pl-3 text-muted-foreground">
+          <blockquote key={index} className="border-s-2 ps-3 text-muted-foreground">
             {block.lines.join('\n')}
           </blockquote>
         ) : (

@@ -344,7 +344,7 @@ export function MessageListHeader({
           <>
             {menuButton}
             <h2
-              className="flex min-w-0 flex-1 items-baseline gap-2 truncate pl-1 text-sm font-semibold"
+              className="flex min-w-0 flex-1 items-baseline gap-2 truncate ps-1 text-sm font-semibold"
               title={folderLabel === folder ? undefined : folder}
             >
               <span className="truncate">{folderLabel}</span>
@@ -397,7 +397,7 @@ export function MessageListHeader({
       {/* Below the bar, at the same height as the open message's subject. */}
       <div className="flex flex-col gap-2 px-3 pt-3 pb-2 compact:gap-1.5 compact:pb-1.5">
         <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-1/2 left-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+          <SearchIcon className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
           <Input
             ref={searchInputRef}
             type="search"
@@ -411,7 +411,7 @@ export function MessageListHeader({
               onSearchEscape()
             }}
             // Only our clear button: hide the browser's own.
-            className="pr-8 pl-8 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:appearance-none"
+            className="pe-8 ps-8 pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:appearance-none"
             aria-label={t('list.toolbar.search')}
           />
           {searchQuery !== '' && (
@@ -421,7 +421,7 @@ export function MessageListHeader({
               size="icon-xs"
               aria-label={t('list.toolbar.clearSearch')}
               onClick={() => setSearchQuery('')}
-              className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-0"
+              className="absolute top-1/2 end-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:end-0"
             >
               <XIcon />
             </Button>

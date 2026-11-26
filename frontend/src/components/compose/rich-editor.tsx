@@ -186,7 +186,7 @@ export default function RichEditor({
         'aria-multiline': 'true',
         'aria-label': label ?? t('compose.message'),
         class:
-          `${minHeight === 'small' ? 'min-h-16' : 'min-h-48'} text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-brand-text [&_a]:underline [&_img]:inline-block [&_img]:max-w-full [&_img.ProseMirror-selectednode]:outline-2 [&_img.ProseMirror-selectednode]:outline-ring`,
+          `${minHeight === 'small' ? 'min-h-16' : 'min-h-48'} text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:ps-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:ps-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-s-2 [&_blockquote]:ps-3 [&_blockquote]:text-muted-foreground [&_a]:text-brand-text [&_a]:underline [&_img]:inline-block [&_img]:max-w-full [&_img.ProseMirror-selectednode]:outline-2 [&_img.ProseMirror-selectednode]:outline-ring`,
       },
       handleKeyDown: (_view, event) => {
         if ((event.ctrlKey || event.metaKey) && !event.shiftKey && !event.altKey && event.key.toLowerCase() === 'k') {

@@ -106,7 +106,7 @@ function DetailRow({
               trigger={
                 <button
                   type="button"
-                  className="-mx-1 flex max-w-full min-w-0 cursor-pointer items-baseline gap-1.5 rounded-md px-1 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center"
+                  className="-mx-1 flex max-w-full min-w-0 cursor-pointer items-baseline gap-1.5 rounded-md px-1 text-start outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center"
                 >
                   {line}
                 </button>
@@ -157,7 +157,7 @@ export function MessageHeader({
   const decodedSubject = subject === undefined ? null : decodeEncodedWords(subject)
 
   const lineButton =
-    '-mx-1.5 flex max-w-full cursor-pointer min-w-0 rounded-md px-1.5 py-0.5 text-left outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center'
+    '-mx-1.5 flex max-w-full cursor-pointer min-w-0 rounded-md px-1.5 py-0.5 text-start outline-none hover:bg-muted focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 pointer-coarse:items-center'
   const nameClass = 'min-w-0 truncate font-medium text-foreground'
   const name =
     personMenu && sender !== null && sender.email.trim() !== '' ? (
@@ -274,7 +274,7 @@ export function MessageHeader({
             id={detailsId}
             className={cn(
               'grid grid-cols-[auto_minmax(0,1fr)] gap-x-3 gap-y-1 text-xs select-text',
-              compact ? 'ml-10.5' : 'ml-13',
+              compact ? 'ms-10.5' : 'ms-13',
             )}
           >
             <DetailRow label={t('reading.header.from')} addresses={sender ? [sender] : []} own={own} personMenu={personMenu} onWrite={onWrite} />

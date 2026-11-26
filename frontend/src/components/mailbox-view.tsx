@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PenSquareIcon } from 'lucide-react'
+import { useDirection } from '@base-ui/react/direction-provider'
 import {
   
   Navigate,
@@ -1374,6 +1375,12 @@ function MailboxView({
     null,
   )
   const mainSize = useElementSize(mainElement)
+  // The tiles are laid out from the reading start: a rect's `left` is its distance from
+  // the pane's start edge, and the pointer is measured the same way. In right to left that
+  // edge is the pane's right one, so a rect is mirrored only when it is put on screen.
+  const rtl = useDirection() === 'rtl'
+  const onScreen = <R extends Rect | null>(rect: R): R =>
+    rect === null || !rtl ? rect : { ...rect, left: mainSize.width - rect.left - rect.width }
   const tiling = composing && !singlePane
   const openComposes = sessions.filter((session) => !session.minimised)
   const maximisedCompose = openComposes.find((session) => session.maximised) ?? null
@@ -1413,7 +1420,7 @@ function MailboxView({
   function inPane(clientX: number, clientY: number): { x: number; y: number } | null {
     if (mainElement === null) return null
     const box = mainElement.getBoundingClientRect()
-    return { x: clientX - box.left, y: clientY - box.top }
+    return { x: rtl ? box.right - clientX : clientX - box.left, y: clientY - box.top }
   }
 
   /** The tile under a pointer at (`clientX`, `clientY`) and the zone of it, if any. */
@@ -1429,8 +1436,11 @@ function MailboxView({
     return null
   }
 
-  /** The nearest tile from `owner`'s in `direction`, by their centres. */
-  function tileToward(owner: TileOwner, direction: 'left' | 'right' | 'up' | 'down'): TileOwner | null {
+  /** The nearest tile from `owner`'s in `direction` on screen, by their centres. */
+  function tileToward(owner: TileOwner, onScreenDirection: 'left' | 'right' | 'up' | 'down'): TileOwner | null {
+    // Tiles are measured from the start edge, which is on the right in right to left.
+    const direction =
+      rtl && onScreenDirection === 'left' ? 'right' : rtl && onScreenDirection === 'right' ? 'left' : onScreenDirection
     const from = tileOf(owner)
     if (from === null) return null
     const cx = from.left + from.width / 2
@@ -1464,7 +1474,7 @@ function MailboxView({
     !singlePane && hasOpenMessage && mainSize.width > 0
       ? { left: 0, top: 0, width: mainSize.width, height: mainSize.height }
       : null
-  useTileMotion(messageTileRef, messageTile ?? messageFill, !resizingTiles, messageTile !== null)
+  useTileMotion(messageTileRef, onScreen(messageTile ?? messageFill), !resizingTiles, messageTile !== null)
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
@@ -1597,7 +1607,7 @@ function MailboxView({
               inert={!listShown}
               className={cn(
                 'relative flex min-h-0 min-w-0 flex-col',
-                singlePane ? 'col-start-1 row-start-1' : 'border-r',
+                singlePane ? 'col-start-1 row-start-1' : 'border-e',
                 !listShown && 'invisible',
               )}
             >
@@ -1626,7 +1636,7 @@ function MailboxView({
                     <AutoReplyNotice accountId={accountId} onDismissed={() => messageListRef.current?.focusAfterRemoval()} />
                     {folderNotice && (
                       <div role="status" className="flex items-center justify-between gap-2 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
-                        <span className="min-w-0 pl-1 wrap-break-word">{folderNotice}</span>
+                        <span className="min-w-0 ps-1 wrap-break-word">{folderNotice}</span>
                         <Button
                           type="button"
                           variant="ghost"
@@ -1658,7 +1668,7 @@ function MailboxView({
                     setListOverride(null)
                     setPreference('listWidth', px)
                   }}
-                  className="absolute inset-y-0 right-0 mx-0 translate-x-1/2"
+                  className="absolute inset-y-0 end-0 mx-0 translate-x-1/2 rtl:-translate-x-1/2"
                 />
               )}
             </section>
@@ -1675,7 +1685,7 @@ function MailboxView({
             >
               <div
                 ref={messageTileRef}
-                style={messageTile ? { position: 'absolute', ...messageTile } : undefined}
+                style={messageTile ? { position: 'absolute', ...onScreen(messageTile) } : undefined}
                 className={cn(
                   'min-h-0 flex-1',
                   (composeFillsPane || (tiling && messageTile === null)) && 'hidden',
@@ -1770,7 +1780,13 @@ function MailboxView({
               </div>
               {(carry === null ? laid.splits : []).map((split) => {
                 const across = split.axis === 'y'
-                const edge = across ? split.region.top + split.size : split.region.left + split.size
+                const region = onScreen(split.region)
+                // The line between the two sides, from the pane's top or its left edge on screen.
+                const edge = across
+                  ? split.region.top + split.size + TILE_GAP / 2
+                  : rtl
+                    ? mainSize.width - (split.region.left + split.size + TILE_GAP / 2)
+                    : split.region.left + split.size + TILE_GAP / 2
                 const resize = (px: number, done: boolean) => {
                   setResizingTiles(!done)
                   if (tree !== null && split.available > 0) setTileTree(setRatio(tree, split.path, px / split.available))
@@ -1788,8 +1804,8 @@ function MailboxView({
                     onCommit={(px) => resize(px, true)}
                     style={
                       across
-                        ? { top: edge + TILE_GAP / 2, left: split.region.left, width: split.region.width, zIndex: 900 }
-                        : { left: edge + TILE_GAP / 2, top: split.region.top, height: split.region.height, zIndex: 900 }
+                        ? { top: edge, left: region.left, width: region.width, zIndex: 900 }
+                        : { left: edge, top: region.top, height: region.height, zIndex: 900 }
                     }
                     className="absolute"
                   />
@@ -1798,7 +1814,7 @@ function MailboxView({
               {carrySlot !== null && (
                 <div
                   aria-hidden="true"
-                  style={carrySlot}
+                  style={onScreen(carrySlot)}
                   className="pointer-events-none absolute rounded-lg border-2 border-dashed border-ring bg-muted/40"
                 />
               )}
@@ -1814,9 +1830,9 @@ function MailboxView({
                     hiddenInPane={singlePane && session.id !== frontCompose?.id}
                     title={title}
                     status={summary?.status}
-                    tile={carry?.id === session.id ? ghostRect : tileOf(session.id)}
+                    tile={onScreen(carry?.id === session.id ? ghostRect : tileOf(session.id))}
                     ghost={carry?.id === session.id}
-                    bar={barOf(session.id)}
+                    bar={onScreen(barOf(session.id))}
                     minimised={session.minimised}
                     maximised={session.maximised}
                     animate={!resizingTiles && carry?.id !== session.id}
@@ -1909,13 +1925,13 @@ function MailboxView({
                     size="icon"
                     onClick={handleCompose}
                     aria-label={t('shell.mailbox.compose')}
-                    className="fixed right-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
+                    className="fixed end-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
                   />
                 }
               >
                 <PenSquareIcon className="size-6" />
               </TooltipTrigger>
-              <TooltipContent side="left">{t('shell.mailbox.compose')}</TooltipContent>
+              <TooltipContent side="inline-start">{t('shell.mailbox.compose')}</TooltipContent>
             </Tooltip>
           )}
           <NoticeSlot />

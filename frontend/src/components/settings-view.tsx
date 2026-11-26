@@ -97,7 +97,7 @@ export function SettingsView() {
       <div className="flex min-h-0 flex-1 flex-col md:flex-row">
         {/* Below 768 px the sections are one row that scrolls sideways. */}
         <nav
-          className="shrink-0 overflow-x-auto border-b p-2 md:w-48 md:overflow-x-visible md:border-r md:border-b-0 md:p-3"
+          className="shrink-0 overflow-x-auto border-b p-2 md:w-48 md:overflow-x-visible md:border-e md:border-b-0 md:p-3"
           aria-label={t('settings.view.sections')}
         >
           <ul className="flex gap-0.5 md:flex-col">
@@ -108,9 +108,9 @@ export function SettingsView() {
                   to={`/settings/${item.id}`}
                   aria-current={tab === item.id ? 'page' : undefined}
                   className={cn(
-                    'block w-full rounded-lg px-2.5 py-1.5 text-left text-sm whitespace-nowrap hover:bg-muted',
+                    'block w-full rounded-lg px-2.5 py-1.5 text-start text-sm whitespace-nowrap hover:bg-muted',
                     tab === item.id &&
-                      'rounded-l-none bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)]',
+                      'rounded-s-none bg-selection font-medium text-foreground shadow-[inset_3px_0_0_var(--selection-bar)] rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]',
                   )}
                 >
                   {t(item.label)}

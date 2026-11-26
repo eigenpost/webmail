@@ -135,20 +135,20 @@ export function AccountRecoverySection() {
           <div className="max-w-2xl overflow-x-auto">
             <table className="w-full border-collapse text-sm">
               <thead>
-                <tr className="border-b text-left text-muted-foreground">
-                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.administrator')}</th>
-                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.affected')}</th>
-                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.action')}</th>
-                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.when')}</th>
+                <tr className="border-b text-start text-muted-foreground">
+                  <th className="py-1.5 pe-2 font-medium">{t('settings.recovery.column.administrator')}</th>
+                  <th className="py-1.5 pe-2 font-medium">{t('settings.recovery.column.affected')}</th>
+                  <th className="py-1.5 pe-2 font-medium">{t('settings.recovery.column.action')}</th>
+                  <th className="py-1.5 pe-2 font-medium">{t('settings.recovery.column.when')}</th>
                 </tr>
               </thead>
               <tbody>
                 {actions.map((action) => (
                   <tr key={action.id} className="border-b last:border-0">
-                    <td className="py-1.5 pr-2">{action.administratorUserId}</td>
-                    <td className="py-1.5 pr-2">{action.affectedUserId}</td>
-                    <td className="py-1.5 pr-2">{action.action}</td>
-                    <td className="py-1.5 pr-2">{action.createdAt}</td>
+                    <td className="py-1.5 pe-2">{action.administratorUserId}</td>
+                    <td className="py-1.5 pe-2">{action.affectedUserId}</td>
+                    <td className="py-1.5 pe-2">{action.action}</td>
+                    <td className="py-1.5 pe-2">{action.createdAt}</td>
                   </tr>
                 ))}
               </tbody>

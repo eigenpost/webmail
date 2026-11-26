@@ -122,9 +122,9 @@ export function FilterEditor({
         <label htmlFor={textareaId} className="text-sm font-medium break-all">
           {name}
           {active && autoReplyOn && (
-            <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.autoReply')}</span>
+            <span className="ms-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.autoReply')}</span>
           )}
-          {active && <span className="ml-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.active')}</span>}
+          {active && <span className="ms-2 rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.active')}</span>}
         </label>
         <Textarea
           id={textareaId}

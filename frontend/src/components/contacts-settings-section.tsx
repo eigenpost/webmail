@@ -203,7 +203,7 @@ export function ContactsSettingsSection() {
                   <button
                     type="button"
                     onClick={() => setEditing({ contact })}
-                    className="flex w-full min-w-0 flex-col items-start px-3 py-2 text-left text-sm hover:bg-muted/40"
+                    className="flex w-full min-w-0 flex-col items-start px-3 py-2 text-start text-sm hover:bg-muted/40"
                   >
                     <span className="max-w-full truncate font-medium">{contact.name || contact.addresses[0]}</span>
                     <span className="max-w-full truncate text-xs text-muted-foreground">{contact.addresses.join(', ')}</span>
@@ -350,7 +350,7 @@ export function ContactDialog({
             <Button
               type="button"
               variant="ghost"
-              className="hover:text-destructive sm:mr-auto"
+              className="hover:text-destructive sm:me-auto"
               disabled={pending}
               onClick={() => setConfirmDelete(true)}
             >

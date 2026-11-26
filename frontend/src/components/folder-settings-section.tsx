@@ -237,7 +237,7 @@ export function FolderSettingsSection() {
                       <span id={nameId} className="min-w-0 truncate sm:flex-1" title={folder.name}>
                         {label}
                       </span>
-                      <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:min-w-24 sm:text-right">
+                      <span className="shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums sm:min-w-24 sm:text-end">
                         {formatMessages(folder.exists)}
                       </span>
                     </div>

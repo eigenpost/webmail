@@ -124,7 +124,7 @@ export function NavUser() {
           </DropdownMenuTrigger>
           <DropdownMenuContent
             className="w-72 rounded-lg p-2"
-            side={isMobile ? 'bottom' : 'right'}
+            side={isMobile ? 'bottom' : 'inline-end'}
             align="end"
             sideOffset={4}
           >
@@ -138,7 +138,7 @@ export function NavUser() {
               <Avatar size="lg">
                 <AvatarFallback>{formatInitials(activeName)}</AvatarFallback>
               </Avatar>
-              <div className="grid min-w-0 flex-1 gap-0.5 text-left">
+              <div className="grid min-w-0 flex-1 gap-0.5 text-start">
                 <span className="truncate text-sm font-semibold">{activeName}</span>
                 <span className="truncate text-xs text-muted-foreground">{activeEmail}</span>
               </div>
@@ -167,7 +167,7 @@ export function NavUser() {
                           <Avatar>
                             <AvatarFallback>{formatInitials(name)}</AvatarFallback>
                           </Avatar>
-                          <div className="grid min-w-0 flex-1 gap-0.5 text-left">
+                          <div className="grid min-w-0 flex-1 gap-0.5 text-start">
                             <span className="truncate text-sm font-semibold">{name}</span>
                             <span className="truncate text-xs text-muted-foreground">{email}</span>
                           </div>

@@ -108,7 +108,7 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
           <Button
             type="button"
             size="sm"
-            className="ml-auto"
+            className="ms-auto"
             disabled={!changed || busy || trimmed === ''}
             onClick={() => void save()}
           >

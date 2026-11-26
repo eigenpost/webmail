@@ -25,7 +25,7 @@ export function startMessagesDrag(event: DragEvent, count: number) {
   event.dataTransfer.setData(MESSAGES_DRAG_TYPE, String(count))
   const image = document.createElement('div')
   image.textContent = formatMessages(count)
-  image.className = 'fixed -top-96 left-0 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground'
+  image.className = 'fixed -top-96 start-0 rounded-md bg-primary px-2 py-1 text-xs font-medium text-primary-foreground'
   document.body.append(image)
   event.dataTransfer.setDragImage(image, -12, -12)
   // The browser has taken its picture by the next task.

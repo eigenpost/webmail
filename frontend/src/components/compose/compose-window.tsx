@@ -242,12 +242,12 @@ export function ComposeWindow({
         >
         <div
           style={{ ...bar, zIndex }}
-          className="absolute flex items-center gap-1 rounded-lg border bg-background pr-1 pl-3"
+          className="absolute flex items-center gap-1 rounded-lg border bg-background pe-1 ps-3"
         >
           <button
             type="button"
             onClick={onRestore}
-            className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-left text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
+            className="flex min-w-0 flex-1 items-baseline gap-2 rounded-md py-1 text-start text-sm font-medium outline-none focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11"
           >
             <span className="truncate">{title}</span>
             {status && <span className="shrink-0 text-xs font-normal text-muted-foreground">{status}</span>}

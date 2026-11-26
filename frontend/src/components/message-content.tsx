@@ -47,7 +47,7 @@ function QuotedRun({ depth, text }: { depth: number; text: string }) {
   const pieces = useMemo(() => linkify(text), [text])
   let content: ReactNode = <LinkedText pieces={pieces} />
   for (let level = 0; level < depth; level++) {
-    content = <div className="border-l-2 border-border pl-3 text-muted-foreground">{content}</div>
+    content = <div className="border-s-2 border-border ps-3 text-muted-foreground">{content}</div>
   }
   // Unquoted text flows in the body itself; quoted runs are blocks of their own.
   return content
@@ -359,7 +359,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                         type="button"
                         onClick={() => void (opens ? content.openAttachment(part) : content.saveAttachment(part))}
                         aria-label={opens ? t('reading.content.openNamed', { name }) : t('reading.content.downloadNamed', { name })}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
+                        className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-start"
                       >
                         <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
                           <Icon className="size-4" aria-hidden="true" />
@@ -379,7 +379,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                           size="icon-xs"
                           aria-label={t('reading.content.downloadNamed', { name })}
                           onClick={() => void content.saveAttachment(part)}
-                          className="mr-1.5 text-muted-foreground"
+                          className="me-1.5 text-muted-foreground"
                         >
                           <DownloadIcon />
                         </Button>
@@ -394,7 +394,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
 
           {showRaw && (
             <div className="border-t">
-              <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
+              <div className="flex items-center justify-between gap-2 border-b p-1.5 ps-3">
                 <span className="text-xs font-medium text-muted-foreground">{t('reading.content.rawSource')}</span>
                 <Button type="button" variant="ghost" size="icon-sm" onClick={content.closeRaw} aria-label={t('reading.content.closeRaw')}>
                   <XIcon />

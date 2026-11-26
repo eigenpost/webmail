@@ -31,7 +31,7 @@ export function AutoReplyNotice({ accountId, onDismissed }: AutoReplyNoticeProps
 
   return (
     <div className="flex items-center justify-between gap-1 border-b px-3 py-2 text-xs text-muted-foreground pointer-coarse:py-0">
-      <span className="min-w-0 flex-1 pl-1 wrap-break-word">
+      <span className="min-w-0 flex-1 ps-1 wrap-break-word">
         {data.scheduled && data.start
           ? t('reading.autoReply.from', { date: formatCalendarDay(data.start) })
           : t('reading.autoReply.on')}

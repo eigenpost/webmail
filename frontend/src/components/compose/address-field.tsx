@@ -188,7 +188,7 @@ export function AddressField({
             ]}
           >
           <Combobox.Chip
-            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pr-0.5 pl-2 text-xs"
+            className="flex max-w-full items-center gap-0.5 rounded-md bg-muted py-0.5 pe-0.5 ps-2 text-xs"
             title={chip.email}
           >
             <span className="truncate">{chip.name || chip.email}</span>

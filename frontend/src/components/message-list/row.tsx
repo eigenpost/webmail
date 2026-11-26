@@ -295,7 +295,9 @@ export function MessageRow({
           aria-hidden="true"
           className={cn(
             'absolute inset-0 flex items-center px-6 transition-colors',
-            swipeShown.side === 'left' ? 'justify-end' : 'justify-start',
+            // A swipe is physical (it follows the finger), so its icon shows on the side the
+            // row uncovers whichever way the page reads.
+            swipeShown.side === 'left' ? 'justify-end rtl:justify-start' : 'justify-start rtl:justify-end',
             swipeShown.armed ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
           )}
         >
@@ -309,7 +311,7 @@ export function MessageRow({
       {/* What a swipe moves: the card, on an opaque layer over the swipe's icon. */}
       <div ref={slideRef} className="relative bg-background transition-transform">
       {hoverActions.length > 0 && (
-        <div className="absolute top-1.5 right-2 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 shadow-sm ring-1 ring-border pointer-coarse:hidden">
+        <div className="absolute top-1.5 end-2 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 shadow-sm ring-1 ring-border pointer-coarse:hidden">
           {hoverActions.map((action) => (
             <Button
               key={action.id}
@@ -346,7 +348,7 @@ export function MessageRow({
           // One open style: `selection` plus its bar on the leading edge. Hover is
           // lighter than that, unread lighter still. A ticked row takes a `primary` tint
           // (the checkbox's own colour) over any of these; open and ticked keeps the bar.
-          isSelected && 'shadow-[inset_3px_0_0_var(--selection-bar)]',
+          isSelected && 'shadow-[inset_3px_0_0_var(--selection-bar)] rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]',
           isChecked
             ? 'bg-primary/8 hover:bg-primary/12 dark:bg-primary/20 dark:hover:bg-primary/25'
             : isSelected
@@ -452,7 +454,7 @@ export function MessageRow({
           className={cn(
             // The whole row opens the message, padding included: an invisible layer over
             // the card takes the clicks the drawn row suggests. The avatar sits above it.
-            "flex min-w-0 flex-1 items-start gap-2 text-left text-sm outline-none after:absolute after:inset-0 after:content-['']",
+            "flex min-w-0 flex-1 items-start gap-2 text-start text-sm outline-none after:absolute after:inset-0 after:content-['']",
             // The browser keeps vertical scrolling; sideways moves come here as a swipe.
             swipeEnabled && 'pointer-coarse:touch-pan-y',
           )}

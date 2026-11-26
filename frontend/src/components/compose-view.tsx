@@ -789,7 +789,7 @@ export function ComposeView({
         <h2 className="min-w-0 truncate text-sm font-semibold">{title}</h2>
         <div className="flex shrink-0 items-center gap-1">
           {saveStatus && (
-            <span role="status" className="mr-1 text-xs text-muted-foreground">
+            <span role="status" className="me-1 text-xs text-muted-foreground">
               {saveStatus}
             </span>
           )}
@@ -1025,7 +1025,7 @@ export function ComposeView({
             {(attachments.length > 0 || original !== null || kept.some((item) => item.contentId === undefined)) && (
               <ul className="flex flex-wrap gap-2 pt-1" aria-label={t('compose.attachments')}>
                 {original !== null && (
-                  <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5">
+                  <li className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5">
                     <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                       <MailIcon className="size-4" aria-hidden="true" />
                     </span>
@@ -1039,7 +1039,7 @@ export function ComposeView({
                       onClick={() => setOriginal(null)}
                       disabled={sending}
                       aria-label={t('compose.removeAttachment', { name: original.filename })}
-                      className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                      className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                     >
                       <XIcon />
                     </Button>
@@ -1050,7 +1050,7 @@ export function ComposeView({
                   .map((item) => (
                     <li
                       key={`kept-${item.kept?.path}`}
-                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
+                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5"
                     >
                       <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <FileIcon className="size-4" aria-hidden="true" />
@@ -1067,7 +1067,7 @@ export function ComposeView({
                         size="icon-xs"
                         onClick={() => setKept((prev) => prev.filter((other) => other !== item))}
                         aria-label={t('compose.removeAttachment', { name: item.filename })}
-                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                        className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
                         <XIcon />
                       </Button>
@@ -1078,7 +1078,7 @@ export function ComposeView({
                   return (
                     <li
                       key={`${file.name}-${index}`}
-                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 pl-2 pr-1.5"
+                      className="flex items-center gap-2 rounded-lg border bg-muted/30 py-1.5 ps-2 pe-1.5"
                     >
                       <span className="flex size-7 shrink-0 items-center justify-center rounded-md bg-primary/10 text-brand-text">
                         <Icon className="size-4" aria-hidden="true" />
@@ -1093,7 +1093,7 @@ export function ComposeView({
                         size="icon-xs"
                         onClick={() => handleRemoveAttachment(index)}
                         aria-label={t('compose.removeAttachment', { name: file.name })}
-                        className="ml-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
+                        className="ms-1 shrink-0 rounded-full text-muted-foreground hover:text-foreground"
                       >
                         <XIcon />
                       </Button>
@@ -1175,7 +1175,7 @@ export function ComposeView({
             size="sm"
             onClick={() => void handleDiscard()}
             disabled={sending}
-            className="ml-auto text-muted-foreground hover:text-foreground"
+            className="ms-auto text-muted-foreground hover:text-foreground"
           >
             <Trash2Icon />
             {t('compose.draft.discard')}
