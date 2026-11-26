@@ -96,8 +96,10 @@ export function AppSidebar({
           </SidebarGroupContent>
         </SidebarGroup>
 
-        <SidebarGroup>
-          <SidebarGroupContent>
+        {/* Fills the sidebar so a right-click below the last folder still reaches the folder
+            list's own menu (New folder). */}
+        <SidebarGroup className="flex-1">
+          <SidebarGroupContent className="flex flex-1 flex-col">
             <FolderList
               folders={folders}
               loading={foldersLoading}

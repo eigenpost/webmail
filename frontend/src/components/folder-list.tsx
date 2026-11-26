@@ -21,13 +21,14 @@ import {
   ExternalLinkIcon,
   FileTextIcon,
   FolderIcon,
+  FolderPlusIcon,
   InboxIcon,
   SendIcon,
   ShieldAlertIcon,
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
-import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent, type ReactElement } from 'react'
 import type { ApiError } from '@/lib/api'
 import { loadFailureCode } from '@/lib/load-failure'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
@@ -40,7 +41,8 @@ import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { usePreference } from '@/hooks/use-preference'
 import { useT } from '@/i18n'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
-import { folderMenuGroups, useFolderDialogs } from '@/components/folder-dialogs'
+import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
+import { folderMenuGroups, isSystemFolder, SUBSCRIBED_ATTRIBUTE, useFolderDialogs } from '@/components/folder-dialogs'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { cn } from '@/lib/utils'
 
@@ -55,8 +57,9 @@ export interface FolderListProps {
    * `onSelectFolder`; a modified or middle click is the browser's). */
   folderHref?: (folderName: string) => string
   onSelectFolder: (folderName: string) => void
-  /** Right-click: Open in new tab, Rename, Delete all or Empty, Delete. With it, the
-   * person's own folders can also be dragged into a new order. */
+  /** Right-click: on a folder, Open in new tab and what `folderMenuGroups` offers; on the
+   * space around them, New folder. With it, the person's own folders can also be dragged
+   * into a new order. */
   menu?: FolderMenuProps
   /** Messages dragged from the list drop on a folder (`lib/drag.ts`). */
   messageDrop?: {
@@ -73,6 +76,9 @@ export interface FolderMenuProps {
   onRemoved: (name: string) => void
   /** Mark all as read through the message list, so the rows it shows follow. */
   onMarkAllRead: (folder: Folder) => void
+  /** The server reports subscription: folders the person hid stay out of the list, and
+   * the menu offers Hide and Show. */
+  subscriptionKnown?: boolean
 }
 
 const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
@@ -152,6 +158,30 @@ export function FolderList({
   const pendingFolder = folderActions.state.status === 'pending' ? folderActions.state.folder : null
   // Unread counts off: no badge and no count in the name.
   const unreadCounts = usePreference('unreadCounts')
+  const subscriptionKnown = menu?.subscriptionKnown === true
+  // Hidden: one of the person's own the server says isn't subscribed.
+  const hidden = (folder: Folder) =>
+    subscriptionKnown && !folder.attributes.includes(SUBSCRIBED_ATTRIBUTE) && !isSystemFolder(folder, menu?.specialFolders ?? null)
+
+  // The space around the folders answers a right-click with New folder. Rows have their
+  // own menu, and the innermost one wins.
+  const withSpaceMenu = (content: ReactElement) =>
+    menu ? (
+      <>
+        <ContextMenu>
+          <ContextMenuTrigger render={<div className="flex min-h-full flex-col" />}>{content}</ContextMenuTrigger>
+          <ContextMenuContent>
+            <ContextMenuItem onClick={dialogs.create}>
+              <FolderPlusIcon />
+              {t('shell.folderDialogs.newFolderMenu')}
+            </ContextMenuItem>
+          </ContextMenuContent>
+        </ContextMenu>
+        {dialogs.dialogs}
+      </>
+    ) : (
+      content
+    )
 
   // `loading`/`error` are only checked when there's no `data` yet: once a folder list
   // has loaded once, a `refetch()` (fired after every mark-read/unread, archive, or
@@ -193,7 +223,7 @@ export function FolderList({
   }
 
   if (!data || data.length === 0) {
-    return <div className="p-3 text-sm text-muted-foreground">{t('shell.folderList.empty')}</div>
+    return withSpaceMenu(<div className="p-3 text-sm text-muted-foreground">{t('shell.folderList.empty')}</div>)
   }
 
   // \Noselect folders are pure hierarchy nodes, not real mailboxes — e.g.
@@ -203,14 +233,17 @@ export function FolderList({
   // Gmail, doesn't report it on LIST but rejects STATUS/SELECT on it
   // anyway). Opening one would just error, so they're excluded from this
   // rail entirely rather than shown as a dead-end icon.
-  const selectableFolders = data.filter((folder) => !folder.attributes.includes('\\Noselect'))
+  // A hidden folder that is open stays listed, so it doesn't vanish under the person and
+  // its menu can show it again.
+  const selectableFolders = data.filter(
+    (folder) => !folder.attributes.includes('\\Noselect') && (!hidden(folder) || folder.name === selectedFolder),
+  )
 
   if (selectableFolders.length === 0) {
-    return <div className="p-3 text-sm text-muted-foreground">{t('shell.folderList.empty')}</div>
+    return withSpaceMenu(<div className="p-3 text-sm text-muted-foreground">{t('shell.folderList.empty')}</div>)
   }
 
-  return (
-    <>
+  return withSpaceMenu(
     <SidebarMenu aria-label={t('shell.folderList.label')}>
       {selectableFolders.map((folder) => {
         const isSelected = folder.name === selectedFolder
@@ -228,6 +261,7 @@ export function FolderList({
                 : [],
               ...folderMenuGroups(folder, menu.specialFolders, dialogs, pendingFolder === folder.name, {
                 markAllRead: menu.onMarkAllRead,
+                subscriptionKnown,
               }),
             ]
           : []
@@ -316,6 +350,7 @@ export function FolderList({
                 !iconOnly && 'compact:not-pointer-coarse:h-8',
                 !iconOnly && unread > 0 && 'pe-10',
                 overHere && overHere.edge === undefined && 'bg-sidebar-accent text-sidebar-accent-foreground',
+                hidden(folder) && 'text-muted-foreground',
               )}
             >
               <Icon />
@@ -348,8 +383,6 @@ export function FolderList({
           </ActionMenu>
         )
       })}
-    </SidebarMenu>
-    {menu && dialogs.dialogs}
-    </>
+    </SidebarMenu>,
   )
 }

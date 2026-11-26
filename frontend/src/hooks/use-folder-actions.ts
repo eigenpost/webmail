@@ -41,8 +41,9 @@ export type FolderMutationOutcome = { ok: true } | { ok: false; error: unknown }
 
 export interface UseFolderActionsResult {
   state: FolderMutationState
-  /** `parent: ''` creates a top-level folder. The failure is also in `state`. */
-  createFolder: (parent: string, name: string) => Promise<FolderMutationOutcome>
+  /** `parent: ''` creates a top-level folder; a nested one needs the parent's
+   * `delimiter`. The failure is also in `state`. */
+  createFolder: (parent: string, name: string, delimiter?: string) => Promise<FolderMutationOutcome>
   renameFolder: (folder: string, newName: string) => Promise<FolderMutationOutcome>
   deleteFolder: (folder: string) => Promise<FolderMutationOutcome>
   subscribeFolder: (folder: string) => Promise<FolderMutationOutcome>
@@ -74,7 +75,7 @@ export function useFolderActions(accountId: string, refetch: () => void): UseFol
 
   return {
     state,
-    createFolder: (parent, name) =>
+    createFolder: (parent, name, delimiter = '') =>
       run('create', name, async () => {
         await createFolderRequest(accountId, parent, name)
         // Best-effort: not every IMAP server auto-subscribes a mailbox it just
@@ -85,8 +86,9 @@ export function useFolderActions(accountId: string, refetch: () => void): UseFol
         // could otherwise succeed but the new folder wouldn't appear anywhere.
         // A failure here must never surface as a failed *create* (the folder was
         // created); it's logged, not surfaced to `state`.
+        // The server's reply names only the new leaf, so the full name is built here.
         try {
-          await subscribeFolderRequest(accountId, name)
+          await subscribeFolderRequest(accountId, parent ? parent + delimiter + name : name)
         } catch (err) {
           console.warn('Subscribe after create failed', err)
         }
