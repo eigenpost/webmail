@@ -1,6 +1,7 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Notice } from '@/components/ui/notice'
 import { useConnection } from '@/context/connection-context'
+import { useT } from '@/i18n'
 
 const OFFSET = '--app-top-offset'
 const BACK_ONLINE_MS = 3000
@@ -17,6 +18,7 @@ function setOffset(px: number) {
  * When a problem clears it shows "Back online" for 3 s; a new problem replaces it.
  */
 export function ConnectionBanner() {
+  const t = useT()
   const { banner } = useConnection()
   const ref = useRef<HTMLDivElement>(null)
   const [previous, setPrevious] = useState(banner)
@@ -33,7 +35,16 @@ export function ConnectionBanner() {
     return () => clearTimeout(timer)
   }, [recovered])
 
-  const text = banner ?? (recovered ? 'Back online' : null)
+  // The banner's value names the state; the words shown are looked up from it.
+  const state = banner ?? (recovered ? 'Back online' : null)
+  const text =
+    state === null
+      ? null
+      : state === 'Back online'
+        ? t('shell.connectionBanner.backOnline')
+        : state === "You're offline"
+          ? t('shell.connectionBanner.offline')
+          : t('shell.connectionBanner.serverDown')
 
   useLayoutEffect(() => {
     const element = ref.current
@@ -55,7 +66,7 @@ export function ConnectionBanner() {
   return (
     <Notice
       ref={ref}
-      tone={text === 'Back online' ? 'success' : text === "You're offline" ? 'warning' : 'danger'}
+      tone={state === 'Back online' ? 'success' : state === "You're offline" ? 'warning' : 'danger'}
       role="status"
       aria-live="polite"
       className="justify-center rounded-none border-b px-4 py-1.5 text-center font-medium"

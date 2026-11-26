@@ -6,11 +6,14 @@
 import { Fragment, useCallback, useState, type ReactNode } from 'react'
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from '@/components/ui/dialog'
 import { ShortcutsContext } from '@/context/shortcuts-context'
+import { useT, type TranslationKey } from '@/i18n'
 
-/** A key as printed on it, with a spoken name when the legend is a symbol. */
+/** A key as printed on it, with a spoken name when the legend is a symbol: a key's own name
+ * (`name`), or a phrase for several keys (`nameKey`). */
 interface Key {
   legend: string
   name?: string
+  nameKey?: TranslationKey
 }
 
 interface Shortcut {
@@ -19,72 +22,79 @@ interface Shortcut {
   /** Keys shown side by side without "or": pressed separately for related actions
    * ("J K": next, previous) or together ("Shift /"). */
   separate?: boolean
-  action: string
+  action: TranslationKey
 }
 
 const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
 // Spec 020 R13: one small set, plus compose's own keys. Arrow keys, Delete and the compose dock's keys work but
 // are not listed.
-const GROUPS: { title: string; shortcuts: Shortcut[] }[] = [
+const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
   {
-    title: 'Move',
+    id: 'move',
+    title: 'shell.shortcuts.move',
     shortcuts: [
-      { keys: [{ legend: 'J' }, { legend: 'K' }], separate: true, action: 'Next, previous message' },
-      { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'Close' },
+      { keys: [{ legend: 'J' }, { legend: 'K' }], separate: true, action: 'shell.shortcuts.nextPrevious' },
+      { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'shell.shortcuts.close' },
     ],
   },
   {
-    title: 'Write',
+    id: 'write',
+    title: 'shell.shortcuts.write',
     shortcuts: [
-      { keys: [{ legend: 'C' }], action: 'New message' },
-      { keys: [{ legend: 'R' }], action: 'Reply' },
-      { keys: [{ legend: 'A' }], action: 'Reply all' },
-      { keys: [{ legend: 'F' }], action: 'Forward' },
+      { keys: [{ legend: 'C' }], action: 'shell.shortcuts.newMessage' },
+      { keys: [{ legend: 'R' }], action: 'shell.shortcuts.reply' },
+      { keys: [{ legend: 'A' }], action: 'shell.shortcuts.replyAll' },
+      { keys: [{ legend: 'F' }], action: 'shell.shortcuts.forward' },
     ],
   },
   {
-    title: 'Compose',
+    id: 'compose',
+    title: 'shell.shortcuts.compose',
     shortcuts: [
-      { keys: [{ legend: MOD_KEY }, { legend: 'Enter' }], action: 'Send' },
-      { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'Minimise' },
+      { keys: [{ legend: MOD_KEY }, { legend: 'Enter' }], action: 'shell.shortcuts.send' },
+      { keys: [{ legend: 'Esc', name: 'Escape' }], action: 'shell.shortcuts.minimise' },
       {
-        keys: [{ legend: 'Ctrl' }, { legend: 'Alt' }, { legend: '←↑→↓', name: 'an arrow key' }],
-        action: 'Swap with the tile that way',
+        keys: [{ legend: 'Ctrl' }, { legend: 'Alt' }, { legend: '←↑→↓', nameKey: 'shell.shortcuts.arrowKey' }],
+        action: 'shell.shortcuts.swapTile',
       },
     ],
   },
   {
-    title: 'Act',
+    id: 'act',
+    title: 'shell.shortcuts.act',
     shortcuts: [
-      { keys: [{ legend: 'E' }], action: 'Archive' },
-      { keys: [{ legend: '#' }], action: 'Delete' },
-      { keys: [{ legend: 'U' }], action: 'Read or unread' },
-      { keys: [{ legend: 'X' }], action: 'Select' },
-      { keys: [{ legend: '!' }], action: 'Spam or not spam' },
-      { keys: [{ legend: 'Z' }], action: 'Undo' },
+      { keys: [{ legend: 'E' }], action: 'shell.shortcuts.archive' },
+      { keys: [{ legend: '#' }], action: 'shell.shortcuts.delete' },
+      { keys: [{ legend: 'U' }], action: 'shell.shortcuts.readUnread' },
+      { keys: [{ legend: 'X' }], action: 'shell.shortcuts.select' },
+      { keys: [{ legend: '!' }], action: 'shell.shortcuts.spam' },
+      { keys: [{ legend: 'Z' }], action: 'shell.shortcuts.undo' },
     ],
   },
   {
-    title: 'Find',
+    id: 'find',
+    title: 'shell.shortcuts.find',
     shortcuts: [
-      { keys: [{ legend: '/' }], action: 'Search' },
-      { keys: [{ legend: 'Shift' }, { legend: '/' }], separate: true, action: 'Keyboard shortcuts' },
+      { keys: [{ legend: '/' }], action: 'shell.shortcuts.search' },
+      { keys: [{ legend: 'Shift' }, { legend: '/' }], separate: true, action: 'shell.shortcuts.title' },
     ],
   },
 ]
 
-function groupId(title: string): string {
-  return `shortcuts-${title.toLowerCase().replace(/\s+/g, '-')}`
+function groupId(id: string): string {
+  return `shortcuts-${id}`
 }
 
-function Kbd({ legend, name }: Key) {
+function Kbd({ legend, name, nameKey }: Key) {
+  const t = useT()
+  const spoken = nameKey ? t(nameKey) : name
   return (
     <kbd className="inline-flex h-5 min-w-5 items-center justify-center rounded border bg-muted px-1 font-sans text-xs text-muted-foreground">
-      {name ? (
+      {spoken ? (
         <>
           <span aria-hidden="true">{legend}</span>
-          <span className="sr-only">{name}</span>
+          <span className="sr-only">{spoken}</span>
         </>
       ) : (
         legend
@@ -94,9 +104,10 @@ function Kbd({ legend, name }: Key) {
 }
 
 function Keys({ shortcut }: { shortcut: Shortcut }): ReactNode {
+  const t = useT()
   return shortcut.keys.map((key, i) => (
     <Fragment key={key.legend}>
-      {i > 0 && !shortcut.separate && <span className="text-xs text-muted-foreground">or</span>}
+      {i > 0 && !shortcut.separate && <span className="text-xs text-muted-foreground">{t('shell.shortcuts.or')}</span>}
       <Kbd {...key} />
     </Fragment>
   ))
@@ -109,17 +120,18 @@ export function ShortcutsDialog({
   open: boolean
   onOpenChange: (open: boolean) => void
 }) {
+  const t = useT()
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
       <DialogContent className="max-h-[calc(100dvh-2rem)] grid-rows-[auto_minmax(0,1fr)] sm:max-w-md">
         <DialogHeader>
-          <DialogTitle>Keyboard shortcuts</DialogTitle>
+          <DialogTitle>{t('shell.shortcuts.title')}</DialogTitle>
         </DialogHeader>
         <div className="-mx-4 -mb-4 flex flex-col gap-5 overflow-y-auto px-4 pb-4">
           {GROUPS.map((group) => (
-            <section key={group.title} aria-labelledby={groupId(group.title)} className="flex flex-col gap-2">
-              <h3 id={groupId(group.title)} className="text-sm font-medium">
-                {group.title}
+            <section key={group.id} aria-labelledby={groupId(group.id)} className="flex flex-col gap-2">
+              <h3 id={groupId(group.id)} className="text-sm font-medium">
+                {t(group.title)}
               </h3>
               <dl className="grid grid-cols-[8rem_1fr] gap-x-4 gap-y-2">
                 {group.shortcuts.map((shortcut) => (
@@ -127,7 +139,7 @@ export function ShortcutsDialog({
                     <dt className="flex flex-wrap items-center gap-1">
                       <Keys shortcut={shortcut} />
                     </dt>
-                    <dd className="self-center">{shortcut.action}</dd>
+                    <dd className="self-center">{t(shortcut.action)}</dd>
                   </Fragment>
                 ))}
               </dl>

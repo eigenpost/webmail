@@ -98,6 +98,7 @@ import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-contex
 import { useClock } from '@/hooks/use-clock'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
+import { useT, type Translate } from '@/i18n'
 import {
   folderDisplayName,
   folderIgnoresReadState,
@@ -318,6 +319,7 @@ export function ConversationView({
 
   // Results go to the bottom message; the pane's last one closes with it.
   const notify = useNotify()
+  const t = useT()
   const undoKey = useUndoKey()
   const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
   const lastNotice = useRef<(() => void) | null>(null)
@@ -654,7 +656,7 @@ export function ConversationView({
               moves: succeeded.map((r) => ({ newUid: r.newUid ?? 0, destUidValidity: r.uidValidity })),
             }
           : null
-      const action = move === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) }
+      const action = move === null ? undefined : { label: t('notices.undo'), onAction: () => undoMove(move) }
       const undoNow = undoable?.undoRequested ?? false
       if (failed.length > 0) {
         report({ tone: 'danger', text: describeBulkFailures('move', failed.length), startedAt, action, runNow: undoNow })
@@ -699,7 +701,7 @@ export function ConversationView({
           ),
         )
       }
-      if (failedCount > 0) report({ tone: 'danger', text: `${failedCount} not restored`, startedAt })
+      if (failedCount > 0) report({ tone: 'danger', text: t('reading.conversationView.notRestored', { count: failedCount }), startedAt })
       onRestored?.()
       onFoldersChanged?.()
     } catch (err) {
@@ -708,7 +710,7 @@ export function ConversationView({
         tone: 'danger',
         text: describeActionError(err),
         startedAt,
-        action: targetGone ? undefined : { label: 'Retry', onAction: () => undoMove(move) },
+        action: targetGone ? undefined : { label: t('reading.actions.retry'), onAction: () => undoMove(move) },
       })
       if (isUidValidityChanged(err)) onUidValidityChanged?.(move.destFolder)
     }
@@ -856,22 +858,22 @@ export function ConversationView({
 
   if (isGone || (anchor === null && missing !== undefined) || (error !== null && (open === null || error.code === 'not_found'))) {
     const text = isGone
-      ? 'Message removed'
+      ? t('reading.message.removed')
       : anchor === null && missing !== undefined
         ? missing
         : error?.code === 'imap_unavailable'
-          ? 'Server unreachable'
+          ? t('reading.message.serverUnreachable')
           : error?.code === 'reauth_required'
-            ? 'Password changed'
+            ? t('reading.message.passwordChanged')
             : error?.code === 'not_found'
-              ? 'Message not found'
-              : 'Something went wrong loading this message.'
+              ? t('reading.message.notFound')
+              : t('reading.message.loadFailed')
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
         <span>{text}</span>
         {onBackToList && (
           <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
-            Back to the list
+            {t('reading.message.backToList')}
           </Button>
         )}
       </div>
@@ -882,13 +884,13 @@ export function ConversationView({
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
         <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
-        <p className="text-sm">No message selected</p>
+        <p className="text-sm">{t('reading.message.noneSelected')}</p>
       </div>
     )
   }
 
   const firstSubject = members[0]?.envelope.subject ?? envelope?.subject ?? ''
-  const subject = baseSubject(decodeEncodedWords(firstSubject)) || '(no subject)'
+  const subject = baseSubject(decodeEncodedWords(firstSubject)) || t('reading.message.noSubject')
 
   const moveDestinations = (folders ?? [])
     .filter((candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate))
@@ -903,18 +905,18 @@ export function ConversationView({
     specialFolders
       ? paneCommand(
           'archive',
-          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? t('reading.actions.unarchive') : t('reading.actions.archive'),
           isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
           () => void archiveToggle(),
           { disabled, fold: 'archive', labelled: 'actions' },
         )
       : null,
     specialFolders
-      ? paneCommand('delete', 'Delete', <Trash2Icon />, requestDelete, { disabled, fold: 'delete', labelled: 'actions' })
+      ? paneCommand('delete', t('reading.actions.delete'), <Trash2Icon />, requestDelete, { disabled, fold: 'delete', labelled: 'actions' })
       : null,
     paneCommand(
       'flag',
-      anyFlagged ? 'Unflag' : 'Flag',
+      anyFlagged ? t('reading.actions.unflag') : t('reading.actions.flag'),
       anyFlagged ? <FlagOffIcon /> : <FlagIcon />,
       () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
       { disabled, fold: 'flag' },
@@ -922,7 +924,7 @@ export function ConversationView({
     spamMove || (folders && spamFolder === null)
       ? paneCommand(
           'spam',
-          spamMove?.kind === 'not_spam' ? 'Not spam' : 'Report spam',
+          spamMove?.kind === 'not_spam' ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
           spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
           () => void markSpam(),
           { disabled, fold: 'spam' },
@@ -936,7 +938,7 @@ export function ConversationView({
             {
               kind: 'folders' as const,
               id: 'move',
-              label: 'Move to',
+              label: t('reading.actions.moveTo'),
               icon: <FolderInputIcon />,
               disabled,
               destinations: moveDestinations,
@@ -949,8 +951,8 @@ export function ConversationView({
       ? [
           [
             anyUnread
-              ? paneCommand('markRead', 'Mark as read', <MailOpenIcon />, () => setRead(true), { disabled })
-              : paneCommand('markUnread', 'Mark as unread', <MailIcon />, () => setRead(false), { disabled }),
+              ? paneCommand('markRead', t('reading.actions.markRead'), <MailOpenIcon />, () => setRead(true), { disabled })
+              : paneCommand('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => setRead(false), { disabled }),
           ],
         ]
       : []),
@@ -969,7 +971,7 @@ export function ConversationView({
           hasNext={hasNext}
           positionLabel={positionLabel}
           listSelecting={listSelecting}
-          label="Conversation actions"
+          label={t('reading.actions.conversationActions')}
           groups={listSelecting ? [] : [conversationGroup]}
           menuGroups={listSelecting || menuGroups.length === 0 ? null : menuGroups}
           onClose={onClose}
@@ -991,20 +993,20 @@ export function ConversationView({
           </h1>
           {anyCollapsed ? (
             <Button type="button" variant="ghost" size="sm" onClick={expandAll} className="shrink-0 text-muted-foreground">
-              Expand all
+              {t('reading.conversationView.expandAll')}
             </Button>
           ) : (
             open !== null &&
             open.members.length > 1 && (
               <Button type="button" variant="ghost" size="sm" onClick={collapseAll} className="shrink-0 text-muted-foreground">
-                Collapse all
+                {t('reading.conversationView.collapseAll')}
               </Button>
             )
           )}
         </div>
         {open === null ? (
           <div className="flex flex-col gap-2 p-3" role="status">
-            <span className="sr-only">Loading message…</span>
+            <span className="sr-only">{t('reading.message.loading')}</span>
             <Skeleton className="h-11 w-full rounded-xl" />
             <Skeleton className="h-40 w-full rounded-xl" />
           </div>
@@ -1015,7 +1017,7 @@ export function ConversationView({
             {hiddenCount > 0 && (
               <li>
                 <Button type="button" variant="ghost" size="sm" onClick={showEarlier} className="text-muted-foreground">
-                  {`Show ${Math.min(CARDS_SHOWN, hiddenCount)} earlier`}
+                  {t('reading.conversationView.showEarlier', { count: Math.min(CARDS_SHOWN, hiddenCount) })}
                 </Button>
               </li>
             )}
@@ -1032,7 +1034,7 @@ export function ConversationView({
                       onClick={() => reveal(keys)}
                       className="rounded-full px-3 text-muted-foreground tabular-nums"
                     >
-                      {`${slot.members.length} more`}
+                      {t('reading.conversationView.more', { count: slot.members.length })}
                     </Button>
                     <span aria-hidden className="h-px flex-1 bg-border" />
                   </li>
@@ -1095,10 +1097,10 @@ export function ConversationView({
 }
 
 /** The name a card shows for its sender: `me` for the person's own addresses. */
-function senderLabel(member: ConversationMember, ownAddresses: string[]): string {
+function senderLabel(member: ConversationMember, ownAddresses: string[], t: Translate): string {
   const sender = member.envelope.from[0]
-  if (!sender) return '(unknown sender)'
-  if (ownAddresses.includes(sender.email.trim().toLowerCase())) return 'me'
+  if (!sender) return t('reading.message.unknownSender')
+  if (ownAddresses.includes(sender.email.trim().toLowerCase())) return t('reading.header.me')
   return formatAddressName(sender).trim() || sender.email
 }
 
@@ -1123,6 +1125,7 @@ function CollapsedCard({
   onExpand: () => void
 }) {
   const clock = useClock()
+  const t = useT()
   const date = member.envelope.date
   const { label: dateLabel, full } = cardDate(date, clock)
   const preview = snippetBeforeQuote(member.snippet)
@@ -1136,10 +1139,10 @@ function CollapsedCard({
     >
       <span className="flex min-w-0 items-center gap-1.5 @sm:w-32 @sm:shrink-0 @min-[36rem]:w-44">
         {unread && (
-          <span role="img" aria-label="Unread" className="inline-block size-2 shrink-0 rounded-full bg-brand-text" />
+          <span role="img" aria-label={t('reading.conversationView.unread')} className="inline-block size-2 shrink-0 rounded-full bg-brand-text" />
         )}
         <span className={cn('min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
-          {senderLabel(member, ownAddresses)}
+          {senderLabel(member, ownAddresses, t)}
         </span>
       </span>
       <span className="col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @sm:flex-1">{preview}</span>
@@ -1198,6 +1201,7 @@ function ExpandedCard({
 }) {
   const key = memberKey(member)
   const clock = useClock()
+  const t = useT()
   const reportUidValidity = () => onUidValidityChanged?.(member.folder === folder ? undefined : member.folder)
   const copyAction = useCopyTo({
     accountId,
@@ -1255,30 +1259,30 @@ function ExpandedCard({
   const parentId = normalizeId(member.inReplyTo) || lastReference(content.headers?.references)
   const foldQuote = parentId !== '' && parentId !== ownId && messageIds.has(parentId)
 
-  const replyAction = paneCommand('reply', 'Reply', <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded })
+  const replyAction = paneCommand('reply', t('reading.actions.reply'), <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded })
   // Phones keep Reply beside the header; Reply all and Forward move into More.
   const replyActions: PaneAction[] = [
-    paneCommand('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), { disabled: !loaded }),
-    paneCommand('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded }),
+    paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon />, () => void content.reply('replyAll'), { disabled: !loaded }),
+    paneCommand('forward', t('reading.actions.forward'), <ForwardIcon />, () => void content.forward(), { disabled: !loaded }),
   ]
   const menu: PaneAction[][] = [
     ...(compact ? [replyActions] : []),
     [
-      paneCommand('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
+      paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
         disabled: !loaded,
       }),
       ...(copyAction ? [copyAction] : []),
     ],
     [
-      paneCommand('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
-      paneCommand('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
-      paneCommand('raw', 'View source', <FileCodeIcon />, () => void content.viewRaw()),
+      paneCommand('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
+      paneCommand('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
+      paneCommand('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
     ],
   ]
 
   return (
     <article
-      aria-label={[senderLabel(member, ownAddresses), cardDate(member.envelope.date, clock).label].filter(Boolean).join(', ')}
+      aria-label={[senderLabel(member, ownAddresses, t), cardDate(member.envelope.date, clock).label].filter(Boolean).join(', ')}
       className={cn('flex flex-col overflow-hidden', !flat && 'rounded-xl ring-1 ring-foreground/10')}
     >
       <ActionMenu groups={paneMenuGroups(regroup([replyAction, ...replyActions, ...menu.slice(compact ? 1 : 0).flat()], MESSAGE_MENU_GROUPS))}>
@@ -1297,8 +1301,8 @@ function ExpandedCard({
           compact={compact}
           onCollapse={flat ? undefined : onCollapse}
         />
-        <div role="toolbar" aria-label="Message actions" className="flex shrink-0 items-center gap-0.5">
-          <ToolbarIconButton label="Reply" onClick={() => void content.reply('reply')} disabled={!loaded}>
+        <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5">
+          <ToolbarIconButton label={t('reading.actions.reply')} onClick={() => void content.reply('reply')} disabled={!loaded}>
             <ReplyIcon />
           </ToolbarIconButton>
           {!compact &&
@@ -1313,12 +1317,12 @@ function ExpandedCard({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />} />
+                  <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} />} />
                 }
               >
                 <MoreVerticalIcon />
               </TooltipTrigger>
-              <TooltipContent>More</TooltipContent>
+              <TooltipContent>{t('reading.actions.more')}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" className="w-auto">
               {menu.map((group, index) => (

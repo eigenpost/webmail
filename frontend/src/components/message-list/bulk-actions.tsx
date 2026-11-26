@@ -13,7 +13,7 @@ import {
 } from '@/components/ui/alert-dialog'
 import { Button } from '@/components/ui/button'
 import type { Folder } from '@/lib/api-types'
-import { formatCount } from '@/lib/format-count'
+import { useT } from '@/i18n'
 import { displayFolderName } from './helpers'
 
 export interface LargeBulkActionDialogProps {
@@ -47,6 +47,7 @@ export function LargeBulkActionDialog({
   onConfirm,
   onDeleteAll,
 }: LargeBulkActionDialogProps) {
+  const t = useT()
   const isDelete = pendingAction?.kind === 'delete'
   const showLoadedOnly = isDelete && loadedOnly && folder !== null && onDeleteAll !== undefined
   const folderName = folder === null ? '' : displayFolderName(folder, folders)
@@ -62,34 +63,39 @@ export function LargeBulkActionDialog({
           <AlertDialogTitle>
             {isDelete
               ? showLoadedOnly
-                ? `Delete the ${selectionSize} loaded messages?`
-                : selectionSize === 1
-                  ? 'Delete 1 message?'
-                  : `Delete ${selectionSize} messages?`
-              : `Move ${selectionSize} messages to ${displayFolderName(pendingAction?.destFolder ?? '', folders)}?`}
+                ? t('list.bulkActions.deleteLoaded', { count: selectionSize })
+                : t('list.bulkActions.deleteCount', { count: selectionSize })
+              : t('list.bulkActions.moveCount', {
+                  count: selectionSize,
+                  folder: displayFolderName(pendingAction?.destFolder ?? '', folders),
+                })}
           </AlertDialogTitle>
           {showLoadedOnly && (
             <AlertDialogDescription>
-              Not every message in {folderName}. To empty the folder:{' '}
+              {t('list.bulkActions.notEvery', { folder: folderName })}{' '}
               <Button
                 type="button"
                 variant="link"
                 onClick={onDeleteAll}
                 className="h-auto p-0 font-medium text-foreground underline underline-offset-4"
               >
-                Delete all in {folderName}
+                {t('list.bulkActions.deleteAllIn', { folder: folderName })}
               </Button>
             </AlertDialogDescription>
           )}
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel disabled={bulkPending}>Cancel</AlertDialogCancel>
+          <AlertDialogCancel disabled={bulkPending}>{t('common.cancel')}</AlertDialogCancel>
           <AlertDialogAction
             variant={isDelete ? 'destructive' : 'default'}
             disabled={bulkPending}
             onClick={onConfirm}
           >
-            {bulkPending ? 'Applying…' : isDelete ? 'Delete' : 'Move'}
+            {bulkPending
+              ? t('list.bulkActions.applying')
+              : isDelete
+                ? t('common.delete')
+                : t('list.bulkActions.move')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -105,6 +111,7 @@ export interface ConfirmDeleteDialogProps {
 
 /** One message's move to Trash, with confirm delete "always". */
 export function ConfirmDeleteDialog({ open, onCancel, onConfirm }: ConfirmDeleteDialogProps) {
+  const t = useT()
   return (
     <AlertDialog
       open={open}
@@ -114,12 +121,12 @@ export function ConfirmDeleteDialog({ open, onCancel, onConfirm }: ConfirmDelete
     >
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>Delete message?</AlertDialogTitle>
+          <AlertDialogTitle>{t('list.bulkActions.deleteMessage')}</AlertDialogTitle>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm}>
-            Delete
+            {t('common.delete')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>
@@ -134,6 +141,7 @@ export function ConfirmPermanentDeleteDialog({
   onCancel,
   onConfirm,
 }: ConfirmDeleteDialogProps & { count?: number }) {
+  const t = useT()
   return (
     <AlertDialog
       open={open}
@@ -143,15 +151,13 @@ export function ConfirmPermanentDeleteDialog({
     >
       <AlertDialogContent size="sm">
         <AlertDialogHeader>
-          <AlertDialogTitle>
-            {count === 1 ? 'Delete this message forever?' : `Delete ${formatCount(count)} messages forever?`}
-          </AlertDialogTitle>
-          <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
+          <AlertDialogTitle>{t('list.bulkActions.deleteForever', { count })}</AlertDialogTitle>
+          <AlertDialogDescription>{t('list.bulkActions.cantBeUndone')}</AlertDialogDescription>
         </AlertDialogHeader>
         <AlertDialogFooter>
-          <AlertDialogCancel>Cancel</AlertDialogCancel>
+          <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
           <AlertDialogAction variant="destructive" onClick={onConfirm}>
-            Delete forever
+            {t('list.bulkActions.deleteForeverConfirm')}
           </AlertDialogAction>
         </AlertDialogFooter>
       </AlertDialogContent>

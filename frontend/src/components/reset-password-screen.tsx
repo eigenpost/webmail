@@ -6,6 +6,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { useSession } from '@/hooks/use-session'
+import { useT } from '@/i18n'
 import { ApiError, logout, resetPassword } from '@/lib/api'
 import { takeLinkToken } from '@/lib/link-token'
 
@@ -26,6 +27,7 @@ export function ResetPasswordScreen() {
   const [outcome, setOutcome] = useState<Outcome | null>(token === null ? 'link_invalid' : null)
   const [busy, setBusy] = useState(false)
   const id = useId()
+  const t = useT()
 
 
   const signedIn = session.status === 'authenticated'
@@ -40,7 +42,7 @@ export function ResetPasswordScreen() {
     event.preventDefault()
     if (token === null) return
     if (next !== repeat) {
-      setError({ field: 'next', text: "Passwords don't match." })
+      setError({ field: 'next', text: t('auth.errors.passwordsMismatch') })
       return
     }
     setError(null)
@@ -51,11 +53,11 @@ export function ResetPasswordScreen() {
     } catch (err) {
       const apiCode = err instanceof ApiError ? err.code : undefined
       if (apiCode === 'two_factor_required') setNeedsCode(true)
-      else if (apiCode === 'invalid_code') setError({ field: 'code', text: "That code wasn't accepted." })
+      else if (apiCode === 'invalid_code') setError({ field: 'code', text: t('auth.errors.codeRejected') })
       else if (apiCode === 'password_rejected' && err instanceof ApiError) setError({ field: 'next', text: err.message })
       else if (apiCode === 'link_invalid' || apiCode === 'reset_unavailable') setOutcome(apiCode)
-      else if (apiCode === 'too_many_attempts') setError({ field: 'form', text: 'Too many attempts. Please wait and try again.' })
-      else setError({ field: 'form', text: 'Could not reset the password. Please try again.' })
+      else if (apiCode === 'too_many_attempts') setError({ field: 'form', text: t('auth.errors.tooManyAttemptsWait') })
+      else setError({ field: 'form', text: t('auth.reset.failed') })
     } finally {
       setBusy(false)
     }
@@ -63,19 +65,19 @@ export function ResetPasswordScreen() {
 
   if (outcome !== null) {
     return (
-      <AuthShell title="Reset password">
+      <AuthShell title={t('auth.reset.title')}>
         <Notice tone={outcome === 'done' ? 'success' : 'neutral'} className="mb-4">
-          {outcome === 'done' && 'Password changed.'}
-          {outcome === 'link_invalid' && 'This link has expired or was already used.'}
-          {outcome === 'reset_unavailable' && "This password can't be reset here. Ask your provider."}
+          {outcome === 'done' && t('auth.reset.done')}
+          {outcome === 'link_invalid' && t('auth.errors.linkInvalid')}
+          {outcome === 'reset_unavailable' && t('auth.reset.unavailable')}
         </Notice>
         {outcome === 'link_invalid' ? (
           <Link to="/forgot-password" className={buttonVariants({ className: 'w-full' })}>
-            Send a new link
+            {t('auth.reset.sendNewLink')}
           </Link>
         ) : (
           <Link to="/login" className={buttonVariants({ className: 'w-full' })}>
-            Sign in
+            {t('auth.actions.signIn')}
           </Link>
         )}
       </AuthShell>
@@ -83,11 +85,11 @@ export function ResetPasswordScreen() {
   }
 
   return (
-    <AuthShell title="Reset password">
+    <AuthShell title={t('auth.reset.title')}>
       <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
         {error?.field === 'form' && <Notice tone="danger">{error.text}</Notice>}
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-next`}>New password</Label>
+          <Label htmlFor={`${id}-next`}>{t('auth.reset.newPassword')}</Label>
           <Input
             id={`${id}-next`}
             type="password"
@@ -105,7 +107,7 @@ export function ResetPasswordScreen() {
           )}
         </div>
         <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-repeat`}>Repeat new password</Label>
+          <Label htmlFor={`${id}-repeat`}>{t('auth.reset.repeatPassword')}</Label>
           <Input
             id={`${id}-repeat`}
             type="password"
@@ -117,7 +119,7 @@ export function ResetPasswordScreen() {
         </div>
         {needsCode && (
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-code`}>Authenticator or recovery code</Label>
+            <Label htmlFor={`${id}-code`}>{t('auth.fields.authenticatorCode')}</Label>
             <Input
               id={`${id}-code`}
               autoComplete="one-time-code"
@@ -136,7 +138,7 @@ export function ResetPasswordScreen() {
           </div>
         )}
         <Button type="submit" disabled={busy} className="mt-2 w-full">
-          Change password
+          {t('auth.reset.submit')}
         </Button>
       </form>
     </AuthShell>

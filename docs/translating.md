@@ -7,7 +7,7 @@ any number of languages can be worked on at once.
 
 | Where | What |
 |---|---|
-| `frontend/src/i18n/locales/<code>/<area>.json` | The app. One file per area: `auth`, `shell`, `reading`, `compose`, `settings`, `notices`, `common`. |
+| `frontend/src/i18n/locales/<code>/<area>.json` | The app. One file per area: `auth`, `shell`, `list`, `reading`, `compose`, `settings`, `notices`, `common`. |
 | `backend/internal/i18n/locales/<code>.json` | Imapio's own emails: password reset, confirmation, invitation, acceptance. |
 
 English (`en`) is the source. A new language copies English's file names and keys and changes only the

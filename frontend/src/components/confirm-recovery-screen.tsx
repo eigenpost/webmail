@@ -3,6 +3,7 @@ import { Link } from 'react-router'
 import { AuthShell } from '@/components/auth-shell'
 import { buttonVariants } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
+import { useT } from '@/i18n'
 import { ApiError, confirmRecoveryAddress } from '@/lib/api'
 import { takeLinkToken } from '@/lib/link-token'
 
@@ -14,6 +15,7 @@ export function ConfirmRecoveryScreen() {
   const [state, setState] = useState<State>(token === null ? 'link_invalid' : 'working')
   // A link works once; React may run the effect twice in development.
   const sent = useRef(false)
+  const t = useT()
 
   useEffect(() => {
     if (token === null || sent.current) return
@@ -26,15 +28,15 @@ export function ConfirmRecoveryScreen() {
   }, [token])
 
   return (
-    <AuthShell title="Recovery address">
+    <AuthShell title={t('auth.recovery.title')}>
       <Notice tone={state === 'done' ? 'success' : state === 'working' ? 'neutral' : 'danger'} className="mb-4">
-        {state === 'working' && 'Confirming…'}
-        {state === 'done' && 'Recovery address confirmed.'}
-        {state === 'link_invalid' && 'This link has expired or was already used.'}
-        {state === 'failed' && 'Could not confirm the address. Please open the link again.'}
+        {state === 'working' && t('auth.recovery.confirming')}
+        {state === 'done' && t('auth.recovery.confirmed')}
+        {state === 'link_invalid' && t('auth.errors.linkInvalid')}
+        {state === 'failed' && t('auth.recovery.failed')}
       </Notice>
       <Link to="/" className={buttonVariants({ className: 'w-full' })}>
-        Open mail
+        {t('auth.recovery.openMail')}
       </Link>
     </AuthShell>
   )

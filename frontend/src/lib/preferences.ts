@@ -4,6 +4,8 @@
  * server sync lives in `context/preferences-provider.tsx`.
  */
 
+import { isShipped } from '@/i18n/languages'
+
 export type Theme = 'light' | 'dark' | 'system'
 export type Density = 'comfortable' | 'compact'
 export type Clock = 'locale' | '12h' | '24h'
@@ -66,6 +68,8 @@ export interface KnownPreferences {
   /** A banner inside Imapio. With neither, only the tab's count shows. */
   notifyBanner?: boolean
   notifyDetail?: NotifyDetail
+  /** A shipped language code. Absent: the brand's language, else the browser's. */
+  language?: string
 }
 
 export type PreferenceField = keyof KnownPreferences
@@ -83,7 +87,10 @@ export const WIDTH_BOUNDS = {
 
 export const MARK_READ_SECONDS = { min: 1, max: 60 } as const
 
-/** Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide. */
+/**
+ * Values used when a field is absent (today's behaviour). `listWidth` is 448 from 1440 px wide.
+ * `language` is `''` when none is chosen: then the brand and the browser decide.
+ */
 export const DEFAULT_PREFERENCES = {
   theme: 'system',
   density: 'comfortable',
@@ -116,11 +123,12 @@ export const DEFAULT_PREFERENCES = {
   notifySystem: true,
   notifyBanner: false,
   notifyDetail: 'full',
+  language: '',
 } as const satisfies Required<KnownPreferences>
 
 const SWIPE_ACTIONS: readonly SwipeAction[] = ['none', 'archive', 'delete', 'read', 'flag']
 
-type Rule = 'boolean' | 'width' | 'seconds' | readonly (string | number)[]
+type Rule = 'boolean' | 'width' | 'seconds' | 'language' | readonly (string | number)[]
 
 /** Each known field's rule (the contract's, same as the backend's). */
 const RULES: { [K in PreferenceField]-?: Rule } = {
@@ -155,6 +163,7 @@ const RULES: { [K in PreferenceField]-?: Rule } = {
   notifySystem: 'boolean',
   notifyBanner: 'boolean',
   notifyDetail: ['full', 'sender', 'none'],
+  language: 'language',
 }
 
 function isKnownField(key: string): key is PreferenceField {
@@ -171,6 +180,7 @@ export function isValidPreference(field: PreferenceField, value: unknown): boole
   const rule = RULES[field]
   if (rule === 'boolean') return typeof value === 'boolean'
   if (rule === 'width') return (field === 'sidebarWidth' || field === 'listWidth') && isWidth(value, field)
+  if (rule === 'language') return typeof value === 'string' && isShipped(value)
   if (rule === 'seconds') {
     return typeof value === 'number' && Number.isInteger(value) && value >= MARK_READ_SECONDS.min && value <= MARK_READ_SECONDS.max
   }
@@ -227,13 +237,21 @@ function isRecord(value: unknown): value is Record<string, unknown> {
   return typeof value === 'object' && value !== null && !Array.isArray(value)
 }
 
+/**
+ * A language this build doesn't ship, kept so a newer build that does ship it still finds it, and so
+ * saving another field doesn't erase it. `languageOf` treats it as absent.
+ */
+function isKeptAsSent(field: PreferenceField, value: unknown): boolean {
+  return field === 'language' && typeof value === 'string'
+}
+
 /** Valid known fields kept, invalid known fields dropped, unknown fields carried
  * through. Anything but an object is `{}`. */
 export function parsePreferences(doc: unknown): Preferences {
   const result: Preferences = {}
   if (!isRecord(doc)) return result
   for (const [key, value] of Object.entries(doc)) {
-    if (isKnownField(key) && !isValidPreference(key, value)) continue
+    if (isKnownField(key) && !isValidPreference(key, value) && !isKeptAsSent(key, value)) continue
     if (key.startsWith(FOLDER_ORDER_PREFIX) && !isValidFolderOrder(value)) continue
     if (key.startsWith(NOTIFY_FOLDERS_PREFIX) && !isValidNotifyFolders(value)) continue
     if (value === null || value === undefined) continue
@@ -257,7 +275,14 @@ export function preferenceOf<K extends PreferenceField>(
   prefs: Preferences,
   field: K,
 ): NonNullable<KnownPreferences[K]> | (typeof DEFAULT_PREFERENCES)[K] {
+  if (field === 'language' && languageOf(prefs) === null) return DEFAULT_PREFERENCES[field]
   return prefs[field] ?? DEFAULT_PREFERENCES[field]
+}
+
+/** The chosen language if this build ships it, else `null` (the brand and the browser decide). */
+export function languageOf(prefs: Preferences): string | null {
+  const value = prefs.language
+  return typeof value === 'string' && isShipped(value) ? value : null
 }
 
 // --- This device's copy ----------------------------------------------------------

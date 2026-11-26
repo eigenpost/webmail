@@ -169,6 +169,7 @@ describe('parsePreferences', () => {
 describe('defaults (data-model.md)', () => {
   it('match the table', () => {
     expect(DEFAULT_PREFERENCES).toEqual({
+      language: '',
       theme: 'system',
       density: 'comfortable',
       clock: 'locale',

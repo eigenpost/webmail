@@ -32,8 +32,10 @@ import { Skeleton } from '@/components/ui/skeleton'
 import { useNotify } from '@/context/notify-context'
 import { useRecoveryActions } from '@/hooks/use-recovery-actions'
 import { adminDisableTwoFactor, ApiError } from '@/lib/api'
+import { useT } from '@/i18n'
 
 export function AccountRecoverySection() {
+  const t = useT()
   const [userId, setUserId] = useState('')
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -52,18 +54,18 @@ export function AccountRecoverySection() {
     setBusy(true)
     try {
       await adminDisableTwoFactor(trimmedUserId)
-      notify({ tone: 'success', text: `Two-factor authentication disabled for ${trimmedUserId}`, startedAt })
+      notify({ tone: 'success', text: t('settings.recovery.disabledFor', { userId: trimmedUserId }), startedAt })
       setUserId('')
       refetch()
     } catch (err) {
       if (err instanceof ApiError && err.code === 'not_found') {
-        setErrorMessage('No such person was found. Please check the user ID and try again.')
+        setErrorMessage(t('settings.recovery.notFound'))
       } else if (err instanceof ApiError && err.code === 'administrator_required') {
-        notify({ tone: 'danger', text: 'Administrator only', startedAt })
+        notify({ tone: 'danger', text: t('settings.recovery.adminOnly'), startedAt })
       } else {
         notify({
           tone: 'danger',
-          text: err instanceof ApiError && err.message ? err.message : 'Could not disable two-factor authentication',
+          text: err instanceof ApiError && err.message ? err.message : t('settings.recovery.disableFailed'),
           startedAt,
         })
       }
@@ -75,11 +77,11 @@ export function AccountRecoverySection() {
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h2 className="text-lg font-semibold">Recovery</h2>
+        <h2 className="text-lg font-semibold">{t('settings.section.recovery')}</h2>
       </header>
 
       <section className="flex max-w-lg flex-col gap-3 rounded-lg border p-4">
-        <h3 className="text-sm font-medium">Disable two-factor authentication</h3>
+        <h3 className="text-sm font-medium">{t('settings.recovery.disable')}</h3>
 
         {errorMessage && (
           <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -89,28 +91,28 @@ export function AccountRecoverySection() {
 
         <form id={formId} className="flex flex-col gap-2 sm:flex-row sm:items-end" onSubmit={handleDisable}>
           <div className="flex flex-1 flex-col gap-1.5">
-            <Label htmlFor={`${formId}-user-id`}>User ID</Label>
+            <Label htmlFor={`${formId}-user-id`}>{t('settings.recovery.userId')}</Label>
             <Input
               id={`${formId}-user-id`}
               required
               value={userId}
               onChange={(event) => setUserId(event.target.value)}
               disabled={busy}
-              placeholder="The locked-out person's user ID"
+              placeholder={t('settings.recovery.userIdPlaceholder')}
             />
           </div>
           <Button type="submit" variant="destructive" disabled={busy || !userId.trim()}>
-            {busy ? 'Disabling…' : 'Disable two-factor authentication'}
+            {busy ? t('settings.recovery.disabling') : t('settings.recovery.disable')}
           </Button>
         </form>
       </section>
 
       <section className="flex flex-col gap-3">
-        <h3 className="text-sm font-medium">Recovery action history</h3>
+        <h3 className="text-sm font-medium">{t('settings.recovery.history')}</h3>
 
         {actionsLoading && (
           <div className="flex max-w-2xl flex-col gap-1.5" role="status">
-            <span className="sr-only">Loading recovery action history…</span>
+            <span className="sr-only">{t('settings.recovery.historyLoading')}</span>
             {Array.from({ length: 3 }).map((_, i) => (
               <Skeleton key={i} className="h-6 w-full" />
             ))}
@@ -120,13 +122,13 @@ export function AccountRecoverySection() {
         {actionsError && (
           <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
             {actionsError instanceof ApiError && actionsError.code === 'administrator_required'
-              ? 'You do not have administrator privileges to view this history.'
+              ? t('settings.recovery.historyForbidden')
               : actionsError.message}
           </div>
         )}
 
         {actions && actions.length === 0 && (
-          <p className="text-sm text-muted-foreground">No recovery actions recorded yet.</p>
+          <p className="text-sm text-muted-foreground">{t('settings.recovery.historyEmpty')}</p>
         )}
 
         {actions && actions.length > 0 && (
@@ -134,10 +136,10 @@ export function AccountRecoverySection() {
             <table className="w-full border-collapse text-sm">
               <thead>
                 <tr className="border-b text-left text-muted-foreground">
-                  <th className="py-1.5 pr-2 font-medium">Administrator</th>
-                  <th className="py-1.5 pr-2 font-medium">Affected person</th>
-                  <th className="py-1.5 pr-2 font-medium">Action</th>
-                  <th className="py-1.5 pr-2 font-medium">When</th>
+                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.administrator')}</th>
+                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.affected')}</th>
+                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.action')}</th>
+                  <th className="py-1.5 pr-2 font-medium">{t('settings.recovery.column.when')}</th>
                 </tr>
               </thead>
               <tbody>

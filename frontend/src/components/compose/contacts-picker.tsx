@@ -10,6 +10,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import type { Contact } from '@/lib/api-types'
 import type { Address } from '@/lib/reply'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 
 export interface ContactsPickerProps {
   /** Which field it adds to, for its name: "To", "Cc" or "Bcc". */
@@ -22,6 +23,7 @@ export interface ContactsPickerProps {
 }
 
 export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: ContactsPickerProps) {
+  const t = useT()
   const [open, setOpen] = useState(false)
   const [query, setQuery] = useState('')
   const [ticked, setTicked] = useState<Map<string, Address>>(new Map())
@@ -64,8 +66,8 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
             variant="ghost"
             size="icon-xs"
             disabled={disabled}
-            aria-label={`Add from contacts to ${field}`}
-            title="Contacts"
+            aria-label={t('compose.contacts.open', { field })}
+            title={t('compose.contacts.title')}
             className="shrink-0 text-muted-foreground hover:text-foreground"
           />
         }
@@ -76,9 +78,9 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
         <Input
           autoFocus
           type="search"
-          aria-label="Search contacts"
+          aria-label={t('compose.contacts.search')}
           aria-controls={listId}
-          placeholder="Search"
+          placeholder={t('compose.contacts.searchPlaceholder')}
           value={query}
           onChange={(event) => setQuery(event.target.value)}
           onKeyDown={(event) => {
@@ -92,9 +94,9 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
           }}
         />
         {contacts.length === 0 ? (
-          <p className="px-1 py-2 text-sm text-muted-foreground">No contacts yet.</p>
+          <p className="px-1 py-2 text-sm text-muted-foreground">{t('compose.contacts.empty')}</p>
         ) : (
-          <ul id={listId} aria-label="Contacts" className="flex max-h-72 flex-col overflow-y-auto">
+          <ul id={listId} aria-label={t('compose.contacts.title')} className="flex max-h-72 flex-col overflow-y-auto">
             {entries.map((entry) => {
               const already = chosen.has(entry.email)
               const isTicked = already || ticked.has(entry.email)
@@ -128,7 +130,7 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
                 </li>
               )
             })}
-            {entries.length === 0 && <li className="px-2 py-1.5 text-sm text-muted-foreground">No matches</li>}
+            {entries.length === 0 && <li className="px-2 py-1.5 text-sm text-muted-foreground">{t('compose.contacts.noMatches')}</li>}
           </ul>
         )}
         <Button
@@ -140,7 +142,7 @@ export function ContactsPicker({ field, contacts, chosen, onAdd, disabled }: Con
             close(false)
           }}
         >
-          {ticked.size > 1 ? `Add ${ticked.size}` : 'Add'}
+          {ticked.size === 0 ? t('compose.contacts.add') : t('compose.contacts.addCount', { count: ticked.size })}
         </Button>
       </PopoverContent>
     </Popover>

@@ -55,6 +55,7 @@ import { Button } from '@/components/ui/button'
 import { formatAddress } from '@/lib/reply'
 import { cn } from '@/lib/utils'
 import { useCopyTo } from '@/hooks/use-copy-to'
+import { useT } from '@/i18n'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import {
@@ -263,6 +264,7 @@ export function MessageView({
   // Results go to the bottom message. The pane's last message, and its
   // Undo, close when the pane unmounts (the mailbox remounts per account).
   const notify = useNotify()
+  const t = useT()
   // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
   const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
@@ -380,10 +382,10 @@ export function MessageView({
   if (gone && movingKey !== openKey) {
     return (
       <div role="status" className="flex flex-col items-start gap-1 p-3 text-sm text-muted-foreground">
-        <span>Message removed</span>
+        <span>{t('reading.message.removed')}</span>
         {onBackToList && (
           <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
-            Back to the list
+            {t('reading.message.backToList')}
           </Button>
         )}
       </div>
@@ -396,7 +398,7 @@ export function MessageView({
         <span>{missing}</span>
         {onBackToList && (
           <Button type="button" variant="link" size="sm" onClick={onBackToList} className="h-auto p-0">
-            Back to the list
+            {t('reading.message.backToList')}
           </Button>
         )}
       </div>
@@ -407,7 +409,7 @@ export function MessageView({
     return (
       <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
         <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
-        <p className="text-sm">No message selected</p>
+        <p className="text-sm">{t('reading.message.noneSelected')}</p>
       </div>
     )
   }
@@ -516,7 +518,7 @@ export function MessageView({
       tone: 'neutral',
       text: move.newUid === null ? cantUndo(describeMove(move.kind, move.destFolder)) : describeMove(move.kind, move.destFolder),
       startedAt,
-      action: move.newUid === null ? undefined : { label: 'Undo', onAction: () => undoMove(move) },
+      action: move.newUid === null ? undefined : { label: t('notices.undo'), onAction: () => undoMove(move) },
       duration: undoSeconds * 1000,
       runNow: undoNow,
     })
@@ -549,7 +551,7 @@ export function MessageView({
         tone: 'danger',
         text: describeActionError(err),
         startedAt,
-        action: retry && { label: 'Retry', onAction: retry },
+        action: retry && { label: t('reading.actions.retry'), onAction: retry },
       })
       if (isUidValidityChanged(err)) onUidValidityChanged?.(move.destFolder)
     }
@@ -675,7 +677,7 @@ export function MessageView({
       ? {
           kind: 'folders',
           id: 'move',
-          label: 'Move to',
+          label: t('reading.actions.moveTo'),
           icon: <FolderInputIcon />,
           disabled: actionPending,
           destinations: moveDestinations,
@@ -687,12 +689,12 @@ export function MessageView({
   // More as the header narrows, from the right end; Reply stays. While rows are ticked
   // in the list only the reply group shows, unfolded, since More is gone.
   const replyGroup: PaneAction[] = [
-    command('reply', 'Reply', <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
-    command('replyAll', 'Reply all', <ReplyAllIcon />, () => void content.reply('replyAll'), {
+    command('reply', t('reading.actions.reply'), <ReplyIcon />, () => void content.reply('reply'), { disabled: !loaded, labelled: 'reply' }),
+    command('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon />, () => void content.reply('replyAll'), {
       disabled: !loaded,
       fold: 'replyAll',
     }),
-    command('forward', 'Forward', <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
+    command('forward', t('reading.actions.forward'), <ForwardIcon />, () => void content.forward(), { disabled: !loaded, fold: 'forward' }),
   ]
   // Archive, Delete and Spam show once the account's folders are known; one it lacks is
   // made on first use.
@@ -700,7 +702,7 @@ export function MessageView({
     !isViewingTrash && specialFolders
       ? command(
           'archive',
-          isViewingArchive ? 'Unarchive' : 'Archive',
+          isViewingArchive ? t('reading.actions.unarchive') : t('reading.actions.archive'),
           isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
           () => void handleArchiveToggle(),
           { disabled: actionPending, fold: 'archive', labelled: 'actions' },
@@ -709,28 +711,28 @@ export function MessageView({
     // In Trash a message can only come back or go for good: Restore, and Delete forever… in
     // Delete's place, red because it can't be undone.
     isViewingTrash
-      ? command('restore', 'Restore', <Undo2Icon />, () => void moveOpenMessage('INBOX', 'moved'), {
+      ? command('restore', t('reading.actions.restore'), <Undo2Icon />, () => void moveOpenMessage('INBOX', 'moved'), {
           disabled: actionPending,
           fold: 'archive',
           labelled: 'actions',
         })
       : null,
     specialFolders
-      ? command('delete', isViewingTrash ? 'Delete forever…' : 'Delete', <Trash2Icon />, requestDelete, {
+      ? command('delete', isViewingTrash ? t('reading.actions.deleteForeverMenu') : t('reading.actions.delete'), <Trash2Icon />, requestDelete, {
           disabled: actionPending,
           fold: 'delete',
           labelled: 'actions',
           destructive: isViewingTrash,
         })
       : null,
-    command('flag', flagged ? 'Unflag' : 'Flag', flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
+    command('flag', flagged ? t('reading.actions.unflag') : t('reading.actions.flag'), flagged ? <FlagOffIcon /> : <FlagIcon />, () => void handleToggleFlag(), {
       disabled: actionPending,
       fold: 'flag',
     }),
     spamMove || (folders && spamFolder === null)
       ? command(
           'spam',
-          spamMove?.kind === 'not_spam' ? 'Not spam' : 'Report spam',
+          spamMove?.kind === 'not_spam' ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
           spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
           () => void handleSpam(),
           { disabled: actionPending, fold: 'spam' },
@@ -744,17 +746,17 @@ export function MessageView({
   const menuGroups: PaneAction[][] = [
     [moveAction, copyAction].filter((action) => action !== null),
     [
-      command('forwardAttachment', 'Forward as attachment', <PaperclipIcon />, content.forwardAsAttachment, {
+      command('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
         disabled: !loaded || uidValidity === undefined,
       }),
       ...(showsReadState
-        ? [command('markUnread', 'Mark as unread', <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
+        ? [command('markUnread', t('reading.actions.markUnread'), <MailIcon />, () => void handleMarkUnread(), { disabled: actionPending })]
         : []),
     ],
     [
-      command('download', 'Download', <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
-      command('print', 'Print', <PrinterIcon />, content.print, { disabled: !loaded }),
-      command('raw', 'View source', <FileCodeIcon />, () => void content.viewRaw()),
+      command('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
+      command('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
+      command('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
     ],
   ]
 
@@ -771,7 +773,7 @@ export function MessageView({
           hasNext={hasNext}
           positionLabel={positionLabel}
           listSelecting={listSelecting}
-          label="Message actions"
+          label={t('reading.actions.messageActions')}
           groups={toolbarGroups}
           // Before More: the line shows while the whole reply group does.
           menuGroups={listSelecting ? null : menuGroups}
@@ -817,8 +819,8 @@ export function MessageView({
       <AlertDialog open={permanentDeleteOpen} onOpenChange={handlePermanentDeleteOpenChange}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete this message forever?</AlertDialogTitle>
-            <AlertDialogDescription>This can&apos;t be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t('reading.messageView.deleteForeverTitle')}</AlertDialogTitle>
+            <AlertDialogDescription>{t('reading.messageView.cantUndo')}</AlertDialogDescription>
           </AlertDialogHeader>
           {permanentDeleteError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -826,13 +828,13 @@ export function MessageView({
             </div>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={permanentDeletePending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={permanentDeletePending}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               disabled={permanentDeletePending}
               onClick={() => void handlePermanentDeleteConfirm()}
             >
-              {permanentDeletePending ? 'Deleting…' : 'Delete forever'}
+              {permanentDeletePending ? t('reading.messageView.deleting') : t('reading.messageView.deleteForever')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

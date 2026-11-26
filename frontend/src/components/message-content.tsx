@@ -9,6 +9,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DownloadIcon, ExternalLinkIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
+import { useT } from '@/i18n'
 import { formatBytes } from '@/lib/mime'
 import { buildMailDocument } from '@/lib/sanitize-mail'
 import { approxDecodedSize, attachmentName, viewableType } from '@/lib/message-parts'
@@ -99,9 +100,10 @@ function attachmentIcon(mimeType: string, filename: string | null): typeof FileI
  * mail drawn in the theme's colours); a mismatch makes browsers paint an opaque canvas
  * behind the frame. */
 function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
+  const t = useT()
   return (
     <iframe
-      title="Message content"
+      title={t('reading.content.frameTitle')}
       srcDoc={srcDoc}
       sandbox="allow-popups allow-popups-to-escape-sandbox"
       className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
@@ -116,6 +118,7 @@ function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
 function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(0)
+  const t = useT()
   useEffect(() => {
     const frame = frameRef.current
     if (!frame) return
@@ -150,7 +153,7 @@ function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
   return (
     <iframe
       ref={frameRef}
-      title="Message content"
+      title={t('reading.content.frameTitle')}
       srcDoc={srcDoc}
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       style={{ height: height > 0 ? `${height}px` : '8rem' }}
@@ -162,6 +165,7 @@ function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
 /** Shown when the sanitizer held back remote content. `trustAction` is the slot for
  * "Always from <sender>". */
 function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAction?: ReactNode }) {
+  const t = useT()
   return (
     <Notice
       tone="neutral"
@@ -169,25 +173,26 @@ function RemoteContentBar({ onLoad, trustAction }: { onLoad: () => void; trustAc
       action={
         <div className="flex min-w-0 flex-wrap items-center justify-end gap-1.5">
           <Button type="button" variant="outline" size="xs" onClick={onLoad}>
-            Load images
+            {t('reading.content.loadImages')}
           </Button>
           {trustAction}
         </div>
       }
     >
-      Remote images hidden.
+      {t('reading.content.remoteHidden')}
     </Notice>
   )
 }
 
 /** The quote toggle under a card's own words. */
 function QuoteToggle({ shown, onToggle }: { shown: boolean; onToggle: () => void }) {
+  const t = useT()
   return (
     <Button
       type="button"
       variant="secondary"
       size="xs"
-      aria-label={shown ? 'Hide quoted text' : 'Show quoted text'}
+      aria-label={shown ? t('reading.content.hideQuote') : t('reading.content.showQuote')}
       aria-expanded={shown}
       onClick={onToggle}
       // Looks pressed while the quote shows; 44 px wide as well as tall on touch.
@@ -213,6 +218,7 @@ export interface MessageBodyProps {
 export function MessageBody({ content, frame = 'fill', foldQuote = false }: MessageBodyProps) {
   const { state, sanitized, attachments, showRemoteBar, sender, trustingFor, openKey, showRaw, raw } = content
   const [quoteShown, setQuoteShown] = useState(false)
+  const t = useT()
   const htmlSplit = useMemo(
     () => (foldQuote && sanitized !== null ? splitHtmlQuote(sanitized.html) : null),
     [foldQuote, sanitized],
@@ -233,7 +239,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
     <>
       {state.status === 'loading' && !state.checking && (
         <div className="flex min-h-0 flex-1 flex-col gap-4 p-3" role="status">
-          <span className="sr-only">Loading message…</span>
+          <span className="sr-only">{t('reading.message.loading')}</span>
           {/* Two loose "paragraphs" of varied-width bars — reads as body text still
               streaming in, rather than a single uniform block. */}
           <div className="flex flex-col gap-2">
@@ -252,12 +258,12 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
       {state.status === 'error' && (
         <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
           {state.code === 'imap_unavailable'
-            ? 'Server unreachable'
+            ? t('reading.message.serverUnreachable')
             : state.code === 'reauth_required'
-              ? 'Password changed'
+              ? t('reading.message.passwordChanged')
               : state.code === 'not_found'
-                ? 'Message not found'
-                : 'Something went wrong loading this message.'}
+                ? t('reading.message.notFound')
+                : t('reading.message.loadFailed')}
         </div>
       )}
 
@@ -276,7 +282,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                     disabled={trustingFor === openKey}
                     onClick={() => void content.trustSender(sender)}
                   >
-                    <span className="truncate">{`Always from ${sender}`}</span>
+                    <span className="truncate">{t('reading.content.alwaysFrom', { sender })}</span>
                   </Button>
                 )
               }
@@ -308,7 +314,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                   <PlainTextBody text={state.body.text} />
                 )
               ) : attachments.length > 0 ? null : (
-                <p className="text-sm text-muted-foreground">No content</p>
+                <p className="text-sm text-muted-foreground">{t('reading.content.noContent')}</p>
               )}
             </div>
           ) : (
@@ -318,7 +324,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
               ) : state.body.kind === 'text' ? (
                 <PlainTextBody text={state.body.text} />
               ) : attachments.length > 0 ? null : (
-                <p className="text-sm text-muted-foreground">No content</p>
+                <p className="text-sm text-muted-foreground">{t('reading.content.noContent')}</p>
               )}
             </div>
           )}
@@ -326,7 +332,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
           {attachments.length > 0 && (
             <div className="flex flex-col gap-1.5 border-t p-3">
               <h2 className="text-xs font-medium text-muted-foreground">
-                {attachments.length} attachment{attachments.length > 1 ? 's' : ''}
+                {t('reading.content.attachments', { count: attachments.length })}
               </h2>
               <ul className="flex flex-wrap gap-2">
                 {attachments.map((part) => {
@@ -340,8 +346,8 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                       groups={[
                         opens
                           ? [
-                              { id: 'open', label: 'Open', icon: <ExternalLinkIcon />, run: () => void content.openAttachment(part) },
-                              { id: 'download', label: 'Download', icon: <DownloadIcon />, run: () => void content.saveAttachment(part) },
+                              { id: 'open', label: t('reading.content.open'), icon: <ExternalLinkIcon />, run: () => void content.openAttachment(part) },
+                              { id: 'download', label: t('reading.content.download'), icon: <DownloadIcon />, run: () => void content.saveAttachment(part) },
                             ]
                           : [],
                       ]}
@@ -352,7 +358,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                       <button
                         type="button"
                         onClick={() => void (opens ? content.openAttachment(part) : content.saveAttachment(part))}
-                        aria-label={opens ? `Open ${name}` : `Download ${name}`}
+                        aria-label={opens ? t('reading.content.openNamed', { name }) : t('reading.content.downloadNamed', { name })}
                         className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-left"
                       >
                         <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
@@ -371,7 +377,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                           type="button"
                           variant="ghost"
                           size="icon-xs"
-                          aria-label={`Download ${name}`}
+                          aria-label={t('reading.content.downloadNamed', { name })}
                           onClick={() => void content.saveAttachment(part)}
                           className="mr-1.5 text-muted-foreground"
                         >
@@ -389,8 +395,8 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
           {showRaw && (
             <div className="border-t">
               <div className="flex items-center justify-between gap-2 border-b p-1.5 pl-3">
-                <span className="text-xs font-medium text-muted-foreground">Raw source</span>
-                <Button type="button" variant="ghost" size="icon-sm" onClick={content.closeRaw} aria-label="Close raw source">
+                <span className="text-xs font-medium text-muted-foreground">{t('reading.content.rawSource')}</span>
+                <Button type="button" variant="ghost" size="icon-sm" onClick={content.closeRaw} aria-label={t('reading.content.closeRaw')}>
                   <XIcon />
                 </Button>
               </div>
@@ -398,11 +404,11 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                 <pre className="max-h-96 overflow-auto p-3 text-xs whitespace-pre-wrap wrap-break-word">{raw.text}</pre>
               ) : raw?.key === openKey && raw.failed ? (
                 <p role="alert" className="p-3 text-sm text-destructive">
-                  Couldn&apos;t load the source
+                  {t('reading.content.rawFailed')}
                 </p>
               ) : (
                 <div role="status" className="p-3">
-                  <span className="sr-only">Loading source…</span>
+                  <span className="sr-only">{t('reading.content.loadingSource')}</span>
                   <Skeleton className="h-3 w-2/3" />
                 </div>
               )}

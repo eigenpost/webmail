@@ -34,6 +34,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useT } from '@/i18n'
 import { formatCount, formatMessages } from '@/lib/format-count'
 import { displayFolderName } from './helpers'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
@@ -105,25 +106,26 @@ export function SelectionBar({
   onArchive,
   onDeleteForever,
 }: SelectionBarProps) {
+  const t = useT()
   // Read/unread and flag/unflag are one toggle each; the direction follows the selection.
   const readAction: FoldableAction | null = showReadToggle
     ? {
         key: 'read',
-        label: toolbarIsUnread ? 'Mark as read' : 'Mark as unread',
+        label: toolbarIsUnread ? t('list.actions.markRead') : t('list.actions.markUnread'),
         icon: toolbarIsUnread ? <MailOpenIcon /> : <MailIcon />,
         run: () => void handleBulkAction(toolbarIsUnread ? 'mark_read' : 'mark_unread'),
       }
     : null
   const flagAction: FoldableAction = {
     key: 'flag',
-    label: toolbarIsFlagged ? 'Unflag' : 'Flag',
+    label: toolbarIsFlagged ? t('list.actions.unflag') : t('list.actions.flag'),
     icon: toolbarIsFlagged ? <FlagOffIcon /> : <FlagIcon />,
     run: () => void handleBulkAction(toolbarIsFlagged ? 'unflag' : 'flag'),
   }
   const spamAction: FoldableAction | null = spam
     ? {
         key: 'spam',
-        label: spam.kind === 'spam' ? 'Report spam' : 'Not spam',
+        label: spam.kind === 'spam' ? t('list.actions.reportSpam') : t('list.actions.notSpam'),
         icon: spam.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
         run: () => void handleBulkAction(spam.kind, spam.destFolder),
       }
@@ -140,13 +142,15 @@ export function SelectionBar({
         checked={allVisibleSelected}
         indeterminate={someVisibleSelected}
         onCheckedChange={onToggleSelectAllVisible}
-        aria-label={allVisibleSelected ? 'Deselect all visible messages' : 'Select all visible messages'}
+        aria-label={allVisibleSelected ? t('list.toolbar.deselectAllVisible') : t('list.toolbar.selectAllVisible')}
         // Room for its 44px tap target on a coarse pointer, clear of its neighbours.
         className="mx-1 shrink-0 pointer-coarse:mx-3"
       />
       {/* A live region so a screen reader hears the count change as boxes are ticked. */}
       <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm font-semibold">
-        {selectionSize} selected{bulkPending && ' — applying…'}
+        {bulkPending
+          ? t('list.toolbar.selectedApplying', { count: selectionSize })
+          : t('list.toolbar.selected', { count: selectionSize })}
       </span>
       <div className="flex shrink-0 items-center gap-1">
         {folding.map((action) => (
@@ -171,7 +175,7 @@ export function SelectionBar({
                         type="button"
                         variant="ghost"
                         size="icon-sm"
-                        aria-label="Move to"
+                        aria-label={t('list.actions.moveTo')}
                         disabled={bulkPending}
                         className={SHOWN_WHEN_ROOMY}
                       />
@@ -181,7 +185,7 @@ export function SelectionBar({
               >
                 <FolderInputIcon />
               </TooltipTrigger>
-              <TooltipContent>Move to</TooltipContent>
+              <TooltipContent>{t('list.actions.moveTo')}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" className="w-auto">
               {moveDestinations.map((candidate) => (
@@ -193,7 +197,7 @@ export function SelectionBar({
           </DropdownMenu>
         )}
         {specialFolders && !isViewingTrash && (
-          <ToolbarIconButton label={isViewingArchive ? 'Unarchive' : 'Archive'} disabled={bulkPending} onClick={onArchive}>
+          <ToolbarIconButton label={isViewingArchive ? t('list.actions.unarchive') : t('list.actions.archive')} disabled={bulkPending} onClick={onArchive}>
             {isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
           </ToolbarIconButton>
         )}
@@ -201,11 +205,11 @@ export function SelectionBar({
             take its place. */}
         {isViewingTrash ? (
           <>
-            <ToolbarIconButton label="Restore" disabled={bulkPending} onClick={() => requestBulkAction('move', 'INBOX')}>
+            <ToolbarIconButton label={t('list.actions.restore')} disabled={bulkPending} onClick={() => requestBulkAction('move', 'INBOX')}>
               <Undo2Icon />
             </ToolbarIconButton>
             <ToolbarIconButton
-              label="Delete forever…"
+              label={t('list.actions.deleteForever')}
               className="text-destructive hover:text-destructive"
               disabled={bulkPending}
               onClick={onDeleteForever}
@@ -216,7 +220,7 @@ export function SelectionBar({
         ) : (
           specialFolders && (
             <ToolbarIconButton
-              label="Delete"
+              label={t('common.delete')}
               className="text-muted-foreground"
               disabled={bulkPending}
               onClick={() => requestBulkAction('delete')}
@@ -235,7 +239,7 @@ export function SelectionBar({
                       type="button"
                       variant="ghost"
                       size="icon-sm"
-                      aria-label="More"
+                      aria-label={t('list.actions.more')}
                       className={HIDDEN_WHEN_ROOMY}
                     />
                   }
@@ -244,7 +248,7 @@ export function SelectionBar({
             >
               <MoreVerticalIcon />
             </TooltipTrigger>
-            <TooltipContent>More</TooltipContent>
+            <TooltipContent>{t('list.actions.more')}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="w-auto">
             {folding.map((action) => (
@@ -257,7 +261,7 @@ export function SelectionBar({
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={bulkPending}>
                   <FolderInputIcon />
-                  Move to
+                  {t('list.actions.moveTo')}
                 </DropdownMenuSubTrigger>
                 <DropdownMenuSubContent>
                   {moveDestinations.map((candidate) => (
@@ -329,6 +333,7 @@ export function MessageListHeader({
   setSearchScope,
   notices,
 }: MessageListHeaderProps) {
+  const t = useT()
   return (
     <div className="flex shrink-0 flex-col">
       {/* The pane bar: fixed height, so swapping title and selection bar never moves the list
@@ -356,7 +361,7 @@ export function MessageListHeader({
               {liveReconnecting && (
                 // Live updates are down: the list may be out of date.
                 <span role="status" className="shrink-0 text-xs font-normal text-muted-foreground">
-                  Reconnecting…
+                  {t('list.toolbar.reconnecting')}
                 </span>
               )}
             </h2>
@@ -369,7 +374,7 @@ export function MessageListHeader({
                 onClick={onMarkAllRead}
               >
                 <CheckCheckIcon />
-                Mark all as read
+                {t('list.toolbar.markAllRead')}
               </Button>
             )}
             {onEmpty && (
@@ -382,7 +387,7 @@ export function MessageListHeader({
                 onClick={onEmpty}
               >
                 <Trash2Icon />
-                {`Empty ${folderLabel}…`}
+                {t('list.toolbar.empty', { folder: folderLabel })}
               </Button>
             )}
           </>
@@ -396,7 +401,7 @@ export function MessageListHeader({
           <Input
             ref={searchInputRef}
             type="search"
-            placeholder="Search mail"
+            placeholder={t('list.toolbar.search')}
             value={searchQuery}
             onChange={(event) => setSearchQuery(event.target.value)}
             onKeyDown={(event) => {
@@ -407,14 +412,14 @@ export function MessageListHeader({
             }}
             // Only our clear button: hide the browser's own.
             className="pr-8 pl-8 pointer-coarse:pr-12 [&::-webkit-search-cancel-button]:appearance-none"
-            aria-label="Search mail"
+            aria-label={t('list.toolbar.search')}
           />
           {searchQuery !== '' && (
             <Button
               type="button"
               variant="ghost"
               size="icon-xs"
-              aria-label="Clear search"
+              aria-label={t('list.toolbar.clearSearch')}
               onClick={() => setSearchQuery('')}
               className="absolute top-1/2 right-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:right-0"
             >
@@ -431,7 +436,7 @@ export function MessageListHeader({
               onCheckedChange={(checked) => setSearchScope(checked ? 'all_folders' : 'folder')}
             />
             <Label htmlFor="search-scope-toggle" className="text-xs font-normal text-muted-foreground">
-              Search all folders
+              {t('list.toolbar.searchAllFolders')}
             </Label>
           </div>
         )}

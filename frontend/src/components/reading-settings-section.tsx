@@ -13,35 +13,39 @@ import { keepsMail, setKeepsMail } from '@/lib/mail-cache/db'
 import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
 import { formatBytes } from '@/lib/mime'
 import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
-import { ON_OFF, type Choice } from '@/lib/preference-choices'
+import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
 import { cn } from '@/lib/utils'
 import { brand } from '@/lib/brand'
+import { useT } from '@/i18n'
 
 const AFTER_MOVE: Array<Choice<'afterMove'>> = [
-  { value: 'next', label: 'Next message' },
-  { value: 'previous', label: 'Previous message' },
-  { value: 'list', label: 'Back to list' },
+  choice('next', 'settings.reading.afterMove.next'),
+  choice('previous', 'settings.reading.afterMove.previous'),
+  choice('list', 'settings.reading.afterMove.list'),
 ]
 
 const REMOTE_IMAGES: Array<Choice<'remoteImages'>> = [
-  { value: 'ask', label: 'Ask' },
-  { value: 'always', label: 'Always show' },
+  choice('ask', 'settings.reading.remoteImages.ask'),
+  choice('always', 'settings.reading.remoteImages.always'),
 ]
 
 const RECIPIENTS: Array<Choice<'recipientsExpanded'>> = [
-  { value: false, label: 'Collapsed' },
-  { value: true, label: 'Expanded' },
+  choice(false, 'settings.reading.recipients.collapsed'),
+  choice(true, 'settings.reading.recipients.expanded'),
 ]
 
 const PLAIN_TEXT_FONTS: Array<Choice<'plainTextFont'>> = [
-  { value: 'proportional', label: 'Proportional' },
-  { value: 'monospace', label: 'Monospace' },
+  choice('proportional', 'settings.reading.plainTextFont.proportional'),
+  choice('monospace', 'settings.reading.plainTextFont.monospace'),
 ]
 
 const START_FOLDERS: Array<Choice<'startFolder'>> = [
-  { value: 'inbox', label: 'Inbox' },
-  { value: 'last', label: 'Last folder' },
+  choice('inbox', 'settings.reading.startFolder.inbox'),
+  choice('last', 'settings.reading.startFolder.last'),
 ]
+
+/** Where the seconds field sits in the "After N seconds" phrase. */
+const SECONDS_SLOT = /\{\{\s*seconds\s*\}\}/
 
 /** The whole seconds typed, or `null` when they can't be stored. */
 function parseSeconds(value: string): number | null {
@@ -52,6 +56,7 @@ function parseSeconds(value: string): number | null {
 
 /** A switch (off = only by hand) and how long a message shows first; 0 = as soon as it opens. */
 function MarkReadSetting() {
+  const t = useT()
   const { preferences, setPreference } = usePreferences()
   const id = useId()
   const markRead = preferenceOf(preferences, 'markRead')
@@ -60,6 +65,8 @@ function MarkReadSetting() {
   const [draft, setDraft] = useState<string | null>(null)
   const shown = draft ?? String(seconds)
   const invalid = parseSeconds(shown) === null
+  // One phrase around the field, its plural form picked by the number typed.
+  const [beforeField, afterField = ''] = t('settings.reading.markRead.after', { count: Number(shown) }).split(SECONDS_SLOT)
 
   function save(next: number) {
     if (next === seconds) return
@@ -89,21 +96,21 @@ function MarkReadSetting() {
   return (
     <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} className="flex flex-col gap-1.5">
       <span id={`${id}-label`} className="text-sm font-medium">
-        Mark as read
+        {t('settings.reading.markRead.label')}
       </span>
       <p id={`${id}-description`} className="text-xs text-muted-foreground">
-        Mark a message read once it has shown this long, so skimming past doesn&apos;t. 0 is as soon as it opens.
+        {t('settings.reading.markRead.description')}
       </p>
       <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm pointer-coarse:min-h-11">
         <Switch
-          aria-label="Mark as read automatically"
+          aria-label={t('settings.reading.markRead.automatic')}
           checked={markRead !== 'manual'}
           onCheckedChange={(checked) => setPreference('markRead', checked ? 'delay' : 'manual')}
         />
         {markRead !== 'manual' && (
           <>
             <Label id={`${id}-after`} htmlFor={`${id}-seconds`} className="font-normal">
-              After
+              {beforeField.trim()}
             </Label>
             <Input
               id={`${id}-seconds`}
@@ -120,7 +127,7 @@ function MarkReadSetting() {
                 if (event.key === 'Enter') commit()
               }}
             />
-            <span id={`${id}-unit`}>{Number(shown) === 1 ? 'second' : 'seconds'}</span>
+            <span id={`${id}-unit`}>{afterField.trim()}</span>
           </>
         )}
       </div>
@@ -131,6 +138,7 @@ function MarkReadSetting() {
 /** Whether this device keeps mail, its size and Empty; no confirm, since nothing
  * is lost. */
 function OfflineStorageSetting() {
+  const t = useT()
   const id = useId()
   const [keep, setKeep] = useState(keepsMail)
   const [size, setSize] = useState<number | null>(null)
@@ -162,21 +170,21 @@ function OfflineStorageSetting() {
   return (
     <div role="group" aria-labelledby={`${id}-label`} aria-describedby={`${id}-description`} className="flex flex-col gap-1.5">
       <span id={`${id}-label`} className="text-sm font-medium">
-        Offline storage
+        {t('settings.reading.offline.label')}
       </span>
       <p id={`${id}-description`} className="text-xs text-muted-foreground">
-        Mail kept on this device so it opens faster. Removed when you sign out.
+        {t('settings.reading.offline.description')}
       </p>
       <div className="flex min-h-8 flex-wrap items-center gap-2 text-sm pointer-coarse:min-h-11">
         <Switch id={`${id}-keep`} checked={keep} onCheckedChange={(on) => void changeKeep(on)} />
         <Label htmlFor={`${id}-keep`} className="font-normal">
-          Keep mail on this device
+          {t('settings.reading.offline.keep')}
         </Label>
         {keep && (
           <>
             {size !== null && <span className="tabular-nums text-muted-foreground">{formatBytes(size)}</span>}
             <Button type="button" variant="outline" size="sm" disabled={emptying || size === 0} onClick={() => void empty()}>
-              Empty
+              {t('settings.reading.offline.empty')}
             </Button>
           </>
         )}
@@ -186,38 +194,39 @@ function OfflineStorageSetting() {
 }
 
 export function ReadingSettingsSection() {
+  const t = useT()
   return (
     <div className="flex max-w-xl flex-col gap-6">
-      <h2 className="text-lg font-semibold">Reading</h2>
+      <h2 className="text-lg font-semibold">{t('settings.section.reading')}</h2>
       <PreferenceChoiceGroup
         field="conversations"
-        label="Conversations"
-        description="Group replies into conversations."
+        label={t('settings.reading.conversations.label')}
+        description={t('settings.reading.conversations.description')}
         choices={ON_OFF}
       />
       <MarkReadSetting />
       <PreferenceChoiceGroup
         field="afterMove"
-        label="After archive or delete"
-        description="What opens after you move a message away."
+        label={t('settings.reading.afterMove.label')}
+        description={t('settings.reading.afterMove.description')}
         choices={AFTER_MOVE}
       />
       <PreferenceChoiceGroup
         field="remoteImages"
-        label="Remote images"
-        description="Load images from the web in every email, or ask each time. Trusted senders always load."
+        label={t('settings.reading.remoteImages.label')}
+        description={t('settings.reading.remoteImages.description')}
         choices={REMOTE_IMAGES}
       />
       <PreferenceChoiceGroup
         field="recipientsExpanded"
-        label="Recipients"
-        description="Show the full To and Cc list when a message opens."
+        label={t('settings.reading.recipients.label')}
+        description={t('settings.reading.recipients.description')}
         choices={RECIPIENTS}
       />
       <PreferenceChoiceGroup
         field="plainTextFont"
-        label="Plain-text font"
-        description="Font for emails sent as plain text."
+        label={t('settings.reading.plainTextFont.label')}
+        description={t('settings.reading.plainTextFont.description')}
         choices={PLAIN_TEXT_FONTS}
         renderChoice={(choice) => (
           <span className={cn(choice.value === 'monospace' && 'font-mono')}>{choice.label}</span>
@@ -225,14 +234,14 @@ export function ReadingSettingsSection() {
       />
       <PreferenceChoiceGroup
         field="startFolder"
-        label="Start in"
-        description={`The folder ${brand.name} opens when you sign in. Last folder is remembered on this device.`}
+        label={t('settings.reading.startFolder.label')}
+        description={t('settings.reading.startFolder.description', { brand: brand.name })}
         choices={START_FOLDERS}
       />
       <PreferenceChoiceGroup
         field="unreadCounts"
-        label="Unread counts"
-        description="Show how many unread messages each folder has."
+        label={t('settings.reading.unreadCounts.label')}
+        description={t('settings.reading.unreadCounts.description')}
         choices={ON_OFF}
       />
       <OfflineStorageSetting />

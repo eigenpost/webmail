@@ -18,6 +18,7 @@
  * whether the IMAP server auto-subscribes new mailboxes on `CREATE` by default.
  */
 import { useState } from 'react'
+import { t } from '@/i18n'
 import {
   ApiError,
   createFolder as createFolderRequest,
@@ -33,8 +34,6 @@ export type FolderMutationState =
   | { status: 'idle' }
   | { status: 'pending'; kind: FolderMutationKind; folder: string }
   | { status: 'error'; kind: FolderMutationKind; folder: string; message: string }
-
-const GENERIC_ERROR_MESSAGE = 'Something went wrong. Please try again.'
 
 /** What a mutation resolved to. `error` is what was thrown, for a caller that reports
  * the failure itself (e.g. in the bottom message) rather than from `state`. */
@@ -67,7 +66,7 @@ export function useFolderActions(accountId: string, refetch: () => void): UseFol
       refetch()
       return { ok: true }
     } catch (err) {
-      const message = err instanceof ApiError && err.message ? err.message : GENERIC_ERROR_MESSAGE
+      const message = err instanceof ApiError && err.message ? err.message : t('shell.folderActions.genericError')
       setState({ status: 'error', kind, folder, message })
       return { ok: false, error: err }
     }

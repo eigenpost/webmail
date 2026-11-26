@@ -27,6 +27,7 @@ import {
 import { formatAddressListWithEmail } from '@/lib/format-address'
 import { formatFullDate } from '@/lib/format-date'
 import { useClock } from '@/hooks/use-clock'
+import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import type { HeaderAddress } from '@/components/message-header'
 import {
@@ -203,6 +204,7 @@ export function useMessageContent({
   const [trustingFor, setTrustingFor] = useState<string | null>(null)
   const abortRef = useRef<AbortController | null>(null)
   const clock = useClock()
+  const t = useT()
 
   useEffect(() => {
     abortRef.current?.abort()
@@ -288,8 +290,8 @@ export function useMessageContent({
   }, [htmlBody, allowRemote, mailTheme])
 
   const headers = state.status === 'done' ? state.structure.headers : null
-  const subject = envelope?.subject || headers?.subject || '(no subject)'
-  const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? '(unknown sender)')
+  const subject = envelope?.subject || headers?.subject || t('reading.message.noSubject')
+  const from = envelope ? formatAddressListWithEmail(envelope.from) : (headers?.from ?? t('reading.message.unknownSender'))
   const to = envelope ? formatAddressListWithEmail(envelope.to) : headers?.to
   const rawDate = envelope?.date ?? headers?.date ?? ''
   // formatFullDate returns unparseable input unchanged.
@@ -452,7 +454,10 @@ export function useMessageContent({
     if (missing.length > 0) {
       report({
         tone: 'warning',
-        text: missing.length === 1 ? `Couldn't include "${missing[0]}"` : `Couldn't include ${missing.length} attachments`,
+        text:
+          missing.length === 1
+            ? t('reading.messageContent.includeFailedNamed', { name: missing[0] })
+            : t('reading.messageContent.includeFailed', { count: missing.length }),
         startedAt,
       })
     }
@@ -472,7 +477,7 @@ export function useMessageContent({
         folder,
         uid,
         uidValidity,
-        filename: `${original.subject?.trim() || 'message'}.eml`,
+        filename: `${original.subject?.trim() || t('reading.messageContent.fileName')}.eml`,
       },
     })
   }
@@ -485,11 +490,11 @@ export function useMessageContent({
     try {
       await downloadAuthorizedFile(
         messagePartUrl(accountId, folder, uid, '', uidValidity),
-        `${decodeEncodedWords(subject) || 'message'}.eml`,
+        `${decodeEncodedWords(subject) || t('reading.messageContent.fileName')}.eml`,
       )
     } catch (err) {
       console.warn('download message failed', err)
-      report({ tone: 'danger', text: "Couldn't download this message", startedAt })
+      report({ tone: 'danger', text: t('reading.messageContent.downloadFailed'), startedAt })
     }
   }
 
@@ -502,7 +507,7 @@ export function useMessageContent({
       await downloadAuthorizedFile(messagePartUrl(accountId, folder, uid, part.path, uidValidity), name)
     } catch (err) {
       console.warn(`download attachment ${part.path} failed`, err)
-      report({ tone: 'danger', text: `Couldn't download "${name}"`, startedAt })
+      report({ tone: 'danger', text: t('reading.messageContent.downloadFailedNamed', { name }), startedAt })
     }
   }
 
@@ -525,7 +530,7 @@ export function useMessageContent({
     } catch (err) {
       tab.close()
       console.warn(`open attachment ${part.path} failed`, err)
-      report({ tone: 'danger', text: `Couldn't open "${name}"`, startedAt })
+      report({ tone: 'danger', text: t('reading.messageContent.openFailedNamed', { name }), startedAt })
     }
   }
 
@@ -539,7 +544,7 @@ export function useMessageContent({
       setRemoteFor(key)
     } catch (err) {
       console.warn('Saving trusted sender failed', err)
-      report({ tone: 'danger', text: "Couldn't save" })
+      report({ tone: 'danger', text: t('reading.messageContent.saveFailed') })
     } finally {
       setTrustingFor((trusting) => (trusting === key ? null : trusting))
     }
@@ -582,20 +587,20 @@ export function useMessageContent({
     const frameDocument = frame.contentDocument
     if (!frameWindow || !frameDocument) {
       frame.remove()
-      report({ tone: 'danger', text: "Couldn't print this message" })
+      report({ tone: 'danger', text: t('reading.messageContent.printFailed') })
       return
     }
     // Non-null rebinds: the guard's narrowing doesn't reach the nested functions below.
     const win: Window = frameWindow
     const doc: Document = frameDocument
     win.addEventListener('afterprint', () => frame.remove(), { once: true })
-    doc.title = decodeEncodedWords(subject) || 'Message'
+    doc.title = decodeEncodedWords(subject) || t('reading.messageContent.printTitle')
 
     function addLine(label: string | null, value: string) {
       const p = doc.createElement('p')
       if (label) {
         const strong = doc.createElement('strong')
-        strong.textContent = `${label}: `
+        strong.textContent = t('reading.print.label', { label })
         p.appendChild(strong)
       }
       p.appendChild(doc.createTextNode(value))
@@ -605,15 +610,15 @@ export function useMessageContent({
     const h1 = doc.createElement('h1')
     h1.textContent = decodeEncodedWords(subject)
     doc.body.appendChild(h1)
-    addLine('From', decodeEncodedWords(from))
-    if (to) addLine('To', decodeEncodedWords(to))
+    addLine(t('reading.header.from'), decodeEncodedWords(from))
+    if (to) addLine(t('reading.header.to'), decodeEncodedWords(to))
     if (dateLabel) addLine(null, dateLabel)
     doc.body.appendChild(doc.createElement('hr'))
 
     function appendAttachmentListing() {
       if (attachments.length === 0) return
       const h2 = doc.createElement('h2')
-      h2.textContent = 'Attachments'
+      h2.textContent = t('reading.messageContent.printAttachments')
       doc.body.appendChild(h2)
       const ul = doc.createElement('ul')
       for (const part of attachments) {

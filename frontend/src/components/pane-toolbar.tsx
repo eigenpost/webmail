@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FOLDS, type LabelRoom, type PaneAction } from './pane-action'
 
@@ -162,6 +163,7 @@ export function PaneToolbar({
   moreDivider,
   onClose,
 }: PaneToolbarProps) {
+  const t = useT()
   // The folding buttons, and which of them the container query hid when More last
   // opened: More lists those instead. The same for Previous/Next.
   const foldingRefs = useRef(new Map<string, HTMLElement>())
@@ -241,18 +243,18 @@ export function PaneToolbar({
     <div className="flex items-center gap-2">
       <div className="flex min-w-0 items-center gap-0.5">
         {onBack && (
-          <ToolbarIconButton label="Back" onClick={onBack}>
+          <ToolbarIconButton label={t('shell.paneToolbar.back')} onClick={onBack}>
             <ArrowLeftIcon />
           </ToolbarIconButton>
         )}
         <div ref={navProbeRef} className={cn('flex shrink-0 items-center gap-0.5', !listSelecting && NAV_FOLDS)}>
-          <ToolbarIconButton label="Previous message" onClick={onPrevious} disabled={!hasPrevious}>
+          <ToolbarIconButton label={t('shell.paneToolbar.previous')} onClick={onPrevious} disabled={!hasPrevious}>
             <ChevronLeftIcon />
           </ToolbarIconButton>
           {positionLabel && (
             <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{positionLabel}</span>
           )}
-          <ToolbarIconButton label="Next message" onClick={onNext} disabled={!hasNext}>
+          <ToolbarIconButton label={t('shell.paneToolbar.next')} onClick={onNext} disabled={!hasNext}>
             <ChevronRightIcon />
           </ToolbarIconButton>
         </div>
@@ -280,23 +282,23 @@ export function PaneToolbar({
             <Tooltip>
               <TooltipTrigger
                 render={
-                  <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More" />} />
+                  <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('shell.paneToolbar.more')} />} />
                 }
               >
                 <MoreVerticalIcon />
               </TooltipTrigger>
-              <TooltipContent>More</TooltipContent>
+              <TooltipContent>{t('shell.paneToolbar.more')}</TooltipContent>
             </Tooltip>
             <DropdownMenuContent align="end" className="w-auto">
               {navFolded && (
                 <>
                   <DropdownMenuItem onClick={onPrevious} disabled={!hasPrevious}>
                     <ChevronLeftIcon />
-                    Previous message
+                    {t('shell.paneToolbar.previous')}
                   </DropdownMenuItem>
                   <DropdownMenuItem onClick={onNext} disabled={!hasNext}>
                     <ChevronRightIcon />
-                    Next message
+                    {t('shell.paneToolbar.next')}
                   </DropdownMenuItem>
                   <DropdownMenuSeparator />
                 </>
@@ -323,7 +325,7 @@ export function PaneToolbar({
         {onClose && (
           <>
             <span aria-hidden="true" className={GROUP_DIVIDER} />
-            <ToolbarIconButton label="Close" onClick={onClose}>
+            <ToolbarIconButton label={t('common.close')} onClick={onClose}>
               <XIcon />
             </ToolbarIconButton>
           </>

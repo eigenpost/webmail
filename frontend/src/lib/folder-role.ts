@@ -1,6 +1,7 @@
 /** A folder's role: its special-use attribute (RFC 6154), else a guess from its name
  * (many servers, Greenmail included, report no attributes). `null` is a folder of the
  * person's own. */
+import { t, type TranslationKey } from '@/i18n'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 
 export type FolderRole = 'inbox' | 'sent' | 'drafts' | 'trash' | 'junk' | 'archive' | 'all' | 'flagged'
@@ -58,22 +59,22 @@ export function isOwnFolder(folder: Folder): boolean {
   return folderRole(folder.name, folder.attributes) === null
 }
 
-const DISPLAY_NAMES: Record<FolderRole, string> = {
-  inbox: 'Inbox',
-  sent: 'Sent',
-  drafts: 'Drafts',
-  trash: 'Trash',
+const DISPLAY_NAMES: Record<FolderRole, TranslationKey> = {
+  inbox: 'reading.folder.inbox',
+  sent: 'reading.folder.sent',
+  drafts: 'reading.folder.drafts',
+  trash: 'reading.folder.trash',
   // Shown as Spam everywhere (specs/023 contracts/ui.md; amends 019's table).
-  junk: 'Spam',
-  archive: 'Archive',
-  all: 'All mail',
-  flagged: 'Flagged',
+  junk: 'reading.folder.junk',
+  archive: 'reading.folder.archive',
+  all: 'reading.folder.all',
+  flagged: 'reading.folder.flagged',
 }
 
-/** The name shown for a folder: a special folder's English name, else the last segment
- * of its path ("Projects/2026" → "2026"). The server name stays the key. */
+/** The name shown for a folder: a special folder's name in the active language, else the
+ * last segment of its path ("Projects/2026" → "2026"). The server name stays the key. */
 export function folderDisplayName(name: string, role: FolderRole | null): string {
-  if (role) return DISPLAY_NAMES[role]
+  if (role) return t(DISPLAY_NAMES[role])
   return name.split(/[/.]/).pop() || name
 }
 

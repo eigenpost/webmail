@@ -34,6 +34,7 @@ import { Toggle } from '@/components/ui/toggle'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { isAllowedLink } from '@/lib/compose-link'
 import { SIGNATURE_CLASS } from '@/lib/html-to-text'
+import { useT } from '@/i18n'
 import { LinkDialog } from './link-dialog'
 import { QuotedOriginalNode } from './quoted-original'
 
@@ -138,10 +139,9 @@ export interface RichEditorProps {
 }
 
 const IS_MAC = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform)
-const MOD = IS_MAC ? '⌘' : 'Ctrl+'
 
 export default function RichEditor({
-  label = 'Message',
+  label,
   initialHtml,
   onChange,
   autoFocus,
@@ -152,6 +152,7 @@ export default function RichEditor({
   minHeight = 'compose',
   pictures,
 }: RichEditorProps) {
+  const t = useT()
   const [linkOpen, setLinkOpen] = useState(false)
   const pictureInput = useRef<HTMLInputElement>(null)
   const editor = useEditor({
@@ -183,7 +184,7 @@ export default function RichEditor({
       attributes: {
         role: 'textbox',
         'aria-multiline': 'true',
-        'aria-label': label,
+        'aria-label': label ?? t('compose.message'),
         class:
           `${minHeight === 'small' ? 'min-h-16' : 'min-h-48'} text-sm leading-relaxed outline-none [&_p]:my-3 [&_p:first-child]:mt-0 [&_ul]:my-3 [&_ul]:list-disc [&_ul]:pl-6 [&_ol]:my-3 [&_ol]:list-decimal [&_ol]:pl-6 [&_li_p]:my-0 [&_blockquote]:my-3 [&_blockquote]:border-l-2 [&_blockquote]:pl-3 [&_blockquote]:text-muted-foreground [&_a]:text-brand-text [&_a]:underline [&_img]:inline-block [&_img]:max-w-full [&_img.ProseMirror-selectednode]:outline-2 [&_img.ProseMirror-selectednode]:outline-ring`,
       },
@@ -213,17 +214,17 @@ export default function RichEditor({
   async function insertPicture(file: File) {
     if (!editor || !pictures) return
     if (!['image/png', 'image/jpeg', 'image/gif'].includes(file.type)) {
-      pictures.onError('PNG, JPEG or GIF only')
+      pictures.onError(t('compose.picture.wrongType'))
       return
     }
     if (file.size > PICTURE_MAX_BYTES) {
-      pictures.onError('Picture is over 200 KB')
+      pictures.onError(t('compose.picture.tooLarge'))
       return
     }
     const src = await readDataUrl(file)
     const width = await naturalWidth(src)
     if (width === null) {
-      pictures.onError('PNG, JPEG or GIF only')
+      pictures.onError(t('compose.picture.wrongType'))
       return
     }
     editor
@@ -253,14 +254,14 @@ export default function RichEditor({
           type="file"
           accept="image/png,image/jpeg,image/gif"
           className="hidden"
-          aria-label="Picture"
+          aria-label={t('compose.format.picture')}
           onChange={(event) => {
             const file = event.target.files?.[0]
             event.target.value = ''
             if (file) {
               insertPicture(file).catch((err: unknown) => {
                 console.warn('picture not inserted', err)
-                pictures.onError('PNG, JPEG or GIF only')
+                pictures.onError(t('compose.picture.wrongType'))
               })
             }
           }}
@@ -312,6 +313,10 @@ interface ToolbarProps {
 /** Bold, italic and underline always; lists, quote, link and clear fold into More when
  * the compose is narrow (its own width, `@container`, 015). */
 function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
+  const t = useT()
+  // The modifier as the platform names it: the Mac's symbol, else the language's word for Ctrl.
+  const mod = IS_MAC ? '⌘' : t('compose.format.ctrlKey')
+  const shift = t('compose.format.shiftKey')
   const state = useEditorState({
     editor,
     selector: ({ editor: e }) => ({
@@ -370,62 +375,62 @@ function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
     <div
       ref={toolbarRef}
       role="toolbar"
-      aria-label="Formatting"
+      aria-label={t('compose.format.toolbar')}
       onKeyDown={handleToolbarKeyDown}
       className="flex items-center gap-0.5"
     >
-      <ToolbarToggle label="Bold" keys={`${MOD}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
+      <ToolbarToggle label={t('compose.format.bold')} keys={`${mod}B`} pressed={state.bold} disabled={disabled} onPressedChange={() => run((c) => c.toggleBold())}>
         <BoldIcon />
       </ToolbarToggle>
-      <ToolbarToggle label="Italic" keys={`${MOD}I`} pressed={state.italic} disabled={disabled} onPressedChange={() => run((c) => c.toggleItalic())}>
+      <ToolbarToggle label={t('compose.format.italic')} keys={`${mod}I`} pressed={state.italic} disabled={disabled} onPressedChange={() => run((c) => c.toggleItalic())}>
         <ItalicIcon />
       </ToolbarToggle>
-      <ToolbarToggle label="Underline" keys={`${MOD}U`} pressed={state.underline} disabled={disabled} onPressedChange={() => run((c) => c.toggleUnderline())}>
+      <ToolbarToggle label={t('compose.format.underline')} keys={`${mod}U`} pressed={state.underline} disabled={disabled} onPressedChange={() => run((c) => c.toggleUnderline())}>
         <UnderlineIcon />
       </ToolbarToggle>
       {onPicture && (
-        <ToolbarToggle label="Picture" pressed={false} disabled={disabled} onPressedChange={onPicture}>
+        <ToolbarToggle label={t('compose.format.picture')} pressed={false} disabled={disabled} onPressedChange={onPicture}>
           <ImageIcon />
         </ToolbarToggle>
       )}
       <div className="hidden items-center gap-0.5 @sm:flex">
-        <ToolbarToggle label="Bulleted list" keys={`${MOD}Shift+8`} pressed={state.bulletList} disabled={disabled} onPressedChange={() => run((c) => c.toggleBulletList())}>
+        <ToolbarToggle label={t('compose.format.bulletedList')} keys={`${mod}${shift}8`} pressed={state.bulletList} disabled={disabled} onPressedChange={() => run((c) => c.toggleBulletList())}>
           <ListIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Numbered list" keys={`${MOD}Shift+7`} pressed={state.orderedList} disabled={disabled} onPressedChange={() => run((c) => c.toggleOrderedList())}>
+        <ToolbarToggle label={t('compose.format.numberedList')} keys={`${mod}${shift}7`} pressed={state.orderedList} disabled={disabled} onPressedChange={() => run((c) => c.toggleOrderedList())}>
           <ListOrderedIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Quote" pressed={state.blockquote} disabled={disabled} onPressedChange={() => run((c) => c.toggleBlockquote())}>
+        <ToolbarToggle label={t('compose.format.quote')} pressed={state.blockquote} disabled={disabled} onPressedChange={() => run((c) => c.toggleBlockquote())}>
           <QuoteIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Link" keys={`${MOD}K`} pressed={state.link} disabled={disabled} onPressedChange={onLink}>
+        <ToolbarToggle label={t('compose.format.link')} keys={`${mod}K`} pressed={state.link} disabled={disabled} onPressedChange={onLink}>
           <LinkIcon />
         </ToolbarToggle>
-        <ToolbarToggle label="Clear formatting" pressed={false} disabled={disabled} onPressedChange={() => run((c) => c.unsetAllMarks().clearNodes())}>
+        <ToolbarToggle label={t('compose.format.clear')} pressed={false} disabled={disabled} onPressedChange={() => run((c) => c.unsetAllMarks().clearNodes())}>
           <RemoveFormattingIcon />
         </ToolbarToggle>
       </div>
       <DropdownMenu>
         <DropdownMenuTrigger
-          render={<Button type="button" variant="ghost" size="icon-sm" aria-label="More formatting" disabled={disabled} className="text-muted-foreground @sm:hidden" />}
+          render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('compose.format.more')} disabled={disabled} className="text-muted-foreground @sm:hidden" />}
         >
           <MoreHorizontalIcon />
         </DropdownMenuTrigger>
         <DropdownMenuContent align="start">
           <DropdownMenuItem onClick={() => run((c) => c.toggleBulletList())}>
-            <ListIcon /> Bulleted list
+            <ListIcon /> {t('compose.format.bulletedList')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => run((c) => c.toggleOrderedList())}>
-            <ListOrderedIcon /> Numbered list
+            <ListOrderedIcon /> {t('compose.format.numberedList')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => run((c) => c.toggleBlockquote())}>
-            <QuoteIcon /> Quote
+            <QuoteIcon /> {t('compose.format.quote')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={onLink}>
-            <LinkIcon /> Link
+            <LinkIcon /> {t('compose.format.link')}
           </DropdownMenuItem>
           <DropdownMenuItem onClick={() => run((c) => c.unsetAllMarks().clearNodes())}>
-            <RemoveFormattingIcon /> Clear formatting
+            <RemoveFormattingIcon /> {t('compose.format.clear')}
           </DropdownMenuItem>
         </DropdownMenuContent>
       </DropdownMenu>
@@ -443,6 +448,7 @@ interface ToolbarToggleProps {
 }
 
 function ToolbarToggle({ label, keys, pressed, disabled, onPressedChange, children }: ToolbarToggleProps) {
+  const t = useT()
   return (
     <Tooltip>
       <TooltipTrigger
@@ -459,7 +465,7 @@ function ToolbarToggle({ label, keys, pressed, disabled, onPressedChange, childr
       >
         {children}
       </TooltipTrigger>
-      <TooltipContent>{keys ? `${label} (${keys})` : label}</TooltipContent>
+      <TooltipContent>{keys ? t('compose.format.withKeys', { label, keys }) : label}</TooltipContent>
     </Tooltip>
   )
 }

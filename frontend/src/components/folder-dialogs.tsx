@@ -25,6 +25,7 @@ import type { UseFolderActionsResult } from '@/hooks/use-folder-actions'
 import { folderDisplayName, folderEmpties, folderRole, ignoresReadState, isOwnFolder, type FolderRole } from '@/lib/folder-role'
 import { useFolderOrder, type FolderOrder } from '@/hooks/use-folder-order'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
+import { t, useT } from '@/i18n'
 
 const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'])
 
@@ -67,21 +68,21 @@ export function folderMenuGroups(
       ? [
           {
             id: 'markAllRead',
-            label: 'Mark all as read',
+            label: t('shell.folderDialogs.markAllRead'),
             icon: <CheckCheckIcon />,
             run: () => markAllRead(folder),
             disabled: folder.unseen === 0,
           },
         ]
       : [],
-    [{ id: 'create', label: 'New folder…', icon: <FolderPlusIcon />, run: dialogs.create, disabled: pending }],
-    own ? [{ id: 'rename', label: 'Rename…', icon: <FolderPenIcon />, run: () => dialogs.rename(folder), disabled: pending }] : [],
+    [{ id: 'create', label: t('shell.folderDialogs.newFolderMenu'), icon: <FolderPlusIcon />, run: dialogs.create, disabled: pending }],
+    own ? [{ id: 'rename', label: t('shell.folderDialogs.renameMenu'), icon: <FolderPenIcon />, run: () => dialogs.rename(folder), disabled: pending }] : [],
     own && place !== -1
       ? [
-          { id: 'moveUp', label: 'Move up', icon: <ArrowUpIcon />, run: () => order.moveUp(folder.name), disabled: place === 0 },
+          { id: 'moveUp', label: t('shell.folderDialogs.moveUp'), icon: <ArrowUpIcon />, run: () => order.moveUp(folder.name), disabled: place === 0 },
           {
             id: 'moveDown',
-            label: 'Move down',
+            label: t('shell.folderDialogs.moveDown'),
             icon: <ArrowDownIcon />,
             run: () => order.moveDown(folder.name),
             disabled: place === order.own.length - 1,
@@ -91,7 +92,7 @@ export function folderMenuGroups(
     [
       {
         id: 'deleteAll',
-        label: empties ? `Empty ${folderLabel(folder)}…` : 'Delete all…',
+        label: empties ? t('shell.folderDialogs.emptyMenu', { folder: folderLabel(folder) }) : t('shell.folderDialogs.deleteAllMenu'),
         icon: <Trash2Icon />,
         run: () => dialogs.deleteAll(folder.name),
         disabled: pending || folder.exists === 0,
@@ -102,7 +103,7 @@ export function folderMenuGroups(
         ? [
             {
               id: 'delete',
-              label: 'Delete folder…',
+              label: t('shell.folderDialogs.deleteMenu'),
               icon: <FolderXIcon />,
               run: () => dialogs.remove(folder.name),
               disabled: pending,
@@ -145,6 +146,7 @@ export function useFolderDialogs({
   onRenamed?: (from: string, to: string) => void
   onRemoved?: (name: string) => void
 }): FolderDialogs {
+  const t = useT()
   const formId = useId()
   const order = useFolderOrder(accountId, folders)
   const [createOpen, setCreateOpen] = useState(false)
@@ -220,7 +222,7 @@ export function useFolderDialogs({
       <Dialog open={createOpen} onOpenChange={closeCreate}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>New folder</DialogTitle>
+            <DialogTitle>{t('shell.folderDialogs.newFolder')}</DialogTitle>
           </DialogHeader>
           {createError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -229,7 +231,7 @@ export function useFolderDialogs({
           )}
           <form id={`${formId}-create`} className="flex flex-col gap-4" onSubmit={(event) => void handleCreateSubmit(event)}>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-create-name`}>Name</Label>
+              <Label htmlFor={`${formId}-create-name`}>{t('shell.folderDialogs.name')}</Label>
               <Input
                 id={`${formId}-create-name`}
                 required
@@ -242,7 +244,7 @@ export function useFolderDialogs({
           </form>
           <DialogFooter>
             <Button type="submit" form={`${formId}-create`} disabled={createPending}>
-              {createPending ? 'Creating…' : 'Create'}
+              {createPending ? t('shell.folderDialogs.creating') : t('shell.folderDialogs.create')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -251,7 +253,7 @@ export function useFolderDialogs({
       <Dialog open={renameTarget !== null} onOpenChange={closeRename}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Rename folder</DialogTitle>
+            <DialogTitle>{t('shell.folderDialogs.renameFolder')}</DialogTitle>
           </DialogHeader>
           {renameError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -260,7 +262,7 @@ export function useFolderDialogs({
           )}
           <form id={`${formId}-rename`} className="flex flex-col gap-4" onSubmit={(event) => void handleRenameSubmit(event)}>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-rename-name`}>New name</Label>
+              <Label htmlFor={`${formId}-rename-name`}>{t('shell.folderDialogs.newName')}</Label>
               <Input
                 id={`${formId}-rename-name`}
                 required
@@ -273,7 +275,7 @@ export function useFolderDialogs({
           </form>
           <DialogFooter>
             <Button type="submit" form={`${formId}-rename`} disabled={renamePending}>
-              {renamePending ? 'Renaming…' : 'Rename'}
+              {renamePending ? t('shell.folderDialogs.renaming') : t('shell.folderDialogs.rename')}
             </Button>
           </DialogFooter>
         </DialogContent>
@@ -295,8 +297,8 @@ export function useFolderDialogs({
       <AlertDialog open={deleteTarget !== null} onOpenChange={closeDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle>Delete &quot;{deleteLabel}&quot;?</AlertDialogTitle>
-            <AlertDialogDescription>Its messages are deleted too. This can&apos;t be undone.</AlertDialogDescription>
+            <AlertDialogTitle>{t('shell.folderDialogs.deleteTitle', { folder: deleteLabel ?? '' })}</AlertDialogTitle>
+            <AlertDialogDescription>{t('shell.folderDialogs.deleteDescription')}</AlertDialogDescription>
           </AlertDialogHeader>
           {deleteError && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -304,9 +306,9 @@ export function useFolderDialogs({
             </div>
           )}
           <AlertDialogFooter>
-            <AlertDialogCancel disabled={deletePending}>Cancel</AlertDialogCancel>
+            <AlertDialogCancel disabled={deletePending}>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" disabled={deletePending} onClick={() => void handleDeleteConfirm()}>
-              {deletePending ? 'Deleting…' : 'Delete'}
+              {deletePending ? t('shell.folderDialogs.deleting') : t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

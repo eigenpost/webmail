@@ -25,6 +25,8 @@ import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { dragsWith } from '@/lib/drag'
+import { useT, type Translate } from '@/i18n'
+import { formatMessages } from '@/lib/format-count'
 import type { ConversationInfo } from './list-state'
 import type { RowMenuAction } from './types'
 
@@ -118,6 +120,7 @@ export function MessageRow({
   onDragStart,
   onDragEnd,
 }: MessageRowProps) {
+  const t = useT()
   const [hovered, setHovered] = useState(false)
   const hoverActions = hovered && selectionSize === 0 ? actions.filter((a) => HOVER_ACTIONS.includes(a.id)) : []
   const clock = useClock()
@@ -133,10 +136,10 @@ export function MessageRow({
   const sender = message.envelope.from[0]
   // No name (or a blank one) → the address.
   const from = conversation
-    ? participantsLabel(conversation.participants, ownAddresses ?? [])
-    : (sender && (formatAddressName(sender).trim() || sender.email)) || '(unknown sender)'
+    ? participantsLabel(conversation.participants, ownAddresses ?? [], t)
+    : (sender && (formatAddressName(sender).trim() || sender.email)) || t('list.row.unknownSender')
   const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date, clock) : ''
-  const subjectLabel = message.envelope.subject || '(no subject)'
+  const subjectLabel = message.envelope.subject || t('list.row.noSubject')
 
   // Long press to select on touch: a held touch ticks the row and the
   // click that follows it is dropped; while anything is ticked, a tap toggles instead
@@ -248,7 +251,10 @@ export function MessageRow({
       message.uid,
       'shiftKey' in eventDetails.event && eventDetails.event.shiftKey === true,
     )
-  const checkboxLabel = `Select ${conversation && conversation.count > 1 ? 'conversation' : 'message'} from ${from}: ${subjectLabel}`
+  const checkboxLabel = t(
+    conversation && conversation.count > 1 ? 'list.row.selectConversation' : 'list.row.selectMessage',
+    { from, subject: subjectLabel },
+  )
 
   function handleClick(event: React.MouseEvent<HTMLButtonElement>) {
     if (suppressClick.current) {
@@ -458,7 +464,7 @@ export function MessageRow({
               {isUnread && (
                 <span
                   role="img"
-                  aria-label="Unread"
+                  aria-label={t('list.row.unread')}
                   className="inline-block size-2 shrink-0 rounded-full bg-brand-text"
                 />
               )}
@@ -473,7 +479,7 @@ export function MessageRow({
                 {conversation && conversation.count > 1 && (
                   <span className="shrink-0 text-xs text-muted-foreground tabular-nums">
                     <span aria-hidden>{conversation.count}</span>
-                    <span className="sr-only">{`${conversation.count} messages`}</span>
+                    <span className="sr-only">{formatMessages(conversation.count)}</span>
                   </span>
                 )}
               </span>
@@ -485,14 +491,14 @@ export function MessageRow({
               {hasAttachments && (
                 <PaperclipIcon
                   className="size-3.5 shrink-0 text-muted-foreground"
-                  aria-label="Has attachments"
+                  aria-label={t('list.row.hasAttachments')}
                 />
               )}
               {isAnswered && (
-                <ReplyIcon role="img" aria-label="Answered" className="size-3.5 shrink-0 text-muted-foreground" />
+                <ReplyIcon role="img" aria-label={t('list.row.answered')} className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               {isForwarded && (
-                <ForwardIcon role="img" aria-label="Forwarded" className="size-3.5 shrink-0 text-muted-foreground" />
+                <ForwardIcon role="img" aria-label={t('list.row.forwarded')} className="size-3.5 shrink-0 text-muted-foreground" />
               )}
               {dateLabel && (
                 // Under the hover buttons: hidden, so it never shows through them.
@@ -526,7 +532,11 @@ export function MessageRow({
 
 /** A conversation's people: first names, else addresses,
  * the person's own addresses as `me` and last. */
-function participantsLabel(participants: ConversationInfo['participants'], ownAddresses: string[]): string {
+function participantsLabel(
+  participants: ConversationInfo['participants'],
+  ownAddresses: string[],
+  t: Translate,
+): string {
   const own = new Set(ownAddresses)
   const others: string[] = []
   let includesMe = false
@@ -538,8 +548,8 @@ function participantsLabel(participants: ConversationInfo['participants'], ownAd
     const name = participant.name ? decodeEncodedWords(participant.name).trim() : ''
     others.push(name ? name.split(/\s+/)[0].replace(/[,;]$/, '') : participant.address)
   }
-  if (includesMe) others.push('me')
-  return others.join(', ') || '(unknown sender)'
+  if (includesMe) others.push(t('list.row.me'))
+  return others.join(', ') || t('list.row.unknownSender')
 }
 
 /** The icon behind a swiped row: what letting go will do. */

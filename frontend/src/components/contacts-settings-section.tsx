@@ -34,15 +34,17 @@ import {
   updateContact,
 } from '@/lib/api'
 import type { Contact, ContactsSource } from '@/lib/api-types'
+import { t as translate, useT } from '@/i18n'
 
 export type Editing = { contact: Contact | null } | null
 
 function message(err: unknown): string {
-  if (err instanceof ApiError && err.code === 'contact_exists') return 'That address is already in your contacts.'
-  return err instanceof ApiError && err.message ? err.message : 'Something went wrong'
+  if (err instanceof ApiError && err.code === 'contact_exists') return translate('settings.contacts.exists')
+  return err instanceof ApiError && err.message ? err.message : translate('settings.shared.somethingWrong')
 }
 
 export function ContactsSettingsSection() {
+  const t = useT()
   const [source, setSource] = useState<ContactsSource | null>(null)
   const [contacts, setContacts] = useState<Contact[] | null>(null)
   const [error, setError] = useState<string | null>(null)
@@ -94,7 +96,7 @@ export function ContactsSettingsSection() {
     const startedAt = Date.now()
     try {
       const { added, skipped } = await importContacts(file)
-      notify({ tone: 'neutral', text: `${added} added, ${skipped} skipped`, startedAt })
+      notify({ tone: 'neutral', text: t('settings.contacts.imported', { added, skipped }), startedAt })
       reload()
     } catch (err) {
       notify({ tone: 'danger', text: message(err), startedAt })
@@ -124,16 +126,16 @@ export function ContactsSettingsSection() {
   return (
     <div className="flex max-w-2xl flex-col gap-4">
       <header className="flex items-center justify-between gap-2">
-        <h2 className="text-lg font-semibold">Contacts</h2>
+        <h2 className="text-lg font-semibold">{t('settings.section.contacts')}</h2>
         <div className="flex gap-1">
           <Button type="button" variant="ghost" size="sm" disabled={unreachable} onClick={() => fileRef.current?.click()}>
-            Import
+            {t('settings.contacts.import')}
           </Button>
           <Button type="button" variant="ghost" size="sm" disabled={!contacts?.length} onClick={() => void handleExport()}>
-            Export
+            {t('settings.contacts.export')}
           </Button>
           <Button type="button" size="sm" disabled={unreachable} onClick={() => setEditing({ contact: null })}>
-            Add contact…
+            {t('settings.contacts.addEllipsis')}
           </Button>
         </div>
         <input
@@ -151,7 +153,7 @@ export function ContactsSettingsSection() {
 
       {unreachable && (
         <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-          Your mail server&apos;s address book can&apos;t be reached.
+          {t('settings.contacts.unreachable')}
         </div>
       )}
       {error && (
@@ -162,7 +164,7 @@ export function ContactsSettingsSection() {
 
       {contacts === null && !error && !unreachable && (
         <div className="flex flex-col gap-1" role="status">
-          <span className="sr-only">Loading contacts…</span>
+          <span className="sr-only">{t('settings.contacts.loading')}</span>
           {Array.from({ length: 4 }).map((_, i) => (
             <Skeleton key={i} className="h-11 rounded-lg" />
           ))}
@@ -174,14 +176,14 @@ export function ContactsSettingsSection() {
           {contacts.length > 0 && (
             <Input
               type="search"
-              aria-label="Search contacts"
-              placeholder="Search"
+              aria-label={t('settings.contacts.search')}
+              placeholder={t('settings.contacts.searchPlaceholder')}
               value={query}
               onChange={(event) => setQuery(event.target.value)}
             />
           )}
           {contacts.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No contacts yet.</p>
+            <p className="text-sm text-muted-foreground">{t('settings.contacts.none')}</p>
           ) : (
             <ul className="flex flex-col divide-y rounded-lg border">
               {shown.map((contact) => (
@@ -189,12 +191,12 @@ export function ContactsSettingsSection() {
                   key={contact.id}
                   groups={[
                     [
-                      { id: 'edit', label: 'Edit…', icon: <UserPenIcon />, run: () => setEditing({ contact }) },
+                      { id: 'edit', label: t('settings.contacts.edit'), icon: <UserPenIcon />, run: () => setEditing({ contact }) },
                       ...(contact.addresses[0]
-                        ? [{ id: 'copy', label: 'Copy address', icon: <CopyIcon />, run: () => void copy(contact.addresses[0]) }]
+                        ? [{ id: 'copy', label: t('settings.shared.copyAddress'), icon: <CopyIcon />, run: () => void copy(contact.addresses[0]) }]
                         : []),
                     ],
-                    [{ id: 'delete', label: 'Delete…', icon: <Trash2Icon />, destructive: true, run: () => setDeleting(contact) }],
+                    [{ id: 'delete', label: t('settings.shared.deleteEllipsis'), icon: <Trash2Icon />, destructive: true, run: () => setDeleting(contact) }],
                   ]}
                 >
                 <li>
@@ -209,7 +211,7 @@ export function ContactsSettingsSection() {
                 </li>
                 </ActionMenu>
               ))}
-              {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">No matches</li>}
+              {shown.length === 0 && <li className="px-3 py-2 text-sm text-muted-foreground">{t('settings.contacts.noMatches')}</li>}
             </ul>
           )}
         </>
@@ -233,13 +235,13 @@ export function ContactsSettingsSection() {
         <AlertDialogContent>
           <AlertDialogHeader>
             <AlertDialogTitle className="break-all">
-              Delete {deleting?.name || deleting?.addresses[0]}?
+              {t('settings.shared.deleteConfirm', { name: deleting?.name || deleting?.addresses[0] || '' })}
             </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction variant="destructive" onClick={() => void handleDeleteConfirm()}>
-              Delete
+              {t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>
@@ -257,6 +259,7 @@ export function ContactDialog({
   onClose: () => void
   onSaved: () => void
 }) {
+  const t = useT()
   const id = useId()
   const contact = editing?.contact ?? null
   const [name, setName] = useState('')
@@ -316,7 +319,7 @@ export function ContactDialog({
     >
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>{contact ? 'Edit contact' : 'Add contact'}</DialogTitle>
+          <DialogTitle>{contact ? t('settings.contacts.editTitle') : t('settings.contacts.addTitle')}</DialogTitle>
         </DialogHeader>
         {error && (
           <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
@@ -325,11 +328,11 @@ export function ContactDialog({
         )}
         <form id={`${id}-form`} className="flex flex-col gap-4" onSubmit={(event) => void handleSubmit(event)}>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-name`}>Name</Label>
+            <Label htmlFor={`${id}-name`}>{t('settings.contacts.name')}</Label>
             <Input id={`${id}-name`} value={name} maxLength={200} onChange={(e) => setName(e.target.value)} />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-addresses`}>Email</Label>
+            <Label htmlFor={`${id}-addresses`}>{t('settings.contacts.email')}</Label>
             <Input
               id={`${id}-addresses`}
               required
@@ -338,7 +341,7 @@ export function ContactDialog({
             />
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-note`}>Note</Label>
+            <Label htmlFor={`${id}-note`}>{t('settings.contacts.note')}</Label>
             <Textarea id={`${id}-note`} value={note} maxLength={2000} onChange={(e) => setNote(e.target.value)} />
           </div>
         </form>
@@ -351,21 +354,23 @@ export function ContactDialog({
               disabled={pending}
               onClick={() => setConfirmDelete(true)}
             >
-              Delete…
+              {t('settings.shared.deleteEllipsis')}
             </Button>
           )}
           <Button type="submit" form={`${id}-form`} disabled={pending}>
-            {pending ? 'Saving…' : 'Save'}
+            {pending ? t('settings.shared.saving') : t('common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>
         <AlertDialogContent>
           <AlertDialogHeader>
-            <AlertDialogTitle className="break-all">Delete {contact?.name || contact?.addresses[0]}?</AlertDialogTitle>
+            <AlertDialogTitle className="break-all">
+              {t('settings.shared.deleteConfirm', { name: contact?.name || contact?.addresses[0] || '' })}
+            </AlertDialogTitle>
           </AlertDialogHeader>
           <AlertDialogFooter>
-            <AlertDialogCancel>Cancel</AlertDialogCancel>
+            <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
             <AlertDialogAction
               variant="destructive"
               onClick={() => {
@@ -373,7 +378,7 @@ export function ContactDialog({
                 void handleDelete()
               }}
             >
-              Delete
+              {t('common.delete')}
             </AlertDialogAction>
           </AlertDialogFooter>
         </AlertDialogContent>

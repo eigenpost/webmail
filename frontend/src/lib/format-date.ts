@@ -6,20 +6,36 @@
  * date-and-time string `message-list.tsx` used to show via `Date.prototype.toLocaleString`.
  *
  * Deliberately built on `Intl.DateTimeFormat` alone — no date library —
- * since none of this needs timezone conversion, recurrence, or locale-negotiation beyond
- * what the browser already gives for free. "Today" and "this year" are evaluated against
+ * since none of this needs timezone conversion or recurrence, and `Intl` already knows
+ * every language's month names and orders. Printed in `formatLocale()`. "Today" and "this year" are evaluated against
  * the *local* calendar day/year (via `Date`'s local getters), matching what a person
  * actually sees on their own clock, not UTC.
  */
+
+import { getLanguage, t } from '@/i18n'
 
 // A user setting will supply this; until then callers pass nothing.
 /** 12- or 24-hour time; undefined follows the locale. */
 export type Clock = '12h' | '24h'
 
+/**
+ * The locale dates and numbers are printed in: the active language, with the browser's region when
+ * the browser speaks that same language, so an English reader in Britain still sees "12 Oct" and
+ * 24-hour times while a German one sees German month names. Read on every call, never once at load,
+ * because the language can change while the page is open.
+ */
+export function formatLocale(): string {
+  const language = getLanguage()
+  const base = language.split('-')[0].toLowerCase()
+  const browser = navigator.languages.length > 0 ? navigator.languages : [navigator.language]
+  return browser.find((tag) => tag.split('-')[0].toLowerCase() === base) ?? language
+}
+
 const formatters = new Map<string, Intl.DateTimeFormat>()
 
-function formatter(locale: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
-  const key = `${locale ?? ''}|${JSON.stringify(options)}`
+function formatter(requested: string | undefined, options: Intl.DateTimeFormatOptions): Intl.DateTimeFormat {
+  const locale = requested ?? formatLocale()
+  const key = `${locale}|${JSON.stringify(options)}`
   let cached = formatters.get(key)
   if (!cached) {
     cached = new Intl.DateTimeFormat(locale, options)
@@ -63,12 +79,13 @@ export function formatCompactTimestamp(dateInput: string, clock?: Clock): string
     parsed.getFullYear() === now.getFullYear() &&
     parsed.getMonth() === now.getMonth() &&
     parsed.getDate() === now.getDate()
-  if (sameDay) return formatter(undefined, timeOptions(undefined, clock)).format(parsed)
+  const locale = formatLocale()
+  if (sameDay) return formatter(locale, timeOptions(locale, clock)).format(parsed)
 
   const sameYear = parsed.getFullYear() === now.getFullYear()
   return sameYear
-    ? formatter(undefined, { month: 'short', day: 'numeric' }).format(parsed)
-    : formatter(undefined, { month: 'short', day: 'numeric', year: 'numeric' }).format(parsed)
+    ? formatter(locale, { month: 'short', day: 'numeric' }).format(parsed)
+    : formatter(locale, { month: 'short', day: 'numeric', year: 'numeric' }).format(parsed)
 }
 
 /** Whole local calendar days from `earlier` to `later` (DST-safe). */
@@ -82,7 +99,7 @@ function calendarDaysBetween(earlier: Date, later: Date): number {
  * The message pane's date (contract `specs/019-mail-design-pass/contracts/ui.md`):
  * "Today 11:21", "Yesterday 09:02", weekday and time within the last 6 days ("Tue 14:05"),
  * day and short month this year ("12 Oct"), else with the year ("12 Oct 2025"). Local
- * calendar days; times and names per `locale` (default the user's). Unparseable input is
+ * calendar days; times and names per `locale` (default `formatLocale()`). Unparseable input is
  * returned unchanged.
  */
 export function formatMessageDate(date: string, now: Date = new Date(), locale?: string, clock?: Clock): string {
@@ -91,9 +108,12 @@ export function formatMessageDate(date: string, now: Date = new Date(), locale?:
 
   const time = formatter(locale, timeOptions(locale, clock)).format(parsed)
   const days = calendarDaysBetween(parsed, now)
-  if (days === 0) return `Today ${time}`
-  if (days === 1) return `Yesterday ${time}`
-  if (days > 1 && days <= 6) return `${formatter(locale, { weekday: 'short' }).format(parsed)} ${time}`
+  // Whole phrases, not a word glued to the time, because languages order and inflect them differently.
+  if (days === 0) return t('common.date.today', { time })
+  if (days === 1) return t('common.date.yesterday', { time })
+  if (days > 1 && days <= 6) {
+    return t('common.date.weekdayTime', { weekday: formatter(locale, { weekday: 'short' }).format(parsed), time })
+  }
   if (parsed.getFullYear() === now.getFullYear()) {
     return formatter(locale, { day: 'numeric', month: 'short' }).format(parsed)
   }

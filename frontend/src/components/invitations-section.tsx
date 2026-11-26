@@ -15,6 +15,7 @@ import {
   type Invitation,
 } from '@/lib/api'
 import { formatFullDate } from '@/lib/format-date'
+import { t as translate, useT, type TranslationKey } from '@/i18n'
 
 // A dot-atom local part: the characters an address may carry unquoted, dots only between them.
 const LOCAL_PART = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/
@@ -23,10 +24,10 @@ function validLocalPart(name: string): boolean {
   return name.length <= 64 && LOCAL_PART.test(name)
 }
 
-const stateLabel: Record<Invitation['state'], string> = {
-  pending: 'Waiting',
-  accepted: 'Accepted',
-  expired: 'Expired',
+const stateLabel: Record<Invitation['state'], TranslationKey> = {
+  pending: 'settings.invitations.state.pending',
+  accepted: 'settings.invitations.state.accepted',
+  expired: 'settings.invitations.state.expired',
 }
 
 /**
@@ -34,6 +35,7 @@ const stateLabel: Record<Invitation['state'], string> = {
  * which becomes the new mailbox's recovery address; the mailbox is created when they accept.
  */
 export function InvitationsSection() {
+  const t = useT()
   const [invitations, setInvitations] = useState<Invitation[] | null>(null)
   const [domains, setDomains] = useState<string[] | null>(null)
   const [unsupportedCode, setUnsupportedCode] = useState(false)
@@ -55,7 +57,7 @@ export function InvitationsSection() {
       })
       .catch((err: unknown) => {
         if (err instanceof ApiError && err.code === 'unsupported') setUnsupportedCode(true)
-        else setLoadError(err instanceof ApiError && err.message ? err.message : 'Could not load invitations')
+        else setLoadError(err instanceof ApiError && err.message ? err.message : translate('settings.invitations.loadFailed'))
       })
   }, [])
 
@@ -71,26 +73,26 @@ export function InvitationsSection() {
     event.preventDefault()
     const startedAt = Date.now()
     if (!validLocalPart(trimmedName)) {
-      setError({ field: 'address', text: 'Not a valid user name.' })
+      setError({ field: 'address', text: t('settings.invitations.invalidName') })
       return
     }
     if (!domain) {
-      setError({ field: 'address', text: 'Choose a domain.' })
+      setError({ field: 'address', text: t('settings.invitations.chooseDomain') })
       return
     }
     setError(null)
     setBusy(true)
     try {
       await createInvitation(address, recovery.trim())
-      notify({ tone: 'success', text: `Invitation sent to ${recovery.trim()}`, startedAt })
+      notify({ tone: 'success', text: t('settings.invitations.sent', { address: recovery.trim() }), startedAt })
       setName('')
       setRecovery('')
       load()
     } catch (err) {
       const code = err instanceof ApiError ? err.code : undefined
-      const text = err instanceof ApiError && err.message ? err.message : 'Could not send the invitation'
+      const text = err instanceof ApiError && err.message ? err.message : t('settings.invitations.sendFailed')
       if (code === 'address_taken' || code === 'domain_not_allowed') setError({ field: 'address', text })
-      else if (code === 'invalid_address') setError({ field: 'recovery', text: 'Use a valid address outside the new mailbox.' })
+      else if (code === 'invalid_address') setError({ field: 'recovery', text: t('settings.invitations.invalidRecovery') })
       else notify({ tone: 'danger', text, startedAt })
     } finally {
       setBusy(false)
@@ -102,29 +104,29 @@ export function InvitationsSection() {
     try {
       if (action === 'resend') {
         await resendInvitation(invitation.id)
-        notify({ tone: 'success', text: `Invitation sent again to ${invitation.recoveryAddress}`, startedAt })
+        notify({ tone: 'success', text: t('settings.invitations.resent', { address: invitation.recoveryAddress }), startedAt })
       } else {
         await cancelInvitation(invitation.id)
-        notify({ tone: 'success', text: 'Invitation cancelled', startedAt })
+        notify({ tone: 'success', text: t('settings.invitations.cancelled'), startedAt })
       }
       load()
     } catch (err) {
-      notify({ tone: 'danger', text: err instanceof ApiError && err.message ? err.message : 'Could not update the invitation', startedAt })
+      notify({ tone: 'danger', text: err instanceof ApiError && err.message ? err.message : t('settings.invitations.updateFailed'), startedAt })
     }
   }
 
   return (
     <div className="flex flex-col gap-6">
       <header>
-        <h2 className="text-lg font-semibold">Invitations</h2>
+        <h2 className="text-lg font-semibold">{t('settings.section.invitations')}</h2>
       </header>
 
-      {unsupported && <Notice tone="neutral">Invitations aren't set up on this server.</Notice>}
+      {unsupported && <Notice tone="neutral">{t('settings.invitations.unsupported')}</Notice>}
 
       <fieldset disabled={unsupported} className="contents">
         <form className="flex max-w-sm flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-name`}>New mailbox</Label>
+            <Label htmlFor={`${id}-name`}>{t('settings.invitations.newMailbox')}</Label>
             <div className="flex items-center gap-1.5">
               <Input
                 id={`${id}-name`}
@@ -147,8 +149,8 @@ export function InvitationsSection() {
                 }}
                 items={domainList.map((item) => ({ value: item, label: item }))}
               >
-                <SelectTrigger aria-label="Domain" className="max-w-[60%]">
-                  <SelectValue placeholder="Domain" />
+                <SelectTrigger aria-label={t('settings.invitations.domain')} className="max-w-[60%]">
+                  <SelectValue placeholder={t('settings.invitations.domain')} />
                 </SelectTrigger>
                 <SelectContent>
                   {domainList.map((item) => (
@@ -171,7 +173,7 @@ export function InvitationsSection() {
             )}
           </div>
           <div className="flex flex-col gap-1.5">
-            <Label htmlFor={`${id}-recovery`}>Their current email</Label>
+            <Label htmlFor={`${id}-recovery`}>{t('settings.invitations.currentEmail')}</Label>
             <Input
               id={`${id}-recovery`}
               type="email"
@@ -188,7 +190,7 @@ export function InvitationsSection() {
             )}
           </div>
           <Button type="submit" disabled={busy} className="self-start">
-            Send invitation
+            {t('settings.invitations.send')}
           </Button>
         </form>
       </fieldset>
@@ -197,7 +199,7 @@ export function InvitationsSection() {
 
       {!unsupported && invitations === null && loadError === null && (
         <div className="flex max-w-2xl flex-col gap-1.5" role="status">
-          <span className="sr-only">Loading invitations…</span>
+          <span className="sr-only">{t('settings.invitations.loading')}</span>
           {Array.from({ length: 2 }).map((_, i) => (
             <Skeleton key={i} className="h-12 w-full" />
           ))}
@@ -211,17 +213,19 @@ export function InvitationsSection() {
               <span className="flex min-w-0 flex-1 flex-col">
                 <span className="break-words">{invitation.address}</span>
                 <span className="text-xs break-words text-muted-foreground">
-                  {invitation.recoveryAddress} · {stateLabel[invitation.state]}
-                  {invitation.state === 'pending' && ` until ${formatFullDate(invitation.expiresAt)}`}
+                  {invitation.recoveryAddress} ·{' '}
+                  {invitation.state === 'pending'
+                    ? t('settings.invitations.waitingUntil', { date: formatFullDate(invitation.expiresAt) })
+                    : t(stateLabel[invitation.state])}
                 </span>
               </span>
               {invitation.state !== 'accepted' && (
                 <span className="flex gap-2">
                   <Button type="button" variant="outline" size="sm" onClick={() => void act(invitation, 'resend')}>
-                    Resend
+                    {t('settings.invitations.resend')}
                   </Button>
                   <Button type="button" variant="outline" size="sm" onClick={() => void act(invitation, 'cancel')}>
-                    Cancel
+                    {t('settings.invitations.cancel')}
                   </Button>
                 </span>
               )}

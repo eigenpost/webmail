@@ -6,6 +6,7 @@
 import type auth from './locales/en/auth.json'
 import type common from './locales/en/common.json'
 import type compose from './locales/en/compose.json'
+import type list from './locales/en/list.json'
 import type notices from './locales/en/notices.json'
 import type reading from './locales/en/reading.json'
 import type settings from './locales/en/settings.json'
@@ -14,6 +15,7 @@ import type shell from './locales/en/shell.json'
 type English = typeof auth &
   typeof common &
   typeof compose &
+  typeof list &
   typeof notices &
   typeof reading &
   typeof settings &

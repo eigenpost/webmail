@@ -17,6 +17,7 @@ import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
 import { formatInitials } from '@/lib/format-address'
 import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { useT, type Translate } from '@/i18n'
 import { decodeEncodedWords } from '@/lib/mime'
 import { cn } from '@/lib/utils'
 
@@ -60,11 +61,11 @@ function fullAddress(address: HeaderAddress): string {
   return `${name} <${address.email}>`
 }
 
-function recipientSummary(recipients: HeaderAddress[], own: Set<string>): string {
+function recipientSummary(recipients: HeaderAddress[], own: Set<string>, t: Translate): string {
   const [first, ...rest] = recipients
   if (!first) return ''
-  const firstLabel = own.has(first.email.toLowerCase()) ? 'me' : displayName(first)
-  return rest.length > 0 ? `to ${firstLabel}, +${rest.length}` : `to ${firstLabel}`
+  const name = own.has(first.email.toLowerCase()) ? t('reading.header.me') : displayName(first)
+  return rest.length > 0 ? t('reading.header.recipientsMore', { name, more: rest.length }) : t('reading.header.recipients', { name })
 }
 
 function DetailRow({
@@ -140,16 +141,17 @@ export function MessageHeader({
   const [expanded, setExpanded] = useState(recipientsExpanded)
   const detailsId = useId()
   const clock = useClock()
+  const t = useT()
 
   const sender = from?.[0] ?? null
-  const senderName = sender ? displayName(sender) : 'Unknown sender'
+  const senderName = sender ? displayName(sender) : t('reading.header.unknownSender')
   const own = new Set(ownAddresses.map((address) => address.trim().toLowerCase()))
   // A card names the person's own messages `me`, as its collapsed line and the list do;
   // the address stays in the tooltip and the details.
   const isOwn = sender !== null && own.has(sender.email.trim().toLowerCase())
-  const shownName = card && isOwn ? 'me' : senderName
+  const shownName = card && isOwn ? t('reading.header.me') : senderName
   const recipients = [...to, ...cc]
-  const summary = recipientSummary(recipients, own)
+  const summary = recipientSummary(recipients, own, t)
   const hasDetails = recipients.length > 0
   const dateLabel = date ? formatMessageDate(date, undefined, undefined, clock) : ''
   const decodedSubject = subject === undefined ? null : decodeEncodedWords(subject)
@@ -255,7 +257,7 @@ export function MessageHeader({
                   type="button"
                   variant="ghost"
                   size="icon-sm"
-                  aria-label="Collapse"
+                  aria-label={t('reading.header.collapse')}
                   aria-expanded={true}
                   data-card-toggle=""
                   onClick={onCollapse}
@@ -275,9 +277,9 @@ export function MessageHeader({
               compact ? 'ml-10.5' : 'ml-13',
             )}
           >
-            <DetailRow label="From" addresses={sender ? [sender] : []} own={own} personMenu={personMenu} onWrite={onWrite} />
-            <DetailRow label="To" addresses={to} own={own} personMenu={personMenu} onWrite={onWrite} />
-            <DetailRow label="Cc" addresses={cc} own={own} personMenu={personMenu} onWrite={onWrite} />
+            <DetailRow label={t('reading.header.from')} addresses={sender ? [sender] : []} own={own} personMenu={personMenu} onWrite={onWrite} />
+            <DetailRow label={t('reading.header.to')} addresses={to} own={own} personMenu={personMenu} onWrite={onWrite} />
+            <DetailRow label={t('reading.header.cc')} addresses={cc} own={own} personMenu={personMenu} onWrite={onWrite} />
           </dl>
         )}
       </div>

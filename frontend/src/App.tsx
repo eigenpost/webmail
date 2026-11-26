@@ -21,6 +21,8 @@ import { ShortcutsProvider } from '@/components/shortcuts-dialog'
 import { ConnectionProvider } from '@/context/connection-provider'
 import { usePreference } from '@/hooks/use-preference'
 import { PreferencesProvider } from '@/context/preferences-provider'
+import { useT } from '@/i18n'
+import { LanguageRoot } from '@/i18n/language-root'
 import { SessionProvider } from '@/context/session-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -39,6 +41,7 @@ import { Mailbox } from '@/components/mailbox-view'
  * folder list says it still exists.
  */
 function MailRedirect() {
+  const t = useT()
   const { activeAccountId, session } = useSession()
   const { accountId: routeAccountId } = useParams()
   const { data: accounts, loading, error } = useAccounts()
@@ -65,7 +68,7 @@ function MailRedirect() {
   if (target && remembered !== null && folders === null && foldersError === null) {
     return (
       <div className="flex h-app items-center justify-center">
-        <p className="text-sm text-muted-foreground">Loading…</p>
+        <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
       </div>
     )
   }
@@ -77,7 +80,7 @@ function MailRedirect() {
     return (
       <div className="flex h-app items-center justify-center p-4">
         <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
-          Couldn't load your accounts: {error.message}
+          {t('common.accountsLoadFailed', { message: error.message })}
         </div>
       </div>
     )
@@ -87,13 +90,13 @@ function MailRedirect() {
     // fail closed with a clear message rather than a blank screen if it does.
     return (
       <div className="flex h-app items-center justify-center p-4">
-        <p className="text-sm text-muted-foreground">No accounts</p>
+        <p className="text-sm text-muted-foreground">{t('common.noAccounts')}</p>
       </div>
     )
   }
   return (
     <div className="flex h-app items-center justify-center">
-      <p className="text-sm text-muted-foreground">Loading…</p>
+      <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
     </div>
   )
 }
@@ -127,69 +130,71 @@ function App() {
     <SessionProvider>
       <ConnectionProvider>
         <PreferencesProvider>
-          <ConnectionBanner />
-          {/* URL changes render at once, not in a transition: the search field is controlled
-              by the URL (`q`), and a transition dropped keys typed faster than it settled;
-              keys pressed right after a folder click acted on the old folder (R14). */}
-          <BrowserRouter useTransitions={false}>
-            <NotifyProvider>
-              <Notifier />
-              <UserTrustedSenders>
-                <ShortcutsProvider>
-                  <Routes>
-                    <Route path="/login" element={<LoginRoute />} />
-                    <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
-                    <Route path="/reset-password" element={<ResetPasswordScreen />} />
-                    <Route path="/confirm-recovery" element={<ConfirmRecoveryScreen />} />
-                    <Route path="/invite" element={<AcceptInvitationScreen />} />
-                    <Route path="/mail" element={<Navigate to="/" replace />} />
-                    <Route path="/settings" element={<Navigate to="/settings/appearance" replace />} />
-                    <Route
-                      path="/settings/:section"
-                      element={
-                        <ProtectedRoute>
-                          <SettingsView />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/settings/accounts/:accountId"
-                      element={
-                        <ProtectedRoute>
-                          <SettingsView />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route path="/accounts/:accountId" element={<AccountRedirect />} />
-                    <Route
-                      path="/"
-                      element={
-                        <ProtectedRoute>
-                          <MailRedirect />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/mail/:accountId"
-                      element={
-                        <ProtectedRoute>
-                          <MailRedirect />
-                        </ProtectedRoute>
-                      }
-                    />
-                    <Route
-                      path="/mail/:accountId/:folder/:uid?"
-                      element={
-                        <ProtectedRoute>
-                          <Mailbox />
-                        </ProtectedRoute>
-                      }
-                    />
-                  </Routes>
-                </ShortcutsProvider>
-              </UserTrustedSenders>
-            </NotifyProvider>
-          </BrowserRouter>
+          <LanguageRoot>
+            <ConnectionBanner />
+            {/* URL changes render at once, not in a transition: the search field is controlled
+                by the URL (`q`), and a transition dropped keys typed faster than it settled;
+                keys pressed right after a folder click acted on the old folder (R14). */}
+            <BrowserRouter useTransitions={false}>
+              <NotifyProvider>
+                <Notifier />
+                <UserTrustedSenders>
+                  <ShortcutsProvider>
+                    <Routes>
+                      <Route path="/login" element={<LoginRoute />} />
+                      <Route path="/forgot-password" element={<ForgotPasswordScreen />} />
+                      <Route path="/reset-password" element={<ResetPasswordScreen />} />
+                      <Route path="/confirm-recovery" element={<ConfirmRecoveryScreen />} />
+                      <Route path="/invite" element={<AcceptInvitationScreen />} />
+                      <Route path="/mail" element={<Navigate to="/" replace />} />
+                      <Route path="/settings" element={<Navigate to="/settings/appearance" replace />} />
+                      <Route
+                        path="/settings/:section"
+                        element={
+                          <ProtectedRoute>
+                            <SettingsView />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/settings/accounts/:accountId"
+                        element={
+                          <ProtectedRoute>
+                            <SettingsView />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route path="/accounts/:accountId" element={<AccountRedirect />} />
+                      <Route
+                        path="/"
+                        element={
+                          <ProtectedRoute>
+                            <MailRedirect />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/mail/:accountId"
+                        element={
+                          <ProtectedRoute>
+                            <MailRedirect />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/mail/:accountId/:folder/:uid?"
+                        element={
+                          <ProtectedRoute>
+                            <Mailbox />
+                          </ProtectedRoute>
+                        }
+                      />
+                    </Routes>
+                  </ShortcutsProvider>
+                </UserTrustedSenders>
+              </NotifyProvider>
+            </BrowserRouter>
+          </LanguageRoot>
         </PreferencesProvider>
       </ConnectionProvider>
     </SessionProvider>

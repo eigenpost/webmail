@@ -47,6 +47,7 @@ import { useShowShortcuts } from '@/context/shortcuts-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
+import { useT } from '@/i18n'
 import { formatInitials } from '@/lib/format-address'
 import { accountAddress } from '@/lib/account-address'
 import { cn } from '@/lib/utils'
@@ -63,6 +64,7 @@ function nameFromEmail(email: string): string {
 }
 
 export function NavUser() {
+  const t = useT()
   const { isMobile } = useSidebar()
   const iconOnly = useIconRail()
   const { session, activeAccountId, setUnauthenticated } = useSession()
@@ -148,7 +150,7 @@ export function NavUser() {
             <DropdownMenuSub>
               <DropdownMenuSubTrigger>
                 <ArrowLeftRightIcon />
-                Switch account
+                {t('shell.navUser.switchAccount')}
               </DropdownMenuSubTrigger>
               <DropdownMenuSubContent className="w-72 p-2">
                 {otherAccounts.length > 0 && (
@@ -171,7 +173,7 @@ export function NavUser() {
                           </div>
                           {account.credentialStatus === 'needs_update' && (
                             <span className="shrink-0 rounded bg-amber-500/10 px-1.5 py-0.5 text-xs whitespace-nowrap text-amber-700 dark:text-amber-400">
-                              needs update
+                              {t('shell.navUser.needsUpdate')}
                             </span>
                           )}
                         </DropdownMenuItem>
@@ -182,7 +184,7 @@ export function NavUser() {
                 )}
                 <DropdownMenuItem onClick={() => setAddOpen(true)}>
                   <UserPlusIcon />
-                  Add another account…
+                  {t('shell.navUser.addAccount')}
                 </DropdownMenuItem>
               </DropdownMenuSubContent>
             </DropdownMenuSub>
@@ -190,18 +192,18 @@ export function NavUser() {
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={() => navigate('/settings')}>
               <SettingsIcon />
-              Settings
+              {t('shell.navUser.settings')}
             </DropdownMenuItem>
             {showShortcuts && (
               <DropdownMenuItem onClick={showShortcuts}>
                 <KeyboardIcon />
-                Keyboard shortcuts
+                {t('shell.navUser.shortcuts')}
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />
             <DropdownMenuItem onClick={handleSignOut} disabled={signingOut}>
               <LogOutIcon />
-              {signingOut ? 'Signing out…' : 'Sign out'}
+              {signingOut ? t('shell.navUser.signingOut') : t('shell.navUser.signOut')}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>

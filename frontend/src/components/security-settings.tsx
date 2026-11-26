@@ -21,6 +21,7 @@ import {
 } from '@/lib/api'
 import { formatMessageDate } from '@/lib/format-date'
 import { useClock } from '@/hooks/use-clock'
+import { t as translate, useT } from '@/i18n'
 
 interface RowProps {
   title: string
@@ -44,11 +45,11 @@ function Row({ title, detail, children }: RowProps) {
 function needsReverifying(err: unknown, step: VerifiedStep): boolean {
   if (!(err instanceof ApiError)) return false
   if (err.code === 'verification_required') {
-    step.reverify('That took too long. Please verify again.')
+    step.reverify(translate('settings.security.verifyAgain'))
     return true
   }
   if (err.code === 'password_needed') {
-    step.reverify('Enter your current password to change it.', 'password')
+    step.reverify(translate('settings.security.passwordNeeded'), 'password')
     return true
   }
   return false
@@ -56,9 +57,10 @@ function needsReverifying(err: unknown, step: VerifiedStep): boolean {
 
 /** Settings → Security: one row per setting, each opening the verification modal. */
 export function SecuritySettings() {
+  const t = useT()
   return (
     <div className="flex flex-col gap-4">
-      <h2 className="text-lg font-semibold">Security</h2>
+      <h2 className="text-lg font-semibold">{t('settings.section.security')}</h2>
       <ul className="flex max-w-2xl flex-col divide-y rounded-lg border">
         <PasswordRow />
         <RecoveryAddressRow />
@@ -69,6 +71,7 @@ export function SecuritySettings() {
 }
 
 function PasswordRow() {
+  const t = useT()
   const [status, setStatus] = useState<PasswordStatus | 'unknown' | null>(null)
   const [open, setOpen] = useState(false)
   const clock = useClock()
@@ -87,19 +90,24 @@ function PasswordRow() {
 
   const detail =
     supported === false
-      ? "This mailbox's mail server can't change passwords here."
+      ? t('settings.security.password.unsupported')
       : supported === 'unknown'
-        ? 'Not available right now.'
+        ? t('settings.security.unavailable')
         : status === null || status === 'unknown'
           ? undefined
-          : `Last changed: ${status.changedAt === null ? 'Never' : formatMessageDate(status.changedAt, undefined, undefined, clock)}`
+          : t('settings.security.password.lastChanged', {
+              date:
+                status.changedAt === null
+                  ? t('settings.security.password.never')
+                  : formatMessageDate(status.changedAt, undefined, undefined, clock),
+            })
 
   return (
-    <Row title="Password" detail={detail}>
+    <Row title={t('settings.security.password.title')} detail={detail}>
       <Button type="button" variant="outline" size="sm" disabled={supported !== true} onClick={() => setOpen(true)}>
-        Change
+        {t('settings.security.password.change')}
       </Button>
-      <VerifyDialog open={open} onOpenChange={setOpen} action="change_password" title="Change password">
+      <VerifyDialog open={open} onOpenChange={setOpen} action="change_password" title={t('settings.security.password.dialogTitle')}>
         {(step) => <NewPasswordStep step={step} onChanged={load} />}
       </VerifyDialog>
     </Row>
@@ -107,6 +115,7 @@ function PasswordRow() {
 }
 
 function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: () => void }) {
+  const t = useT()
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -118,20 +127,20 @@ function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: (
     event.preventDefault()
     const startedAt = Date.now()
     if (next !== repeat) {
-      setError("Passwords don't match.")
+      setError(t('settings.security.password.mismatch'))
       return
     }
     setError(null)
     setBusy(true)
     try {
       await changePassword(step.grant, next)
-      notify({ tone: 'success', text: 'Password changed', startedAt })
+      notify({ tone: 'success', text: t('settings.security.password.changed'), startedAt })
       onChanged()
       step.close()
     } catch (err) {
       if (needsReverifying(err, step)) return
       if (err instanceof ApiError && err.code === 'password_rejected') setError(err.message)
-      else setError(err instanceof ApiError && err.message ? err.message : 'Could not change the password.')
+      else setError(err instanceof ApiError && err.message ? err.message : t('settings.security.password.changeFailed'))
     } finally {
       setBusy(false)
     }
@@ -140,7 +149,7 @@ function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: (
   return (
     <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-next`}>New password</Label>
+        <Label htmlFor={`${id}-next`}>{t('settings.security.password.new')}</Label>
         <Input
           id={`${id}-next`}
           type="password"
@@ -159,7 +168,7 @@ function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: (
         )}
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-repeat`}>Repeat new password</Label>
+        <Label htmlFor={`${id}-repeat`}>{t('settings.security.password.repeat')}</Label>
         <Input
           id={`${id}-repeat`}
           type="password"
@@ -170,13 +179,14 @@ function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: (
         />
       </div>
       <Button type="submit" disabled={busy} className="w-full">
-        Change password
+        {t('settings.security.password.submit')}
       </Button>
     </form>
   )
 }
 
 function RecoveryAddressRow() {
+  const t = useT()
   const [current, setCurrent] = useState<{ address: string | null; pending: string | null } | null>(null)
   const [reason, setReason] = useState<string | null>(null)
   const [open, setOpen] = useState(false)
@@ -186,10 +196,10 @@ function RecoveryAddressRow() {
       .then(setCurrent)
       .catch((err: unknown) => {
         if (err instanceof ApiError && err.code === 'unsupported') {
-          setReason("Needs outgoing mail, which isn't set up on this server.")
+          setReason(translate('settings.security.recovery.needsMail'))
         } else {
           console.warn('Could not load the recovery address', err)
-          setReason('Not available right now.')
+          setReason(translate('settings.security.unavailable'))
         }
       })
   }, [])
@@ -200,18 +210,20 @@ function RecoveryAddressRow() {
     reason ??
     (current === null
       ? ' '
-      : `${current.address ?? 'None'}${current.pending !== null ? ` · Waiting for confirmation: ${current.pending}` : ''}`)
+      : `${current.address ?? t('settings.security.recovery.none')}${
+          current.pending !== null ? ` · ${t('settings.security.recovery.waiting', { address: current.pending })}` : ''
+        }`)
 
   return (
-    <Row title="Recovery address" detail={detail}>
+    <Row title={t('settings.security.recovery.title')} detail={detail}>
       <Button type="button" variant="outline" size="sm" disabled={reason !== null || current === null} onClick={() => setOpen(true)}>
-        {current?.address ? 'Change' : 'Add'}
+        {current?.address ? t('settings.security.recovery.change') : t('settings.security.recovery.add')}
       </Button>
       <VerifyDialog
         open={open}
         onOpenChange={setOpen}
         action="change_recovery"
-        title={current?.address ? 'Change recovery address' : 'Add recovery address'}
+        title={current?.address ? t('settings.security.recovery.changeTitle') : t('settings.security.recovery.addTitle')}
       >
         {(step) => <NewRecoveryStep step={step} onSaved={load} />}
       </VerifyDialog>
@@ -220,6 +232,7 @@ function RecoveryAddressRow() {
 }
 
 function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () => void }) {
+  const t = useT()
   const [address, setAddress] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -233,12 +246,12 @@ function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () =>
     setBusy(true)
     try {
       await setRecoveryAddress(step.grant, address.trim())
-      notify({ tone: 'success', text: 'Confirmation link sent.', startedAt })
+      notify({ tone: 'success', text: t('settings.security.recovery.linkSent'), startedAt })
       onSaved()
       step.close()
     } catch (err) {
       if (needsReverifying(err, step)) return
-      setError(err instanceof ApiError && err.message ? err.message : 'Could not save the recovery address.')
+      setError(err instanceof ApiError && err.message ? err.message : t('settings.security.recovery.saveFailed'))
     } finally {
       setBusy(false)
     }
@@ -247,7 +260,7 @@ function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () =>
   return (
     <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-address`}>Recovery address</Label>
+        <Label htmlFor={`${id}-address`}>{t('settings.security.recovery.title')}</Label>
         <Input
           id={`${id}-address`}
           type="email"
@@ -266,13 +279,14 @@ function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () =>
         )}
       </div>
       <Button type="submit" disabled={busy} className="w-full">
-        Send confirmation link
+        {t('settings.security.recovery.send')}
       </Button>
     </form>
   )
 }
 
 function TwoFactorRow() {
+  const t = useT()
   const { session, setTwoFactorEnabled } = useSession()
   const enabled = session.status === 'authenticated' && session.twoFactorEnabled
   const [dialog, setDialog] = useState<'on' | 'off' | 'codes' | null>(null)
@@ -281,28 +295,28 @@ function TwoFactorRow() {
   }
 
   return (
-    <Row title="Two-factor authentication" detail={enabled ? 'On' : 'Off'}>
+    <Row title={t('settings.security.twoFactor.title')} detail={enabled ? t('settings.choice.on') : t('settings.choice.off')}>
       {enabled ? (
         <>
           <Button type="button" variant="outline" size="sm" onClick={() => setDialog('codes')}>
-            New recovery codes
+            {t('settings.security.twoFactor.newCodes')}
           </Button>
           <Button type="button" variant="outline" size="sm" onClick={() => setDialog('off')}>
-            Turn off
+            {t('settings.security.twoFactor.turnOff')}
           </Button>
         </>
       ) : (
         <Button type="button" variant="outline" size="sm" onClick={() => setDialog('on')}>
-          Turn on
+          {t('settings.security.twoFactor.turnOn')}
         </Button>
       )}
-      <VerifyDialog open={dialog === 'on'} onOpenChange={close} action="two_factor_on" title="Turn on two-factor authentication">
+      <VerifyDialog open={dialog === 'on'} onOpenChange={close} action="two_factor_on" title={t('settings.security.twoFactor.turnOnTitle')}>
         {(step) => <EnrollStep step={step} onEnabled={() => setTwoFactorEnabled(true)} />}
       </VerifyDialog>
-      <VerifyDialog open={dialog === 'off'} onOpenChange={close} action="two_factor_manage" title="Turn off two-factor authentication">
+      <VerifyDialog open={dialog === 'off'} onOpenChange={close} action="two_factor_manage" title={t('settings.security.twoFactor.turnOffTitle')}>
         {(step) => <TurnOffStep step={step} onDisabled={() => setTwoFactorEnabled(false)} />}
       </VerifyDialog>
-      <VerifyDialog open={dialog === 'codes'} onOpenChange={close} action="two_factor_manage" title="New recovery codes">
+      <VerifyDialog open={dialog === 'codes'} onOpenChange={close} action="two_factor_manage" title={t('settings.security.twoFactor.newCodes')}>
         {(step) => <NewCodesStep step={step} />}
       </VerifyDialog>
     </Row>
@@ -320,22 +334,24 @@ function useOnce(run: () => void) {
 }
 
 function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void }) {
+  const t = useT()
   return (
     <div className="flex flex-col gap-3">
-      <p className="text-sm text-muted-foreground">Save these now. They won't be shown again.</p>
+      <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.codesSaveNow')}</p>
       <ul className="grid grid-cols-2 gap-1 rounded-lg border p-3 font-mono text-sm select-all">
         {codes.map((code) => (
           <li key={code}>{code}</li>
         ))}
       </ul>
       <Button type="button" className="w-full" onClick={onDone}>
-        Done
+        {t('settings.security.twoFactor.done')}
       </Button>
     </div>
   )
 }
 
 function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => void }) {
+  const t = useT()
   const [uri, setUri] = useState<string | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -351,7 +367,7 @@ function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => 
         return QRCode.toDataURL(provisioningUri).then(setQr)
       })
       .catch((err: unknown) => {
-        if (!needsReverifying(err, step)) setError('Could not start. Please try again.')
+        if (!needsReverifying(err, step)) setError(translate('settings.security.twoFactor.startFailed'))
       })
   })
 
@@ -364,25 +380,25 @@ function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => 
       setCodes(recoveryCodes)
       onEnabled()
     } catch (err) {
-      setError(err instanceof ApiError && err.code === 'invalid_code' ? "That code wasn't accepted." : 'Could not verify that code.')
+      setError(err instanceof ApiError && err.code === 'invalid_code' ? t('settings.security.twoFactor.codeRejected') : t('settings.security.twoFactor.verifyFailed'))
     } finally {
       setBusy(false)
     }
   }
 
   if (codes !== null) return <RecoveryCodes codes={codes} onDone={step.close} />
-  if (uri === null) return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">Starting…</p>
+  if (uri === null) return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.starting')}</p>
 
   return (
     <form className="flex flex-col gap-3" onSubmit={(event) => void handleSubmit(event)}>
-      <p className="text-sm text-muted-foreground">Scan with your authenticator app.</p>
-      {qr !== null && <img src={qr} alt="Authenticator setup QR code" className="mx-auto size-44" />}
+      <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.scan')}</p>
+      {qr !== null && <img src={qr} alt={t('settings.security.twoFactor.qrAlt')} className="mx-auto size-44" />}
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-key`}>Setup key</Label>
+        <Label htmlFor={`${id}-key`}>{t('settings.security.twoFactor.setupKey')}</Label>
         <Input id={`${id}-key`} readOnly value={new URL(uri).searchParams.get('secret') ?? uri} onFocus={(event) => event.target.select()} />
       </div>
       <div className="flex flex-col gap-1.5">
-        <Label htmlFor={`${id}-code`}>Code from the app</Label>
+        <Label htmlFor={`${id}-code`}>{t('settings.security.twoFactor.code')}</Label>
         <Input
           id={`${id}-code`}
           inputMode="numeric"
@@ -401,13 +417,14 @@ function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => 
         )}
       </div>
       <Button type="submit" disabled={busy} className="w-full">
-        Turn on
+        {t('settings.security.twoFactor.turnOn')}
       </Button>
     </form>
   )
 }
 
 function TurnOffStep({ step, onDisabled }: { step: VerifiedStep; onDisabled: () => void }) {
+  const t = useT()
   const [error, setError] = useState<string | null>(null)
   const notify = useNotify()
 
@@ -416,18 +433,19 @@ function TurnOffStep({ step, onDisabled }: { step: VerifiedStep; onDisabled: () 
     disableTwoFactor(step.grant)
       .then(() => {
         onDisabled()
-        notify({ tone: 'success', text: 'Two-factor authentication is off', startedAt })
+        notify({ tone: 'success', text: translate('settings.security.twoFactor.turnedOff'), startedAt })
         step.close()
       })
       .catch((err: unknown) => {
-        if (!needsReverifying(err, step)) setError('Could not turn it off. Please try again.')
+        if (!needsReverifying(err, step)) setError(translate('settings.security.twoFactor.turnOffFailed'))
       })
   })
 
-  return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">Turning off…</p>
+  return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.turningOff')}</p>
 }
 
 function NewCodesStep({ step }: { step: VerifiedStep }) {
+  const t = useT()
   const [codes, setCodes] = useState<string[] | null>(null)
   const [error, setError] = useState<string | null>(null)
 
@@ -435,10 +453,10 @@ function NewCodesStep({ step }: { step: VerifiedStep }) {
     regenerateRecoveryCodes(step.grant)
       .then(({ recoveryCodes }) => setCodes(recoveryCodes))
       .catch((err: unknown) => {
-        if (!needsReverifying(err, step)) setError('Could not make new codes. Please try again.')
+        if (!needsReverifying(err, step)) setError(translate('settings.security.twoFactor.codesFailed'))
       })
   })
 
   if (codes !== null) return <RecoveryCodes codes={codes} onDone={step.close} />
-  return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">Making new codes…</p>
+  return error !== null ? <Notice tone="danger">{error}</Notice> : <p className="text-sm text-muted-foreground">{t('settings.security.twoFactor.makingCodes')}</p>
 }

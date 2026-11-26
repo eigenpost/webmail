@@ -14,6 +14,7 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useAddContact } from '@/hooks/use-add-contact'
 import { useCopyText } from '@/hooks/use-copy-text'
 import { contactsChanged, useContacts } from '@/hooks/use-contacts'
+import { useT } from '@/i18n'
 import type { Contact } from '@/lib/api-types'
 import { formatInitials } from '@/lib/format-address'
 import { withSearch } from '@/lib/mail-route'
@@ -119,6 +120,7 @@ function PersonCard({
   onEdit: (contact: Contact) => void
   onDone: () => void
 }) {
+  const t = useT()
   const { address, contact, add, copy, search } = usePerson(person)
   const name = (contact?.name || person.name).trim()
   const others = contact ? contact.addresses.filter((other) => other !== address) : []
@@ -149,30 +151,30 @@ function PersonCard({
         {onWrite && (
           <Button variant="ghost" size="sm" className="justify-start" onClick={run(() => onWrite(person))}>
             <PenSquareIcon />
-            New message
+            {t('shell.personMenu.newMessage')}
           </Button>
         )}
         {!own &&
           (contact ? (
             <Button variant="ghost" size="sm" className="justify-start" onClick={() => onEdit(contact)}>
               <UserPenIcon />
-              Edit contact…
+              {t('shell.personMenu.editContact')}
             </Button>
           ) : (
             add && (
               <Button variant="ghost" size="sm" className="justify-start" onClick={add}>
                 <UserPlusIcon />
-                Add to contacts
+                {t('shell.personMenu.addContact')}
               </Button>
             )
           ))}
         <Button variant="ghost" size="sm" className="justify-start" onClick={run(copy)}>
           <CopyIcon />
-          Copy address
+          {t('shell.personMenu.copyAddress')}
         </Button>
         <Button variant="ghost" size="sm" className="justify-start" onClick={run(search)}>
           <SearchIcon />
-          Search this address
+          {t('shell.personMenu.searchAddress')}
         </Button>
       </div>
     </div>
@@ -192,6 +194,7 @@ function PersonMenuItems({
   onWrite?: (person: { name: string; email: string }) => void
   onEdit: (contact: Contact) => void
 }) {
+  const t = useT()
   const { contact, add, copy, search } = usePerson(person)
 
   return (
@@ -200,7 +203,7 @@ function PersonMenuItems({
         <>
           <DropdownMenuItem onClick={() => onWrite(person)}>
             <PenSquareIcon />
-            New message
+            {t('shell.personMenu.newMessage')}
           </DropdownMenuItem>
           <DropdownMenuSeparator />
         </>
@@ -209,21 +212,21 @@ function PersonMenuItems({
         (contact ? (
           <DropdownMenuItem onClick={() => onEdit(contact)}>
             <UserPenIcon />
-            Edit contact…
+            {t('shell.personMenu.editContact')}
           </DropdownMenuItem>
         ) : (
           <DropdownMenuItem onClick={add} disabled={!add}>
             <UserPlusIcon />
-            Add to contacts
+            {t('shell.personMenu.addContact')}
           </DropdownMenuItem>
         ))}
       <DropdownMenuItem onClick={copy}>
         <CopyIcon />
-        Copy address
+        {t('shell.personMenu.copyAddress')}
       </DropdownMenuItem>
       <DropdownMenuItem onClick={search}>
         <SearchIcon />
-        Search this address
+        {t('shell.personMenu.searchAddress')}
       </DropdownMenuItem>
     </>
   )

@@ -6,6 +6,7 @@
 import { Component, type ErrorInfo, type ReactNode } from 'react'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
+import { useT } from '@/i18n'
 
 interface EditorBoundaryProps {
   children: ReactNode
@@ -24,17 +25,23 @@ export class EditorBoundary extends Component<EditorBoundaryProps, { failed: boo
 
   render() {
     if (!this.state.failed) return this.props.children
-    return (
-      <Notice
-        tone="danger"
-        action={
-          <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>
-            Reload
-          </Button>
-        }
-      >
-        Editor not loaded
-      </Notice>
-    )
+    return <EditorFailed />
   }
+}
+
+/** A function component, so the words follow the language (the boundary is a class). */
+function EditorFailed() {
+  const t = useT()
+  return (
+    <Notice
+      tone="danger"
+      action={
+        <Button type="button" variant="outline" size="sm" onClick={() => window.location.reload()}>
+          {t('compose.editor.reload')}
+        </Button>
+      }
+    >
+      {t('compose.editor.notLoaded')}
+    </Notice>
+  )
 }

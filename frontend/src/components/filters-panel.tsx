@@ -24,12 +24,14 @@ import { Input } from '@/components/ui/input'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useAutoReply } from '@/hooks/use-auto-reply'
 import { useSieveScripts } from '@/hooks/use-sieve-scripts'
+import { useT } from '@/i18n'
 
 export interface FiltersPanelProps {
   accountId: string
 }
 
 export function FiltersPanel({ accountId }: FiltersPanelProps) {
+  const t = useT()
   const { scripts, status, error, save, activate, remove } = useSieveScripts(accountId)
   // The auto-reply lives in the active script, hidden from its text: the badge
   // says why a script that looks empty is there.
@@ -85,7 +87,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
       await operation()
     } catch (err) {
       console.warn('Filter action failed', err)
-      notify?.({ tone: 'danger', text: err instanceof Error && err.message ? err.message : 'Something went wrong' })
+      notify?.({ tone: 'danger', text: err instanceof Error && err.message ? err.message : t('settings.shared.somethingWrong') })
     }
   }
 
@@ -95,7 +97,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
         <div className="flex max-w-lg flex-col gap-4">
           {status === 'loading' && (
             <div className="flex flex-col gap-1.5" role="status">
-              <span className="sr-only">Loading filters…</span>
+              <span className="sr-only">{t('settings.filters.loading')}</span>
               {Array.from({ length: 4 }).map((_, i) => (
                 <Skeleton key={i} className="h-8 rounded-lg" />
               ))}
@@ -103,12 +105,12 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
           )}
 
           {(status === 'not-configured' || status === 'unsupported') && (
-            <p className="text-sm text-muted-foreground">This server doesn't offer filters.</p>
+            <p className="text-sm text-muted-foreground">{t('settings.filters.unavailable')}</p>
           )}
 
           {status === 'error' && (
             <div role="alert" className="rounded-lg bg-destructive/10 p-3 text-sm text-destructive">
-              {error?.message ?? "Couldn't load filters"}
+              {error?.message ?? t('settings.filters.loadFailed')}
             </div>
           )}
 
@@ -122,7 +124,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                       [
                         {
                           id: 'activate',
-                          label: 'Activate',
+                          label: t('settings.filters.activate'),
                           icon: <CheckIcon />,
                           disabled: script.active,
                           run: () => void runFromMenu(() => activate(script.name)),
@@ -131,7 +133,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                       [
                         {
                           id: 'delete',
-                          label: 'Delete…',
+                          label: t('settings.shared.deleteEllipsis'),
                           icon: <Trash2Icon />,
                           // The server refuses to delete its active script (RFC 5804).
                           disabled: script.active,
@@ -152,9 +154,9 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                       {script.active && (
                         <span className="flex shrink-0 gap-1">
                           {autoReplyOn && (
-                            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">auto-reply</span>
+                            <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.autoReply')}</span>
                           )}
-                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">active</span>
+                          <span className="rounded bg-primary/10 px-1.5 py-0.5 text-xs text-brand-text">{t('settings.filters.badge.active')}</span>
                         </span>
                       )}
                     </button>
@@ -162,19 +164,19 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                   </ActionMenu>
                 ))}
                 {scripts.length === 0 && (
-                  <li className="text-sm text-muted-foreground">No filters yet.</li>
+                  <li className="text-sm text-muted-foreground">{t('settings.filters.none')}</li>
                 )}
               </ul>
 
               <div className="flex gap-2">
                 <Input
-                  aria-label="New filter name"
-                  placeholder="New filter name"
+                  aria-label={t('settings.filters.newName')}
+                  placeholder={t('settings.filters.newName')}
                   value={newScriptName}
                   onChange={(event) => setNewScriptName(event.target.value)}
                 />
                 <Button type="button" variant="outline" onClick={handleStartCreate} disabled={!newScriptName.trim()}>
-                  New filter
+                  {t('settings.filters.new')}
                 </Button>
               </div>
 
@@ -201,10 +203,12 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
           >
             <AlertDialogContent>
               <AlertDialogHeader>
-                <AlertDialogTitle className="break-all">Delete {confirmDelete}?</AlertDialogTitle>
+                <AlertDialogTitle className="break-all">
+                  {t('settings.shared.deleteConfirm', { name: confirmDelete ?? '' })}
+                </AlertDialogTitle>
               </AlertDialogHeader>
               <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogCancel>{t('common.cancel')}</AlertDialogCancel>
                 <AlertDialogAction
                   variant="destructive"
                   onClick={() => {
@@ -213,7 +217,7 @@ export function FiltersPanel({ accountId }: FiltersPanelProps) {
                     if (name !== null) void runFromMenu(() => handleDelete(name))
                   }}
                 >
-                  Delete
+                  {t('common.delete')}
                 </AlertDialogAction>
               </AlertDialogFooter>
             </AlertDialogContent>

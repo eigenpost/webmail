@@ -20,6 +20,7 @@ import type { Rect } from '@/lib/tiling'
 import { ChevronUpIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
+import { useT } from '@/i18n'
 
 /** What compose's header needs to act as the title bar. */
 export interface ComposeChrome {
@@ -101,6 +102,7 @@ export function ComposeWindow({
   onSwapToward,
   children,
 }: ComposeWindowProps) {
+  const t = useT()
   const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   useTileMotion(root, mode === 'window' && !minimised ? tile : null, animate)
@@ -141,7 +143,7 @@ export function ComposeWindow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Minimise"
+        aria-label={t('compose.window.minimise')}
         onClick={onMinimise}
         className="text-muted-foreground hover:text-foreground"
       >
@@ -151,7 +153,7 @@ export function ComposeWindow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label={maximised ? 'Exit full size' : 'Full size'}
+        aria-label={maximised ? t('compose.window.exitFullSize') : t('compose.window.fullSize')}
         onClick={onToggleMaximise}
         className="text-muted-foreground hover:text-foreground"
       >
@@ -161,7 +163,7 @@ export function ComposeWindow({
         type="button"
         variant="ghost"
         size="icon-sm"
-        aria-label="Close"
+        aria-label={t('common.close')}
         onClick={onClose}
         className="text-muted-foreground hover:text-foreground"
       >
@@ -171,11 +173,11 @@ export function ComposeWindow({
   )
 
   const windowActions: MenuAction[] = [
-    { id: 'minimise', label: 'Minimise', icon: <MinusIcon />, run: onMinimise },
+    { id: 'minimise', label: t('compose.window.minimise'), icon: <MinusIcon />, run: onMinimise },
     maximised
-      ? { id: 'exitFullSize', label: 'Exit full size', icon: <Minimize2Icon />, run: onToggleMaximise }
-      : { id: 'fullSize', label: 'Full size', icon: <Maximize2Icon />, run: onToggleMaximise },
-    { id: 'close', label: 'Close', icon: <XIcon />, run: onClose },
+      ? { id: 'exitFullSize', label: t('compose.window.exitFullSize'), icon: <Minimize2Icon />, run: onToggleMaximise }
+      : { id: 'fullSize', label: t('compose.window.fullSize'), icon: <Maximize2Icon />, run: onToggleMaximise },
+    { id: 'close', label: t('common.close'), icon: <XIcon />, run: onClose },
   ]
 
   // One element shape in both modes, so the compose inside never remounts when the
@@ -233,8 +235,8 @@ export function ComposeWindow({
         <ActionMenu
           groups={[
             [
-              { id: 'expand', label: 'Expand', icon: <ChevronUpIcon />, run: onRestore },
-              { id: 'close', label: 'Close', icon: <XIcon />, run: onClose },
+              { id: 'expand', label: t('compose.window.expand'), icon: <ChevronUpIcon />, run: onRestore },
+              { id: 'close', label: t('common.close'), icon: <XIcon />, run: onClose },
             ],
           ]}
         >
@@ -250,7 +252,7 @@ export function ComposeWindow({
             <span className="truncate">{title}</span>
             {status && <span className="shrink-0 text-xs font-normal text-muted-foreground">{status}</span>}
           </button>
-          <Button type="button" variant="ghost" size="icon-sm" aria-label={`Close ${title}`} onClick={onClose}>
+          <Button type="button" variant="ghost" size="icon-sm" aria-label={t('compose.window.closeNamed', { title })} onClick={onClose}>
             <XIcon />
           </Button>
         </div>

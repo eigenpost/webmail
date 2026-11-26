@@ -13,6 +13,7 @@
  * ticked until the person unticks it. A folder renamed or deleted on the server drops out of the
  * choice with the next change.
  */
+import { brand } from '@/lib/brand'
 import { useId, useState } from 'react'
 import { ChoiceGroup } from '@/components/preference-choice-group'
 import { Button } from '@/components/ui/button'
@@ -25,7 +26,8 @@ import { useFolders } from '@/hooks/use-folders'
 import type { AccountListItem, Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
 import { requestNotificationPermission, useNotificationPermission } from '@/lib/notification-permission'
-import { ON_OFF, type Choice } from '@/lib/preference-choices'
+import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
+import { useT } from '@/i18n'
 import { folderOrderOf, notifyFoldersOf, preferenceOf } from '@/lib/preferences'
 
 /** The contract's limit on one account's notified folders. */
@@ -47,12 +49,13 @@ function sameFolder(a: string, b: string): boolean {
 }
 
 const DETAILS: ReadonlyArray<Choice<'notifyDetail'>> = [
-  { value: 'full', label: 'Sender and subject' },
-  { value: 'sender', label: 'Sender only' },
-  { value: 'none', label: 'Neither' },
+  choice('full', 'settings.notifications.detail.full'),
+  choice('sender', 'settings.notifications.detail.sender'),
+  choice('none', 'settings.notifications.detail.none'),
 ]
 
 export function NotificationSettingsSection() {
+  const t = useT()
   const { preferences, setPreference } = usePreferences()
   const enabled = preferenceOf(preferences, 'notifications')
   const sound = preferenceOf(preferences, 'notifySound')
@@ -80,21 +83,21 @@ export function NotificationSettingsSection() {
 
   return (
     <div className="flex max-w-xl flex-col gap-8">
-      <h2 className="text-lg font-semibold">Notifications</h2>
+      <h2 className="text-lg font-semibold">{t('settings.section.notifications')}</h2>
       <ChoiceGroup
-        label="New mail notifications"
-        description="Every account, while Imapio is open."
+        label={t('settings.notifications.newMail.label')}
+        description={t('settings.notifications.newMail.description', { brand: brand.name })}
         choices={ON_OFF}
         value={enabled}
         onChange={(on) => apply(on, system)}
       />
       {enabled && (
         <section className="flex flex-col gap-6">
-          <h3 className="text-sm font-semibold">All accounts</h3>
+          <h3 className="text-sm font-semibold">{t('settings.notifications.allAccounts')}</h3>
           <div className="flex flex-col gap-2">
             <ChoiceGroup
-              label="System notifications"
-              description="From your device, while Imapio isn't in front."
+              label={t('settings.notifications.system.label')}
+              description={t('settings.notifications.system.description', { brand: brand.name })}
               choices={ON_OFF}
               value={system}
               disabled={asking}
@@ -102,26 +105,26 @@ export function NotificationSettingsSection() {
             />
             {systemShown && permission === 'unsupported' && (
               <p role="status" className="text-sm text-muted-foreground">
-                Not supported by this browser
+                {t('settings.notifications.system.unsupported')}
               </p>
             )}
             {systemShown && permission === 'denied' && (
               <p role="status" className="text-sm text-muted-foreground">
-                Blocked. Allow them in this site's settings, beside the address bar.
+                {t('settings.notifications.system.blocked')}
               </p>
             )}
             {systemShown && permission === 'default' && (
               <div role="status" className="flex items-center gap-2 text-sm text-muted-foreground">
-                <span>Not allowed in this browser</span>
+                <span>{t('settings.notifications.system.notAllowed')}</span>
                 <Button type="button" variant="outline" size="xs" disabled={asking} onClick={() => void askPermission()}>
-                  Allow
+                  {t('settings.notifications.system.allow')}
                 </Button>
               </div>
             )}
           </div>
           <ChoiceGroup
-            label="In-app banner"
-            description="A message inside Imapio."
+            label={t('settings.notifications.banner.label')}
+            description={t('settings.notifications.banner.description', { brand: brand.name })}
             choices={ON_OFF}
             value={banner}
             onChange={(on) => setPreference('notifyBanner', on)}
@@ -129,15 +132,15 @@ export function NotificationSettingsSection() {
           {(system || banner) && (
             <>
               <ChoiceGroup
-                label="Detail"
-                description="What a notification names."
+                label={t('settings.notifications.detail.label')}
+                description={t('settings.notifications.detail.description')}
                 choices={DETAILS}
                 value={detail}
                 onChange={(next) => setPreference('notifyDetail', next)}
               />
               <ChoiceGroup
-                label="Sound"
-                description="A short sound with each notification."
+                label={t('settings.notifications.sound.label')}
+                description={t('settings.notifications.sound.description')}
                 choices={ON_OFF}
                 value={sound}
                 onChange={(on) => setPreference('notifySound', on)}
@@ -148,9 +151,9 @@ export function NotificationSettingsSection() {
       )}
       {enabled && (
         <section className="flex flex-col gap-6">
-          <h3 className="text-sm font-semibold">Folders</h3>
+          <h3 className="text-sm font-semibold">{t('settings.section.folders')}</h3>
           {accountsError && (
-            <LoadError text="Couldn't load accounts" onRetry={refetchAccounts} />
+            <LoadError text={t('settings.notifications.accountsLoadFailed')} onRetry={refetchAccounts} />
           )}
           {accounts === null && !accountsError && <Skeleton className="h-24 rounded-lg" />}
           {accounts?.map((account) => (
@@ -163,11 +166,12 @@ export function NotificationSettingsSection() {
 }
 
 function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
+  const t = useT()
   return (
     <div role="alert" className="flex items-center gap-2 text-sm text-destructive">
       <span>{text}</span>
       <Button type="button" variant="outline" size="xs" onClick={onRetry}>
-        Retry
+        {t('settings.shared.retry')}
       </Button>
     </div>
   )
@@ -175,6 +179,7 @@ function LoadError({ text, onRetry }: { text: string; onRetry: () => void }) {
 
 /** One account's folders whose new mail notifies. */
 function AccountNotifications({ account }: { account: AccountListItem }) {
+  const t = useT()
   const { preferences, setNotifyFolders } = usePreferences()
   const labelId = useId()
   const { data: folders, error, refetch } = useFolders(account.id)
@@ -198,7 +203,7 @@ function AccountNotifications({ account }: { account: AccountListItem }) {
         {address}
       </span>
       {choices === null && !error && <Skeleton className="h-16 rounded-md" />}
-      {choices === null && error && <LoadError text="Couldn't load folders" onRetry={refetch} />}
+      {choices === null && error && <LoadError text={t('settings.notifications.foldersLoadFailed')} onRetry={refetch} />}
       {choices !== null && (
         <ul className="flex flex-col">
           {choices.map((folder) => {

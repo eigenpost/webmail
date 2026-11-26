@@ -14,6 +14,7 @@ import { Button } from '@/components/ui/button'
 import { useMailTheme } from '@/hooks/use-mail-theme'
 import { buildMailDocument, mailAppearance, sanitizeMail } from '@/lib/sanitize-mail'
 import { cn } from '@/lib/utils'
+import { useT } from '@/i18n'
 import { PlainQuote } from './plain-quote'
 import { QUOTE_PLACEHOLDER_ATTR, QuoteContext } from './quote-context'
 
@@ -35,6 +36,7 @@ export const QuotedOriginalNode = Node.create({
 })
 
 function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
+  const t = useT()
   const quote = useContext(QuoteContext)
   const frameRef = useRef<HTMLIFrameElement>(null)
   const [height, setHeight] = useState(0)
@@ -92,7 +94,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
           type="button"
           variant="secondary"
           size="xs"
-          aria-label="Show quoted text"
+          aria-label={t('compose.quote.show')}
           aria-expanded={false}
           onClick={() => setOpen(true)}
           className="h-5 px-2 tracking-widest pointer-coarse:min-w-11"
@@ -103,7 +105,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
           type="button"
           variant="ghost"
           size="icon-xs"
-          aria-label="Remove quote"
+          aria-label={t('compose.quote.remove')}
           onClick={() => deleteNode()}
           className="rounded-full text-muted-foreground hover:text-foreground"
         >
@@ -122,7 +124,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
         type="button"
         variant="ghost"
         size="icon-xs"
-        aria-label="Remove quote"
+        aria-label={t('compose.quote.remove')}
         onClick={() => deleteNode()}
         className="absolute top-1 right-1 z-10 rounded-full bg-background/80 text-muted-foreground hover:text-foreground"
       >
@@ -133,7 +135,7 @@ function QuotedOriginalView({ deleteNode, selected }: ReactNodeViewProps) {
       ) : (
         <iframe
           ref={frameRef}
-          title="Quoted message"
+          title={t('compose.quote.frame')}
           srcDoc={srcDoc}
           sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
           style={{ height: height > 0 ? `min(${height}px, ${cap !== null && cap > 0 ? `${cap}px` : '60vh'})` : '12rem' }}

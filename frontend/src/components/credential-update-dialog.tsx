@@ -31,6 +31,7 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select'
 import { useNotify } from '@/context/notify-context'
+import { useT } from '@/i18n'
 import { ApiError, updateAccountCredentials } from '@/lib/api'
 import type { AccountConfigRequest } from '@/lib/api-types'
 
@@ -46,12 +47,6 @@ export interface CredentialUpdateDialogProps {
 }
 
 type TlsMode = 'none' | 'starttls' | 'tls'
-
-const TLS_MODE_LABELS: Record<TlsMode, string> = {
-  tls: 'TLS',
-  starttls: 'STARTTLS',
-  none: 'None',
-}
 
 interface ProtocolFormState {
   host: string
@@ -83,15 +78,18 @@ function TlsModeSelect({
   onValueChange: (value: TlsMode) => void
   disabled: boolean
 }) {
+  const t = useT()
+  // TLS and STARTTLS are protocol names; only "None" is a word.
+  const labels: Record<TlsMode, string> = { tls: 'TLS', starttls: 'STARTTLS', none: t('auth.credentials.tlsNone') }
   return (
     <Select value={value} onValueChange={(next) => onValueChange(next as TlsMode)} disabled={disabled}>
       <SelectTrigger id={id} className="w-full">
-        <SelectValue>{(v: TlsMode) => TLS_MODE_LABELS[v]}</SelectValue>
+        <SelectValue>{(v: TlsMode) => labels[v]}</SelectValue>
       </SelectTrigger>
       <SelectContent>
         <SelectItem value="tls">TLS</SelectItem>
         <SelectItem value="starttls">STARTTLS</SelectItem>
-        <SelectItem value="none">None</SelectItem>
+        <SelectItem value="none">{labels.none}</SelectItem>
       </SelectContent>
     </Select>
   )
@@ -119,6 +117,7 @@ export function CredentialUpdateDialog({
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
   const formId = useId()
   const notify = useNotify()
+  const t = useT()
 
   function handleOpenChange(nextOpen: boolean) {
     if (!nextOpen) {
@@ -144,14 +143,14 @@ export function CredentialUpdateDialog({
       await updateAccountCredentials(accountId, cfg)
       onUpdated?.()
       handleOpenChange(false)
-      notify({ tone: 'success', text: 'Connection details saved', startedAt })
+      notify({ tone: 'success', text: t('auth.credentials.saved'), startedAt })
     } catch (err) {
       if (err instanceof ApiError) {
         // FR-015: a clear error, and the account remains flagged — this dialog stays
         // open (no handleOpenChange(false) call) regardless of error code.
-        setErrorMessage(err.message || 'Those connection details could not be verified.')
+        setErrorMessage(err.message || t('auth.credentials.notVerified'))
       } else {
-        setErrorMessage('Could not update this account. Please try again.')
+        setErrorMessage(t('auth.credentials.failed'))
       }
     } finally {
       setSubmitting(false)
@@ -162,7 +161,7 @@ export function CredentialUpdateDialog({
     <Dialog open={open} onOpenChange={handleOpenChange}>
       <DialogContent className="sm:max-w-lg">
         <DialogHeader>
-          <DialogTitle>Connection details</DialogTitle>
+          <DialogTitle>{t('auth.credentials.title')}</DialogTitle>
           <DialogDescription className="break-all">{imapUsername}</DialogDescription>
         </DialogHeader>
 
@@ -176,7 +175,7 @@ export function CredentialUpdateDialog({
           <fieldset className="flex flex-col gap-3">
             <legend className="text-sm font-medium">IMAP</legend>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-host`}>Host</Label>
+              <Label htmlFor={`${formId}-imap-host`}>{t('auth.credentials.host')}</Label>
               <Input
                 id={`${formId}-imap-host`}
                 required
@@ -188,7 +187,7 @@ export function CredentialUpdateDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-port`}>Port</Label>
+              <Label htmlFor={`${formId}-imap-port`}>{t('auth.credentials.port')}</Label>
               <Input
                 id={`${formId}-imap-port`}
                 type="number"
@@ -201,7 +200,7 @@ export function CredentialUpdateDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-tls-mode`}>Security</Label>
+              <Label htmlFor={`${formId}-imap-tls-mode`}>{t('auth.credentials.security')}</Label>
               <TlsModeSelect
                 id={`${formId}-imap-tls-mode`}
                 value={form.imap.tlsMode}
@@ -210,7 +209,7 @@ export function CredentialUpdateDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-username`}>Username</Label>
+              <Label htmlFor={`${formId}-imap-username`}>{t('auth.credentials.username')}</Label>
               <Input
                 id={`${formId}-imap-username`}
                 required
@@ -223,7 +222,7 @@ export function CredentialUpdateDialog({
               />
             </div>
             <div className="flex flex-col gap-1.5">
-              <Label htmlFor={`${formId}-imap-password`}>Password</Label>
+              <Label htmlFor={`${formId}-imap-password`}>{t('auth.fields.password')}</Label>
               <Input
                 id={`${formId}-imap-password`}
                 type="password"
@@ -247,12 +246,12 @@ export function CredentialUpdateDialog({
                 onChange={(event) => setForm((prev) => ({ ...prev, smtpEnabled: event.target.checked }))}
                 disabled={submitting}
               />
-              <Label htmlFor={`${formId}-smtp-enabled`}>SMTP (optional)</Label>
+              <Label htmlFor={`${formId}-smtp-enabled`}>{t('auth.credentials.smtpOptional')}</Label>
             </div>
             {form.smtpEnabled && (
               <>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-host`}>Host</Label>
+                  <Label htmlFor={`${formId}-smtp-host`}>{t('auth.credentials.host')}</Label>
                   <Input
                     id={`${formId}-smtp-host`}
                     required
@@ -264,7 +263,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-port`}>Port</Label>
+                  <Label htmlFor={`${formId}-smtp-port`}>{t('auth.credentials.port')}</Label>
                   <Input
                     id={`${formId}-smtp-port`}
                     type="number"
@@ -277,7 +276,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-tls-mode`}>Security</Label>
+                  <Label htmlFor={`${formId}-smtp-tls-mode`}>{t('auth.credentials.security')}</Label>
                   <TlsModeSelect
                     id={`${formId}-smtp-tls-mode`}
                     value={form.smtp.tlsMode}
@@ -286,7 +285,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-username`}>Username</Label>
+                  <Label htmlFor={`${formId}-smtp-username`}>{t('auth.credentials.username')}</Label>
                   <Input
                     id={`${formId}-smtp-username`}
                     required
@@ -299,7 +298,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-smtp-password`}>Password</Label>
+                  <Label htmlFor={`${formId}-smtp-password`}>{t('auth.fields.password')}</Label>
                   <Input
                     id={`${formId}-smtp-password`}
                     type="password"
@@ -325,12 +324,12 @@ export function CredentialUpdateDialog({
                 onChange={(event) => setForm((prev) => ({ ...prev, sieveEnabled: event.target.checked }))}
                 disabled={submitting}
               />
-              <Label htmlFor={`${formId}-sieve-enabled`}>Sieve filtering (optional)</Label>
+              <Label htmlFor={`${formId}-sieve-enabled`}>{t('auth.credentials.sieveOptional')}</Label>
             </div>
             {form.sieveEnabled && (
               <>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-host`}>Host</Label>
+                  <Label htmlFor={`${formId}-sieve-host`}>{t('auth.credentials.host')}</Label>
                   <Input
                     id={`${formId}-sieve-host`}
                     required
@@ -342,7 +341,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-port`}>Port</Label>
+                  <Label htmlFor={`${formId}-sieve-port`}>{t('auth.credentials.port')}</Label>
                   <Input
                     id={`${formId}-sieve-port`}
                     type="number"
@@ -355,7 +354,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-tls-mode`}>Security</Label>
+                  <Label htmlFor={`${formId}-sieve-tls-mode`}>{t('auth.credentials.security')}</Label>
                   <TlsModeSelect
                     id={`${formId}-sieve-tls-mode`}
                     value={form.sieve.tlsMode}
@@ -366,7 +365,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-username`}>Username</Label>
+                  <Label htmlFor={`${formId}-sieve-username`}>{t('auth.credentials.username')}</Label>
                   <Input
                     id={`${formId}-sieve-username`}
                     required
@@ -379,7 +378,7 @@ export function CredentialUpdateDialog({
                   />
                 </div>
                 <div className="flex flex-col gap-1.5">
-                  <Label htmlFor={`${formId}-sieve-password`}>Password</Label>
+                  <Label htmlFor={`${formId}-sieve-password`}>{t('auth.fields.password')}</Label>
                   <Input
                     id={`${formId}-sieve-password`}
                     type="password"
@@ -399,7 +398,7 @@ export function CredentialUpdateDialog({
 
         <DialogFooter>
           <Button type="submit" form={formId} disabled={submitting}>
-            {submitting ? 'Saving…' : 'Save'}
+            {submitting ? t('auth.credentials.saving') : t('common.save')}
           </Button>
         </DialogFooter>
       </DialogContent>
