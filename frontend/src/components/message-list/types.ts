@@ -200,6 +200,8 @@ export interface RowMenuAction {
   icon: ReactNode
   run: () => void
   destructive?: boolean
+  /** Shown disabled with this reason, for an action the account can't do here. */
+  unavailableReason?: string
 }
 
 /** The kind of a single-message move, which drives the bottom message's wording.

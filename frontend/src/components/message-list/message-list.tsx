@@ -1563,9 +1563,16 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** Where Spam / Not spam takes a message of `rowFolder`: Not spam to Inbox
    * in Spam, else Spam; `null` without a Spam folder (or, in Spam, without an Inbox). */
   function spamMove(rowFolder: string): { destFolder: string; kind: 'spam' | 'not_spam' } | null {
+    if (notSpamNoInbox(rowFolder)) return null
     if (spamFolder === null) return null
-    if (rowFolder === spamFolder) return inboxFolder === null ? null : { destFolder: 'INBOX', kind: 'not_spam' }
+    if (rowFolder === spamFolder) return { destFolder: 'INBOX', kind: 'not_spam' }
     return { destFolder: spamFolder, kind: 'spam' }
+  }
+
+  /** In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why,
+   * and nothing may fall back to reporting it as spam into the folder it is already in. */
+  function notSpamNoInbox(rowFolder: string): boolean {
+    return spamFolder !== null && rowFolder === spamFolder && inboxFolder === null
   }
 
   /** Shift + ↑/↓: ticks every row from the anchor (the last toggled
@@ -1691,6 +1698,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * what failed and retry. */
   async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
     if (folder === null) return
+    if ((kind === 'spam' || kind === 'not_spam') && notSpamNoInbox(folder)) return
     // Delete and Report spam with no Trash or Spam folder yet make it first, so the server
     // finds it and Undo knows where the messages went.
     if (kind === 'delete' && !specialFolders?.trash) {
@@ -1899,8 +1907,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // A right-click on a ticked row: the selection bar's actions, as one menu.
   // Report spam with no Spam folder yet: the bulk action makes it first.
-  const spamForSelection =
-    folder === null ? null : (spamMove(folder) ?? (canMakeSpamFolder ? { destFolder: '', kind: 'spam' as const } : null))
+  const spamForSelection: { destFolder: string; kind: 'spam' | 'not_spam'; unavailableReason?: string } | null =
+    folder === null
+      ? null
+      : notSpamNoInbox(folder)
+        ? { destFolder: '', kind: 'not_spam', unavailableReason: t('notices.unavailable.noInbox') }
+        : (spamMove(folder) ?? (canMakeSpamFolder ? { destFolder: '', kind: 'spam' } : null))
 
   /** Archive (Unarchive in Archive) for the ticked rows, making Archive first if needed. */
   function archiveSelection() {
@@ -1973,6 +1985,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
             label: spamForSelection.kind === 'spam' ? t('list.actions.reportSpam') : t('list.actions.notSpam'),
             icon: spamForSelection.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
             run: () => void handleBulkAction(spamForSelection.kind, spamForSelection.destFolder),
+            unavailableReason: spamForSelection.unavailableReason,
           },
         ]
       : []),
@@ -2090,6 +2103,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
         }))}
         spamKind={(rowFolder) => {
+          if (notSpamNoInbox(rowFolder)) return 'not_spam_no_inbox'
           const spam = spamMove(rowFolder)
           if (spam === null) return canMakeSpamFolder ? 'spam' : null
           return spam.kind

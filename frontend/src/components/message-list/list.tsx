@@ -59,6 +59,7 @@ import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
+import { UnavailableMenuItem } from '@/components/unavailable'
 import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
@@ -115,7 +116,8 @@ export interface MessageListBodyProps {
   ) => Promise<void>
   /** Flags or unflags the row's message (a swipe). */
   /** The spam action for a row in this folder, `null` when there's none. */
-  spamKind: (rowFolder: string) => 'spam' | 'not_spam' | null
+  /** `not_spam_no_inbox`: in Spam without an Inbox, Not spam shows disabled with why. */
+  spamKind: (rowFolder: string) => 'spam' | 'not_spam' | 'not_spam_no_inbox' | null
   /** A row is being dragged toward a folder in the sidebar. */
   onRowDragStart: (event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) => void
   onRowDragEnd: () => void
@@ -465,7 +467,16 @@ export function MessageListBody({
         run: act('archive'),
       })
     }
-    if (spam) {
+    if (spam === 'not_spam_no_inbox') {
+      actions.push({
+        id: 'spam',
+        group: 3,
+        label: t('list.actions.notSpam'),
+        icon: <ShieldCheckIcon />,
+        run: () => undefined,
+        unavailableReason: t('notices.unavailable.noInbox'),
+      })
+    } else if (spam) {
       actions.push({
         id: 'spam',
         group: 3,
@@ -684,7 +695,11 @@ export function MessageListBody({
           {rowMenu?.actions.map((action, index, all) => (
             <Fragment key={action.id}>
               {index > 0 && all[index - 1].group !== action.group && <DropdownMenuSeparator />}
-              {action.submenu ? (
+              {action.unavailableReason !== undefined ? (
+                <UnavailableMenuItem reason={action.unavailableReason} icon={action.icon}>
+                  {action.label}
+                </UnavailableMenuItem>
+              ) : action.submenu ? (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
                     {action.icon}

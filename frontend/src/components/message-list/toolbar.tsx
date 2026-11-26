@@ -38,6 +38,7 @@ import { useT } from '@/i18n'
 import { formatCount, formatMessages } from '@/lib/format-count'
 import { displayFolderName } from './helpers'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
+import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
 import type { BulkActionKind } from './types'
 
 /** Read, flag, spam and move stay out while the bar is narrow, and at 28rem rather than 22rem on
@@ -62,8 +63,9 @@ export interface SelectionBarProps {
   isViewingArchive: boolean
   isViewingTrash: boolean
   /** Spam (or Not spam, in Spam) for the folder shown; `null` hides it. With no Spam
-   * folder yet `destFolder` is empty and the action makes one. */
-  spam: { destFolder: string; kind: 'spam' | 'not_spam' } | null
+   * folder yet `destFolder` is empty and the action makes one. With `unavailableReason` it
+   * shows disabled with that reason instead. */
+  spam: { destFolder: string; kind: 'spam' | 'not_spam'; unavailableReason?: string } | null
   moveDestinations: Folder[]
   handleBulkAction: (kind: BulkActionKind, destFolder?: string) => Promise<void>
   requestBulkAction: (kind: 'move' | 'delete', destFolder?: string) => void
@@ -80,6 +82,8 @@ interface FoldableAction {
   label: string
   icon: ReactNode
   run: () => void
+  /** Shown disabled with this reason, for an action the account can't do here. */
+  unavailableReason?: string
 }
 
 /** Replaces the header's title row while one or more rows are ticked: select all (with
@@ -128,6 +132,7 @@ export function SelectionBar({
         label: spam.kind === 'spam' ? t('list.actions.reportSpam') : t('list.actions.notSpam'),
         icon: spam.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
         run: () => void handleBulkAction(spam.kind, spam.destFolder),
+        unavailableReason: spam.unavailableReason,
       }
     : null
   const folding = [readAction, flagAction, spamAction].filter((action) => action !== null)
@@ -153,17 +158,26 @@ export function SelectionBar({
           : t('list.toolbar.selected', { count: selectionSize })}
       </span>
       <div className="flex shrink-0 items-center gap-1">
-        {folding.map((action) => (
-          <ToolbarIconButton
-            key={action.key}
-            label={action.label}
-            disabled={bulkPending}
-            onClick={action.run}
-            className={SHOWN_WHEN_ROOMY}
-          >
-            {action.icon}
-          </ToolbarIconButton>
-        ))}
+        {folding.map((action) =>
+          action.unavailableReason !== undefined ? (
+            // The reason takes the tooltip's place; the label stays the accessible name.
+            <Unavailable key={action.key} reason={action.unavailableReason}>
+              <Button type="button" variant="ghost" size="icon-sm" aria-label={action.label} className={SHOWN_WHEN_ROOMY}>
+                {action.icon}
+              </Button>
+            </Unavailable>
+          ) : (
+            <ToolbarIconButton
+              key={action.key}
+              label={action.label}
+              disabled={bulkPending}
+              onClick={action.run}
+              className={SHOWN_WHEN_ROOMY}
+            >
+              {action.icon}
+            </ToolbarIconButton>
+          ),
+        )}
         {moveDestinations.length > 0 && (
           <DropdownMenu>
             <Tooltip>
@@ -251,12 +265,18 @@ export function SelectionBar({
             <TooltipContent>{t('list.actions.more')}</TooltipContent>
           </Tooltip>
           <DropdownMenuContent align="end" className="w-auto">
-            {folding.map((action) => (
-              <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
-                {action.icon}
-                {action.label}
-              </DropdownMenuItem>
-            ))}
+            {folding.map((action) =>
+              action.unavailableReason !== undefined ? (
+                <UnavailableMenuItem key={action.key} reason={action.unavailableReason} icon={action.icon}>
+                  {action.label}
+                </UnavailableMenuItem>
+              ) : (
+                <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
+                  {action.icon}
+                  {action.label}
+                </DropdownMenuItem>
+              ),
+            )}
             {moveDestinations.length > 0 && (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={bulkPending}>
