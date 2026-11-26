@@ -1,5 +1,5 @@
 /**
- * The scrolling list body: rows inside a `ScrollArea`, the empty/loading/error states,
+ * The scrolling list body: rows inside a plain scrolling element, the empty/loading/error states,
  * load-more and row keyboard navigation.
  *
  * - Load-more: a sentinel under the last row is watched by an IntersectionObserver
@@ -54,7 +54,6 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
@@ -317,8 +316,8 @@ export function MessageListBody({
   useEffect(() => {
     if (!viewport) return
     // Only input from the user counts, not the list's own scrolling (anchoring). The
-    // scroll area's root also holds its scrollbar.
-    const area = viewport.parentElement ?? viewport
+    // scrollbar is the element's own, so its drags land here too.
+    const area = viewport
     const onUserScroll = () => {
       revealedKey.current = selectedKeyRef.current
     }
@@ -640,11 +639,24 @@ export function MessageListBody({
 
   return (
     <>
-    <ScrollArea className="min-h-0 flex-1" viewportRef={setViewport} viewportClassName="[overflow-anchor:none]">
+    {/* A plain scroller, so its scrollbar is the themed native one every other pane has.
+        tabIndex -1 keeps it out of the Tab order: the rows carry focus, and Chrome would
+        otherwise make an empty scroller a Tab stop of its own. The browser's own anchoring is
+        off because the list anchors its rows itself. The data-slot is what tests find it by. */}
+    <div
+      ref={setViewport}
+      data-slot="scroll-area-viewport"
+      tabIndex={-1}
+      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none [overflow-anchor:none]"
+    >
       {/* On phones the floating Compose button (App.tsx: 3.5rem, 1rem above the safe
           area) sits over the list's end: room under the last row lets it scroll clear. */}
-      <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
-    </ScrollArea>
+      {/* The same nesting the old scroll area had (scroller, content, rows), which the list's
+          tests rely on. */}
+      <div className="min-w-0">
+        <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
+      </div>
+    </div>
       <DropdownMenu
         open={rowMenu !== null}
         onOpenChange={(open) => {
