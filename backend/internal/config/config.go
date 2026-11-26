@@ -542,6 +542,9 @@ func (r rawConfig) build() (*Config, error) {
 		if rs.SignIn.val == "any" {
 			c.warnings = append(c.warnings, fmt.Sprintf("servers[%d].signIn: any is ignored; administrators sign in at any address", i))
 		}
+		if rs.Brand != nil && e.server.Brand != nil && e.server.Brand.Language == "" && strings.TrimSpace(rs.Brand.Language.val) != "" {
+			c.warnings = append(c.warnings, fmt.Sprintf("servers[%d].brand.language: %s is not a shipped language; ignored", i, strings.TrimSpace(rs.Brand.Language.val)))
+		}
 	}
 	if r.Default != nil {
 		imap, err := buildEndpoint("default.imap", r.Default.IMAP)

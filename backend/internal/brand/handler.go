@@ -8,6 +8,7 @@ import (
 	"net/http"
 
 	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/imapio/backend/internal/i18n"
 )
 
 // apply is shared with the app, which calls it again once it knows who signed in. Nulls fall back
@@ -38,20 +39,61 @@ if(b==null)try{var k=localStorage.getItem('imapio-brand');if(k)b=JSON.parse(k)}c
 window.imapioApplyBrand(b)})();
 `
 
+// language sets the page's language and direction before the app starts, so a right-to-left page
+// paints that way from the first frame. The order is the person's choice in this device's copy of
+// their preferences (unsaved changes over the saved ones), the address's language, the browser's,
+// then English. It is called with the shipped codes (c) and the right-to-left ones (r), so the list
+// of languages lives only in the locale files.
+const language = `(function(c,r){var h=window.imapioHostLanguage,l,i,n=navigator,b=n.languages||[n.language];
+function e(t){if(typeof t!='string')return null;t=t.toLowerCase();for(var i=0;i<c.length;i++)if(c[i].toLowerCase()==t)return c[i];return null}
+function m(t){if(typeof t!='string')return null;t=t.replace(/_/g,'-').toLowerCase();var p=t.split('-')[0];if(e(t))return e(t);
+if(p=='zh'){if(t!='zh'&&t!='zh-cn'&&t!='zh-sg'&&t.indexOf('zh-hans-')!=0)return null;p='zh-hans'}else if(p=='pt')p='pt-br';return e(p)}
+try{var s=JSON.parse(localStorage.getItem('imapio-preferences')),q=s&&s.pending,o=s&&s.prefs;
+l=e(q&&typeof q=='object'&&'language' in q?q.language:o&&o.language)}catch(x){l=null}
+l=l||e(h);for(i=0;!l&&i<b.length;i++)l=m(b[i]);l=l||'en';
+document.documentElement.lang=l;document.documentElement.dir=r.indexOf(l)<0?'ltr':'rtl'}`
+
 // Handler serves GET /brand.js and GET /brand/logo/{hash}.
 func Handler(cfg *config.Config) http.Handler {
 	mux := http.NewServeMux()
+	shipped := i18n.Shipped()
+	rtl := []string{}
+	for _, code := range shipped {
+		if i18n.IsRTL(code) {
+			rtl = append(rtl, code)
+		}
+	}
+	codes, err := json.Marshal(shipped)
+	if err != nil {
+		panic(fmt.Sprintf("brand: language codes: %v", err))
+	}
+	rtlCodes, err := json.Marshal(rtl)
+	if err != nil {
+		panic(fmt.Sprintf("brand: right-to-left codes: %v", err))
+	}
+	// The codes are fixed for the life of the binary, so the script is built once.
+	setLanguage := fmt.Sprintf("%s)(%s,%s);\n", language, codes, rtlCodes)
 	mux.HandleFunc("GET /brand.js", func(w http.ResponseWriter, r *http.Request) {
-		host, err := json.Marshal(cfg.BrandForHost(r.Host))
+		b := cfg.BrandForHost(r.Host)
+		host, err := json.Marshal(b)
 		if err != nil {
 			http.Error(w, "internal error", http.StatusInternalServerError)
 			return
+		}
+		hostLanguage := "null"
+		if b != nil && b.Language != "" {
+			quoted, err := json.Marshal(b.Language)
+			if err != nil {
+				http.Error(w, "internal error", http.StatusInternalServerError)
+				return
+			}
+			hostLanguage = string(quoted)
 		}
 		w.Header().Set("Content-Type", "text/javascript; charset=utf-8")
 		// Not no-cache: a proxy that caches by file extension turns that into hours in the
 		// browser, and a brand must change on restart.
 		w.Header().Set("Cache-Control", "no-store")
-		fmt.Fprintf(w, "window.imapioHostBrand=%s;\n%s%s", host, apply, load)
+		fmt.Fprintf(w, "window.imapioHostLanguage=%s;\n%swindow.imapioHostBrand=%s;\n%s%s", hostLanguage, setLanguage, host, apply, load)
 	})
 	mux.HandleFunc("GET /brand/logo/{hash}", func(w http.ResponseWriter, r *http.Request) {
 		data, contentType, ok := cfg.BrandLogo(r.PathValue("hash"))

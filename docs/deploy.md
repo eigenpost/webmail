@@ -159,6 +159,7 @@ servers:
       logo: "brands/example.svg"    # optional, relative to this file; PNG, JPEG, WebP or SVG, 512 KB at most
       accent: "#0a66c2"             # optional
       radius: "0.375rem"            # optional, corner radius
+      language: "de"                # optional, default language at this address (see docs/translating.md for codes)
       surfaces:                     # optional, dark mode only: background, card, sidebar, muted, highlight
         background: "#030303"
 ```
@@ -177,7 +178,8 @@ servers:
 A brand shows on the sign-in page at its `webmail` address, in the app for people on its domains, and
 as the name on system mail about them. Restart to apply. An invalid brand stops the start and names
 the domain. A colour that would vanish against the page in light or dark mode uses the default there,
-and the log says so.
+and the log says so. A brand `language` is the address's default until a person picks their own; one Imapio doesn't ship
+is ignored with a warning.
 
 With `webmail`, the domain's people sign in only there; elsewhere they're told where to go, before any password
 is checked. Imapio's administrators sign in at every address. Their reset, confirmation and invitation links use

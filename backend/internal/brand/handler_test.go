@@ -117,6 +117,7 @@ globalThis.localStorage = {
 };
 globalThis.document = {
   title: '',
+  documentElement: {},
   head: {appendChild() {}},
   getElementById: () => null,
   createElement: () => ({}),
