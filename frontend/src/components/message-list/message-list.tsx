@@ -56,6 +56,7 @@ import { usePreference } from '@/hooks/use-preference'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { startMessagesDrag } from '@/lib/drag'
+import { whileDragging } from '@/lib/drag-cancel'
 import { useT } from '@/i18n'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
@@ -1796,10 +1797,22 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const dragging = useRef<
     { kind: 'row'; message: MessageSummary; rowFolder: string; isSearchRow: boolean } | { kind: 'selection' } | null
   >(null)
+  // Ends the watch for an abandoned drag. A screenshot or app switch can swallow
+  // `dragend`, which would leave the next folder hover believing a drag is live.
+  const stopDragWatch = useRef<(() => void) | null>(null)
+  function endRowDrag() {
+    stopDragWatch.current?.()
+    stopDragWatch.current = null
+    dragging.current = null
+  }
   function handleRowDragStart(event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) {
     const ticked = selection.has(key)
     dragging.current = ticked ? { kind: 'selection' } : { kind: 'row', message, rowFolder, isSearchRow }
     startMessagesDrag(event, ticked ? selection.size : 1)
+    stopDragWatch.current = whileDragging(() => {
+      stopDragWatch.current = null
+      dragging.current = null
+    })
   }
 
   /** Whether `target` takes the drag: not where it came from, and a folder mail can be
@@ -1814,7 +1827,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * Archive archives, anywhere else is Move; each with its question and Undo. */
   function dropOn(target: string) {
     const drag = dragging.current
-    dragging.current = null
+    endRowDrag()
     if (drag === null) return
     const trash = specialFolders?.trash
     const archive = specialFolders?.archive
@@ -2082,9 +2095,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           return spam.kind
         }}
         onRowDragStart={handleRowDragStart}
-        onRowDragEnd={() => {
-          dragging.current = null
-        }}
+        onRowDragEnd={endRowDrag}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}
         onMove={requestMove}
