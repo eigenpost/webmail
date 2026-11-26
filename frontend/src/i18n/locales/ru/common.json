@@ -1,0 +1,18 @@
+{
+  "common.language.name": "Русский",
+  "common.loading": "Загрузка…",
+  "common.noAccounts": "Нет учётных записей",
+  "common.cancel": "Отмена",
+  "common.save": "Сохранить",
+  "common.close": "Закрыть",
+  "common.delete": "Удалить",
+  "common.retry": "Повторить",
+  "common.messages_one": "{{count}} сообщение",
+  "common.messages_few": "{{count}} сообщения",
+  "common.messages_many": "{{count}} сообщений",
+  "common.messages_other": "{{count}} сообщения",
+  "common.date.today": "Сегодня, {{time}}",
+  "common.date.yesterday": "Вчера, {{time}}",
+  "common.date.weekdayTime": "{{weekday}}, {{time}}",
+  "common.accountsLoadFailed": "Не удалось загрузить учётные записи: {{message}}"
+}
