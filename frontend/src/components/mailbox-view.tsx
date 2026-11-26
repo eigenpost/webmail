@@ -1,16 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PenSquareIcon } from 'lucide-react'
 import { useDirection } from '@base-ui/react/direction-provider'
-import {
-  
-  Navigate,
-  
-  
-  useLocation,
-  useNavigate,
-  
-  
-} from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
 import { NotificationOffer } from '@/components/notification-offer'
 import { AppSidebar } from '@/components/app-sidebar'
@@ -47,7 +38,7 @@ import { MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useShowShortcuts } from '@/context/shortcuts-context'
-import { refreshAccounts, useAccounts } from '@/hooks/use-accounts'
+import { refreshAccounts } from '@/hooks/use-accounts'
 import { AccountPasswordCard } from '@/components/account-password-card'
 import { useFolders } from '@/hooks/use-folders'
 import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
@@ -75,7 +66,8 @@ import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
 import { storeLastMailUrl } from '@/lib/last-mail-url'
 import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail-opener'
-import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
+import { mailPath, type MailRoute } from '@/lib/mail-route'
+import { rememberAccount } from '@/lib/tab-account'
 import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
@@ -129,39 +121,82 @@ function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
   return <ResizeHandle aria-label={t('shell.mailbox.resizeFolders')} {...props} />
 }
 
+// The address names a message by folder and UID only. A server that rebuilds a folder reuses UIDs, so
+// the tab remembers the UIDVALIDITY of each message it opened: a reload then still tells the message it
+// showed from a different one that took its UID. Kept per tab and capped, oldest dropped first.
+const OPENED_KEY = 'imapio-opened-uidvalidity'
+const OPENED_MAX = 100
+
+function openedKey(accountId: string, folder: string, uid: number): string {
+  return JSON.stringify([accountId, folder, uid])
+}
+
+function readOpened(): Record<string, number> {
+  try {
+    const text = window.sessionStorage.getItem(OPENED_KEY)
+    const parsed: unknown = text === null ? null : JSON.parse(text)
+    return parsed !== null && typeof parsed === 'object' ? (parsed as Record<string, number>) : {}
+  } catch (err) {
+    console.warn('Could not read the opened messages', err)
+    return {}
+  }
+}
+
+/** The UIDVALIDITY this tab saw `uid` in `folder` with, or `null` when it never opened it. */
+function rememberedUidValidity(accountId: string, folder: string, uid: number): number | null {
+  const value = readOpened()[openedKey(accountId, folder, uid)]
+  return typeof value === 'number' ? value : null
+}
+
+function rememberUidValidity(accountId: string, folder: string, uid: number, uidValidity: number | undefined) {
+  if (uidValidity === undefined) return
+  const key = openedKey(accountId, folder, uid)
+  const opened = readOpened()
+  delete opened[key]
+  opened[key] = uidValidity
+  const keys = Object.keys(opened)
+  for (const old of keys.slice(0, Math.max(0, keys.length - OPENED_MAX))) delete opened[old]
+  try {
+    window.sessionStorage.setItem(OPENED_KEY, JSON.stringify(opened))
+  } catch (err) {
+    console.warn('Could not save the opened message', err)
+  }
+}
+
 /**
- * The mailbox at `/mail/:accountId/:folder[/:uid]`: the URL names the
- * account, and the session's `activeAccountId` follows it once the account list says
- * the account exists; an unknown account goes to `/`.
+ * The mailbox at `/mail/:folder[/:uid]`. The address names the folder, the open message and the
+ * search; the account is the tab's, held by the session. The entry above it settles both first: an old
+ * address is rewritten and the tab given an account before this renders.
  *
  * `MailboxView` is keyed by the account: switching account remounts it, so folder,
  * open message, selection, search, Undo, list state and the live stream all start
- * clean and the old account's requests are dropped (spec 012 US2, research R2).
- * The account's `mailDown` (013) is keyed the same way and clears when it unmounts.
+ * clean and the old account's requests are dropped.
+ * The account's `mailDown` is keyed the same way and clears when it unmounts.
  */
-export function Mailbox() {
+export function Mailbox({
+  accounts,
+  accountId,
+  route,
+}: {
+  /** The person's accounts, loaded once by the mail screen's entry, which refetches them too. */
+  accounts: AccountListItem[]
+  /** The tab's account, one of `accounts`. */
+  accountId: string
+  /** The address, already in its current form. */
+  route: MailRoute
+}) {
   const location = useLocation()
-  const route = parseMailRoute(location.pathname, location.search)
-  const routeAccountId = route?.accountId ?? null
-  const { activeAccountId, setActiveAccountId, session } = useSession()
-  const { data: accounts } = useAccounts()
-  const known = routeAccountId !== null && (accounts?.some((account) => account.id === routeAccountId) ?? false)
+  const { session } = useSession()
   const userId = session.status === 'authenticated' ? session.userId : null
 
   // Back to Mail returns here.
   useEffect(() => {
-    if (known && userId !== null) storeLastMailUrl(userId, location.pathname + location.search)
-  }, [known, userId, location.pathname, location.search])
-
-  useEffect(() => {
-    if (known && routeAccountId !== null && activeAccountId !== routeAccountId) setActiveAccountId(routeAccountId)
-  }, [known, routeAccountId, activeAccountId, setActiveAccountId])
-
-  if (route === null || (accounts && !known)) return <Navigate to="/" replace />
+    if (userId !== null) storeLastMailUrl(userId, location.pathname + location.search)
+  }, [userId, location.pathname, location.search])
 
   return (
-    <MailConnectionProvider key={route.accountId}>
-      <MailboxView accountId={route.accountId} route={route} accounts={accounts} />
+    <MailConnectionProvider key={accountId}>
+      <MailboxView accountId={accountId} route={route} accounts={accounts} />
     </MailConnectionProvider>
   )
 }
@@ -177,6 +212,7 @@ function MailboxView({
 }) {
   const t = useT()
   const { mailDown, setMailDown } = useMailConnection()
+  const { setActiveAccountId } = useSession()
 
   // Request outcomes for this account mark its mail server down or up (013); other
   // accounts' reports are ignored.
@@ -196,7 +232,6 @@ function MailboxView({
   const search = useMemo(() => ({ query: route.query, scope: route.scope }), [route.query, route.scope])
   const urlFolder = route.folder
   const urlUid = route.uid
-  const urlUidValidity = route.uidValidity
   const keepsListFolder = urlUid !== null && route.query.trim() !== '' && route.scope === 'all_folders'
   const [selectedFolder, setSelectedFolder] = useState(urlFolder)
   if (selectedFolder !== urlFolder && !keepsListFolder) setSelectedFolder(urlFolder)
@@ -291,8 +326,9 @@ function MailboxView({
 
   // The message the URL names. One opened here (a row, Previous/Next) is already the
   // open one; any other (Back, Forward, a reload, a link) is looked up in the rows
-  // shown, else fetched by UID. A missing `v`, another UIDVALIDITY or no such message
-  // shows "Message not found" in the pane, over the folder.
+  // shown, else fetched by UID. No such message, or one under another UIDVALIDITY than
+  // this tab remembers for it (the folder was rebuilt), shows "Message not found" in the
+  // pane, over the folder. A message this tab never opened is taken as it is.
   useEffect(() => {
     setOpenMessageGone(false)
     setMissingMessage(null)
@@ -301,16 +337,15 @@ function MailboxView({
       return
     }
     const key = rowKey(urlFolder, urlUid)
+    const remembered = rememberedUidValidity(accountId, urlFolder, urlUid)
+    const sameFolderState = (row: ListRow) => remembered === null || row.uidValidity === remembered
     const open = selectedRef.current
-    if (open !== null && keyOf(open) === key && (open.uidValidity ?? null) === urlUidValidity) return
+    if (open !== null && keyOf(open) === key && sameFolderState(open)) return
     setSelectedMessage(null)
     selectedRef.current = null
-    if (urlUidValidity === null) {
-      setMissingMessage(messageNotFound())
-      return
-    }
-    const listed = orderRef.current.find((row) => keyOf(row) === key && row.uidValidity === urlUidValidity)
+    const listed = orderRef.current.find((row) => keyOf(row) === key && sameFolderState(row))
     if (listed) {
+      rememberUidValidity(accountId, urlFolder, urlUid, listed.uidValidity)
       setSelectedMessage(listed)
       selectedRef.current = listed
       return
@@ -319,8 +354,9 @@ function MailboxView({
     let answered = false
     let painted = false
     // A reload opens the message from its cached row, without waiting for the reply below
-    // (specs/024); the reply still decides whether it exists.
-    void readCachedRow(accountId, urlFolder, urlUid, urlUidValidity).then((cached) => {
+    // when this tab knows its UIDVALIDITY; the reply still decides whether it exists.
+    const cachedRow = remembered === null ? Promise.resolve(null) : readCachedRow(accountId, urlFolder, urlUid, remembered)
+    void cachedRow.then((cached) => {
       if (cancelled || answered || cached === null) return
       painted = true
       setSelectedMessage(cached)
@@ -331,13 +367,14 @@ function MailboxView({
         if (cancelled) return
         answered = true
         const message = messages.find((m) => m.uid === urlUid)
-        if (uidValidity !== urlUidValidity || !message) {
+        if ((remembered !== null && uidValidity !== remembered) || !message) {
           setSelectedMessage(null)
           selectedRef.current = null
           setMissingMessage(messageNotFound())
           return
         }
         const row: ListRow = { folder: urlFolder, message, uidValidity }
+        rememberUidValidity(accountId, urlFolder, urlUid, uidValidity)
         setSelectedMessage(row)
         selectedRef.current = row
       })
@@ -351,7 +388,7 @@ function MailboxView({
     return () => {
       cancelled = true
     }
-  }, [accountId, urlFolder, urlUid, urlUidValidity])
+  }, [accountId, urlFolder, urlUid])
 
   // Below 1024 px, or with the reading pane off, one pane fills the
   // content area: the list, the open message or compose. The open message is its URL, so Back and the
@@ -433,7 +470,7 @@ function MailboxView({
   /** The list's URL: the open folder with the search. */
   function listPath(): string {
     const current = historyRef.current
-    return mailPath(accountId, current.folder, null, current.search)
+    return mailPath(current.folder, null, current.search)
   }
 
   /** Below 1024 px, gives compose its history entry on the current URL. */
@@ -561,6 +598,7 @@ function MailboxView({
     error: foldersError,
     refetch: refetchFolders,
     setFolderCounts,
+    subscriptionKnown,
   } = useFolders(accountId)
 
   // The account's password changed at the mail server: one card where its mail would be.
@@ -715,29 +753,29 @@ function MailboxView({
     onFolderGone: () => {
       setFolderNotice(t('shell.mailbox.folderNotFound', { folder: selectedFolder }))
       // Back to the inbox, in place of the folder that is gone.
-      go(mailPath(accountId, inboxFolder?.name ?? 'INBOX'), true)
+      go(mailPath(inboxFolder?.name ?? 'INBOX'), true)
       refetchFolders()
     },
   })
 
   /** Opens what a notification points at. In this account: the folder, or its message
    * through its URL (the message opens if the folder still has `uidValidity`, else the pane
-   * says it wasn't found), once the draft is saved. In another: switches to it the way the
-   * account menu does, every open draft saved first. */
+   * says it wasn't found), once the draft is saved. In another: switches the tab to it the
+   * way the account menu does, every open draft saved first. */
   function openFromOutside({ accountId: target, folder, uid, uidValidity }: MailTarget) {
-    const message = uid === undefined ? null : { uid, uidValidity }
+    if (uid !== undefined) rememberUidValidity(target, folder, uid, uidValidity)
     if (target !== accountId) {
-      requestAccountSwitch(target, mailPath(target, folder, message))
+      requestAccountSwitch(target, mailPath(folder, uid ?? null))
       return
     }
-    if (message === null) {
+    if (uid === undefined) {
       guardDraft(() => selectFolder(folder))
       return
     }
     guardDraft(() => {
       setFolderNotice(null)
       leavePaneCompose()
-      go(mailPath(accountId, folder, message), false, { listBelow: !historyRef.current.hasMessage })
+      go(mailPath(folder, uid), false, { listBelow: !historyRef.current.hasMessage })
     })
   }
 
@@ -764,22 +802,24 @@ function MailboxView({
     return (await Promise.all(pending)).every(Boolean)
   }
 
-  /** The account switcher's request: saves every open draft first, then opens the other
-   * account's inbox, or `path` in it (which remounts this view, closing its composes). */
-  function requestAccountSwitch(id: string, path = mailPath(id, 'INBOX')) {
+  /** The account switcher's request: saves every open draft first, then switches the tab
+   * to the other account and opens its inbox, or `path` in it (the switch remounts this
+   * view, closing its composes). */
+  function requestAccountSwitch(id: string, path = mailPath('INBOX')) {
     if (id === accountId) return
-    if (!sessions.some((session) => dirtyCompose.has(session.id))) {
+    const switchTo = () => {
       closeCompose()
+      rememberAccount(id)
+      setActiveAccountId(id)
       go(path, false)
+    }
+    if (!sessions.some((session) => dirtyCompose.has(session.id))) {
+      switchTo()
       return
     }
     void flushAllCompose().then((saved) => {
-      if (!saved) {
-        notify({ tone: 'danger', text: draftNotSaved() })
-        return
-      }
-      closeCompose()
-      go(path, false)
+      if (saved) switchTo()
+      else notify({ tone: 'danger', text: draftNotSaved() })
     })
   }
 
@@ -801,7 +841,7 @@ function MailboxView({
     setProtectedUnreadKeys(new Set())
     leavePaneCompose()
     pendingStep.current = null
-    go(mailPath(accountId, folderName), false)
+    go(mailPath(folderName), false)
   }
 
   /** Opens `row`, whose message lives in `row.folder` (a search result's own folder,
@@ -831,7 +871,8 @@ function MailboxView({
     setMissingMessage(null)
     setSelectedMessage(row)
     selectedRef.current = row
-    const to = mailPath(accountId, row.folder, { uid: row.message.uid, uidValidity: row.uidValidity }, current.search)
+    rememberUidValidity(accountId, row.folder, row.message.uid, row.uidValidity)
+    const to = mailPath(row.folder, row.message.uid, current.search)
     // The list is below a message opened from it; a message replaced keeps what was below.
     const listBelow = replace ? Boolean(current.entry?.listBelow) : !current.hasMessage
     go(to, replace, listBelow ? { listBelow: true } : null)
@@ -1554,12 +1595,13 @@ function MailboxView({
           foldersLoading={foldersLoading}
           foldersError={foldersError}
           selectedFolder={selectedFolder}
-          folderHref={(folderName) => mailPath(accountId, folderName)}
+          folderHref={(folderName) => mailPath(folderName)}
           onSelectFolder={handleSelectFolder}
           onCompose={handleCompose}
           folderMenu={{
             accountId,
             specialFolders,
+            subscriptionKnown,
             refetch: refetchFolders,
             // The open folder renamed or deleted: follow it, or go back to Inbox.
             onRenamed: (from, to) => {

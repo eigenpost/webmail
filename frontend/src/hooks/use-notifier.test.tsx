@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotifyContext, type NotifyInput } from '@/context/notify-context'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
+import { SessionContext, type SessionContextValue } from '@/context/session-context'
 import { useNotifier } from '@/hooks/use-notifier'
 import type { AccountListItem } from '@/lib/api-types'
 import { registerMailOpener } from '@/lib/mail-opener'
@@ -108,13 +109,25 @@ function renderNotifier(preferences: Preferences) {
     setFolderOrder: vi.fn(),
     setNotifyFolders: vi.fn(),
   }
+  const session: SessionContextValue = {
+    session: { status: 'authenticated', userId: USER, isAdministrator: false, twoFactorEnabled: false },
+    activeAccountId: 'a1',
+    setAuthenticated: vi.fn(),
+    setTwoFactorPending: vi.fn(),
+    setUnauthenticated: vi.fn(),
+    setActiveAccountId: vi.fn(),
+    adoptAccounts: vi.fn(),
+    setTwoFactorEnabled: vi.fn(),
+  }
   const view = render(
     <MemoryRouter>
-      <NotifyContext value={notify}>
-        <PreferencesContext value={value}>
-          <Harness />
-        </PreferencesContext>
-      </NotifyContext>
+      <SessionContext value={session}>
+        <NotifyContext value={notify}>
+          <PreferencesContext value={value}>
+            <Harness />
+          </PreferencesContext>
+        </NotifyContext>
+      </SessionContext>
     </MemoryRouter>,
   )
   return { ...view, value }

@@ -1,9 +1,11 @@
-import { type ReactNode } from 'react'
+import { useEffect, useState, type ReactNode } from 'react'
 import {
   BrowserRouter,
   Navigate,
   Route,
   Routes,
+  useLocation,
+  useNavigate,
   useParams,
   useSearchParams,
 } from 'react-router'
@@ -18,6 +20,7 @@ import { ResetPasswordScreen } from '@/components/reset-password-screen'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
+import { useTabAccount } from '@/context/account-switch-context'
 import { ConnectionProvider } from '@/context/connection-provider'
 import { usePreference } from '@/hooks/use-preference'
 import { PreferencesProvider } from '@/context/preferences-provider'
@@ -31,74 +34,121 @@ import { useSession } from '@/hooks/use-session'
 import { readLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath, parseMailRoute, safeReturnTo } from '@/lib/mail-route'
+import type { AccountListItem } from '@/lib/api-types'
 
 import { Mailbox } from '@/components/mailbox-view'
 
-/**
- * `/` and `/mail/:accountId`: the active account's INBOX, else the primary account's
- * (spec 020 R9). Waits for the account list, which says which accounts exist. With the
- * start folder "last", the folder last opened on this device instead, once the
- * folder list says it still exists.
- */
-function MailRedirect() {
+function Loading() {
   const t = useT()
-  const { activeAccountId, session } = useSession()
-  const { accountId: routeAccountId } = useParams()
-  const { data: accounts, loading, error } = useAccounts()
-  // `/` (Back to Mail) returns to the mail URL last shown in this tab, if its account
-  // is still there.
-  const lastUrl =
-    routeAccountId === undefined && session.status === 'authenticated' ? readLastMailUrl(session.userId) : null
-  const lastAccountId = lastUrl === null ? null : (parseMailRoute(lastUrl.split('?')[0], '')?.accountId ?? null)
-  const returnTo = lastUrl !== null && accounts?.some((account) => account.id === lastAccountId) ? lastUrl : null
-  const startFolder = usePreference('startFolder')
-  const target =
-    accounts?.find((account) => account.id === (routeAccountId ?? activeAccountId)) ??
-    accounts?.find((account) => account.isPrimary) ??
-    accounts?.[0]
-  const lastFolder = startFolder === 'last' && target ? readLastFolder(target.id) : null
-  const remembered = lastFolder !== null && lastFolder.toUpperCase() !== 'INBOX' ? lastFolder : null
-  // No request unless a remembered folder needs checking.
-  const { data: folders, error: foldersError } = useFolders(
-    returnTo === null && remembered !== null && target ? target.id : '',
-  )
-
-  if (returnTo !== null) return <Navigate to={returnTo} replace />
-
-  if (target && remembered !== null && folders === null && foldersError === null) {
-    return (
-      <div className="flex h-app items-center justify-center">
-        <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
-      </div>
-    )
-  }
-  if (target) {
-    const folder = remembered !== null && folders?.some((f) => f.name === remembered) ? remembered : 'INBOX'
-    return <Navigate to={mailPath(target.id, folder)} replace />
-  }
-  if (error) {
-    return (
-      <div className="flex h-app items-center justify-center p-4">
-        <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
-          {t('common.accountsLoadFailed', { message: error.message })}
-        </div>
-      </div>
-    )
-  }
-  if (!loading && accounts && accounts.length === 0) {
-    // Shouldn't normally happen (login always establishes a primary account), but
-    // fail closed with a clear message rather than a blank screen if it does.
-    return (
-      <div className="flex h-app items-center justify-center p-4">
-        <p className="text-sm text-muted-foreground">{t('common.noAccounts')}</p>
-      </div>
-    )
-  }
   return (
     <div className="flex h-app items-center justify-center">
       <p className="text-sm text-muted-foreground">{t('common.loading')}</p>
     </div>
   )
+}
+
+function AccountsError({ error }: { error: Error }) {
+  const t = useT()
+  return (
+    <div className="flex h-app items-center justify-center p-4">
+      <div role="alert" className="rounded-lg bg-destructive/10 p-4 text-sm text-destructive">
+        {t('common.accountsLoadFailed', { message: error.message })}
+      </div>
+    </div>
+  )
+}
+
+function NoAccounts() {
+  const t = useT()
+  // Shouldn't normally happen (login always establishes a primary account), but
+  // fail closed with a clear message rather than a blank screen if it does.
+  return (
+    <div className="flex h-app items-center justify-center p-4">
+      <p className="text-sm text-muted-foreground">{t('common.noAccounts')}</p>
+    </div>
+  )
+}
+
+/**
+ * `/`: the mail address this tab showed last, else the tab's account's INBOX. With the
+ * start folder "last", the folder last opened on this device instead, once the folder
+ * list says it still exists.
+ */
+function MailRedirect() {
+  const { session } = useSession()
+  const { data: accounts, error } = useAccounts()
+  const accountId = useTabAccount(accounts)
+  const lastUrl = session.status === 'authenticated' ? readLastMailUrl(session.userId) : null
+  const [lastPath, lastSearch = ''] = lastUrl?.split('?') ?? []
+  // Only an address that still reads as a mailbox for this person's accounts.
+  const returnTo =
+    lastUrl !== null &&
+    accounts !== null &&
+    parseMailRoute(
+      lastPath,
+      lastSearch,
+      accounts.map((account) => account.id),
+    ) !== null
+      ? lastUrl
+      : null
+  const startFolder = usePreference('startFolder')
+  const lastFolder = startFolder === 'last' && accountId !== null ? readLastFolder(accountId) : null
+  const remembered = lastFolder !== null && lastFolder.toUpperCase() !== 'INBOX' ? lastFolder : null
+  // No request unless a remembered folder needs checking.
+  const { data: folders, error: foldersError } = useFolders(
+    returnTo === null && remembered !== null && accountId !== null ? accountId : '',
+  )
+
+  if (returnTo !== null) return <Navigate to={returnTo} replace />
+  if (error) return <AccountsError error={error} />
+  if (accounts !== null && accounts.length === 0) return <NoAccounts />
+  if (accountId === null) return <Loading />
+  if (remembered !== null && folders === null && foldersError === null) return <Loading />
+  const folder = remembered !== null && folders?.some((f) => f.name === remembered) ? remembered : 'INBOX'
+  return <Navigate to={mailPath(folder)} replace />
+}
+
+/**
+ * A mailbox address. It is read against the account list, which only this entry fetches
+ * for the mail screen: the mailbox below gets the list from here. The mailbox renders
+ * once the address is in the current form and the tab has an account: an old address
+ * that named an account switches the tab to it and is replaced, and so is one with a uid
+ * that isn't a number.
+ */
+function MailEntry() {
+  const location = useLocation()
+  const navigate = useNavigate()
+  const { setActiveAccountId } = useSession()
+  const { data, error } = useAccounts()
+  // A refetch that fails (after a password is fixed, say) clears the list; the mailbox
+  // keeps the last one rather than closing with its open drafts.
+  const [lastList, setLastList] = useState<AccountListItem[] | null>(null)
+  if (data !== null && data !== lastList) setLastList(data)
+  const accounts = data ?? lastList
+  const route =
+    accounts === null
+      ? null
+      : parseMailRoute(
+          location.pathname,
+          location.search,
+          accounts.map((account) => account.id),
+        )
+  const named = route?.accountId
+  const rewriteTo = route?.rewriteTo
+  // An address that names the account decides it; the tab's saved account would only flicker first.
+  const accountId = useTabAccount(named === undefined ? accounts : null)
+  const state: unknown = location.state
+
+  useEffect(() => {
+    if (named !== undefined) setActiveAccountId(named)
+    if (rewriteTo !== undefined) void navigate(rewriteTo, { replace: true, state })
+  }, [named, rewriteTo, state, navigate, setActiveAccountId])
+
+  if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
+  if (accounts.length === 0) return <NoAccounts />
+  if (route === null) return <Navigate to="/" replace />
+  if (named !== undefined || rewriteTo !== undefined || accountId === null) return <Loading />
+  return <Mailbox accounts={accounts} accountId={accountId} route={route} />
 }
 
 /** `/login`: the sign-in screen, or while signed in the mail screen (`returnTo` when it
@@ -174,18 +224,19 @@ function App() {
                         }
                       />
                       <Route
-                        path="/mail/:accountId"
+                        path="/mail/:folder/:uid?"
                         element={
                           <ProtectedRoute>
-                            <MailRedirect />
+                            <MailEntry />
                           </ProtectedRoute>
                         }
                       />
+                      {/* The old form, which named the account first; it is rewritten. */}
                       <Route
-                        path="/mail/:accountId/:folder/:uid?"
+                        path="/mail/:accountId/:folder/:uid"
                         element={
                           <ProtectedRoute>
-                            <Mailbox />
+                            <MailEntry />
                           </ProtectedRoute>
                         }
                       />

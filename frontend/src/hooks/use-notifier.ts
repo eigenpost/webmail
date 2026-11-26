@@ -24,6 +24,7 @@ import { useNotify } from '@/context/notify-context'
 import { t } from '@/i18n'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
+import { useSession } from '@/hooks/use-session'
 import type { AccountListItem } from '@/lib/api-types'
 import { useBrand } from '@/lib/brand'
 import { playChime } from '@/lib/chime'
@@ -32,6 +33,7 @@ import { readFolders } from '@/lib/mail-cache/store'
 import { currentMailOpener, type MailTarget } from '@/lib/mail-opener'
 import { mailPath } from '@/lib/mail-route'
 import { decodeEncodedWords } from '@/lib/mime'
+import { rememberAccount } from '@/lib/tab-account'
 import { notificationPermission, takeLegacySetting } from '@/lib/notification-permission'
 import {
   connectNotificationStream,
@@ -195,6 +197,7 @@ function mergeBanners(banners: Banner[]): Banner | null {
 
 export function useNotifier(userId: string): void {
   const navigate = useNavigate()
+  const { setActiveAccountId } = useSession()
   const { preferences, setPreference } = usePreferences()
   const enabled = preferenceOf(preferences, 'notifications')
   const sound = preferenceOf(preferences, 'notifySound')
@@ -243,9 +246,29 @@ export function useNotifier(userId: string): void {
   }, [])
 
   // Read by the channel's listener and the stream's callbacks, which outlive renders.
-  const latest = useRef({ holds, holderTotal, accounts, sound, navigate, refetchAccounts, preferences, notify })
+  const latest = useRef({
+    holds,
+    holderTotal,
+    accounts,
+    sound,
+    navigate,
+    setActiveAccountId,
+    refetchAccounts,
+    preferences,
+    notify,
+  })
   useEffect(() => {
-    latest.current = { holds, holderTotal, accounts, sound, navigate, refetchAccounts, preferences, notify }
+    latest.current = {
+      holds,
+      holderTotal,
+      accounts,
+      sound,
+      navigate,
+      setActiveAccountId,
+      refetchAccounts,
+      preferences,
+      notify,
+    }
   })
 
   /** Opens what a notification or banner points at, by the mail screen's rules when it's open. */
@@ -255,8 +278,12 @@ export function useNotifier(userId: string): void {
       opener(target)
       return
     }
-    const message = target.uid === undefined ? null : { uid: target.uid, uidValidity: target.uidValidity }
-    void latest.current.navigate(mailPath(target.accountId, target.folder, message))
+    // The address no longer names the account, so the tab switches to the mail's account first;
+    // otherwise the folder and message would be looked up in whichever account the tab was showing.
+    // Saving it for the tab as well keeps a reload on the same account.
+    latest.current.setActiveAccountId(target.accountId)
+    rememberAccount(target.accountId)
+    void latest.current.navigate(mailPath(target.folder, target.uid ?? null))
   }, [])
 
   /** Shows banners in this tab, as the bottom message with Open. */

@@ -1,7 +1,12 @@
-/** The mailbox URLs (specs/020 R9, contracts/ui.md "Routes"). */
+/** The mailbox addresses: no account in the path, old addresses with one rewritten. */
 import { describe, expect, it } from 'vitest'
 import { mailPath, NO_SEARCH, parseMailRoute, searchOf, withSearch } from '@/lib/mail-route'
 import { safeReturnTo } from '@/lib/mail-route'
+
+const A = '6f1c2a9e-0d4b-4a57-9c1e-2b7f3d8a1c01'
+const B = '0b9e4d72-5c3a-4f18-8e6d-9a2c1f7b3e02'
+const ACCOUNTS = [A, B]
+const NOT_AN_ACCOUNT = 'c3d8e1f4-7a2b-4c69-b05e-4f1a9d2c6e03'
 
 /** `mailPath`'s result split for `parseMailRoute`. */
 function split(url: string): [string, string] {
@@ -10,89 +15,145 @@ function split(url: string): [string, string] {
 }
 
 describe('mailPath', () => {
-  it('builds a folder URL', () => {
-    expect(mailPath('acct-1', 'INBOX')).toBe('/mail/acct-1/INBOX')
+  it('builds a folder address', () => {
+    expect(mailPath('INBOX')).toBe('/mail/INBOX')
   })
 
   it('encodes a folder name as one segment, / and % included', () => {
-    expect(mailPath('acct-1', 'Work/2026 %done')).toBe('/mail/acct-1/Work%2F2026%20%25done')
+    expect(mailPath('Work/2026 %done')).toBe('/mail/Work%2F2026%20%25done')
   })
 
-  it('adds the open message and its UIDVALIDITY', () => {
-    expect(mailPath('acct-1', 'INBOX', { uid: 42, uidValidity: 7 })).toBe('/mail/acct-1/INBOX/42?v=7')
-    expect(mailPath('acct-1', 'INBOX', { uid: 42 })).toBe('/mail/acct-1/INBOX/42')
+  it('adds the open message', () => {
+    expect(mailPath('INBOX', 42)).toBe('/mail/INBOX/42')
   })
 
   it('adds a search, with scope only when not the default', () => {
-    expect(mailPath('acct-1', 'INBOX', null, { query: 'from:bob', scope: 'folder' })).toBe(
-      '/mail/acct-1/INBOX?q=from%3Abob',
-    )
-    expect(mailPath('acct-1', 'INBOX', { uid: 3, uidValidity: 9 }, { query: 'bob', scope: 'all_folders' })).toBe(
-      '/mail/acct-1/INBOX/3?v=9&q=bob&scope=all',
-    )
+    expect(mailPath('INBOX', null, { query: 'from:bob', scope: 'folder' })).toBe('/mail/INBOX?q=from%3Abob')
+    expect(mailPath('INBOX', 3, { query: 'bob', scope: 'all_folders' })).toBe('/mail/INBOX/3?q=bob&scope=all')
   })
 
   it('drops the scope without a query', () => {
-    expect(mailPath('acct-1', 'INBOX', null, { query: '', scope: 'all_folders' })).toBe('/mail/acct-1/INBOX')
+    expect(mailPath('INBOX', null, { query: '', scope: 'all_folders' })).toBe('/mail/INBOX')
   })
 })
 
 describe('parseMailRoute', () => {
-  it('reads a folder URL', () => {
-    expect(parseMailRoute('/mail/acct-1/INBOX', '')).toEqual({
-      accountId: 'acct-1',
+  it('reads a folder address', () => {
+    expect(parseMailRoute('/mail/INBOX', '', ACCOUNTS)).toEqual({
       folder: 'INBOX',
       uid: null,
-      uidValidity: null,
       query: '',
       scope: 'folder',
     })
   })
 
   it.each(['Work/2026', '100% done', 'a%2Fb', 'Ünïcode/ünd %20'])('round-trips the folder %j', (folder) => {
-    const url = mailPath('acct-1', folder, { uid: 5, uidValidity: 11 }, { query: 'a & b', scope: 'all_folders' })
-    expect(parseMailRoute(...split(url))).toEqual({
-      accountId: 'acct-1',
+    const url = mailPath(folder, 5, { query: 'a & b', scope: 'all_folders' })
+    expect(parseMailRoute(...split(url), ACCOUNTS)).toEqual({
       folder,
       uid: 5,
-      uidValidity: 11,
       query: 'a & b',
       scope: 'all_folders',
     })
   })
 
-  it('reads v only with a message', () => {
-    expect(parseMailRoute('/mail/acct-1/INBOX', '?v=7')?.uidValidity).toBeNull()
-    expect(parseMailRoute('/mail/acct-1/INBOX/4', '?v=7')?.uidValidity).toBe(7)
+  describe('contract vectors', () => {
+    it('/mail/INBOX/12 stays', () => {
+      expect(parseMailRoute('/mail/INBOX/12', '', ACCOUNTS)).toEqual({
+        folder: 'INBOX',
+        uid: 12,
+        query: '',
+        scope: 'folder',
+      })
+    })
+
+    it('an old address with an account id names it and is rewritten without v', () => {
+      expect(parseMailRoute(`/mail/${B}/INBOX/12`, '?v=9', ACCOUNTS)).toEqual({
+        accountId: B,
+        folder: 'INBOX',
+        uid: 12,
+        query: '',
+        scope: 'folder',
+        rewriteTo: '/mail/INBOX/12',
+      })
+    })
+
+    it('/mail/Work%2F2026 is the folder Work/2026', () => {
+      expect(parseMailRoute('/mail/Work%2F2026', '', ACCOUNTS)).toEqual({
+        folder: 'Work/2026',
+        uid: null,
+        query: '',
+        scope: 'folder',
+      })
+    })
+
+    it('a UUID that is not an account is a folder name', () => {
+      expect(parseMailRoute(`/mail/${NOT_AN_ACCOUNT}/5`, '', ACCOUNTS)).toEqual({
+        folder: NOT_AN_ACCOUNT,
+        uid: 5,
+        query: '',
+        scope: 'folder',
+      })
+    })
+
+    it('/mail/INBOX/abc shows the folder and is rewritten', () => {
+      expect(parseMailRoute('/mail/INBOX/abc', '', ACCOUNTS)).toEqual({
+        folder: 'INBOX',
+        uid: null,
+        query: '',
+        scope: 'folder',
+        rewriteTo: '/mail/INBOX',
+      })
+    })
+
+    it.each(['/mail', '/mail/', '/'])('%s is not an address, so the caller opens INBOX', (pathname) => {
+      expect(parseMailRoute(pathname, '', ACCOUNTS)).toBeNull()
+    })
   })
 
-  it.each(['', '?v=', '?v=0', '?v=-1', '?v=1.5', '?v=abc'])('reads a missing or invalid v (%j) as null', (search) => {
-    const route = parseMailRoute('/mail/acct-1/INBOX/4', search)
-    expect(route?.uid).toBe(4)
-    expect(route?.uidValidity).toBeNull()
+  it('keeps the search when rewriting an old address', () => {
+    expect(parseMailRoute(`/mail/${A}/Work%2F2026`, '?v=3&q=bob&scope=all', ACCOUNTS)?.rewriteTo).toBe(
+      '/mail/Work%2F2026?q=bob&scope=all',
+    )
   })
 
-  it('accepts a trailing slash after the folder', () => {
-    expect(parseMailRoute('/mail/acct-1/INBOX/', '')?.uid).toBeNull()
+  it('reads an old account-only address as its INBOX', () => {
+    const route = parseMailRoute(`/mail/${A}`, '', ACCOUNTS)
+    expect(route?.accountId).toBe(A)
+    expect(route?.folder).toBe('INBOX')
+    expect(route?.rewriteTo).toBe('/mail/INBOX')
+  })
+
+  it('ignores v', () => {
+    expect(parseMailRoute('/mail/INBOX/4', '?v=7', ACCOUNTS)).toEqual({
+      folder: 'INBOX',
+      uid: 4,
+      query: '',
+      scope: 'folder',
+    })
+  })
+
+  it.each(['0', '-1', '1.5'])('reads the uid %j as the folder alone', (uid) => {
+    const route = parseMailRoute(`/mail/INBOX/${uid}`, '', ACCOUNTS)
+    expect(route?.uid).toBeNull()
+    expect(route?.rewriteTo).toBe('/mail/INBOX')
+  })
+
+  it('accepts a trailing slash', () => {
+    expect(parseMailRoute('/mail/INBOX/', '', ACCOUNTS)?.uid).toBeNull()
+    expect(parseMailRoute('/mail/INBOX/4/', '', ACCOUNTS)?.uid).toBe(4)
   })
 
   it('reads an unknown scope as the folder', () => {
-    expect(parseMailRoute('/mail/acct-1/INBOX', '?q=x&scope=everything')?.scope).toBe('folder')
+    expect(parseMailRoute('/mail/INBOX', '?q=x&scope=everything', ACCOUNTS)?.scope).toBe('folder')
   })
 
-  it.each([
-    ['/settings/appearance'],
-    ['/mail'],
-    ['/mail/acct-1'],
-    ['/mail/acct-1/'],
-    ['/mail//INBOX'],
-    ['/mail/acct-1/INBOX/0'],
-    ['/mail/acct-1/INBOX/abc'],
-    ['/mail/acct-1/INBOX/4/extra'],
-    ['/mail/acct-1/%E0%A4%A'],
-  ])('is null for %s', (pathname) => {
-    expect(parseMailRoute(pathname, '')).toBeNull()
-  })
+  it.each([['/settings/appearance'], ['/mail//INBOX'], ['/mail/INBOX/4/extra'], ['/mail/%E0%A4%A']])(
+    'is null for %s',
+    (pathname) => {
+      expect(parseMailRoute(pathname, '', ACCOUNTS)).toBeNull()
+    },
+  )
 })
 
 describe('searchOf / withSearch', () => {
@@ -102,18 +163,18 @@ describe('searchOf / withSearch', () => {
   })
 
   it('replaces the search and keeps other parameters', () => {
-    expect(withSearch('?v=7&q=old&scope=all', { query: 'new', scope: 'folder' })).toBe('?v=7&q=new')
-    expect(withSearch('?v=7&q=old', NO_SEARCH)).toBe('?v=7')
+    expect(withSearch('?x=7&q=old&scope=all', { query: 'new', scope: 'folder' })).toBe('?x=7&q=new')
+    expect(withSearch('?x=7&q=old', NO_SEARCH)).toBe('?x=7')
     expect(withSearch('?q=old', NO_SEARCH)).toBe('')
   })
 })
 
 describe('safeReturnTo', () => {
-  it.each(['/', '/mail/acct-1/INBOX', '/settings/security?x=1'])('keeps the path %s', (path) => {
+  it.each(['/', '/mail/INBOX', '/settings/security?x=1'])('keeps the path %s', (path) => {
     expect(safeReturnTo(path)).toBe(path)
   })
 
-  it.each([null, '', 'mail/acct-1', 'https://example.com/', '//example.com/', '/\\example.com/'])(
+  it.each([null, '', 'mail/INBOX', 'https://example.com/', '//example.com/', '/\\example.com/'])(
     'refuses %s',
     (value) => {
       expect(safeReturnTo(value)).toBe('/')

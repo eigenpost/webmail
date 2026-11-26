@@ -42,7 +42,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
-import { useAccountSwitch } from '@/context/account-switch-context'
+import { useAccountSwitch, useTabAccount } from '@/context/account-switch-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useAccounts } from '@/hooks/use-accounts'
@@ -70,6 +70,8 @@ export function NavUser() {
   const { session, activeAccountId, setUnauthenticated } = useSession()
   const { requestAccountSwitch } = useAccountSwitch()
   const { data: accounts, refetch } = useAccounts()
+  // Outside the mailbox (Settings opened directly) nothing else gives the tab its account.
+  useTabAccount(accounts)
   const navigate = useNavigate()
   const showShortcuts = useShowShortcuts()
 

@@ -52,6 +52,7 @@ function session(twoFactorEnabled: boolean) {
     setTwoFactorPending: vi.fn(),
     setUnauthenticated: vi.fn(),
     setActiveAccountId: vi.fn(),
+    adoptAccounts: vi.fn(),
     setTwoFactorEnabled,
   })
 }
