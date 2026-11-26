@@ -27,12 +27,13 @@ import {
   Trash2Icon,
   type LucideIcon,
 } from 'lucide-react'
-import { useRef, useState, type DragEvent, type MouseEvent } from 'react'
+import { useEffect, useRef, useState, type DragEvent, type MouseEvent } from 'react'
 import type { ApiError } from '@/lib/api'
 import { loadFailureCode } from '@/lib/load-failure'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { folderDisplayName, folderRole, isOwnFolder, type FolderRole } from '@/lib/folder-role'
 import { carries, FOLDER_DRAG_TYPE, MESSAGES_DRAG_TYPE } from '@/lib/drag'
+import { whileDragging } from '@/lib/drag-cancel'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
@@ -107,6 +108,37 @@ export function FolderList({
   // The folder a drag is over: messages land on it; a folder lands before or after it.
   const [over, setOver] = useState<{ name: string; edge?: 'before' | 'after' } | null>(null)
   const draggingFolder = useRef<string | null>(null)
+  const stopFolderDrag = useRef<(() => void) | null>(null)
+  const resetDrag = () => {
+    stopFolderDrag.current = null
+    draggingFolder.current = null
+    setOver(null)
+  }
+
+  // Message drags start elsewhere and their own cancel knows nothing of this list, so a
+  // swallowed dragleave (a screenshot, an app switch) would leave a folder lit. While one
+  // is lit, any drag ending anywhere, or the window losing focus, puts it out.
+  const highlighted = over !== null
+  useEffect(() => {
+    if (!highlighted) return
+    const clear = () => setOver(null)
+    const onVisibilityChange = () => {
+      if (document.visibilityState === 'hidden') clear()
+    }
+    window.addEventListener('blur', clear)
+    document.addEventListener('visibilitychange', onVisibilityChange)
+    window.addEventListener('dragend', clear, true)
+    window.addEventListener('drop', clear, true)
+    return () => {
+      window.removeEventListener('blur', clear)
+      document.removeEventListener('visibilitychange', onVisibilityChange)
+      window.removeEventListener('dragend', clear, true)
+      window.removeEventListener('drop', clear, true)
+    }
+  }, [highlighted])
+
+  // A folder drag still live when the list goes away drops its listeners with it.
+  useEffect(() => () => stopFolderDrag.current?.(), [])
   const folderActions = useFolderActions(menu?.accountId ?? '', menu?.refetch ?? noop)
   const dialogs = useFolderDialogs({
     accountId: menu?.accountId ?? '',
@@ -269,12 +301,14 @@ export function FolderList({
               onDragStart={(event: DragEvent) => {
                 if (!sortable) return
                 draggingFolder.current = folder.name
+                // dragend can be swallowed; this gives the drag other ways to end.
+                stopFolderDrag.current = whileDragging(resetDrag)
                 event.dataTransfer.effectAllowed = 'move'
                 event.dataTransfer.setData(FOLDER_DRAG_TYPE, folder.name)
               }}
               onDragEnd={() => {
-                draggingFolder.current = null
-                setOver(null)
+                stopFolderDrag.current?.()
+                resetDrag()
               }}
               className={cn(
                 RAIL_BUTTON,
