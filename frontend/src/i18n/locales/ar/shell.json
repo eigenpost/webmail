@@ -180,5 +180,10 @@
   "shell.mailbox.messageNotFound": "الرسالة غير موجودة",
   "shell.mailbox.draftNotSaved": "لم تُحفظ المسودة",
   "shell.mailbox.serverUnreachable": "تعذّر الوصول إلى الخادم",
-  "shell.mailbox.messageNotLoaded": "لم يتم تحميل الرسالة"
+  "shell.mailbox.messageNotLoaded": "لم يتم تحميل الرسالة",
+  "shell.folderDialogs.hide": "إخفاء من قائمة المجلدات",
+  "shell.folderDialogs.show": "إظهار في قائمة المجلدات",
+  "shell.folderDialogs.newSubfolder": "مجلد جديد داخل {{folder}}",
+  "shell.folderDialogs.newSubfolderMenu": "مجلد فرعي جديد…",
+  "shell.folderDialogs.topLevel": "المستوى الأعلى"
 }

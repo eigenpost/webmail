@@ -31,5 +31,6 @@
   "notices.errors.two_factor_required": "código necessário",
   "notices.errors.uid_validity_changed": "a pasta mudou; recarregue",
   "notices.errors.verification_required": "Verifique novamente para continuar.",
-  "notices.errors.wrong_address": "Esta caixa de e-mail entra com o próprio endereço."
+  "notices.errors.wrong_address": "Esta caixa de e-mail entra com o próprio endereço.",
+  "notices.unavailable.noInbox": "Esta conta não tem Caixa de entrada"
 }

@@ -30,5 +30,6 @@
   "notices.errors.two_factor_required": "Code erforderlich",
   "notices.errors.uid_validity_changed": "Ordner hat sich geändert; neu laden",
   "notices.errors.verification_required": "Bestätigen Sie erneut, um fortzufahren.",
-  "notices.errors.wrong_address": "Dieses Postfach meldet sich mit seiner eigenen Adresse an."
+  "notices.errors.wrong_address": "Dieses Postfach meldet sich mit seiner eigenen Adresse an.",
+  "notices.unavailable.noInbox": "Dieses Konto hat keinen Posteingang"
 }

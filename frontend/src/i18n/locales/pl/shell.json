@@ -166,5 +166,10 @@
   "shell.mailbox.messageNotFound": "Nie znaleziono wiadomości",
   "shell.mailbox.draftNotSaved": "Nie zapisano wersji roboczej",
   "shell.mailbox.serverUnreachable": "Serwer jest nieosiągalny",
-  "shell.mailbox.messageNotLoaded": "Nie wczytano wiadomości"
+  "shell.mailbox.messageNotLoaded": "Nie wczytano wiadomości",
+  "shell.folderDialogs.hide": "Ukryj na liście folderów",
+  "shell.folderDialogs.show": "Pokaż na liście folderów",
+  "shell.folderDialogs.newSubfolder": "Nowy folder w: {{folder}}",
+  "shell.folderDialogs.newSubfolderMenu": "Nowy podfolder…",
+  "shell.folderDialogs.topLevel": "Najwyższy poziom"
 }

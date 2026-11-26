@@ -166,5 +166,10 @@
   "shell.mailbox.messageNotFound": "Сообщение не найдено",
   "shell.mailbox.draftNotSaved": "Черновик не сохранён",
   "shell.mailbox.serverUnreachable": "Сервер недоступен",
-  "shell.mailbox.messageNotLoaded": "Сообщение не загружено"
+  "shell.mailbox.messageNotLoaded": "Сообщение не загружено",
+  "shell.folderDialogs.hide": "Скрыть из списка папок",
+  "shell.folderDialogs.show": "Показать в списке папок",
+  "shell.folderDialogs.newSubfolder": "Новая папка в {{folder}}",
+  "shell.folderDialogs.newSubfolderMenu": "Новая вложенная папка…",
+  "shell.folderDialogs.topLevel": "Верхний уровень"
 }

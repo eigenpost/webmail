@@ -32,5 +32,6 @@
   "notices.errors.two_factor_required": "wymagany kod",
   "notices.errors.uid_validity_changed": "folder się zmienił; wczytaj ponownie",
   "notices.errors.verification_required": "Zweryfikuj ponownie, aby kontynuować.",
-  "notices.errors.wrong_address": "Ta skrzynka loguje się pod własnym adresem."
+  "notices.errors.wrong_address": "Ta skrzynka loguje się pod własnym adresem.",
+  "notices.unavailable.noInbox": "To konto nie ma folderu Odebrane"
 }

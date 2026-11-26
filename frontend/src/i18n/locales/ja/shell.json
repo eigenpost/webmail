@@ -145,5 +145,10 @@
   "shell.mailbox.messageNotFound": "メッセージが見つかりません",
   "shell.mailbox.draftNotSaved": "下書きを保存できませんでした",
   "shell.mailbox.serverUnreachable": "サーバーに接続できません",
-  "shell.mailbox.messageNotLoaded": "メッセージを読み込めませんでした"
+  "shell.mailbox.messageNotLoaded": "メッセージを読み込めませんでした",
+  "shell.folderDialogs.hide": "フォルダ一覧から隠す",
+  "shell.folderDialogs.show": "フォルダ一覧に表示",
+  "shell.folderDialogs.newSubfolder": "{{folder}} に新しいフォルダ",
+  "shell.folderDialogs.newSubfolderMenu": "新しいサブフォルダ…",
+  "shell.folderDialogs.topLevel": "最上位"
 }

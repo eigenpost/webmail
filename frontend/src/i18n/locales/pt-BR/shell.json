@@ -159,5 +159,10 @@
   "shell.mailbox.messageNotFound": "Mensagem não encontrada",
   "shell.mailbox.draftNotSaved": "Rascunho não salvo",
   "shell.mailbox.serverUnreachable": "Servidor inacessível",
-  "shell.mailbox.messageNotLoaded": "Mensagem não carregada"
+  "shell.mailbox.messageNotLoaded": "Mensagem não carregada",
+  "shell.folderDialogs.hide": "Ocultar da lista de pastas",
+  "shell.folderDialogs.show": "Mostrar na lista de pastas",
+  "shell.folderDialogs.newSubfolder": "Nova pasta em {{folder}}",
+  "shell.folderDialogs.newSubfolderMenu": "Nova subpasta…",
+  "shell.folderDialogs.topLevel": "Nível superior"
 }

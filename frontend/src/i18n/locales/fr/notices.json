@@ -31,5 +31,6 @@
   "notices.errors.two_factor_required": "code requis",
   "notices.errors.uid_validity_changed": "dossier modifié ; rechargez",
   "notices.errors.verification_required": "Vérifiez à nouveau pour continuer.",
-  "notices.errors.wrong_address": "Cette boîte mail se connecte avec sa propre adresse."
+  "notices.errors.wrong_address": "Cette boîte mail se connecte avec sa propre adresse.",
+  "notices.unavailable.noInbox": "Ce compte n’a pas de boîte de réception"
 }

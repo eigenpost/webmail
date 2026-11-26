@@ -30,5 +30,6 @@
   "notices.errors.two_factor_required": "kod gerekli",
   "notices.errors.uid_validity_changed": "klasör değişti; yeniden yükleyin",
   "notices.errors.verification_required": "Devam etmek için yeniden doğrulayın.",
-  "notices.errors.wrong_address": "Bu posta kutusunda kendi adresiyle oturum açılır."
+  "notices.errors.wrong_address": "Bu posta kutusunda kendi adresiyle oturum açılır.",
+  "notices.unavailable.noInbox": "Bu hesapta Gelen kutusu yok"
 }

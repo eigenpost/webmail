@@ -145,5 +145,10 @@
   "shell.mailbox.messageNotFound": "未找到邮件",
   "shell.mailbox.draftNotSaved": "草稿未保存",
   "shell.mailbox.serverUnreachable": "无法连接服务器",
-  "shell.mailbox.messageNotLoaded": "邮件未加载"
+  "shell.mailbox.messageNotLoaded": "邮件未加载",
+  "shell.folderDialogs.hide": "从文件夹列表中隐藏",
+  "shell.folderDialogs.show": "在文件夹列表中显示",
+  "shell.folderDialogs.newSubfolder": "在 {{folder}} 中新建文件夹",
+  "shell.folderDialogs.newSubfolderMenu": "新建子文件夹…",
+  "shell.folderDialogs.topLevel": "顶层"
 }
