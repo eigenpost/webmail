@@ -9,6 +9,7 @@
 import { getLanguage, t, type TranslationKey } from '@/i18n'
 import { SOURCE_LANGUAGE } from '@/i18n/languages'
 import { setSignedInBrand } from '@/lib/brand'
+import { compareText } from '@/lib/locale-text'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
 import type {
   AccountConfigRequest,
@@ -2353,11 +2354,15 @@ export async function getContactsSource(baseUrl: string = DEFAULT_BASE_URL): Pro
   return (await response.json()) as ContactsSource
 }
 
-/** GET /api/v1/contacts, all of them, sorted by name. */
+/** GET /api/v1/contacts, all of them, sorted by name in the active language (the server's order
+ * doesn't know it), then by first address. */
 export async function listContacts(baseUrl: string = DEFAULT_BASE_URL): Promise<Contact[]> {
   const response = await authorizedFetch(`${baseUrl}/api/v1/contacts`, {}, baseUrl)
   if (!response.ok) await throwApiError(response)
-  return ((await response.json()) as { contacts: Contact[] }).contacts
+  const { contacts } = (await response.json()) as { contacts: Contact[] }
+  return contacts.toSorted(
+    (a, b) => compareText(a.name, b.name) || compareText(a.addresses[0] ?? '', b.addresses[0] ?? ''),
+  )
 }
 
 /** POST /api/v1/contacts; an address already saved is `ApiError` 409 `contact_exists`. */
