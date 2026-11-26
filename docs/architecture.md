@@ -376,3 +376,30 @@ Traps:
 - The first `counts` after connecting replaces the browser's map; mail that arrived while no stream was
   open shows in the counts, never as a late notification.
 
+
+## Languages and direction (spec 035)
+
+- **Text lives in catalogs, not code.** The app's words are in `frontend/src/i18n/locales/<code>/<area>.json` (areas:
+  auth, shell, list, reading, compose, settings, notices, common); system mail's in
+  `backend/internal/i18n/locales/<code>.json`. Same format on both sides (i18next JSON v4: `{{placeholders}}`,
+  `key_<plural form>`), no shared files. `t()` keys are typed from the English files listed in `i18n/keys.ts`:
+  a new English area file needs its line there. A phrase missing in a language falls back to English.
+- **A language is only its files.** Both sides discover languages from the folders; there is no list. `pnpm
+  i18n:check` and `go run ./cmd/i18ncheck` fail on unknown keys, placeholder drift and unused plural forms, and
+  list what's missing. How to add one: `docs/translating.md`.
+- **Choosing.** The person's `language` preference, else the address's brand `language`, else the browser,
+  else English (contract vectors in `specs/035-localization/contracts/localization.md`). `/brand.js` sets
+  `<html lang dir>` before the app starts from the device's preferences copy, so Arabic never paints left to
+  right first. Settings has no "Default" entry: it shows the language in use until one is picked.
+- **Right to left.** Layout classes are logical (`ms-`, `pe-`, `start-`, `text-start`, `border-e`…); a lint rule
+  (`scripts/oxlint-logical-classes.ts`) rejects physical ones. Icons that point mirror with `rtl:-scale-x-100`.
+  JS positioning (resize handles, the tiled compose layout) reads the direction.
+- **Mail keeps its own direction.** Subjects, names, snippets and plain bodies get `dir="auto"`; names inside an
+  app sentence sit in `<bdi>`. List and header text also gets `bidi-start` so it lines up with the interface's
+  side. The HTML mail frame gets no `dir` from the app. The editor shows each paragraph in its own direction
+  without writing `dir` into the HTML that is sent.
+- **Traps.** `cn()` (tailwind-merge) drops a custom utility named `text-*` next to a text colour: hence
+  `bidi-start`. Chrome only knows `text-align: -webkit-match-parent`. Plain functions that call `t()` (folder
+  names, list helpers) refresh when their screen re-renders, which a language change in Settings always causes.
+  Arabic's font loads only for Arabic, before the switch. The "Undo" notice label must stay `notices.undo`: the
+  Z shortcut matches it.
