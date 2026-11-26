@@ -94,6 +94,7 @@ function makeSessionResult(overrides: Partial<SessionContextValue>): SessionCont
     setTwoFactorPending: vi.fn(),
     setUnauthenticated: vi.fn(),
     setActiveAccountId: vi.fn(),
+    adoptAccounts: vi.fn(),
     setTwoFactorEnabled: vi.fn(),
     ...overrides,
   }

@@ -123,5 +123,6 @@
   "list.errors.searchUnsupported": "Ten serwer poczty nie obsługuje wyszukiwania.",
   "list.errors.searchFailed": "Coś poszło nie tak podczas wyszukiwania wiadomości.",
   "list.errors.folderNotFound": "Nie znaleziono folderu.",
-  "list.errors.loadFailed": "Coś poszło nie tak podczas wczytywania wiadomości."
+  "list.errors.loadFailed": "Coś poszło nie tak podczas wczytywania wiadomości.",
+  "list.actions.openInWindow": "Otwórz w nowym oknie"
 }

@@ -2918,6 +2918,32 @@ describe('MessageView Spam / Not spam (specs/023)', () => {
     expect(screen.queryByRole('button', { name: 'Not spam' })).not.toBeInTheDocument()
   })
 
+  describe('in Spam, on an account with no Inbox', () => {
+    const noInbox: Folder[] = [folder('Trash'), { ...folder('Bulk'), attributes: ['\\Junk'] }]
+
+    it('shows Not spam disabled, with the reason', async () => {
+      await open({ folder: 'Bulk', folders: noInbox })
+
+      const notSpam = screen.getByRole('button', { name: 'Not spam' })
+      expect(notSpam).toHaveAttribute('aria-disabled', 'true')
+      expect(notSpam).toHaveAttribute('aria-description', 'This account has no Inbox')
+      fireEvent.click(notSpam)
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      expect(mockedMoveMessage).not.toHaveBeenCalled()
+    })
+
+    it('! (through the handle) sends no move', async () => {
+      const ref = await open({ folder: 'Bulk', folders: noInbox })
+
+      act(() => ref.current?.spam())
+
+      // Give a request the chance to go out before saying none did.
+      await act(async () => {})
+      expect(mockedBulkMessageAction).not.toHaveBeenCalled()
+      expect(mockedMoveMessage).not.toHaveBeenCalled()
+    })
+  })
+
   it('goes while rows are ticked: the selection owns the actions', async () => {
     await open({ listSelecting: true })
 

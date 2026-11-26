@@ -6,7 +6,8 @@
  * dragged. Minimise takes it out of the tiling into a bar
  * along the pane's bottom edge (`bar`); Full size gives it the whole pane. Esc minimises.
  * Dragging the title bar carries it out of the layout as a ghost that follows the pointer
- * (App re-tiles the rest and shows where it would land); letting go drops it there. Ctrl +
+ * (App re-tiles the rest and shows where it would land); letting go drops it there, and Esc
+ * or losing the pointer puts it back. Ctrl +
  * Alt + an arrow swaps with the neighbouring tile that way.
  * `role="dialog"` with `aria-modal="false"`: the mail beside it stays usable.
  *
@@ -15,6 +16,7 @@
  */
 import { useRef, type ReactNode } from 'react'
 import { cn } from '@/lib/utils'
+import { whileDragging } from '@/lib/drag-cancel'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
 import { ChevronUpIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
@@ -60,6 +62,8 @@ export interface ComposeWindowProps {
   onDragMove: (x: number, y: number) => void
   /** The drag ended at (x, y): swap with the tile there. */
   onDragEnd: (x: number, y: number) => void
+  /** The drag was abandoned (Esc, the window losing focus, the pointer taken away): drop nothing. */
+  onDragCancel: () => void
   /** Ctrl + Alt + an arrow: swap with the neighbouring tile that way. */
   onSwapToward: (direction: 'left' | 'right' | 'up' | 'down') => void
   children: (chrome: ComposeChrome | undefined) => ReactNode
@@ -99,11 +103,20 @@ export function ComposeWindow({
   onDragStart,
   onDragMove,
   onDragEnd,
+  onDragCancel,
   onSwapToward,
   children,
 }: ComposeWindowProps) {
   const t = useT()
-  const drag = useRef<{ x: number; y: number; moved: boolean } | null>(null)
+  const drag = useRef<{
+    x: number
+    y: number
+    moved: boolean
+    bar: HTMLElement
+    pointerId: number
+    // Ends the drag's other exits once the press has become a drag.
+    stop: (() => void) | null
+  } | null>(null)
   const root = useRef<HTMLDivElement>(null)
   useTileMotion(root, mode === 'window' && !minimised ? tile : null, animate)
 
@@ -111,7 +124,14 @@ export function ComposeWindow({
     className: maximised ? 'select-none' : 'cursor-grab touch-none select-none active:cursor-grabbing',
     onPointerDown: (event) => {
       if (maximised || event.button !== 0 || (event.target as HTMLElement).closest('button, a, input')) return
-      drag.current = { x: event.clientX, y: event.clientY, moved: false }
+      drag.current = {
+        x: event.clientX,
+        y: event.clientY,
+        moved: false,
+        bar: event.currentTarget,
+        pointerId: event.pointerId,
+        stop: null,
+      }
       event.currentTarget.setPointerCapture(event.pointerId)
     },
     onPointerMove: (event) => {
@@ -123,6 +143,16 @@ export function ComposeWindow({
         onDragStart(start.x, start.y)
         // The open HTML mail's frame would swallow the pointer once it is crossed.
         document.body.classList.add('[&_iframe]:pointer-events-none')
+        // Esc, the window losing focus or the pointer being taken away puts the tile
+        // back where it was. Esc is taken before the window's own Esc, so it doesn't
+        // also minimise.
+        start.stop = whileDragging(() => {
+          if (drag.current !== start) return
+          drag.current = null
+          if (start.bar.hasPointerCapture(start.pointerId)) start.bar.releasePointerCapture(start.pointerId)
+          document.body.classList.remove('[&_iframe]:pointer-events-none')
+          onDragCancel()
+        })
       }
       onDragMove(event.clientX, event.clientY)
     },
@@ -130,6 +160,8 @@ export function ComposeWindow({
       const start = drag.current
       drag.current = null
       if (start === null) return
+      // Before releasing the capture: losing it is one of the ways a drag is abandoned.
+      start.stop?.()
       event.currentTarget.releasePointerCapture(event.pointerId)
       if (!start.moved) return
       document.body.classList.remove('[&_iframe]:pointer-events-none')

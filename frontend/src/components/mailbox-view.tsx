@@ -1,16 +1,7 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PenSquareIcon } from 'lucide-react'
 import { useDirection } from '@base-ui/react/direction-provider'
-import {
-  
-  Navigate,
-  
-  
-  useLocation,
-  useNavigate,
-  
-  
-} from 'react-router'
+import { useLocation, useNavigate } from 'react-router'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
 import { NotificationOffer } from '@/components/notification-offer'
 import { AppSidebar } from '@/components/app-sidebar'
@@ -21,9 +12,12 @@ import { useTileMotion } from '@/hooks/use-tile-motion'
 import {
   dropTile,
   layout,
+  leaves,
+  MAX_TILES,
   removeTile,
   MIN_TILE,
   reconcile,
+  renameTile,
   setRatio,
   zoneAt,
   type DropZone,
@@ -47,7 +41,7 @@ import { MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useShowShortcuts } from '@/context/shortcuts-context'
-import { refreshAccounts, useAccounts } from '@/hooks/use-accounts'
+import { refreshAccounts } from '@/hooks/use-accounts'
 import { AccountPasswordCard } from '@/components/account-password-card'
 import { useFolders } from '@/hooks/use-folders'
 import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
@@ -71,11 +65,16 @@ import { loadDraft } from '@/lib/draft-loader'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { sameOpener } from '@/lib/compose-opener'
 import { cn } from '@/lib/utils'
+import { carries, MESSAGES_DRAG_TYPE } from '@/lib/drag'
+import { whileDragging } from '@/lib/drag-cancel'
 import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
 import { storeLastMailUrl } from '@/lib/last-mail-url'
 import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail-opener'
-import { mailPath, parseMailRoute, type MailRoute } from '@/lib/mail-route'
+import { mailPath, type MailRoute } from '@/lib/mail-route'
+import { rememberAccount } from '@/lib/tab-account'
+import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
+import { openMessageWindow } from '@/lib/read-window'
 import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
@@ -130,38 +129,39 @@ function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
 }
 
 /**
- * The mailbox at `/mail/:accountId/:folder[/:uid]`: the URL names the
- * account, and the session's `activeAccountId` follows it once the account list says
- * the account exists; an unknown account goes to `/`.
+ * The mailbox at `/mail/:folder[/:uid]`. The address names the folder, the open message and the
+ * search; the account is the tab's, held by the session. The entry above it settles both first: an old
+ * address is rewritten and the tab given an account before this renders.
  *
  * `MailboxView` is keyed by the account: switching account remounts it, so folder,
  * open message, selection, search, Undo, list state and the live stream all start
- * clean and the old account's requests are dropped (spec 012 US2, research R2).
- * The account's `mailDown` (013) is keyed the same way and clears when it unmounts.
+ * clean and the old account's requests are dropped.
+ * The account's `mailDown` is keyed the same way and clears when it unmounts.
  */
-export function Mailbox() {
+export function Mailbox({
+  accounts,
+  accountId,
+  route,
+}: {
+  /** The person's accounts, loaded once by the mail screen's entry, which refetches them too. */
+  accounts: AccountListItem[]
+  /** The tab's account, one of `accounts`. */
+  accountId: string
+  /** The address, already in its current form. */
+  route: MailRoute
+}) {
   const location = useLocation()
-  const route = parseMailRoute(location.pathname, location.search)
-  const routeAccountId = route?.accountId ?? null
-  const { activeAccountId, setActiveAccountId, session } = useSession()
-  const { data: accounts } = useAccounts()
-  const known = routeAccountId !== null && (accounts?.some((account) => account.id === routeAccountId) ?? false)
+  const { session } = useSession()
   const userId = session.status === 'authenticated' ? session.userId : null
 
   // Back to Mail returns here.
   useEffect(() => {
-    if (known && userId !== null) storeLastMailUrl(userId, location.pathname + location.search)
-  }, [known, userId, location.pathname, location.search])
-
-  useEffect(() => {
-    if (known && routeAccountId !== null && activeAccountId !== routeAccountId) setActiveAccountId(routeAccountId)
-  }, [known, routeAccountId, activeAccountId, setActiveAccountId])
-
-  if (route === null || (accounts && !known)) return <Navigate to="/" replace />
+    if (userId !== null) storeLastMailUrl(userId, location.pathname + location.search)
+  }, [userId, location.pathname, location.search])
 
   return (
-    <MailConnectionProvider key={route.accountId}>
-      <MailboxView accountId={route.accountId} route={route} accounts={accounts} />
+    <MailConnectionProvider key={accountId}>
+      <MailboxView accountId={accountId} route={route} accounts={accounts} />
     </MailConnectionProvider>
   )
 }
@@ -177,6 +177,7 @@ function MailboxView({
 }) {
   const t = useT()
   const { mailDown, setMailDown } = useMailConnection()
+  const { setActiveAccountId } = useSession()
 
   // Request outcomes for this account mark its mail server down or up (013); other
   // accounts' reports are ignored.
@@ -196,7 +197,6 @@ function MailboxView({
   const search = useMemo(() => ({ query: route.query, scope: route.scope }), [route.query, route.scope])
   const urlFolder = route.folder
   const urlUid = route.uid
-  const urlUidValidity = route.uidValidity
   const keepsListFolder = urlUid !== null && route.query.trim() !== '' && route.scope === 'all_folders'
   const [selectedFolder, setSelectedFolder] = useState(urlFolder)
   if (selectedFolder !== urlFolder && !keepsListFolder) setSelectedFolder(urlFolder)
@@ -223,6 +223,20 @@ function MailboxView({
   // Reported by each ComposeView: its draft has changes not yet saved to Drafts.
   const [dirtyCompose, setDirtyCompose] = useState<ReadonlySet<number>>(() => new Set())
   const [composeSummaries, setComposeSummaries] = useState<Record<number, ComposeSummary>>({})
+  // Messages dropped beside the open one, each with its own view. Kept here, not in the
+  // address: the address names one message, the one last used.
+  const [messageTiles, setMessageTiles] = useState<MessageTile[]>([])
+  const nextTileNumber = useRef(1)
+  // The React key of the open message's view. Focusing a tile swaps keys with it, so
+  // both views stay mounted where they are and nothing reloads or loses focus.
+  const [addressSlot, setAddressSlot] = useState('s0')
+  // A single list row being dragged, and the tile and zone it is over in the reading area.
+  const [rowDrag, setRowDrag] = useState<ListRow | null>(null)
+  const [rowTarget, setRowTarget] = useState<{ owner: TileOwner; zone: DropZone } | null>(null)
+  const tilesRef = useRef<MessageTile[]>([])
+  // The tile now holding the message that was open before the last swap.
+  const previousAddressTile = useRef<TileOwner | null>(null)
+  const protectedRef = useRef<ReadonlySet<string>>(new Set())
   const frontCompose = sessions.reduce<ComposeSession | null>((front, s) => (front === null || s.z > front.z ? s : front), null)
   const composing = sessions.length > 0
   const composeDirty = frontCompose !== null && dirtyCompose.has(frontCompose.id)
@@ -282,6 +296,10 @@ function MailboxView({
     selectedRef.current = selectedMessage
     orderRef.current = messageOrder
   }, [selectedMessage, messageOrder])
+  useEffect(() => {
+    tilesRef.current = messageTiles
+    protectedRef.current = protectedUnreadKeys
+  }, [messageTiles, protectedUnreadKeys])
   // J/K pressed while a folder was still loading (`stepMessage`).
   const pendingStep = useRef<{ folder: string; direction: 1 | -1 } | null>(null)
   // The list order when each in-flight reading-pane move started, by row key.
@@ -291,8 +309,9 @@ function MailboxView({
 
   // The message the URL names. One opened here (a row, Previous/Next) is already the
   // open one; any other (Back, Forward, a reload, a link) is looked up in the rows
-  // shown, else fetched by UID. A missing `v`, another UIDVALIDITY or no such message
-  // shows "Message not found" in the pane, over the folder.
+  // shown, else fetched by UID. No such message, or one under another UIDVALIDITY than
+  // this tab remembers for it (the folder was rebuilt), shows "Message not found" in the
+  // pane, over the folder. A message this tab never opened is taken as it is.
   useEffect(() => {
     setOpenMessageGone(false)
     setMissingMessage(null)
@@ -301,16 +320,15 @@ function MailboxView({
       return
     }
     const key = rowKey(urlFolder, urlUid)
+    const remembered = rememberedUidValidity(accountId, urlFolder, urlUid)
+    const sameFolderState = (row: ListRow) => remembered === null || row.uidValidity === remembered
     const open = selectedRef.current
-    if (open !== null && keyOf(open) === key && (open.uidValidity ?? null) === urlUidValidity) return
+    if (open !== null && keyOf(open) === key && sameFolderState(open)) return
     setSelectedMessage(null)
     selectedRef.current = null
-    if (urlUidValidity === null) {
-      setMissingMessage(messageNotFound())
-      return
-    }
-    const listed = orderRef.current.find((row) => keyOf(row) === key && row.uidValidity === urlUidValidity)
+    const listed = orderRef.current.find((row) => keyOf(row) === key && sameFolderState(row))
     if (listed) {
+      rememberUidValidity(accountId, urlFolder, urlUid, listed.uidValidity)
       setSelectedMessage(listed)
       selectedRef.current = listed
       return
@@ -319,8 +337,9 @@ function MailboxView({
     let answered = false
     let painted = false
     // A reload opens the message from its cached row, without waiting for the reply below
-    // (specs/024); the reply still decides whether it exists.
-    void readCachedRow(accountId, urlFolder, urlUid, urlUidValidity).then((cached) => {
+    // when this tab knows its UIDVALIDITY; the reply still decides whether it exists.
+    const cachedRow = remembered === null ? Promise.resolve(null) : readCachedRow(accountId, urlFolder, urlUid, remembered)
+    void cachedRow.then((cached) => {
       if (cancelled || answered || cached === null) return
       painted = true
       setSelectedMessage(cached)
@@ -331,13 +350,14 @@ function MailboxView({
         if (cancelled) return
         answered = true
         const message = messages.find((m) => m.uid === urlUid)
-        if (uidValidity !== urlUidValidity || !message) {
+        if ((remembered !== null && uidValidity !== remembered) || !message) {
           setSelectedMessage(null)
           selectedRef.current = null
           setMissingMessage(messageNotFound())
           return
         }
         const row: ListRow = { folder: urlFolder, message, uidValidity }
+        rememberUidValidity(accountId, urlFolder, urlUid, uidValidity)
         setSelectedMessage(row)
         selectedRef.current = row
       })
@@ -351,7 +371,7 @@ function MailboxView({
     return () => {
       cancelled = true
     }
-  }, [accountId, urlFolder, urlUid, urlUidValidity])
+  }, [accountId, urlFolder, urlUid])
 
   // Below 1024 px, or with the reading pane off, one pane fills the
   // content area: the list, the open message or compose. The open message is its URL, so Back and the
@@ -433,7 +453,7 @@ function MailboxView({
   /** The list's URL: the open folder with the search. */
   function listPath(): string {
     const current = historyRef.current
-    return mailPath(accountId, current.folder, null, current.search)
+    return mailPath(current.folder, null, current.search)
   }
 
   /** Below 1024 px, gives compose its history entry on the current URL. */
@@ -516,6 +536,9 @@ function MailboxView({
     }
   }, [location.state, navigate])
 
+  // One pane shows one message: the tiles beside it close.
+  if (singlePane && messageTiles.length > 0) setMessageTiles([])
+
   // Crossing below 1024 px with compose open shows the one in front on its own, with
   // its entry; the others are saved and close (they are in Drafts).
   const wasSinglePane = useRef(singlePane)
@@ -561,6 +584,7 @@ function MailboxView({
     error: foldersError,
     refetch: refetchFolders,
     setFolderCounts,
+    subscriptionKnown,
   } = useFolders(accountId)
 
   // The account's password changed at the mail server: one card where its mail would be.
@@ -694,6 +718,14 @@ function MailboxView({
       messageListRef.current?.applyLive.remove(uids)
       if (openIsInFolder && uids.includes(selectedMessage.message.uid)) setOpenMessageGone(true)
       else refreshConversation()
+      // A tile on a message removed elsewhere says so, as the reading pane does.
+      setMessageTiles((prev) =>
+        prev.some((tile) => !tile.gone && tile.row.folder === selectedFolder && uids.includes(tile.row.message.uid))
+          ? prev.map((tile) =>
+              tile.row.folder === selectedFolder && uids.includes(tile.row.message.uid) ? { ...tile, gone: true } : tile,
+            )
+          : prev,
+      )
     },
     onFlags: (changes) => {
       messageListRef.current?.applyLive.flags(changes)
@@ -713,31 +745,32 @@ function MailboxView({
     },
     onServer: (reachable) => setMailDown(!reachable),
     onFolderGone: () => {
+      folderRemoved(selectedFolder)
       setFolderNotice(t('shell.mailbox.folderNotFound', { folder: selectedFolder }))
       // Back to the inbox, in place of the folder that is gone.
-      go(mailPath(accountId, inboxFolder?.name ?? 'INBOX'), true)
+      go(mailPath(inboxFolder?.name ?? 'INBOX'), true)
       refetchFolders()
     },
   })
 
   /** Opens what a notification points at. In this account: the folder, or its message
    * through its URL (the message opens if the folder still has `uidValidity`, else the pane
-   * says it wasn't found), once the draft is saved. In another: switches to it the way the
-   * account menu does, every open draft saved first. */
+   * says it wasn't found), once the draft is saved. In another: switches the tab to it the
+   * way the account menu does, every open draft saved first. */
   function openFromOutside({ accountId: target, folder, uid, uidValidity }: MailTarget) {
-    const message = uid === undefined ? null : { uid, uidValidity }
+    if (uid !== undefined) rememberUidValidity(target, folder, uid, uidValidity)
     if (target !== accountId) {
-      requestAccountSwitch(target, mailPath(target, folder, message))
+      requestAccountSwitch(target, mailPath(folder, uid ?? null))
       return
     }
-    if (message === null) {
+    if (uid === undefined) {
       guardDraft(() => selectFolder(folder))
       return
     }
     guardDraft(() => {
       setFolderNotice(null)
       leavePaneCompose()
-      go(mailPath(accountId, folder, message), false, { listBelow: !historyRef.current.hasMessage })
+      go(mailPath(folder, uid), false, { listBelow: !historyRef.current.hasMessage })
     })
   }
 
@@ -764,22 +797,24 @@ function MailboxView({
     return (await Promise.all(pending)).every(Boolean)
   }
 
-  /** The account switcher's request: saves every open draft first, then opens the other
-   * account's inbox, or `path` in it (which remounts this view, closing its composes). */
-  function requestAccountSwitch(id: string, path = mailPath(id, 'INBOX')) {
+  /** The account switcher's request: saves every open draft first, then switches the tab
+   * to the other account and opens its inbox, or `path` in it (the switch remounts this
+   * view, closing its composes). */
+  function requestAccountSwitch(id: string, path = mailPath('INBOX')) {
     if (id === accountId) return
-    if (!sessions.some((session) => dirtyCompose.has(session.id))) {
+    const switchTo = () => {
       closeCompose()
+      rememberAccount(id)
+      setActiveAccountId(id)
       go(path, false)
+    }
+    if (!sessions.some((session) => dirtyCompose.has(session.id))) {
+      switchTo()
       return
     }
     void flushAllCompose().then((saved) => {
-      if (!saved) {
-        notify({ tone: 'danger', text: draftNotSaved() })
-        return
-      }
-      closeCompose()
-      go(path, false)
+      if (saved) switchTo()
+      else notify({ tone: 'danger', text: draftNotSaved() })
     })
   }
 
@@ -801,7 +836,7 @@ function MailboxView({
     setProtectedUnreadKeys(new Set())
     leavePaneCompose()
     pendingStep.current = null
-    go(mailPath(accountId, folderName), false)
+    go(mailPath(folderName), false)
   }
 
   /** Opens `row`, whose message lives in `row.folder` (a search result's own folder,
@@ -812,6 +847,13 @@ function MailboxView({
       openDraft(row)
       return
     }
+    // A row already open in a tile makes that tile the one in use, rather than opening twice.
+    const tile = singlePane ? undefined : messageTiles.find((candidate) => keyOf(candidate.row) === keyOf(row))
+    if (tile !== undefined && !tile.gone) {
+      activateTile(tile.id)
+      return
+    }
+    if (tile !== undefined) closeTile(tile.id)
     // Re-selecting the open message is not navigation: compose stays as it is.
     if (selectedKey === keyOf(row)) {
       showMessage(row, true)
@@ -831,7 +873,8 @@ function MailboxView({
     setMissingMessage(null)
     setSelectedMessage(row)
     selectedRef.current = row
-    const to = mailPath(accountId, row.folder, { uid: row.message.uid, uidValidity: row.uidValidity }, current.search)
+    rememberUidValidity(accountId, row.folder, row.message.uid, row.uidValidity)
+    const to = mailPath(row.folder, row.message.uid, current.search)
     // The list is below a message opened from it; a message replaced keeps what was below.
     const listBelow = replace ? Boolean(current.entry?.listBelow) : !current.hasMessage
     go(to, replace, listBelow ? { listBelow: true } : null)
@@ -1096,6 +1139,10 @@ function MailboxView({
       pushComposeEntry()
       return
     }
+    if (tilesFull) {
+      notify({ tone: 'neutral', text: t('shell.tiles.full') })
+      return
+    }
     if (sessions.length >= MAX_COMPOSE) {
       notify({ tone: 'neutral', text: t('shell.mailbox.composeLimit') })
       return
@@ -1252,7 +1299,7 @@ function MailboxView({
       requestCloseCompose()
       return
     }
-    if (hasOpenMessage) closeMessagePane()
+    if (hasOpenMessage) closeAddressMessage()
   }
 
   /** Called by `MessageList`'s row archive/delete actions when the removed message
@@ -1358,11 +1405,10 @@ function MailboxView({
   const [tileTree, setTileTree] = useState<TileNode<TileOwner> | null>(null)
   // While a split's handle is being dragged the tiles follow it at once, unanimated.
   const [resizingTiles, setResizingTiles] = useState(false)
-  const messageTileRef = useRef<HTMLDivElement>(null)
-  // The compose being carried (dragged by its title bar): where it was grabbed, its size,
-  // and the pointer, in the pane's coordinates.
+  // The tile being carried (a compose by its title bar, a message by its bar's empty
+  // space): where it was grabbed, its size, and the pointer, in the pane's coordinates.
   const [carry, setCarry] = useState<{
-    id: number
+    id: TileOwner
     dx: number
     dy: number
     x: number
@@ -1370,8 +1416,8 @@ function MailboxView({
     width: number
     height: number
   } | null>(null)
-  // Where a dragged compose would land; the tiles show that layout while dragging.
-  const [dropTarget, setDropTarget] = useState<{ dragged: number; owner: TileOwner; zone: DropZone } | null>(
+  // Where a carried tile would land; the tiles show that layout while dragging.
+  const [dropTarget, setDropTarget] = useState<{ dragged: TileOwner; owner: TileOwner; zone: DropZone } | null>(
     null,
   )
   const mainSize = useElementSize(mainElement)
@@ -1381,7 +1427,18 @@ function MailboxView({
   const rtl = useDirection() === 'rtl'
   const onScreen = <R extends Rect | null>(rect: R): R =>
     rect === null || !rtl ? rect : { ...rect, left: mainSize.width - rect.left - rect.width }
-  const tiling = composing && !singlePane
+  // Every tile counts toward the limit: the open message, the dropped ones and each
+  // compose, minimised or not, since a minimised one comes back as a tile.
+  const tileCount = (hasOpenMessage ? 1 : 0) + messageTiles.length + sessions.length
+  const tilesFull = tileCount >= MAX_TILES
+  // A dragged row already open stays where it is; a drop just makes it the one in use.
+  const rowOpenAt = rowDrag === null || singlePane ? null : openOwnerOf(rowDrag)
+  // What a dragged row would become: a new tile beside the open message, or the open
+  // message itself when there is none. Nothing at the limit or for a row already open.
+  const rowIncoming: TileOwner | null =
+    rowDrag === null || singlePane || tilesFull || rowOpenAt !== null ? null : hasOpenMessage ? INCOMING_TILE : 'message'
+  const rowHover = rowIncoming !== null ? rowTarget : null
+  const tiling = !singlePane && (composing || messageTiles.length > 0 || rowHover !== null)
   const openComposes = sessions.filter((session) => !session.minimised)
   const maximisedCompose = openComposes.find((session) => session.maximised) ?? null
   const barCount = sessions.length - openComposes.length
@@ -1391,30 +1448,57 @@ function MailboxView({
     width: Math.max(mainSize.width - 2 * TILE_GAP, 0),
     height: Math.max(mainSize.height - 2 * TILE_GAP - (barCount > 0 ? BAR_HEIGHT + TILE_GAP : 0), 0),
   }
-  // The tiles: the open message (or the empty pane, with no compose open) and each open
-  // compose, in the person's arrangement; a maximised compose takes the whole pane.
+  // The tiles: the open message (or the empty pane, with nothing else open), each dropped
+  // message and each open compose, in the person's arrangement; a maximised compose takes
+  // the whole pane.
   const treeTiles: TileOwner[] = [
-    ...(hasOpenMessage || openComposes.length === 0 ? ['message' as const] : []),
+    ...(hasOpenMessage || (openComposes.length === 0 && messageTiles.length === 0) ? ['message' as const] : []),
+    ...messageTiles.map((tile) => tile.id),
     ...openComposes.map((session) => session.id),
   ]
-  const tree = tiling ? reconcile(tileTree, treeTiles, tileArea, TILE_GAP, 'message') : null
-  // A carried compose leaves the layout: the others re-tile without it (and are what the
+  // Laid out whenever the list is beside the pane, so a row dragged over the open
+  // message alone can already find where it would land.
+  const tree = singlePane ? null : reconcile(tileTree, treeTiles, tileArea, TILE_GAP, 'message')
+  // A carried tile leaves the layout: the others re-tile without it (and are what the
   // pointer is tested against), and over a drop zone they show the drop's layout, with a
-  // dashed slot where the carried one would land. It follows the pointer as a ghost.
+  // dashed slot where the carried one would land. It follows the pointer as a ghost. A
+  // dragged row is new, so nothing leaves; over a zone the slot shows where it would open.
   const settled = maximisedCompose
     ? { tiles: new Map<TileOwner, Rect>([[maximisedCompose.id, tileArea]]), splits: [] }
     : layout(tree, tileArea, TILE_GAP)
   const carrying = carry !== null && tree !== null && maximisedCompose === null
   const withoutCarried = carrying ? layout(removeTile(tree, carry.id), tileArea, TILE_GAP) : settled
-  const previewTree =
-    carrying && dropTarget !== null ? dropTile(tree, carry.id, dropTarget.owner, dropTarget.zone) : null
+  let previewTree: TileNode<TileOwner> | null = null
+  if (tree !== null && maximisedCompose === null) {
+    if (carrying && dropTarget !== null) previewTree = dropTile(tree, carry.id, dropTarget.owner, dropTarget.zone)
+    else if (rowIncoming !== null && rowHover !== null) previewTree = placeTile(tree, rowIncoming, rowHover)
+  }
   const laid = previewTree !== null ? layout(previewTree, tileArea, TILE_GAP) : withoutCarried
-  const carrySlot = carrying && previewTree !== null ? (laid.tiles.get(carry.id) ?? null) : null
+  const slotOwner = carrying ? carry.id : rowIncoming
+  const carrySlot = previewTree !== null && slotOwner !== null ? (laid.tiles.get(slotOwner) ?? null) : null
   const tileOf = (owner: TileOwner): Rect | null => laid.tiles.get(owner) ?? null
   const ghostRect: Rect | null =
     carry === null
       ? null
       : { left: carry.x - carry.dx, top: carry.y - carry.dy, width: carry.width, height: carry.height }
+
+  /** `base` with `owner` added on `target`'s `zone`. A new tile has nothing to swap
+   * with, so the middle splits the target along its longer side. */
+  function placeTile(
+    base: TileNode<TileOwner>,
+    owner: TileOwner,
+    target: { owner: TileOwner; zone: DropZone },
+  ): TileNode<TileOwner> {
+    const withOwner = leaves(base).includes(owner) ? base : appendTile(base, owner)
+    const rect = settled.tiles.get(target.owner)
+    const zone = target.zone !== 'center' ? target.zone : rect !== undefined && rect.height > rect.width ? 'bottom' : 'right'
+    return dropTile(withOwner, owner, target.owner, zone)
+  }
+
+  /** `base` with `owner` splitting the last tile, as a new compose does. */
+  function appendTile(base: TileNode<TileOwner>, owner: TileOwner): TileNode<TileOwner> {
+    return reconcile(base, [...leaves(base), owner], tileArea, TILE_GAP, 'message') ?? base
+  }
 
   /** (`clientX`, `clientY`) in the pane's own coordinates. */
   function inPane(clientX: number, clientY: number): { x: number; y: number } | null {
@@ -1466,6 +1550,51 @@ function MailboxView({
     if (tree === null) return
     setTileTree(dropTile(tree, dragged, target, zone))
   }
+
+  /** Carrying tile `owner` by its bar, the same for a compose and a message: it leaves the
+   * layout and follows the pointer, and lands where it is let go. Points are in viewport
+   * coordinates. Only the tree moves, so a message tile keeps its message and the address
+   * stays as it is. */
+  function carryHandlers(owner: TileOwner): TileCarry {
+    return {
+      onStart(startX, startY) {
+        const tile = settled.tiles.get(owner)
+        const start = inPane(startX, startY)
+        if (tile === undefined || start === null) return
+        setCarry({
+          id: owner,
+          dx: start.x - tile.left,
+          dy: start.y - tile.top,
+          x: start.x,
+          y: start.y,
+          width: tile.width,
+          height: tile.height,
+        })
+      },
+      onMove(x, y) {
+        const point = inPane(x, y)
+        if (point !== null) setCarry((prev) => (prev === null ? prev : { ...prev, ...point }))
+        const target = dropAt(x, y)
+        setDropTarget((prev) => {
+          const next = target === null || target.owner === owner ? null : { dragged: owner, ...target }
+          if (prev?.owner === next?.owner && prev?.zone === next?.zone) return prev
+          return next
+        })
+      },
+      onEnd(x, y) {
+        const target = dropAt(x, y)
+        setDropTarget(null)
+        setCarry(null)
+        if (target !== null && target.owner !== owner) moveTile(owner, target.owner, target.zone)
+      },
+      onCancel() {
+        // The tree was never changed while carrying, so clearing the carry puts the tile
+        // back where it was.
+        setDropTarget(null)
+        setCarry(null)
+      },
+    }
+  }
   const messageTile = tiling ? tileOf('message') : null
   // With no compose open on desktop the message fills the pane, square and borderless; the
   // motion runs between that and its tile, so it rounds and gains its border as a compose
@@ -1474,7 +1603,277 @@ function MailboxView({
     !singlePane && hasOpenMessage && mainSize.width > 0
       ? { left: 0, top: 0, width: mainSize.width, height: mainSize.height }
       : null
-  useTileMotion(messageTileRef, onScreen(messageTile ?? messageFill), !resizingTiles, messageTile !== null)
+  // The open message's slot is the dashed drop slot while a row would open there.
+  const addressIsSlot = rowIncoming === 'message' && carrySlot !== null
+  // The open message's tile is being carried by its bar.
+  const addressCarried = carry?.id === 'message'
+
+  /** Which tile shows `row` already: the open message's, a dropped one's, or none. */
+  function openOwnerOf(row: ListRow): TileOwner | null {
+    const key = keyOf(row)
+    if (hasOpenMessage && selectedMessage !== null && keyOf(selectedMessage) === key) return 'message'
+    return messageTiles.find((tile) => keyOf(tile.row) === key)?.id ?? null
+  }
+
+  /** A row dropped on the reading area at (`clientX`, `clientY`): it opens as a tile
+   * there, or as the open message when none is open. */
+  function dropRow(clientX: number, clientY: number) {
+    const row = rowDrag
+    const target = rowHover ?? (rowIncoming === null ? null : dropAt(clientX, clientY))
+    setRowDrag(null)
+    setRowTarget(null)
+    if (row === null || singlePane || tree === null) return
+    const openAt = openOwnerOf(row)
+    if (openAt !== null) {
+      if (openAt !== 'message') activateTile(openAt)
+      return
+    }
+    if (tilesFull) {
+      notify({ tone: 'neutral', text: t('shell.tiles.full') })
+      return
+    }
+    // Moved or deleted elsewhere while it was carried.
+    if (!orderRef.current.some((listed) => keyOf(listed) === keyOf(row))) {
+      notify({ tone: 'neutral', text: messageNotFound() })
+      return
+    }
+    if (isDraftRow(row)) {
+      openDraft(row)
+      return
+    }
+    const number = nextTileNumber.current++
+    const owner: TileOwner = hasOpenMessage ? `m:${number}` : 'message'
+    setTileTree(target === null ? appendTile(tree, owner) : placeTile(tree, owner, target))
+    if (owner === 'message') {
+      handleSelectMessage(row)
+      return
+    }
+    rememberUidValidity(accountId, row.folder, row.message.uid, row.uidValidity)
+    setMessageTiles((prev) => [...prev, { id: owner, slot: `s${number}`, row, gone: false }])
+  }
+
+  /** Focus went into tile `id`: its message becomes the open one, in the address, and the
+   * message open until now takes the tile's place, so nothing on screen moves. */
+  function activateTile(id: TileOwner) {
+    const tile = messageTiles.find((candidate) => candidate.id === id)
+    if (tile === undefined || tile.gone || tree === null) return
+    const previous = hasOpenMessage ? selectedMessage : null
+    if (previous === null) {
+      promoteTile(tile)
+      return
+    }
+    setTileTree(dropTile(tree, 'message', tile.id, 'center'))
+    previousAddressTile.current = tile.id
+    setMessageTiles((prev) =>
+      prev.map((candidate) =>
+        candidate.id === tile.id ? { ...candidate, slot: addressSlot, row: previous, gone: openMessageGone } : candidate,
+      ),
+    )
+    setAddressSlot(tile.slot)
+    showMessage(tile.row, true)
+  }
+
+  /** `tile` becomes the open message in its own place; the open one, if any, closes. */
+  function promoteTile(tile: MessageTile) {
+    if (tree !== null) setTileTree(renameTile(removeTile(tree, 'message'), tile.id, 'message'))
+    setMessageTiles((prev) => prev.filter((candidate) => candidate.id !== tile.id))
+    setAddressSlot(tile.slot)
+    showMessage(tile.row, true)
+  }
+
+  /** Closing the open message beside tiles hands the address to the one open before it,
+   * else the newest. */
+  function closeAddressMessage() {
+    const open = messageTiles.filter((tile) => !tile.gone)
+    const next = singlePane
+      ? undefined
+      : (open.find((tile) => tile.id === previousAddressTile.current) ?? open[open.length - 1])
+    if (next === undefined) {
+      closeMessagePane()
+      return
+    }
+    promoteTile(next)
+  }
+
+  function closeTile(id: TileOwner) {
+    setMessageTiles((prev) => prev.filter((tile) => tile.id !== id))
+  }
+
+  function updateTile(id: TileOwner, patch: Partial<Pick<MessageTile, 'row' | 'gone'>>) {
+    setMessageTiles((prev) => prev.map((tile) => (tile.id === id ? { ...tile, ...patch } : tile)))
+  }
+
+  /** Tiles follow a folder renamed from the folder menu, its subfolders too. */
+  function folderRenamed(from: string, to: string) {
+    const delimiter = folders?.find((folder) => folder.name === from)?.delimiter ?? ''
+    const renamed = (name: string) =>
+      name === from ? to : delimiter !== '' && name.startsWith(from + delimiter) ? to + name.slice(from.length) : name
+    setMessageTiles((prev) =>
+      prev.some((tile) => renamed(tile.row.folder) !== tile.row.folder)
+        ? prev.map((tile) => ({ ...tile, row: { ...tile.row, folder: renamed(tile.row.folder) } }))
+        : prev,
+    )
+  }
+
+  /** Tiles on a deleted folder, or one inside it, close. */
+  function folderRemoved(name: string) {
+    const delimiter = folders?.find((folder) => folder.name === name)?.delimiter ?? ''
+    const inside = (folder: string) => folder === name || (delimiter !== '' && folder.startsWith(name + delimiter))
+    setMessageTiles((prev) => (prev.some((tile) => inside(tile.row.folder)) ? prev.filter((tile) => !inside(tile.row.folder)) : prev))
+  }
+
+  /** The rows before and after `row` in the list shown, for a tile's Previous and Next. */
+  function neighboursOf(row: ListRow): { previous?: ListRow; next?: ListRow } {
+    const key = keyOf(row)
+    const index = messageOrder.findIndex(
+      (candidate) =>
+        keyOf(candidate) === key ||
+        candidate.conversation?.members.some((member) => rowKey(member.folder, member.uid) === key),
+    )
+    if (index === -1) return {}
+    return { previous: messageOrder[index - 1], next: messageOrder[index + 1] }
+  }
+
+  /** Tile `id` steps to `row`; a draft opens in compose instead. */
+  function stepTile(id: TileOwner, row: ListRow | undefined) {
+    if (row === undefined) return
+    if (isDraftRow(row)) {
+      openDraft(row)
+      return
+    }
+    rememberUidValidity(accountId, row.folder, row.message.uid, row.uidValidity)
+    updateTile(id, { row, gone: false })
+  }
+
+  /** A tile's message loaded: marked read by the same setting as the open message. */
+  function handleTileLoaded(id: TileOwner, folder: string, uid: number) {
+    const markRead = preferenceOf(preferences, 'markRead')
+    if (markRead === 'manual') return
+    const run = () => {
+      const tile = tilesRef.current.find((candidate) => candidate.id === id)
+      if (tile === undefined || tile.gone || keyOf(tile.row) !== rowKey(folder, uid)) return
+      void markTileRead(tile)
+    }
+    if (markRead === 'open') run()
+    else window.setTimeout(run, preferenceOf(preferences, 'markReadSeconds') * 1000)
+  }
+
+  async function markTileRead(tile: MessageTile) {
+    const { folder, message, uidValidity } = tile.row
+    if (
+      folderIgnoresReadState(folder, folders) ||
+      message.flags.includes('\\Seen') ||
+      protectedRef.current.has(rowKey(folder, message.uid))
+    )
+      return
+    try {
+      await setMessageFlags(accountId, folder, message.uid, ['\\Seen'], [], uidValidity)
+      messageListRef.current?.markRead(folder, message.uid)
+      refetchFolders()
+    } catch (err) {
+      // As for the open message: it reads fine either way, so log, don't show.
+      console.warn('Mark-as-read of a tile failed', err)
+      if (isUidValidityChanged(err)) messageListRef.current?.uidValidityChanged()
+    }
+  }
+
+  // The open message's view and each tile's, in the order their keys were made: a swap
+  // trades keys, never places in this list, so no view is moved in the page (a moved
+  // frame would reload its mail).
+  const slots: { slot: string; tile: MessageTile | null }[] = [
+    { slot: addressSlot, tile: null as MessageTile | null },
+    ...messageTiles.map((tile) => ({ slot: tile.slot, tile })),
+  ].sort((a, b) => Number(a.slot.slice(1)) - Number(b.slot.slice(1)))
+
+  /** Opens a message in a window of its own; a blocked window opens it in this tab. */
+  function openInWindow(message: { folder: string; uid: number; uidValidity?: number }) {
+    openMessageWindow({ accountId, ...message }, (path) => void navigate(path))
+  }
+
+  /** A dropped message's view: the message or its conversation, as its folder shows
+   * them, with its own toolbar acting on its own folder and UID. */
+  function tileView(tile: MessageTile) {
+    const { row } = tile
+    const close = () => closeTile(tile.id)
+    const { previous, next } = neighboursOf(row)
+    const navigation = {
+      onPrevious: () => stepTile(tile.id, previous),
+      onNext: () => stepTile(tile.id, next),
+      hasPrevious: previous !== undefined,
+      hasNext: next !== undefined,
+    }
+    if (conversationsOn && folderGroupsConversations(row.folder, folders)) {
+      return (
+        <ConversationView
+          accountId={accountId}
+          folder={row.folder}
+          anchor={{ folder: row.folder, uid: row.message.uid, uidValidity: row.uidValidity }}
+          envelope={row.message.envelope}
+          refreshKey={row.folder === selectedFolder ? conversationRefresh : 0}
+          specialFolders={specialFolders}
+          folders={folders}
+          ownAddresses={ownAddresses}
+          onReply={handleReply}
+          // Kept open as "removed" rather than closed, so the move's Undo stays.
+          onMoved={(memberKeys) => {
+            messageListRef.current?.removeConversation(memberKeys)
+            updateTile(tile.id, { gone: true })
+          }}
+          onRestored={() => messageListRef.current?.applyLive.reload()}
+          onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
+          onFoldersChanged={refetchFolders}
+          onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
+          {...navigation}
+          gone={tile.gone}
+          onBackToList={close}
+          onClose={close}
+          listSelecting={listSelecting}
+          onOpenInWindow={openInWindow}
+        />
+      )
+    }
+    return (
+      <MessageView
+        accountId={accountId}
+        folder={row.folder}
+        uid={row.message.uid}
+        uidValidity={row.uidValidity}
+        envelope={row.message.envelope}
+        specialFolders={specialFolders}
+        folders={folders}
+        ownAddresses={ownAddresses}
+        onReply={handleReply}
+        // Kept open as "removed" rather than closed, so the move's Undo stays.
+        onMessageMoved={(folder, uid) => {
+          messageListRef.current?.removeMessage(folder, uid)
+          updateTile(tile.id, { gone: true })
+        }}
+        onMessageRestored={(folder, uid, newUid, uidValidity) => {
+          messageListRef.current?.restoreMessage(folder, uid, newUid, uidValidity, row.message)
+          updateTile(tile.id, {
+            gone: false,
+            row: { ...row, message: { ...row.message, uid: newUid ?? uid }, uidValidity: uidValidity ?? row.uidValidity },
+          })
+        }}
+        onMarkedUnread={(folder, uid) => {
+          protectUnread(rowKey(folder, uid))
+          messageListRef.current?.markUnread(folder, uid)
+        }}
+        flags={row.message.flags}
+        onFlagsChanged={(folder, uid, add, remove) => messageListRef.current?.setFlags(folder, uid, add, remove)}
+        onLoaded={(folder, uid) => handleTileLoaded(tile.id, folder, uid)}
+        onNotFound={() => updateTile(tile.id, { gone: true })}
+        onFoldersChanged={refetchFolders}
+        onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
+        {...navigation}
+        gone={tile.gone}
+        onBackToList={close}
+        onClose={close}
+        listSelecting={listSelecting}
+        onOpenInWindow={() => openInWindow({ folder: row.folder, uid: row.message.uid, uidValidity: row.uidValidity })}
+      />
+    )
+  }
   const barOf = (id: number): Rect | null => {
     const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
     if (at === -1) return null
@@ -1554,18 +1953,21 @@ function MailboxView({
           foldersLoading={foldersLoading}
           foldersError={foldersError}
           selectedFolder={selectedFolder}
-          folderHref={(folderName) => mailPath(accountId, folderName)}
+          folderHref={(folderName) => mailPath(folderName)}
           onSelectFolder={handleSelectFolder}
           onCompose={handleCompose}
           folderMenu={{
             accountId,
             specialFolders,
+            subscriptionKnown,
             refetch: refetchFolders,
             // The open folder renamed or deleted: follow it, or go back to Inbox.
             onRenamed: (from, to) => {
+              folderRenamed(from, to)
               if (selectedFolder === from) selectFolder(to)
             },
             onRemoved: (name) => {
+              folderRemoved(name)
               if (selectedFolder === name) selectFolder('INBOX')
             },
             onMarkAllRead: (folder) => messageListRef.current?.markAllRead(folder),
@@ -1653,6 +2055,10 @@ function MailboxView({
                 onSelectionSizeChanged={handleSelectionSizeChanged}
                 conversations={listGroups}
                 ownAddresses={ownAddresses}
+                onRowDrag={(row) => {
+                  setRowDrag(row)
+                  setRowTarget(null)
+                }}
               />
               }
               </div>
@@ -1683,102 +2089,130 @@ function MailboxView({
                 !mainShown && 'invisible',
               )}
             >
-              <div
-                ref={messageTileRef}
-                style={messageTile ? { position: 'absolute', ...onScreen(messageTile) } : undefined}
-                className={cn(
-                  'min-h-0 flex-1',
-                  (composeFillsPane || (tiling && messageTile === null)) && 'hidden',
-                  // Only a tile has a border: a clear one around the full pane would push its
-                  // bar 1 px below the list's.
-                  messageTile && 'overflow-hidden rounded-lg border',
-                )}
-              >
-                {conversationPane ? (
-                  <ConversationView
-                    ref={messageViewRef}
-                    accountId={accountId}
-                    folder={selectedFolder}
-                    anchor={
-                      selectedMessage === null
-                        ? null
-                        : {
-                            folder: selectedMessage.folder,
-                            uid: selectedMessage.message.uid,
-                            uidValidity: selectedMessage.uidValidity,
-                          }
-                    }
-                    envelope={selectedMessage?.message.envelope}
-                    refreshKey={conversationRefresh}
-                    specialFolders={specialFolders}
-                    folders={folders}
-                    ownAddresses={ownAddresses}
-                    onReply={handleReply}
-                    composeOnLoad={composeOnLoad}
-                    onComposeStarted={() => setPendingCompose(null)}
-                    onMoved={handleConversationMoved}
-                    onRestored={() => messageListRef.current?.applyLive.reload()}
-                    onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
-                    onFoldersChanged={refetchFolders}
-                    onMarkedUnread={backToListUnread}
-                    onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
-                    onPrevious={handleSelectPreviousMessage}
-                    onNext={handleSelectNextMessage}
-                    hasPrevious={hasPreviousMessage}
-                    hasNext={hasNextMessage}
-                    positionLabel={messagePositionLabel}
-                    gone={openMessageGone}
-                    missing={missingMessage ?? undefined}
-                    onBackToList={closeMessagePane}
-                    onBack={singlePane ? closeMessagePane : undefined}
-                    onClose={singlePane ? undefined : closeMessagePane}
-                    listSelecting={listSelecting}
-                  />
+              {slots.map((entry) =>
+                entry.tile === null ? (
+                  <MessageSlot
+                    key={entry.slot}
+                    rect={onScreen(addressCarried ? ghostRect : (messageTile ?? messageFill))}
+                    tiled={messageTile !== null || addressCarried}
+                    animate={!resizingTiles && !addressCarried}
+                    hidden={composeFillsPane || (tiling && messageTile === null && !addressCarried) || addressIsSlot}
+                    inUse={messageTile !== null && messageTiles.length > 0}
+                    ghost={addressCarried}
+                    carry={messageTile !== null || addressCarried ? carryHandlers('message') : undefined}
+                  >
+                    {conversationPane ? (
+                      <ConversationView
+                        ref={messageViewRef}
+                        accountId={accountId}
+                        folder={selectedFolder}
+                        anchor={
+                          selectedMessage === null
+                            ? null
+                            : {
+                                folder: selectedMessage.folder,
+                                uid: selectedMessage.message.uid,
+                                uidValidity: selectedMessage.uidValidity,
+                              }
+                        }
+                        envelope={selectedMessage?.message.envelope}
+                        refreshKey={conversationRefresh}
+                        specialFolders={specialFolders}
+                        folders={folders}
+                        ownAddresses={ownAddresses}
+                        onReply={handleReply}
+                        composeOnLoad={composeOnLoad}
+                        onComposeStarted={() => setPendingCompose(null)}
+                        onMoved={handleConversationMoved}
+                        onRestored={() => messageListRef.current?.applyLive.reload()}
+                        onStateChanged={(memberKeys, state) => messageListRef.current?.conversationChanged(memberKeys, state)}
+                        onFoldersChanged={refetchFolders}
+                        onMarkedUnread={backToListUnread}
+                        onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
+                        onPrevious={handleSelectPreviousMessage}
+                        onNext={handleSelectNextMessage}
+                        hasPrevious={hasPreviousMessage}
+                        hasNext={hasNextMessage}
+                        positionLabel={messagePositionLabel}
+                        gone={openMessageGone}
+                        missing={missingMessage ?? undefined}
+                        onBackToList={closeAddressMessage}
+                        onBack={singlePane ? closeMessagePane : undefined}
+                        onClose={singlePane ? undefined : closeAddressMessage}
+                        listSelecting={listSelecting}
+                        onOpenInWindow={openInWindow}
+                      />
+                    ) : (
+                    <MessageView
+                      ref={messageViewRef}
+                      accountId={accountId}
+                      folder={draftRow === null ? (selectedMessage?.folder ?? null) : null}
+                      uid={draftRow === null ? (selectedMessage?.message.uid ?? null) : null}
+                      uidValidity={selectedMessage?.uidValidity}
+                      envelope={selectedMessage?.message.envelope}
+                      specialFolders={specialFolders}
+                      folders={folders}
+                      ownAddresses={ownAddresses}
+                      onReply={handleReply}
+                      onMessageMoved={handleMessageMovedFromView}
+                      onMessageRestored={handleMessageRestored}
+                      onMoveStart={handleMoveStart}
+                      onMarkedUnread={(folder, uid) => {
+                        protectUnread(rowKey(folder, uid))
+                        messageListRef.current?.markUnread(folder, uid)
+                        backToListUnread()
+                      }}
+                      flags={selectedMessage?.message.flags}
+                      onFlagsChanged={(folder, uid, add, remove) =>
+                        messageListRef.current?.setFlags(folder, uid, add, remove)
+                      }
+                      onLoaded={handleBodyLoaded}
+                      composeOnLoad={composeOnLoad}
+                      onComposeStarted={() => setPendingCompose(null)}
+                      onNotFound={handleBodyNotFound}
+                      onFoldersChanged={refetchFolders}
+                      onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
+                      onPrevious={handleSelectPreviousMessage}
+                      onNext={handleSelectNextMessage}
+                      hasPrevious={hasPreviousMessage}
+                      hasNext={hasNextMessage}
+                      positionLabel={messagePositionLabel}
+                      gone={openMessageGone}
+                      missing={missingMessage ?? undefined}
+                      onBackToList={closeAddressMessage}
+                      onBack={singlePane ? closeMessagePane : undefined}
+                      onClose={singlePane ? undefined : closeAddressMessage}
+                      listSelecting={listSelecting}
+                      onOpenInWindow={
+                        selectedMessage === null || draftRow !== null
+                          ? undefined
+                          : () =>
+                              openInWindow({
+                                folder: selectedMessage.folder,
+                                uid: selectedMessage.message.uid,
+                                uidValidity: selectedMessage.uidValidity,
+                              })
+                      }
+                    />
+                    )}
+                  </MessageSlot>
                 ) : (
-                <MessageView
-                  ref={messageViewRef}
-                  accountId={accountId}
-                  folder={draftRow === null ? (selectedMessage?.folder ?? null) : null}
-                  uid={draftRow === null ? (selectedMessage?.message.uid ?? null) : null}
-                  uidValidity={selectedMessage?.uidValidity}
-                  envelope={selectedMessage?.message.envelope}
-                  specialFolders={specialFolders}
-                  folders={folders}
-                  ownAddresses={ownAddresses}
-                  onReply={handleReply}
-                  onMessageMoved={handleMessageMovedFromView}
-                  onMessageRestored={handleMessageRestored}
-                  onMoveStart={handleMoveStart}
-                  onMarkedUnread={(folder, uid) => {
-                    protectUnread(rowKey(folder, uid))
-                    messageListRef.current?.markUnread(folder, uid)
-                    backToListUnread()
-                  }}
-                  flags={selectedMessage?.message.flags}
-                  onFlagsChanged={(folder, uid, add, remove) =>
-                    messageListRef.current?.setFlags(folder, uid, add, remove)
-                  }
-                  onLoaded={handleBodyLoaded}
-                  composeOnLoad={composeOnLoad}
-                  onComposeStarted={() => setPendingCompose(null)}
-                  onNotFound={handleBodyNotFound}
-                  onFoldersChanged={refetchFolders}
-                  onUidValidityChanged={(folder) => messageListRef.current?.uidValidityChanged(folder)}
-                  onPrevious={handleSelectPreviousMessage}
-                  onNext={handleSelectNextMessage}
-                  hasPrevious={hasPreviousMessage}
-                  hasNext={hasNextMessage}
-                  positionLabel={messagePositionLabel}
-                  gone={openMessageGone}
-                  missing={missingMessage ?? undefined}
-                  onBackToList={closeMessagePane}
-                  onBack={singlePane ? closeMessagePane : undefined}
-                  onClose={singlePane ? undefined : closeMessagePane}
-                  listSelecting={listSelecting}
-                />
-                )}
-              </div>
-              {(carry === null ? laid.splits : []).map((split) => {
+                  <MessageSlot
+                    key={entry.slot}
+                    rect={onScreen(carry?.id === entry.tile.id ? ghostRect : tileOf(entry.tile.id))}
+                    tiled
+                    animate={!resizingTiles && carry?.id !== entry.tile.id}
+                    hidden={singlePane || (tileOf(entry.tile.id) === null && carry?.id !== entry.tile.id)}
+                    ghost={carry?.id === entry.tile.id}
+                    carry={singlePane || maximisedCompose !== null ? undefined : carryHandlers(entry.tile.id)}
+                    onActivate={activateTile}
+                    owner={entry.tile.id}
+                  >
+                    {tileView(entry.tile)}
+                  </MessageSlot>
+                ),
+              )}
+              {(carry === null && rowHover === null ? laid.splits : []).map((split) => {
                 const across = split.axis === 'y'
                 const region = onScreen(split.region)
                 // The line between the two sides, from the pane's top or its left edge on screen.
@@ -1815,7 +2249,35 @@ function MailboxView({
                 <div
                   aria-hidden="true"
                   style={onScreen(carrySlot)}
-                  className="pointer-events-none absolute rounded-lg border-2 border-dashed border-ring bg-muted/40"
+                  className="pointer-events-none absolute flex items-start overflow-hidden rounded-lg border-2 border-dashed border-ring bg-muted/40"
+                >
+                  {/* A row's ghost names what would open there. */}
+                  {carry === null && rowDrag !== null && (
+                    <span className="min-w-0 truncate px-4 py-3 text-sm font-medium text-muted-foreground">
+                      {rowDrag.message.envelope.subject || t('list.row.noSubject')}
+                    </span>
+                  )}
+                </div>
+              )}
+              {/* While a list row is dragged, one surface over the whole reading area takes
+                  the drag: the mail inside a tile is its own document and would swallow it. */}
+              {rowDrag !== null && !singlePane && maximisedCompose === null && (
+                <div
+                  aria-hidden="true"
+                  className="absolute inset-0"
+                  style={{ zIndex: 2100 }}
+                  onDragOver={(event) => {
+                    if (!carries(event, MESSAGES_DRAG_TYPE)) return
+                    event.preventDefault()
+                    event.dataTransfer.dropEffect = 'move'
+                    const target = rowIncoming === null ? null : dropAt(event.clientX, event.clientY)
+                    setRowTarget((prev) => (prev?.owner === target?.owner && prev?.zone === target?.zone ? prev : target))
+                  }}
+                  onDragLeave={() => setRowTarget(null)}
+                  onDrop={(event) => {
+                    event.preventDefault()
+                    dropRow(event.clientX, event.clientY)
+                  }}
                 />
               )}
               {/* Every compose at one place in the tree, desktop window or full pane, so
@@ -1823,6 +2285,7 @@ function MailboxView({
               {sessions.map((session) => {
                 const summary = composeSummaries[session.id]
                 const title = summary?.title ?? t('shell.mailbox.newMessage')
+                const sessionCarry = carryHandlers(session.id)
                 return (
                   <ComposeWindow
                     key={session.id}
@@ -1842,36 +2305,10 @@ function MailboxView({
                     onRestore={() => focusCompose(session.id)}
                     onToggleMaximise={() => updateSession(session.id, { maximised: !session.maximised })}
                     onClose={() => requestCloseSession(session.id)}
-                    onDragStart={(startX, startY) => {
-                      const tile = settled.tiles.get(session.id)
-                      const start = inPane(startX, startY)
-                      if (tile === undefined || start === null) return
-                      setCarry({
-                        id: session.id,
-                        dx: start.x - tile.left,
-                        dy: start.y - tile.top,
-                        x: start.x,
-                        y: start.y,
-                        width: tile.width,
-                        height: tile.height,
-                      })
-                    }}
-                    onDragMove={(x, y) => {
-                      const point = inPane(x, y)
-                      if (point !== null) setCarry((prev) => (prev === null ? prev : { ...prev, ...point }))
-                      const target = dropAt(x, y)
-                      setDropTarget((prev) => {
-                        const next = target === null || target.owner === session.id ? null : { dragged: session.id, ...target }
-                        if (prev?.owner === next?.owner && prev?.zone === next?.zone) return prev
-                        return next
-                      })
-                    }}
-                    onDragEnd={(x, y) => {
-                      const target = dropAt(x, y)
-                      setDropTarget(null)
-                      setCarry(null)
-                      if (target !== null && target.owner !== session.id) moveTile(session.id, target.owner, target.zone)
-                    }}
+                    onDragStart={sessionCarry.onStart}
+                    onDragMove={sessionCarry.onMove}
+                    onDragEnd={sessionCarry.onEnd}
+                    onDragCancel={sessionCarry.onCancel}
                     onSwapToward={(direction) => {
                       const target = tileToward(session.id, direction)
                       if (target !== null) moveTile(session.id, target, 'center')
@@ -1955,8 +2392,169 @@ function positionLabel(index: number, total: number | undefined, loaded: number)
 /** At most this many compose windows on desktop. */
 const MAX_COMPOSE = 3
 
-/** A tile in the reading pane: the open message, or a compose by its id. */
-type TileOwner = 'message' | number
+/** A tile in the reading pane: the open message, a dropped message ("m:" and a number),
+ * or a compose by its id. */
+type TileOwner = 'message' | number | `m:${string}`
+
+/** Where a row being dragged would open, while it is over the reading area. */
+const INCOMING_TILE: TileOwner = 'm:incoming'
+
+/** A message dropped beside the open one. */
+interface MessageTile {
+  id: `m:${string}`
+  /** Its view's React key, traded with the open message's when it is focused. */
+  slot: string
+  /** The message, its folder and the folder's UIDVALIDITY when it was opened. */
+  row: ListRow
+  /** Moved or deleted (here or elsewhere): the tile says so until closed. */
+  gone: boolean
+}
+
+/** What a tile's bar does with a drag: viewport points, as `carryHandlers` takes them. */
+interface TileCarry {
+  onStart: (x: number, y: number) => void
+  onMove: (x: number, y: number) => void
+  onEnd: (x: number, y: number) => void
+  /** Esc, the window losing focus or the pointer taken away: the tile goes back. */
+  onCancel: () => void
+}
+
+/** How far the pointer moves before a press on a tile's bar is a drag, not a click. */
+const DRAG_THRESHOLD = 4
+
+/** What in a bar is a control, not empty space to grab it by. */
+const BAR_CONTROL = 'button, a, input, [role="button"], [tabindex]'
+
+/** The bar of the message view in `slot`, if (`target`) is its empty space. The toolbar
+ * marks itself; its parent is the whole bar, padding included, so that counts too. */
+function barHandleAt(slot: HTMLElement | null, target: EventTarget): HTMLElement | null {
+  if (slot === null || !(target instanceof Element)) return null
+  const bar = slot.querySelector('[data-pane-toolbar]')?.parentElement ?? null
+  if (bar === null || !bar.contains(target)) return null
+  const control = target.closest(BAR_CONTROL)
+  return control !== null && bar.contains(control) ? null : bar
+}
+
+/** A tile's bar shows it can be grabbed, on its empty space only: the controls keep the
+ * plain cursor (a disabled one keeps its own). */
+const GRAB_BAR = [
+  '[&_:is([data-pane-toolbar],:has(>[data-pane-toolbar]))]:cursor-grab',
+  '[&_:is([data-pane-toolbar],:has(>[data-pane-toolbar]))]:active:cursor-grabbing',
+  '[&_:has(>[data-pane-toolbar])]:touch-none [&_:has(>[data-pane-toolbar])]:select-none',
+  '[&_[data-pane-toolbar]_:is(button,a,input,[role=button],[tabindex]):not([aria-disabled=true])]:cursor-default',
+].join(' ')
+
+/** One message view in the reading pane, laid out as a tile or filling the pane. */
+function MessageSlot({
+  rect,
+  tiled,
+  animate,
+  hidden,
+  inUse = false,
+  ghost = false,
+  carry,
+  owner,
+  onActivate,
+  children,
+}: {
+  rect: Rect | null
+  tiled: boolean
+  animate: boolean
+  hidden: boolean
+  /** The message the shortcuts act on, among several: marked like its row in the list. */
+  inUse?: boolean
+  /** Being carried: a translucent ghost following the pointer. */
+  ghost?: boolean
+  /** Set while it can be carried by its bar's empty space, as a compose by its title bar. */
+  carry?: TileCarry
+  owner?: TileOwner
+  /** Focus or a press inside: this tile becomes the one in use. */
+  onActivate?: (owner: TileOwner) => void
+  children: React.ReactNode
+}) {
+  const ref = useRef<HTMLDivElement>(null)
+  const drag = useRef<{
+    x: number
+    y: number
+    moved: boolean
+    bar: HTMLElement
+    pointerId: number
+    // Ends the drag's other exits once the press has become a drag.
+    stop: (() => void) | null
+  } | null>(null)
+  useTileMotion(ref, rect, animate, tiled)
+  const activate = onActivate === undefined || owner === undefined ? undefined : () => onActivate(owner)
+  return (
+    <div
+      ref={ref}
+      style={tiled && rect !== null ? { position: 'absolute', ...rect, zIndex: ghost ? 2000 : undefined } : undefined}
+      onPointerDownCapture={(event) => {
+        // A press on the bar's empty space may be a move, which leaves the address alone;
+        // it makes the tile the one in use only if it ends as a click.
+        if (carry === undefined || barHandleAt(ref.current, event.target) === null) activate?.()
+      }}
+      onFocusCapture={activate}
+      onPointerDown={(event) => {
+        if (carry === undefined || event.button !== 0) return
+        const bar = barHandleAt(ref.current, event.target)
+        if (bar === null) return
+        drag.current = { x: event.clientX, y: event.clientY, moved: false, bar, pointerId: event.pointerId, stop: null }
+        bar.setPointerCapture(event.pointerId)
+      }}
+      onPointerMove={(event) => {
+        const start = drag.current
+        if (start === null || carry === undefined) return
+        if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_THRESHOLD) return
+        if (!start.moved) {
+          start.moved = true
+          carry.onStart(start.x, start.y)
+          // The open HTML mail's frame would swallow the pointer once it is crossed.
+          document.body.classList.add('[&_iframe]:pointer-events-none')
+          const cancel = carry.onCancel
+          // Esc, the window losing focus or the pointer being taken away puts the tile back.
+          start.stop = whileDragging(() => {
+            if (drag.current !== start) return
+            drag.current = null
+            if (start.bar.hasPointerCapture(start.pointerId)) start.bar.releasePointerCapture(start.pointerId)
+            document.body.classList.remove('[&_iframe]:pointer-events-none')
+            cancel()
+          })
+        }
+        carry.onMove(event.clientX, event.clientY)
+      }}
+      onPointerUp={(event) => {
+        const start = drag.current
+        drag.current = null
+        if (start === null) return
+        // Before releasing the capture: losing it is one of the ways a drag is abandoned.
+        start.stop?.()
+        if (start.bar.hasPointerCapture(event.pointerId)) start.bar.releasePointerCapture(event.pointerId)
+        if (!start.moved) {
+          activate?.()
+          return
+        }
+        document.body.classList.remove('[&_iframe]:pointer-events-none')
+        carry?.onEnd(event.clientX, event.clientY)
+      }}
+      onPointerCancel={() => {
+        // Taken away before it became a drag: nothing to put back. A drag has its own exit.
+        if (drag.current !== null && !drag.current.moved) drag.current = null
+      }}
+      className={cn(
+        'min-h-0 flex-1',
+        hidden && 'hidden',
+        // Only a tile has a border: a clear one around the full pane would push its bar
+        // 1 px below the list's.
+        tiled && 'overflow-hidden rounded-lg border',
+        inUse && 'border-(--selection-bar)',
+        carry !== undefined && GRAB_BAR,
+        ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
+      )}
+    >
+      {children}
+    </div>
+  )
+}
 
 /** The gap between tiles in the reading pane. */
 const TILE_GAP = 8

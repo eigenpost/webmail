@@ -159,5 +159,11 @@
   "shell.mailbox.messageNotFound": "Messaggio non trovato",
   "shell.mailbox.draftNotSaved": "Bozza non salvata",
   "shell.mailbox.serverUnreachable": "Server non raggiungibile",
-  "shell.mailbox.messageNotLoaded": "Messaggio non caricato"
+  "shell.mailbox.messageNotLoaded": "Messaggio non caricato",
+  "shell.folderDialogs.hide": "Nascondi dall’elenco cartelle",
+  "shell.folderDialogs.show": "Mostra nell’elenco cartelle",
+  "shell.folderDialogs.newSubfolder": "Nuova cartella in {{folder}}",
+  "shell.folderDialogs.newSubfolderMenu": "Nuova sottocartella…",
+  "shell.folderDialogs.topLevel": "Livello principale",
+  "shell.tiles.full": "Chiudi prima un riquadro"
 }

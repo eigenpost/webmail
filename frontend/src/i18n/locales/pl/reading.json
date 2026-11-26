@@ -106,5 +106,6 @@
   "reading.conversationView.notRestored_many": "Nie przywrócono: {{count}}",
   "reading.conversationView.notRestored_other": "Nie przywrócono: {{count}}",
   "reading.conversationView.unread": "Nieprzeczytane",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "Otwórz w nowym oknie"
 }

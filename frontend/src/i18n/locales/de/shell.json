@@ -152,5 +152,11 @@
   "shell.mailbox.messageNotFound": "Nachricht nicht gefunden",
   "shell.mailbox.draftNotSaved": "Entwurf nicht gespeichert",
   "shell.mailbox.serverUnreachable": "Server nicht erreichbar",
-  "shell.mailbox.messageNotLoaded": "Nachricht nicht geladen"
+  "shell.mailbox.messageNotLoaded": "Nachricht nicht geladen",
+  "shell.folderDialogs.hide": "In Ordnerliste ausblenden",
+  "shell.folderDialogs.show": "In Ordnerliste anzeigen",
+  "shell.folderDialogs.newSubfolder": "Neuer Ordner in {{folder}}",
+  "shell.folderDialogs.newSubfolderMenu": "Neuer Unterordner…",
+  "shell.folderDialogs.topLevel": "Oberste Ebene",
+  "shell.tiles.full": "Schließen Sie zuerst eine Kachel"
 }

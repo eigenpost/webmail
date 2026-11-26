@@ -19,6 +19,8 @@ export type PaneAction = {
   label: string
   icon?: ReactNode
   disabled?: boolean
+  /** Shown disabled with this reason, for an action the account can't do here. */
+  unavailableReason?: string
   destructive?: boolean
   /** A toolbar action that folds into More below its width; absent on Reply (never
    * folds) and on actions that live in More. */
@@ -36,7 +38,7 @@ export function paneCommand(
   label: string,
   icon: ReactNode,
   onSelect: () => void,
-  options: { disabled?: boolean; fold?: FoldSlot; destructive?: boolean; labelled?: LabelRoom } = {},
+  options: { disabled?: boolean; unavailableReason?: string; fold?: FoldSlot; destructive?: boolean; labelled?: LabelRoom } = {},
 ): PaneAction {
   return { kind: 'command', id, label, icon, onSelect, ...options }
 }
@@ -68,14 +70,21 @@ export const MESSAGE_MENU_GROUPS = [
   ['markRead', 'markUnread', 'flag'],
   ['move', 'copy', 'archive', 'restore', 'spam'],
   ['delete'],
-  ['download', 'print', 'raw'],
+  ['openWindow', 'download', 'print', 'raw'],
 ]
 
 /** The same actions as right-click menu items, in their groups; Move becomes a submenu. */
 export function paneMenuGroups(groups: PaneAction[][]): MenuAction[][] {
   return groups.map((group) =>
     group.map((action): MenuAction => {
-      const base = { id: action.id, label: action.label, icon: action.icon, disabled: action.disabled, destructive: action.destructive }
+      const base = {
+        id: action.id,
+        label: action.label,
+        icon: action.icon,
+        disabled: action.disabled,
+        unavailableReason: action.unavailableReason,
+        destructive: action.destructive,
+      }
       if (action.kind === 'command') return { ...base, run: action.onSelect }
       return {
         ...base,

@@ -1,6 +1,7 @@
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import { MemoryRouter, Route, Routes, useLocation } from 'react-router'
-import { describe, expect, it, vi } from 'vitest'
+import { afterEach, describe, expect, it, vi } from 'vitest'
+import { installMatchMedia, type MatchMediaControl } from '@/test-utils/match-media'
 import { PersonMenu } from '@/components/person-menu'
 import { NotifyContext } from '@/context/notify-context'
 
@@ -17,13 +18,14 @@ vi.mock('@/lib/api', async () => {
 import { addContact } from '@/lib/api'
 
 function Search() {
-  return <output>{useLocation().search}</output>
+  const location = useLocation()
+  return <output>{location.pathname + location.search}</output>
 }
 
 /** Renders the person's name and returns it, the trigger for both the card and the menu. */
-function renderPerson(person: { name: string; email: string }, own = false) {
+function renderPerson(person: { name: string; email: string }, own = false, at = '/mail/a/INBOX/7') {
   render(
-    <MemoryRouter initialEntries={['/mail/a/INBOX/7']}>
+    <MemoryRouter initialEntries={[at]}>
       <NotifyContext.Provider value={() => () => undefined}>
         <Routes>
           <Route
@@ -42,8 +44,8 @@ function renderPerson(person: { name: string; email: string }, own = false) {
   return screen.getByRole('button', { name: person.name })
 }
 
-async function openCard(person: { name: string; email: string }, own = false) {
-  fireEvent.click(renderPerson(person, own))
+async function openCard(person: { name: string; email: string }, own = false, at?: string) {
+  fireEvent.click(renderPerson(person, own, at))
   return within(await screen.findByRole('dialog'))
 }
 
@@ -89,5 +91,27 @@ describe('PersonMenu', () => {
     expect(await screen.findByRole('menuitem', { name: 'Edit contact…' })).toBeInTheDocument()
     expect(screen.getByRole('menuitem', { name: 'Search this address' })).toBeInTheDocument()
     expect(screen.queryByRole('dialog')).not.toBeInTheDocument()
+  })
+
+  describe('Search this address, by layout', () => {
+    let media: MatchMediaControl | null = null
+    afterEach(() => {
+      media?.restore()
+      media = null
+    })
+
+    it('on a single pane, shows the results: the folder with the query and no message', async () => {
+      media = installMatchMedia(375)
+      const card = await openCard({ name: 'Alice', email: 'alice@example.org' }, false, '/mail/INBOX/7')
+      fireEvent.click(card.getByRole('button', { name: 'Search this address' }))
+      expect(screen.getByRole('status')).toHaveTextContent(/^\/mail\/INBOX\?q=alice%40example\.org&scope=all$/)
+    })
+
+    it('side by side, keeps the open message', async () => {
+      media = installMatchMedia(1280)
+      const card = await openCard({ name: 'Alice', email: 'alice@example.org' }, false, '/mail/INBOX/7')
+      fireEvent.click(card.getByRole('button', { name: 'Search this address' }))
+      expect(screen.getByRole('status')).toHaveTextContent(/^\/mail\/INBOX\/7\?q=alice%40example\.org&scope=all$/)
+    })
   })
 })

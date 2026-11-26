@@ -101,5 +101,6 @@
   "reading.conversationView.notRestored_many": "{{count}} de no restaurados",
   "reading.conversationView.notRestored_other": "{{count}} no restaurados",
   "reading.conversationView.unread": "No leído",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "Abrir en una ventana nueva"
 }

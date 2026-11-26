@@ -261,6 +261,12 @@ export function MessageRow({
       suppressClick.current = false
       return
     }
+    // Shift opens the row in a window of its own; Shift on the tick box is what extends a selection.
+    const inWindow = event.shiftKey ? actions.find((action) => action.id === 'openWindow') : undefined
+    if (inWindow) {
+      inWindow.run()
+      return
+    }
     const byTouch = event.detail > 0 && lastPointerType.current !== 'mouse'
     if (byTouch && selectionSize > 0) {
       onToggleSelected(rowFolder, message.uid, false)

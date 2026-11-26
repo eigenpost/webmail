@@ -108,5 +108,6 @@
   "list.errors.searchUnsupported": "Questo server di posta non supporta la ricerca.",
   "list.errors.searchFailed": "Si è verificato un errore durante la ricerca dei messaggi.",
   "list.errors.folderNotFound": "Cartella non trovata.",
-  "list.errors.loadFailed": "Si è verificato un errore durante il caricamento dei messaggi."
+  "list.errors.loadFailed": "Si è verificato un errore durante il caricamento dei messaggi.",
+  "list.actions.openInWindow": "Apri in una nuova finestra"
 }

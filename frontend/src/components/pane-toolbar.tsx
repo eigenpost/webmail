@@ -19,6 +19,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 import { FOLDS, type LabelRoom, type PaneAction } from './pane-action'
@@ -103,6 +104,13 @@ function DestinationItems({ action }: { action: Extract<PaneAction, { kind: 'fol
 
 /** An action as a More item (a folder menu as a submenu). */
 export function ActionItem({ action }: { action: PaneAction }) {
+  if (action.unavailableReason !== undefined) {
+    return (
+      <UnavailableMenuItem reason={action.unavailableReason} icon={action.icon}>
+        {action.label}
+      </UnavailableMenuItem>
+    )
+  }
   if (action.kind === 'folders') {
     return (
       <DropdownMenuSub>
@@ -131,6 +139,10 @@ export function ActionItem({ action }: { action: PaneAction }) {
 export interface PaneToolbarProps {
   /** Back to the list (one pane at a time). */
   onBack?: () => void
+  /** Back's name, when it goes somewhere other than the list. */
+  backLabel?: string
+  /** Previous, Next and the position; off where there is no list to step through. */
+  showNavigation?: boolean
   onPrevious?: () => void
   onNext?: () => void
   hasPrevious?: boolean
@@ -151,6 +163,8 @@ export interface PaneToolbarProps {
 
 export function PaneToolbar({
   onBack,
+  backLabel,
+  showNavigation = true,
   onPrevious,
   onNext,
   hasPrevious,
@@ -185,6 +199,24 @@ export function PaneToolbar({
   function actionButton(action: PaneAction) {
     // Red, as in menus, only for what can't be undone (Delete forever… in Trash).
     const className = cn(action.fold && FOLDS[action.fold], action.destructive && 'text-destructive hover:text-destructive')
+    if (action.unavailableReason !== undefined) {
+      // The reason takes the tooltip's place; the label stays the accessible name.
+      return (
+        <Unavailable key={action.id} reason={action.unavailableReason}>
+          <Button
+            ref={foldingRef(action)}
+            type="button"
+            variant="ghost"
+            size="icon-sm"
+            aria-label={action.label}
+            className={cn(action.labelled && LABELLED[action.labelled].button, className)}
+          >
+            {action.icon}
+            {action.labelled && <span className={LABELLED[action.labelled].text}>{action.label}</span>}
+          </Button>
+        </Unavailable>
+      )
+    }
     if (action.kind === 'command') {
       return (
         <ToolbarIconButton
@@ -239,25 +271,28 @@ export function PaneToolbar({
   }
 
   return (
-    // Navigation on the left (Back, Previous, "N of M", Next), actions pushed right.
-    <div className="flex items-center gap-2">
+    // Navigation on the left (Back, Previous, "N of M", Next), actions pushed right. The
+    // marker lets a tiled message find its bar, whose empty space is its drag handle.
+    <div data-pane-toolbar="" className="flex items-center gap-2">
       <div className="flex min-w-0 items-center gap-0.5">
         {onBack && (
-          <ToolbarIconButton label={t('shell.paneToolbar.back')} onClick={onBack}>
+          <ToolbarIconButton label={backLabel ?? t('shell.paneToolbar.back')} onClick={onBack}>
             <ArrowLeftIcon className="rtl:-scale-x-100" />
           </ToolbarIconButton>
         )}
-        <div ref={navProbeRef} className={cn('flex shrink-0 items-center gap-0.5', !listSelecting && NAV_FOLDS)}>
-          <ToolbarIconButton label={t('shell.paneToolbar.previous')} onClick={onPrevious} disabled={!hasPrevious}>
-            <ChevronLeftIcon className="rtl:-scale-x-100" />
-          </ToolbarIconButton>
-          {positionLabel && (
-            <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{positionLabel}</span>
-          )}
-          <ToolbarIconButton label={t('shell.paneToolbar.next')} onClick={onNext} disabled={!hasNext}>
-            <ChevronRightIcon className="rtl:-scale-x-100" />
-          </ToolbarIconButton>
-        </div>
+        {showNavigation && (
+          <div ref={navProbeRef} className={cn('flex shrink-0 items-center gap-0.5', !listSelecting && NAV_FOLDS)}>
+            <ToolbarIconButton label={t('shell.paneToolbar.previous')} onClick={onPrevious} disabled={!hasPrevious}>
+              <ChevronLeftIcon className="rtl:-scale-x-100" />
+            </ToolbarIconButton>
+            {positionLabel && (
+              <span className="px-0.5 text-xs whitespace-nowrap text-muted-foreground tabular-nums">{positionLabel}</span>
+            )}
+            <ToolbarIconButton label={t('shell.paneToolbar.next')} onClick={onNext} disabled={!hasNext}>
+              <ChevronRightIcon className="rtl:-scale-x-100" />
+            </ToolbarIconButton>
+          </div>
+        )}
       </div>
       <div role="toolbar" aria-label={label} className="ms-auto flex shrink-0 items-center gap-0.5">
         {groups.map((group, index) => (

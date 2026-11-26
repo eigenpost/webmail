@@ -34,5 +34,6 @@
   "notices.errors.two_factor_required": "الرمز مطلوب",
   "notices.errors.uid_validity_changed": "تغيّر المجلد؛ أعد التحميل",
   "notices.errors.verification_required": "تحقّق مرة أخرى للمتابعة.",
-  "notices.errors.wrong_address": "يسجَّل الدخول إلى صندوق البريد هذا من عنوانه الخاص."
+  "notices.errors.wrong_address": "يسجَّل الدخول إلى صندوق البريد هذا من عنوانه الخاص.",
+  "notices.unavailable.noInbox": "لا يحتوي هذا الحساب على صندوق وارد"
 }

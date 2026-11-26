@@ -56,11 +56,13 @@ import { usePreference } from '@/hooks/use-preference'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { startMessagesDrag } from '@/lib/drag'
+import { whileDragging } from '@/lib/drag-cancel'
 import { useT } from '@/i18n'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { searchOf, withSearch } from '@/lib/mail-route'
+import { openMessageWindow } from '@/lib/read-window'
 import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
 import { dropFolderIfRenumbered, readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
 import {
@@ -196,6 +198,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     onSelectionSizeChanged,
     conversations = false,
     ownAddresses,
+    onRowDrag,
   },
   ref,
 ) {
@@ -1531,6 +1534,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         onComposeFrom?.(row, action)
         return
       }
+      case 'openWindow':
+        openMessageWindow(
+          { accountId, folder: rowFolder, uid: message.uid, uidValidity: uidValidityOf(rowFolder, message.uid, isSearchRow) },
+          (path) => void navigate(path),
+        )
+        return
       case 'spam': {
         const spam = spamMove(rowFolder)
         if (spam) void requestMove(message, rowFolder, spam.destFolder, spam.kind, isSearchRow)
@@ -1562,9 +1571,16 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   /** Where Spam / Not spam takes a message of `rowFolder`: Not spam to Inbox
    * in Spam, else Spam; `null` without a Spam folder (or, in Spam, without an Inbox). */
   function spamMove(rowFolder: string): { destFolder: string; kind: 'spam' | 'not_spam' } | null {
+    if (notSpamNoInbox(rowFolder)) return null
     if (spamFolder === null) return null
-    if (rowFolder === spamFolder) return inboxFolder === null ? null : { destFolder: 'INBOX', kind: 'not_spam' }
+    if (rowFolder === spamFolder) return { destFolder: 'INBOX', kind: 'not_spam' }
     return { destFolder: spamFolder, kind: 'spam' }
+  }
+
+  /** In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why,
+   * and nothing may fall back to reporting it as spam into the folder it is already in. */
+  function notSpamNoInbox(rowFolder: string): boolean {
+    return spamFolder !== null && rowFolder === spamFolder && inboxFolder === null
   }
 
   /** Shift + ↑/↓: ticks every row from the anchor (the last toggled
@@ -1690,6 +1706,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * what failed and retry. */
   async function handleBulkAction(kind: BulkActionKind, destFolder?: string) {
     if (folder === null) return
+    if ((kind === 'spam' || kind === 'not_spam') && notSpamNoInbox(folder)) return
     // Delete and Report spam with no Trash or Spam folder yet make it first, so the server
     // finds it and Undo knows where the messages went.
     if (kind === 'delete' && !specialFolders?.trash) {
@@ -1796,10 +1813,29 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const dragging = useRef<
     { kind: 'row'; message: MessageSummary; rowFolder: string; isSearchRow: boolean } | { kind: 'selection' } | null
   >(null)
+  // Ends the watch for an abandoned drag. A screenshot or app switch can swallow
+  // `dragend`, which would leave the next folder hover believing a drag is live.
+  const stopDragWatch = useRef<(() => void) | null>(null)
+  function endRowDrag() {
+    stopDragWatch.current?.()
+    stopDragWatch.current = null
+    dragging.current = null
+    onRowDrag?.(null)
+  }
   function handleRowDragStart(event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) {
     const ticked = selection.has(key)
     dragging.current = ticked ? { kind: 'selection' } : { kind: 'row', message, rowFolder, isSearchRow }
     startMessagesDrag(event, ticked ? selection.size : 1)
+    stopDragWatch.current = whileDragging(() => {
+      stopDragWatch.current = null
+      dragging.current = null
+      onRowDrag?.(null)
+    }, { native: true })
+    if (ticked) return
+    // The row as listed, with its folder's UIDVALIDITY and its conversation, so a tile
+    // opened from it acts on exactly this message.
+    const listed = listShown.find((row) => keyOf(row) === key) ?? searchResultsList.find((row) => keyOf(row) === key)
+    onRowDrag?.(listed ?? { folder: rowFolder, message })
   }
 
   /** Whether `target` takes the drag: not where it came from, and a folder mail can be
@@ -1814,7 +1850,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
    * Archive archives, anywhere else is Move; each with its question and Undo. */
   function dropOn(target: string) {
     const drag = dragging.current
-    dragging.current = null
+    endRowDrag()
     if (drag === null) return
     const trash = specialFolders?.trash
     const archive = specialFolders?.archive
@@ -1886,8 +1922,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
 
   // A right-click on a ticked row: the selection bar's actions, as one menu.
   // Report spam with no Spam folder yet: the bulk action makes it first.
-  const spamForSelection =
-    folder === null ? null : (spamMove(folder) ?? (canMakeSpamFolder ? { destFolder: '', kind: 'spam' as const } : null))
+  const spamForSelection: { destFolder: string; kind: 'spam' | 'not_spam'; unavailableReason?: string } | null =
+    folder === null
+      ? null
+      : notSpamNoInbox(folder)
+        ? { destFolder: '', kind: 'not_spam', unavailableReason: t('notices.unavailable.noInbox') }
+        : (spamMove(folder) ?? (canMakeSpamFolder ? { destFolder: '', kind: 'spam' } : null))
 
   /** Archive (Unarchive in Archive) for the ticked rows, making Archive first if needed. */
   function archiveSelection() {
@@ -1960,6 +2000,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
             label: spamForSelection.kind === 'spam' ? t('list.actions.reportSpam') : t('list.actions.notSpam'),
             icon: spamForSelection.kind === 'spam' ? <ShieldAlertIcon /> : <ShieldCheckIcon />,
             run: () => void handleBulkAction(spamForSelection.kind, spamForSelection.destFolder),
+            unavailableReason: spamForSelection.unavailableReason,
           },
         ]
       : []),
@@ -2077,14 +2118,13 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           label: folderDisplayName(candidate.name, folderRole(candidate.name, candidate.attributes)),
         }))}
         spamKind={(rowFolder) => {
+          if (notSpamNoInbox(rowFolder)) return 'not_spam_no_inbox'
           const spam = spamMove(rowFolder)
           if (spam === null) return canMakeSpamFolder ? 'spam' : null
           return spam.kind
         }}
         onRowDragStart={handleRowDragStart}
-        onRowDragEnd={() => {
-          dragging.current = null
-        }}
+        onRowDragEnd={endRowDrag}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}
         onMove={requestMove}

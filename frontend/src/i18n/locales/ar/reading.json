@@ -116,5 +116,6 @@
   "reading.conversationView.notRestored_many": "لم تُستعد {{count}} رسالة",
   "reading.conversationView.notRestored_other": "لم تُستعد {{count}} رسالة",
   "reading.conversationView.unread": "غير مقروءة",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "فتح في نافذة جديدة"
 }

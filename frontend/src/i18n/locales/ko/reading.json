@@ -91,5 +91,6 @@
   "reading.conversationView.more_other": "{{count}}개 더",
   "reading.conversationView.notRestored_other": "{{count}}개 복원되지 않음",
   "reading.conversationView.unread": "읽지 않음",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "새 창에서 열기"
 }

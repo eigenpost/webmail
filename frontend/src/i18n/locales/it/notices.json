@@ -31,5 +31,6 @@
   "notices.errors.two_factor_required": "codice richiesto",
   "notices.errors.uid_validity_changed": "cartella modificata; ricarica",
   "notices.errors.verification_required": "Verifica di nuovo per continuare.",
-  "notices.errors.wrong_address": "Questa casella accede con il proprio indirizzo."
+  "notices.errors.wrong_address": "Questa casella accede con il proprio indirizzo.",
+  "notices.unavailable.noInbox": "Questo account non ha la Posta in arrivo"
 }

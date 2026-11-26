@@ -108,5 +108,6 @@
   "list.errors.searchUnsupported": "Este servidor de e-mail não oferece suporte à pesquisa.",
   "list.errors.searchFailed": "Algo deu errado ao pesquisar suas mensagens.",
   "list.errors.folderNotFound": "Pasta não encontrada.",
-  "list.errors.loadFailed": "Algo deu errado ao carregar as mensagens."
+  "list.errors.loadFailed": "Algo deu errado ao carregar as mensagens.",
+  "list.actions.openInWindow": "Abrir em nova janela"
 }

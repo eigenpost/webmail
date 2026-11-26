@@ -96,5 +96,6 @@
   "reading.conversationView.notRestored_one": "{{count}} nicht wiederhergestellt",
   "reading.conversationView.notRestored_other": "{{count}} nicht wiederhergestellt",
   "reading.conversationView.unread": "Ungelesen",
-  "reading.print.label": "{{label}}: "
+  "reading.print.label": "{{label}}: ",
+  "reading.actions.openInWindow": "In neuem Fenster öffnen"
 }

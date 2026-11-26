@@ -403,3 +403,26 @@ Traps:
   names, list helpers) refresh when their screen re-renders, which a language change in Settings always causes.
   Arabic's font loads only for Arabic, before the switch. The "Undo" notice label must stay `notices.undo`: the
   Z shortcut matches it.
+
+## Addresses, drags and tiles (spec 036)
+
+- **Mail addresses carry no account.** `/mail/<folder>[/<uid>]` (`lib/mail-route.ts`). The account is the tab's:
+  `lib/tab-account.ts` keeps it in `sessionStorage` (inherited by tabs opened from this one) and the device's
+  last-used in `localStorage`. `MailEntry` in `App.tsx` is the one place that fetches the account list, rewrites
+  old addresses (`/mail/<accountId>/…`, recognised only when the segment is one of the person's account ids) and
+  settles the tab's account before `Mailbox` renders; `Mailbox` only ever sees the new form. UIDVALIDITY left the
+  address: the open message's is remembered per tab, so a reload of a live tab still catches a rebuilt folder.
+- **Switching accounts** goes through the session's `setActiveAccountId`, which also remembers it. Notifications
+  for another account switch the tab first.
+- **Every drag can end.** `lib/drag-cancel.ts` `whileDragging(cancel)`: Esc, window blur, the page hiding or a
+  lost pointer cancel once. Native drags (rows, folders) reset the app state `dragend` would have; pointer drags
+  (tiles) must call the returned `stop()` on `pointerup` before releasing capture, or `lostpointercapture`
+  cancels the drop. The folder list also clears drop highlights left by a message drag it never heard end.
+- **Unavailable, not hidden.** `components/unavailable.tsx` shows a control disabled with its reason;
+  `MenuAction`, the pane toolbar and the list's menus take an `unavailableReason`. A menu whose items are all
+  disabled still opens when they carry reasons. Permission-hidden items (administrator) stay hidden.
+- **One scrollbar look.** A single rule in `index.css` themes every scrollbar (`--scroll-thumb` per theme;
+  `::-webkit-scrollbar` only where `scrollbar-color` is missing). The message list scrolls a plain element, not
+  a scroll area. Mail content keeps its own.
+- **Tiles.** Messages dropped from the list on the reading area become tiles beside compose tiles, at most
+  `MAX_TILES` (4) of any kind (`lib/tiling.ts`). The address names the focused message tile.

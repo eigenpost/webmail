@@ -13,10 +13,11 @@
  * registers itself via `setSessionRefreshHandlers` so `authorizedFetch`'s silent
  * refresh-on-401 logic elsewhere in `lib/api.ts` can update this state too.
  */
-import { createContext, useEffect, useMemo, useState, type ReactNode } from 'react'
+import { createContext, useCallback, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@/lib/api'
 import { clearSignedInBrand } from '@/lib/brand'
 import { setCacheUser, wipeCaches } from '@/lib/mail-cache/db'
+import { rememberAccount, resolveAccount, setTabAccount } from '@/lib/tab-account'
 
 export type SessionState =
   | { status: 'loading' }
@@ -29,9 +30,8 @@ export type SessionState =
 
 export interface SessionContextValue {
   session: SessionState
-  /** Which account's mail is currently being viewed — UI-only selection state, per
-   * data-model.md's "Client-side derived state" note. `null` until a later phase
-   * (account list/primary-account data) initializes it. */
+  /** The account this tab shows. The address doesn't name it, so it is kept per tab
+   * (`lib/tab-account.ts`). `null` until `adoptAccounts` has seen the account list. */
   activeAccountId: string | null
   /** Transitions `session` to `authenticated` (login success, or 2FA completion). */
   setAuthenticated: (userId: string, isAdministrator: boolean, twoFactorEnabled: boolean) => void
@@ -41,9 +41,11 @@ export interface SessionContextValue {
   /** Transitions `session` to `unauthenticated` (logout, pending-token rejection, or
    * any subsequent request discovering a 401). */
   setUnauthenticated: () => void
-  /** Updates which account's mail is currently being viewed (FR-011's account
-   * switcher). */
+  /** Switches the tab to `id`, and remembers it as this device's last-used account. */
   setActiveAccountId: (id: string | null) => void
+  /** Given the person's accounts: keeps the tab's account while it is one of them, else
+   * takes the tab's saved one, the device's last-used, or `primaryId`. */
+  adoptAccounts: (accountIds: string[], primaryId: string | null) => void
   /** Updates only the `authenticated` session's `twoFactorEnabled` flag in place —
    * called by `security-settings.tsx` after a successful enroll/disable so
    * `two-factor-challenge.tsx` (via a fresh `getSession` on the next login) reflects
@@ -72,7 +74,7 @@ function endSession(setSession: (update: (previous: SessionState) => SessionStat
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [session, setSession] = useState<SessionState>({ status: 'loading' })
-  const [activeAccountId, setActiveAccountId] = useState<string | null>(null)
+  const [activeAccountId, setActiveAccountState] = useState<string | null>(null)
   // Bumped by an `unreachable` session's `retry` to run the bootstrap again.
   const [bootstrapAttempt, setBootstrapAttempt] = useState(0)
 
@@ -98,7 +100,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       onExpired: () => {
         setAccessToken(null)
         endSession(setSession)
-        setActiveAccountId(null)
+        setActiveAccountState(null)
       },
     })
 
@@ -146,6 +148,25 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     }
   }, [bootstrapAttempt])
 
+  // Stable, so effects that switch account don't run again just because the session changed.
+  const setActiveAccountId = useCallback((id: string | null) => {
+    if (id !== null) rememberAccount(id)
+    setActiveAccountState(id)
+  }, [])
+
+  // An update from the current value, so an account set by an old address in the same render isn't
+  // overwritten by a fallback computed before it.
+  const adoptAccounts = useCallback((accountIds: string[], primaryId: string | null) => {
+    setActiveAccountState((current) =>
+      current !== null && accountIds.includes(current) ? current : resolveAccount(accountIds, primaryId),
+    )
+  }, [])
+
+  // A fallback account is recorded for the tab too, so a reload or a tab opened from this one keeps it.
+  useEffect(() => {
+    if (activeAccountId !== null) setTabAccount(activeAccountId)
+  }, [activeAccountId])
+
   const value = useMemo<SessionContextValue>(
     () => ({
       session,
@@ -160,16 +181,15 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setUnauthenticated: () => {
         setAccessToken(null)
         endSession(setSession)
-        setActiveAccountId(null)
+        setActiveAccountState(null)
       },
-      setActiveAccountId: (id) => {
-        setActiveAccountId(id)
-      },
+      setActiveAccountId,
+      adoptAccounts,
       setTwoFactorEnabled: (enabled) => {
         setSession((prev) => (prev.status === 'authenticated' ? { ...prev, twoFactorEnabled: enabled } : prev))
       },
     }),
-    [session, activeAccountId],
+    [session, activeAccountId, setActiveAccountId, adoptAccounts],
   )
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>

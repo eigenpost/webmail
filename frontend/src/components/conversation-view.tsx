@@ -35,6 +35,7 @@ import {
   ArchiveRestoreIcon,
   CopyIcon,
   DownloadIcon,
+  ExternalLinkIcon,
   FileCodeIcon,
   FlagIcon,
   FlagOffIcon,
@@ -263,6 +264,13 @@ export interface ConversationViewProps {
   onClose?: () => void
   /** Rows are ticked in the list: the selection bar owns the conversation's actions. */
   listSelecting?: boolean
+  /** "Open in new window" for the open message (More) and for each card's message. */
+  onOpenInWindow?: (message: { folder: string; uid: number; uidValidity?: number }) => void
+  /** Back's name; when set, Back shows at any width (a window of its own, where Back leaves for the
+   * mailbox). */
+  backLabel?: string
+  /** Previous, Next and the position; off where there is no list to step through. */
+  showNavigation?: boolean
 }
 
 export function ConversationView({
@@ -295,6 +303,9 @@ export function ConversationView({
   onBack,
   onClose,
   listSelecting = false,
+  onOpenInWindow,
+  backLabel,
+  showNavigation = true,
 }: ConversationViewProps) {
   const anchorFolder = anchor?.folder ?? null
   const anchorUid = anchor?.uid ?? null
@@ -778,17 +789,19 @@ export function ConversationView({
 
   /** Spam / Not spam: only with a Spam folder; in Spam it is Not spam. */
   const spamFolder = junkFolderName(folders)
+  const isViewingSpam = spamFolder !== null && folder === spamFolder
+  // In Spam without an Inbox, Not spam has nowhere to go: it shows, disabled, with why.
+  const notSpamNoInbox = isViewingSpam && inboxFolderName(folders) === null
   const spamMove: { destFolder: string; kind: 'spam' | 'not_spam' } | null =
-    spamFolder === null
+    spamFolder === null || notSpamNoInbox
       ? null
-      : folder === spamFolder
-        ? inboxFolderName(folders) === null
-          ? null
-          : { destFolder: 'INBOX', kind: 'not_spam' }
+      : isViewingSpam
+        ? { destFolder: 'INBOX', kind: 'not_spam' }
         : { destFolder: spamFolder, kind: 'spam' }
 
   /** Report spam with no Spam folder makes one first. */
   async function markSpam() {
+    if (notSpamNoInbox) return
     if (spamMove) {
       await moveConversation(spamMove.destFolder, spamMove.kind)
       return
@@ -921,13 +934,17 @@ export function ConversationView({
       () => void (anyFlagged ? setFlagsOnAll([], ['\\Flagged']) : setFlagsOnAll(['\\Flagged'], [])),
       { disabled, fold: 'flag' },
     ),
-    spamMove || (folders && spamFolder === null)
+    spamMove || notSpamNoInbox || (folders && spamFolder === null)
       ? paneCommand(
           'spam',
-          spamMove?.kind === 'not_spam' ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
-          spamMove?.kind === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
+          isViewingSpam ? t('reading.actions.notSpam') : t('reading.actions.reportSpam'),
+          isViewingSpam ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
           () => void markSpam(),
-          { disabled, fold: 'spam' },
+          {
+            disabled: disabled || notSpamNoInbox,
+            unavailableReason: notSpamNoInbox ? t('notices.unavailable.noInbox') : undefined,
+            fold: 'spam',
+          },
         )
       : null,
   ].filter((action) => action !== null)
@@ -956,6 +973,15 @@ export function ConversationView({
           ],
         ]
       : []),
+    ...(onOpenInWindow && anchor !== null
+      ? [
+          [
+            paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, () =>
+              onOpenInWindow(anchor),
+            ),
+          ],
+        ]
+      : []),
   ]
 
   return (
@@ -964,7 +990,9 @@ export function ConversationView({
           the viewport's. */}
       <div className="@container flex h-pane-bar shrink-0 flex-col justify-center border-b px-3">
         <PaneToolbar
-          onBack={onBack !== undefined && singlePane ? onBack : undefined}
+          onBack={onBack !== undefined && (singlePane || backLabel !== undefined) ? onBack : undefined}
+          backLabel={backLabel}
+          showNavigation={showNavigation}
           onPrevious={onPrevious}
           onNext={onNext}
           hasPrevious={hasPrevious}
@@ -1069,6 +1097,7 @@ export function ConversationView({
                       register={registerCard}
                       composeOnLoad={key === newestExpandedKey ? composeOnLoad : undefined}
                       onComposeStarted={onComposeStarted}
+                      onOpenInWindow={onOpenInWindow && (() => onOpenInWindow(member))}
                     />
                   ) : (
                     <CollapsedCard
@@ -1181,6 +1210,7 @@ function ExpandedCard({
   register,
   composeOnLoad,
   onComposeStarted,
+  onOpenInWindow,
 }: {
   /** The only message shown: no card, since the pane already frames it. */
   flat: boolean
@@ -1201,6 +1231,7 @@ function ExpandedCard({
   /** A reply chosen on the row, started here once this card has loaded. */
   composeOnLoad?: ComposeMode
   onComposeStarted?: () => void
+  onOpenInWindow?: () => void
 }) {
   const key = memberKey(member)
   const clock = useClock()
@@ -1277,6 +1308,9 @@ function ExpandedCard({
       ...(copyAction ? [copyAction] : []),
     ],
     [
+      ...(onOpenInWindow
+        ? [paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
+        : []),
       paneCommand('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
       paneCommand('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
       paneCommand('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),

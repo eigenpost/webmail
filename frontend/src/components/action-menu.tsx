@@ -12,6 +12,7 @@ import {
   ContextMenuSeparator,
   ContextMenuTrigger,
 } from '@/components/ui/context-menu'
+import { UnavailableMenuItem } from '@/components/unavailable'
 import { DropdownMenuSub, DropdownMenuSubContent, DropdownMenuSubTrigger } from '@/components/ui/dropdown-menu'
 
 export interface MenuAction {
@@ -20,17 +21,19 @@ export interface MenuAction {
   icon?: ReactNode
   run: () => void
   disabled?: boolean
+  /** Shown disabled with this reason, for an action the account can't do here. */
+  unavailableReason?: string
   destructive?: boolean
   /** A list to pick from instead (Move): `run` is unused. */
   submenu?: { id: string; label: string; run: () => void }[]
 }
 
-/** Groups split by separators. Fewer than two actions, or none that can run now: no menu,
- * and the browser's opens. */
+/** Groups split by separators. Fewer than two actions, or none that can run now and none
+ * with a reason to read: no menu, and the browser's opens. */
 export function ActionMenu({ groups, children }: { groups: MenuAction[][]; children: ReactElement }) {
   const shown = groups.filter((group) => group.length > 0)
   const all = shown.flat()
-  if (all.length < 2 || all.every((action) => action.disabled)) return children
+  if (all.length < 2 || all.every((action) => action.disabled && action.unavailableReason === undefined)) return children
   return (
     <ContextMenu>
       <ContextMenuTrigger render={children} />
@@ -39,7 +42,11 @@ export function ActionMenu({ groups, children }: { groups: MenuAction[][]; child
           <Fragment key={group[0].id}>
             {index > 0 && <ContextMenuSeparator />}
             {group.map((action) =>
-              action.submenu ? (
+              action.unavailableReason !== undefined ? (
+                <UnavailableMenuItem key={action.id} reason={action.unavailableReason} icon={action.icon}>
+                  {action.label}
+                </UnavailableMenuItem>
+              ) : action.submenu ? (
                 <DropdownMenuSub key={action.id}>
                   <DropdownMenuSubTrigger disabled={action.disabled}>
                     {action.icon}

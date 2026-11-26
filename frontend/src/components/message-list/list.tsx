@@ -1,5 +1,5 @@
 /**
- * The scrolling list body: rows inside a `ScrollArea`, the empty/loading/error states,
+ * The scrolling list body: rows inside a plain scrolling element, the empty/loading/error states,
  * load-more and row keyboard navigation.
  *
  * - Load-more: a sentinel under the last row is watched by an IntersectionObserver
@@ -28,6 +28,7 @@ import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-type
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ExternalLinkIcon,
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
@@ -54,12 +55,12 @@ import {
   DropdownMenuSubTrigger,
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
-import { ScrollArea } from '@/components/ui/scroll-area'
 import { Skeleton } from '@/components/ui/skeleton'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
+import { UnavailableMenuItem } from '@/components/unavailable'
 import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
@@ -116,7 +117,8 @@ export interface MessageListBodyProps {
   ) => Promise<void>
   /** Flags or unflags the row's message (a swipe). */
   /** The spam action for a row in this folder, `null` when there's none. */
-  spamKind: (rowFolder: string) => 'spam' | 'not_spam' | null
+  /** `not_spam_no_inbox`: in Spam without an Inbox, Not spam shows disabled with why. */
+  spamKind: (rowFolder: string) => 'spam' | 'not_spam' | 'not_spam_no_inbox' | null
   /** A row is being dragged toward a folder in the sidebar. */
   onRowDragStart: (event: DragEvent, message: MessageSummary, rowFolder: string, isSearchRow: boolean, key: string) => void
   onRowDragEnd: () => void
@@ -317,8 +319,8 @@ export function MessageListBody({
   useEffect(() => {
     if (!viewport) return
     // Only input from the user counts, not the list's own scrolling (anchoring). The
-    // scroll area's root also holds its scrollbar.
-    const area = viewport.parentElement ?? viewport
+    // scrollbar is the element's own, so its drags land here too.
+    const area = viewport
     const onUserScroll = () => {
       revealedKey.current = selectedKeyRef.current
     }
@@ -416,8 +418,15 @@ export function MessageListBody({
     const spam = spamKind(rowFolder)
     const inTrash = trash !== undefined && rowFolder === trash
     const destinations = moveDestinations.filter((destination) => destination.value !== rowFolder)
-    // A mail client's order: answer it, mark it, file it, remove it; Select last.
+    // A mail client's order: another way to open it, answer it, mark it, file it, remove it; Select last.
     const actions: RowMenuAction[] = [
+      {
+        id: 'openWindow',
+        group: 0,
+        label: t('list.actions.openInWindow'),
+        icon: <ExternalLinkIcon className="rtl:-scale-x-100" />,
+        run: act('openWindow'),
+      },
       { id: 'reply', group: 1, label: t('list.actions.reply'), icon: <ReplyIcon className="rtl:-scale-x-100" />, run: act('reply') },
       { id: 'replyAll', group: 1, label: t('list.actions.replyAll'), icon: <ReplyAllIcon className="rtl:-scale-x-100" />, run: act('replyAll') },
       { id: 'forward', group: 1, label: t('list.actions.forward'), icon: <ForwardIcon className="rtl:-scale-x-100" />, run: act('forward') },
@@ -466,7 +475,16 @@ export function MessageListBody({
         run: act('archive'),
       })
     }
-    if (spam) {
+    if (spam === 'not_spam_no_inbox') {
+      actions.push({
+        id: 'spam',
+        group: 3,
+        label: t('list.actions.notSpam'),
+        icon: <ShieldCheckIcon />,
+        run: () => undefined,
+        unavailableReason: t('notices.unavailable.noInbox'),
+      })
+    } else if (spam) {
       actions.push({
         id: 'spam',
         group: 3,
@@ -640,11 +658,24 @@ export function MessageListBody({
 
   return (
     <>
-    <ScrollArea className="min-h-0 flex-1" viewportRef={setViewport} viewportClassName="[overflow-anchor:none]">
+    {/* A plain scroller, so its scrollbar is the themed native one every other pane has.
+        tabIndex -1 keeps it out of the Tab order: the rows carry focus, and Chrome would
+        otherwise make an empty scroller a Tab stop of its own. The browser's own anchoring is
+        off because the list anchors its rows itself. The data-slot is what tests find it by. */}
+    <div
+      ref={setViewport}
+      data-slot="scroll-area-viewport"
+      tabIndex={-1}
+      className="min-h-0 flex-1 overflow-x-hidden overflow-y-auto outline-none [overflow-anchor:none]"
+    >
       {/* On phones the floating Compose button (App.tsx: 3.5rem, 1rem above the safe
           area) sits over the list's end: room under the last row lets it scroll clear. */}
-      <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
-    </ScrollArea>
+      {/* The same nesting the old scroll area had (scroller, content, rows), which the list's
+          tests rely on. */}
+      <div className="min-w-0">
+        <div className={cn(layoutMode === 'phone' && 'pb-[calc(5.5rem+env(safe-area-inset-bottom))]')}>{body}</div>
+      </div>
+    </div>
       <DropdownMenu
         open={rowMenu !== null}
         onOpenChange={(open) => {
@@ -672,7 +703,11 @@ export function MessageListBody({
           {rowMenu?.actions.map((action, index, all) => (
             <Fragment key={action.id}>
               {index > 0 && all[index - 1].group !== action.group && <DropdownMenuSeparator />}
-              {action.submenu ? (
+              {action.unavailableReason !== undefined ? (
+                <UnavailableMenuItem reason={action.unavailableReason} icon={action.icon}>
+                  {action.label}
+                </UnavailableMenuItem>
+              ) : action.submenu ? (
                 <DropdownMenuSub>
                   <DropdownMenuSubTrigger>
                     {action.icon}

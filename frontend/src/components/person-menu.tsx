@@ -14,10 +14,11 @@ import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover
 import { useAddContact } from '@/hooks/use-add-contact'
 import { useCopyText } from '@/hooks/use-copy-text'
 import { contactsChanged, useContacts } from '@/hooks/use-contacts'
+import { useSinglePane } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
 import type { Contact } from '@/lib/api-types'
 import { formatInitials } from '@/lib/format-address'
-import { withSearch } from '@/lib/mail-route'
+import { mailPath, parseMailRoute, withSearch } from '@/lib/mail-route'
 
 export function PersonMenu({
   person,
@@ -94,6 +95,7 @@ function usePerson(person: { name: string; email: string }) {
   const copy = useCopyText()
   const navigate = useNavigate()
   const location = useLocation()
+  const singlePane = useSinglePane()
   const address = person.email.trim().toLowerCase()
   const contact = contacts.find((entry) => entry.addresses.includes(address)) ?? null
   return {
@@ -101,7 +103,14 @@ function usePerson(person: { name: string; email: string }) {
     contact,
     add: add ? () => void add({ name: person.name, email: address }) : undefined,
     copy: () => void copy(person.email),
-    search: () => navigate(location.pathname + withSearch(location.search, { query: address, scope: 'all_folders' })),
+    search: () => {
+      const query = { query: address, scope: 'all_folders' } as const
+      // A phone or tablet shows one pane, and the open message covers the results: drop it so they show.
+      // No account ids: an old address that named the account doesn't parse and keeps today's search.
+      const route = singlePane ? parseMailRoute(location.pathname, location.search, []) : null
+      if (route) navigate(mailPath(route.folder, null, query))
+      else navigate(location.pathname + withSearch(location.search, query))
+    },
   }
 }
 

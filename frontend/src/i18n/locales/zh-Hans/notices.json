@@ -29,5 +29,6 @@
   "notices.errors.two_factor_required": "需要验证码",
   "notices.errors.uid_validity_changed": "文件夹已更改，请重新加载",
   "notices.errors.verification_required": "请重新验证以继续。",
-  "notices.errors.wrong_address": "此邮箱需使用其自身地址登录。"
+  "notices.errors.wrong_address": "此邮箱需使用其自身地址登录。",
+  "notices.unavailable.noInbox": "此账户没有收件箱"
 }
