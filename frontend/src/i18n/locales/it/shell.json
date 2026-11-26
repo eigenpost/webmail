@@ -165,5 +165,6 @@
   "shell.folderDialogs.newSubfolder": "Nuova cartella in {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Nuova sottocartella…",
   "shell.folderDialogs.topLevel": "Livello principale",
-  "shell.tiles.full": "Chiudi prima un riquadro"
+  "shell.tiles.full": "Chiudi prima un riquadro",
+  "shell.shortcuts.newMessageInWindow": "Nuovo messaggio in una nuova finestra"
 }

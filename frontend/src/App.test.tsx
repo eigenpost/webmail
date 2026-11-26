@@ -72,7 +72,7 @@ function FakeSidebar({ folders, onSelectFolder, onCompose }: AppSidebarProps) {
   const { isMobile } = useSidebar()
   return (
     <nav aria-label={isMobile ? 'Sheet' : 'Rail'}>
-      <button type="button" onClick={onCompose}>
+      <button type="button" onClick={() => onCompose(false)}>
         New message
       </button>
       <SwitchToBob />

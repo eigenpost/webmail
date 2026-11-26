@@ -34,11 +34,12 @@ import { useSession } from '@/hooks/use-session'
 import { readLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl } from '@/lib/last-mail-url'
 import { mailPath, parseMailRoute, safeReturnTo } from '@/lib/mail-route'
-import { parseReadPath } from '@/lib/read-window'
+import { parseComposePath, parseReadPath } from '@/lib/read-window'
 import type { AccountListItem } from '@/lib/api-types'
 
 import { Mailbox } from '@/components/mailbox-view'
 import { MessageWindow } from '@/components/message-window'
+import { ComposeOnlyWindow } from '@/components/compose-only-window'
 
 function Loading() {
   const t = useT()
@@ -178,11 +179,30 @@ function ReadEntry() {
   return <MessageWindow accounts={accounts} accountId={accountId} folder={route.folder} uid={route.uid} />
 }
 
-/** New-mail notifications and the tab total, except in a message's own window: its tab shows
- * the subject, and the tab it came from already notifies. */
+/**
+ * `/compose` and `/compose/draft/<uid>`: compose alone in a window of its own, on the tab's account,
+ * for a new message or the draft with that UID in the account's Drafts folder. A uid that isn't one
+ * shows the inbox.
+ */
+function ComposeEntry() {
+  const location = useLocation()
+  const { accounts, error } = useEntryAccounts()
+  const accountId = useTabAccount(accounts)
+  const route = parseComposePath(location.pathname)
+
+  if (route === null) return <Navigate to="/" replace />
+  if (route.draftUid === null) return <Navigate to={mailPath('INBOX')} replace />
+  if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
+  if (accounts.length === 0) return <NoAccounts />
+  if (accountId === null) return <Loading />
+  return <ComposeOnlyWindow accounts={accounts} accountId={accountId} draftUid={route.draftUid} />
+}
+
+/** New-mail notifications and the tab total, except in a message's or compose's own window: its
+ * tab shows the subject, and the tab it came from already notifies. */
 function TabNotifier() {
   const { pathname } = useLocation()
-  if (parseReadPath(pathname) !== null) return null
+  if (parseReadPath(pathname) !== null || parseComposePath(pathname) !== null) return null
   return <Notifier />
 }
 
@@ -271,6 +291,22 @@ function App() {
                         element={
                           <ProtectedRoute>
                             <ReadEntry />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/compose"
+                        element={
+                          <ProtectedRoute>
+                            <ComposeEntry />
+                          </ProtectedRoute>
+                        }
+                      />
+                      <Route
+                        path="/compose/draft/:uid"
+                        element={
+                          <ProtectedRoute>
+                            <ComposeEntry />
                           </ProtectedRoute>
                         }
                       />

@@ -43,6 +43,7 @@ const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
     title: 'shell.shortcuts.write',
     shortcuts: [
       { keys: [{ legend: 'C' }], action: 'shell.shortcuts.newMessage' },
+      { keys: [{ legend: 'Shift' }, { legend: 'C' }], separate: true, action: 'shell.shortcuts.newMessageInWindow' },
       { keys: [{ legend: 'R' }], action: 'shell.shortcuts.reply' },
       { keys: [{ legend: 'A' }], action: 'shell.shortcuts.replyAll' },
       { keys: [{ legend: 'F' }], action: 'shell.shortcuts.forward' },

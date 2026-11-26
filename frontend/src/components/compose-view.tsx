@@ -204,6 +204,8 @@ export interface ComposeHandle {
   draftUid: () => number | undefined
   /** Every UID its draft has had, the latest included. */
   draftUids: () => number[]
+  /** The account the saved draft is in, if any: From can move it to another. */
+  draftAccount: () => string | undefined
 }
 
 const SAVE_STATUS: Partial<Record<string, TranslationKey>> = {
@@ -748,7 +750,12 @@ export function ComposeView({
     ]
   }
 
-  useImperativeHandle(ref, () => ({ flush: autosave.flush, draftUid: autosave.draftUid, draftUids: autosave.draftUids }))
+  useImperativeHandle(ref, () => ({
+    flush: autosave.flush,
+    draftUid: autosave.draftUid,
+    draftUids: autosave.draftUids,
+    draftAccount: autosave.draftAccount,
+  }))
 
   function handleAttachClick() {
     fileInputRef.current?.click()

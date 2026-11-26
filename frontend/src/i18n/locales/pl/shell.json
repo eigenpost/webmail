@@ -172,5 +172,6 @@
   "shell.folderDialogs.newSubfolder": "Nowy folder w: {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Nowy podfolder…",
   "shell.folderDialogs.topLevel": "Najwyższy poziom",
-  "shell.tiles.full": "Najpierw zamknij jeden kafelek"
+  "shell.tiles.full": "Najpierw zamknij jeden kafelek",
+  "shell.shortcuts.newMessageInWindow": "Nowa wiadomość w nowym oknie"
 }

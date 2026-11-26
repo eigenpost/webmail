@@ -74,7 +74,12 @@ import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail
 import { mailPath, type MailRoute } from '@/lib/mail-route'
 import { rememberAccount } from '@/lib/tab-account'
 import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
-import { openMessageWindow } from '@/lib/read-window'
+import {
+  openDraftComposeWindow,
+  openMessageWindow,
+  openNewComposeWindow,
+  openPendingComposeWindow,
+} from '@/lib/read-window'
 import { readCachedRow } from '@/lib/mail-cache/store'
 import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
@@ -1150,8 +1155,50 @@ function MailboxView({
     setSessions((prev) => [...prev, session])
   }
 
-  function handleCompose() {
+  /** Compose, or with `inNewWindow` (Shift) a new message in a window of its own. */
+  function handleCompose(inNewWindow = false) {
+    if (inNewWindow) {
+      openNewComposeWindow(accountId, (path) => {
+        // Blocked: this tab goes there, once the composes open here are in Drafts.
+        void flushAllCompose().then((saved) => {
+          if (saved) void navigate(path)
+          else notify({ tone: 'danger', text: draftNotSaved() })
+        })
+      })
+      return
+    }
     guardDraft(() => openCompose(undefined))
+  }
+
+  /**
+   * Moves compose `id` into a browser window of its own: its draft is saved, the window shows it, and
+   * only then does the tile close, the draft kept. A failed save shows why and keeps the tile, and so
+   * does a blocked window.
+   */
+  function moveComposeToWindow(id: number) {
+    const handle = composeHandles.current.get(id)
+    if (handle === undefined) return
+    const uid = handle.draftUid()
+    if (!dirtyCompose.has(id) && uid !== undefined) {
+      if (openDraftComposeWindow(handle.draftAccount() ?? accountId, uid)) closeSession(id)
+      return
+    }
+    // The window opens now, while the click still allows one; saving can take longer than that. Its
+    // name is new each time, so it never finds a window already in use.
+    const pending = openPendingComposeWindow(`imapio-compose-${encodeURIComponent(accountId)}-moving-${Date.now()}`)
+    if (pending === null) return
+    void handle.flush().then((saved) => {
+      const savedUid = handle.draftUid()
+      if (!saved) {
+        pending.cancel()
+        notify({ tone: 'danger', text: draftNotSaved() })
+        return
+      }
+      // Nothing worth keeping saves no draft: the window starts a new message instead. A window closed
+      // while the draft saved leaves the tile where it is.
+      const shown = savedUid === undefined ? pending.showNew() : pending.show(handle.draftAccount() ?? accountId, savedUid)
+      if (shown) closeSession(id)
+    })
   }
 
   function handleReply(initialValues: ComposeInitialValues) {
@@ -1907,7 +1954,8 @@ function MailboxView({
   const undoKey = useUndoKey()
   useEffect(() => undoKey?.registerUndoKey(), [undoKey])
   useGlobalShortcuts({
-    onCompose: handleCompose,
+    onCompose: () => handleCompose(),
+    onComposeInNewWindow: () => handleCompose(true),
     onReply: messageShown ? () => messageViewRef.current?.reply() : undefined,
     onReplyAll: messageShown ? () => messageViewRef.current?.replyAll() : undefined,
     onForward: messageShown ? () => messageViewRef.current?.forward() : undefined,
@@ -2305,6 +2353,7 @@ function MailboxView({
                     onRestore={() => focusCompose(session.id)}
                     onToggleMaximise={() => updateSession(session.id, { maximised: !session.maximised })}
                     onClose={() => requestCloseSession(session.id)}
+                    onOpenInWindow={() => moveComposeToWindow(session.id)}
                     onDragStart={sessionCarry.onStart}
                     onDragMove={sessionCarry.onMove}
                     onDragEnd={sessionCarry.onEnd}
@@ -2360,7 +2409,7 @@ function MailboxView({
                   <Button
                     type="button"
                     size="icon"
-                    onClick={handleCompose}
+                    onClick={(event) => handleCompose(event.shiftKey)}
                     aria-label={t('shell.mailbox.compose')}
                     className="fixed end-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
                   />

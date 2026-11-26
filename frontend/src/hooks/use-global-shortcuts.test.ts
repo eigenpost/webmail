@@ -10,6 +10,7 @@ type Handlers = Record<keyof GlobalShortcutHandlers, Mock>
 function handlers(): Handlers {
   return {
     onCompose: vi.fn(),
+    onComposeInNewWindow: vi.fn(),
     onReply: vi.fn(),
     onReplyAll: vi.fn(),
     onForward: vi.fn(),

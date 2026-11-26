@@ -158,5 +158,6 @@
   "shell.folderDialogs.newSubfolder": "Yeni klasör, konum: {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Yeni alt klasör…",
   "shell.folderDialogs.topLevel": "En üst düzey",
-  "shell.tiles.full": "Önce bir kutucuğu kapatın"
+  "shell.tiles.full": "Önce bir kutucuğu kapatın",
+  "shell.shortcuts.newMessageInWindow": "Yeni pencerede yeni ileti"
 }

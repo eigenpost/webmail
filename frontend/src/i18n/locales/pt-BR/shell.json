@@ -165,5 +165,6 @@
   "shell.folderDialogs.newSubfolder": "Nova pasta em {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Nova subpasta…",
   "shell.folderDialogs.topLevel": "Nível superior",
-  "shell.tiles.full": "Feche um bloco primeiro"
+  "shell.tiles.full": "Feche um bloco primeiro",
+  "shell.shortcuts.newMessageInWindow": "Nova mensagem em nova janela"
 }

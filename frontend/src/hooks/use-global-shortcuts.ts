@@ -6,6 +6,8 @@ import { usePreference } from '@/hooks/use-preference'
 export interface GlobalShortcutHandlers {
   /** `c` */
   onCompose?: () => void
+  /** Shift + `c`: a new message in a window of its own */
+  onComposeInNewWindow?: () => void
   /** `r` */
   onReply?: () => void
   /** `a` */
@@ -100,7 +102,7 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
     // Shift + `/` by physical key, so it works on any layout; `?` covers layouts where it
     // sits elsewhere.
     const showShortcuts = (event.code === 'Slash' && event.shiftKey) || event.key === '?'
-    const action = showShortcuts ? handlers.onShowShortcuts : letterAction(handlers, event.key)
+    const action = showShortcuts ? handlers.onShowShortcuts : letterAction(handlers, event.key, event.shiftKey)
     if (!action) return
     // `/` would otherwise be typed into the field it focuses (or start Find in Firefox).
     event.preventDefault()
@@ -120,10 +122,13 @@ export function useGlobalShortcuts(handlers: GlobalShortcutHandlers) {
 /** What the overlay check saw for each key press, taken in the capture phase. */
 const overlayOpenAtKeyDown = new WeakMap<KeyboardEvent, boolean>()
 
-function letterAction(handlers: GlobalShortcutHandlers, key: string): (() => void) | undefined {
+function letterAction(handlers: GlobalShortcutHandlers, key: string, shift: boolean): (() => void) | undefined {
   switch (key) {
     case 'c':
       return handlers.onCompose
+    case 'C':
+      // Caps Lock alone makes `C` too; only Shift asks for the window.
+      return shift ? handlers.onComposeInNewWindow : undefined
     case 'r':
       return handlers.onReply
     case 'a':
