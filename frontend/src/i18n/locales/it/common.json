@@ -6,7 +6,6 @@
   "common.save": "Salva",
   "common.close": "Chiudi",
   "common.delete": "Elimina",
-  "common.retry": "Riprova",
   "common.messages_one": "{{count}} messaggio",
   "common.messages_many": "{{count}} di messaggi",
   "common.messages_other": "{{count}} messaggi",

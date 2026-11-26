@@ -80,6 +80,21 @@ describe('MessageHeader (spec 019 R6)', () => {
     ).toBeInTheDocument()
   })
 
+  // A name in another script keeps its own direction without reordering the sentence around it.
+  it.each<[string, HeaderAddress[], string]>([
+    ['one recipient', [bob], 'to Bob'],
+    ['several', [bob, alice], 'to Bob, +1'],
+  ])('isolates the name in "to …" in a <bdi>: %s', (_case, to, summary) => {
+    renderHeader({ to })
+    const name = screen.getByText('Bob', { selector: 'bdi' })
+    expect(name.parentElement).toHaveTextContent(summary, { normalizeWhitespace: true })
+  })
+
+  it('lets the sender name take its own direction', () => {
+    renderHeader()
+    expect(screen.getByText('Alice')).toHaveAttribute('dir', 'auto')
+  })
+
   it('expands to the full From, To and Cc, one person a line', () => {
     renderHeader({ to: [me], cc: [bob, carol] })
     const toggle = screen.getByRole('button', { expanded: false })

@@ -6,7 +6,6 @@
   "common.save": "保存",
   "common.close": "閉じる",
   "common.delete": "削除",
-  "common.retry": "再試行",
   "common.messages_other": "{{count}}件のメッセージ",
   "common.date.today": "今日 {{time}}",
   "common.date.yesterday": "昨日 {{time}}",

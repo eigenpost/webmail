@@ -1,0 +1,27 @@
+{
+  "flagged": [
+    ["ml-2", "ms-2"],
+    ["pr-4", "pe-4"],
+    ["md:pl-4", "md:ps-4"],
+    ["hover:md:mr-px", "hover:md:me-px"],
+    ["-ml-1", "-ms-1"],
+    ["!pl-3", "!ps-3"],
+    ["scroll-ml-2", "scroll-ms-2"],
+    ["left-0", "start-0"],
+    ["right-[3px]", "end-[3px]"],
+    ["text-left", "text-start"],
+    ["text-right", "text-end"],
+    ["float-left", "float-start"],
+    ["border-r", "border-e"],
+    ["border-l-2", "border-s-2"],
+    ["rounded-tl-md", "rounded-ss-md"],
+    ["rounded-r", "rounded-e"],
+    ["slide-in-from-right-2", "slide-in-from-end-2"]
+  ],
+  "centring": ["left-1/2"],
+  "popupSide": ["data-[side=left]:slide-in-from-right-2", "data-[side=right]:-ml-1"],
+  "logical": ["ms-2", "pe-4", "md:ps-4", "start-0", "text-start", "border-e", "rounded-s-md"],
+  "unrelated": ["mx-2", "px-4", "text-lg", "border", "rounded-md", "leftover", "[margin-left:2px]"],
+  "literal": "flex ml-2  ms-2 text-left left-1/2",
+  "template": "border-r "
+}

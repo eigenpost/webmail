@@ -2598,6 +2598,12 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
       expect(screen.getByText('Body.')).toHaveClass('text-[0.9375rem]', 'max-w-[72ch]')
     })
 
+    // A plain body reads in its own direction, not the interface's.
+    it('gives plain text its own direction', async () => {
+      await renderView()
+      expect(screen.getByText('Body.')).toHaveAttribute('dir', 'auto')
+    })
+
     it('puts "N of M" with Back and Previous/Next, before the actions', async () => {
       media = installMatchMedia(820)
       await renderView({ onBack: vi.fn() })

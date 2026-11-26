@@ -138,10 +138,12 @@ build-frontend:
 test: test-backend test-frontend
 
 test-backend:
+	cd backend && go run ./cmd/i18ncheck
 	cd backend && go test -race ./...
 
 # timeout: a test stuck in a synchronous render loop blocks vitest's own timeout.
 test-frontend:
+	cd frontend && node scripts/i18n-check.ts --complete
 	cd frontend && timeout 600 pnpm exec vitest run
 
 # Runs in backend/compose.test.yaml's own network and always tears it down.

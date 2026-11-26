@@ -6,7 +6,6 @@
   "common.save": "저장",
   "common.close": "닫기",
   "common.delete": "삭제",
-  "common.retry": "다시 시도",
   "common.messages_other": "메시지 {{count}}개",
   "common.date.today": "오늘 {{time}}",
   "common.date.yesterday": "어제 {{time}}",

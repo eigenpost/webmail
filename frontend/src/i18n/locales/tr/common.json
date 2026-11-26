@@ -6,7 +6,6 @@
   "common.save": "Kaydet",
   "common.close": "Kapat",
   "common.delete": "Sil",
-  "common.retry": "Yeniden deneyin",
   "common.messages_one": "{{count}} ileti",
   "common.messages_other": "{{count}} ileti",
   "common.date.today": "Bugün {{time}}",

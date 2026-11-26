@@ -6,7 +6,6 @@
   "common.save": "保存",
   "common.close": "关闭",
   "common.delete": "删除",
-  "common.retry": "重试",
   "common.messages_other": "{{count}} 封邮件",
   "common.date.today": "今天 {{time}}",
   "common.date.yesterday": "昨天 {{time}}",
