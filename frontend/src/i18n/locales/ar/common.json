@@ -1,0 +1,20 @@
+{
+  "common.language.name": "العربية",
+  "common.loading": "جارٍ التحميل…",
+  "common.noAccounts": "لا توجد حسابات",
+  "common.cancel": "إلغاء",
+  "common.save": "حفظ",
+  "common.close": "إغلاق",
+  "common.delete": "حذف",
+  "common.retry": "إعادة المحاولة",
+  "common.messages_zero": "لا رسائل",
+  "common.messages_one": "رسالة واحدة",
+  "common.messages_two": "رسالتان",
+  "common.messages_few": "{{count}} رسائل",
+  "common.messages_many": "{{count}} رسالة",
+  "common.messages_other": "{{count}} رسالة",
+  "common.date.today": "اليوم {{time}}",
+  "common.date.yesterday": "أمس {{time}}",
+  "common.date.weekdayTime": "{{weekday}} {{time}}",
+  "common.accountsLoadFailed": "تعذّر تحميل الحسابات: {{message}}"
+}
