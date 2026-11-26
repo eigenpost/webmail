@@ -23,7 +23,7 @@
   "compose.status.sentNoCopy": "تم الإرسال، لكن لم تُحفظ نسخة في المرسلة",
   "compose.status.sentDraftKept": "تم الإرسال، لكن المسودة ما زالت في المسودات",
   "compose.status.notDelivered": "لم يتم التسليم إلى {{addresses}}",
-  "compose.status.notDeliveredMore": "لم يتم التسليم إلى {{addresses}} و{{more}} آخرين",
+  "compose.status.notDeliveredMore": "لم يتم التسليم إلى {{addresses}}، +{{more}}",
   "compose.error.serverUnreachable": "تعذّر الوصول إلى الخادم",
   "compose.error.passwordChanged": "تم تغيير كلمة المرور",
   "compose.error.noOutgoingServer": "لا يوجد خادم صادر",

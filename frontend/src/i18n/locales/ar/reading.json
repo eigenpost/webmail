@@ -26,7 +26,7 @@
   "reading.header.unknownSender": "مرسل غير معروف",
   "reading.header.me": "أنا",
   "reading.header.recipients": "إلى {{name}}",
-  "reading.header.recipientsMore": "إلى {{name}} و{{more}} آخرين",
+  "reading.header.recipientsMore": "إلى {{name}}، +{{more}}",
   "reading.header.from": "من",
   "reading.header.to": "إلى",
   "reading.header.cc": "نسخة",
