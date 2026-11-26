@@ -27,7 +27,6 @@
   "settings.choice.off": "关",
   "settings.appearance.themeAndText": "主题和文字",
   "settings.appearance.language.label": "语言",
-  "settings.appearance.language.default": "默认",
   "settings.appearance.theme.label": "主题",
   "settings.appearance.theme.description": "浅色、深色，或跟随设备。",
   "settings.appearance.theme.light": "浅色",

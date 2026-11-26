@@ -27,7 +27,6 @@
   "settings.choice.off": "No",
   "settings.appearance.themeAndText": "Tema y texto",
   "settings.appearance.language.label": "Idioma",
-  "settings.appearance.language.default": "Predeterminado",
   "settings.appearance.theme.label": "Tema",
   "settings.appearance.theme.description": "Claro, oscuro o el de tu dispositivo.",
   "settings.appearance.theme.light": "Claro",

@@ -13,5 +13,6 @@
   "common.date.today": "Oggi {{time}}",
   "common.date.yesterday": "Ieri {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
-  "common.accountsLoadFailed": "Impossibile caricare i tuoi account: {{message}}"
+  "common.accountsLoadFailed": "Impossibile caricare i tuoi account: {{message}}",
+  "common.toggleSidebar": "Mostra o nascondi la barra laterale"
 }

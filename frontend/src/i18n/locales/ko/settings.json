@@ -27,7 +27,6 @@
   "settings.choice.off": "꺼짐",
   "settings.appearance.themeAndText": "테마 및 글자",
   "settings.appearance.language.label": "언어",
-  "settings.appearance.language.default": "기본값",
   "settings.appearance.theme.label": "테마",
   "settings.appearance.theme.description": "라이트, 다크 또는 기기 설정에 따릅니다.",
   "settings.appearance.theme.light": "라이트",

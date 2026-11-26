@@ -27,7 +27,6 @@
   "settings.choice.off": "Désactivé",
   "settings.appearance.themeAndText": "Thème et texte",
   "settings.appearance.language.label": "Langue",
-  "settings.appearance.language.default": "Par défaut",
   "settings.appearance.theme.label": "Thème",
   "settings.appearance.theme.description": "Clair, sombre ou selon votre appareil.",
   "settings.appearance.theme.light": "Clair",

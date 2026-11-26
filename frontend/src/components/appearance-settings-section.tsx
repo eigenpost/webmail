@@ -14,7 +14,7 @@ import { formatCompactTimestamp } from '@/lib/format-date'
 import { preferenceOf } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
 import { brand } from '@/lib/brand'
-import { languages, useT } from '@/i18n'
+import { getLanguage, languages, useT } from '@/i18n'
 
 const THEMES: Array<Choice<'theme'>> = [
   choice('light', 'settings.appearance.theme.light'),
@@ -70,14 +70,14 @@ function sampleTime(clock: Choice<'clock'>['value']): string {
 
 /**
  * Each language by its own name, never translated, with `lang` set so a screen reader pronounces
- * it in that language. "Default" is the empty value and clears the preference: then the brand and
- * the browser decide.
+ * it in that language. Without a choice of the person's own it shows the language in use (from the
+ * address or the browser); picking one keeps it.
  */
 function LanguageSelect() {
   const t = useT()
   const { preferences, setPreference } = usePreferences()
   const id = useId()
-  const value = preferenceOf(preferences, 'language')
+  const value = preferenceOf(preferences, 'language') || getLanguage()
 
   return (
     <div className="flex flex-col gap-2">
@@ -86,22 +86,19 @@ function LanguageSelect() {
       </label>
       <Select
         value={value}
-        onValueChange={(next) => setPreference('language', next ? next : null)}
+        onValueChange={(next) => {
+          if (next) setPreference('language', next)
+        }}
       >
         <SelectTrigger id={id} className="w-full max-w-60">
           <SelectValue>
             {(code: string) => {
               const language = languages.find((l) => l.code === code)
-              return language ? (
-                <span lang={language.code}>{language.name}</span>
-              ) : (
-                t('settings.appearance.language.default')
-              )
+              return language && <span lang={language.code}>{language.name}</span>
             }}
           </SelectValue>
         </SelectTrigger>
         <SelectContent>
-          <SelectItem value="">{t('settings.appearance.language.default')}</SelectItem>
           {languages.map((language) => (
             <SelectItem key={language.code} value={language.code} lang={language.code}>
               {language.name}

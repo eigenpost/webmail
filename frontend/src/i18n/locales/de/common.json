@@ -12,5 +12,6 @@
   "common.date.today": "Heute {{time}}",
   "common.date.yesterday": "Gestern {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
-  "common.accountsLoadFailed": "Ihre Konten konnten nicht geladen werden: {{message}}"
+  "common.accountsLoadFailed": "Ihre Konten konnten nicht geladen werden: {{message}}",
+  "common.toggleSidebar": "Seitenleiste ein- oder ausblenden"
 }

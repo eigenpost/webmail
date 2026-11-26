@@ -12,5 +12,6 @@
   "common.date.today": "Bugün {{time}}",
   "common.date.yesterday": "Dün {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
-  "common.accountsLoadFailed": "Hesaplarınız yüklenemedi: {{message}}"
+  "common.accountsLoadFailed": "Hesaplarınız yüklenemedi: {{message}}",
+  "common.toggleSidebar": "Kenar çubuğunu göster veya gizle"
 }

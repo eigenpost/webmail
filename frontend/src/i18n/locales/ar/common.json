@@ -16,5 +16,6 @@
   "common.date.today": "اليوم {{time}}",
   "common.date.yesterday": "أمس {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
-  "common.accountsLoadFailed": "تعذّر تحميل الحسابات: {{message}}"
+  "common.accountsLoadFailed": "تعذّر تحميل الحسابات: {{message}}",
+  "common.toggleSidebar": "إظهار الشريط الجانبي أو إخفاؤه"
 }

@@ -27,7 +27,6 @@
   "settings.choice.off": "オフ",
   "settings.appearance.themeAndText": "テーマと文字",
   "settings.appearance.language.label": "言語",
-  "settings.appearance.language.default": "デフォルト",
   "settings.appearance.theme.label": "テーマ",
   "settings.appearance.theme.description": "ライト、ダーク、またはデバイスの設定に合わせます。",
   "settings.appearance.theme.light": "ライト",

@@ -19,6 +19,7 @@ import {
   TooltipTrigger,
 } from "@/components/ui/tooltip"
 import { PanelLeftIcon } from "lucide-react"
+import { useT } from "@/i18n"
 
 const SIDEBAR_COOKIE_NAME = "sidebar_state"
 const SIDEBAR_COOKIE_MAX_AGE = 60 * 60 * 24 * 7
@@ -253,6 +254,7 @@ function SidebarTrigger({
   onClick,
   ...props
 }: React.ComponentProps<typeof Button>) {
+  const t = useT()
   const { toggleSidebar } = useSidebar()
 
   return (
@@ -269,7 +271,7 @@ function SidebarTrigger({
       {...props}
     >
       <PanelLeftIcon className="rtl:-scale-x-100" />
-      <span className="sr-only">Toggle Sidebar</span>
+      <span className="sr-only">{t('common.toggleSidebar')}</span>
     </Button>
   )
 }

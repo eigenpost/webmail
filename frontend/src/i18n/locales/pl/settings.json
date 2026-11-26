@@ -27,7 +27,6 @@
   "settings.choice.off": "Wyłączone",
   "settings.appearance.themeAndText": "Motyw i tekst",
   "settings.appearance.language.label": "Język",
-  "settings.appearance.language.default": "Domyślny",
   "settings.appearance.theme.label": "Motyw",
   "settings.appearance.theme.description": "Jasny, ciemny lub zgodny z urządzeniem.",
   "settings.appearance.theme.light": "Jasny",

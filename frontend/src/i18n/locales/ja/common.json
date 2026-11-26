@@ -11,5 +11,6 @@
   "common.date.today": "今日 {{time}}",
   "common.date.yesterday": "昨日 {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
-  "common.accountsLoadFailed": "アカウントを読み込めませんでした: {{message}}"
+  "common.accountsLoadFailed": "アカウントを読み込めませんでした: {{message}}",
+  "common.toggleSidebar": "サイドバーの表示を切り替え"
 }
