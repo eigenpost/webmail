@@ -42,7 +42,8 @@ export interface AppSidebarProps extends React.ComponentProps<typeof Sidebar> {
   /** Messages dragged from the list onto a folder. */
   messageDrop?: FolderListProps['messageDrop']
   onSelectFolder: (folderName: string) => void
-  onCompose: () => void
+  /** Compose; Shift+click asks for it in a window of its own. */
+  onCompose: (inNewWindow: boolean) => void
 }
 
 export function AppSidebar({
@@ -77,9 +78,9 @@ export function AppSidebar({
             <SidebarMenu>
               <SidebarMenuItem>
                 <SidebarMenuButton
-                  onClick={() => {
+                  onClick={(event) => {
                     setOpenMobile(false)
-                    onCompose()
+                    onCompose(event.shiftKey)
                   }}
                   aria-label={t('shell.sidebar.compose')}
                   tooltip={{ children: t('shell.sidebar.compose'), hidden: !iconOnly }}

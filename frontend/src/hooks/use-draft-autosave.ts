@@ -258,19 +258,28 @@ export function useDraftAutosave({
     return save()
   }, [save])
 
-  // Hidden tab: save now. Leaving the page with something unsaved: the browser asks.
+  // Hidden tab: save now. Leaving the page with something unsaved: the save starts at once, so it is
+  // usually done by the time the person answers the browser's question, and the browser asks. Once
+  // saved, nothing asks, so a compose window closes freely. The page going away saves as a last try.
   useEffect(() => {
+    const unsaved = () => stateRef.current === 'dirty' || stateRef.current === 'failed'
     const onHidden = () => {
-      if (document.visibilityState === 'hidden' && (stateRef.current === 'dirty' || stateRef.current === 'failed')) void save()
+      if (document.visibilityState === 'hidden' && unsaved()) void save()
     }
     const onBeforeUnload = (event: BeforeUnloadEvent) => {
+      if (unsaved()) void save()
       if (['dirty', 'saving', 'failed'].includes(stateRef.current)) event.preventDefault()
+    }
+    const onPageHide = () => {
+      if (unsaved()) void save()
     }
     document.addEventListener('visibilitychange', onHidden)
     window.addEventListener('beforeunload', onBeforeUnload)
+    window.addEventListener('pagehide', onPageHide)
     return () => {
       document.removeEventListener('visibilitychange', onHidden)
       window.removeEventListener('beforeunload', onBeforeUnload)
+      window.removeEventListener('pagehide', onPageHide)
       clearTimers()
     }
   }, [save, clearTimers])

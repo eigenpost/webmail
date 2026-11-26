@@ -41,6 +41,11 @@ export function setTabAccount(id: string): void {
   write(session, TAB_KEY, id)
 }
 
+/** Sets the account of `target`, a window this tab opened and still blank, so it opens on `id`. */
+export function setTabAccountOf(target: Window, id: string): void {
+  write(() => target.sessionStorage, TAB_KEY, id)
+}
+
 /** The account used last on this device, or `null` when none is saved. */
 export function getLastAccount(): string | null {
   return read(local, LAST_KEY)

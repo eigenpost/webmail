@@ -165,5 +165,6 @@
   "shell.folderDialogs.newSubfolder": "Nueva carpeta en {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Nueva subcarpeta…",
   "shell.folderDialogs.topLevel": "Nivel superior",
-  "shell.tiles.full": "Cierra primero un mosaico"
+  "shell.tiles.full": "Cierra primero un mosaico",
+  "shell.shortcuts.newMessageInWindow": "Mensaje nuevo en una ventana nueva"
 }

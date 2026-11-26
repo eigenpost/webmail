@@ -151,5 +151,6 @@
   "shell.folderDialogs.newSubfolder": "{{folder}}에 새 폴더",
   "shell.folderDialogs.newSubfolderMenu": "새 하위 폴더…",
   "shell.folderDialogs.topLevel": "최상위",
-  "shell.tiles.full": "먼저 타일을 닫으세요"
+  "shell.tiles.full": "먼저 타일을 닫으세요",
+  "shell.shortcuts.newMessageInWindow": "새 창에서 새 메시지"
 }

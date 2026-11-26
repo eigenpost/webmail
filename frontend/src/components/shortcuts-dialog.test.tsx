@@ -42,7 +42,13 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
     const group = (name: string) => screen.getByRole('region', { name })
     // Esc's legend is "Esc", spoken "Escape".
     expect(rows(group('Move'))).toEqual(['J K → Next, previous message', 'EscEscape → Close'])
-    expect(rows(group('Write'))).toEqual(['C → New message', 'R → Reply', 'A → Reply all', 'F → Forward'])
+    expect(rows(group('Write'))).toEqual([
+      'C → New message',
+      'Shift C → New message in new window',
+      'R → Reply',
+      'A → Reply all',
+      'F → Forward',
+    ])
     // Compose's own keys.
     expect(rows(group('Compose'))).toEqual([
       'Ctrl Enter → Send',

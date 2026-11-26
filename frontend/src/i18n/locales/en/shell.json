@@ -89,6 +89,7 @@
   "shell.shortcuts.close": "Close",
   "shell.shortcuts.write": "Write",
   "shell.shortcuts.newMessage": "New message",
+  "shell.shortcuts.newMessageInWindow": "New message in new window",
   "shell.shortcuts.reply": "Reply",
   "shell.shortcuts.replyAll": "Reply all",
   "shell.shortcuts.forward": "Forward",

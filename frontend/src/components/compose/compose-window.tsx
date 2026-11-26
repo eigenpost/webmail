@@ -19,8 +19,9 @@ import { cn } from '@/lib/utils'
 import { whileDragging } from '@/lib/drag-cancel'
 import { useTileMotion } from '@/hooks/use-tile-motion'
 import type { Rect } from '@/lib/tiling'
-import { ChevronUpIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
+import { ChevronUpIcon, ExternalLinkIcon, Maximize2Icon, Minimize2Icon, MinusIcon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
+import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { useT } from '@/i18n'
 
@@ -28,9 +29,10 @@ import { useT } from '@/i18n'
 export interface ComposeChrome {
   /** Spread on the header row: a drag swaps tiles. */
   titleBarProps: React.HTMLAttributes<HTMLDivElement>
-  /** Minimise, Maximise and Close, in place of the pane's Close. */
+  /** Open in new window, Minimise, Maximise and Close, in place of the pane's Close. */
   controls: ReactNode
-  /** Minimise, Full size or Exit full size, and Close, for the title bar's right-click menu. */
+  /** Open in new window, Minimise, Full size or Exit full size, and Close, for the title bar's
+   * right-click menu. */
   windowActions: MenuAction[]
 }
 
@@ -56,6 +58,8 @@ export interface ComposeWindowProps {
   onRestore: () => void
   onToggleMaximise: () => void
   onClose: () => void
+  /** Moves this draft into a browser window of its own. */
+  onOpenInWindow?: () => void
   /** A title-bar drag began at (x, y), where the button went down, in viewport coordinates. */
   onDragStart: (x: number, y: number) => void
   /** A title-bar drag is under the pointer at (x, y), in viewport coordinates. */
@@ -100,6 +104,7 @@ export function ComposeWindow({
   onRestore,
   onToggleMaximise,
   onClose,
+  onOpenInWindow,
   onDragStart,
   onDragMove,
   onDragEnd,
@@ -169,8 +174,28 @@ export function ComposeWindow({
     },
   }
 
+  const openInWindowLabel = t('reading.actions.openInWindow')
   const controls = (
     <>
+      {onOpenInWindow && (
+        <Tooltip>
+          <TooltipTrigger
+            render={
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-sm"
+                aria-label={openInWindowLabel}
+                onClick={onOpenInWindow}
+                className="text-muted-foreground hover:text-foreground"
+              />
+            }
+          >
+            <ExternalLinkIcon className="rtl:-scale-x-100" />
+          </TooltipTrigger>
+          <TooltipContent>{openInWindowLabel}</TooltipContent>
+        </Tooltip>
+      )}
       <Button
         type="button"
         variant="ghost"
@@ -205,6 +230,9 @@ export function ComposeWindow({
   )
 
   const windowActions: MenuAction[] = [
+    ...(onOpenInWindow
+      ? [{ id: 'openInWindow', label: openInWindowLabel, icon: <ExternalLinkIcon className="rtl:-scale-x-100" />, run: onOpenInWindow }]
+      : []),
     { id: 'minimise', label: t('compose.window.minimise'), icon: <MinusIcon />, run: onMinimise },
     maximised
       ? { id: 'exitFullSize', label: t('compose.window.exitFullSize'), icon: <Minimize2Icon />, run: onToggleMaximise }

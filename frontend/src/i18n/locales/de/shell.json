@@ -158,5 +158,6 @@
   "shell.folderDialogs.newSubfolder": "Neuer Ordner in {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Neuer Unterordner…",
   "shell.folderDialogs.topLevel": "Oberste Ebene",
-  "shell.tiles.full": "Schließen Sie zuerst eine Kachel"
+  "shell.tiles.full": "Schließen Sie zuerst eine Kachel",
+  "shell.shortcuts.newMessageInWindow": "Neue Nachricht in neuem Fenster"
 }

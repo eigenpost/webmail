@@ -172,5 +172,6 @@
   "shell.folderDialogs.newSubfolder": "Новая папка в {{folder}}",
   "shell.folderDialogs.newSubfolderMenu": "Новая вложенная папка…",
   "shell.folderDialogs.topLevel": "Верхний уровень",
-  "shell.tiles.full": "Сначала закройте одну из панелей"
+  "shell.tiles.full": "Сначала закройте одну из панелей",
+  "shell.shortcuts.newMessageInWindow": "Новое письмо в новом окне"
 }
