@@ -109,6 +109,8 @@
   "list.filters.remove": "移除{{filter}}",
   "list.filters.clear": "清除",
   "list.filters.clearAll": "清除筛选",
+  "list.filters.apply": "应用",
+  "list.filters.done": "完成",
   "list.body.noMatchesFilters": "没有匹配的邮件",
-  "list.body.filtersSkipped": "部分筛选无法应用"
+  "list.body.filtersSkipped": "无法应用:{{filters}}"
 }

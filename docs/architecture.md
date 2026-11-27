@@ -558,7 +558,10 @@ The Filter button beside search narrows the list (`specs/041-mail-list-filters/c
   (`SearchQuery.Filters`, ANDed in `matchCriteria`). Paging, the all-folders cursor and the result rows
   don't change, and filters alone count as a search.
 - **When the server refuses some.** After a BAD, each filter is tried alone. The refused ones are dropped
-  and come back as `skipped`, and the list says some filters couldn't be applied.
+  and come back as `skipped`, and the list names them ("Couldn't apply: Has attachments").
+- **The panel.** It opens beside the list (Shift + F), over the reading pane, so the list it filters stays
+  in view; on a phone it's a sheet with Done. Switches, dates and size apply at once; From and To apply on
+  Enter, the ↵ button or closing, and show the ↵ while typed text is waiting. Results open with their count.
 - **Attachments are approximate.** The filter is `HEADER Content-Type "multipart/mixed"`, or
   `$HasAttachment` where the folder lists that keyword. So mail with only an inline image usually doesn't
   count, and mail with an attachment nobody sees might.

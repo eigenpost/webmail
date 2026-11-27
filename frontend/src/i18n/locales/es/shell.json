@@ -110,6 +110,7 @@
   "shell.shortcuts.undo": "Deshacer",
   "shell.shortcuts.find": "Buscar",
   "shell.shortcuts.search": "Búsqueda",
+  "shell.shortcuts.filters": "Filtros",
   "shell.paneToolbar.back": "Atrás",
   "shell.paneToolbar.previous": "Mensaje anterior",
   "shell.paneToolbar.next": "Mensaje siguiente",

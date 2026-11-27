@@ -184,6 +184,8 @@
   "list.filters.remove": "إزالة {{filter}}",
   "list.filters.clear": "مسح",
   "list.filters.clearAll": "مسح عوامل التصفية",
+  "list.filters.apply": "تطبيق",
+  "list.filters.done": "تم",
   "list.body.noMatchesFilters": "لا توجد رسائل مطابقة",
-  "list.body.filtersSkipped": "تعذر تطبيق بعض عوامل التصفية"
+  "list.body.filtersSkipped": "تعذر تطبيق: {{filters}}"
 }

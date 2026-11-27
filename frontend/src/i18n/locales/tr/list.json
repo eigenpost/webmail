@@ -124,6 +124,8 @@
   "list.filters.remove": "{{filter}} filtresini kaldır",
   "list.filters.clear": "Temizle",
   "list.filters.clearAll": "Filtreleri temizle",
+  "list.filters.apply": "Uygula",
+  "list.filters.done": "Bitti",
   "list.body.noMatchesFilters": "Eşleşen ileti yok",
-  "list.body.filtersSkipped": "Bazı filtreler uygulanamadı"
+  "list.body.filtersSkipped": "Uygulanamadı: {{filters}}"
 }

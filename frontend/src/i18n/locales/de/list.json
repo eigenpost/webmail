@@ -124,6 +124,8 @@
   "list.filters.remove": "{{filter}} entfernen",
   "list.filters.clear": "Zurücksetzen",
   "list.filters.clearAll": "Filter zurücksetzen",
+  "list.filters.apply": "Anwenden",
+  "list.filters.done": "Fertig",
   "list.body.noMatchesFilters": "Keine passenden Nachrichten",
-  "list.body.filtersSkipped": "Einige Filter konnten nicht angewendet werden"
+  "list.body.filtersSkipped": "Nicht angewendet: {{filters}}"
 }

@@ -96,6 +96,7 @@
   "shell.shortcuts.undo": "실행 취소",
   "shell.shortcuts.find": "찾기",
   "shell.shortcuts.search": "검색",
+  "shell.shortcuts.filters": "필터",
   "shell.paneToolbar.back": "뒤로",
   "shell.paneToolbar.previous": "이전 메시지",
   "shell.paneToolbar.next": "다음 메시지",

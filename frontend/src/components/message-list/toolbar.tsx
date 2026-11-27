@@ -39,7 +39,7 @@ import { useT } from '@/i18n'
 import { formatCount, formatMessages } from '@/lib/format-count'
 import { hasFilters } from '@/lib/mail-route'
 import { FilterChips } from './filter-chips'
-import { FilterPanel } from './filter-panel'
+import { FilterPanel, type FilterPanelHandle } from './filter-panel'
 import { displayFolderName } from './helpers'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
 import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@/components/unavailable'
@@ -355,6 +355,7 @@ export interface MessageListHeaderProps {
   searchQuery: string
   setSearchQuery: (value: string) => void
   searchInputRef?: Ref<HTMLInputElement>
+  filterPanelRef?: Ref<FilterPanelHandle>
   /** Escape in the search field. */
   onSearchEscape?: () => void
   trimmedSearchQuery: string
@@ -380,6 +381,7 @@ export function MessageListHeader({
   searchQuery,
   setSearchQuery,
   searchInputRef,
+  filterPanelRef,
   onSearchEscape,
   trimmedSearchQuery,
   searchScope,
@@ -494,7 +496,12 @@ export function MessageListHeader({
               </Button>
             )}
           </div>
-          <FilterPanel filters={searchFilters} onChange={setSearchFilters} unavailableReason={offlineReason} />
+          <FilterPanel
+            filters={searchFilters}
+            onChange={setSearchFilters}
+            unavailableReason={offlineReason}
+            handleRef={filterPanelRef}
+          />
         </div>
         <FilterChips filters={searchFilters} onChange={setSearchFilters} />
         {(trimmedSearchQuery !== '' || hasFilters(searchFilters)) && (

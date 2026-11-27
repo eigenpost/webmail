@@ -21,6 +21,7 @@ function handlers(): Handlers {
     onSpam: vi.fn(),
     onUndo: vi.fn(),
     onFocusSearch: vi.fn(),
+    onOpenFilters: vi.fn(),
     onShowShortcuts: vi.fn(),
     onNextMessage: vi.fn(),
     onPreviousMessage: vi.fn(),

@@ -109,6 +109,7 @@
   "shell.shortcuts.undo": "Undo",
   "shell.shortcuts.find": "Find",
   "shell.shortcuts.search": "Search",
+  "shell.shortcuts.filters": "Filters",
   "shell.paneToolbar.back": "Back",
   "shell.paneToolbar.previous": "Previous message",
   "shell.paneToolbar.next": "Next message",

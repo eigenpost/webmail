@@ -154,6 +154,8 @@
   "list.filters.remove": "Usuń: {{filter}}",
   "list.filters.clear": "Wyczyść",
   "list.filters.clearAll": "Wyczyść filtry",
+  "list.filters.apply": "Zastosuj",
+  "list.filters.done": "Gotowe",
   "list.body.noMatchesFilters": "Brak pasujących wiadomości",
-  "list.body.filtersSkipped": "Nie udało się zastosować niektórych filtrów"
+  "list.body.filtersSkipped": "Nie udało się zastosować: {{filters}}"
 }

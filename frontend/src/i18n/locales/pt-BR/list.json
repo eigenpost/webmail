@@ -139,6 +139,8 @@
   "list.filters.remove": "Remover {{filter}}",
   "list.filters.clear": "Limpar",
   "list.filters.clearAll": "Limpar filtros",
+  "list.filters.apply": "Aplicar",
+  "list.filters.done": "Concluir",
   "list.body.noMatchesFilters": "Nenhum e-mail corresponde",
-  "list.body.filtersSkipped": "Não foi possível aplicar alguns filtros"
+  "list.body.filtersSkipped": "Não foi possível aplicar: {{filters}}"
 }

@@ -114,6 +114,7 @@ import {
   Undo2Icon,
 } from 'lucide-react'
 import { MessageListBody } from './list'
+import type { FilterPanelHandle } from './filter-panel'
 import { MessageListHeader, SelectionBar } from './toolbar'
 import {
   LARGE_BULK_ACTION_THRESHOLD,
@@ -819,6 +820,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
 
   const searchInputRef = useRef<HTMLInputElement>(null)
+  const filterPanelRef = useRef<FilterPanelHandle>(null)
   /** Where focus goes when what held it is gone; a focused input opens a phone's keyboard. */
   function afterRemovalRef(): RefObject<HTMLElement | null> {
     return window.matchMedia('(pointer: coarse)').matches ? rootRef : searchInputRef
@@ -878,6 +880,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       else if (list.rows.length === 0) reloadList()
     },
     focusSearch: () => searchInputRef.current?.focus(),
+    openFilters: () => filterPanelRef.current?.open(),
     focusAfterRemoval: () => afterRemovalRef().current?.focus(),
     focusList,
     rowAction: (action, target) => {
@@ -2119,6 +2122,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           searchQuery={searchQuery}
           setSearchQuery={changeSearchQuery}
           searchInputRef={searchInputRef}
+          filterPanelRef={filterPanelRef}
           onSearchEscape={handleSearchEscape}
           trimmedSearchQuery={trimmedSearchQuery}
           searchScope={searchScope}
@@ -2148,8 +2152,6 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         searchResultsList={searchResultsList}
         searchScope={searchScope}
         trimmedSearchQuery={trimmedSearchQuery}
-        filtersActive={hasFilters(searchFilters)}
-        onClearFilters={() => changeSearchFilters(undefined)}
         searchSkipped={searchSkipped}
         selection={selection}
         activeRowKey={activeRowKey}

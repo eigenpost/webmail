@@ -2036,6 +2036,7 @@ function MailboxView({
     onSpam: online ? () => actOnMessage('spam') : undefined,
     onUndo: online && undoKey ? () => void undoKey.undoCurrent() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
+    onOpenFilters: listShown ? () => messageListRef.current?.openFilters() : undefined,
     onShowShortcuts: showShortcuts ?? undefined,
     // J/K: next/previous from anywhere on the mail screen, like the pane's arrows.
     onNextMessage: (held) => stepMessage(1, held),

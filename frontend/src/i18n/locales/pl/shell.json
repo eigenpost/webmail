@@ -117,6 +117,7 @@
   "shell.shortcuts.undo": "Cofnij",
   "shell.shortcuts.find": "Znajdź",
   "shell.shortcuts.search": "Szukaj",
+  "shell.shortcuts.filters": "Filtry",
   "shell.paneToolbar.back": "Wstecz",
   "shell.paneToolbar.previous": "Poprzednia wiadomość",
   "shell.paneToolbar.next": "Następna wiadomość",

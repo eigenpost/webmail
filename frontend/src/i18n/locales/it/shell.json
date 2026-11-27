@@ -110,6 +110,7 @@
   "shell.shortcuts.undo": "Annulla",
   "shell.shortcuts.find": "Trova",
   "shell.shortcuts.search": "Cerca",
+  "shell.shortcuts.filters": "Filtri",
   "shell.paneToolbar.back": "Indietro",
   "shell.paneToolbar.previous": "Messaggio precedente",
   "shell.paneToolbar.next": "Messaggio successivo",

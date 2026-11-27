@@ -63,7 +63,7 @@ describe('ShortcutsDialog (spec 020 R13)', () => {
       '! → Spam or not spam',
       'Z → Undo',
     ])
-    expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift / → Keyboard shortcuts'])
+    expect(rows(group('Find'))).toEqual(['/ → Search', 'Shift F → Filters', 'Shift / → Keyboard shortcuts'])
   })
 
   it('names the Esc key for screen readers', () => {

@@ -1,7 +1,7 @@
 /** The list's Filter button and the panel it opens: a popover beside the search field, or a sheet
  * from the bottom on a phone, where a popover would be cramped. */
-import { useId, useState, type KeyboardEvent } from 'react'
-import { FilterIcon } from 'lucide-react'
+import { useId, useImperativeHandle, useState, type KeyboardEvent, type Ref } from 'react'
+import { CornerDownLeftIcon, FilterIcon } from 'lucide-react'
 import type { SearchFilters } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
 import { Input } from '@/components/ui/input'
@@ -26,9 +26,15 @@ export interface FilterPanelProps {
   onChange: (next: SearchFilters | undefined) => void
   /** Set offline: the button shows unavailable with this reason. */
   unavailableReason?: string
+  /** Opens the panel from elsewhere: the keyboard shortcut. */
+  handleRef?: Ref<FilterPanelHandle>
 }
 
-export function FilterPanel({ filters, onChange, unavailableReason }: FilterPanelProps) {
+export interface FilterPanelHandle {
+  open: () => void
+}
+
+export function FilterPanel({ filters, onChange, unavailableReason, handleRef }: FilterPanelProps) {
   const t = useT()
   const phone = useLayoutMode() === 'phone'
   const [open, setOpen] = useState(false)
@@ -41,6 +47,11 @@ export function FilterPanel({ filters, onChange, unavailableReason }: FilterPane
     setDrafts({ from: filters?.from ?? '', to: filters?.to ?? '' })
     setOpen(true)
   }
+  useImperativeHandle(handleRef, () => ({
+    open: () => {
+      if (unavailableReason === undefined) openPanel()
+    },
+  }))
   function commitDrafts() {
     const from = filterText(drafts.from)
     const to = filterText(drafts.to)
@@ -87,11 +98,17 @@ export function FilterPanel({ filters, onChange, unavailableReason }: FilterPane
         {/* No tooltip: a touch screen has no hover to show it. */}
         {button(openPanel)}
         <Sheet open={open} onOpenChange={changeOpen}>
-          <SheetContent side="bottom" className="max-h-[85svh] gap-0 overflow-y-auto pb-[env(safe-area-inset-bottom)]">
+          <SheetContent side="bottom" className="max-h-[85svh] gap-0 overflow-y-auto">
             <SheetHeader className="pb-0">
               <SheetTitle>{t('list.filters.title')}</SheetTitle>
             </SheetHeader>
             <div className="p-4">{form}</div>
+            {/* Closing is what applies typed text, so the way out sits under the thumb and says so. */}
+            <div className="sticky bottom-0 mt-auto border-t bg-background p-4 pb-[max(1rem,env(safe-area-inset-bottom))]">
+              <Button type="button" className="w-full" onClick={() => changeOpen(false)}>
+                {t('list.filters.done')}
+              </Button>
+            </div>
           </SheetContent>
         </Sheet>
       </>
@@ -104,7 +121,8 @@ export function FilterPanel({ filters, onChange, unavailableReason }: FilterPane
         <TooltipTrigger render={<PopoverTrigger render={button()} />} />
         <TooltipContent>{t('list.filters.button')}</TooltipContent>
       </Tooltip>
-      <PopoverContent align="end" aria-label={t('list.filters.title')} className="w-72 p-3">
+      {/* Beside the list, over the reading pane, so the list it filters stays in view. */}
+      <PopoverContent side="inline-end" align="start" sideOffset={8} aria-label={t('list.filters.title')} className="w-72 p-3">
         {form}
       </PopoverContent>
     </Popover>
@@ -120,12 +138,17 @@ interface FilterFormProps {
 }
 
 function FilterForm({ filters, onChange, drafts, setDrafts, onCommitText }: FilterFormProps) {
+  const pending = {
+    from: (filterText(drafts.from) ?? '') !== (filters?.from ?? ''),
+    to: (filterText(drafts.to) ?? '') !== (filters?.to ?? ''),
+  }
   const t = useT()
   const id = useId()
   const choice = dateChoiceOf(filters)
-  // Custom with no day picked yet holds no filter, so the choice is kept here until one is.
+  // Custom is kept here once picked: with no day yet it holds no filter, and from a preset it
+  // starts from the preset's own days, which would otherwise read back as that preset.
   const [customPicked, setCustomPicked] = useState(false)
-  const shownChoice: DateChoice = choice === 'any' && customPicked ? 'custom' : choice
+  const shownChoice: DateChoice = customPicked ? 'custom' : choice
 
   function patch(next: Partial<SearchFilters>) {
     onChange(patchFilters(filters, next))
@@ -183,30 +206,36 @@ function FilterForm({ filters, onChange, drafts, setDrafts, onCommitText }: Filt
       </div>
 
       <div className="flex flex-col gap-3">
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-from`}>{t('list.filters.from')}</Label>
-          <Input
-            id={`${id}-from`}
-            type="text"
-            autoComplete="off"
-            maxLength={MAX_FILTER_TEXT}
-            value={drafts.from}
-            onChange={(event) => setDrafts({ ...drafts, from: event.target.value })}
-            onKeyDown={onTextKey}
-          />
-        </div>
-        <div className="flex flex-col gap-1.5">
-          <Label htmlFor={`${id}-to`}>{t('list.filters.to')}</Label>
-          <Input
-            id={`${id}-to`}
-            type="text"
-            autoComplete="off"
-            maxLength={MAX_FILTER_TEXT}
-            value={drafts.to}
-            onChange={(event) => setDrafts({ ...drafts, to: event.target.value })}
-            onKeyDown={onTextKey}
-          />
-        </div>
+        {(['from', 'to'] as const).map((field) => (
+          <div key={field} className="flex flex-col gap-1.5">
+            <Label htmlFor={`${id}-${field}`}>{t(field === 'from' ? 'list.filters.from' : 'list.filters.to')}</Label>
+            <div className="relative">
+              <Input
+                id={`${id}-${field}`}
+                type="text"
+                autoComplete="off"
+                maxLength={MAX_FILTER_TEXT}
+                value={drafts[field]}
+                onChange={(event) => setDrafts({ ...drafts, [field]: event.target.value })}
+                onKeyDown={onTextKey}
+                className={pending[field] ? 'pe-8 pointer-coarse:pe-12' : undefined}
+              />
+              {/* Typed text applies on Enter or on closing; until then this says so, and applies it. */}
+              {pending[field] && (
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="icon-xs"
+                  aria-label={t('list.filters.apply')}
+                  className="absolute top-1/2 end-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:end-0"
+                  onClick={onCommitText}
+                >
+                  <CornerDownLeftIcon className="rtl:-scale-x-100" />
+                </Button>
+              )}
+            </div>
+          </div>
+        ))}
       </div>
 
       <div className="flex flex-col gap-1.5">

@@ -139,6 +139,8 @@
   "list.filters.remove": "Quitar {{filter}}",
   "list.filters.clear": "Borrar",
   "list.filters.clearAll": "Borrar filtros",
+  "list.filters.apply": "Aplicar",
+  "list.filters.done": "Listo",
   "list.body.noMatchesFilters": "Ningún mensaje coincide",
-  "list.body.filtersSkipped": "No se pudieron aplicar algunos filtros"
+  "list.body.filtersSkipped": "No se pudo aplicar: {{filters}}"
 }

@@ -109,6 +109,8 @@
   "list.filters.remove": "{{filter}}を削除",
   "list.filters.clear": "クリア",
   "list.filters.clearAll": "フィルタをクリア",
+  "list.filters.apply": "適用",
+  "list.filters.done": "完了",
   "list.body.noMatchesFilters": "一致するメッセージはありません",
-  "list.body.filtersSkipped": "一部のフィルタを適用できませんでした"
+  "list.body.filtersSkipped": "適用できません: {{filters}}"
 }

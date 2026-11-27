@@ -109,6 +109,8 @@
   "list.filters.remove": "{{filter}} 제거",
   "list.filters.clear": "지우기",
   "list.filters.clearAll": "필터 지우기",
+  "list.filters.apply": "적용",
+  "list.filters.done": "완료",
   "list.body.noMatchesFilters": "일치하는 메일이 없습니다",
-  "list.body.filtersSkipped": "일부 필터를 적용하지 못했습니다"
+  "list.body.filtersSkipped": "적용할 수 없음: {{filters}}"
 }

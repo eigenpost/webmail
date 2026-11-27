@@ -2,6 +2,7 @@
 import { XIcon } from 'lucide-react'
 import type { SearchFilters } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useT } from '@/i18n'
 import { formatDayRange, formatShortDay } from '@/lib/format-date'
 import { hasFilters } from '@/lib/mail-route'
@@ -26,6 +27,7 @@ export function FilterChips({
   onChange: (next: SearchFilters | undefined) => void
 }) {
   const t = useT()
+  const phone = useLayoutMode() === 'phone'
   if (!hasFilters(filters)) return null
 
   const chips: Chip[] = []
@@ -47,15 +49,38 @@ export function FilterChips({
     chips.push({ key: 'size', phrase: t('list.filters.larger', { size: filters.largerMb }), remove: { largerMb: 0 } })
   }
 
+  const clear = (
+    <Button
+      type="button"
+      variant="ghost"
+      size="xs"
+      className="shrink-0 text-muted-foreground hover:text-foreground"
+      aria-label={t('list.filters.clearAll')}
+      onClick={() => onChange(undefined)}
+    >
+      {t('list.filters.clear')}
+    </Button>
+  )
+
   return (
-    <ul className="flex flex-wrap items-center gap-1.5" aria-label={t('list.filters.active')}>
+    // On a phone the chips keep to one line that scrolls sideways, with Clear held at its end,
+    // so several filters don't push the list down the screen.
+    <div className={phone ? 'flex min-w-0 items-center gap-1.5' : undefined}>
+    <ul
+      className={
+        phone
+          ? 'flex min-w-0 flex-1 items-center gap-1.5 overflow-x-auto [scrollbar-width:none]'
+          : 'flex flex-wrap items-center gap-1.5'
+      }
+      aria-label={t('list.filters.active')}
+    >
       {chips.map((chip) => {
         const [before, ...after] = chip.phrase.split(VALUE_SLOT)
         const text = chip.value === undefined ? chip.phrase : before + chip.value + after.join(chip.value)
         return (
           <li
             key={chip.key}
-            className="inline-flex h-6 max-w-full min-w-0 items-center gap-0.5 rounded-full border bg-muted/40 ps-2.5 text-xs pointer-coarse:h-9"
+            className="inline-flex h-6 max-w-full min-w-0 shrink-0 items-center gap-0.5 rounded-full border bg-muted/40 ps-2.5 text-xs pointer-coarse:h-9"
           >
             <span className="truncate" title={chip.value === undefined ? undefined : text}>
               {chip.value === undefined ? (
@@ -81,19 +106,10 @@ export function FilterChips({
           </li>
         )
       })}
-      <li>
-        <Button
-          type="button"
-          variant="ghost"
-          size="xs"
-          className="text-muted-foreground hover:text-foreground"
-          aria-label={t('list.filters.clearAll')}
-          onClick={() => onChange(undefined)}
-        >
-          {t('list.filters.clear')}
-        </Button>
-      </li>
+      {!phone && <li>{clear}</li>}
     </ul>
+    {phone && clear}
+    </div>
   )
 }
 
