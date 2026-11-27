@@ -3,6 +3,7 @@
  * refreshed after any change made here.
  */
 import { useEffect, useState } from 'react'
+import { useOffline } from '@/context/connection-context'
 import { listContacts } from '@/lib/api'
 import type { Contact, Correspondent } from '@/lib/api-types'
 
@@ -36,8 +37,10 @@ export function useContacts(enabled = true): Contact[] {
       listeners.delete(listener)
     }
   }, [])
+  // Offline there's nothing to ask; a list that failed loads again once the connection is back.
+  const offline = useOffline()
   useEffect(() => {
-    if (!enabled) return
+    if (!enabled || offline) return
     let current = true
     void load().then((loaded) => {
       if (current) setList(loaded)
@@ -45,7 +48,7 @@ export function useContacts(enabled = true): Contact[] {
     return () => {
       current = false
     }
-  }, [version, enabled])
+  }, [version, enabled, offline])
   return enabled ? list : []
 }
 

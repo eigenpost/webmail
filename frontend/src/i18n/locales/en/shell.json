@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "Back online",
   "shell.connectionBanner.offline": "You're offline",
+  "shell.connectionBanner.offlineUpdated": "You're offline · Updated {{time}}",
   "shell.connectionBanner.serverDown": "Server not responding",
   "shell.notificationOffer.allowHere": "Allow notifications here",
   "shell.notificationOffer.offer": "Get notified of new mail",

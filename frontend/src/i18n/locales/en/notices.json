@@ -31,5 +31,6 @@
   "notices.errors.uid_validity_changed": "folder changed; reload",
   "notices.errors.verification_required": "Verify again to continue.",
   "notices.errors.wrong_address": "This mailbox signs in at its own address.",
-  "notices.unavailable.noInbox": "This account has no Inbox"
+  "notices.unavailable.noInbox": "This account has no Inbox",
+  "notices.unavailable.offline": "Offline"
 }

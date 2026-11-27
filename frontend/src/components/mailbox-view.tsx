@@ -32,10 +32,11 @@ import { ConversationView } from '@/components/conversation-view'
 import { NoticeSlot } from '@/components/notice-host'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { Unavailable } from '@/components/unavailable'
 import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-handle'
 import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
-import { useConnection, useMailConnection } from '@/context/connection-context'
+import { useConnection, useMailConnection, useOfflineReason } from '@/context/connection-context'
 import { DEFAULT_NOTICE_MS, useNotify, useUndoKey } from '@/context/notify-context'
 import { MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
@@ -312,6 +313,13 @@ function MailboxView({
   // The open message as each reading-pane move started, by row key, for its Undo.
   const movedRows = useRef(new Map<string, ListRow>())
 
+  // Read when a lookup fails: offline, a message the cache can't paint isn't kept here.
+  const offlineReason = useOfflineReason()
+  const offlineRef = useRef(offlineReason !== undefined)
+  useEffect(() => {
+    offlineRef.current = offlineReason !== undefined
+  }, [offlineReason])
+
   // The message the URL names. One opened here (a row, Previous/Next) is already the
   // open one; any other (Back, Forward, a reload, a link) is looked up in the rows
   // shown, else fetched by UID. No such message, or one under another UIDVALIDITY than
@@ -347,6 +355,7 @@ function MailboxView({
     void cachedRow.then((cached) => {
       if (cancelled || answered || cached === null) return
       painted = true
+      setMissingMessage(null)
       setSelectedMessage(cached)
       selectedRef.current = cached
     })
@@ -369,9 +378,10 @@ function MailboxView({
       .catch((err: unknown) => {
         if (cancelled) return
         console.warn('Opening the message in the URL failed', err)
-        answered = true
+        // Not `answered`: offline the lookup fails before the cache is read, and the cached
+        // row should still paint over the error.
         if (isReauthRequired(err)) setListRefused(true)
-        else if (!painted) setMissingMessage(openErrorText(err))
+        else if (!painted) setMissingMessage(openErrorText(err, offlineRef.current))
       })
     return () => {
       cancelled = true
@@ -1953,18 +1963,20 @@ function MailboxView({
   // Z runs the bottom message's Undo; registered so Undo buttons show the key.
   const undoKey = useUndoKey()
   useEffect(() => undoKey?.registerUndoKey(), [undoKey])
+  // Offline, the keys for what needs the server do nothing, as their buttons do.
+  const online = offlineReason === undefined
   useGlobalShortcuts({
-    onCompose: () => handleCompose(),
-    onComposeInNewWindow: () => handleCompose(true),
-    onReply: messageShown ? () => messageViewRef.current?.reply() : undefined,
-    onReplyAll: messageShown ? () => messageViewRef.current?.replyAll() : undefined,
-    onForward: messageShown ? () => messageViewRef.current?.forward() : undefined,
-    onArchive: () => actOnMessage('archive'),
-    onDelete: () => actOnMessage('delete'),
-    onToggleRead: () => actOnMessage('toggleRead'),
+    onCompose: online ? () => handleCompose() : undefined,
+    onComposeInNewWindow: online ? () => handleCompose(true) : undefined,
+    onReply: online && messageShown ? () => messageViewRef.current?.reply() : undefined,
+    onReplyAll: online && messageShown ? () => messageViewRef.current?.replyAll() : undefined,
+    onForward: online && messageShown ? () => messageViewRef.current?.forward() : undefined,
+    onArchive: online ? () => actOnMessage('archive') : undefined,
+    onDelete: online ? () => actOnMessage('delete') : undefined,
+    onToggleRead: online ? () => actOnMessage('toggleRead') : undefined,
     onToggleSelect: () => actOnMessage('toggleSelect'),
-    onSpam: () => actOnMessage('spam'),
-    onUndo: undoKey ? () => void undoKey.undoCurrent() : undefined,
+    onSpam: online ? () => actOnMessage('spam') : undefined,
+    onUndo: online && undoKey ? () => void undoKey.undoCurrent() : undefined,
     onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
     onShowShortcuts: showShortcuts ?? undefined,
     // J/K: next/previous from anywhere on the mail screen, like the pane's arrows.
@@ -2021,7 +2033,8 @@ function MailboxView({
             onMarkAllRead: (folder) => messageListRef.current?.markAllRead(folder),
           }}
           messageDrop={{
-            accepts: (folder) => messageListRef.current?.canDropOn(folder) ?? false,
+            // Offline a move can't reach the server, so no folder takes the drop.
+            accepts: (folder) => offlineReason === undefined && (messageListRef.current?.canDropOn(folder) ?? false),
             drop: (folder) => messageListRef.current?.dropOn(folder.name),
           }}
         />
@@ -2309,7 +2322,7 @@ function MailboxView({
               )}
               {/* While a list row is dragged, one surface over the whole reading area takes
                   the drag: the mail inside a tile is its own document and would swallow it. */}
-              {rowDrag !== null && !singlePane && maximisedCompose === null && (
+              {rowDrag !== null && !singlePane && maximisedCompose === null && offlineReason === undefined && (
                 <div
                   aria-hidden="true"
                   className="absolute inset-0"
@@ -2402,7 +2415,19 @@ function MailboxView({
               })}
             </main>
           </div>
-          {floatingCompose && (
+          {floatingCompose && offlineReason !== undefined && (
+            <Unavailable reason={offlineReason}>
+              <Button
+                type="button"
+                size="icon"
+                aria-label={t('shell.mailbox.compose')}
+                className="fixed end-4 bottom-[calc(1rem+env(safe-area-inset-bottom))] z-30 size-14 rounded-full shadow-lg pointer-coarse:size-14"
+              >
+                <PenSquareIcon className="size-6" />
+              </Button>
+            </Unavailable>
+          )}
+          {floatingCompose && offlineReason === undefined && (
             <Tooltip>
               <TooltipTrigger
                 render={
@@ -2650,8 +2675,9 @@ function draftNotSaved(): string {
 }
 
 /** What the pane says when the message in the URL couldn't be looked up. */
-function openErrorText(err: unknown): string {
+function openErrorText(err: unknown, offline: boolean): string {
   if (err instanceof ApiError && err.code === 'not_found') return messageNotFound()
+  if (offline && loadFailureCode(err) === 'imap_unavailable') return t('reading.message.notAvailableOffline')
   if (err instanceof ApiError && err.code === 'imap_unavailable') return t('shell.mailbox.serverUnreachable')
   return t('shell.mailbox.messageNotLoaded')
 }

@@ -15,6 +15,7 @@ import {
 } from 'lucide-react'
 import { Checkbox as CheckboxPrimitive } from '@base-ui/react/checkbox'
 import { Button } from '@/components/ui/button'
+import { Unavailable } from '@/components/unavailable'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
@@ -318,24 +319,32 @@ export function MessageRow({
       <div ref={slideRef} className="relative bg-background transition-transform">
       {hoverActions.length > 0 && (
         <div className="absolute top-1.5 end-2 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 shadow-sm ring-1 ring-border pointer-coarse:hidden">
-          {hoverActions.map((action) => (
-            <Button
-              key={action.id}
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              tabIndex={-1}
-              title={action.label}
-              aria-label={action.label}
-              className={cn(action.destructive && 'hover:text-destructive')}
-              onClick={(event) => {
-                event.stopPropagation()
-                action.run()
-              }}
-            >
-              {action.icon}
-            </Button>
-          ))}
+          {hoverActions.map((action) =>
+            action.unavailableReason !== undefined ? (
+              <Unavailable key={action.id} reason={action.unavailableReason}>
+                <Button type="button" variant="ghost" size="icon-xs" tabIndex={-1} aria-label={action.label}>
+                  {action.icon}
+                </Button>
+              </Unavailable>
+            ) : (
+              <Button
+                key={action.id}
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                tabIndex={-1}
+                title={action.label}
+                aria-label={action.label}
+                className={cn(action.destructive && 'hover:text-destructive')}
+                onClick={(event) => {
+                  event.stopPropagation()
+                  action.run()
+                }}
+              >
+                {action.icon}
+              </Button>
+            ),
+          )}
         </div>
       )}
       {/* The card: checkbox, avatar, and text all live inside this one highlighted

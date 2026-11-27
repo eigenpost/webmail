@@ -22,6 +22,8 @@ import {
 import { formatMessageDate } from '@/lib/format-date'
 import { useClock } from '@/hooks/use-clock'
 import { t as translate, useT } from '@/i18n'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 interface RowProps {
   title: string
@@ -116,6 +118,7 @@ function PasswordRow() {
 
 function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: () => void }) {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const [next, setNext] = useState('')
   const [repeat, setRepeat] = useState('')
   const [error, setError] = useState<string | null>(null)
@@ -178,9 +181,11 @@ function NewPasswordStep({ step, onChanged }: { step: VerifiedStep; onChanged: (
           onChange={(event) => setRepeat(event.target.value)}
         />
       </div>
-      <Button type="submit" disabled={busy} className="w-full">
-        {t('settings.security.password.submit')}
-      </Button>
+      <UnavailableIf reason={offlineReason}>
+        <Button type="submit" disabled={busy} className="w-full">
+          {t('settings.security.password.submit')}
+        </Button>
+      </UnavailableIf>
     </form>
   )
 }
@@ -233,6 +238,7 @@ function RecoveryAddressRow() {
 
 function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () => void }) {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const [address, setAddress] = useState('')
   const [error, setError] = useState<string | null>(null)
   const [busy, setBusy] = useState(false)
@@ -278,9 +284,11 @@ function NewRecoveryStep({ step, onSaved }: { step: VerifiedStep; onSaved: () =>
           </p>
         )}
       </div>
-      <Button type="submit" disabled={busy} className="w-full">
-        {t('settings.security.recovery.send')}
-      </Button>
+      <UnavailableIf reason={offlineReason}>
+        <Button type="submit" disabled={busy} className="w-full">
+          {t('settings.security.recovery.send')}
+        </Button>
+      </UnavailableIf>
     </form>
   )
 }
@@ -352,6 +360,7 @@ function RecoveryCodes({ codes, onDone }: { codes: string[]; onDone: () => void 
 
 function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => void }) {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const [uri, setUri] = useState<string | null>(null)
   const [qr, setQr] = useState<string | null>(null)
   const [code, setCode] = useState('')
@@ -416,9 +425,11 @@ function EnrollStep({ step, onEnabled }: { step: VerifiedStep; onEnabled: () => 
           </p>
         )}
       </div>
-      <Button type="submit" disabled={busy} className="w-full">
-        {t('settings.security.twoFactor.turnOn')}
-      </Button>
+      <UnavailableIf reason={offlineReason}>
+        <Button type="submit" disabled={busy} className="w-full">
+          {t('settings.security.twoFactor.turnOn')}
+        </Button>
+      </UnavailableIf>
     </form>
   )
 }

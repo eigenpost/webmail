@@ -51,6 +51,7 @@ import type {
   MessageSummary,
   SearchScope,
 } from '@/lib/api-types'
+import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
@@ -256,6 +257,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // action, so a replaced, dismissed or timed-out message takes its Undo with it.
   // `closeNotice` closes this list's last message, if it still shows.
   const t = useT()
+  const offlineReason = useOfflineReason()
   const notify = useNotify()
   // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
@@ -1944,7 +1946,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     })
   }
 
-  const selectionMenu: RowMenuAction[] = [
+  const selectionMenu: RowMenuAction[] = needingServer([
     ...(readTargets.length > 0
       ? [
           {
@@ -2018,7 +2020,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
       : specialFolders
         ? [{ id: 'delete' as const, group: 3, label: t('common.delete'), icon: <Trash2Icon />, run: () => requestBulkAction('delete') }]
         : []),
-  ]
+  ], offlineReason)
 
   const selectionBar = bulkModeActive && (
     <SelectionBar

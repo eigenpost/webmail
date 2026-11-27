@@ -20,6 +20,7 @@ import { quoteBlocks } from '@/lib/quote-blocks'
 import { splitHtmlQuote, splitPlainQuote } from '@/lib/quoted-history'
 import { Button } from '@/components/ui/button'
 import { Notice } from '@/components/ui/notice'
+import { useOfflineReason } from '@/context/connection-context'
 import { Skeleton } from '@/components/ui/skeleton'
 import { cn } from '@/lib/utils'
 
@@ -242,6 +243,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
   const { state, sanitized, attachments, showRemoteBar, sender, trustingFor, openKey, showRaw, raw } = content
   const [quoteShown, setQuoteShown] = useState(false)
   const t = useT()
+  const offline = useOfflineReason() !== undefined
   const htmlSplit = useMemo(
     () => (foldQuote && sanitized !== null ? splitHtmlQuote(sanitized.html) : null),
     [foldQuote, sanitized],
@@ -278,7 +280,15 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
         </div>
       )}
 
-      {state.status === 'error' && (
+      {/* Offline, a fetch that got no answer means the message isn't kept on this device:
+          a plain state, not an error. */}
+      {state.status === 'error' && offline && state.code === 'imap_unavailable' && (
+        <div className="min-h-0 flex-1 p-3 text-sm text-muted-foreground" role="status">
+          {t('reading.message.notAvailableOffline')}
+        </div>
+      )}
+
+      {state.status === 'error' && !(offline && state.code === 'imap_unavailable') && (
         <div className="min-h-0 flex-1 p-3 text-sm text-destructive" role="alert">
           {state.code === 'imap_unavailable'
             ? t('reading.message.serverUnreachable')

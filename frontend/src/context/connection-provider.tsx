@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
+import { useCallback, useContext, useEffect, useMemo, useRef, useState, useSyncExternalStore, type ReactNode } from 'react'
 import {
   AppConnectionContext,
   bannerText,
@@ -7,6 +7,7 @@ import {
   type AppConnectionValue,
   type MailConnectionValue,
 } from '@/context/connection-context'
+import { SessionContext } from '@/context/session-context'
 import { setImapioReporter } from '@/lib/api'
 import { reconnectLiveNow } from '@/lib/event-stream'
 import { setConnectionDown } from '@/lib/mail-cache/request-activity'
@@ -26,7 +27,10 @@ function getOffline(): boolean {
 
 /** App-wide connection state. Mount once above the routes, with the banner. */
 export function ConnectionProvider({ children }: { children: ReactNode }) {
-  const offline = useSyncExternalStore(subscribeOnline, getOffline)
+  const browserOffline = useSyncExternalStore(subscribeOnline, getOffline)
+  // Read without the hook, which throws: the provider is also mounted alone in tests.
+  const session = useContext(SessionContext)?.session
+  const offline = browserOffline || (session?.status === 'authenticated' && session.offline === true)
   const [imapioDown, setImapioDown] = useState(false)
   const [mailDown, setMailDown] = useState(false)
 

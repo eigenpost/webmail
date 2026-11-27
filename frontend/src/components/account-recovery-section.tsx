@@ -33,9 +33,12 @@ import { useNotify } from '@/context/notify-context'
 import { useRecoveryActions } from '@/hooks/use-recovery-actions'
 import { adminDisableTwoFactor, ApiError } from '@/lib/api'
 import { useT } from '@/i18n'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 export function AccountRecoverySection() {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const [userId, setUserId] = useState('')
   const [busy, setBusy] = useState(false)
   const [errorMessage, setErrorMessage] = useState<string | null>(null)
@@ -101,9 +104,11 @@ export function AccountRecoverySection() {
               placeholder={t('settings.recovery.userIdPlaceholder')}
             />
           </div>
-          <Button type="submit" variant="destructive" disabled={busy || !userId.trim()}>
-            {busy ? t('settings.recovery.disabling') : t('settings.recovery.disable')}
-          </Button>
+          <UnavailableIf reason={offlineReason}>
+            <Button type="submit" variant="destructive" disabled={busy || !userId.trim()}>
+              {busy ? t('settings.recovery.disabling') : t('settings.recovery.disable')}
+            </Button>
+          </UnavailableIf>
         </form>
       </section>
 

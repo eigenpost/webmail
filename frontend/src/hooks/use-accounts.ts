@@ -72,7 +72,8 @@ export function useAccounts(): UseAccountsResult {
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        answered = true
+        // Not `answered`: offline the request fails before the cache is read, and the cached
+        // list should still paint.
         if (!loadedRef.current) setData(null)
         setError(err instanceof Error ? err : new Error(String(err)))
         setLoading(false)

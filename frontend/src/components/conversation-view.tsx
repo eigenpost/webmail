@@ -68,7 +68,8 @@ import { useMessageContent } from '@/hooks/use-message-content'
 import type { MessageViewHandle } from '@/components/message-view'
 import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
-import { MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { ActionMenu } from '@/components/action-menu'
 import { useCopyTo } from '@/hooks/use-copy-to'
 import type { ComposeMode } from '@/components/message-list/types'
@@ -331,6 +332,7 @@ export function ConversationView({
   // Results go to the bottom message; the pane's last one closes with it.
   const notify = useNotify()
   const t = useT()
+  const offlineReason = useOfflineReason()
   const undoKey = useUndoKey()
   const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
   const lastNotice = useRef<(() => void) | null>(null)
@@ -875,7 +877,9 @@ export function ConversationView({
       : anchor === null && missing !== undefined
         ? missing
         : error?.code === 'imap_unavailable'
-          ? t('reading.message.serverUnreachable')
+          ? offlineReason !== undefined
+            ? t('reading.message.notAvailableOffline')
+            : t('reading.message.serverUnreachable')
           : error?.code === 'reauth_required'
             ? t('reading.message.passwordChanged')
             : error?.code === 'not_found'
@@ -914,7 +918,7 @@ export function ConversationView({
   const disabled = actionPending || open === null || open.source === 'row'
   // Archive, Delete and Spam show once the account's folders are known; one it lacks is
   // made on first use.
-  const conversationGroup: PaneAction[] = [
+  const conversationGroup: PaneAction[] = needingServer([
     specialFolders
       ? paneCommand(
           'archive',
@@ -947,8 +951,8 @@ export function ConversationView({
           },
         )
       : null,
-  ].filter((action) => action !== null)
-  const menuGroups: PaneAction[][] = [
+  ].filter((action) => action !== null), offlineReason)
+  const menuGroups: PaneAction[][] = ([
     ...(moveDestinations.length > 0
       ? [
           [
@@ -982,7 +986,7 @@ export function ConversationView({
           ],
         ]
       : []),
-  ]
+  ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -1236,6 +1240,7 @@ function ExpandedCard({
   const key = memberKey(member)
   const clock = useClock()
   const t = useT()
+  const offlineReason = useOfflineReason()
   const reportUidValidity = () => onUidValidityChanged?.(member.folder === folder ? undefined : member.folder)
   const copyAction = useCopyTo({
     accountId,
@@ -1293,13 +1298,16 @@ function ExpandedCard({
   const parentId = normalizeId(member.inReplyTo) || lastReference(content.headers?.references)
   const foldQuote = parentId !== '' && parentId !== ownId && messageIds.has(parentId)
 
-  const replyAction = paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void content.reply('reply'), { disabled: !loaded })
+  const replyAction = paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void content.reply('reply'), {
+    disabled: !loaded,
+    unavailableReason: offlineReason,
+  })
   // Phones keep Reply beside the header; Reply all and Forward move into More.
-  const replyActions: PaneAction[] = [
+  const replyActions: PaneAction[] = needingServer([
     paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), { disabled: !loaded }),
     paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
-  ]
-  const menu: PaneAction[][] = [
+  ], offlineReason)
+  const menu: PaneAction[][] = ([
     ...(compact ? [replyActions] : []),
     [
       paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
@@ -1315,7 +1323,7 @@ function ExpandedCard({
       paneCommand('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
       paneCommand('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
     ],
-  ]
+  ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
   return (
     <article
@@ -1339,13 +1347,24 @@ function ExpandedCard({
           onCollapse={flat ? undefined : onCollapse}
         />
         <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5">
-          <ToolbarIconButton label={t('reading.actions.reply')} onClick={() => void content.reply('reply')} disabled={!loaded}>
+          <ToolbarIconButton
+            label={t('reading.actions.reply')}
+            onClick={() => void content.reply('reply')}
+            disabled={!loaded}
+            unavailableReason={offlineReason}
+          >
             <ReplyIcon className="rtl:-scale-x-100" />
           </ToolbarIconButton>
           {!compact &&
             replyActions.map((action) =>
               action.kind === 'command' ? (
-                <ToolbarIconButton key={action.id} label={action.label} onClick={action.onSelect} disabled={action.disabled}>
+                <ToolbarIconButton
+                  key={action.id}
+                  label={action.label}
+                  onClick={action.onSelect}
+                  disabled={action.disabled}
+                  unavailableReason={action.unavailableReason}
+                >
                   {action.icon}
                 </ToolbarIconButton>
               ) : null,
