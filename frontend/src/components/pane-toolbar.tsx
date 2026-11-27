@@ -289,8 +289,10 @@ export function PaneBottomBar({
       {actions.map((action) => (
         <BarButton key={action.id} action={action} />
       ))}
+      {/* Reply shares its cell with its menu's 44 px chevron, so the cell gets more room: at 390 px
+          an equal share cut its label to "Rep…". */}
       {reply && (
-        <div className="flex min-w-0 flex-1">
+        <div className={cn('flex min-w-0', replyMenu.length > 0 ? 'flex-[1.5]' : 'flex-1')}>
           <BarButton action={reply} className={cn(replyMenu.length > 0 && 'rounded-e-none')} />
           {replyMenu.length > 0 && (
             <PaneMenu
