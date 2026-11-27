@@ -39,17 +39,17 @@ func TestBuildArrived(t *testing.T) {
 		{"none, one", arrived(1, lunch), DetailNone,
 			`{"kind":"arrived","title":"New mail","tag":"arrived:a1:INBOX","badge":3,"open":` + openLunch + `}`},
 		{"full, several", arrived(4, lunch, older), DetailFull,
-			`{"kind":"arrived","title":"4 new messages","body":"Alice Example","tag":"arrived:a1:INBOX","badge":3,"open":null}`},
+			`{"kind":"arrived","title":"4 new messages","body":"Alice Example","tag":"arrived:a1:INBOX","badge":3,"open":{"accountId":"a1","folder":"INBOX"}}`},
 		{"sender, several", arrived(4, lunch, older), DetailSender,
-			`{"kind":"arrived","title":"4 new messages","tag":"arrived:a1:INBOX","badge":3,"open":null}`},
+			`{"kind":"arrived","title":"4 new messages","tag":"arrived:a1:INBOX","badge":3,"open":{"accountId":"a1","folder":"INBOX"}}`},
 		{"none, several", arrived(4, lunch, older), DetailNone,
-			`{"kind":"arrived","title":"4 new messages","tag":"arrived:a1:INBOX","badge":3,"open":null}`},
+			`{"kind":"arrived","title":"4 new messages","tag":"arrived:a1:INBOX","badge":3,"open":{"accountId":"a1","folder":"INBOX"}}`},
 		{"no choice yet reads as full", arrived(1, lunch), "",
 			`{"kind":"arrived","title":"Alice Example","body":"Lunch on Friday?","tag":"arrived:a1:INBOX","badge":3,"open":` + openLunch + `}`},
 		{"sender without a name, one", arrived(1, older), DetailSender,
 			`{"kind":"arrived","title":"bob@example.org","tag":"arrived:a1:INBOX","badge":3,"open":{"accountId":"a1","folder":"INBOX","uid":41,"uidValidity":7}}`},
 		{"sender without a name, several", arrived(2, older, lunch), DetailFull,
-			`{"kind":"arrived","title":"2 new messages","body":"bob@example.org","tag":"arrived:a1:INBOX","badge":3,"open":null}`},
+			`{"kind":"arrived","title":"2 new messages","body":"bob@example.org","tag":"arrived:a1:INBOX","badge":3,"open":{"accountId":"a1","folder":"INBOX"}}`},
 		{"one message without a subject", arrived(1, live.ArrivedMessage{AccountID: "a1", Folder: "INBOX", UID: 1, UIDValidity: 7, From: lunch.From}), DetailFull,
 			`{"kind":"arrived","title":"Alice Example","tag":"arrived:a1:INBOX","badge":3,"open":{"accountId":"a1","folder":"INBOX","uid":1,"uidValidity":7}}`},
 	}
@@ -76,8 +76,9 @@ func TestBuildArrived_Plural(t *testing.T) {
 		if err := json.Unmarshal(got, &p); err != nil {
 			t.Fatal(err)
 		}
-		if p.Title != want || p.Open != nil {
-			t.Errorf("count %d: title %q, open %v; want %q and no open", count, p.Title, p.Open, want)
+		// Several in one folder open that folder, not a message.
+		if p.Title != want || p.Open == nil || p.Open.UID != 0 {
+			t.Errorf("count %d: title %q, open %v; want %q and the folder", count, p.Title, p.Open, want)
 		}
 	}
 }
@@ -114,5 +115,23 @@ func assertJSON(t *testing.T, got []byte, want string) {
 	t.Helper()
 	if string(got) != want {
 		t.Errorf("payload\n got %s\nwant %s", got, want)
+	}
+}
+
+func TestBuildArrived_SeveralFolders(t *testing.T) {
+	data := live.ArrivedData{Count: 2, Messages: []live.ArrivedMessage{
+		{AccountID: "a1", Folder: "INBOX", UID: 9, UIDValidity: 1, From: live.Sender{Email: "bob@example.org"}},
+		{AccountID: "a1", Folder: "Work", UID: 3, UIDValidity: 1, From: live.Sender{Email: "carol@example.net"}},
+	}}
+	raw, err := BuildArrived(data, DetailFull, "en", 1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var p Payload
+	if err := json.Unmarshal(raw, &p); err != nil {
+		t.Fatal(err)
+	}
+	if p.Open != nil {
+		t.Errorf("open = %+v; want none when messages span folders", p.Open)
 	}
 }

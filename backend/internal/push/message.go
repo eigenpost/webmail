@@ -31,16 +31,18 @@ type Payload struct {
 	Body  string `json:"body,omitempty"`
 	Tag   string `json:"tag"`
 	Badge int    `json:"badge"`
-	// Open is the message a tap opens; null when there is no single one.
+	// Open is what a tap opens: the message, or its folder when several
+	// arrived in one folder; null when they span folders or accounts.
 	Open *Open `json:"open"`
 }
 
-// Open names one message.
+// Open names one message, or a folder without a UID (IMAP UIDs start at 1,
+// so zero never names a message).
 type Open struct {
 	AccountID   string `json:"accountId"`
 	Folder      string `json:"folder"`
-	UID         uint32 `json:"uid"`
-	UIDValidity uint32 `json:"uidValidity"`
+	UID         uint32 `json:"uid,omitempty"`
+	UIDValidity uint32 `json:"uidValidity,omitempty"`
 }
 
 // BuildArrived words an arrival as the person allows: detail is their
@@ -62,6 +64,9 @@ func BuildArrived(data live.ArrivedData, detail, lang string, badge int) ([]byte
 		if detail == DetailFull || !knownDetail(detail) {
 			p.Body = senderLabel(newest.From)
 		}
+		if oneFolder(data.Messages) {
+			p.Open = &Open{AccountID: newest.AccountID, Folder: newest.Folder}
+		}
 	} else {
 		switch detail {
 		case DetailSender:
@@ -80,6 +85,17 @@ func BuildArrived(data live.ArrivedData, detail, lang string, badge int) ([]byte
 		}
 	}
 	return marshal(p)
+}
+
+// oneFolder reports whether every listed message is in the same folder of the
+// same account, so a tap can open that folder.
+func oneFolder(messages []live.ArrivedMessage) bool {
+	for _, m := range messages[1:] {
+		if m.AccountID != messages[0].AccountID || m.Folder != messages[0].Folder {
+			return false
+		}
+	}
+	return true
 }
 
 // BuildReauth tells the person an account's password was refused, so its
