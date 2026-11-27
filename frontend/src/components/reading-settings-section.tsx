@@ -196,6 +196,29 @@ function OfflineStorageSetting() {
   )
 }
 
+/** Makes this address the browser's handler for `mailto:` links. Only where the browser offers it;
+ * the browser then asks the person itself. */
+function MailLinksSetting() {
+  const t = useT()
+  if (!('registerProtocolHandler' in navigator)) return null
+
+  function register() {
+    try {
+      navigator.registerProtocolHandler('mailto', `${window.location.origin}/compose?mailto=%s`)
+    } catch (err) {
+      console.warn('The browser refused to take this address for mail links', err)
+    }
+  }
+
+  return (
+    <div className="flex min-h-8 items-center pointer-coarse:min-h-11">
+      <Button type="button" variant="outline" size="sm" onClick={register}>
+        {t('settings.reading.mailLinks.open', { brand: brand.name })}
+      </Button>
+    </div>
+  )
+}
+
 export function ReadingSettingsSection() {
   const t = useT()
   return (
@@ -248,6 +271,7 @@ export function ReadingSettingsSection() {
         choices={ON_OFF}
       />
       <OfflineStorageSetting />
+      <MailLinksSetting />
     </div>
   )
 }

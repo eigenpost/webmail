@@ -100,6 +100,7 @@
   "settings.reading.offline.description": "Mail kept on this device so it opens faster. Removed when you sign out.",
   "settings.reading.offline.keep": "Keep mail on this device",
   "settings.reading.offline.empty": "Empty",
+  "settings.reading.mailLinks.open": "Open mail links with {{brand}}",
   "settings.actions.confirmDelete.label": "Confirm before deleting",
   "settings.actions.confirmDelete.description": "Ask before moving messages to Trash. Several messages: more than 20.",
   "settings.actions.confirmDelete.always": "Always",

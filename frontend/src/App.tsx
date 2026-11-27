@@ -20,6 +20,7 @@ import { ResetPasswordScreen } from '@/components/reset-password-screen'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
+import { UpdateNotice } from '@/components/update-notice'
 import { useTabAccount } from '@/context/account-switch-context'
 import { ConnectionProvider } from '@/context/connection-provider'
 import { usePreference } from '@/hooks/use-preference'
@@ -244,6 +245,7 @@ function App() {
             <BrowserRouter useTransitions={false}>
               <NotifyProvider>
                 <TabNotifier />
+                <UpdateNotice />
                 <UserTrustedSenders>
                   <ShortcutsProvider>
                     <Routes>

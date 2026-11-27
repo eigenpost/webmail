@@ -18,6 +18,8 @@ export interface NotifyInput {
   action?: NoticeAction
   /** ms before a success/neutral message hides. Default 5000. Ignored for danger/warning. */
   duration?: number
+  /** Stays until closed or acted on, whatever its tone: an offer the person decides on in their own time. */
+  persistent?: boolean
   /** When the action behind this message began (ms since epoch). Default now. */
   startedAt?: number
   /** Runs `action` as soon as the message shows: Z was pressed while the move it
@@ -36,6 +38,8 @@ export interface NoticeSlotMessage {
   text: string
   action?: NoticeAction
   duration: number
+  /** Never hides by itself. */
+  persistent: boolean
   startedAt: number
 }
 

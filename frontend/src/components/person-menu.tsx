@@ -10,7 +10,9 @@ import { ContactDialog, type Editing } from '@/components/contacts-settings-sect
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import { Button } from '@/components/ui/button'
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuSeparator } from '@/components/ui/dropdown-menu'
+import { UnavailableIf, UnavailableMenuItem } from '@/components/unavailable'
 import { Popover, PopoverContent, PopoverTrigger } from '@/components/ui/popover'
+import { useOfflineReason } from '@/context/connection-context'
 import { useAddContact } from '@/hooks/use-add-contact'
 import { useCopyText } from '@/hooks/use-copy-text'
 import { contactsChanged, useContacts } from '@/hooks/use-contacts'
@@ -131,6 +133,8 @@ function PersonCard({
 }) {
   const t = useT()
   const { address, contact, add, copy, search } = usePerson(person)
+  // Compose saves as it goes, and contacts and search are the server's: only Copy works offline.
+  const offlineReason = useOfflineReason()
   const name = (contact?.name || person.name).trim()
   const others = contact ? contact.addresses.filter((other) => other !== address) : []
   const note = contact?.note.trim() ?? ''
@@ -158,33 +162,41 @@ function PersonCard({
       </div>
       <div className="flex flex-col border-t p-1">
         {onWrite && (
-          <Button variant="ghost" size="sm" className="justify-start" onClick={run(() => onWrite(person))}>
-            <PenSquareIcon />
-            {t('shell.personMenu.newMessage')}
-          </Button>
+          <UnavailableIf reason={offlineReason}>
+            <Button variant="ghost" size="sm" className="justify-start" onClick={run(() => onWrite(person))}>
+              <PenSquareIcon />
+              {t('shell.personMenu.newMessage')}
+            </Button>
+          </UnavailableIf>
         )}
         {!own &&
           (contact ? (
-            <Button variant="ghost" size="sm" className="justify-start" onClick={() => onEdit(contact)}>
-              <UserPenIcon />
-              {t('shell.personMenu.editContact')}
-            </Button>
+            <UnavailableIf reason={offlineReason}>
+              <Button variant="ghost" size="sm" className="justify-start" onClick={() => onEdit(contact)}>
+                <UserPenIcon />
+                {t('shell.personMenu.editContact')}
+              </Button>
+            </UnavailableIf>
           ) : (
             add && (
-              <Button variant="ghost" size="sm" className="justify-start" onClick={add}>
-                <UserPlusIcon />
-                {t('shell.personMenu.addContact')}
-              </Button>
+              <UnavailableIf reason={offlineReason}>
+                <Button variant="ghost" size="sm" className="justify-start" onClick={add}>
+                  <UserPlusIcon />
+                  {t('shell.personMenu.addContact')}
+                </Button>
+              </UnavailableIf>
             )
           ))}
         <Button variant="ghost" size="sm" className="justify-start" onClick={run(copy)}>
           <CopyIcon />
           {t('shell.personMenu.copyAddress')}
         </Button>
-        <Button variant="ghost" size="sm" className="justify-start" onClick={run(search)}>
-          <SearchIcon />
-          {t('shell.personMenu.searchAddress')}
-        </Button>
+        <UnavailableIf reason={offlineReason}>
+          <Button variant="ghost" size="sm" className="justify-start" onClick={run(search)}>
+            <SearchIcon />
+            {t('shell.personMenu.searchAddress')}
+          </Button>
+        </UnavailableIf>
       </div>
     </div>
   )
@@ -205,38 +217,38 @@ function PersonMenuItems({
 }) {
   const t = useT()
   const { contact, add, copy, search } = usePerson(person)
+  const offlineReason = useOfflineReason()
+
+  /** `label` as a menu item, or shown unavailable while offline. */
+  const item = (icon: ReactElement, label: string, onClick: (() => void) | undefined, disabled = false) =>
+    offlineReason !== undefined ? (
+      <UnavailableMenuItem reason={offlineReason} icon={icon}>
+        {label}
+      </UnavailableMenuItem>
+    ) : (
+      <DropdownMenuItem onClick={onClick} disabled={disabled}>
+        {icon}
+        {label}
+      </DropdownMenuItem>
+    )
 
   return (
     <>
       {onWrite && (
         <>
-          <DropdownMenuItem onClick={() => onWrite(person)}>
-            <PenSquareIcon />
-            {t('shell.personMenu.newMessage')}
-          </DropdownMenuItem>
+          {item(<PenSquareIcon />, t('shell.personMenu.newMessage'), () => onWrite(person))}
           <DropdownMenuSeparator />
         </>
       )}
       {!own &&
-        (contact ? (
-          <DropdownMenuItem onClick={() => onEdit(contact)}>
-            <UserPenIcon />
-            {t('shell.personMenu.editContact')}
-          </DropdownMenuItem>
-        ) : (
-          <DropdownMenuItem onClick={add} disabled={!add}>
-            <UserPlusIcon />
-            {t('shell.personMenu.addContact')}
-          </DropdownMenuItem>
-        ))}
+        (contact
+          ? item(<UserPenIcon />, t('shell.personMenu.editContact'), () => onEdit(contact))
+          : item(<UserPlusIcon />, t('shell.personMenu.addContact'), add, !add))}
       <DropdownMenuItem onClick={copy}>
         <CopyIcon />
         {t('shell.personMenu.copyAddress')}
       </DropdownMenuItem>
-      <DropdownMenuItem onClick={search}>
-        <SearchIcon />
-        {t('shell.personMenu.searchAddress')}
-      </DropdownMenuItem>
+      {item(<SearchIcon />, t('shell.personMenu.searchAddress'), search)}
     </>
   )
 }

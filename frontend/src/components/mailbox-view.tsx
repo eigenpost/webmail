@@ -74,6 +74,7 @@ import { storeLastMailUrl } from '@/lib/last-mail-url'
 import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail-opener'
 import { mailPath, type MailRoute } from '@/lib/mail-route'
 import { rememberAccount } from '@/lib/tab-account'
+import { takeReopenDrafts, useSaveBeforeUpdate } from '@/lib/update-drafts'
 import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
 import {
   openDraftComposeWindow,
@@ -811,6 +812,40 @@ function MailboxView({
       .map((session) => composeHandles.current.get(session.id)?.flush() ?? Promise.resolve(true))
     return (await Promise.all(pending)).every(Boolean)
   }
+
+  // An update reload saves the composes open here, and they come back as tiles afterwards. A draft
+  // From moved to another account stays in that account's Drafts.
+  useSaveBeforeUpdate(async () => {
+    if (!(await flushAllCompose())) return { saved: false }
+    const reopen = sessions.flatMap((session) => {
+      const handle = composeHandles.current.get(session.id)
+      const uid = handle?.draftUid()
+      return uid !== undefined && (handle?.draftAccount() ?? accountId) === accountId ? [uid] : []
+    })
+    return { saved: true, reopen }
+  })
+  const draftsFolderName = folders?.find((folder) => folderRole(folder.name, folder.attributes) === 'drafts')?.name
+  const openComposeRef = useRef(openCompose)
+  useEffect(() => {
+    openComposeRef.current = openCompose
+  })
+  const reopenedAfterUpdate = useRef(false)
+  useEffect(() => {
+    if (reopenedAfterUpdate.current || draftsFolderName === undefined) return
+    reopenedAfterUpdate.current = true
+    const uids = takeReopenDrafts()
+    // One compose shows at a time on one pane; the others wait in Drafts.
+    void (async () => {
+      for (const uid of singlePane ? uids.slice(0, 1) : uids) {
+        try {
+          openComposeRef.current(await loadDraft(accountId, draftsFolderName, uid, undefined))
+        } catch (err) {
+          console.warn('Reopening the draft after the update failed', err)
+          notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
+        }
+      }
+    })()
+  }, [draftsFolderName, accountId, singlePane, notify, t])
 
   /** The account switcher's request: saves every open draft first, then switches the tab
    * to the other account and opens its inbox, or `path` in it (the switch remounts this

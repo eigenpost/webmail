@@ -9,6 +9,7 @@
 import { Fragment, useEffect, useMemo, useRef, useState, type ReactNode } from 'react'
 import { DownloadIcon, ExternalLinkIcon, FileArchiveIcon, FileIcon, FileTextIcon, ImageIcon, XIcon } from 'lucide-react'
 import { ActionMenu } from '@/components/action-menu'
+import { UnavailableIf } from '@/components/unavailable'
 import { useT } from '@/i18n'
 import { formatBytes } from '@/lib/mime'
 import { buildMailDocument } from '@/lib/sanitize-mail'
@@ -243,7 +244,8 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
   const { state, sanitized, attachments, showRemoteBar, sender, trustingFor, openKey, showRaw, raw } = content
   const [quoteShown, setQuoteShown] = useState(false)
   const t = useT()
-  const offline = useOfflineReason() !== undefined
+  const offlineReason = useOfflineReason()
+  const offline = offlineReason !== undefined
   const htmlSplit = useMemo(
     () => (foldQuote && sanitized !== null ? splitHtmlQuote(sanitized.html) : null),
     [foldQuote, sanitized],
@@ -381,45 +383,50 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
                       groups={[
                         opens
                           ? [
-                              { id: 'open', label: t('reading.content.open'), icon: <ExternalLinkIcon className="rtl:-scale-x-100" />, run: () => void content.openAttachment(part) },
-                              { id: 'download', label: t('reading.content.download'), icon: <DownloadIcon />, run: () => void content.saveAttachment(part) },
+                              { id: 'open', label: t('reading.content.open'), icon: <ExternalLinkIcon className="rtl:-scale-x-100" />, run: () => void content.openAttachment(part), unavailableReason: offlineReason },
+                              { id: 'download', label: t('reading.content.download'), icon: <DownloadIcon />, run: () => void content.saveAttachment(part), unavailableReason: offlineReason },
                             ]
                           : [],
                       ]}
                     >
                     <li className="flex w-56 items-center rounded-lg border bg-muted/40 hover:bg-muted/70">
                       {/* Buttons, not links: the part URL needs the `Authorization`
-                          header (see `downloadAuthorizedFile` in lib/api.ts). */}
-                      <button
-                        type="button"
-                        onClick={() => void (opens ? content.openAttachment(part) : content.saveAttachment(part))}
-                        aria-label={opens ? t('reading.content.openNamed', { name }) : t('reading.content.downloadNamed', { name })}
-                        className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-start"
-                      >
-                        <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
-                          <Icon className="size-4" aria-hidden="true" />
-                        </span>
-                        <span className="flex min-w-0 flex-1 flex-col">
-                          <span dir="auto" className="truncate text-sm font-medium text-foreground">
-                            {name}
-                          </span>
-                          <span className="text-xs text-muted-foreground">{formatBytes(approxDecodedSize(part))}</span>
-                        </span>
-                        {!opens && (
-                          <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
-                        )}
-                      </button>
-                      {opens && (
-                        <Button
+                          header (see `downloadAuthorizedFile` in lib/api.ts). The parts
+                          aren't kept on this device, so offline they wait. */}
+                      <UnavailableIf reason={offlineReason}>
+                        <button
                           type="button"
-                          variant="ghost"
-                          size="icon-xs"
-                          aria-label={t('reading.content.downloadNamed', { name })}
-                          onClick={() => void content.saveAttachment(part)}
-                          className="me-1.5 text-muted-foreground"
+                          onClick={() => void (opens ? content.openAttachment(part) : content.saveAttachment(part))}
+                          aria-label={opens ? t('reading.content.openNamed', { name }) : t('reading.content.downloadNamed', { name })}
+                          className="flex min-w-0 flex-1 items-center gap-2.5 p-2 text-start"
                         >
-                          <DownloadIcon />
-                        </Button>
+                          <span className="flex size-9 shrink-0 items-center justify-center rounded-md bg-muted text-foreground">
+                            <Icon className="size-4" aria-hidden="true" />
+                          </span>
+                          <span className="flex min-w-0 flex-1 flex-col">
+                            <span dir="auto" className="truncate text-sm font-medium text-foreground">
+                              {name}
+                            </span>
+                            <span className="text-xs text-muted-foreground">{formatBytes(approxDecodedSize(part))}</span>
+                          </span>
+                          {!opens && (
+                            <DownloadIcon className="size-3.5 shrink-0 text-muted-foreground/70" aria-hidden="true" />
+                          )}
+                        </button>
+                      </UnavailableIf>
+                      {opens && (
+                        <UnavailableIf reason={offlineReason}>
+                          <Button
+                            type="button"
+                            variant="ghost"
+                            size="icon-xs"
+                            aria-label={t('reading.content.downloadNamed', { name })}
+                            onClick={() => void content.saveAttachment(part)}
+                            className="me-1.5 text-muted-foreground"
+                          >
+                            <DownloadIcon />
+                          </Button>
+                        </UnavailableIf>
                       )}
                     </li>
                     </ActionMenu>

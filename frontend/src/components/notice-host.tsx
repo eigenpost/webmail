@@ -120,6 +120,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
         text: input.text,
         action: input.action,
         duration: input.duration ?? DEFAULT_NOTICE_MS,
+        persistent: input.persistent ?? false,
         startedAt: input.startedAt ?? Date.now(),
       }
       setShown((current) => (replaces(current, next) ? next : current))
@@ -198,7 +199,7 @@ function NoticeHost({
   const shortcuts = usePreference('shortcuts')
   const translate = useT()
   const showsKey = undoKeyShown && shortcuts && action?.label === translate('notices.undo')
-  const timed = !isPersistent(tone)
+  const timed = !isPersistent(tone) && !message.persistent
   const paused = hovered || focused || busy
 
   useEffect(() => {
