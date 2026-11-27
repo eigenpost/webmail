@@ -37,6 +37,7 @@
   "notices.unavailable.offline": "Не в сети",
   "notices.update.available": "Доступно обновление",
   "notices.update.reload": "Перезагрузить",
+  "notices.errors.schedule_busy": "Письмо отправляется сейчас",
   "notices.errors.filter_action_unavailable": "Не поддерживается этим почтовым сервером",
   "notices.unavailable.noFilters": "В этой учётной записи нет фильтров"
 }

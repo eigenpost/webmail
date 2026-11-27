@@ -492,6 +492,39 @@ Traps:
 - iOS allows push only in the installed app, and permission only from a tap.
 - `push: false` in the operator file turns everything off; devices stay in the table, unused.
 
+## Scheduled send (spec 039)
+
+A message can be scheduled to go out later (`specs/039-scheduled-send/contracts/scheduled.md`).
+
+- **Storage.** Scheduling composes the message exactly as Send does (`decodeComposeInto`,
+  `checkSendFields`, the same extras and checks). It stores it, Bcc included, in the `Scheduled` folder on
+  the mail server, which is found by name and made on first use. `scheduled_sends` holds only when and
+  where: no subject, body or address.
+- **Sending.** `internal/schedule/scheduler.go` claims due rows with `FOR UPDATE SKIP LOCKED` every 15 s
+  (at most 10 sends at a time), then:
+  1. fetches the stored bytes;
+  2. sets `Date` and removes Bcc (`PrepareForSending`, on raw bytes);
+  3. sends with `smtp.SendRaw`;
+  4. marks the row sent;
+  5. files Sent, with Bcc kept;
+  6. marks the original;
+  7. deletes the copy from Scheduled.
+- **Never twice.** A send cut off after SMTP started, or a `sending` row older than 10 minutes, becomes
+  `failed`/`uncertain` and is never retried by itself.
+- **Failures.** An unreachable server is retried for 24 h. Refused mail, or a refused password, fails at
+  once. A failure sends one push notice (038) to devices with push on.
+- **Changing a scheduled message.** Edit and Cancel move it to Drafts (`MoveToDrafts` adds `\Draft`, so
+  the draft can be saved again) and end the schedule. Send now claims the row and runs the same path.
+- **The frontend.** Scheduled is a folder role: always single messages, sorted by send time, never a move
+  target. The reader's bar (`scheduled-bar.tsx`) replaces reply and move actions there.
+
+Traps:
+
+- Nothing says ahead of time whether an account can send through Imapio, so "No outgoing server" shows in
+  the Schedule menu only after a send has been refused for it.
+- A message moved into Scheduled by another mail app has no schedule and isn't sent. One deleted there
+  ends its schedule quietly.
+
 ## Filters (spec 040)
 
 Settings → Filters edits rules, not Sieve (`specs/040-filters/contracts/filters.md`).

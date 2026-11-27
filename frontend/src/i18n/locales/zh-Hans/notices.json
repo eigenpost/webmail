@@ -34,6 +34,7 @@
   "notices.unavailable.offline": "离线",
   "notices.update.available": "有可用更新",
   "notices.update.reload": "重新加载",
+  "notices.errors.schedule_busy": "正在发送",
   "notices.errors.filter_action_unavailable": "此邮件服务器不支持",
   "notices.unavailable.noFilters": "此账户没有过滤规则"
 }

@@ -23,6 +23,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap/pool"
 	"github.com/imapio/imapio/backend/internal/live"
 	"github.com/imapio/imapio/backend/internal/push"
+	"github.com/imapio/imapio/backend/internal/schedule"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 	"github.com/imapio/imapio/backend/internal/web"
@@ -108,6 +109,9 @@ func main() {
 	// pushManager watches the mail of people with a push device; nil unless
 	// the pool, the database and push are all on.
 	var pushManager *push.Manager
+	// scheduler sends scheduled messages; nil unless the database and the
+	// pool are on.
+	var scheduler *schedule.Scheduler
 	// Work that outlives its request, such as mailing a reset link, stops with the server.
 	jobs, stopJobs := context.WithCancel(context.Background())
 	defer stopJobs()
@@ -519,6 +523,29 @@ func main() {
 		sender := &smtp.Client{Logger: logger}
 		mux.Handle("POST /api/v1/accounts/{accountID}/messages", requireAuth(api.NewSmtpHandlers(sender, resolveSMTPConfig, resolveIMAPEngine, draftLocks)))
 
+		// --- Scheduled send ---
+		//
+		// Messages wait in the account's Scheduled folder and the scheduler
+		// sends them with nobody signed in, on sessions from the pool. It
+		// starts after the hub and stops before it.
+		if imapPool != nil {
+			var notifier schedule.Notifier
+			if pushManager != nil {
+				notifier = pushManager
+			}
+			scheduleStore := schedule.NewStore(dbPool)
+			accounts := scheduleAccounts{getAccount: store.GetMailAccount, encryptor: encryptor, dialFor: dialFor, pool: imapPool}
+			scheduler = schedule.New(scheduleStore, accounts, sender, notifier, logger)
+			scheduler.Start(context.Background())
+			scheduledHandler := requireAuth(api.NewScheduledHandlers(scheduleStore, scheduler, resolveSMTPConfig, resolveIMAPEngine, draftLocks))
+			mux.Handle("POST /api/v1/accounts/{accountID}/scheduled", scheduledHandler)
+			mux.Handle("GET /api/v1/accounts/{accountID}/scheduled", scheduledHandler)
+			mux.Handle("POST /api/v1/accounts/{accountID}/scheduled/{uid}/send", scheduledHandler)
+			mux.Handle("POST /api/v1/accounts/{accountID}/scheduled/{uid}/cancel", scheduledHandler)
+		} else {
+			logger.Info("scheduled send off: it needs the IMAP connection pool")
+		}
+
 		resolveSieveConfig := sieveConfigResolver(encryptor, dialFor, sieveSources{
 			operator: operatorConfig,
 			finder:   sieveFinder,
@@ -616,6 +643,13 @@ func main() {
 	}
 
 	stopJobs()
+	// The scheduler stops first: sends in flight get a moment to finish,
+	// while the hub and the pool they use are still up.
+	if scheduler != nil {
+		stopCtx, stopCancel := context.WithTimeout(context.Background(), 10*time.Second)
+		scheduler.Stop(stopCtx)
+		stopCancel()
+	}
 	// Stop accepting, cancel every in-flight request's context, then wait
 	// (bounded) for the handlers to unwind.
 	shutdownCtx, cancel := context.WithTimeout(context.Background(), 10*time.Second)
@@ -840,31 +874,37 @@ func smtpConfigResolver(encryptor *auth.Encryptor, dialFor auth.DialPolicy) api.
 		if !ok {
 			return smtp.SMTPConfig{}, errAccountNotResolved(accountID)
 		}
-		if account.SMTPHost == nil || account.SMTPUsername == nil || account.SMTPSecretEncrypted == nil {
-			return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", accountID, config.ErrSMTPNotConfigured)
-		}
-		secret, err := encryptor.Decrypt(account.SMTPSecretEncrypted)
-		if err != nil {
-			return smtp.SMTPConfig{}, err
-		}
-		tlsMode := account.IMAPTLSMode
-		if account.SMTPTLSMode != nil {
-			tlsMode = *account.SMTPTLSMode
-		}
-		port := 0
-		if account.SMTPPort != nil {
-			port = *account.SMTPPort
-		}
-		return smtp.SMTPConfig{
-			AccountID: account.ID,
-			Host:      *account.SMTPHost,
-			Port:      port,
-			TLSMode:   tlsMode,
-			Username:  *account.SMTPUsername,
-			Secret:    string(secret),
-			Dial:      dialFor(*account.SMTPHost),
-		}, nil
+		return smtpConfigFor(encryptor, dialFor, account)
 	}
+}
+
+// smtpConfigFor is account's outgoing server settings with its secret
+// decrypted; config.ErrSMTPNotConfigured when it has none.
+func smtpConfigFor(encryptor *auth.Encryptor, dialFor auth.DialPolicy, account auth.MailAccount) (smtp.SMTPConfig, error) {
+	if account.SMTPHost == nil || account.SMTPUsername == nil || account.SMTPSecretEncrypted == nil {
+		return smtp.SMTPConfig{}, fmt.Errorf("account %q: %w", account.ID, config.ErrSMTPNotConfigured)
+	}
+	secret, err := encryptor.Decrypt(account.SMTPSecretEncrypted)
+	if err != nil {
+		return smtp.SMTPConfig{}, err
+	}
+	tlsMode := account.IMAPTLSMode
+	if account.SMTPTLSMode != nil {
+		tlsMode = *account.SMTPTLSMode
+	}
+	port := 0
+	if account.SMTPPort != nil {
+		port = *account.SMTPPort
+	}
+	return smtp.SMTPConfig{
+		AccountID: account.ID,
+		Host:      *account.SMTPHost,
+		Port:      port,
+		TLSMode:   tlsMode,
+		Username:  *account.SMTPUsername,
+		Secret:    string(secret),
+		Dial:      dialFor(*account.SMTPHost),
+	}, nil
 }
 
 // sieveSources is where sieveConfigResolver finds Sieve settings besides

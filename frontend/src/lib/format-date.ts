@@ -120,6 +120,31 @@ export function formatMessageDate(date: string, now: Date = new Date(), locale?:
   return formatter(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
 }
 
+/**
+ * When a scheduled message goes out, always with its time: "Today 08:00", "Tomorrow 08:00", weekday and
+ * time within the next 6 days ("Mon 08:00"), else the day, short month and time, with the year when it
+ * isn't this one. Local calendar days, as `formatMessageDate`. Unparseable input is returned unchanged.
+ */
+export function formatSendTime(date: string, now: Date = new Date(), locale?: string, clock?: Clock): string {
+  const parsed = new Date(date)
+  if (Number.isNaN(parsed.getTime())) return date
+
+  const time = formatter(locale, timeOptions(locale, clock)).format(parsed)
+  const days = calendarDaysBetween(now, parsed)
+  if (days === 0) return t('common.date.today', { time })
+  if (days === 1) return t('common.date.tomorrow', { time })
+  if (days > 1 && days <= 6) {
+    return t('common.date.weekdayTime', { weekday: formatter(locale, { weekday: 'short' }).format(parsed), time })
+  }
+  const sameYear = parsed.getFullYear() === now.getFullYear()
+  return formatter(locale, {
+    day: 'numeric',
+    month: 'short',
+    ...(sameYear ? {} : { year: 'numeric' }),
+    ...timeOptions(locale, clock),
+  }).format(parsed)
+}
+
 /** Full date and time, for a date's `title`. Unparseable input is returned unchanged. */
 export function formatFullDate(date: string, locale?: string, clock?: Clock): string {
   const parsed = new Date(date)

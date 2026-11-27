@@ -95,5 +95,6 @@
   "list.errors.folderNotFound": "Klasör bulunamadı.",
   "list.errors.loadFailed": "İletiler yüklenirken bir sorun oluştu.",
   "list.actions.openInWindow": "Yeni pencerede aç",
+  "list.row.notSent": "Gönderilmedi",
   "list.actions.filterLike": "Buna benzer postaları filtrele"
 }

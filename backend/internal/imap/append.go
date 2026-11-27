@@ -27,12 +27,21 @@ import (
 // raw is a size-bounded []byte rather than an io.Reader because APPEND's
 // literal needs its exact length up front.
 func (s *Session) appendMessage(ctx context.Context, folder string, raw []byte, flags []imap.Flag, messageID string) (uint32, error) {
+	_, uid, err := s.appendWithValidity(ctx, folder, raw, flags, messageID)
+	return uid, err
+}
+
+// appendWithValidity is appendMessage that also returns folder's
+// UIDVALIDITY, which a UID must be stored with to be trusted later: from
+// APPENDUID, else from the SELECT the Message-ID search made. Both are 0
+// when messageID is empty and the server sent no APPENDUID.
+func (s *Session) appendWithValidity(ctx context.Context, folder string, raw []byte, flags []imap.Flag, messageID string) (uidValidity, uid uint32, err error) {
 	if err := ctx.Err(); err != nil {
-		return 0, err
+		return 0, 0, err
 	}
 
 	var appendData *imap.AppendData
-	err := s.runCommand(ctx, func(c *imapclient.Client) error {
+	err = s.runCommand(ctx, func(c *imapclient.Client) error {
 		cmd := c.Append(folder, int64(len(raw)), &imap.AppendOptions{Flags: flags, Time: time.Now()})
 		if _, err := cmd.Write(raw); err != nil {
 			if cerr := cmd.Close(); cerr != nil {
@@ -53,24 +62,29 @@ func (s *Session) appendMessage(ctx context.Context, folder string, raw []byte, 
 	if err != nil {
 		if isCtxErr(err) {
 			s.logger().Info("imap: append: canceled", "accountID", s.AccountID, "folder", folder, "error", err)
-			return 0, err
+			return 0, 0, err
 		}
 		s.logger().Error("imap: append: APPEND failed", "accountID", s.AccountID, "folder", folder, "error", err)
-		return 0, fmt.Errorf("imap: append to %q: %w", folder, err)
+		return 0, 0, fmt.Errorf("imap: append to %q: %w", folder, err)
 	}
 
 	if appendData != nil && appendData.UID != 0 {
-		return uint32(appendData.UID), nil
+		return appendData.UIDValidity, uint32(appendData.UID), nil
 	}
 	if messageID == "" {
-		return 0, nil
+		return 0, 0, nil
 	}
 
-	uid, err := s.uidByMessageID(ctx, folder, messageID)
+	uid, err = s.uidByMessageID(ctx, folder, messageID)
 	if err != nil {
-		return 0, err
+		return 0, 0, err
 	}
-	return uid, nil
+	// uidByMessageID selected folder, so this answers from that SELECT.
+	_, uidValidity, err = s.selectFolderValidity(ctx, folder)
+	if err != nil {
+		return 0, 0, &ErrUIDUnknown{Folder: folder, Err: err}
+	}
+	return uidValidity, uid, nil
 }
 
 // uidByMessageID finds the single message in folder whose Message-ID header

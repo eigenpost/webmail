@@ -88,5 +88,19 @@
   "compose.link.text": "Metin",
   "compose.link.invalid": "Geçersiz bağlantı",
   "compose.link.remove": "Bağlantıyı kaldır",
-  "compose.link.apply": "Uygula"
+  "compose.link.apply": "Uygula",
+  "compose.schedule.menu": "Zamanla",
+  "compose.schedule.title": "Göndermeyi zamanla",
+  "compose.schedule.tomorrow": "Yarın sabah",
+  "compose.schedule.monday": "Pazartesi sabahı",
+  "compose.schedule.pick": "Tarih ve saat seç…",
+  "compose.schedule.date": "Tarih",
+  "compose.schedule.time": "Saat",
+  "compose.schedule.hour": "Saat",
+  "compose.schedule.minute": "Dakika",
+  "compose.schedule.period": "ÖÖ veya ÖS",
+  "compose.schedule.confirm": "Zamanla",
+  "compose.schedule.scheduling": "Zamanlanıyor…",
+  "compose.schedule.scheduled": "{{time}} için zamanlandı",
+  "compose.schedule.scheduledDraftKept": "{{time}} için zamanlandı, ancak taslak hâlâ Taslaklar’da"
 }

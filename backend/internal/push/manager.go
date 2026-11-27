@@ -324,6 +324,22 @@ func (m *Manager) Reauth(userID, accountID, address string) {
 	}()
 }
 
+// Notice tells every device of userID's about n, a scheduled message that
+// wasn't sent. It returns at once: the scheduler calls it mid-send. Without
+// a device it does nothing.
+func (m *Manager) Notice(userID string, n Notice) {
+	ctx, ok := m.background()
+	if !ok {
+		return
+	}
+	go func() {
+		defer m.wg.Done()
+		if err := m.notice(ctx, userID, n); err != nil && ctx.Err() == nil {
+			m.logger.Warn("push: sending a not-sent push failed", "userId", userID, "accountId", n.AccountID, "error", err)
+		}
+	}()
+}
+
 // Restored forgets accountID's announcement once its password works again,
 // so a later refusal is announced afresh. It returns at once.
 func (m *Manager) Restored(accountID string) {
@@ -368,19 +384,39 @@ func (m *Manager) reauth(ctx context.Context, userID, accountID, address string)
 		return nil
 	}
 	lang, _ := m.preferences(ctx, userID)
-	var badge int
-	sends := make(chan struct{}, sendsPerUser)
-	m.mu.Lock()
-	if w := m.watches[userID]; w != nil {
-		badge, sends = int(w.badge.Load()), w.sends
-	}
-	m.mu.Unlock()
+	badge, sends := m.badgeAndSends(userID)
 	payload, err := BuildReauth(accountID, address, lang, badge)
 	if err != nil {
 		return err
 	}
 	m.sendAll(ctx, userID, devices, sends, payload)
 	return nil
+}
+
+func (m *Manager) notice(ctx context.Context, userID string, n Notice) error {
+	devices, err := m.listDevices(ctx, userID)
+	if err != nil || len(devices) == 0 {
+		return err
+	}
+	lang, detail := m.preferences(ctx, userID)
+	badge, sends := m.badgeAndSends(userID)
+	payload, err := buildNoticeFitting(n, detail, lang, badge)
+	if err != nil {
+		return err
+	}
+	m.sendAll(ctx, userID, devices, sends, payload)
+	return nil
+}
+
+// badgeAndSends is the badge a push outside the stream carries, and the
+// in-flight limit it shares with the person's stream when they have one.
+func (m *Manager) badgeAndSends(userID string) (int, chan struct{}) {
+	m.mu.Lock()
+	defer m.mu.Unlock()
+	if w := m.watches[userID]; w != nil {
+		return int(w.badge.Load()), w.sends
+	}
+	return 0, make(chan struct{}, sendsPerUser)
 }
 
 // streamEnd is why one stream stopped.
@@ -766,6 +802,22 @@ func buildArrivedFitting(data live.ArrivedData, detail, lang string, badge int) 
 		if !shortened {
 			return nil, ErrPayloadTooLarge
 		}
+	}
+}
+
+// buildNoticeFitting is BuildNotice, shortening a long subject until the
+// payload fits.
+func buildNoticeFitting(n Notice, detail, lang string, badge int) ([]byte, error) {
+	for {
+		payload, err := BuildNotice(n, detail, lang, badge)
+		if err != nil || len(payload) <= MaxPayload {
+			return payload, err
+		}
+		s, ok := halve(n.Subject)
+		if !ok {
+			return nil, ErrPayloadTooLarge
+		}
+		n.Subject = s
 	}
 }
 

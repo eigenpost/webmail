@@ -110,5 +110,6 @@
   "list.errors.folderNotFound": "Cartella non trovata.",
   "list.errors.loadFailed": "Si è verificato un errore durante il caricamento dei messaggi.",
   "list.actions.openInWindow": "Apri in una nuova finestra",
+  "list.row.notSent": "Non inviato",
   "list.actions.filterLike": "Filtra posta come questa"
 }

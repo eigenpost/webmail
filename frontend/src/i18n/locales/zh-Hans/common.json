@@ -11,5 +11,6 @@
   "common.date.yesterday": "昨天 {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
   "common.accountsLoadFailed": "无法加载您的账户：{{message}}",
-  "common.toggleSidebar": "显示或隐藏侧边栏"
+  "common.toggleSidebar": "显示或隐藏侧边栏",
+  "common.date.tomorrow": "明天 {{time}}"
 }

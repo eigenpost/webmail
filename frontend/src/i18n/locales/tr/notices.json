@@ -35,6 +35,7 @@
   "notices.unavailable.offline": "Çevrim dışı",
   "notices.update.available": "Güncelleme mevcut",
   "notices.update.reload": "Yeniden yükle",
+  "notices.errors.schedule_busy": "Şu anda gönderiliyor",
   "notices.errors.filter_action_unavailable": "Bu posta sunucusu tarafından sunulmuyor",
   "notices.unavailable.noFilters": "Bu hesapta filtre yok"
 }

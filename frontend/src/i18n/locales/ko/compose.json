@@ -87,5 +87,19 @@
   "compose.link.text": "텍스트",
   "compose.link.invalid": "올바르지 않은 링크",
   "compose.link.remove": "링크 제거",
-  "compose.link.apply": "적용"
+  "compose.link.apply": "적용",
+  "compose.schedule.menu": "예약",
+  "compose.schedule.title": "발송 예약",
+  "compose.schedule.tomorrow": "내일 오전",
+  "compose.schedule.monday": "월요일 오전",
+  "compose.schedule.pick": "날짜 및 시간 선택…",
+  "compose.schedule.date": "날짜",
+  "compose.schedule.time": "시간",
+  "compose.schedule.hour": "시",
+  "compose.schedule.minute": "분",
+  "compose.schedule.period": "오전 또는 오후",
+  "compose.schedule.confirm": "예약",
+  "compose.schedule.scheduling": "예약 중…",
+  "compose.schedule.scheduled": "{{time}}에 발송 예약됨",
+  "compose.schedule.scheduledDraftKept": "{{time}}에 발송 예약됨, 하지만 임시 보관함에 임시 저장 메일이 남아 있습니다"
 }

@@ -135,3 +135,26 @@ func TestBuildArrived_SeveralFolders(t *testing.T) {
 		t.Errorf("open = %+v; want none when messages span folders", p.Open)
 	}
 }
+
+func TestBuildNotice(t *testing.T) {
+	n := Notice{AccountID: "a1", Folder: "Scheduled", UID: 12, UIDValidity: 3, Subject: "Lunch on Friday?"}
+	open := `"open":{"accountId":"a1","folder":"Scheduled","uid":12,"uidValidity":3}`
+	tests := []struct {
+		detail string
+		want   string
+	}{
+		{DetailFull, `{"kind":"notice","title":"Not sent","body":"Lunch on Friday?","tag":"scheduled:a1:12","badge":1,` + open + `}`},
+		{"", `{"kind":"notice","title":"Not sent","body":"Lunch on Friday?","tag":"scheduled:a1:12","badge":1,` + open + `}`},
+		{DetailSender, `{"kind":"notice","title":"Not sent","tag":"scheduled:a1:12","badge":1,` + open + `}`},
+		{DetailNone, `{"kind":"notice","title":"Not sent","tag":"scheduled:a1:12","badge":1,` + open + `}`},
+	}
+	for _, tt := range tests {
+		t.Run(tt.detail, func(t *testing.T) {
+			got, err := BuildNotice(n, tt.detail, "en", 1)
+			if err != nil {
+				t.Fatal(err)
+			}
+			assertJSON(t, got, tt.want)
+		})
+	}
+}

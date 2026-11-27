@@ -87,5 +87,19 @@
   "compose.link.text": "文字",
   "compose.link.invalid": "链接无效",
   "compose.link.remove": "移除链接",
-  "compose.link.apply": "应用"
+  "compose.link.apply": "应用",
+  "compose.schedule.menu": "定时发送",
+  "compose.schedule.title": "定时发送",
+  "compose.schedule.tomorrow": "明天上午",
+  "compose.schedule.monday": "周一上午",
+  "compose.schedule.pick": "选择日期和时间…",
+  "compose.schedule.date": "日期",
+  "compose.schedule.time": "时间",
+  "compose.schedule.hour": "小时",
+  "compose.schedule.minute": "分钟",
+  "compose.schedule.period": "上午或下午",
+  "compose.schedule.confirm": "定时发送",
+  "compose.schedule.scheduling": "正在设置定时发送…",
+  "compose.schedule.scheduled": "已定时在 {{time}} 发送",
+  "compose.schedule.scheduledDraftKept": "已定时在 {{time}} 发送，但草稿仍在草稿箱中"
 }

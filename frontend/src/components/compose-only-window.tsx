@@ -189,6 +189,11 @@ function ComposeOnlyWindowView({ accounts, accountId, draftUid }: ComposeOnlyWin
           fromAccounts={fromAccounts}
           initialValues={initialValues ?? mailtoValues}
           onClose={() => setDone(true)}
+          // Reached only when the browser kept the window open and it went to the inbox: the
+          // scheduled message's Undo brings it back here as a draft.
+          onReopenDraft={(draft) => {
+            if (draft.accountId === accountId) void navigate(composeDraftPath(draft.uid))
+          }}
           onRequestClose={requestClose}
           onSummaryChange={(summary) => setTitle(summary.title)}
           onDirtyChange={(next) => {

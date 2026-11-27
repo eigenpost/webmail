@@ -39,6 +39,7 @@
   "notices.unavailable.offline": "غير متصل",
   "notices.update.available": "تحديث متاح",
   "notices.update.reload": "إعادة التحميل",
+  "notices.errors.schedule_busy": "جارٍ إرسالها الآن",
   "notices.errors.filter_action_unavailable": "غير متوفر في خادم البريد هذا",
   "notices.unavailable.noFilters": "لا توجد مرشِّحات في هذا الحساب"
 }

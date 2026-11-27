@@ -38,5 +38,6 @@
   "push.newMessages_one": "{{count}} new message",
   "push.newMessages_other": "{{count}} new messages",
   "push.reauth.title": "Sign in again",
-  "push.reauth.body": "Sign in again to get mail notifications for {{address}}"
+  "push.reauth.body": "Sign in again to get mail notifications for {{address}}",
+  "push.scheduled.notSent": "Not sent"
 }

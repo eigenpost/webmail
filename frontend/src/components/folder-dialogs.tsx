@@ -41,7 +41,7 @@ import { useFolderOrder, type FolderOrder } from '@/hooks/use-folder-order'
 import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { t, useT } from '@/i18n'
 
-const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'trash', 'junk', 'archive'])
+const SYSTEM_ROLES: ReadonlySet<FolderRole> = new Set(['inbox', 'sent', 'drafts', 'scheduled', 'trash', 'junk', 'archive'])
 
 /** A folder the server made: it can be emptied but not renamed or deleted. */
 export function isSystemFolder(folder: Folder, specialFolders: SpecialFolders | null): boolean {

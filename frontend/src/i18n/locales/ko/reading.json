@@ -94,5 +94,18 @@
   "reading.conversationView.unread": "읽지 않음",
   "reading.print.label": "{{label}}: ",
   "reading.actions.openInWindow": "새 창에서 열기",
+  "reading.folder.scheduled": "예약됨",
+  "reading.scheduled.sends": "{{time}}에 발송",
+  "reading.scheduled.sending": "발송 중…",
+  "reading.scheduled.notSent": "발송 안 됨",
+  "reading.scheduled.notSentReason": "발송 안 됨: {{reason}}",
+  "reading.scheduled.failure.rejected": "메일 서버가 거부했습니다",
+  "reading.scheduled.failure.auth": "발송하려면 다시 로그인하세요",
+  "reading.scheduled.failure.unreachable": "메일 서버에 연결할 수 없습니다",
+  "reading.scheduled.failure.uncertain": "발송되었을 수 있습니다. 보낸편지함을 확인하세요",
+  "reading.scheduled.sendNow": "지금 발송",
+  "reading.scheduled.edit": "편집",
+  "reading.scheduled.cancel": "예약 취소",
+  "reading.scheduled.movedToDrafts": "임시 보관함으로 이동됨",
   "reading.actions.filterLike": "이와 비슷한 메일 필터링"
 }

@@ -24,7 +24,7 @@ import type React from 'react'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
 import { t as translate, useT } from '@/i18n'
-import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-types'
+import type { MessageSummary, ScheduledItem, SearchScope, SpecialFolders } from '@/lib/api-types'
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
@@ -142,6 +142,8 @@ export interface MessageListBodyProps {
     isSearchRow: boolean,
     event?: React.SyntheticEvent,
   ) => Promise<void>
+  /** A row's schedule, when it waits in the Scheduled folder. */
+  scheduleOf?: (rowFolder: string, uid: number) => ScheduledItem | undefined
 }
 
 export function MessageListBody({
@@ -180,6 +182,7 @@ export function MessageListBody({
   moveDestinations,
   selectionMenu,
   onMove,
+  scheduleOf,
 }: MessageListBodyProps) {
   const t = useT()
   // Offline, rows can still be opened and ticked, but nothing that asks the server runs.
@@ -567,6 +570,7 @@ export function MessageListBody({
         onOpenMenu={(x, y, actions) => setRowMenu({ x, y, actions })}
         onDragStart={(event) => onRowDragStart(event, message, rowFolder, isSearchRow, key)}
         onDragEnd={onRowDragEnd}
+        schedule={scheduleOf?.(rowFolder, message.uid)}
         onSelectMessage={(selected, selectedFolder) => {
           // Opened from the list: the row is already where the user is looking.
           revealedKey.current = key

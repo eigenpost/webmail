@@ -104,5 +104,18 @@
   "reading.conversationView.unread": "Non letto",
   "reading.print.label": "{{label}}: ",
   "reading.actions.openInWindow": "Apri in una nuova finestra",
+  "reading.folder.scheduled": "Programmati",
+  "reading.scheduled.sends": "Invio {{time}}",
+  "reading.scheduled.sending": "Invio…",
+  "reading.scheduled.notSent": "Non inviato",
+  "reading.scheduled.notSentReason": "Non inviato: {{reason}}",
+  "reading.scheduled.failure.rejected": "Il server di posta l’ha rifiutato",
+  "reading.scheduled.failure.auth": "Accedi di nuovo per inviarlo",
+  "reading.scheduled.failure.unreachable": "Impossibile raggiungere il server di posta",
+  "reading.scheduled.failure.uncertain": "Potrebbe essere stato inviato; controlla Inviati",
+  "reading.scheduled.sendNow": "Invia ora",
+  "reading.scheduled.edit": "Modifica",
+  "reading.scheduled.cancel": "Annulla programmazione",
+  "reading.scheduled.movedToDrafts": "Spostato in Bozze",
   "reading.actions.filterLike": "Filtra posta come questa"
 }

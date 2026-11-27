@@ -28,7 +28,7 @@ function describeCopyError(err: unknown): string {
   return t('shell.copyTo.failed')
 }
 
-const NO_COPY_ROLES = new Set<FolderRole | null>(['sent', 'drafts', 'trash', 'junk'])
+const NO_COPY_ROLES = new Set<FolderRole | null>(['sent', 'drafts', 'scheduled', 'trash', 'junk'])
 
 /** The Copy to action for `uid` in `folder`; `null` with nowhere to copy to. */
 export function useCopyTo({

@@ -147,25 +147,32 @@ func composeDraft(w http.ResponseWriter, r *http.Request, engine imap.Engine, re
 	messageID = smtp.GenerateMessageID(msg.From)
 	raw, err := smtp.ComposeStored(msg, messageID, time.Now())
 	if err != nil {
-		if extras.err() != nil {
-			writeDraftError(w, r, extras.err())
-			return "", nil, false
-		}
-		if errors.Is(err, smtp.ErrMessageTooLarge) {
-			writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
-				"error":   "payload_too_large",
-				"message": "could not compose draft: " + err.Error(),
-			})
-			return "", nil, false
-		}
-		// The other input-dependent failure is invalid attachment base64.
-		writeJSON(w, http.StatusBadRequest, map[string]any{
-			"error":   "invalid_request",
-			"message": "could not compose draft: " + err.Error(),
-		})
+		writeComposeError(w, r, &extras, "draft", err)
 		return "", nil, false
 	}
 	return messageID, raw, true
+}
+
+// writeComposeError answers a failed smtp.ComposeStored of what ("draft",
+// "message"): the IMAP failure behind a streamed part, 413 past the size
+// limit, else 400.
+func writeComposeError(w http.ResponseWriter, r *http.Request, extras *composeExtras, what string, err error) {
+	if extras.err() != nil {
+		writeDraftError(w, r, extras.err())
+		return
+	}
+	if errors.Is(err, smtp.ErrMessageTooLarge) {
+		writeJSON(w, http.StatusRequestEntityTooLarge, map[string]any{
+			"error":   "payload_too_large",
+			"message": "could not compose " + what + ": " + err.Error(),
+		})
+		return
+	}
+	// The other input-dependent failure is invalid attachment base64.
+	writeJSON(w, http.StatusBadRequest, map[string]any{
+		"error":   "invalid_request",
+		"message": "could not compose " + what + ": " + err.Error(),
+	})
 }
 
 // parseDraftUID is parseUID that also rejects 0, which is never a stored

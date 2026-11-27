@@ -99,5 +99,18 @@
   "reading.conversationView.unread": "Ungelesen",
   "reading.print.label": "{{label}}: ",
   "reading.actions.openInWindow": "In neuem Fenster öffnen",
+  "reading.folder.scheduled": "Geplant",
+  "reading.scheduled.sends": "Wird gesendet {{time}}",
+  "reading.scheduled.sending": "Wird gesendet…",
+  "reading.scheduled.notSent": "Nicht gesendet",
+  "reading.scheduled.notSentReason": "Nicht gesendet: {{reason}}",
+  "reading.scheduled.failure.rejected": "Der Mailserver hat sie abgelehnt",
+  "reading.scheduled.failure.auth": "Zum Senden erneut anmelden",
+  "reading.scheduled.failure.unreachable": "Der Mailserver ist nicht erreichbar",
+  "reading.scheduled.failure.uncertain": "Möglicherweise gesendet; im Ordner „Gesendet“ nachsehen",
+  "reading.scheduled.sendNow": "Jetzt senden",
+  "reading.scheduled.edit": "Bearbeiten",
+  "reading.scheduled.cancel": "Planung abbrechen",
+  "reading.scheduled.movedToDrafts": "In Entwürfe verschoben",
   "reading.actions.filterLike": "Ähnliche E-Mails filtern"
 }

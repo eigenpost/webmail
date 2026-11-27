@@ -14,5 +14,6 @@
   "common.date.yesterday": "Wczoraj {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
   "common.accountsLoadFailed": "Nie udało się wczytać kont: {{message}}",
-  "common.toggleSidebar": "Pokaż lub ukryj pasek boczny"
+  "common.toggleSidebar": "Pokaż lub ukryj pasek boczny",
+  "common.date.tomorrow": "Jutro {{time}}"
 }

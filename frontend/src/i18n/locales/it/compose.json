@@ -89,5 +89,19 @@
   "compose.link.text": "Testo",
   "compose.link.invalid": "Link non valido",
   "compose.link.remove": "Rimuovi link",
-  "compose.link.apply": "Applica"
+  "compose.link.apply": "Applica",
+  "compose.schedule.menu": "Programma",
+  "compose.schedule.title": "Programma invio",
+  "compose.schedule.tomorrow": "Domani mattina",
+  "compose.schedule.monday": "Lunedì mattina",
+  "compose.schedule.pick": "Scegli data e ora…",
+  "compose.schedule.date": "Data",
+  "compose.schedule.time": "Ora",
+  "compose.schedule.hour": "Ora",
+  "compose.schedule.minute": "Minuto",
+  "compose.schedule.period": "AM o PM",
+  "compose.schedule.confirm": "Programma",
+  "compose.schedule.scheduling": "Programmazione…",
+  "compose.schedule.scheduled": "Programmato per {{time}}",
+  "compose.schedule.scheduledDraftKept": "Programmato per {{time}}, ma la bozza è ancora in Bozze"
 }

@@ -120,6 +120,25 @@ func (x *composeExtras) check(ctx context.Context, engine imap.Engine, req compo
 	return nil
 }
 
+// attach checks req's extras on engine (keepAttachments from the draft
+// being sent, draftUid) and adds them to msg. On failure it writes the
+// error (409/404/400) and returns false. The caller releases x once msg is
+// composed.
+func (x *composeExtras) attach(w http.ResponseWriter, r *http.Request, engine imap.Engine, req composeRequestBody, msg *smtp.OutgoingMessage) bool {
+	var keepFrom uint32
+	if req.DraftUID != nil {
+		keepFrom = *req.DraftUID
+	}
+	if err := x.check(r.Context(), engine, req, keepFrom); err != nil {
+		if !writeKeptPathError(w, err) {
+			writeDraftError(w, r, err)
+		}
+		return false
+	}
+	x.add(r.Context(), msg)
+	return true
+}
+
 // needsEngine reports whether req names anything streamed from IMAP.
 func needsEngine(req composeRequestBody) bool {
 	return req.AttachOriginal != nil || len(req.KeepAttachments) > 0

@@ -34,6 +34,7 @@
   "notices.unavailable.offline": "오프라인",
   "notices.update.available": "업데이트 사용 가능",
   "notices.update.reload": "새로고침",
+  "notices.errors.schedule_busy": "지금 발송 중입니다",
   "notices.errors.filter_action_unavailable": "이 메일 서버에서 제공하지 않습니다",
   "notices.unavailable.noFilters": "이 계정에는 필터가 없습니다"
 }

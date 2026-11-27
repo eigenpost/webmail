@@ -92,5 +92,19 @@
   "compose.link.text": "النص",
   "compose.link.invalid": "رابط غير صالح",
   "compose.link.remove": "إزالة الرابط",
-  "compose.link.apply": "تطبيق"
+  "compose.link.apply": "تطبيق",
+  "compose.schedule.menu": "جدولة",
+  "compose.schedule.title": "جدولة الإرسال",
+  "compose.schedule.tomorrow": "صباح الغد",
+  "compose.schedule.monday": "صباح الاثنين",
+  "compose.schedule.pick": "اختيار التاريخ والوقت…",
+  "compose.schedule.date": "التاريخ",
+  "compose.schedule.time": "الوقت",
+  "compose.schedule.hour": "الساعة",
+  "compose.schedule.minute": "الدقيقة",
+  "compose.schedule.period": "ص أو م",
+  "compose.schedule.confirm": "جدولة",
+  "compose.schedule.scheduling": "جارٍ الجدولة…",
+  "compose.schedule.scheduled": "تمت الجدولة في {{time}}",
+  "compose.schedule.scheduledDraftKept": "تمت الجدولة في {{time}}، لكن المسودة ما زالت في المسودات"
 }

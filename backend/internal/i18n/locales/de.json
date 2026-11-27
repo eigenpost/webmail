@@ -38,5 +38,6 @@
   "push.newMessages_one": "{{count}} neue Nachricht",
   "push.newMessages_other": "{{count}} neue Nachrichten",
   "push.reauth.title": "Erneut anmelden",
-  "push.reauth.body": "Melden Sie sich erneut an, um Benachrichtigungen für {{address}} zu erhalten"
+  "push.reauth.body": "Melden Sie sich erneut an, um Benachrichtigungen für {{address}} zu erhalten",
+  "push.scheduled.notSent": "Nicht gesendet"
 }

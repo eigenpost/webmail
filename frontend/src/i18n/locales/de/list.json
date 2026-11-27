@@ -95,5 +95,6 @@
   "list.errors.folderNotFound": "Ordner nicht gefunden.",
   "list.errors.loadFailed": "Beim Laden der Nachrichten ist ein Fehler aufgetreten.",
   "list.actions.openInWindow": "In neuem Fenster öffnen",
+  "list.row.notSent": "Nicht gesendet",
   "list.actions.filterLike": "Ähnliche E-Mails filtern"
 }

@@ -104,5 +104,18 @@
   "reading.conversationView.unread": "Non lu",
   "reading.print.label": "{{label}}§: ",
   "reading.actions.openInWindow": "Ouvrir dans une nouvelle fenêtre",
+  "reading.folder.scheduled": "Programmés",
+  "reading.scheduled.sends": "Envoi {{time}}",
+  "reading.scheduled.sending": "Envoi…",
+  "reading.scheduled.notSent": "Non envoyé",
+  "reading.scheduled.notSentReason": "Non envoyé : {{reason}}",
+  "reading.scheduled.failure.rejected": "Le serveur de messagerie l’a refusé",
+  "reading.scheduled.failure.auth": "Reconnectez-vous pour l’envoyer",
+  "reading.scheduled.failure.unreachable": "Le serveur de messagerie est injoignable",
+  "reading.scheduled.failure.uncertain": "Peut-être envoyé ; vérifiez Envoyés",
+  "reading.scheduled.sendNow": "Envoyer maintenant",
+  "reading.scheduled.edit": "Modifier",
+  "reading.scheduled.cancel": "Annuler la programmation",
+  "reading.scheduled.movedToDrafts": "Déplacé dans Brouillons",
   "reading.actions.filterLike": "Filtrer les messages similaires"
 }

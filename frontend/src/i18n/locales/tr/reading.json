@@ -99,5 +99,18 @@
   "reading.conversationView.unread": "Okunmadı",
   "reading.print.label": "{{label}}: ",
   "reading.actions.openInWindow": "Yeni pencerede aç",
+  "reading.folder.scheduled": "Zamanlanmış",
+  "reading.scheduled.sends": "Gönderim: {{time}}",
+  "reading.scheduled.sending": "Gönderiliyor…",
+  "reading.scheduled.notSent": "Gönderilmedi",
+  "reading.scheduled.notSentReason": "Gönderilmedi: {{reason}}",
+  "reading.scheduled.failure.rejected": "Posta sunucusu reddetti",
+  "reading.scheduled.failure.auth": "Göndermek için yeniden oturum açın",
+  "reading.scheduled.failure.unreachable": "Posta sunucusuna ulaşılamadı",
+  "reading.scheduled.failure.uncertain": "Gönderilmiş olabilir; Gönderilenler’i kontrol edin",
+  "reading.scheduled.sendNow": "Şimdi gönder",
+  "reading.scheduled.edit": "Düzenle",
+  "reading.scheduled.cancel": "Zamanlamayı iptal et",
+  "reading.scheduled.movedToDrafts": "Taslaklar’a taşındı",
   "reading.actions.filterLike": "Buna benzer postaları filtrele"
 }

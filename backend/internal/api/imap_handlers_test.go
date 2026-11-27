@@ -122,6 +122,14 @@ type fakeEngine struct {
 	// specs/018-reply-forward.
 	PermanentFlagsFunc func(folder string) ([]string, error)
 
+	// Scheduled send.
+	FetchRawFunc     func(folder string, uid, uidValidity uint32) ([]byte, error)
+	FindFolderFunc   func(name string) (string, error)
+	EnsureFolderFunc func(name string) (string, error)
+	AppendToFunc     func(folder string, flags []string, raw []byte) (uint32, uint32, error)
+	MoveToDraftsFunc func(folder string, uid, uidValidity uint32) (uint32, error)
+	DeleteUIDFunc    func(folder string, uid, uidValidity uint32) error
+
 	// gotWindow/gotFolder/gotUID/gotPartPath record the arguments passed on
 	// the most recent corresponding call, so tests can assert
 	// request -> Engine-call argument mapping.
@@ -2425,6 +2433,54 @@ func (f *fakeEngine) ServerFilesSentMail(ctx context.Context) (bool, error) {
 		return f.ServerFilesSentMailFunc()
 	}
 	panic("fakeEngine: ServerFilesSentMailFunc not set")
+}
+
+func (f *fakeEngine) FetchRaw(ctx context.Context, folder string, uid, uidValidity uint32) ([]byte, error) {
+	f.gotFolder, f.gotUID, f.gotUIDValidity = folder, uid, uidValidity
+	if f.FetchRawFunc != nil {
+		return f.FetchRawFunc(folder, uid, uidValidity)
+	}
+	panic("fakeEngine: FetchRawFunc not set")
+}
+
+func (f *fakeEngine) FindFolder(ctx context.Context, name string) (string, error) {
+	f.gotName = name
+	if f.FindFolderFunc != nil {
+		return f.FindFolderFunc(name)
+	}
+	panic("fakeEngine: FindFolderFunc not set")
+}
+
+func (f *fakeEngine) EnsureFolder(ctx context.Context, name string) (string, error) {
+	f.gotName = name
+	if f.EnsureFolderFunc != nil {
+		return f.EnsureFolderFunc(name)
+	}
+	panic("fakeEngine: EnsureFolderFunc not set")
+}
+
+func (f *fakeEngine) AppendTo(ctx context.Context, folder string, flags []string, raw []byte) (uint32, uint32, error) {
+	f.gotFolder, f.gotAdd, f.gotRaw = folder, flags, raw
+	if f.AppendToFunc != nil {
+		return f.AppendToFunc(folder, flags, raw)
+	}
+	panic("fakeEngine: AppendToFunc not set")
+}
+
+func (f *fakeEngine) MoveToDrafts(ctx context.Context, folder string, uid, uidValidity uint32) (uint32, error) {
+	f.gotFolder, f.gotUID, f.gotUIDValidity = folder, uid, uidValidity
+	if f.MoveToDraftsFunc != nil {
+		return f.MoveToDraftsFunc(folder, uid, uidValidity)
+	}
+	panic("fakeEngine: MoveToDraftsFunc not set")
+}
+
+func (f *fakeEngine) DeleteUID(ctx context.Context, folder string, uid, uidValidity uint32) error {
+	f.gotFolder, f.gotUID, f.gotUIDValidity = folder, uid, uidValidity
+	if f.DeleteUIDFunc != nil {
+		return f.DeleteUIDFunc(folder, uid, uidValidity)
+	}
+	panic("fakeEngine: DeleteUIDFunc not set")
 }
 
 func (f *fakeEngine) FetchPreviews(ctx context.Context, folder string, uids []uint32) (map[uint32]string, error) {

@@ -5,12 +5,11 @@ import (
 	"errors"
 	"log/slog"
 	"net/http"
-	"slices"
-	"strings"
 	"time"
 
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/imapio/backend/internal/schedule"
 	"github.com/imapio/imapio/backend/internal/smtp"
 )
 
@@ -66,17 +65,7 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 		accountID := r.PathValue("accountID")
 
 		var req composeRequestBody
-		if !decodeComposeBody(w, r, &req) {
-			return
-		}
-		if reason := validateOrigin(req.Origin); reason != "" {
-			writeJSON(w, http.StatusBadRequest, map[string]any{
-				"error":   "invalid_request",
-				"message": reason,
-			})
-			return
-		}
-		if req.DraftUID == nil && !rejectKeepAttachments(w, &req) {
+		if !decodeComposeBody(w, r, &req) || !checkSendFields(w, &req) {
 			return
 		}
 
@@ -87,18 +76,8 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 		msg.MessageID = smtp.GenerateMessageID(msg.From)
 		msg.Date = time.Now()
 
-		cfg, err := resolveConfig(r.Context(), accountID)
-		if errors.Is(err, config.ErrSMTPNotConfigured) {
-			// No outgoing server stored: nothing is sent.
-			writeJSON(w, http.StatusConflict, map[string]any{
-				"error":   "smtp_not_configured",
-				"message": "this account has no outgoing server",
-			})
-			return
-		}
-		if err != nil {
-			// Store or decryption failure: nothing to do with the server.
-			writeInternalError(w, r, err)
+		cfg, ok := resolveSendConfig(w, r, resolveConfig, accountID)
+		if !ok {
 			return
 		}
 
@@ -109,24 +88,17 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 		var engineErr error
 		var extras composeExtras
 		if needsEngine(req) {
+			var err error
 			engine, err = resolveIMAP(r.Context(), accountID)
 			if err != nil {
 				writeImapError(w, r, err)
 				return
 			}
 			defer closeEngine(r.Context(), engine)
-			var keepFrom uint32
-			if req.DraftUID != nil {
-				keepFrom = *req.DraftUID
-			}
-			if err := extras.check(r.Context(), engine, req, keepFrom); err != nil {
-				if !writeKeptPathError(w, err) {
-					writeDraftError(w, r, err)
-				}
+			if !extras.attach(w, r, engine, req, &msg) {
 				return
 			}
 			defer extras.release()
-			extras.add(r.Context(), &msg)
 		}
 
 		result, err := sender.Send(r.Context(), cfg, msg)
@@ -188,6 +160,41 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 	}
 }
 
+// checkSendFields checks what only a message on its way out may carry: a
+// valid origin, and keepAttachments only with the draft they come from. On
+// failure it writes 400 invalid_request and returns false.
+func checkSendFields(w http.ResponseWriter, req *composeRequestBody) bool {
+	if reason := validateOrigin(req.Origin); reason != "" {
+		writeJSON(w, http.StatusBadRequest, map[string]any{
+			"error":   "invalid_request",
+			"message": reason,
+		})
+		return false
+	}
+	return req.DraftUID != nil || rejectKeepAttachments(w, req)
+}
+
+// resolveSendConfig is the account's outgoing server. Without one it writes
+// 409 smtp_not_configured, and a store or decryption failure 500; both
+// return false.
+func resolveSendConfig(w http.ResponseWriter, r *http.Request, resolveConfig SmtpConfigResolver, accountID string) (smtp.SMTPConfig, bool) {
+	cfg, err := resolveConfig(r.Context(), accountID)
+	if errors.Is(err, config.ErrSMTPNotConfigured) {
+		// No outgoing server stored: nothing is sent.
+		writeJSON(w, http.StatusConflict, map[string]any{
+			"error":   "smtp_not_configured",
+			"message": "this account has no outgoing server",
+		})
+		return smtp.SMTPConfig{}, false
+	}
+	if err != nil {
+		// Store or decryption failure: nothing to do with the server.
+		writeInternalError(w, r, err)
+		return smtp.SMTPConfig{}, false
+	}
+	return cfg, true
+}
+
 // saveSentCopy stores the sent message in Sent unless the provider does
 // that itself, returning the sentCopy
 // outcome and, for "failed", a short reason for the client to show. It
@@ -228,57 +235,31 @@ func saveSentCopy(r *http.Request, engine imap.Engine, engineErr error, req comp
 	return sentCopySaved, ""
 }
 
-// originFlags maps origin.action to the flag set on the original
-// (specs/018 research.md R2).
-var originFlags = map[string]string{
-	originActionReply:   `\Answered`,
-	originActionForward: "$Forwarded", // IANA IMAP keywords registry
-}
-
 // markOrigin sets the flag for origin.Action on the original after a
-// successful send, through the same Engine.SetFlags path as PATCH .../flags,
-// checked against origin.UIDValidity, then read back. A keyword is skipped
-// only when the folder's PERMANENTFLAGS are listed and keep neither it nor
-// `\*`; with no list it is attempted and the read-back decides. Best effort: every failure is logged and
-// reported as false, never as a failed send.
+// successful send (schedule.MarkOrigin: checked against origin.UIDValidity,
+// then read back). Best effort: every failure is logged and reported as
+// false, never as a failed send.
 func markOrigin(ctx context.Context, engine imap.Engine, engineErr error, accountID string, origin composeOrigin) bool {
 	log := slog.Default().With("accountID", accountID, "folder", origin.Folder, "uid", origin.UID, "action", origin.Action)
 	if engineErr != nil {
 		log.Warn("api: send: message sent but original not marked: IMAP unavailable", "error", engineErr)
 		return false
 	}
-
-	flag := originFlags[origin.Action]
-	if !strings.HasPrefix(flag, `\`) {
-		permanent, err := engine.PermanentFlags(ctx, origin.Folder)
-		if err != nil {
-			log.Warn("api: send: message sent but original not marked: permanent flags", "error", err)
-			return false
-		}
-		if !imap.FlagPermitted(permanent, flag) {
-			log.Info("api: send: original not marked: folder does not keep the keyword", "flag", flag)
-			return false
-		}
+	err := schedule.MarkOrigin(ctx, engine, schedule.Origin{
+		Folder:      origin.Folder,
+		UID:         origin.UID,
+		UIDValidity: origin.UIDValidity,
+		Kind:        origin.Action,
+	})
+	switch {
+	case err == nil:
+		return true
+	case errors.Is(err, schedule.ErrKeywordNotKept), errors.Is(err, schedule.ErrOriginGone):
+		log.Info("api: send: original not marked", "error", err)
+	default:
+		log.Warn("api: send: message sent but original not marked", "error", err)
 	}
-
-	if err := engine.SetFlags(ctx, origin.Folder, origin.UID, origin.UIDValidity, []string{flag}, nil); err != nil {
-		log.Warn("api: send: message sent but original not marked", "flag", flag, "error", err)
-		return false
-	}
-
-	// A UID STORE on a UID that no longer exists succeeds (RFC 9051
-	// §6.4.6), so read the flag back to tell a marked original from a
-	// gone one.
-	rows, uidValidity, err := engine.FetchMessagesByUID(ctx, origin.Folder, []uint32{origin.UID}, true)
-	if err != nil {
-		log.Warn("api: send: original marked but not confirmed", "flag", flag, "error", err)
-		return false
-	}
-	if uidValidity != origin.UIDValidity || len(rows) != 1 || !slices.ContainsFunc(rows[0].Flags, func(f string) bool { return strings.EqualFold(f, flag) }) {
-		log.Info("api: send: original not marked: message gone or flag not kept", "flag", flag)
-		return false
-	}
-	return true
+	return false
 }
 
 // writeSmtpError maps the Sender's error taxonomy to the shared error body
