@@ -27,5 +27,7 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src"]
+  "include": ["src"],
+  // The service worker is checked on its own, against the worker's globals instead of the page's.
+  "exclude": ["src/sw"]
 }
