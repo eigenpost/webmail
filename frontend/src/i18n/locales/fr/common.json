@@ -12,7 +12,7 @@
   "common.date.today": "Aujourd’hui {{time}}",
   "common.date.yesterday": "Hier {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
-  "common.accountsLoadFailed": "Impossible de charger vos comptes§: {{message}}",
+  "common.accountsLoadFailed": "Impossible de charger vos comptes : {{message}}",
   "common.toggleSidebar": "Afficher ou masquer la barre latérale",
   "common.date.tomorrow": "Demain {{time}}"
 }
