@@ -118,5 +118,6 @@
   "reading.conversationView.notRestored_other": "لم تُستعد {{count}} رسالة",
   "reading.conversationView.unread": "غير مقروءة",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "فتح في نافذة جديدة"
+  "reading.actions.openInWindow": "فتح في نافذة جديدة",
+  "reading.actions.filterLike": "تصفية البريد المشابه"
 }

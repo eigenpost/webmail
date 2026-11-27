@@ -34,5 +34,7 @@
   "notices.unavailable.noInbox": "Bu hesapta Gelen kutusu yok",
   "notices.unavailable.offline": "Çevrim dışı",
   "notices.update.available": "Güncelleme mevcut",
-  "notices.update.reload": "Yeniden yükle"
+  "notices.update.reload": "Yeniden yükle",
+  "notices.errors.filter_action_unavailable": "Bu posta sunucusu tarafından sunulmuyor",
+  "notices.unavailable.noFilters": "Bu hesapta filtre yok"
 }

@@ -108,5 +108,6 @@
   "reading.conversationView.notRestored_other": "Nie przywrócono: {{count}}",
   "reading.conversationView.unread": "Nieprzeczytane",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "Otwórz w nowym oknie"
+  "reading.actions.openInWindow": "Otwórz w nowym oknie",
+  "reading.actions.filterLike": "Filtruj podobne wiadomości"
 }

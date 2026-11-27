@@ -35,5 +35,7 @@
   "notices.unavailable.noInbox": "Esta cuenta no tiene Recibidos",
   "notices.unavailable.offline": "Sin conexión",
   "notices.update.available": "Actualización disponible",
-  "notices.update.reload": "Recargar"
+  "notices.update.reload": "Recargar",
+  "notices.errors.filter_action_unavailable": "Este servidor de correo no lo ofrece",
+  "notices.unavailable.noFilters": "Esta cuenta no tiene filtros"
 }

@@ -98,5 +98,6 @@
   "reading.conversationView.notRestored_other": "{{count}} nicht wiederhergestellt",
   "reading.conversationView.unread": "Ungelesen",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "In neuem Fenster öffnen"
+  "reading.actions.openInWindow": "In neuem Fenster öffnen",
+  "reading.actions.filterLike": "Ähnliche E-Mails filtern"
 }

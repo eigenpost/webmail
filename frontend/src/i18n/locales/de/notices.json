@@ -34,5 +34,7 @@
   "notices.unavailable.noInbox": "Dieses Konto hat keinen Posteingang",
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Update verfügbar",
-  "notices.update.reload": "Neu laden"
+  "notices.update.reload": "Neu laden",
+  "notices.errors.filter_action_unavailable": "Von diesem Mailserver nicht angeboten",
+  "notices.unavailable.noFilters": "Dieses Konto hat keine Filter"
 }

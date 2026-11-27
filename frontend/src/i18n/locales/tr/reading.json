@@ -98,5 +98,6 @@
   "reading.conversationView.notRestored_other": "{{count}} ileti geri yüklenmedi",
   "reading.conversationView.unread": "Okunmadı",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "Yeni pencerede aç"
+  "reading.actions.openInWindow": "Yeni pencerede aç",
+  "reading.actions.filterLike": "Buna benzer postaları filtrele"
 }

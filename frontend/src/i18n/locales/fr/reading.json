@@ -103,5 +103,6 @@
   "reading.conversationView.notRestored_other": "{{count}} non restaurés",
   "reading.conversationView.unread": "Non lu",
   "reading.print.label": "{{label}}§: ",
-  "reading.actions.openInWindow": "Ouvrir dans une nouvelle fenêtre"
+  "reading.actions.openInWindow": "Ouvrir dans une nouvelle fenêtre",
+  "reading.actions.filterLike": "Filtrer les messages similaires"
 }

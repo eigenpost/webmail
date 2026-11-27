@@ -36,5 +36,7 @@
   "notices.unavailable.noInbox": "To konto nie ma folderu Odebrane",
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Dostępna aktualizacja",
-  "notices.update.reload": "Odśwież"
+  "notices.update.reload": "Odśwież",
+  "notices.errors.filter_action_unavailable": "Nieobsługiwane przez ten serwer poczty",
+  "notices.unavailable.noFilters": "To konto nie ma filtrów"
 }

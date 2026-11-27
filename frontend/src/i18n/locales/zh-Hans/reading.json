@@ -93,5 +93,6 @@
   "reading.conversationView.notRestored_other": "{{count}} 封未恢复",
   "reading.conversationView.unread": "未读",
   "reading.print.label": "{{label}}：",
-  "reading.actions.openInWindow": "在新窗口中打开"
+  "reading.actions.openInWindow": "在新窗口中打开",
+  "reading.actions.filterLike": "过滤类似邮件"
 }

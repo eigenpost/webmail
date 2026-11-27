@@ -35,5 +35,7 @@
   "notices.unavailable.noInbox": "Ce compte n’a pas de boîte de réception",
   "notices.unavailable.offline": "Hors ligne",
   "notices.update.available": "Mise à jour disponible",
-  "notices.update.reload": "Recharger"
+  "notices.update.reload": "Recharger",
+  "notices.errors.filter_action_unavailable": "Non proposé par ce serveur de messagerie",
+  "notices.unavailable.noFilters": "Ce compte n’a aucun filtre"
 }

@@ -109,5 +109,6 @@
   "list.errors.searchFailed": "Algo deu errado ao pesquisar suas mensagens.",
   "list.errors.folderNotFound": "Pasta não encontrada.",
   "list.errors.loadFailed": "Algo deu errado ao carregar as mensagens.",
-  "list.actions.openInWindow": "Abrir em nova janela"
+  "list.actions.openInWindow": "Abrir em nova janela",
+  "list.actions.filterLike": "Filtrar e-mails como este"
 }

@@ -103,5 +103,6 @@
   "reading.conversationView.notRestored_other": "{{count}} não restauradas",
   "reading.conversationView.unread": "Não lida",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "Abrir em nova janela"
+  "reading.actions.openInWindow": "Abrir em nova janela",
+  "reading.actions.filterLike": "Filtrar e-mails como este"
 }

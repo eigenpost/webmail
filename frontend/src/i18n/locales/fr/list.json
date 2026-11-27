@@ -109,5 +109,6 @@
   "list.errors.searchFailed": "Une erreur s’est produite lors de la recherche de vos messages.",
   "list.errors.folderNotFound": "Dossier introuvable.",
   "list.errors.loadFailed": "Une erreur s’est produite lors du chargement des messages.",
-  "list.actions.openInWindow": "Ouvrir dans une nouvelle fenêtre"
+  "list.actions.openInWindow": "Ouvrir dans une nouvelle fenêtre",
+  "list.actions.filterLike": "Filtrer les messages similaires"
 }

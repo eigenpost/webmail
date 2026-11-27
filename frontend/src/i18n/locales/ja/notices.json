@@ -33,5 +33,7 @@
   "notices.unavailable.noInbox": "このアカウントには受信トレイがありません",
   "notices.unavailable.offline": "オフライン",
   "notices.update.available": "アップデートがあります",
-  "notices.update.reload": "再読み込み"
+  "notices.update.reload": "再読み込み",
+  "notices.errors.filter_action_unavailable": "このメールサーバーでは利用できません",
+  "notices.unavailable.noFilters": "このアカウントにはフィルタがありません"
 }

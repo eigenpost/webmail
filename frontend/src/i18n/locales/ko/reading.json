@@ -93,5 +93,6 @@
   "reading.conversationView.notRestored_other": "{{count}}개 복원되지 않음",
   "reading.conversationView.unread": "읽지 않음",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "새 창에서 열기"
+  "reading.actions.openInWindow": "새 창에서 열기",
+  "reading.actions.filterLike": "이와 비슷한 메일 필터링"
 }

@@ -109,5 +109,6 @@
   "list.errors.searchFailed": "Algo salió mal al buscar tus mensajes.",
   "list.errors.folderNotFound": "Carpeta no encontrada.",
   "list.errors.loadFailed": "Algo salió mal al cargar los mensajes.",
-  "list.actions.openInWindow": "Abrir en una ventana nueva"
+  "list.actions.openInWindow": "Abrir en una ventana nueva",
+  "list.actions.filterLike": "Filtrar correo como este"
 }

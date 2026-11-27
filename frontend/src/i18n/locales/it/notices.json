@@ -35,5 +35,7 @@
   "notices.unavailable.noInbox": "Questo account non ha la Posta in arrivo",
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Aggiornamento disponibile",
-  "notices.update.reload": "Ricarica"
+  "notices.update.reload": "Ricarica",
+  "notices.errors.filter_action_unavailable": "Non offerto da questo server di posta",
+  "notices.unavailable.noFilters": "Questo account non ha filtri"
 }

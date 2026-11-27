@@ -36,5 +36,7 @@
   "notices.unavailable.noInbox": "В этой учётной записи нет папки «Входящие»",
   "notices.unavailable.offline": "Не в сети",
   "notices.update.available": "Доступно обновление",
-  "notices.update.reload": "Перезагрузить"
+  "notices.update.reload": "Перезагрузить",
+  "notices.errors.filter_action_unavailable": "Не поддерживается этим почтовым сервером",
+  "notices.unavailable.noFilters": "В этой учётной записи нет фильтров"
 }
