@@ -116,5 +116,6 @@
   "reading.scheduled.sendNow": "Enviar ahora",
   "reading.scheduled.edit": "Editar",
   "reading.scheduled.cancel": "Cancelar programación",
-  "reading.scheduled.movedToDrafts": "Movido a Borradores"
+  "reading.scheduled.movedToDrafts": "Movido a Borradores",
+  "reading.actions.filterLike": "Filtrar correo como este"
 }

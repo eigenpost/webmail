@@ -106,5 +106,6 @@
   "reading.scheduled.sendNow": "立即发送",
   "reading.scheduled.edit": "编辑",
   "reading.scheduled.cancel": "取消定时发送",
-  "reading.scheduled.movedToDrafts": "已移至草稿箱"
+  "reading.scheduled.movedToDrafts": "已移至草稿箱",
+  "reading.actions.filterLike": "过滤类似邮件"
 }

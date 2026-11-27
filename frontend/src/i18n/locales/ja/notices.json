@@ -34,5 +34,7 @@
   "notices.unavailable.offline": "オフライン",
   "notices.update.available": "アップデートがあります",
   "notices.update.reload": "再読み込み",
-  "notices.errors.schedule_busy": "現在送信中です"
+  "notices.errors.schedule_busy": "現在送信中です",
+  "notices.errors.filter_action_unavailable": "このメールサーバーでは利用できません",
+  "notices.unavailable.noFilters": "このアカウントにはフィルタがありません"
 }

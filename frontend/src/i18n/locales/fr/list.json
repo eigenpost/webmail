@@ -110,5 +110,6 @@
   "list.errors.folderNotFound": "Dossier introuvable.",
   "list.errors.loadFailed": "Une erreur s’est produite lors du chargement des messages.",
   "list.actions.openInWindow": "Ouvrir dans une nouvelle fenêtre",
-  "list.row.notSent": "Non envoyé"
+  "list.row.notSent": "Non envoyé",
+  "list.actions.filterLike": "Filtrer les messages similaires"
 }

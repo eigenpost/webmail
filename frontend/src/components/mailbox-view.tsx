@@ -3,6 +3,7 @@ import { PenSquareIcon } from 'lucide-react'
 import { useDirection } from '@base-ui/react/direction-provider'
 import { useLocation, useNavigate } from 'react-router'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
+import { FilterLikeThisProvider } from '@/components/filter-like-this-provider'
 import { NotificationOffer } from '@/components/notification-offer'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
@@ -169,7 +170,9 @@ export function Mailbox({
 
   return (
     <MailConnectionProvider key={accountId}>
-      <MailboxView accountId={accountId} route={route} accounts={accounts} />
+      <FilterLikeThisProvider accountId={accountId}>
+        <MailboxView accountId={accountId} route={route} accounts={accounts} />
+      </FilterLikeThisProvider>
     </MailConnectionProvider>
   )
 }

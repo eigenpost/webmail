@@ -72,6 +72,7 @@ import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { ActionMenu } from '@/components/action-menu'
+import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
 import { useCopyTo } from '@/hooks/use-copy-to'
 import type { ComposeMode } from '@/components/message-list/types'
 import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
@@ -1272,6 +1273,7 @@ function ExpandedCard({
     folderRole(member.folder, folders?.find((candidate) => candidate.name === member.folder)?.attributes ?? []) === 'scheduled'
   const loaded = content.loaded
   const answerable = loaded && !isScheduled
+  const filterLikeAction = useFilterLikeThisAction(content.headerFrom?.[0])
 
   // R, A and F reach the newest expanded card through the conversation.
   useEffect(() => {
@@ -1326,6 +1328,7 @@ function ExpandedCard({
             disabled: !loaded,
           }),
           ...(copyAction ? [copyAction] : []),
+          ...(filterLikeAction ? [filterLikeAction] : []),
         ],
     [
       ...(onOpenInWindow

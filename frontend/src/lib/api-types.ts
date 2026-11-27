@@ -246,6 +246,8 @@ export type ApiErrorCode =
   | 'send_rejected'
   | 'script_rejected'
   | 'sieve_not_configured'
+  | 'sieve_unsupported'
+  | 'filter_action_unavailable'
   | 'smtp_not_configured'
   | 'imap_unavailable'
   | 'internal_error'
@@ -380,6 +382,8 @@ export type SentCopyOutcome = 'saved' | 'server' | 'failed'
 export interface ScriptSummary {
   name: string
   active: boolean
+  /** Imapio's own script, which holds its rules: shown as the rules, not as a script. */
+  imapio?: boolean
 }
 
 /** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts/{name}` response. */
@@ -387,6 +391,57 @@ export interface SieveScript {
   name: string
   content: string
   active: boolean
+}
+
+/** What a filter condition looks at. `to_cc` is either of To and Cc; `list` is the List-Id. */
+export type ConditionField = 'from' | 'to_cc' | 'subject' | 'list'
+export type ConditionOp = 'contains' | 'not_contains' | 'is'
+
+export interface Condition {
+  field: ConditionField
+  op: ConditionOp
+  value: string
+}
+
+/** One thing a rule does. `folder` is the server's folder name. */
+export type Action =
+  | { type: 'move'; folder: string }
+  | { type: 'read' }
+  | { type: 'flag' }
+  | { type: 'delete' }
+  | { type: 'forward'; address: string }
+  | { type: 'stop' }
+
+export type ActionType = Action['type']
+
+/** One filter rule, kept in the account's own filter script on the mail server. */
+export interface Rule {
+  id: string
+  name: string
+  on: boolean
+  match: 'all' | 'any'
+  conditions: Condition[]
+  actions: Action[]
+}
+
+/** What the server's filter language offers beyond filing into a folder. */
+export interface FilterExtensions {
+  /** Moving into a folder that doesn't exist yet creates it. */
+  mailbox: boolean
+  /** Needed for mark as read and flag. */
+  imap4flags: boolean
+  /** A forward can keep the original without a second action. */
+  copy: boolean
+}
+
+/** `GET`, `PUT` and `POST activate` on `.../filters`. */
+export interface FiltersResponse {
+  rules: Rule[]
+  extensions: FilterExtensions
+  /** Imapio's script is the active one. */
+  active: boolean
+  /** Another script is active instead, so Imapio's rules don't run. */
+  otherActive: string | null
 }
 
 /**

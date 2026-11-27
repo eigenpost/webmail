@@ -121,5 +121,6 @@
   "reading.scheduled.sendNow": "Отправить сейчас",
   "reading.scheduled.edit": "Изменить",
   "reading.scheduled.cancel": "Отменить отправку",
-  "reading.scheduled.movedToDrafts": "Перемещено в Черновики"
+  "reading.scheduled.movedToDrafts": "Перемещено в Черновики",
+  "reading.actions.filterLike": "Фильтровать похожие письма"
 }

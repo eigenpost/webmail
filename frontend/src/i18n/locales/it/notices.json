@@ -36,5 +36,7 @@
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Aggiornamento disponibile",
   "notices.update.reload": "Ricarica",
-  "notices.errors.schedule_busy": "Invio in corso"
+  "notices.errors.schedule_busy": "Invio in corso",
+  "notices.errors.filter_action_unavailable": "Non offerto da questo server di posta",
+  "notices.unavailable.noFilters": "Questo account non ha filtri"
 }

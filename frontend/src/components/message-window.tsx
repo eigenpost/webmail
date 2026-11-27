@@ -9,6 +9,7 @@ import { useEffect, useMemo, useRef, useState } from 'react'
 import { useNavigate } from 'react-router'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
 import { ConversationView } from '@/components/conversation-view'
+import { FilterLikeThisProvider } from '@/components/filter-like-this-provider'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import type { ListRow } from '@/components/message-list/list-state'
 import { NoticeSlot } from '@/components/notice-host'
@@ -42,7 +43,11 @@ export interface MessageWindowProps {
 
 /** Keyed by account and message, so another address in the same window starts clean. */
 export function MessageWindow(props: MessageWindowProps) {
-  return <MessageWindowView key={`${props.accountId}\n${props.folder}\n${props.uid}`} {...props} />
+  return (
+    <FilterLikeThisProvider key={props.accountId} accountId={props.accountId}>
+      <MessageWindowView key={`${props.accountId}\n${props.folder}\n${props.uid}`} {...props} />
+    </FilterLikeThisProvider>
+  )
 }
 
 function MessageWindowView({ accounts, accountId, folder, uid }: MessageWindowProps) {

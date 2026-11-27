@@ -125,5 +125,6 @@
   "list.errors.folderNotFound": "Папка не найдена.",
   "list.errors.loadFailed": "Не удалось загрузить сообщения.",
   "list.actions.openInWindow": "Открыть в новом окне",
-  "list.row.notSent": "Не отправлено"
+  "list.row.notSent": "Не отправлено",
+  "list.actions.filterLike": "Фильтровать похожие письма"
 }

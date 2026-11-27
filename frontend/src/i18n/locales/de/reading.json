@@ -111,5 +111,6 @@
   "reading.scheduled.sendNow": "Jetzt senden",
   "reading.scheduled.edit": "Bearbeiten",
   "reading.scheduled.cancel": "Planung abbrechen",
-  "reading.scheduled.movedToDrafts": "In Entwürfe verschoben"
+  "reading.scheduled.movedToDrafts": "In Entwürfe verschoben",
+  "reading.actions.filterLike": "Ähnliche E-Mails filtern"
 }

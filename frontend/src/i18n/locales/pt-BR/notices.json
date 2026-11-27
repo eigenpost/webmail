@@ -36,5 +36,7 @@
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Atualização disponível",
   "notices.update.reload": "Recarregar",
-  "notices.errors.schedule_busy": "Está sendo enviado agora"
+  "notices.errors.schedule_busy": "Está sendo enviado agora",
+  "notices.errors.filter_action_unavailable": "Não oferecido por este servidor de e-mail",
+  "notices.unavailable.noFilters": "Esta conta não tem filtros"
 }

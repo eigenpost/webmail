@@ -111,5 +111,6 @@
   "reading.scheduled.sendNow": "Şimdi gönder",
   "reading.scheduled.edit": "Düzenle",
   "reading.scheduled.cancel": "Zamanlamayı iptal et",
-  "reading.scheduled.movedToDrafts": "Taslaklar’a taşındı"
+  "reading.scheduled.movedToDrafts": "Taslaklar’a taşındı",
+  "reading.actions.filterLike": "Buna benzer postaları filtrele"
 }

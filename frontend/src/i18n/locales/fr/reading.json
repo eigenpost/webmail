@@ -116,5 +116,6 @@
   "reading.scheduled.sendNow": "Envoyer maintenant",
   "reading.scheduled.edit": "Modifier",
   "reading.scheduled.cancel": "Annuler la programmation",
-  "reading.scheduled.movedToDrafts": "Déplacé dans Brouillons"
+  "reading.scheduled.movedToDrafts": "Déplacé dans Brouillons",
+  "reading.actions.filterLike": "Filtrer les messages similaires"
 }
