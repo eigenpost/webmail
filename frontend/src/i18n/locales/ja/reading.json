@@ -106,5 +106,6 @@
   "reading.scheduled.sendNow": "今すぐ送信",
   "reading.scheduled.edit": "編集",
   "reading.scheduled.cancel": "予約を取り消す",
-  "reading.scheduled.movedToDrafts": "下書きに移動しました"
+  "reading.scheduled.movedToDrafts": "下書きに移動しました",
+  "reading.actions.filterLike": "このようなメールをフィルタ"
 }

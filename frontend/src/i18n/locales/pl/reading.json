@@ -121,5 +121,6 @@
   "reading.scheduled.sendNow": "Wyślij teraz",
   "reading.scheduled.edit": "Edytuj",
   "reading.scheduled.cancel": "Anuluj planowanie",
-  "reading.scheduled.movedToDrafts": "Przeniesiono do Roboczych"
+  "reading.scheduled.movedToDrafts": "Przeniesiono do Roboczych",
+  "reading.actions.filterLike": "Filtruj podobne wiadomości"
 }

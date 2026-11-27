@@ -193,7 +193,7 @@ export type ComposeMode = 'reply' | 'replyAll' | 'forward'
 
 /** One thing a row's right-click menu or hover buttons can do. */
 export interface RowMenuAction {
-  id: 'openWindow' | 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'move' | 'archive' | 'restore' | 'spam' | 'select' | 'delete'
+  id: 'openWindow' | 'reply' | 'replyAll' | 'forward' | 'read' | 'flag' | 'move' | 'archive' | 'restore' | 'spam' | 'filterLike' | 'select' | 'delete'
   label: string
   /** Items with the same group sit together; a separator falls between groups. */
   group: number

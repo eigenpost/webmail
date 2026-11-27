@@ -131,5 +131,6 @@
   "reading.scheduled.sendNow": "إرسال الآن",
   "reading.scheduled.edit": "تعديل",
   "reading.scheduled.cancel": "إلغاء الجدولة",
-  "reading.scheduled.movedToDrafts": "نُقلت إلى المسودات"
+  "reading.scheduled.movedToDrafts": "نُقلت إلى المسودات",
+  "reading.actions.filterLike": "تصفية البريد المشابه"
 }

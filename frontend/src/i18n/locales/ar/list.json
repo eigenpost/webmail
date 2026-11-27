@@ -155,5 +155,6 @@
   "list.errors.folderNotFound": "المجلد غير موجود.",
   "list.errors.loadFailed": "حدث خطأ أثناء تحميل الرسائل.",
   "list.actions.openInWindow": "فتح في نافذة جديدة",
-  "list.row.notSent": "لم يُرسل"
+  "list.row.notSent": "لم يُرسل",
+  "list.actions.filterLike": "تصفية البريد المشابه"
 }

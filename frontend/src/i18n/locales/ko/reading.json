@@ -106,5 +106,6 @@
   "reading.scheduled.sendNow": "지금 발송",
   "reading.scheduled.edit": "편집",
   "reading.scheduled.cancel": "예약 취소",
-  "reading.scheduled.movedToDrafts": "임시 보관함으로 이동됨"
+  "reading.scheduled.movedToDrafts": "임시 보관함으로 이동됨",
+  "reading.actions.filterLike": "이와 비슷한 메일 필터링"
 }

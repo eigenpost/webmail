@@ -37,5 +37,7 @@
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Dostępna aktualizacja",
   "notices.update.reload": "Odśwież",
-  "notices.errors.schedule_busy": "Trwa wysyłanie"
+  "notices.errors.schedule_busy": "Trwa wysyłanie",
+  "notices.errors.filter_action_unavailable": "Nieobsługiwane przez ten serwer poczty",
+  "notices.unavailable.noFilters": "To konto nie ma filtrów"
 }

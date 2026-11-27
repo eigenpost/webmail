@@ -12,6 +12,7 @@
   "notices.errors.discovery_failed": "no mail servers found for this address",
   "notices.errors.domain_not_allowed": "Invitations can't create mailboxes there.",
   "notices.errors.draft_gone": "Draft no longer exists",
+  "notices.errors.filter_action_unavailable": "Not offered by this mail server",
   "notices.errors.invalid_address": "Use an address outside this mailbox.",
   "notices.errors.invalid_password": "wrong password",
   "notices.errors.link_invalid": "This link has expired or was already used.",
@@ -34,6 +35,7 @@
   "notices.errors.wrong_address": "This mailbox signs in at its own address.",
   "notices.unavailable.noInbox": "This account has no Inbox",
   "notices.unavailable.offline": "Offline",
+  "notices.unavailable.noFilters": "This account has no filters",
   "notices.update.available": "Update available",
   "notices.update.reload": "Reload"
 }

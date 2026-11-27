@@ -116,5 +116,6 @@
   "reading.scheduled.sendNow": "Invia ora",
   "reading.scheduled.edit": "Modifica",
   "reading.scheduled.cancel": "Annulla programmazione",
-  "reading.scheduled.movedToDrafts": "Spostato in Bozze"
+  "reading.scheduled.movedToDrafts": "Spostato in Bozze",
+  "reading.actions.filterLike": "Filtra posta come questa"
 }

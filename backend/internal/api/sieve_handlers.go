@@ -52,6 +52,9 @@ func NewSieveHandlers(manager sieve.Manager, resolveConfig SieveConfigResolver) 
 type scriptSummaryResponse struct {
 	Name   string `json:"name"`
 	Active bool   `json:"active"`
+	// Imapio marks the script holding Imapio's own rules, which the
+	// Filters page shows as rules rather than among the other scripts.
+	Imapio bool `json:"imapio"`
 }
 
 type scriptResponse struct {
@@ -75,7 +78,7 @@ func handleListScripts(manager sieve.Manager, resolveConfig SieveConfigResolver)
 
 		out := make([]scriptSummaryResponse, 0, len(scripts))
 		for _, s := range scripts {
-			out = append(out, scriptSummaryResponse{Name: s.Name, Active: s.Active})
+			out = append(out, scriptSummaryResponse{Name: s.Name, Active: s.Active, Imapio: s.Name == sieve.ScriptName})
 		}
 
 		writeJSON(w, http.StatusOK, map[string]any{"scripts": out})
