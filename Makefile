@@ -1,7 +1,7 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
 .PHONY: hooks up down db-down logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
-        test test-backend test-frontend test-integration test-providers lint lint-backend lint-frontend \
+        test test-backend test-frontend test-integration test-providers check-refs scan-history lint lint-backend lint-frontend \
         access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
 DB       = docker compose -f database/compose.yaml
@@ -134,6 +134,15 @@ build-frontend:
 	pnpm --filter frontend build
 
 # --- Tests ---
+
+# Comments and test titles cite no spec, task or requirement numbers.
+check-refs:
+	scripts/check-spec-refs.sh
+
+# Every commit on every branch: addresses outside the example domains and the private patterns in
+# .dev/history-scan-patterns (gitignored).
+scan-history:
+	scripts/scan-history.sh
 
 test: test-backend test-frontend
 
