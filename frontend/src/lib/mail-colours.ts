@@ -139,8 +139,9 @@ export function parseColour(value: string): Rgb | null {
   return null
 }
 
+/** The comma form, which every CSS parser reads (jsdom's ignores the space-separated one). */
 function css({ r, g, b, a }: Rgb): string {
-  return a >= 1 ? `rgb(${r} ${g} ${b})` : `rgb(${r} ${g} ${b} / ${Math.round(a * 1000) / 1000})`
+  return a >= 1 ? `rgb(${r}, ${g}, ${b})` : `rgba(${r}, ${g}, ${b}, ${Math.round(a * 1000) / 1000})`
 }
 
 /** A background on the dark page. White becomes the page, light tints keep their order and hue a
