@@ -103,5 +103,18 @@
   "reading.conversationView.notRestored_other": "{{count}} não restauradas",
   "reading.conversationView.unread": "Não lida",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "Abrir em nova janela"
+  "reading.actions.openInWindow": "Abrir em nova janela",
+  "reading.folder.scheduled": "Agendados",
+  "reading.scheduled.sends": "Envio {{time}}",
+  "reading.scheduled.sending": "Enviando…",
+  "reading.scheduled.notSent": "Não enviado",
+  "reading.scheduled.notSentReason": "Não enviado: {{reason}}",
+  "reading.scheduled.failure.rejected": "O servidor de e-mail recusou",
+  "reading.scheduled.failure.auth": "Entre novamente para enviar",
+  "reading.scheduled.failure.unreachable": "Não foi possível acessar o servidor de e-mail",
+  "reading.scheduled.failure.uncertain": "Pode ter sido enviado; confira Enviados",
+  "reading.scheduled.sendNow": "Enviar agora",
+  "reading.scheduled.edit": "Editar",
+  "reading.scheduled.cancel": "Cancelar agendamento",
+  "reading.scheduled.movedToDrafts": "Movido para Rascunhos"
 }

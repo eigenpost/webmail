@@ -42,6 +42,7 @@ import {
 import { fetchAllPreviews, useMessages, type MessageWindow } from '@/hooks/use-messages'
 import { useConversations, type ConversationWindow } from '@/hooks/use-conversations'
 import { useMessageSearch } from '@/hooks/use-message-search'
+import { useScheduled } from '@/hooks/use-scheduled'
 import type {
   BulkActionResultItem,
   BulkTarget,
@@ -49,6 +50,7 @@ import type {
   Folder,
   MessageRef,
   MessageSummary,
+  ScheduledItem,
   SearchScope,
 } from '@/lib/api-types'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
@@ -79,6 +81,7 @@ import {
   isComposeOnlyFolder,
   isMoveKind,
   markOneSpam,
+  orderBySendAt,
 } from './helpers'
 import {
   displayMessage,
@@ -409,6 +412,35 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     () => list.rows.map((row) => ({ ...row, message: displayMessage(list.previews, row) })),
     [list.rows, list.previews],
   )
+
+  // In Scheduled, each row's send time comes from the account's schedule, read again whenever the
+  // list reloads or its messages change; rows go earliest send first.
+  const scheduledOpen =
+    folder !== null &&
+    folderRole(folder, folders?.find((candidate) => candidate.name === folder)?.attributes ?? []) === 'scheduled'
+  const listUids = useMemo(() => list.rows.map((row) => row.message.uid).join(','), [list.rows])
+  const { data: schedule } = useScheduled(accountId, scheduledOpen, `${list.generation}:${listUids}`)
+  const scheduleOf = useMemo(() => {
+    if (!scheduledOpen || schedule === null || schedule.folder === null) return undefined
+    const items = new Map(schedule.items.map((item) => [item.uid, item]))
+    const scheduledFolder = schedule.folder
+    const folderUidValidity = list.uidValidity
+    return (rowFolder: string, uid: number): ScheduledItem | undefined => {
+      if (rowFolder !== scheduledFolder) return undefined
+      const item = items.get(uid)
+      // A schedule read before the folder was renumbered names other messages.
+      if (item === undefined || (folderUidValidity !== null && item.uidValidity !== folderUidValidity)) return undefined
+      return item
+    }
+  }, [scheduledOpen, schedule, list.uidValidity])
+  const listOrdered = useMemo(
+    () => (scheduleOf ? orderBySendAt(listShown, scheduleOf) : listShown),
+    [listShown, scheduleOf],
+  )
+  const listRowsOrdered = useMemo(
+    () => (scheduleOf ? orderBySendAt(list.rows, scheduleOf) : list.rows),
+    [list.rows, scheduleOf],
+  )
   const searchResultsList: ListRow[] = useMemo(
     () => search.rows.map((row) => ({ ...row, message: displayMessage(search.previews, row) })),
     [search.rows, search.previews],
@@ -417,7 +449,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // The list the toolbar, keyboard and Previous/Next act on: the search results while
   // a search is shown (not errored), else the folder's loaded rows.
   const isShowingSearchResults = hasActiveSearch && !searchError
-  const orderShown = isShowingSearchResults ? searchResultsList : listShown
+  const orderShown = isShowingSearchResults ? searchResultsList : listOrdered
   useEffect(() => {
     latest.current = { list, search, selectedKey, showingSearch: isShowingSearchResults }
   })
@@ -1426,7 +1458,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const selectionSize = selection.size
   useEffect(() => onSelectionSizeChanged?.(selectionSize), [selectionSize, onSelectionSizeChanged])
   const activeRowKey = shown.activeKey
-  const visibleRows = folder === null ? [] : shown.rows
+  const visibleRows = folder === null ? [] : isShowingSearchResults ? search.rows : listRowsOrdered
   const visibleTargets: BulkTarget[] = visibleRows.map((row) => ({ folder: row.folder, uid: row.message.uid }))
   const visibleKeys = visibleRows.map(keyOf)
   const selectedVisibleCount = visibleKeys.filter((key) => selection.has(key)).length
@@ -2093,7 +2125,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         highlightKey={highlightKey}
         specialFolders={specialFolders}
         onSelectMessage={selectMessage}
-        listRows={listShown}
+        listRows={listOrdered}
         ownAddresses={ownAddresses}
         hasMore={list.pages.hasMore}
         loading={(grouped ? convLoading : loading) || list.pages.loading}
@@ -2128,6 +2160,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         }}
         onRowDragStart={handleRowDragStart}
         onRowDragEnd={endRowDrag}
+        scheduleOf={scheduleOf}
         onToggleRead={handleToggleRead}
         onToggleFlag={handleToggleFlag}
         onMove={requestMove}

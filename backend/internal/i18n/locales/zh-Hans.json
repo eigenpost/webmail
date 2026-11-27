@@ -37,5 +37,6 @@
   "push.newMail": "新邮件",
   "push.newMessages_other": "{{count}} 封新邮件",
   "push.reauth.title": "请重新登录",
-  "push.reauth.body": "请重新登录以接收 {{address}} 的邮件通知"
+  "push.reauth.body": "请重新登录以接收 {{address}} 的邮件通知",
+  "push.scheduled.notSent": "未发送"
 }

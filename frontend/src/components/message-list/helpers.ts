@@ -1,7 +1,7 @@
 /** Pure helpers shared by the `message-list/` modules. */
 import { t } from '@/i18n'
 import { ApiError, bulkMessageAction } from '@/lib/api'
-import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult } from '@/lib/api-types'
+import type { BulkActionRequest, BulkTarget, Folder, MoveMessageResult, ScheduledItem } from '@/lib/api-types'
 import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import type { BulkActionKind, MoveKind, PendingBulkUndo, PendingUndo } from './types'
 
@@ -51,7 +51,7 @@ export function describeSearchError(err: unknown): string {
   return err instanceof Error ? err.message : t('list.errors.searchFailed')
 }
 
-/** Sent/Drafts hold copies of messages *you* authored — never a folder a person
+/** Sent/Drafts/Scheduled hold copies of messages *you* authored — never a folder a person
  * would manually file an arbitrary received message into, unlike every other
  * folder (including Trash/Archive/Junk, all legitimate destinations). Filtered
  * out of the "Move to…" picker for that reason — moving a message *out of*
@@ -60,7 +60,7 @@ export function describeSearchError(err: unknown): string {
  * The role comes from `folderRole` (special-use attribute, else whole-word name). */
 export function isComposeOnlyFolder(candidate: Folder): boolean {
   const role = folderRole(candidate.name, candidate.attributes)
-  return role === 'sent' || role === 'drafts'
+  return role === 'sent' || role === 'drafts' || role === 'scheduled'
 }
 
 /** The name shown for the folder called `name`: its role from its attributes in `folders`
@@ -173,4 +173,21 @@ export function describeBulkFailures(kind: BulkActionKind, failedCount: number):
   if (kind === 'move' || kind === 'spam' || kind === 'not_spam') return t('list.notices.notMoved', { count: failedCount })
   if (kind === 'delete' || kind === 'permanent_delete') return t('list.notices.notDeleted', { count: failedCount })
   return t('list.notices.notUpdated', { count: failedCount })
+}
+
+/** `rows` with the scheduled ones first, earliest send time first; the rest keep their order after
+ * them, since a message in Scheduled that has no schedule has no time to go by. */
+export function orderBySendAt<Row extends { folder: string; message: { uid: number } }>(
+  rows: Row[],
+  scheduleOf: (rowFolder: string, uid: number) => ScheduledItem | undefined,
+): Row[] {
+  const sendAt = (row: Row) => {
+    const item = scheduleOf(row.folder, row.message.uid)
+    const time = item ? Date.parse(item.sendAt) : Number.NaN
+    return Number.isNaN(time) ? Number.POSITIVE_INFINITY : time
+  }
+  return rows
+    .map((row, index) => ({ row, index, time: sendAt(row) }))
+    .sort((a, b) => (a.time === b.time ? a.index - b.index : a.time - b.time))
+    .map(({ row }) => row)
 }

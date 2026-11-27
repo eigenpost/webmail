@@ -30,6 +30,7 @@
   "list.toolbar.searchAllFolders": "Search all folders",
   "list.row.unknownSender": "(unknown sender)",
   "list.row.noSubject": "(no subject)",
+  "list.row.notSent": "Not sent",
   "list.row.me": "me",
   "list.row.selectMessage": "Select message from {{from}}: {{subject}}",
   "list.row.selectConversation": "Select conversation from {{from}}: {{subject}}",

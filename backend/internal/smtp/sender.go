@@ -146,6 +146,12 @@ func (e *ErrInvalidMessage) Unwrap() error {
 	return e.Err
 }
 
+// Validate checks msg as Send does before connecting, for a message
+// composed now and sent later: the same *ErrInvalidMessage.
+func (msg OutgoingMessage) Validate() error {
+	return msg.validate()
+}
+
 // validate checks msg against data-model.md's OutgoingMessage validation
 // rules, returning a *ErrInvalidMessage describing every violated rule (not
 // just the first) when invalid, or nil when msg is valid.

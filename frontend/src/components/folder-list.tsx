@@ -17,6 +17,7 @@
  */
 import {
   ArchiveIcon,
+  CalendarClockIcon,
   CircleAlertIcon,
   ExternalLinkIcon,
   FileTextIcon,
@@ -91,6 +92,7 @@ const ROLE_ICONS: Partial<Record<FolderRole, LucideIcon>> = {
   inbox: InboxIcon,
   sent: SendIcon,
   drafts: FileTextIcon,
+  scheduled: CalendarClockIcon,
   trash: Trash2Icon,
   junk: ShieldAlertIcon,
   archive: ArchiveIcon,

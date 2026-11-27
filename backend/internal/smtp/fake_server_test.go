@@ -39,8 +39,10 @@ type fakeSMTPServer struct {
 	hangCmds        map[string]bool
 	recipientReject map[string]string // address -> rejection reason
 	lastData        []byte
-	mailCmds        int // MAIL FROM commands received
-	completedData   int // DATA commands that ended with the terminating "."
+	lastFrom        string   // envelope sender of the last MAIL FROM
+	lastRcpts       []string // envelope recipients accepted since the last MAIL FROM
+	mailCmds        int      // MAIL FROM commands received
+	completedData   int      // DATA commands that ended with the terminating "."
 
 	// dataEnded receives one value each time a DATA command finishes on the
 	// server side, completed or not, so tests can wait for the outcome.
@@ -205,6 +207,21 @@ func (s *fakeSMTPServer) mailCount() int {
 	return s.mailCmds
 }
 
+// envelope reports the sender and accepted recipients of the last
+// transaction.
+func (s *fakeSMTPServer) envelope() (from string, rcpts []string) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return s.lastFrom, append([]string(nil), s.lastRcpts...)
+}
+
+// data returns the DATA section of the last completed message.
+func (s *fakeSMTPServer) data() []byte {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	return append([]byte(nil), s.lastData...)
+}
+
 // completedMessages reports how many messages the server accepted with a
 // complete DATA section (terminated by ".").
 func (s *fakeSMTPServer) completedMessages() int {
@@ -216,6 +233,8 @@ func (s *fakeSMTPServer) completedMessages() int {
 func (sess *fakeSMTPSession) Mail(from string, opts *gosmtp.MailOptions) error {
 	sess.srv.mu.Lock()
 	sess.srv.mailCmds++
+	sess.srv.lastFrom = from
+	sess.srv.lastRcpts = nil
 	sess.srv.mu.Unlock()
 	sess.srv.waitIfHang("MAIL")
 	if !sess.authed {
@@ -232,6 +251,9 @@ func (sess *fakeSMTPSession) Rcpt(to string, opts *gosmtp.RcptOptions) error {
 
 	sess.srv.mu.Lock()
 	reason, rejected := sess.srv.recipientReject[to]
+	if !rejected {
+		sess.srv.lastRcpts = append(sess.srv.lastRcpts, to)
+	}
 	sess.srv.mu.Unlock()
 	if rejected {
 		return &gosmtp.SMTPError{

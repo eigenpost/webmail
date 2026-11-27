@@ -663,3 +663,31 @@ func TestBuildArrivedFitting(t *testing.T) {
 		t.Error("the caller's arrival was changed")
 	}
 }
+
+func TestManager_NoticeReachesEveryDevice(t *testing.T) {
+	h := newHarness(t)
+	h.store.addDevice("alice", "d1")
+	h.store.addDevice("alice", "d2")
+	h.start()
+	h.streams.waitOpen(t, "alice")
+
+	h.m.Notice("alice", Notice{AccountID: "acct-1", Folder: "Scheduled", UID: 12, UIDValidity: 3, Subject: strings.Repeat("Long subject ", 1000)})
+	eventually(t, "a notice to each device", func() bool { return len(h.sender.pushes()) == 2 })
+	p := h.sender.pushes()[0].payload
+	if p.Kind != KindNotice || p.Title != "Not sent" || p.Tag != "scheduled:acct-1:12" || p.Open == nil || p.Open.Folder != "Scheduled" || p.Open.UID != 12 {
+		t.Errorf("notice push = %+v", p)
+	}
+	if !strings.HasSuffix(p.Body, "…") {
+		t.Errorf("a subject too long for a push was not shortened: %d bytes", len(p.Body))
+	}
+}
+
+func TestManager_NoticeWithoutDevicesSendsNothing(t *testing.T) {
+	h := newHarness(t)
+	h.start()
+	h.m.Notice("bob", Notice{AccountID: "acct-2", Folder: "Scheduled", UID: 1, UIDValidity: 1})
+	h.m.Close()
+	if n := len(h.sender.pushes()); n != 0 {
+		t.Errorf("%d pushes without a device", n)
+	}
+}

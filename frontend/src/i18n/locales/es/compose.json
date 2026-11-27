@@ -89,5 +89,19 @@
   "compose.link.text": "Texto",
   "compose.link.invalid": "Enlace no válido",
   "compose.link.remove": "Quitar enlace",
-  "compose.link.apply": "Aplicar"
+  "compose.link.apply": "Aplicar",
+  "compose.schedule.menu": "Programar",
+  "compose.schedule.title": "Programar envío",
+  "compose.schedule.tomorrow": "Mañana por la mañana",
+  "compose.schedule.monday": "El lunes por la mañana",
+  "compose.schedule.pick": "Elegir fecha y hora…",
+  "compose.schedule.date": "Fecha",
+  "compose.schedule.time": "Hora",
+  "compose.schedule.hour": "Hora",
+  "compose.schedule.minute": "Minuto",
+  "compose.schedule.period": "a. m. o p. m.",
+  "compose.schedule.confirm": "Programar",
+  "compose.schedule.scheduling": "Programando…",
+  "compose.schedule.scheduled": "Programado para {{time}}",
+  "compose.schedule.scheduledDraftKept": "Programado para {{time}}, pero el borrador sigue en Borradores"
 }

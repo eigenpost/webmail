@@ -13,6 +13,7 @@ import (
 const (
 	KindArrived = "arrived"
 	KindReauth  = "reauth"
+	KindNotice  = "notice"
 )
 
 // How much a person lets a notification show, as their notifyDetail
@@ -108,6 +109,40 @@ func BuildReauth(accountID, address, lang string, badge int) ([]byte, error) {
 		Tag:   "reauth:" + accountID,
 		Badge: badge,
 	})
+}
+
+// Notice is a scheduled message that wasn't sent, for the push that says
+// so. Subject is read from the stored message when the push is built and
+// kept nowhere else.
+type Notice struct {
+	AccountID   string
+	Folder      string
+	UID         uint32
+	UIDValidity uint32
+	Subject     string
+}
+
+// BuildNotice tells the person a scheduled message wasn't sent; a tap opens
+// it in its folder. The subject shows only where they let a notification
+// show what a message is about (full detail); detail and lang are as for
+// BuildArrived.
+func BuildNotice(n Notice, detail, lang string, badge int) ([]byte, error) {
+	p := Payload{
+		Kind:  KindNotice,
+		Title: i18n.T(lang, "push.scheduled.notSent", nil),
+		Tag:   fmt.Sprintf("scheduled:%s:%d", n.AccountID, n.UID),
+		Badge: badge,
+		Open: &Open{
+			AccountID:   n.AccountID,
+			Folder:      n.Folder,
+			UID:         n.UID,
+			UIDValidity: n.UIDValidity,
+		},
+	}
+	if detail == DetailFull || !knownDetail(detail) {
+		p.Body = n.Subject
+	}
+	return marshal(p)
 }
 
 // knownDetail tells a stored choice from a missing one; a person who never

@@ -1,6 +1,14 @@
 import { describe, expect, it } from 'vitest'
 import type { Folder } from '@/lib/api-types'
-import { folderDisplayName, folderIgnoresReadState, folderRole, ignoresReadState, sortFolders, type FolderRole } from './folder-role'
+import {
+  folderDisplayName,
+  folderGroupsConversations,
+  folderIgnoresReadState,
+  folderRole,
+  ignoresReadState,
+  sortFolders,
+  type FolderRole,
+} from './folder-role'
 
 function folder(name: string, attributes: string[] = []): Folder {
   return { name, delimiter: '/', attributes, uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }
@@ -55,10 +63,43 @@ describe('folderRole', () => {
   })
 })
 
+describe('the Scheduled folder', () => {
+  it('is the top-level folder called Scheduled, in any case', () => {
+    expect(folderRole('Scheduled', [])).toBe('scheduled')
+    expect(folderRole('scheduled', ['\\HasNoChildren'])).toBe('scheduled')
+    expect(folderRole('SCHEDULED', [])).toBe('scheduled')
+  })
+
+  it('is not a folder of that name further down, or one with more words', () => {
+    expect(folderRole('INBOX/Scheduled', [])).toBeNull()
+    expect(folderRole('INBOX.Scheduled', [])).toBeNull()
+    expect(folderRole('Projects/Scheduled', [])).toBeNull()
+    expect(folderRole('Scheduled Posts', [])).toBeNull()
+    expect(folderRole('Unscheduled', [])).toBeNull()
+  })
+
+  it('gives way to a special-use attribute', () => {
+    expect(folderRole('Scheduled', ['\\Drafts'])).toBe('drafts')
+  })
+
+  it('is shown as Scheduled, right after Drafts', () => {
+    expect(folderDisplayName('scheduled', folderRole('scheduled', []))).toBe('Scheduled')
+    const sorted = sortFolders([folder('Sent Messages'), folder('Work'), folder('Scheduled'), folder('Drafts'), folder('INBOX')])
+    expect(sorted.map((f) => f.name)).toEqual(['INBOX', 'Drafts', 'Scheduled', 'Sent Messages', 'Work'])
+  })
+
+  it('lists one row per message and has no read state', () => {
+    expect(folderGroupsConversations('Scheduled', [folder('Scheduled')])).toBe(false)
+    expect(folderGroupsConversations('INBOX/Scheduled', [folder('INBOX/Scheduled')])).toBe(true)
+    expect(folderIgnoresReadState('Scheduled', null)).toBe(true)
+  })
+})
+
 describe('ignoresReadState', () => {
-  it('is true only for Sent and Drafts', () => {
+  it('is true only for Sent, Drafts and Scheduled', () => {
     expect(ignoresReadState('sent')).toBe(true)
     expect(ignoresReadState('drafts')).toBe(true)
+    expect(ignoresReadState('scheduled')).toBe(true)
     for (const role of ['inbox', 'trash', 'junk', 'archive', 'all', 'flagged', null] as const) {
       expect(ignoresReadState(role)).toBe(false)
     }

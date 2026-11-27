@@ -33,5 +33,6 @@
   "notices.unavailable.noInbox": "このアカウントには受信トレイがありません",
   "notices.unavailable.offline": "オフライン",
   "notices.update.available": "アップデートがあります",
-  "notices.update.reload": "再読み込み"
+  "notices.update.reload": "再読み込み",
+  "notices.errors.schedule_busy": "現在送信中です"
 }

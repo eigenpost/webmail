@@ -36,5 +36,6 @@
   "notices.unavailable.noInbox": "В этой учётной записи нет папки «Входящие»",
   "notices.unavailable.offline": "Не в сети",
   "notices.update.available": "Доступно обновление",
-  "notices.update.reload": "Перезагрузить"
+  "notices.update.reload": "Перезагрузить",
+  "notices.errors.schedule_busy": "Письмо отправляется сейчас"
 }

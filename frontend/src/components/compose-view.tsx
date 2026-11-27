@@ -19,7 +19,7 @@
  * App can ask before navigating away from it. The header's Close asks "Save draft?"
  * through App, whose Save calls this instance's `saveDraft` handle.
  */
-import { Suspense, lazy, useEffect, useEffectEvent, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
 import {
@@ -29,7 +29,6 @@ import {
   ImageIcon,
   MailIcon,
   PaperclipIcon,
-  SendIcon,
   SignatureIcon,
   SaveIcon,
   Trash2Icon,
@@ -54,12 +53,17 @@ import { useNotify } from '@/context/notify-context'
 import { getLanguage, useT, type Translate, type TranslationKey } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
+import { useScheduleMessage } from '@/hooks/use-schedule-message'
+import { useClock } from '@/hooks/use-clock'
+import { useOfflineReason } from '@/context/connection-context'
+import { SendButton } from '@/components/compose/send-button'
+import { formatSendTime } from '@/lib/format-date'
 import { useCorrespondents } from '@/hooks/use-correspondents'
 import { useContacts, withContactsFirst } from '@/hooks/use-contacts'
 import { AddressField } from '@/components/compose/address-field'
 import type { ComposeChrome } from '@/components/compose/compose-window'
 import { useDraftAutosave, type DraftAttachmentItem, type DraftContent } from '@/hooks/use-draft-autosave'
-import { deleteDraft, type ApiError } from '@/lib/api'
+import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessage } from '@/lib/api'
 import type { MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
@@ -193,6 +197,9 @@ export interface ComposeViewProps {
   /** Discard of a saved draft: App offers Undo before deleting it. Without it, Discard
    * deletes at once. */
   onDiscard?: (draft: { accountId: string; uid: number }) => void
+  /** A scheduled message's Undo put it back in `accountId`'s Drafts as `uid`: open it in
+   * compose again. Without it, Undo only takes it out of the schedule. */
+  onReopenDraft?: (draft: { accountId: string; uid: number }) => void
   ref?: Ref<ComposeHandle>
 }
 
@@ -359,6 +366,7 @@ export function ComposeView({
   onDirtyChange,
   onRequestClose,
   onDiscard,
+  onReopenDraft,
   ref,
 }: ComposeViewProps) {
   // The sending account: From's choice. The draft, signature and suggestions follow it.
@@ -366,6 +374,10 @@ export function ComposeView({
   const senderAccount = fromAccounts.find((account) => account.id === sender)
   const senderAddress = senderAccount?.address ?? fromAddress
   const { status, result, error, send, reset } = useSendMessage(sender)
+  const scheduling = useScheduleMessage(sender)
+  const { status: scheduleStatus, result: scheduleResult, error: scheduleError } = scheduling
+  const clock = useClock()
+  const offlineReason = useOfflineReason()
   const notify = useNotify()
   const t = useT()
   // Chosen once per compose: changing the setting mid-message doesn't swap the editor.
@@ -431,7 +443,9 @@ export function ComposeView({
   const formId = useId()
   const fileInputRef = useRef<HTMLInputElement>(null)
 
-  const sending = status === 'sending'
+  // Scheduling locks the form as sending does: both carry the message as it stands.
+  const sending = status === 'sending' || scheduleStatus === 'scheduling'
+  const scheduled = scheduleStatus === 'scheduled'
   const fullySent = status === 'sent' && result !== null && Object.keys(result.rejected).length === 0
 
   const edited =
@@ -462,7 +476,7 @@ export function ComposeView({
     content: draftContent,
     items: attachmentItems,
     keep: worthKeeping,
-    enabled: !sending && status !== 'sent',
+    enabled: !sending && status !== 'sent' && !scheduled,
     initialDraftUid: initialValues?.draft?.uid,
     initialDraftFolder: initialValues?.draft?.folder,
   })
@@ -492,11 +506,25 @@ export function ComposeView({
     reports.current.onSummaryChange?.({ title, status: saveStatus })
   }, [title, saveStatus])
 
-  const dirty = status !== 'sent' && (autosave.state === 'dirty' || autosave.state === 'saving' || autosave.state === 'failed')
+  const dirty = status !== 'sent' && !scheduled && (autosave.state === 'dirty' || autosave.state === 'saving' || autosave.state === 'failed')
 
   useEffect(() => {
     reports.current.onDirtyChange?.(dirty)
   }, [dirty])
+
+  /** A failed send or schedule: a bottom message, unless it stays inline in compose. */
+  const reportFailure = useCallback(
+    (failure: ApiError, startedAt: number | undefined) => {
+      const text = sendErrorText(t, failure)
+      if (text === null) return
+      const action =
+        failure.code === 'smtp_not_configured'
+          ? { label: t('compose.error.settings'), onAction: () => navigate(`/settings/accounts/${encodeURIComponent(sender)}`) }
+          : undefined
+      notify({ tone: 'danger', text, action, startedAt })
+    },
+    [t, navigate, sender, notify],
+  )
 
   // Each outcome is reported once: `result`/`error` are new objects per send, and
   // `reported` keeps a new `onClose` identity from reporting the same one again.
@@ -522,15 +550,45 @@ export function ComposeView({
       }
       onClose()
     } else if (error !== null) {
-      const text = sendErrorText(t, error)
-      if (text === null) return
-      const action =
-        error.code === 'smtp_not_configured'
-          ? { label: t('compose.error.settings'), onAction: () => navigate(`/settings/accounts/${encodeURIComponent(sender)}`) }
-          : undefined
-      notify({ tone: 'danger', text, action, startedAt })
+      reportFailure(error, startedAt)
     }
-  }, [status, result, error, notify, onClose, navigate, sender, t])
+  }, [status, result, error, notify, onClose, reportFailure, t])
+
+  // A schedule's outcome, reported once as a send's is. Compose has closed by the time its Undo
+  // runs: that takes the message out of the schedule, back to Drafts, and opens it again.
+  const scheduleReported = useRef<object | null>(null)
+  useEffect(() => {
+    const outcome = scheduleStatus === 'scheduled' ? scheduleResult : scheduleStatus === 'error' ? scheduleError : null
+    if (outcome === null || scheduleReported.current === outcome) return
+    scheduleReported.current = outcome
+    const startedAt = sendStartedAt.current
+    if (scheduleResult === null || outcome !== scheduleResult) {
+      if (scheduleError !== null) reportFailure(scheduleError, startedAt)
+      return
+    }
+    const time = formatSendTime(scheduleResult.sendAt, new Date(), undefined, clock)
+    const account = sender
+    const uid = scheduleResult.uid
+    // The draft it was written in is still in Drafts: sending that too would send it twice.
+    const draftKept = scheduleResult.draftRemoved === false
+    notify({
+      tone: draftKept ? 'warning' : 'success',
+      text: draftKept ? t('compose.schedule.scheduledDraftKept', { time }) : t('compose.schedule.scheduled', { time }),
+      startedAt,
+      action: {
+        label: t('notices.undo'),
+        onAction: async () => {
+          try {
+            const { draftUid } = await cancelScheduled(account, uid)
+            onReopenDraft?.({ accountId: account, uid: draftUid })
+          } catch (err) {
+            notify({ tone: 'danger', text: err instanceof Error ? err.message : String(err) })
+          }
+        },
+      },
+    })
+    onClose()
+  }, [scheduleStatus, scheduleResult, scheduleError, notify, onClose, onReopenDraft, reportFailure, sender, clock, t])
 
   /** `account`'s default signature for this kind of message, if it still exists. */
   function defaultSignatureFor(account: string): string | null {
@@ -646,6 +704,20 @@ export function ComposeView({
   async function handleSubmit(event: React.FormEvent<HTMLFormElement>) {
     event.preventDefault()
     sendStartedAt.current = Date.now()
+    scheduling.reset()
+    await deliver(send)
+  }
+
+  /** Send's path with a time: the same message waits in Scheduled until `sendAt`. */
+  async function handleSchedule(sendAt: Date) {
+    sendStartedAt.current = Date.now()
+    reset()
+    await deliver((message) => scheduling.schedule({ ...message, sendAt }))
+  }
+
+  /** Hands the message as Send carries it to `carry`, unless a draft still in the previous From's
+   * account couldn't move first. Nothing waits before `carry` when no save is in flight. */
+  async function deliver(carry: (message: OutgoingComposeMessage) => Promise<void>): Promise<void> {
     // A save in flight finishes first, so the send names the draft it removes; a draft
     // still in the previous From's account moves to this one first.
     const saving = autosave.pending()
@@ -654,7 +726,7 @@ export function ComposeView({
     if (draftAccount !== undefined && draftAccount !== sender && !(await autosave.flush())) return
     const { keepAttachments, uploads } = autosave.attachmentsForSend()
     const draftUid = autosave.draftUid()
-    await send({
+    await carry({
       ...draftContent(),
       attachments: uploads.map((item) => ({
         filename: item.filename,
@@ -776,8 +848,14 @@ export function ComposeView({
   }
 
   // Inline: every recipient refused (fixed in the address fields) and field validation.
-  const rejectedError = status === 'error' && error?.code === 'send_rejected' ? error : null
-  const invalidError = status === 'error' && error?.code === 'invalid_request' ? error : null
+  // Starting a send clears the schedule's error and the other way round, so at most one is here.
+  const failure = status === 'error' ? error : scheduleStatus === 'error' ? scheduleError : null
+  const rejectedError = failure?.code === 'send_rejected' ? failure : null
+  const invalidError = failure?.code === 'invalid_request' ? failure : null
+  // There is no asking the server ahead whether the account can send; a refusal for that reason
+  // says so in the menu until the next try.
+  const scheduleUnavailable =
+    offlineReason ?? (failure?.code === 'smtp_not_configured' ? t('compose.error.noOutgoingServer') : undefined)
 
   return (
     <div className="flex h-full min-h-0 flex-1 flex-col">
@@ -820,16 +898,13 @@ export function ComposeView({
           )}
           {/* Keeps Close from being the button right beside Send. */}
           <span aria-hidden className="mx-1 h-5 w-px bg-border" />
-          <Button
-            type="submit"
-            form={formId}
-            size="sm"
-            className="rounded-full px-4 pointer-coarse:h-11"
-            disabled={sending || fullySent}
-          >
-            <SendIcon className="rtl:-scale-x-100" />
-            {sending ? t('compose.sending') : t('compose.send')}
-          </Button>
+          <SendButton
+            formId={formId}
+            busy={status === 'sending' ? 'sending' : scheduleStatus === 'scheduling' ? 'scheduling' : null}
+            disabled={sending || fullySent || scheduled}
+            scheduleUnavailable={scheduleUnavailable}
+            onSchedule={(sendAt) => void handleSchedule(sendAt)}
+          />
         </div>
       </div>
       </ActionMenu>

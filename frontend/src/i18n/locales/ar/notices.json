@@ -38,5 +38,6 @@
   "notices.unavailable.noInbox": "لا يحتوي هذا الحساب على صندوق وارد",
   "notices.unavailable.offline": "غير متصل",
   "notices.update.available": "تحديث متاح",
-  "notices.update.reload": "إعادة التحميل"
+  "notices.update.reload": "إعادة التحميل",
+  "notices.errors.schedule_busy": "جارٍ إرسالها الآن"
 }

@@ -35,5 +35,6 @@
   "notices.unavailable.noInbox": "Ce compte n’a pas de boîte de réception",
   "notices.unavailable.offline": "Hors ligne",
   "notices.update.available": "Mise à jour disponible",
-  "notices.update.reload": "Recharger"
+  "notices.update.reload": "Recharger",
+  "notices.errors.schedule_busy": "Envoi en cours"
 }

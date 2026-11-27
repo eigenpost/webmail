@@ -47,7 +47,7 @@ function offered(folder: Folder): boolean {
   const attributes = folder.attributes.map((a) => a.toLowerCase())
   if (attributes.some((a) => a === '\\noselect' || a === '\\nonexistent' || COLLECTIONS.has(a))) return false
   const role = folderRole(folder.name, folder.attributes)
-  return role !== 'junk' && role !== 'trash' && role !== 'sent' && role !== 'drafts'
+  return role !== 'junk' && role !== 'trash' && role !== 'sent' && role !== 'drafts' && role !== 'scheduled'
 }
 
 function sameFolder(a: string, b: string): boolean {

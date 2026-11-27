@@ -124,5 +124,6 @@
   "list.errors.searchFailed": "Coś poszło nie tak podczas wyszukiwania wiadomości.",
   "list.errors.folderNotFound": "Nie znaleziono folderu.",
   "list.errors.loadFailed": "Coś poszło nie tak podczas wczytywania wiadomości.",
-  "list.actions.openInWindow": "Otwórz w nowym oknie"
+  "list.actions.openInWindow": "Otwórz w nowym oknie",
+  "list.row.notSent": "Nie wysłano"
 }

@@ -93,5 +93,18 @@
   "reading.conversationView.notRestored_other": "{{count}} 封未恢复",
   "reading.conversationView.unread": "未读",
   "reading.print.label": "{{label}}：",
-  "reading.actions.openInWindow": "在新窗口中打开"
+  "reading.actions.openInWindow": "在新窗口中打开",
+  "reading.folder.scheduled": "定时发送",
+  "reading.scheduled.sends": "发送时间：{{time}}",
+  "reading.scheduled.sending": "正在发送…",
+  "reading.scheduled.notSent": "未发送",
+  "reading.scheduled.notSentReason": "未发送：{{reason}}",
+  "reading.scheduled.failure.rejected": "邮件服务器拒绝了该邮件",
+  "reading.scheduled.failure.auth": "请重新登录后发送",
+  "reading.scheduled.failure.unreachable": "无法连接到邮件服务器",
+  "reading.scheduled.failure.uncertain": "可能已发送；请查看已发送",
+  "reading.scheduled.sendNow": "立即发送",
+  "reading.scheduled.edit": "编辑",
+  "reading.scheduled.cancel": "取消定时发送",
+  "reading.scheduled.movedToDrafts": "已移至草稿箱"
 }

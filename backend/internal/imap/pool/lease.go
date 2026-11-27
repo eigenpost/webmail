@@ -607,6 +607,72 @@ func (l *Lease) ServerFilesSentMail(ctx context.Context) (bool, error) {
 	return c.s.ServerFilesSentMail(c.ctx)
 }
 
+func (l *Lease) FetchRaw(ctx context.Context, folder string, uid, uidValidity uint32) ([]byte, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return nil, err
+	}
+	raw, err := c.s.FetchRaw(c.ctx, folder, uid, uidValidity)
+	err = c.end(err)
+	l.check(err)
+	return raw, err
+}
+
+func (l *Lease) FindFolder(ctx context.Context, name string) (string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	folder, err := c.s.FindFolder(c.ctx, name)
+	err = c.end(err)
+	l.check(err)
+	return folder, err
+}
+
+func (l *Lease) EnsureFolder(ctx context.Context, name string) (string, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return "", err
+	}
+	folder, err := c.s.EnsureFolder(c.ctx, name)
+	err = c.end(err)
+	l.check(err)
+	return folder, err
+}
+
+func (l *Lease) AppendTo(ctx context.Context, folder string, flags []string, raw []byte) (uint32, uint32, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return 0, 0, err
+	}
+	uidValidity, uid, err := c.s.AppendTo(c.ctx, folder, flags, raw)
+	err = c.end(err)
+	l.check(err)
+	return uidValidity, uid, err
+}
+
+func (l *Lease) MoveToDrafts(ctx context.Context, folder string, uid, uidValidity uint32) (uint32, error) {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return 0, err
+	}
+	draftUID, err := c.s.MoveToDrafts(c.ctx, folder, uid, uidValidity)
+	err = c.end(err)
+	l.check(err)
+	return draftUID, err
+}
+
+func (l *Lease) DeleteUID(ctx context.Context, folder string, uid, uidValidity uint32) error {
+	c, err := l.begin(ctx)
+	if err != nil {
+		return err
+	}
+	err = c.s.DeleteUID(c.ctx, folder, uid, uidValidity)
+	err = c.end(err)
+	l.check(err)
+	return err
+}
+
 // bulkError answers every target of a bulk call with err.
 func bulkError(targets []imap.BulkTarget, err error) []imap.BulkResult {
 	out := make([]imap.BulkResult, len(targets))

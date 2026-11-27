@@ -182,6 +182,13 @@ func validateRecipients(req *composeRequestBody) (field, reason string) {
 // which also trims references), attachOriginal and the recipients. On failure it writes the error response
 // itself -- 413 payload_too_large or 400 invalid_request -- and returns false.
 func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeRequestBody) bool {
+	return decodeComposeInto(w, r, dst, dst)
+}
+
+// decodeComposeInto is decodeComposeBody for a body that carries more than
+// the compose fields: it decodes into dst, whose compose fields are req,
+// and checks req.
+func decodeComposeInto(w http.ResponseWriter, r *http.Request, dst any, req *composeRequestBody) bool {
 	r.Body = http.MaxBytesReader(w, r.Body, maxComposeRequestBytes)
 	if err := json.NewDecoder(r.Body).Decode(dst); err != nil {
 		var tooLarge *http.MaxBytesError
@@ -198,9 +205,9 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
-	reason := validateThreading(dst)
+	reason := validateThreading(req)
 	if reason == "" {
-		reason = validateAttachOriginal(dst.AttachOriginal)
+		reason = validateAttachOriginal(req.AttachOriginal)
 	}
 	if reason != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
@@ -209,7 +216,7 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
-	if field, reason := validateRecipients(dst); reason != "" {
+	if field, reason := validateRecipients(req); reason != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": reason,
@@ -217,7 +224,7 @@ func decodeComposeBody(w http.ResponseWriter, r *http.Request, dst *composeReque
 		})
 		return false
 	}
-	if field, reason := validateContentIDs(dst.Attachments); reason != "" {
+	if field, reason := validateContentIDs(req.Attachments); reason != "" {
 		writeJSON(w, http.StatusBadRequest, map[string]any{
 			"error":   "invalid_request",
 			"message": reason,

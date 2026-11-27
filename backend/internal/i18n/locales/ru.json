@@ -40,5 +40,6 @@
   "push.newMessages_many": "{{count}} новых сообщений",
   "push.newMessages_other": "{{count}} нового сообщения",
   "push.reauth.title": "Войдите снова",
-  "push.reauth.body": "Войдите снова, чтобы получать уведомления о почте для {{address}}"
+  "push.reauth.body": "Войдите снова, чтобы получать уведомления о почте для {{address}}",
+  "push.scheduled.notSent": "Не отправлено"
 }

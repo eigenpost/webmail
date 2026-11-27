@@ -108,5 +108,18 @@
   "reading.conversationView.notRestored_other": "Nie przywrócono: {{count}}",
   "reading.conversationView.unread": "Nieprzeczytane",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "Otwórz w nowym oknie"
+  "reading.actions.openInWindow": "Otwórz w nowym oknie",
+  "reading.folder.scheduled": "Zaplanowane",
+  "reading.scheduled.sends": "Wysyłanie {{time}}",
+  "reading.scheduled.sending": "Wysyłanie…",
+  "reading.scheduled.notSent": "Nie wysłano",
+  "reading.scheduled.notSentReason": "Nie wysłano: {{reason}}",
+  "reading.scheduled.failure.rejected": "Serwer poczty odrzucił wiadomość",
+  "reading.scheduled.failure.auth": "Zaloguj się ponownie, aby ją wysłać",
+  "reading.scheduled.failure.unreachable": "Nie można połączyć się z serwerem poczty",
+  "reading.scheduled.failure.uncertain": "Mogła zostać wysłana; sprawdź Wysłane",
+  "reading.scheduled.sendNow": "Wyślij teraz",
+  "reading.scheduled.edit": "Edytuj",
+  "reading.scheduled.cancel": "Anuluj planowanie",
+  "reading.scheduled.movedToDrafts": "Przeniesiono do Roboczych"
 }

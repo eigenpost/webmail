@@ -39,5 +39,6 @@
   "push.newMessages_many": "{{count}} nouveaux messages",
   "push.newMessages_other": "{{count}} nouveaux messages",
   "push.reauth.title": "Reconnectez-vous",
-  "push.reauth.body": "Reconnectez-vous pour recevoir les notifications de {{address}}"
+  "push.reauth.body": "Reconnectez-vous pour recevoir les notifications de {{address}}",
+  "push.scheduled.notSent": "Non envoyé"
 }

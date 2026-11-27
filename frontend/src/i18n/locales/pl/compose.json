@@ -90,5 +90,19 @@
   "compose.link.text": "Tekst",
   "compose.link.invalid": "Nieprawidłowy link",
   "compose.link.remove": "Usuń link",
-  "compose.link.apply": "Zastosuj"
+  "compose.link.apply": "Zastosuj",
+  "compose.schedule.menu": "Zaplanuj",
+  "compose.schedule.title": "Zaplanuj wysłanie",
+  "compose.schedule.tomorrow": "Jutro rano",
+  "compose.schedule.monday": "W poniedziałek rano",
+  "compose.schedule.pick": "Wybierz datę i godzinę…",
+  "compose.schedule.date": "Data",
+  "compose.schedule.time": "Godzina",
+  "compose.schedule.hour": "Godzina",
+  "compose.schedule.minute": "Minuta",
+  "compose.schedule.period": "AM lub PM",
+  "compose.schedule.confirm": "Zaplanuj",
+  "compose.schedule.scheduling": "Planowanie…",
+  "compose.schedule.scheduled": "Zaplanowano na {{time}}",
+  "compose.schedule.scheduledDraftKept": "Zaplanowano na {{time}}, ale wersja robocza nadal jest w Roboczych"
 }

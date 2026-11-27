@@ -14,5 +14,6 @@
   "common.date.yesterday": "Вчера, {{time}}",
   "common.date.weekdayTime": "{{weekday}}, {{time}}",
   "common.accountsLoadFailed": "Не удалось загрузить учётные записи: {{message}}",
-  "common.toggleSidebar": "Показать или скрыть боковую панель"
+  "common.toggleSidebar": "Показать или скрыть боковую панель",
+  "common.date.tomorrow": "Завтра {{time}}"
 }

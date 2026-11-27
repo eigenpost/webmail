@@ -89,5 +89,19 @@
   "compose.link.text": "Texte",
   "compose.link.invalid": "Lien invalide",
   "compose.link.remove": "Supprimer le lien",
-  "compose.link.apply": "Appliquer"
+  "compose.link.apply": "Appliquer",
+  "compose.schedule.menu": "Programmer",
+  "compose.schedule.title": "Programmer l’envoi",
+  "compose.schedule.tomorrow": "Demain matin",
+  "compose.schedule.monday": "Lundi matin",
+  "compose.schedule.pick": "Choisir la date et l’heure…",
+  "compose.schedule.date": "Date",
+  "compose.schedule.time": "Heure",
+  "compose.schedule.hour": "Heure",
+  "compose.schedule.minute": "Minute",
+  "compose.schedule.period": "AM ou PM",
+  "compose.schedule.confirm": "Programmer",
+  "compose.schedule.scheduling": "Programmation…",
+  "compose.schedule.scheduled": "Programmé pour {{time}}",
+  "compose.schedule.scheduledDraftKept": "Programmé pour {{time}}, mais le brouillon est toujours dans Brouillons"
 }

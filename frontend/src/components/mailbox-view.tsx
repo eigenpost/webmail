@@ -63,6 +63,7 @@ import {
 import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
 import { loadFailureCode } from '@/lib/load-failure'
 import { loadDraft } from '@/lib/draft-loader'
+import { loadCancelledDraft } from '@/lib/scheduled-draft'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { sameOpener } from '@/lib/compose-opener'
 import { cn } from '@/lib/utils'
@@ -1106,6 +1107,19 @@ function MailboxView({
         },
       },
     })
+  }
+
+  /** A message taken back out of the schedule is in Drafts as `uid`: open it in compose. Only
+   * this account's; one sent from another account through From stays in that one's Drafts. */
+  function reopenScheduledDraft(draft: { accountId: string; uid: number }) {
+    refetchFolders()
+    if (draft.accountId !== accountId) return
+    loadCancelledDraft(accountId, draft.uid, folders)
+      .then((values) => openCompose(values))
+      .catch((err: unknown) => {
+        console.warn('Opening the draft failed', err)
+        notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
+      })
   }
 
   /** Close on compose `id`: closes once its unsaved changes are in Drafts. */
@@ -2423,6 +2437,7 @@ function MailboxView({
                         onClose={() => closeSession(session.id)}
                         onRequestClose={() => requestCloseSession(session.id)}
                         onDiscard={discardDraft}
+                        onReopenDraft={reopenScheduledDraft}
                         initialValues={session.initialValues}
                         chrome={chrome}
                         onSummaryChange={(next) =>

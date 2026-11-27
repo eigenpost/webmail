@@ -35,5 +35,6 @@
   "notices.unavailable.noInbox": "Questo account non ha la Posta in arrivo",
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Aggiornamento disponibile",
-  "notices.update.reload": "Ricarica"
+  "notices.update.reload": "Ricarica",
+  "notices.errors.schedule_busy": "Invio in corso"
 }

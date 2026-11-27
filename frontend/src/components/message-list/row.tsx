@@ -19,9 +19,9 @@ import { Unavailable } from '@/components/unavailable'
 import { Checkbox } from '@/components/ui/checkbox'
 import { useClock } from '@/hooks/use-clock'
 import { usePreference } from '@/hooks/use-preference'
-import { formatCompactTimestamp } from '@/lib/format-date'
+import { formatCompactTimestamp, formatSendTime } from '@/lib/format-date'
 import { formatAddressName, formatInitials } from '@/lib/format-address'
-import type { MessageSummary } from '@/lib/api-types'
+import type { MessageSummary, ScheduledItem } from '@/lib/api-types'
 import { decodeEncodedWords } from '@/lib/mime'
 import type { SwipeAction } from '@/lib/preferences'
 import { cn } from '@/lib/utils'
@@ -88,6 +88,8 @@ export interface MessageRowProps {
   /** A mouse or pen drag of the row began: onto a folder in the sidebar. */
   onDragStart?: (event: React.DragEvent<HTMLLIElement>) => void
   onDragEnd?: () => void
+  /** Set in the Scheduled folder: the row shows when it goes out instead of its date. */
+  schedule?: ScheduledItem
 }
 
 const HOVER_ACTIONS: RowMenuAction['id'][] = ['read', 'archive', 'delete']
@@ -120,6 +122,7 @@ export function MessageRow({
   onOpenMenu,
   onDragStart,
   onDragEnd,
+  schedule,
 }: MessageRowProps) {
   const t = useT()
   const [hovered, setHovered] = useState(false)
@@ -139,7 +142,14 @@ export function MessageRow({
   const from = conversation
     ? participantsLabel(conversation.participants, ownAddresses ?? [], t)
     : (sender && (formatAddressName(sender).trim() || sender.email)) || t('list.row.unknownSender')
-  const dateLabel = message.envelope.date ? formatCompactTimestamp(message.envelope.date, clock) : ''
+  const notSent = schedule?.state === 'failed'
+  const dateLabel = notSent
+    ? t('list.row.notSent')
+    : schedule
+      ? formatSendTime(schedule.sendAt, new Date(), undefined, clock)
+      : message.envelope.date
+        ? formatCompactTimestamp(message.envelope.date, clock)
+        : ''
   const subjectLabel = message.envelope.subject || t('list.row.noSubject')
 
   // Long press to select on touch: a held touch ticks the row and the
@@ -520,7 +530,13 @@ export function MessageRow({
               )}
               {dateLabel && (
                 // Under the hover buttons: hidden, so it never shows through them.
-                <span className={cn('shrink-0 text-xs tabular-nums text-muted-foreground', hoverActions.length > 0 && 'invisible')}>
+                <span
+                  className={cn(
+                    'shrink-0 text-xs tabular-nums',
+                    notSent ? 'text-destructive/80' : 'text-muted-foreground',
+                    hoverActions.length > 0 && 'invisible',
+                  )}
+                >
                   {dateLabel}
                 </span>
               )}

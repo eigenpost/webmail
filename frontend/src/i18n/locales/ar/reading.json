@@ -118,5 +118,18 @@
   "reading.conversationView.notRestored_other": "لم تُستعد {{count}} رسالة",
   "reading.conversationView.unread": "غير مقروءة",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "فتح في نافذة جديدة"
+  "reading.actions.openInWindow": "فتح في نافذة جديدة",
+  "reading.folder.scheduled": "المجدولة",
+  "reading.scheduled.sends": "يُرسل {{time}}",
+  "reading.scheduled.sending": "جارٍ الإرسال…",
+  "reading.scheduled.notSent": "لم يُرسل",
+  "reading.scheduled.notSentReason": "لم يُرسل: {{reason}}",
+  "reading.scheduled.failure.rejected": "رفض خادم البريد الرسالة",
+  "reading.scheduled.failure.auth": "سجّل الدخول مجددًا لإرسالها",
+  "reading.scheduled.failure.unreachable": "تعذّر الوصول إلى خادم البريد",
+  "reading.scheduled.failure.uncertain": "ربما أُرسلت؛ تحقق من المرسلة",
+  "reading.scheduled.sendNow": "إرسال الآن",
+  "reading.scheduled.edit": "تعديل",
+  "reading.scheduled.cancel": "إلغاء الجدولة",
+  "reading.scheduled.movedToDrafts": "نُقلت إلى المسودات"
 }

@@ -90,5 +90,19 @@
   "compose.link.text": "Текст",
   "compose.link.invalid": "Недопустимая ссылка",
   "compose.link.remove": "Удалить ссылку",
-  "compose.link.apply": "Применить"
+  "compose.link.apply": "Применить",
+  "compose.schedule.menu": "Запланировать",
+  "compose.schedule.title": "Запланировать отправку",
+  "compose.schedule.tomorrow": "Завтра утром",
+  "compose.schedule.monday": "В понедельник утром",
+  "compose.schedule.pick": "Выбрать дату и время…",
+  "compose.schedule.date": "Дата",
+  "compose.schedule.time": "Время",
+  "compose.schedule.hour": "Часы",
+  "compose.schedule.minute": "Минуты",
+  "compose.schedule.period": "AM или PM",
+  "compose.schedule.confirm": "Запланировать",
+  "compose.schedule.scheduling": "Планирование…",
+  "compose.schedule.scheduled": "Запланировано на {{time}}",
+  "compose.schedule.scheduledDraftKept": "Запланировано на {{time}}, но черновик остался в Черновиках"
 }

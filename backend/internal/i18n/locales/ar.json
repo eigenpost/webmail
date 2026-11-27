@@ -42,5 +42,6 @@
   "push.newMessages_many": "{{count}} رسالة جديدة",
   "push.newMessages_other": "{{count}} رسالة جديدة",
   "push.reauth.title": "سجّل الدخول مجددًا",
-  "push.reauth.body": "سجّل الدخول مجددًا لتلقي إشعارات البريد لـ {{address}}"
+  "push.reauth.body": "سجّل الدخول مجددًا لتلقي إشعارات البريد لـ {{address}}",
+  "push.scheduled.notSent": "لم يُرسل"
 }

@@ -264,6 +264,37 @@ type Engine interface {
 	// Microsoft 365 / Outlook.com host -- so SaveSentCopy must be skipped to
 	// avoid duplicates.
 	ServerFilesSentMail(ctx context.Context) (bool, error)
+
+	// FetchRaw returns one whole message as stored, read into memory (at
+	// most MaxRawMessageBytes), never setting \Seen: for a message Imapio
+	// stored to send later. A non-zero uidValidity is checked like
+	// SetFlags'; a missing UID is ErrNotFound.
+	FetchRaw(ctx context.Context, folder string, uid, uidValidity uint32) ([]byte, error)
+
+	// FindFolder returns the server's name for the top-level folder name,
+	// matched case-insensitively; ErrNotFound when there is none.
+	FindFolder(ctx context.Context, name string) (string, error)
+
+	// EnsureFolder is FindFolder, creating the top-level folder when it is
+	// missing.
+	EnsureFolder(ctx context.Context, name string) (string, error)
+
+	// AppendTo APPENDs raw to folder with flags and returns folder's
+	// UIDVALIDITY and the new UID: from APPENDUID, else a search for raw's
+	// Message-ID; ErrUIDUnknown when neither yields exactly one UID.
+	AppendTo(ctx context.Context, folder string, flags []string, raw []byte) (uidValidity, uid uint32, err error)
+
+	// MoveToDrafts moves one message to Drafts (created if missing), adding
+	// \Draft, and returns its UID there: from COPYUID, else a search for its
+	// Message-ID; ErrUIDUnknown when neither finds it. uidValidity is
+	// checked like SetFlags'; a missing UID is ErrNotFound.
+	MoveToDrafts(ctx context.Context, folder string, uid, uidValidity uint32) (uint32, error)
+
+	// DeleteUID permanently removes one message from folder, never through
+	// Trash. uidValidity is checked like SetFlags'; a missing UID is
+	// ErrNotFound. Without UIDPLUS the message is left \Deleted and
+	// ErrUnsupported is returned.
+	DeleteUID(ctx context.Context, folder string, uid, uidValidity uint32) error
 }
 
 // SearchScope selects how far a Search call looks.
