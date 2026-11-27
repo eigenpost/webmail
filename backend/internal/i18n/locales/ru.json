@@ -33,5 +33,12 @@
   "mail.securityNotice.twoFactorOff.lead": "Двухфакторная аутентификация теперь отключена.",
   "mail.securityNotice.recoveryCodesCreated.subject": "Созданы новые резервные коды",
   "mail.securityNotice.recoveryCodesCreated.lead": "Только что созданы новые резервные коды. Старые больше не действуют.",
-  "mail.securityNotice.foot": "Это были не вы? Обратитесь к своему провайдеру."
+  "mail.securityNotice.foot": "Это были не вы? Обратитесь к своему провайдеру.",
+  "push.newMail": "Новая почта",
+  "push.newMessages_one": "{{count}} новое сообщение",
+  "push.newMessages_few": "{{count}} новых сообщения",
+  "push.newMessages_many": "{{count}} новых сообщений",
+  "push.newMessages_other": "{{count}} нового сообщения",
+  "push.reauth.title": "Войдите снова",
+  "push.reauth.body": "Войдите снова, чтобы получать уведомления о почте для {{address}}"
 }

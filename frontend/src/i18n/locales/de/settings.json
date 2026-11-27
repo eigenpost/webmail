@@ -189,7 +189,7 @@
   "settings.folders.deleteFolderNamed": "Ordner {{folder}} löschen",
   "settings.folders.deleteFolder": "Ordner löschen…",
   "settings.notifications.newMail.label": "Benachrichtigungen bei neuen E-Mails",
-  "settings.notifications.newMail.description": "Alle Konten, solange {{brand}} geöffnet ist.",
+  "settings.notifications.newMail.description": "Alle Konten.",
   "settings.notifications.allAccounts": "Alle Konten",
   "settings.notifications.system.label": "Systembenachrichtigungen",
   "settings.notifications.system.description": "Von Ihrem Gerät, solange {{brand}} nicht im Vordergrund ist.",
@@ -315,5 +315,12 @@
   "settings.invitations.send": "Einladung senden",
   "settings.invitations.loading": "Einladungen werden geladen…",
   "settings.invitations.resend": "Erneut senden",
-  "settings.invitations.cancel": "Zurückziehen"
+  "settings.invitations.cancel": "Zurückziehen",
+  "settings.notifications.device.label": "Auf diesem Gerät benachrichtigen",
+  "settings.notifications.device.notTurnedOn": "Benachrichtigungen auf diesem Gerät konnten nicht aktiviert werden",
+  "settings.notifications.device.notTurnedOff": "Benachrichtigungen auf diesem Gerät konnten nicht deaktiviert werden",
+  "settings.notifications.device.homeScreen": "Fügen Sie {{brand}} zuerst zum Home-Bildschirm hinzu",
+  "settings.notifications.device.unsupported": "Von diesem Browser nicht unterstützt",
+  "settings.notifications.device.blocked": "In den Browsereinstellungen blockiert",
+  "settings.notifications.device.notOffered": "Hier nicht verfügbar"
 }

@@ -186,7 +186,7 @@
   "settings.folders.deleteFolderNamed": "{{folder}} 폴더 삭제",
   "settings.folders.deleteFolder": "폴더 삭제…",
   "settings.notifications.newMail.label": "새 메일 알림",
-  "settings.notifications.newMail.description": "{{brand}}이(가) 열려 있는 동안 모든 계정에 적용됩니다.",
+  "settings.notifications.newMail.description": "모든 계정에 적용됩니다.",
   "settings.notifications.allAccounts": "모든 계정",
   "settings.notifications.system.label": "시스템 알림",
   "settings.notifications.system.description": "{{brand}}이(가) 앞에 있지 않을 때 기기에서 표시됩니다.",
@@ -312,5 +312,12 @@
   "settings.invitations.send": "초대 보내기",
   "settings.invitations.loading": "초대를 불러오는 중…",
   "settings.invitations.resend": "다시 보내기",
-  "settings.invitations.cancel": "취소"
+  "settings.invitations.cancel": "취소",
+  "settings.notifications.device.label": "이 기기에서 알림",
+  "settings.notifications.device.notTurnedOn": "이 기기에서 알림을 켜지 못했습니다",
+  "settings.notifications.device.notTurnedOff": "이 기기에서 알림을 끄지 못했습니다",
+  "settings.notifications.device.homeScreen": "먼저 {{brand}}을(를) 홈 화면에 추가하세요",
+  "settings.notifications.device.unsupported": "이 브라우저에서는 지원되지 않습니다",
+  "settings.notifications.device.blocked": "브라우저 설정에서 차단됨",
+  "settings.notifications.device.notOffered": "여기서는 사용할 수 없음"
 }

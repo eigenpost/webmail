@@ -132,6 +132,20 @@ func WithNotifySource(source NotifySource) HubOption {
 	return func(h *Hub) { h.notifySource = source }
 }
 
+// NotifyProgress is told where a notifier stands in one folder: after
+// every round of STATUS reads, once per folder it read, with the folder's
+// UIDVALIDITY and the UIDNEXT up to which arrivals are handled. It runs on
+// the account's worker, so it must return quickly; it is called often and
+// the caller decides how much of it to keep.
+type NotifyProgress func(userID, accountID, folder string, uidValidity, uidNext uint32)
+
+// WithNotifyProgress has the hub report every notifier's position in each
+// folder to fn, so a notifier started later can resume from it
+// (NotifyChoices.Resume).
+func WithNotifyProgress(fn NotifyProgress) HubOption {
+	return func(h *Hub) { h.notifyProgress = fn }
+}
+
 // WithResolver makes restarted watches use resolve's current settings
 // instead of the ones their first stream brought.
 func WithResolver(resolve Resolver) HubOption {
@@ -150,6 +164,8 @@ type Hub struct {
 	resolve Resolver
 	// notifySource is nil when the hub serves no notification streams.
 	notifySource NotifySource
+	// notifyProgress is nil when nobody wants the notifiers' positions.
+	notifyProgress NotifyProgress
 
 	// Tunables, replaced by tests.
 	idleRefresh time.Duration // re-issue IDLE this often (Gmail ends idles at ~10 min)
@@ -165,6 +181,7 @@ type Hub struct {
 	maxBackoff         time.Duration // cap between watch restarts (SC-010's 30 s)
 	notifyEvery        time.Duration // STATUS round of a notifier's folders without a watch
 	notifyBurst        time.Duration // arrivals this close together make one notification
+	notifyResumeLimit  uint32        // how many UIDs back a resumed folder is read at most
 	now                func() time.Time
 
 	nextID atomic.Uint64
@@ -211,6 +228,7 @@ func NewHub(cfg Config, p Pool, logger *slog.Logger, opts ...HubOption) *Hub {
 		maxBackoff:         10 * time.Second,
 		notifyEvery:        30 * time.Second,
 		notifyBurst:        2 * time.Second,
+		notifyResumeLimit:  defaultResumeLimit,
 		now:                time.Now,
 		ctx:                ctx,
 		cancel:             cancel,

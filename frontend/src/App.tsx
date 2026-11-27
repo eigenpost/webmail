@@ -31,6 +31,7 @@ import { SessionProvider } from '@/context/session-context'
 import { TrustedSendersProvider } from '@/context/trusted-senders-provider'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
+import { usePushOpen } from '@/hooks/use-push-open'
 import { useSession } from '@/hooks/use-session'
 import { readLastFolder } from '@/lib/last-folder'
 import { readLastMailUrl } from '@/lib/last-mail-url'
@@ -208,6 +209,19 @@ function TabNotifier() {
   return <Notifier />
 }
 
+function SignedInPush({ userId }: { userId: string }) {
+  usePushOpen(userId)
+  return null
+}
+
+/** Push on this device while someone is signed in: its subscription sent again, and a tapped
+ * notification's message opened. */
+function PushOpen() {
+  const { session } = useSession()
+  if (session.status !== 'authenticated') return null
+  return <SignedInPush key={session.userId} userId={session.userId} />
+}
+
 /** `/login`: the sign-in screen, or while signed in the mail screen (`returnTo` when it
  * is a path here). */
 function LoginRoute() {
@@ -245,6 +259,7 @@ function App() {
             <BrowserRouter useTransitions={false}>
               <NotifyProvider>
                 <TabNotifier />
+                <PushOpen />
                 <UpdateNotice />
                 <UserTrustedSenders>
                   <ShortcutsProvider>

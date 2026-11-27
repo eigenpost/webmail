@@ -33,5 +33,14 @@
   "mail.securityNotice.twoFactorOff.lead": "المصادقة الثنائية متوقفة الآن.",
   "mail.securityNotice.recoveryCodesCreated.subject": "تم إنشاء رموز استرداد جديدة",
   "mail.securityNotice.recoveryCodesCreated.lead": "أُنشئت رموز استرداد جديدة للتو. الرموز القديمة لم تعد صالحة.",
-  "mail.securityNotice.foot": "لم يكن أنت؟ تواصل مع مزوّد الخدمة."
+  "mail.securityNotice.foot": "لم يكن أنت؟ تواصل مع مزوّد الخدمة.",
+  "push.newMail": "بريد جديد",
+  "push.newMessages_zero": "لا رسائل جديدة",
+  "push.newMessages_one": "رسالة جديدة واحدة",
+  "push.newMessages_two": "رسالتان جديدتان",
+  "push.newMessages_few": "{{count}} رسائل جديدة",
+  "push.newMessages_many": "{{count}} رسالة جديدة",
+  "push.newMessages_other": "{{count}} رسالة جديدة",
+  "push.reauth.title": "سجّل الدخول مجددًا",
+  "push.reauth.body": "سجّل الدخول مجددًا لتلقي إشعارات البريد لـ {{address}}"
 }

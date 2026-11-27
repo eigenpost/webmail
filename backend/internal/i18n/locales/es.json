@@ -33,5 +33,11 @@
   "mail.securityNotice.twoFactorOff.lead": "La verificación en dos pasos ya está desactivada.",
   "mail.securityNotice.recoveryCodesCreated.subject": "Nuevos códigos de recuperación creados",
   "mail.securityNotice.recoveryCodesCreated.lead": "Se acaban de crear nuevos códigos de recuperación. Los anteriores ya no funcionan.",
-  "mail.securityNotice.foot": "¿No fuiste tú? Contacta con tu proveedor."
+  "mail.securityNotice.foot": "¿No fuiste tú? Contacta con tu proveedor.",
+  "push.newMail": "Correo nuevo",
+  "push.newMessages_one": "{{count}} mensaje nuevo",
+  "push.newMessages_many": "{{count}} mensajes nuevos",
+  "push.newMessages_other": "{{count}} mensajes nuevos",
+  "push.reauth.title": "Inicia sesión de nuevo",
+  "push.reauth.body": "Inicia sesión de nuevo para recibir notificaciones de correo de {{address}}"
 }

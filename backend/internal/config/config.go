@@ -139,7 +139,10 @@ type Config struct {
 	trustProxy []netip.Prefix
 	webmail    string
 	systemMail *SystemMail
-	warnings   []string
+	// pushOff is true when the operator turned Web Push off; push is on
+	// unless they do.
+	pushOff  bool
+	warnings []string
 }
 
 // Load reads and validates the file at path. An empty path gives the open
@@ -288,6 +291,25 @@ func (c *Config) TrustedProxies() []netip.Prefix {
 
 // Webmail returns the default webmail address, "" when none is configured.
 func (c *Config) Webmail() string { return c.webmail }
+
+// PushEnabled reports whether Web Push is on: unless `push: false`.
+func (c *Config) PushEnabled() bool { return !c.pushOff }
+
+// WebmailAtHost returns the configured webmail address, a server entry's or
+// the default, served at host (a request's Host, compared without case).
+func (c *Config) WebmailAtHost(host string) (string, bool) {
+	host = strings.ToLower(host)
+	addresses := []string{c.webmail}
+	for _, e := range c.servers {
+		addresses = append(addresses, e.server.Webmail)
+	}
+	for _, a := range addresses {
+		if _, h, ok := strings.Cut(a, "://"); ok && h == host {
+			return a, true
+		}
+	}
+	return "", false
+}
 
 // WebmailFor returns the webmail address for a domain's links: its own, else the
 // default. Links are never built from a request, whose Host header the sender chooses.
@@ -454,6 +476,7 @@ type rawConfig struct {
 	TrustProxy []yString   `yaml:"trustProxy"`
 	Webmail    yString     `yaml:"webmail"`
 	SystemMail *rawSystem  `yaml:"systemMail"`
+	Push       *yBool      `yaml:"push"`
 }
 
 type rawSystem struct {
@@ -585,6 +608,7 @@ func (r rawConfig) build() (*Config, error) {
 	if err := c.buildAccountAccess(r); err != nil {
 		return nil, err
 	}
+	c.pushOff = r.Push != nil && !r.Push.val
 
 	if !c.SignInRestricted() {
 		c.warnings = append(c.warnings, "sign-in is open to any address: signin.allow is empty")

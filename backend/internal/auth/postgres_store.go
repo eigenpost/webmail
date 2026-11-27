@@ -602,9 +602,10 @@ func (s *PostgresStore) ConsumeRecoveryCode(ctx context.Context, userID string, 
 	return nil
 }
 
-// hashSessionToken is what the sessions table keeps of a token, so reading the
-// database gives nobody a live session (migration 0006).
-func hashSessionToken(token string) string {
+// HashSessionToken is what the sessions table keeps of a token, so reading the
+// database gives nobody a live session (migration 0006). Tables that belong
+// to a session refer to it by this.
+func HashSessionToken(token string) string {
 	sum := sha256.Sum256([]byte(token))
 	return hex.EncodeToString(sum[:])
 }
@@ -612,7 +613,7 @@ func hashSessionToken(token string) string {
 func (s *PostgresStore) CreateSession(ctx context.Context, session Session) error {
 	_, err := s.pool.Exec(ctx,
 		`INSERT INTO sessions (token_hash, user_id, expires_at) VALUES ($1, $2, $3)`,
-		hashSessionToken(session.Token), session.UserID, session.ExpiresAt,
+		HashSessionToken(session.Token), session.UserID, session.ExpiresAt,
 	)
 	if err != nil {
 		return fmt.Errorf("auth: postgres: create session: %w", err)
@@ -623,7 +624,7 @@ func (s *PostgresStore) CreateSession(ctx context.Context, session Session) erro
 func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, error) {
 	row := s.pool.QueryRow(ctx,
 		`SELECT user_id, created_at, expires_at FROM sessions WHERE token_hash = $1`,
-		hashSessionToken(token),
+		HashSessionToken(token),
 	)
 	sess := Session{Token: token}
 	if err := row.Scan(&sess.UserID, &sess.CreatedAt, &sess.ExpiresAt); err != nil {
@@ -636,7 +637,7 @@ func (s *PostgresStore) GetSession(ctx context.Context, token string) (Session, 
 }
 
 func (s *PostgresStore) DeleteSession(ctx context.Context, token string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, hashSessionToken(token)); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE token_hash = $1`, HashSessionToken(token)); err != nil {
 		return fmt.Errorf("auth: postgres: delete session: %w", err)
 	}
 	return nil
@@ -650,7 +651,7 @@ func (s *PostgresStore) DeleteSessionsForUser(ctx context.Context, userID string
 }
 
 func (s *PostgresStore) DeleteOtherSessions(ctx context.Context, userID, keep string) error {
-	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, hashSessionToken(keep)); err != nil {
+	if _, err := s.pool.Exec(ctx, `DELETE FROM sessions WHERE user_id = $1 AND token_hash <> $2`, userID, HashSessionToken(keep)); err != nil {
 		return fmt.Errorf("auth: postgres: delete other sessions: %w", err)
 	}
 	return nil
@@ -731,7 +732,7 @@ func (s *PostgresStore) CreateAccountLink(ctx context.Context, token string, lin
 	created, err := scanAccountLink(tx.QueryRow(ctx,
 		`INSERT INTO account_links (token_hash, kind, user_id, address, recovery_address, created_by, expires_at)
 		 VALUES ($1, $2, $3, $4, $5, $6, $7) RETURNING `+accountLinkColumns,
-		hashSessionToken(token), link.Kind, nullable(link.UserID), nullable(link.Address), nullable(link.RecoveryAddress),
+		HashSessionToken(token), link.Kind, nullable(link.UserID), nullable(link.Address), nullable(link.RecoveryAddress),
 		nullable(link.CreatedBy), link.ExpiresAt))
 	if err != nil {
 		return AccountLink{}, fmt.Errorf("auth: postgres: create account link: %w", err)
@@ -754,7 +755,7 @@ func (s *PostgresStore) UseAccountLink(ctx context.Context, token string, kind L
 }
 
 func (s *PostgresStore) accountLink(ctx context.Context, query, token string, kind LinkKind, now time.Time) (AccountLink, error) {
-	l, err := scanAccountLink(s.pool.QueryRow(ctx, query, hashSessionToken(token), kind, now))
+	l, err := scanAccountLink(s.pool.QueryRow(ctx, query, HashSessionToken(token), kind, now))
 	if errors.Is(err, pgx.ErrNoRows) {
 		return AccountLink{}, ErrLinkInvalid
 	}

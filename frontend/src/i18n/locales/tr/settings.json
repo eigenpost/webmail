@@ -189,7 +189,7 @@
   "settings.folders.deleteFolderNamed": "Klasörü sil: {{folder}}",
   "settings.folders.deleteFolder": "Klasörü sil…",
   "settings.notifications.newMail.label": "Yeni posta bildirimleri",
-  "settings.notifications.newMail.description": "{{brand}} açıkken tüm hesaplar için.",
+  "settings.notifications.newMail.description": "Tüm hesaplar için.",
   "settings.notifications.allAccounts": "Tüm hesaplar",
   "settings.notifications.system.label": "Sistem bildirimleri",
   "settings.notifications.system.description": "{{brand}} ön planda değilken cihazınızdan gelir.",
@@ -315,5 +315,12 @@
   "settings.invitations.send": "Davet gönder",
   "settings.invitations.loading": "Davetler yükleniyor…",
   "settings.invitations.resend": "Yeniden gönder",
-  "settings.invitations.cancel": "İptal"
+  "settings.invitations.cancel": "İptal",
+  "settings.notifications.device.label": "Bu cihazda bildir",
+  "settings.notifications.device.notTurnedOn": "Bu cihazda bildirimler açılamadı",
+  "settings.notifications.device.notTurnedOff": "Bu cihazda bildirimler kapatılamadı",
+  "settings.notifications.device.homeScreen": "Önce {{brand}} uygulamasını ana ekrana ekleyin",
+  "settings.notifications.device.unsupported": "Bu tarayıcı desteklemiyor",
+  "settings.notifications.device.blocked": "Tarayıcı ayarlarında engellendi",
+  "settings.notifications.device.notOffered": "Burada sunulmuyor"
 }

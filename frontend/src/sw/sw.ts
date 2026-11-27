@@ -1,4 +1,6 @@
 /// <reference lib="webworker" />
+import { isPushTarget, putPushTarget, type PushTarget } from '../lib/push-target'
+import { mustAlwaysShow, openPath, parsePushPayload, type PushPayload } from './push-decision'
 import { ruleFor } from './routes'
 
 // Written in by the build: the app's own files and a version taken from their names.
@@ -53,6 +55,84 @@ self.addEventListener('fetch', (event) => {
     case 'pass':
       return
   }
+})
+
+self.addEventListener('push', (event) => {
+  const payload = event.data ? parsePushPayload(event.data.text()) : null
+  if (!payload) return
+  event.waitUntil(receivePush(payload))
+})
+
+async function receivePush(payload: PushPayload): Promise<void> {
+  await setBadge(payload.badge)
+  // A focused, visible window already shows its own banner for the same mail.
+  if (!mustAlwaysShow(self.navigator.userAgent) && (await hasVisibleWindow())) return
+  await self.registration.showNotification(payload.title, {
+    body: payload.body || undefined,
+    tag: payload.tag,
+    icon: '/apple-touch-icon.png',
+    badge: '/icons/icon-192.png',
+    data: { open: payload.open },
+  })
+}
+
+async function setBadge(count: number): Promise<void> {
+  if (!('setAppBadge' in self.navigator)) return
+  try {
+    if (count > 0) await self.navigator.setAppBadge(count)
+    else await self.navigator.clearAppBadge()
+  } catch (error) {
+    // Some browsers have the call but refuse it outside an installed app; the notification still goes.
+    console.warn('service worker: could not set the badge', error)
+  }
+}
+
+async function hasVisibleWindow(): Promise<boolean> {
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  return windows.some((client) => client.focused && client.visibilityState === 'visible')
+}
+
+self.addEventListener('notificationclick', (event) => {
+  event.notification.close()
+  const data: unknown = event.notification.data
+  const open = typeof data === 'object' && data !== null && 'open' in data ? data.open : null
+  event.waitUntil(openFromNotification(isPushTarget(open) ? open : null))
+})
+
+async function openFromNotification(target: PushTarget | null): Promise<void> {
+  if (target) {
+    // Kept before any window is touched: a window opened below reads it on start.
+    try {
+      await putPushTarget(target)
+    } catch (error) {
+      console.warn('service worker: could not keep the message to open', error)
+    }
+  }
+  const windows = await self.clients.matchAll({ type: 'window', includeUncontrolled: true })
+  const existing = windows.find((client) => client.focused) ?? windows[0]
+  if (existing) {
+    const focused = await existing.focus()
+    focused.postMessage({ type: 'open', target })
+    return
+  }
+  await self.clients.openWindow(openPath(target))
+}
+
+// The worker can't tell the server about the new subscription: the API wants the page's access token,
+// which lives only in the page's memory. It subscribes again so pushes keep a way in, and the page sends
+// the subscription the next time it starts.
+self.addEventListener('pushsubscriptionchange', (event) => {
+  if (event.newSubscription) return
+  const key = event.oldSubscription?.options.applicationServerKey
+  if (!key) return
+  event.waitUntil(
+    self.registration.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: key }).then(
+      () => undefined,
+      (error: unknown) => {
+        console.warn('service worker: could not subscribe again', error)
+      },
+    ),
+  )
 })
 
 function isApi(url: string): boolean {

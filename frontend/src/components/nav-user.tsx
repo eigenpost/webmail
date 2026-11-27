@@ -53,6 +53,7 @@ import { useInstallPrompt } from '@/lib/install-prompt'
 import { accountAddress } from '@/lib/account-address'
 import { cn } from '@/lib/utils'
 import { logout } from '@/lib/api'
+import { signOutDevice } from '@/lib/push'
 import { LogOutIcon } from 'lucide-react'
 
 /** Cosmetic-only display label derived from an email's local-part — not a real name
@@ -93,6 +94,8 @@ export function NavUser() {
 
   async function handleSignOut() {
     setSigningOut(true)
+    // First, while the session still lets the server drop this device; it never throws.
+    await signOutDevice()
     try {
       await logout()
     } catch (err) {

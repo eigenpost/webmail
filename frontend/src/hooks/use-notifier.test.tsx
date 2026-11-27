@@ -2,7 +2,7 @@
  * New-mail notifications in the browser: one tab holds the lock and the stream, the others hear
  * over the channel; the two switches and focus decide what shows.
  */
-import { act, render } from '@testing-library/react'
+import { act, render, waitFor } from '@testing-library/react'
 import { MemoryRouter } from 'react-router'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotifyContext, type NotifyInput } from '@/context/notify-context'
@@ -19,6 +19,7 @@ const mocks = vi.hoisted(() => ({
   streams: [] as { options: NotificationStreamOptions; close: () => void }[],
   playChime: vi.fn(),
   refetchAccounts: vi.fn(),
+  pushState: 'off' as 'on' | 'off' | 'unavailable',
 }))
 
 const ACCOUNTS: AccountListItem[] = [
@@ -28,6 +29,14 @@ const ACCOUNTS: AccountListItem[] = [
 
 vi.mock('@/hooks/use-accounts', () => ({
   useAccounts: () => ({ data: ACCOUNTS, error: null, loading: false, refetch: mocks.refetchAccounts }),
+}))
+vi.mock('@/lib/push', () => ({
+  usePushDevice: () => ({
+    state: mocks.pushState,
+    busy: false,
+    turnOn: () => Promise.resolve(),
+    turnOff: () => Promise.resolve(),
+  }),
 }))
 vi.mock('@/lib/chime', () => ({ playChime: mocks.playChime }))
 vi.mock('@/lib/mail-cache/store', () => ({ readFolders: () => Promise.resolve(null) }))
@@ -160,6 +169,7 @@ describe('useNotifier', () => {
     mocks.streams = []
     mocks.playChime.mockClear()
     mocks.refetchAccounts.mockClear()
+    mocks.pushState = 'off'
     holder = true
     lockRequests = 0
     focused = false
@@ -189,6 +199,7 @@ describe('useNotifier', () => {
     vi.unstubAllGlobals()
     vi.restoreAllMocks()
     Reflect.deleteProperty(navigator, 'locks')
+    Reflect.deleteProperty(navigator, 'serviceWorker')
     localStorage.clear()
   })
 
@@ -378,5 +389,60 @@ describe('useNotifier', () => {
     unmount()
     expect(mocks.streams[0].close).toHaveBeenCalled()
     expect(document.title).toBe('Imapio')
+  })
+
+  describe('through the service worker', () => {
+    let showNotification: ReturnType<typeof vi.fn<(title: string, options: NotificationOptions) => Promise<void>>>
+
+    function installWorker(registration: () => Promise<unknown>) {
+      Object.defineProperty(navigator, 'serviceWorker', {
+        configurable: true,
+        value: { getRegistration: vi.fn(registration) },
+      })
+    }
+
+    beforeEach(() => {
+      showNotification = vi.fn(() => Promise.resolve())
+    })
+
+    it('shows the notification through the registration, carrying what it opens', async () => {
+      installWorker(() => Promise.resolve({ showNotification }))
+      renderNotifier({ notifications: true })
+      await arrive({ messages: [bob(7)], count: 1 })
+      await waitFor(() => expect(showNotification).toHaveBeenCalledTimes(1))
+      expect(showNotification).toHaveBeenCalledWith('Bob', {
+        body: 'Hello\nalice@example.org',
+        tag: 'imapio-new-mail-a1-INBOX-7',
+        data: { open: { accountId: 'a1', folder: 'INBOX', uid: 7, uidValidity: 1 } },
+      })
+      expect(FakeNotification.shown).toHaveLength(0)
+    })
+
+    it.each<[string, () => Promise<unknown>]>([
+      ['no registration', () => Promise.resolve(undefined)],
+      ['the registration lookup failing', () => Promise.reject(new Error('broken'))],
+    ])('falls back to a page notification with %s', async (_case, registration) => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      installWorker(registration)
+      renderNotifier({ notifications: true })
+      await arrive({ messages: [bob(7)], count: 1 })
+      await waitFor(() => expect(FakeNotification.shown).toHaveLength(1))
+      expect(FakeNotification.shown[0].title).toBe('Bob')
+    })
+
+    it('with push on for this device shows no system notification, but still the banner', async () => {
+      mocks.pushState = 'on'
+      installWorker(() => Promise.resolve({ showNotification }))
+      renderNotifier({ notifications: true, notifyBanner: true })
+      await arrive({ messages: [bob(7)], count: 1 })
+      expect(showNotification).not.toHaveBeenCalled()
+      expect(FakeNotification.shown).toHaveLength(0)
+      focused = true
+      act(() => {
+        window.dispatchEvent(new Event('focus'))
+      })
+      expect(notify).toHaveBeenCalledTimes(1)
+      expect(notify.mock.calls[0][0].text).toBe('Bob · Hello · alice@example.org')
+    })
   })
 })

@@ -186,7 +186,7 @@
   "settings.folders.deleteFolderNamed": "フォルダ{{folder}}を削除",
   "settings.folders.deleteFolder": "フォルダを削除…",
   "settings.notifications.newMail.label": "新着メールの通知",
-  "settings.notifications.newMail.description": "{{brand}}を開いている間、すべてのアカウントが対象です。",
+  "settings.notifications.newMail.description": "すべてのアカウントが対象です。",
   "settings.notifications.allAccounts": "すべてのアカウント",
   "settings.notifications.system.label": "システム通知",
   "settings.notifications.system.description": "{{brand}}が前面にないときに、デバイスから通知します。",
@@ -312,5 +312,12 @@
   "settings.invitations.send": "招待を送信",
   "settings.invitations.loading": "招待を読み込み中…",
   "settings.invitations.resend": "再送信",
-  "settings.invitations.cancel": "取り消す"
+  "settings.invitations.cancel": "取り消す",
+  "settings.notifications.device.label": "このデバイスで通知",
+  "settings.notifications.device.notTurnedOn": "このデバイスで通知をオンにできませんでした",
+  "settings.notifications.device.notTurnedOff": "このデバイスで通知をオフにできませんでした",
+  "settings.notifications.device.homeScreen": "先に{{brand}}をホーム画面に追加してください",
+  "settings.notifications.device.unsupported": "このブラウザではサポートされていません",
+  "settings.notifications.device.blocked": "ブラウザの設定でブロックされています",
+  "settings.notifications.device.notOffered": "ここでは利用できません"
 }

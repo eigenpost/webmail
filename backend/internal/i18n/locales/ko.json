@@ -33,5 +33,9 @@
   "mail.securityNotice.twoFactorOff.lead": "2단계 인증이 꺼졌습니다.",
   "mail.securityNotice.recoveryCodesCreated.subject": "새 복구 코드가 생성되었습니다",
   "mail.securityNotice.recoveryCodesCreated.lead": "새 복구 코드가 방금 생성되었습니다. 이전 코드는 더 이상 사용할 수 없습니다.",
-  "mail.securityNotice.foot": "본인이 아닌가요? 제공업체에 문의하세요."
+  "mail.securityNotice.foot": "본인이 아닌가요? 제공업체에 문의하세요.",
+  "push.newMail": "새 메일",
+  "push.newMessages_other": "새 메시지 {{count}}개",
+  "push.reauth.title": "다시 로그인하세요",
+  "push.reauth.body": "{{address}}의 메일 알림을 받으려면 다시 로그인하세요"
 }

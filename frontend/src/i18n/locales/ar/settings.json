@@ -201,7 +201,7 @@
   "settings.folders.deleteFolderNamed": "حذف المجلد {{folder}}",
   "settings.folders.deleteFolder": "حذف المجلد…",
   "settings.notifications.newMail.label": "إشعارات البريد الجديد",
-  "settings.notifications.newMail.description": "لكل الحسابات، أثناء فتح {{brand}}.",
+  "settings.notifications.newMail.description": "لكل الحسابات.",
   "settings.notifications.allAccounts": "كل الحسابات",
   "settings.notifications.system.label": "إشعارات النظام",
   "settings.notifications.system.description": "من جهازك، أثناء وجود {{brand}} في الخلفية.",
@@ -327,5 +327,12 @@
   "settings.invitations.send": "إرسال الدعوة",
   "settings.invitations.loading": "جارٍ تحميل الدعوات…",
   "settings.invitations.resend": "إعادة الإرسال",
-  "settings.invitations.cancel": "إلغاء"
+  "settings.invitations.cancel": "إلغاء",
+  "settings.notifications.device.label": "الإشعارات على هذا الجهاز",
+  "settings.notifications.device.notTurnedOn": "تعذّر تشغيل الإشعارات على هذا الجهاز",
+  "settings.notifications.device.notTurnedOff": "تعذّر إيقاف الإشعارات على هذا الجهاز",
+  "settings.notifications.device.homeScreen": "أضف {{brand}} إلى الشاشة الرئيسية أولًا",
+  "settings.notifications.device.unsupported": "غير مدعوم في هذا المتصفح",
+  "settings.notifications.device.blocked": "محظورة في إعدادات المتصفح",
+  "settings.notifications.device.notOffered": "غير متاحة هنا"
 }

@@ -192,7 +192,7 @@
   "settings.folders.deleteFolderNamed": "Excluir pasta {{folder}}",
   "settings.folders.deleteFolder": "Excluir pasta…",
   "settings.notifications.newMail.label": "Notificações de novos e-mails",
-  "settings.notifications.newMail.description": "Todas as contas, enquanto o {{brand}} está aberto.",
+  "settings.notifications.newMail.description": "Todas as contas.",
   "settings.notifications.allAccounts": "Todas as contas",
   "settings.notifications.system.label": "Notificações do sistema",
   "settings.notifications.system.description": "Do seu dispositivo, enquanto o {{brand}} não está em primeiro plano.",
@@ -318,5 +318,12 @@
   "settings.invitations.send": "Enviar convite",
   "settings.invitations.loading": "Carregando convites…",
   "settings.invitations.resend": "Reenviar",
-  "settings.invitations.cancel": "Cancelar"
+  "settings.invitations.cancel": "Cancelar",
+  "settings.notifications.device.label": "Notificar neste dispositivo",
+  "settings.notifications.device.notTurnedOn": "Não foi possível ativar as notificações neste dispositivo",
+  "settings.notifications.device.notTurnedOff": "Não foi possível desativar as notificações neste dispositivo",
+  "settings.notifications.device.homeScreen": "Adicione o {{brand}} à tela inicial primeiro",
+  "settings.notifications.device.unsupported": "Não compatível com este navegador",
+  "settings.notifications.device.blocked": "Bloqueadas nas configurações do navegador",
+  "settings.notifications.device.notOffered": "Não disponível aqui"
 }

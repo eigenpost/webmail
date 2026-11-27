@@ -195,7 +195,7 @@
   "settings.folders.deleteFolderNamed": "Usuń folder {{folder}}",
   "settings.folders.deleteFolder": "Usuń folder…",
   "settings.notifications.newMail.label": "Powiadomienia o nowej poczcie",
-  "settings.notifications.newMail.description": "Każde konto, gdy {{brand}} jest otwarty.",
+  "settings.notifications.newMail.description": "Każde konto.",
   "settings.notifications.allAccounts": "Wszystkie konta",
   "settings.notifications.system.label": "Powiadomienia systemowe",
   "settings.notifications.system.description": "Z urządzenia, gdy {{brand}} nie jest na pierwszym planie.",
@@ -321,5 +321,12 @@
   "settings.invitations.send": "Wyślij zaproszenie",
   "settings.invitations.loading": "Wczytywanie zaproszeń…",
   "settings.invitations.resend": "Wyślij ponownie",
-  "settings.invitations.cancel": "Anuluj"
+  "settings.invitations.cancel": "Anuluj",
+  "settings.notifications.device.label": "Powiadamiaj na tym urządzeniu",
+  "settings.notifications.device.notTurnedOn": "Nie udało się włączyć powiadomień na tym urządzeniu",
+  "settings.notifications.device.notTurnedOff": "Nie udało się wyłączyć powiadomień na tym urządzeniu",
+  "settings.notifications.device.homeScreen": "Najpierw dodaj aplikację {{brand}} do ekranu głównego",
+  "settings.notifications.device.unsupported": "Nieobsługiwane przez tę przeglądarkę",
+  "settings.notifications.device.blocked": "Zablokowane w ustawieniach przeglądarki",
+  "settings.notifications.device.notOffered": "Niedostępne tutaj"
 }

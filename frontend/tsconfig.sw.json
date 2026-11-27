@@ -21,5 +21,6 @@
     "erasableSyntaxOnly": true,
     "noFallthroughCasesInSwitch": true
   },
-  "include": ["src/sw"]
+  // push-target.ts is shared with the page and uses only what workers and pages both have.
+  "include": ["src/sw", "src/lib/push-target.ts"]
 }
