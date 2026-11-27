@@ -28,6 +28,7 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { Unavailable } from '@/components/unavailable'
 import { ResizeHandle } from '@/components/ui/resize-handle'
 import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
+import { useTouch } from '@/hooks/use-touch'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { useConnection, useMailConnection, useOfflineReason } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
@@ -299,6 +300,7 @@ function MailboxView({
   // browser's back pop it; opening compose pushes `{ pane: 'compose' }` on the same URL,
   // so Back closes compose, once an edited draft is saved.
   const layoutMode = useLayoutMode()
+  const touch = useTouch()
   const singlePane = useSinglePane()
 
   const { preferences, setPreference } = usePreferences()
@@ -1513,7 +1515,8 @@ function MailboxView({
   // The list's Menu (phones); the message view has Back instead.
   const menuButton = layoutMode === 'phone' ? <SidebarTrigger aria-label={t('shell.mailbox.menu')} /> : undefined
   // Phones have no rail: Compose floats over the list pane.
-  const floatingCompose = layoutMode === 'phone' && pane === 'list'
+  // Not while rows are selected: their actions fill a bar along the bottom, which it would cover.
+  const floatingCompose = layoutMode === 'phone' && pane === 'list' && !listSelecting
   const phonePane = usePhonePane({
     phone: layoutMode === 'phone',
     pane,
@@ -1600,6 +1603,9 @@ function MailboxView({
         <SidebarInset
           className={cn(
             'min-w-0',
+            // Selected rows' actions are a bar along the bottom on touch: notices sit above it. Before the
+            // composing rule, so compose's own value wins.
+            touch && listSelecting && '[--notice-bottom:calc(3.5rem+env(safe-area-inset-bottom))]',
             singlePane && composing && '[--notice-bottom:4.5rem]',
             floatingCompose && '[--notice-bottom:calc(4rem+env(safe-area-inset-bottom))]',
             // A phone's open message has its actions in a bar along the bottom: notices sit above it.
