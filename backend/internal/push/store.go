@@ -194,10 +194,13 @@ func (s *Store) SaveFolderState(ctx context.Context, userID, accountID, folder s
 }
 
 // LoadFolderState returns where watching userID's folders left off, by
-// account and then folder.
+// account and then folder. Only positions saved in the last day count: mail
+// older than that is no news, and resuming from it would announce it late.
+// The manager rewrites a quiet folder's position hourly, so it stays recent.
 func (s *Store) LoadFolderState(ctx context.Context, userID string) (map[string]map[string]FolderState, error) {
 	rows, err := s.pool.Query(ctx, `
-		SELECT account_id, folder, uid_validity, uid_next FROM push_folder_state WHERE user_id = $1`, userID)
+		SELECT account_id, folder, uid_validity, uid_next FROM push_folder_state
+		WHERE user_id = $1 AND updated_at > now() - interval '24 hours'`, userID)
 	if err != nil {
 		return nil, fmt.Errorf("push: load folder state: %w", err)
 	}

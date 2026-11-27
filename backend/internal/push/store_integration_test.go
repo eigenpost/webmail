@@ -260,6 +260,18 @@ func TestStore_Integration_FolderState(t *testing.T) {
 		t.Errorf("folder state = %v, want %v under %s", got, want, account)
 	}
 
+	// A position not saved for over a day is no longer resumed from.
+	if _, err := f.pool.Exec(ctx, `UPDATE push_folder_state SET updated_at = now() - interval '25 hours' WHERE account_id = $1 AND folder = 'Work'`, account); err != nil {
+		t.Fatal(err)
+	}
+	got, err = f.store.LoadFolderState(ctx, alice)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got[account]) != 1 || got[account]["INBOX"] != want["INBOX"] {
+		t.Errorf("folder state with Work a day old = %v, want only INBOX", got)
+	}
+
 	other, _ := f.newUser(t, "bob")
 	if got, err := f.store.LoadFolderState(ctx, other); err != nil || len(got) != 0 {
 		t.Errorf("bob's folder state = %v, %v", got, err)

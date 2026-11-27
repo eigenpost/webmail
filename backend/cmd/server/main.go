@@ -22,6 +22,7 @@ import (
 	"github.com/imapio/imapio/backend/internal/imap"
 	"github.com/imapio/imapio/backend/internal/imap/pool"
 	"github.com/imapio/imapio/backend/internal/live"
+	"github.com/imapio/imapio/backend/internal/push"
 	"github.com/imapio/imapio/backend/internal/sieve"
 	"github.com/imapio/imapio/backend/internal/smtp"
 	"github.com/imapio/imapio/backend/internal/web"
@@ -104,6 +105,9 @@ func main() {
 	}
 	var imapPool *pool.Pool
 	var hub *live.Hub
+	// pushManager watches the mail of people with a push device; nil unless
+	// the pool, the database and push are all on.
+	var pushManager *push.Manager
 	// Work that outlives its request, such as mailing a reset link, stops with the server.
 	jobs, stopJobs := context.WithCancel(context.Background())
 	defer stopJobs()
@@ -155,9 +159,14 @@ func main() {
 		// A user's notification stream reads their choices again after
 		// they change their preferences or accounts; hub is set below,
 		// before the server starts, and stays nil with the pool off.
+		// Push's stream for the user, ended by turning notifications off,
+		// opens again so it sees whether they are back on.
 		choicesChanged := api.AfterChange(func(userID string) {
 			if hub != nil {
 				hub.ChoicesChanged(userID)
+			}
+			if pushManager != nil {
+				pushManager.Ensure(userID)
 			}
 		})
 
@@ -413,6 +422,39 @@ func main() {
 		// One hub watches the folders open in browsers, on watch sessions
 		// from the pool; with the pool off the endpoint answers 404
 		// unsupported_extension.
+		// --- Web Push ---
+		//
+		// Pushes need the hub's notifiers, so the pool, as well as push being
+		// on. The device routes are mounted either way: with push off they
+		// say so, and a browser can still remove its device.
+		pushStore := push.NewStore(dbPool)
+		pushConfig := api.PushConfig{
+			Devices:     pushStore,
+			CurrentUser: authService.CurrentUser,
+			Origin:      pushOrigin(operatorConfig),
+		}
+		switch {
+		case !operatorConfig.PushEnabled():
+			logger.Info("push notifications off (push: false)")
+		case imapPool == nil:
+			logger.Info("push notifications off: they need the IMAP connection pool")
+		default:
+			keysCtx, keysCancel := context.WithTimeout(context.Background(), 10*time.Second)
+			keys, err := pushKeys(keysCtx, pushStore, encryptor)
+			keysCancel()
+			if err != nil {
+				logger.Warn("push notifications off: reading the push keys failed", "error", err)
+				break
+			}
+			pushManager = push.NewManager(pushStore, push.NewSender(logger), keys, pushPreferences(store, operatorConfig), logger)
+			pushConfig.Enabled, pushConfig.PublicKey, pushConfig.Watcher = true, keys.PublicKeyString(), pushManager
+			statuses.push = pushManager
+		}
+		pushHandler := api.RequireAccessToken(encryptor, accessCheck)(api.NewPushHandlers(pushConfig))
+		mux.Handle("GET /api/v1/push/key", pushHandler)
+		mux.Handle("PUT /api/v1/push/devices", pushHandler)
+		mux.Handle("DELETE /api/v1/push/devices", pushHandler)
+
 		var liveEvents api.LiveEvents
 		if imapPool != nil {
 			liveCfg, err := live.ConfigFromEnv()
@@ -422,11 +464,21 @@ func main() {
 			}
 			// A watch restarting after an error reads the account's current
 			// credentials; one whose account is gone ends (specs/011 B13).
-			hub = live.NewHub(liveCfg, imapPool, logger,
-				live.WithResolver(liveWatchResolver(store.GetMailAccount, encryptor, dialFor)),
-				live.WithNotifySource(notifySource(authService, store, encryptor, dialFor)))
+			// A notifier started for push resumes where the last one stood,
+			// and reports where it stands as it goes.
+			var resumeFor func(userID string) map[string]map[string]live.FolderPosition
+			hubOpts := []live.HubOption{live.WithResolver(liveWatchResolver(store.GetMailAccount, encryptor, dialFor))}
+			if pushManager != nil {
+				resumeFor = pushManager.ResumeFor
+				hubOpts = append(hubOpts, live.WithNotifyProgress(pushManager.Progress))
+			}
+			hubOpts = append(hubOpts, live.WithNotifySource(notifySource(authService, store, encryptor, dialFor, resumeFor)))
+			hub = live.NewHub(liveCfg, imapPool, logger, hubOpts...)
 			liveEvents = hub
 			closer.hub = hub
+			if pushManager != nil {
+				pushManager.Start(context.Background(), hub)
+			}
 		}
 		resolveLiveConfig := func(ctx context.Context, accountID string) (string, imap.SessionConfig, error) {
 			user, account, cfg, err := resolveIMAPConfig(ctx, accountID, true)
@@ -526,7 +578,14 @@ func main() {
 	if hub != nil {
 		// Live-event streams never finish by themselves, so Shutdown would
 		// wait for them until it times out: ending the watches ends them.
-		srv.RegisterOnShutdown(hub.Close)
+		// Push's streams end first, so their last positions are saved
+		// before the hub stops reporting them.
+		srv.RegisterOnShutdown(func() {
+			if pushManager != nil {
+				pushManager.Close()
+			}
+			hub.Close()
+		})
 	}
 
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
@@ -707,8 +766,10 @@ func liveWatchResolver(lookup func(ctx context.Context, userID, accountID string
 
 // notifySource reads what a user's notification stream watches: whether
 // notifications are on, every account whose credentials work with its
-// notified folders, and the person's own addresses.
-func notifySource(service auth.Service, store auth.Store, encryptor *auth.Encryptor, dialFor auth.DialPolicy) live.NotifySource {
+// notified folders, and the person's own addresses. resume, when set, says
+// where a user's notifier should resume (push keeps that for the people it
+// watches); nil starts every notifier fresh.
+func notifySource(service auth.Service, store auth.Store, encryptor *auth.Encryptor, dialFor auth.DialPolicy, resume func(userID string) map[string]map[string]live.FolderPosition) live.NotifySource {
 	return func(ctx context.Context, userID string) (live.NotifyChoices, error) {
 		prefs, _, err := store.GetPreferences(ctx, userID)
 		if err != nil {
@@ -726,6 +787,9 @@ func notifySource(service auth.Service, store auth.Store, encryptor *auth.Encryp
 			return live.NotifyChoices{}, err
 		}
 		choices := live.NotifyChoices{On: true, Own: api.OwnAddresses(user, summaries)}
+		if resume != nil {
+			choices.Resume = resume(userID)
+		}
 		for _, summary := range summaries {
 			// An account whose credentials stopped working would only log
 			// in and fail every round; it notifies again once updated.
@@ -919,6 +983,10 @@ type credentialStatuses struct {
 	// means no database, and nothing is recorded or refused.
 	store     auth.Store
 	encryptor *auth.Encryptor
+	// push, when set before the server starts, hears of a stored password
+	// the server refused and of one that works again, so a person's devices
+	// are told to sign in again once.
+	push pushNotifier
 
 	mu    sync.Mutex
 	known map[string]*accountStatus
@@ -933,6 +1001,11 @@ type accountStatus struct {
 	// generation counts the password changes seen (forget): a login that
 	// started under an earlier one used a password no longer stored.
 	generation uint64
+	// worked is true once a login with the current password succeeded. The
+	// first success after a start or a password change tells push the
+	// account works: the auth service writes "ok" itself when a new password
+	// is stored, so the status alone never shows the change back.
+	worked bool
 }
 
 func newCredentialStatuses(logger *slog.Logger) *credentialStatuses {
@@ -1033,8 +1106,40 @@ func (c *credentialStatuses) record(userID string, cfg imap.SessionConfig, gener
 			return
 		}
 		c.logger.Info("mail account credential status changed", "accountId", accountID, "status", want)
+		if want == auth.CredentialStatusNeedsUpdate && c.push != nil {
+			c.push.Reauth(userID, accountID, c.address(ctx, userID, cfg))
+		}
 	}
 	e.status = want
+	switch {
+	case want == auth.CredentialStatusNeedsUpdate:
+		e.worked = false
+	case !e.worked:
+		e.worked = true
+		if c.push != nil {
+			c.push.Restored(accountID)
+		}
+	}
+}
+
+// address is the account's address for the sign-in-again push: the User's
+// sign-in address for the primary account, else the IMAP username. A failed
+// read is logged and falls back to the username.
+func (c *credentialStatuses) address(ctx context.Context, userID string, cfg imap.SessionConfig) string {
+	account, err := c.store.GetMailAccount(ctx, userID, cfg.AccountID)
+	if err != nil {
+		c.logger.Warn("failed to read a mail account for the sign-in-again push", "accountId", cfg.AccountID, "error", err)
+		return cfg.Username
+	}
+	if account.IsPrimary {
+		user, err := c.store.GetUserByID(ctx, userID)
+		if err != nil {
+			c.logger.Warn("failed to read a user for the sign-in-again push", "accountId", cfg.AccountID, "error", err)
+		} else if user.SignInAddress != nil {
+			return *user.SignInAddress
+		}
+	}
+	return account.IMAPUsername
 }
 
 // isStored reports whether secret is account's stored IMAP password.
@@ -1058,5 +1163,6 @@ func (c *credentialStatuses) forget(accountID string) {
 	e.mu.Lock()
 	e.status = ""
 	e.generation++
+	e.worked = false
 	e.mu.Unlock()
 }
