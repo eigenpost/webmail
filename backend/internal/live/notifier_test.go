@@ -354,3 +354,193 @@ func TestNormalizeFolders(t *testing.T) {
 		t.Fatalf("normalizeFolders() = %v, want %v", got, want)
 	}
 }
+
+// progressLog records what the hub's progress hook reports.
+type progressLog struct {
+	mu  sync.Mutex
+	got map[folderKey]FolderPosition
+}
+
+func (p *progressLog) record(userID, accountID, folder string, uidValidity, uidNext uint32) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	if userID != "user-1" {
+		return
+	}
+	p.got[folderKey{accountID: accountID, folder: folder}] = FolderPosition{UIDValidity: uidValidity, UIDNext: uidNext}
+}
+
+func (p *progressLog) at(k folderKey) (FolderPosition, bool) {
+	p.mu.Lock()
+	defer p.mu.Unlock()
+	pos, ok := p.got[k]
+	return pos, ok
+}
+
+// newResumeEnv is newNotifyEnv with the progress hook recording into log.
+func newResumeEnv(t *testing.T, src *choicesSource, log *progressLog) *env {
+	t.Helper()
+	e := newEnvWith(t, pool.Config{}, []HubOption{WithNotifySource(src.get), WithNotifyProgress(log.record)},
+		imaptest.WithFolders(notifyServerFolders()), imaptest.WithLiveStatusUIDNext())
+	e.hub.notifyEvery = 30 * time.Millisecond
+	e.hub.notifyBurst = testBurst
+	return e
+}
+
+// collectArrived reads sub for every "arrived" until a few rounds and a
+// burst window have passed.
+func collectArrived(t *testing.T, e *env, sub *Subscription) []ArrivedData {
+	t.Helper()
+	statusBefore := e.srv.CountCommand("STATUS")
+	var arrived []ArrivedData
+	deadline := time.After(5 * time.Second)
+	poll := time.NewTicker(10 * time.Millisecond)
+	defer poll.Stop()
+	var quiet <-chan time.Time
+	for {
+		select {
+		case ev, ok := <-sub.Events:
+			if !ok {
+				t.Fatal("the stream ended")
+			}
+			if ev.Type == EventArrived {
+				arrived = append(arrived, ev.Data.(ArrivedData))
+			}
+		case <-poll.C:
+			if quiet == nil && e.srv.CountCommand("STATUS") >= statusBefore+3 {
+				quiet = time.After(testBurst + 200*time.Millisecond)
+			}
+		case <-quiet:
+			return arrived
+		case <-deadline:
+			t.Fatalf("gave up waiting for rounds; arrived %+v", arrived)
+		}
+	}
+}
+
+// TestNotifier_Resume: a notifier started with resume points notifies the
+// mail that came since them, as one "arrived", and starts fresh where the
+// point no longer fits.
+func TestNotifier_Resume(t *testing.T) {
+	tests := []struct {
+		name   string
+		resume FolderPosition
+		limit  uint32 // the hub's resume limit; 0 keeps the default
+		// wantUIDs and wantCount describe the one "arrived"; nil wantUIDs
+		// means none may come.
+		wantUIDs  []uint32
+		wantCount int
+	}{
+		{name: "mail during the gap", resume: FolderPosition{UIDValidity: 7, UIDNext: 3},
+			wantUIDs: []uint32{5, 4, 3}, wantCount: 3},
+		{name: "renumbered since", resume: FolderPosition{UIDValidity: 99, UIDNext: 3}},
+		{name: "nothing since", resume: FolderPosition{UIDValidity: 7, UIDNext: 6}},
+		{name: "older than the limit", resume: FolderPosition{UIDValidity: 7, UIDNext: 1}, limit: 2,
+			wantUIDs: []uint32{5, 4}, wantCount: 2},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			src := &choicesSource{}
+			log := &progressLog{got: make(map[folderKey]FolderPosition)}
+			e := newResumeEnv(t, src, log)
+			if tt.limit > 0 {
+				e.hub.notifyResumeLimit = tt.limit
+			}
+			// Mail that came while no notifier ran: UIDs 3 to 5.
+			for _, s := range []string{"a", "b", "c"} {
+				e.srv.AppendFromOutside("INBOX", bob(s))
+			}
+			src.set(NotifyChoices{
+				On:       true,
+				Accounts: []NotifyAccount{{Config: e.cfg, Folders: []string{"inbox"}}},
+				Resume:   map[string]map[string]FolderPosition{"acct-1": {"INBOX": tt.resume}},
+			})
+			sub := e.notifications(t)
+			arrived := collectArrived(t, e, sub)
+
+			if tt.wantUIDs == nil {
+				if len(arrived) != 0 {
+					t.Fatalf("arrived = %+v, want none", arrived)
+				}
+				return
+			}
+			if len(arrived) != 1 {
+				t.Fatalf("arrived = %+v, want one event", arrived)
+			}
+			if arrived[0].Count != tt.wantCount {
+				t.Errorf("count = %d, want %d", arrived[0].Count, tt.wantCount)
+			}
+			var uids []uint32
+			for _, m := range arrived[0].Messages {
+				uids = append(uids, m.UID)
+			}
+			if !slices.Equal(uids, tt.wantUIDs) {
+				t.Errorf("listed UIDs = %v, want %v", uids, tt.wantUIDs)
+			}
+		})
+	}
+}
+
+// TestNotifier_ResumeNotOnReload: a reload's resume points are ignored;
+// only a starting notifier resumes.
+func TestNotifier_ResumeNotOnReload(t *testing.T) {
+	src := &choicesSource{}
+	log := &progressLog{got: make(map[folderKey]FolderPosition)}
+	e := newResumeEnv(t, src, log)
+	src.set(NotifyChoices{On: true, Accounts: []NotifyAccount{{Config: e.cfg, Folders: []string{"INBOX"}}}})
+	sub := e.notifications(t)
+	if ev := next(t, sub); ev.Type != EventCounts {
+		t.Fatalf("first event = %+v, want counts", ev)
+	}
+
+	// A second account appears on reload, with a resume point behind it.
+	e.srv.AppendFromOutside("INBOX", bob("before acct-2"))
+	src.set(NotifyChoices{
+		On: true,
+		Accounts: []NotifyAccount{
+			{Config: e.cfg, Folders: []string{}},
+			{Config: accountOn(e.srv, "acct-2"), Folders: []string{"INBOX"}},
+		},
+		Resume: map[string]map[string]FolderPosition{"acct-2": {"INBOX": {UIDValidity: 7, UIDNext: 1}}},
+	})
+	e.hub.ChoicesChanged("user-1")
+	if arrived := collectArrived(t, e, sub); len(arrived) != 0 {
+		t.Fatalf("arrived = %+v, want none", arrived)
+	}
+}
+
+// TestNotifier_Progress: the progress hook reports each folder's position
+// after a round, and moves on as mail is handled.
+func TestNotifier_Progress(t *testing.T) {
+	src := &choicesSource{}
+	log := &progressLog{got: make(map[folderKey]FolderPosition)}
+	e := newResumeEnv(t, src, log)
+	src.set(NotifyChoices{On: true, Accounts: []NotifyAccount{{Config: e.cfg, Folders: []string{"INBOX", "Work", "Spam"}}}})
+	sub := e.notifications(t)
+	if ev := next(t, sub); ev.Type != EventCounts {
+		t.Fatalf("first event = %+v, want counts", ev)
+	}
+
+	waitFor := func(k folderKey, want FolderPosition) {
+		t.Helper()
+		deadline := time.Now().Add(3 * time.Second)
+		for {
+			got, ok := log.at(k)
+			if ok && got == want {
+				return
+			}
+			if time.Now().After(deadline) {
+				t.Fatalf("progress of %v = %+v (reported %v), want %+v", k, got, ok, want)
+			}
+			time.Sleep(5 * time.Millisecond)
+		}
+	}
+	waitFor(folderKey{"acct-1", "INBOX"}, FolderPosition{UIDValidity: 7, UIDNext: 3})
+	waitFor(folderKey{"acct-1", "Work"}, FolderPosition{UIDValidity: 10, UIDNext: 1})
+
+	e.srv.AppendFromOutside("INBOX", bob("new"))
+	waitFor(folderKey{"acct-1", "INBOX"}, FolderPosition{UIDValidity: 7, UIDNext: 4})
+	if _, ok := log.at(folderKey{"acct-1", "Spam"}); ok {
+		t.Error("progress reported for Spam, which never notifies")
+	}
+}

@@ -28,8 +28,10 @@ import (
 //   - arrivals within notifyBurst of the first are sent as one "arrived".
 //
 // It starts from fresh STATUS counts, so mail that came while no stream was
-// open does not notify late. It ends with its last stream, or with "off"
-// when the person turns notifications off.
+// open does not notify late, unless its choices carry a resume point for a
+// folder: then the mail since that point notifies, as one burst. It ends
+// with its last stream, or with "off" when the person turns notifications
+// off.
 
 // Notification stream event types. Like EventServer they carry no id and
 // are never replayed: a reconnecting stream starts from fresh counts.
@@ -42,6 +44,12 @@ const (
 // maxArrivedListed is how many messages one "arrived" names; its count
 // covers them all.
 const maxArrivedListed = 5
+
+// defaultResumeLimit is how many UIDs back a resumed folder is read at most.
+// A long outage, or a resume point from a mailbox that took a big import,
+// would otherwise mean fetching every envelope since: the notification
+// says how many of the newest arrived, and older mail shows in the counts.
+const defaultResumeLimit = 200
 
 // initialCountsWait is how long a new notifier waits for every account's
 // first round before sending "counts" with what it has: one slow server
@@ -101,6 +109,13 @@ type NotifyAccount struct {
 	Folders []string
 }
 
+// FolderPosition is where a notifier stood in a folder: mail from UIDNext
+// on, under UIDValidity, was not handled yet.
+type FolderPosition struct {
+	UIDValidity uint32
+	UIDNext     uint32
+}
+
 // NotifyChoices is what a notifier watches for one user.
 type NotifyChoices struct {
 	// On is false when the person has notifications turned off.
@@ -109,6 +124,12 @@ type NotifyChoices struct {
 	// Own holds the person's own addresses, lower-cased: mail from them
 	// never notifies.
 	Own map[string]bool
+	// Resume holds, by account id and then folder server name, where an
+	// earlier notifier stood. It is used only when a notifier starts, by
+	// each folder's first read: mail that arrived since, under the same
+	// UIDVALIDITY, notifies instead of being taken as already there. Left
+	// out on a reload, and nil for a notifier that should start fresh.
+	Resume map[string]map[string]FolderPosition
 }
 
 // NotifySource reads a user's choices afresh: when a stream opens and
@@ -320,7 +341,7 @@ func (n *notifier) run(ctx context.Context, choices NotifyChoices) {
 	defer n.endStreams(nil)
 	defer n.cancel()
 
-	n.apply(choices)
+	n.apply(choices, choices.Resume)
 	// With no account to wait for, "counts" (empty) goes out now.
 	n.sendCounts(false)
 	initial := time.NewTimer(initialCountsWait)
@@ -351,7 +372,9 @@ func (n *notifier) run(ctx context.Context, choices NotifyChoices) {
 				n.off()
 				return
 			}
-			n.apply(choices)
+			// The workers already running know where they stand; any
+			// added now start fresh.
+			n.apply(choices, nil)
 		case <-initial.C:
 			n.sendCounts(true)
 		case <-n.countsChanged:
@@ -368,8 +391,9 @@ func (n *notifier) run(ctx context.Context, choices NotifyChoices) {
 	}
 }
 
-// apply starts, updates and stops account workers to match choices.
-func (n *notifier) apply(choices NotifyChoices) {
+// apply starts, updates and stops account workers to match choices. A
+// worker it starts resumes from resume's points for its account.
+func (n *notifier) apply(choices NotifyChoices, resume map[string]map[string]FolderPosition) {
 	n.mu.Lock()
 	n.own = choices.Own
 	n.mu.Unlock()
@@ -383,7 +407,7 @@ func (n *notifier) apply(choices NotifyChoices) {
 			w.update(account.Config, folders)
 			continue
 		}
-		n.workers[id] = n.startWorker(account.Config, folders)
+		n.workers[id] = n.startWorker(account.Config, folders, normalizePositions(resume[id]))
 	}
 	for id, w := range n.workers {
 		if current[id] {
@@ -414,6 +438,22 @@ func normalizeFolders(folders []string) []string {
 		if !slices.Contains(out, f) {
 			out = append(out, f)
 		}
+	}
+	return out
+}
+
+// normalizePositions spells the Inbox's key "INBOX", like normalizeFolders,
+// in a copy the worker owns.
+func normalizePositions(points map[string]FolderPosition) map[string]FolderPosition {
+	if len(points) == 0 {
+		return nil
+	}
+	out := make(map[string]FolderPosition, len(points))
+	for f, p := range points {
+		if strings.EqualFold(f, "INBOX") {
+			f = "INBOX"
+		}
+		out[f] = p
 	}
 	return out
 }
@@ -517,7 +557,7 @@ func (n *notifier) endStreams(last *Event) {
 
 // startWorker starts the worker of one account. It runs on n.run's
 // goroutine.
-func (n *notifier) startWorker(cfg imap.SessionConfig, folders []string) *accountNotifier {
+func (n *notifier) startWorker(cfg imap.SessionConfig, folders []string, resume map[string]FolderPosition) *accountNotifier {
 	h := n.h
 	ctx, cancel := context.WithCancel(n.ctx)
 	w := &accountNotifier{
@@ -529,6 +569,7 @@ func (n *notifier) startWorker(cfg imap.SessionConfig, folders []string) *accoun
 		inboxWake:    make(chan struct{}, 1),
 		cfg:          cfg,
 		folders:      folders,
+		resume:       resume,
 	}
 	// Subscribe before reading the state, holding n.mu so a change
 	// delivered meanwhile waits and is then compared with it.
@@ -665,6 +706,11 @@ type accountNotifier struct {
 	unsubscribe func()
 	// firstPending is guarded by n.mu.
 	firstPending bool
+
+	// resume holds the resume points by folder not yet used, until the
+	// first round that reaches the server; only the worker's goroutine
+	// uses it.
+	resume map[string]FolderPosition
 
 	wake      chan struct{} // choices changed, or the server answers again: a full round
 	inboxWake chan struct{} // the held Inbox watch saw a change, or ended
@@ -883,8 +929,29 @@ func (w *accountNotifier) round(ctx context.Context, cfg imap.SessionConfig, cho
 		}
 	}
 	res.watched = slices.DeleteFunc(res.watched, func(f string) bool { return gone[f] })
+	if !inboxOnly {
+		// A point for a folder this round didn't read, or read without
+		// success, is not kept for later: by then its mail is old.
+		w.resume = nil
+	}
 	n.setCounts(w, countsOf(state))
+	w.reportProgress(ctx, state, inboxOnly)
 	return res
+}
+
+// reportProgress tells the hub's progress hook where w stands in each
+// folder this round read.
+func (w *accountNotifier) reportProgress(ctx context.Context, state map[string]*folderState, inboxOnly bool) {
+	h := w.n.h
+	if h.notifyProgress == nil || ctx.Err() != nil {
+		return
+	}
+	for folder, s := range state {
+		if inboxOnly && folder != "INBOX" {
+			continue
+		}
+		h.notifyProgress(w.n.userID, w.accountID, folder, s.uidValidity, s.uidNext)
+	}
 }
 
 // watchedFolders is chosen without the folders that never notify (Spam,
@@ -917,8 +984,9 @@ func countsOf(state map[string]*folderState) map[string]uint32 {
 
 // check reads one folder's STATUS and, when UIDNEXT rose, the messages
 // that arrived. The first read of a folder, or one after its UIDVALIDITY
-// changed, only records where it stands. It reports true when the folder
-// doesn't exist.
+// changed, only records where it stands, unless the folder has a resume
+// point under the same UIDVALIDITY: then it reads what arrived since. It
+// reports true when the folder doesn't exist.
 func (w *accountNotifier) check(ctx context.Context, lease *pool.Lease, folder string, state map[string]*folderState, notifies func(imap.Arrival) bool) (missing bool) {
 	h := w.n.h
 	c, err := lease.FolderCounts(ctx, folder)
@@ -934,8 +1002,18 @@ func (w *accountNotifier) check(ctx context.Context, lease *pool.Lease, folder s
 	}
 	s := state[folder]
 	if s == nil || s.uidValidity != c.UIDValidity {
-		state[folder] = &folderState{uidValidity: c.UIDValidity, uidNext: c.UIDNext, unseen: c.Unseen}
-		return false
+		s = &folderState{uidValidity: c.UIDValidity, uidNext: c.UIDNext, unseen: c.Unseen}
+		state[folder] = s
+		p, ok := w.resume[folder]
+		delete(w.resume, folder)
+		if !ok || p.UIDValidity != c.UIDValidity || p.UIDNext >= c.UIDNext {
+			return false
+		}
+		from := p.UIDNext
+		if limit := h.notifyResumeLimit; c.UIDNext-from > limit {
+			from = c.UIDNext - limit
+		}
+		s.uidNext = from
 	}
 	if c.UIDNext > s.uidNext {
 		found, err := lease.NewArrivals(ctx, folder, c.UIDValidity, s.uidNext, notifies, maxArrivedListed)
