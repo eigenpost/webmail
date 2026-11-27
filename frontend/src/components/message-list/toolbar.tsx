@@ -1,6 +1,6 @@
 /** The list header: the folder name and search, or, while rows are ticked, the selection
  * bar with the bulk actions in its place. */
-import { useState, type ReactNode, type Ref } from 'react'
+import type { ReactNode, Ref } from 'react'
 import {
   ArchiveIcon,
   CheckCheckIcon,
@@ -18,9 +18,7 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
-import type { MenuAction } from '@/components/action-menu'
 import type { Folder, SearchFilters, SearchScope, SpecialFolders } from '@/lib/api-types'
-import { ActionSheet } from '@/components/ui/action-sheet'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -39,19 +37,19 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useOfflineReason } from '@/context/connection-context'
 import { useTouch } from '@/hooks/use-touch'
 import { useT } from '@/i18n'
-import { formatCount, formatMessages } from '@/lib/format-count'
+import { formatCount } from '@/lib/format-count'
 import { hasFilters } from '@/lib/mail-route'
 import { FilterChips } from './filter-chips'
 import { FilterPanel, type FilterPanelHandle } from './filter-panel'
 import { displayFolderName } from './helpers'
-import { ToolbarIconButton } from '@/components/pane-toolbar'
+import { PaneBottomBar, ToolbarIconButton } from '@/components/pane-toolbar'
+import { paneCommand, type PaneAction } from '@/components/pane-action'
 import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@/components/unavailable'
 import type { BulkActionKind } from './types'
 
-/** Read, flag, spam and move stay out while the bar is narrow, and at 28rem rather than 22rem on
- * a coarse pointer, where six 44px actions would crush the count. */
-const SHOWN_WHEN_ROOMY = 'hidden not-pointer-coarse:@min-[22rem]:inline-flex pointer-coarse:@min-[28rem]:inline-flex'
-const HIDDEN_WHEN_ROOMY = 'not-pointer-coarse:@min-[22rem]:hidden pointer-coarse:@min-[28rem]:hidden'
+/** Read, flag, spam and move stay out while the bar is narrow. */
+const SHOWN_WHEN_ROOMY = 'hidden @min-[22rem]:inline-flex'
+const HIDDEN_WHEN_ROOMY = '@min-[22rem]:hidden'
 
 
 export interface SelectionBarProps {
@@ -62,6 +60,8 @@ export interface SelectionBarProps {
   allVisibleSelected: boolean
   someVisibleSelected: boolean
   onToggleSelectAllVisible: () => void
+  /** Unticks every row: the touch bar's close button. */
+  onClear: () => void
   bulkPending: boolean
   /** False when every ticked message is in Sent or Drafts, where read state means nothing. */
   showReadToggle: boolean
@@ -82,6 +82,12 @@ export interface SelectionBarProps {
   onDeleteForever: () => void
 }
 
+/** What the bulk actions need; the bottom bar has no select all or close of its own. */
+export type SelectionActionsProps = Omit<
+  SelectionBarProps,
+  'allVisibleSelected' | 'someVisibleSelected' | 'onToggleSelectAllVisible' | 'onClear'
+>
+
 /** A bulk action that folds into More when the bar is narrow: defined once, rendered
  * as an icon button when wide and as a menu item when narrow. */
 interface FoldableAction {
@@ -93,30 +99,15 @@ interface FoldableAction {
   unavailableReason?: string
 }
 
-/** Replaces the header's title row while one or more rows are ticked: select all (with
- * everything ticked, a click clears the selection), the count and the bulk actions. Archive, delete (or restore) always show; read,
- * flag, spam and move show while the bar's own container is at least 22rem wide (28rem on a
- * coarse pointer) and fold into More below that. */
-export function SelectionBar({
-  specialFolders,
-  folders,
-  selectionSize,
-  allVisibleSelected,
-  someVisibleSelected,
-  onToggleSelectAllVisible,
-  bulkPending,
+/** Read, flag and spam, each defined once for the bar, More and the touch sheet. Offline, every
+ * one shows the offline reason unless it already has its own. */
+function useFoldingActions({
   showReadToggle,
   toolbarIsUnread,
   toolbarIsFlagged,
-  isViewingArchive,
-  isViewingTrash,
   spam,
-  moveDestinations,
   handleBulkAction,
-  requestBulkAction,
-  onArchive,
-  onDeleteForever,
-}: SelectionBarProps) {
+}: SelectionActionsProps): FoldableAction[] {
   const t = useT()
   // Every bulk action changes mail on the server.
   const offlineReason = useOfflineReason()
@@ -144,59 +135,77 @@ export function SelectionBar({
         unavailableReason: spam.unavailableReason,
       }
     : null
-  const folding = [readAction, flagAction, spamAction]
+  return [readAction, flagAction, spamAction]
     .filter((action) => action !== null)
     .map((action) => (action.unavailableReason === undefined && offlineReason !== undefined ? { ...action, unavailableReason: offlineReason } : action))
+}
+
+/** Replaces the header's title row while one or more rows are ticked: select all (with
+ * everything ticked, a click clears the selection), the count and the bulk actions. Archive, delete (or restore) always show; read,
+ * flag, spam and move show while the bar's own container is at least 22rem wide and fold into
+ * More below that. On touch the actions sit in `SelectionBottomBar` instead, where the thumb is,
+ * and this keeps select all, the count and a close button. */
+export function SelectionBar(props: SelectionBarProps) {
+  const {
+    specialFolders,
+    folders,
+    selectionSize,
+    allVisibleSelected,
+    someVisibleSelected,
+    onToggleSelectAllVisible,
+    onClear,
+    bulkPending,
+    isViewingArchive,
+    isViewingTrash,
+    moveDestinations,
+    requestBulkAction,
+    onArchive,
+    onDeleteForever,
+  } = props
+  const t = useT()
+  const offlineReason = useOfflineReason()
+  const folding = useFoldingActions(props)
+  const touch = useTouch()
 
   function moveTo(value: string) {
     requestBulkAction('move', value)
   }
 
-  const touch = useTouch()
-  const [moreOpen, setMoreOpen] = useState(false)
-  // The Move to button on touch: the same sheet, opened straight on the folder list.
-  const [moveOpen, setMoveOpen] = useState(false)
-  // More's contents for the touch sheet, where Move to is a page of folders, not a submenu.
-  const moreActions: MenuAction[] = folding.map((action) => ({
-    id: action.key,
-    label: action.label,
-    icon: action.icon,
-    run: action.run,
-    disabled: bulkPending,
-    unavailableReason: action.unavailableReason,
-  }))
-  if (moveDestinations.length > 0) {
-    moreActions.push({
-      id: 'move',
-      label: t('list.actions.moveTo'),
-      icon: <FolderInputIcon />,
-      run: () => undefined,
-      disabled: bulkPending,
-      unavailableReason: offlineReason,
-      submenu: moveDestinations.map((candidate) => ({
-        id: candidate.name,
-        label: displayFolderName(candidate.name, folders),
-        run: () => moveTo(candidate.name),
-      })),
-    })
+  const count = (
+    // A live region so a screen reader hears the count change as boxes are ticked.
+    <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm font-semibold">
+      {bulkPending
+        ? t('list.toolbar.selectedApplying', { count: selectionSize })
+        : t('list.toolbar.selected', { count: selectionSize })}
+    </span>
+  )
+  const selectAll = (
+    <Checkbox
+      checked={allVisibleSelected}
+      indeterminate={someVisibleSelected}
+      onCheckedChange={onToggleSelectAllVisible}
+      aria-label={allVisibleSelected ? t('list.toolbar.deselectAllVisible') : t('list.toolbar.selectAllVisible')}
+      // Room for its 44px tap target on a coarse pointer, clear of its neighbours.
+      className="mx-1 shrink-0 pointer-coarse:mx-3"
+    />
+  )
+
+  if (touch) {
+    return (
+      <>
+        {selectAll}
+        {count}
+        <Button type="button" variant="ghost" size="icon-sm" aria-label={t('common.close')} onClick={onClear} className="shrink-0">
+          <XIcon />
+        </Button>
+      </>
+    )
   }
 
   return (
     <>
-      <Checkbox
-        checked={allVisibleSelected}
-        indeterminate={someVisibleSelected}
-        onCheckedChange={onToggleSelectAllVisible}
-        aria-label={allVisibleSelected ? t('list.toolbar.deselectAllVisible') : t('list.toolbar.selectAllVisible')}
-        // Room for its 44px tap target on a coarse pointer, clear of its neighbours.
-        className="mx-1 shrink-0 pointer-coarse:mx-3"
-      />
-      {/* A live region so a screen reader hears the count change as boxes are ticked. */}
-      <span role="status" aria-live="polite" className="min-w-0 flex-1 truncate text-sm font-semibold">
-        {bulkPending
-          ? t('list.toolbar.selectedApplying', { count: selectionSize })
-          : t('list.toolbar.selected', { count: selectionSize })}
-      </span>
+      {selectAll}
+      {count}
       <div className="flex shrink-0 items-center gap-1">
         {folding.map((action) =>
           action.unavailableReason !== undefined ? (
@@ -223,25 +232,7 @@ export function SelectionBar({
             <FolderInputIcon />
           </ToolbarIconButton>
         )}
-        {moveDestinations.length > 0 && offlineReason === undefined && touch && (
-          <>
-            <ToolbarIconButton
-              label={t('list.actions.moveTo')}
-              disabled={bulkPending}
-              onClick={() => setMoveOpen(true)}
-              className={SHOWN_WHEN_ROOMY}
-            >
-              <FolderInputIcon />
-            </ToolbarIconButton>
-            <ActionSheet
-              open={moveOpen}
-              onOpenChange={setMoveOpen}
-              groups={[moreActions.filter((action) => action.id === 'move')]}
-              startOn="move"
-            />
-          </>
-        )}
-        {moveDestinations.length > 0 && offlineReason === undefined && !touch && (
+        {moveDestinations.length > 0 && offlineReason === undefined && (
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger
@@ -318,77 +309,147 @@ export function SelectionBar({
             </ToolbarIconButton>
           )
         )}
-        {touch ? (
-          <>
-            <ToolbarIconButton label={t('list.actions.more')} onClick={() => setMoreOpen(true)} className={HIDDEN_WHEN_ROOMY}>
+        <DropdownMenu>
+          <Tooltip>
+            <TooltipTrigger
+              render={
+                <DropdownMenuTrigger
+                  render={
+                    <Button
+                      type="button"
+                      variant="ghost"
+                      size="icon-sm"
+                      aria-label={t('list.actions.more')}
+                      className={HIDDEN_WHEN_ROOMY}
+                    />
+                  }
+                />
+              }
+            >
               <MoreVerticalIcon />
-            </ToolbarIconButton>
-            <ActionSheet open={moreOpen} onOpenChange={setMoreOpen} groups={[moreActions]} />
-          </>
-        ) : (
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DropdownMenuTrigger
-                    render={
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="icon-sm"
-                        aria-label={t('list.actions.more')}
-                        className={HIDDEN_WHEN_ROOMY}
-                      />
-                    }
-                  />
-                }
-              >
-                <MoreVerticalIcon />
-              </TooltipTrigger>
-              <TooltipContent>{t('list.actions.more')}</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent align="end" className="w-auto">
-              {folding.map((action) =>
-                action.unavailableReason !== undefined ? (
-                  <UnavailableMenuItem key={action.key} reason={action.unavailableReason} icon={action.icon}>
-                    {action.label}
-                  </UnavailableMenuItem>
-                ) : (
-                  <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
-                    {action.icon}
-                    {action.label}
-                  </DropdownMenuItem>
-                ),
-              )}
-              {moveDestinations.length > 0 && offlineReason !== undefined && (
-                <UnavailableMenuItem reason={offlineReason} icon={<FolderInputIcon />}>
-                  {t('list.actions.moveTo')}
+            </TooltipTrigger>
+            <TooltipContent>{t('list.actions.more')}</TooltipContent>
+          </Tooltip>
+          <DropdownMenuContent align="end" className="w-auto">
+            {folding.map((action) =>
+              action.unavailableReason !== undefined ? (
+                <UnavailableMenuItem key={action.key} reason={action.unavailableReason} icon={action.icon}>
+                  {action.label}
                 </UnavailableMenuItem>
-              )}
-              {moveDestinations.length > 0 && offlineReason === undefined && (
-                <DropdownMenuSub>
-                  <DropdownMenuSubTrigger disabled={bulkPending}>
-                    <FolderInputIcon />
-                    {t('list.actions.moveTo')}
-                  </DropdownMenuSubTrigger>
-                  <DropdownMenuSubContent>
-                    {moveDestinations.map((candidate) => (
-                      <DropdownMenuItem
-                        key={candidate.name}
-                        title={candidate.name}
-                        onClick={() => moveTo(candidate.name)}
-                      >
-                        <span className="truncate">{displayFolderName(candidate.name, folders)}</span>
-                      </DropdownMenuItem>
-                    ))}
-                  </DropdownMenuSubContent>
-                </DropdownMenuSub>
-              )}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        )}
+              ) : (
+                <DropdownMenuItem key={action.key} disabled={bulkPending} onClick={action.run}>
+                  {action.icon}
+                  {action.label}
+                </DropdownMenuItem>
+              ),
+            )}
+            {moveDestinations.length > 0 && offlineReason !== undefined && (
+              <UnavailableMenuItem reason={offlineReason} icon={<FolderInputIcon />}>
+                {t('list.actions.moveTo')}
+              </UnavailableMenuItem>
+            )}
+            {moveDestinations.length > 0 && offlineReason === undefined && (
+              <DropdownMenuSub>
+                <DropdownMenuSubTrigger disabled={bulkPending}>
+                  <FolderInputIcon />
+                  {t('list.actions.moveTo')}
+                </DropdownMenuSubTrigger>
+                <DropdownMenuSubContent>
+                  {moveDestinations.map((candidate) => (
+                    <DropdownMenuItem
+                      key={candidate.name}
+                      title={candidate.name}
+                      onClick={() => moveTo(candidate.name)}
+                    >
+                      <span className="truncate">{displayFolderName(candidate.name, folders)}</span>
+                    </DropdownMenuItem>
+                  ))}
+                </DropdownMenuSubContent>
+              </DropdownMenuSub>
+            )}
+          </DropdownMenuContent>
+        </DropdownMenu>
       </div>
     </>
+  )
+}
+
+/** The bulk actions at the bottom of the list on touch, like the open message's bar: Archive (or
+ * Unarchive, or Restore in Trash), Delete (Delete forever in Trash), Read or Unread, and More with
+ * the rest, Move to as a page of folders. */
+export function SelectionBottomBar(props: SelectionActionsProps) {
+  const {
+    specialFolders,
+    folders,
+    selectionSize,
+    bulkPending,
+    isViewingArchive,
+    isViewingTrash,
+    moveDestinations,
+    requestBulkAction,
+    onArchive,
+    onDeleteForever,
+  } = props
+  const t = useT()
+  const offlineReason = useOfflineReason()
+  const folding = useFoldingActions(props)
+  const options = { disabled: bulkPending, unavailableReason: offlineReason }
+
+  const actions: PaneAction[] = []
+  if (isViewingTrash) {
+    actions.push(
+      paneCommand('restore', t('list.actions.restore'), <Undo2Icon className="rtl:-scale-x-100" />, () =>
+        requestBulkAction('move', 'INBOX'), options),
+      paneCommand('delete', t('list.actions.deleteForever'), <Trash2Icon />, onDeleteForever, {
+        ...options,
+        destructive: true,
+      }),
+    )
+  } else if (specialFolders) {
+    actions.push(
+      paneCommand(
+        'archive',
+        isViewingArchive ? t('list.actions.unarchive') : t('list.actions.archive'),
+        isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />,
+        onArchive,
+        options,
+      ),
+      paneCommand('delete', t('common.delete'), <Trash2Icon />, () => requestBulkAction('delete'), options),
+    )
+  }
+  const asPane = (action: FoldableAction) =>
+    paneCommand(action.key, action.label, action.icon, action.run, {
+      disabled: bulkPending,
+      unavailableReason: action.unavailableReason,
+    })
+  const read = folding.find((action) => action.key === 'read')
+  if (read) actions.push(asPane(read))
+
+  const marks = folding.filter((action) => action.key === 'flag').map(asPane)
+  const filing: PaneAction[] = folding.filter((action) => action.key === 'spam').map(asPane)
+  if (moveDestinations.length > 0) {
+    filing.unshift({
+      kind: 'folders',
+      id: 'move',
+      label: t('list.actions.moveTo'),
+      icon: <FolderInputIcon />,
+      ...options,
+      destinations: moveDestinations.map((candidate) => ({
+        value: candidate.name,
+        label: displayFolderName(candidate.name, folders),
+      })),
+      onPick: (value) => requestBulkAction('move', value),
+    })
+  }
+  const menuGroups = [marks, filing].filter((group) => group.length > 0)
+
+  return (
+    <PaneBottomBar
+      label={t('list.toolbar.selected', { count: selectionSize })}
+      actions={actions}
+      replyMenu={[]}
+      menuGroups={menuGroups.length > 0 ? menuGroups : null}
+    />
   )
 }
 
@@ -408,8 +469,9 @@ export interface MessageListHeaderProps {
   emptyDisabled?: boolean
   /** Mark all as read, by the title, while the folder has unread mail. */
   onMarkAllRead?: () => void
-  /** The folder's message count, after its name; absent during a search. */
-  total?: number
+  /** The folder list's number for this folder (unread, or drafts in Drafts), after its name, and
+   * the heading's spoken name with it; absent when there is none or during a search. */
+  count?: { value: number; label: string }
   searchQuery: string
   setSearchQuery: (value: string) => void
   searchInputRef?: Ref<HTMLInputElement>
@@ -435,7 +497,7 @@ export function MessageListHeader({
   onEmpty,
   emptyDisabled = false,
   onMarkAllRead,
-  total,
+  count,
   searchQuery,
   setSearchQuery,
   searchInputRef,
@@ -464,17 +526,17 @@ export function MessageListHeader({
               className="flex min-w-0 flex-1 items-baseline gap-2 truncate ps-1 text-sm font-semibold"
               title={folderLabel === folder ? undefined : folder}
             >
-              <span className="truncate">{folderLabel}</span>
-              {/* Keeps the heading's name "Inbox 1,234 messages"; a flex container lays out
-                  no space for it. */}
-              {total !== undefined && ' '}
-              {total !== undefined && (
-                // Read as "1,234 messages"; a generic span can't carry an aria-label.
-                <span className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
-                  <span aria-hidden="true">{formatCount(total)}</span>
-                  <span className="sr-only">{formatMessages(total)}</span>
+              {/* With a number the heading is read as the folder list reads the folder, "Inbox,
+                  77 unread": the visible name and number stand aside for that phrase. */}
+              <span className="truncate" aria-hidden={count === undefined ? undefined : true}>
+                {folderLabel}
+              </span>
+              {count !== undefined && (
+                <span aria-hidden="true" className="shrink-0 text-xs font-normal text-muted-foreground tabular-nums">
+                  {formatCount(count.value)}
                 </span>
               )}
+              {count !== undefined && <span className="sr-only">{count.label}</span>}
               {liveReconnecting && (
                 // Live updates are down: the list may be out of date.
                 <span role="status" className="shrink-0 text-xs font-normal text-muted-foreground">

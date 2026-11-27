@@ -3428,8 +3428,8 @@ describe('mail design pass', () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       renderList()
 
-      // The folder's total follows its name.
-      expect(screen.getByRole('heading', { name: 'Inbox 0 messages' })).toHaveAttribute('title', 'INBOX')
+      // No unread mail: the name alone.
+      expect(screen.getByRole('heading', { name: 'Inbox' })).toHaveAttribute('title', 'INBOX')
       expect(screen.getByRole('searchbox', { name: 'Search mail' })).toBeInTheDocument()
       for (const name of ['Archive', 'Delete', 'More', 'Mark as read', 'Flag']) {
         expect(screen.queryByRole('button', { name })).not.toBeInTheDocument()
@@ -3444,7 +3444,7 @@ describe('mail design pass', () => {
       fireEvent.click(rowBox('Middle'))
 
       expect(screen.getByRole('status')).toHaveTextContent('1 selected')
-      expect(screen.queryByRole('heading', { name: 'Inbox 0 messages' })).not.toBeInTheDocument()
+      expect(screen.queryByRole('heading', { name: 'Inbox' })).not.toBeInTheDocument()
       for (const name of ['Archive', 'Delete', 'Mark as read', 'Flag', 'More']) {
         expect(screen.getByRole('button', { name })).toBeInTheDocument()
       }
@@ -3473,7 +3473,7 @@ describe('mail design pass', () => {
       expect(rowBox('Newest')).not.toBeChecked()
       expect(rowBox('Middle')).not.toBeChecked()
       expect(screen.queryByText(/selected/)).not.toBeInTheDocument()
-      expect(screen.getByRole('heading', { name: 'Inbox 0 messages' })).toBeInTheDocument()
+      expect(screen.getByRole('heading', { name: 'Inbox' })).toBeInTheDocument()
     })
 
     it('unticking all in search results clears the selection there and in the folder', async () => {
@@ -4744,43 +4744,45 @@ describe('everyday essentials', () => {
     })
   })
 
-  describe('the header total', () => {
+  describe('the header count', () => {
     const heading = (name: string) => screen.getByRole('heading', { name })
+    const unread = (n: number, extra: Folder[] = withSpam.slice(1)) => [{ ...INBOX, unseen: n }, ...extra]
 
-    it('follows the name in muted text, the number hidden from screen readers and read as "<n> messages"', () => {
-      renderList()
+    it('is the unread count, as the folder list has it, in muted text and read as the folder list reads it', () => {
+      renderList({ folders: unread(77) })
 
-      const title = heading(`Inbox ${count(1234)} messages`)
-      const number = within(title).getByText(count(1234))
+      const title = heading('Inbox, 77 unread')
+      const number = within(title).getByText('77')
       expect(number).toHaveAttribute('aria-hidden', 'true')
-      expect(number.parentElement).toHaveClass('text-muted-foreground')
-      expect(within(title).getByText(`${count(1234)} messages`)).toHaveClass('sr-only')
+      expect(number).toHaveClass('text-muted-foreground')
+      expect(within(title).getByText('Inbox, 77 unread')).toHaveClass('sr-only')
     })
 
-    it('reads "1 message" for one', () => {
-      renderList({ folders: [box('INBOX', 1, 2)] })
+    it('shows nothing with no unread mail, whatever the total', () => {
+      renderList()
 
-      expect(heading('Inbox 1 message')).toBeInTheDocument()
+      expect(heading('Inbox')).toBeInTheDocument()
+      expect(screen.queryByText(count(1234))).not.toBeInTheDocument()
     })
 
     it('follows the folder list as live events change the count', () => {
-      const { rerender } = renderList()
+      const { rerender } = renderList({ folders: unread(77) })
 
-      rerender(<MessageList {...listProps({ folders: [box('INBOX', 1235, 2001), ...withSpam.slice(1)] })} />)
+      rerender(<MessageList {...listProps({ folders: unread(78) })} />)
 
-      expect(heading(`Inbox ${count(1235)} messages`)).toBeInTheDocument()
+      expect(heading('Inbox, 78 unread')).toBeInTheDocument()
     })
 
     it('is hidden during a search and back when it clears', async () => {
       mockedSearchMessages.mockResolvedValueOnce({ results: [] })
-      renderList()
+      renderList({ folders: unread(77) })
       const input = screen.getByRole('searchbox', { name: 'Search mail' })
 
       fireEvent.change(input, { target: { value: 'nomatch' } })
       await waitFor(() => expect(heading('Inbox')).toBeInTheDocument())
 
       fireEvent.change(input, { target: { value: '' } })
-      await waitFor(() => expect(heading(`Inbox ${count(1234)} messages`)).toBeInTheDocument())
+      await waitFor(() => expect(heading('Inbox, 77 unread')).toBeInTheDocument())
     })
 
     it('shows no number before the folder list has loaded', () => {

@@ -50,6 +50,7 @@ import type {
 import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
 import { usePreference } from '@/hooks/use-preference'
+import { useTouch } from '@/hooks/use-touch'
 import { useMarkAllRead } from '@/hooks/use-mark-all-read'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { startMessagesDrag } from '@/lib/drag'
@@ -108,7 +109,7 @@ import { liveListActions } from './live-updates'
 import { rowActions, type PendingDelete, type PendingPermanentDelete } from './row-actions'
 import { useListSearch } from './use-list-search'
 import { usePageFeed } from './use-page-feed'
-import { MessageListHeader, SelectionBar } from './toolbar'
+import { MessageListHeader, SelectionBar, SelectionBottomBar, type SelectionActionsProps } from './toolbar'
 import {
   LARGE_BULK_ACTION_THRESHOLD,
   PAGE_SIZE,
@@ -1276,12 +1277,28 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // events) and the snapshot Delete all takes.
   const openFolder = folder === null ? undefined : folders?.find((candidate) => candidate.name === folder)
   const folderTotal = openFolder?.exists
+  // The header's number means what the folder list's does beside the same folder: unread mail in
+  // Inbox and the person's own folders, how many drafts in Drafts, none elsewhere or when off.
+  const unreadCounts = usePreference('unreadCounts')
+  const headerCount = ((): { value: number; label: string } | undefined => {
+    if (openFolder === undefined || !unreadCounts || hasActiveSearch) return undefined
+    const role = folderRole(openFolder.name, openFolder.attributes)
+    const label = displayFolderName(openFolder.name, folders)
+    if (role === 'drafts') {
+      const drafts = openFolder.exists
+      return drafts > 0 ? { value: drafts, label: t('shell.folderList.drafts', { folder: label, count: drafts }) } : undefined
+    }
+    if (role !== 'inbox' && role !== null) return undefined
+    const unread = openFolder.unseen
+    return unread > 0 ? { value: unread, label: t('shell.folderList.unread', { folder: label, count: unread }) } : undefined
+  })()
 
   const moveDestinations = (folders ?? []).filter(
     (candidate) => candidate.name !== folder && !isComposeOnlyFolder(candidate),
   )
 
   const bulkModeActive = selection.size > 0
+  const touch = useTouch()
   // Sent and Drafts have no read/unread toggle (`folderIgnoresReadState`).
   const readTargets = Array.from(selection.values()).filter((t) => !ignoresReadState(t.folder))
 
@@ -1406,26 +1423,30 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         : []),
   ], offlineReason)
 
+  const selectionActions: SelectionActionsProps = {
+    specialFolders,
+    folders,
+    selectionSize: selection.size,
+    bulkPending,
+    showReadToggle: readTargets.length > 0,
+    toolbarIsUnread,
+    toolbarIsFlagged,
+    isViewingArchive,
+    isViewingTrash,
+    spam: spamForSelection,
+    moveDestinations,
+    handleBulkAction,
+    requestBulkAction,
+    onArchive: archiveSelection,
+    onDeleteForever: requestPermanentBulkDelete,
+  }
   const selectionBar = bulkModeActive && (
     <SelectionBar
-      specialFolders={specialFolders}
-      folders={folders}
-      selectionSize={selection.size}
+      {...selectionActions}
       allVisibleSelected={allVisibleSelected}
       someVisibleSelected={someVisibleSelected}
       onToggleSelectAllVisible={handleToggleSelectAllVisible}
-      bulkPending={bulkPending}
-      showReadToggle={readTargets.length > 0}
-      toolbarIsUnread={toolbarIsUnread}
-      toolbarIsFlagged={toolbarIsFlagged}
-      isViewingArchive={isViewingArchive}
-      isViewingTrash={isViewingTrash}
-      spam={spamForSelection}
-      moveDestinations={moveDestinations}
-      handleBulkAction={handleBulkAction}
-      requestBulkAction={requestBulkAction}
-      onArchive={archiveSelection}
-      onDeleteForever={requestPermanentBulkDelete}
+      onClear={clearSelections}
     />
   )
 
@@ -1460,7 +1481,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
               ? () => void markAllReadIn(openFolder)
               : undefined
           }
-          total={hasActiveSearch ? undefined : folderTotal}
+          count={headerCount}
           searchQuery={searchQuery}
           setSearchQuery={changeSearchQuery}
           searchInputRef={searchInputRef}
@@ -1522,6 +1543,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         onToggleFlag={handleToggleFlag}
         onMove={requestMove}
       />
+      {/* On touch the bulk actions sit along the bottom, where the thumb is. */}
+      {touch && bulkModeActive && <SelectionBottomBar {...selectionActions} />}
 
       <DeleteAllDialog
         open={deleteAllOpen}
