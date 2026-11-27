@@ -412,7 +412,13 @@ export function MessageRow({
             // A swipe is physical (it follows the finger), so its icon shows on the side the
             // row uncovers whichever way the page reads.
             swipeShown.side === 'left' ? 'justify-end rtl:justify-start' : 'justify-start rtl:justify-end',
-            swipeShown.armed ? 'bg-foreground text-background' : 'bg-muted text-muted-foreground',
+            // Armed, it says what letting go does: red only when that deletes. Background-coloured
+            // icons, since both fills are dark in light mode and light in dark mode.
+            !swipeShown.armed
+              ? 'bg-muted text-muted-foreground'
+              : shownSwipe.action === 'delete'
+                ? 'bg-destructive text-background'
+                : 'bg-muted-foreground text-background',
           )}
         >
           <SwipeIcon

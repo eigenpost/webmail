@@ -344,6 +344,8 @@ function App() {
                           </ProtectedRoute>
                         }
                       />
+                      {/* Any other address goes to the mail, through its sign-in check, rather than a blank page. */}
+                      <Route path="*" element={<Navigate to="/" replace />} />
                     </Routes>
                   </ShortcutsProvider>
                 </UserTrustedSenders>

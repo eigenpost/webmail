@@ -417,7 +417,7 @@ export function FolderList({
                 type="button"
                 variant="ghost"
                 size="icon"
-                aria-label={t('shell.paneToolbar.more')}
+                aria-label={t('shell.folderList.moreActions', { folder: label })}
                 aria-haspopup="dialog"
                 className="absolute end-0 top-1/2 -translate-y-1/2 text-muted-foreground"
                 onClick={() => setSheet({ folder: folder.name, open: true })}
