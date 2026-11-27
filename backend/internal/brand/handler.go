@@ -1,11 +1,16 @@
 // Package brand serves a client's look to the page: a script that applies it before anything is
-// painted, and its logo.
+// painted, its logo, and what a browser needs to install the app under the client's name and icon.
 package brand
 
 import (
 	"encoding/json"
+	"errors"
 	"fmt"
+	"io/fs"
 	"net/http"
+	"os"
+	"path/filepath"
+	"strings"
 
 	"github.com/imapio/imapio/backend/internal/config"
 	"github.com/imapio/imapio/backend/internal/i18n"
@@ -53,8 +58,69 @@ l=e(q&&typeof q=='object'&&'language' in q?q.language:o&&o.language)}catch(x){l=
 l=l||e(h);for(i=0;!l&&i<b.length;i++)l=m(b[i]);l=l||'en';
 document.documentElement.lang=l;document.documentElement.dir=r.indexOf(l)<0?'ltr':'rtl'}`
 
-// Handler serves GET /brand.js and GET /brand/logo/{hash}.
-func Handler(cfg *config.Config) http.Handler {
+// manifest is the web app manifest. The field names are the browser's.
+type manifest struct {
+	ID               string            `json:"id"`
+	Name             string            `json:"name"`
+	ShortName        string            `json:"short_name"`
+	StartURL         string            `json:"start_url"`
+	Scope            string            `json:"scope"`
+	Display          string            `json:"display"`
+	ThemeColor       string            `json:"theme_color"`
+	BackgroundColor  string            `json:"background_color"`
+	Icons            []manifestIcon    `json:"icons"`
+	ProtocolHandlers []protocolHandler `json:"protocol_handlers"`
+}
+
+type manifestIcon struct {
+	Src     string `json:"src"`
+	Sizes   string `json:"sizes"`
+	Type    string `json:"type"`
+	Purpose string `json:"purpose"`
+}
+
+type protocolHandler struct {
+	Protocol string `json:"protocol"`
+	URL      string `json:"url"`
+}
+
+// imapioIcons are the frontend's own icons, used by an address without a brand icon.
+var imapioIcons = []manifestIcon{
+	{Src: "/icons/icon-192.png", Sizes: "192x192", Type: "image/png", Purpose: "any"},
+	{Src: "/icons/icon-512.png", Sizes: "512x512", Type: "image/png", Purpose: "any"},
+	{Src: "/icons/icon-maskable-512.png", Sizes: "512x512", Type: "image/png", Purpose: "maskable"},
+}
+
+// manifestFor is the manifest of an address with brand b, or Imapio's for nil.
+func manifestFor(b *config.Brand) manifest {
+	m := manifest{
+		ID:               "/",
+		Name:             "Imapio",
+		StartURL:         "/mail",
+		Scope:            "/",
+		Display:          "standalone",
+		ThemeColor:       "#000000",
+		BackgroundColor:  "#ffffff",
+		Icons:            imapioIcons,
+		ProtocolHandlers: []protocolHandler{{Protocol: "mailto", URL: "/compose?mailto=%s"}},
+	}
+	if b != nil {
+		m.Name = b.Name
+		if b.Light != nil {
+			m.ThemeColor = b.Light.Brand
+		}
+		if url := b.IconURL(); url != "" {
+			m.Icons = []manifestIcon{{Src: url, Sizes: "512x512", Type: "image/png", Purpose: "any"}}
+		}
+	}
+	m.ShortName = m.Name
+	return m
+}
+
+// Handler serves GET /brand.js, GET /brand/logo/{hash}, GET /manifest.webmanifest, GET
+// /brand/icon/{hash} and GET /apple-touch-icon.png. webDir is the built frontend, whose
+// icons/apple-touch-icon.png an address without a brand icon gets; "" when there is none.
+func Handler(cfg *config.Config, webDir string) http.Handler {
 	mux := http.NewServeMux()
 	shipped := i18n.Shipped()
 	rtl := []string{}
@@ -110,5 +176,61 @@ func Handler(cfg *config.Config) http.Handler {
 			return
 		}
 	})
+	mux.HandleFunc("GET /manifest.webmanifest", func(w http.ResponseWriter, r *http.Request) {
+		body, err := json.Marshal(manifestFor(cfg.BrandForHost(r.Host)))
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		w.Header().Set("Content-Type", "application/manifest+json")
+		// Chosen by host like /brand.js, so a proxy must never keep one address's copy for another.
+		w.Header().Set("Cache-Control", "no-store")
+		if _, err := w.Write(body); err != nil {
+			return
+		}
+	})
+	mux.HandleFunc("GET /brand/icon/{hash}", func(w http.ResponseWriter, r *http.Request) {
+		data, ok := cfg.BrandIcon(r.PathValue("hash"))
+		if !ok {
+			http.NotFound(w, r)
+			return
+		}
+		writeIcon(w, data, "public, max-age=31536000, immutable")
+	})
+	mux.HandleFunc("GET /apple-touch-icon.png", func(w http.ResponseWriter, r *http.Request) {
+		// iOS asks for this one name on every address, so what it gets depends on the host and
+		// mustn't be cached across them.
+		if b := cfg.BrandForHost(r.Host); b != nil {
+			if hash, ok := strings.CutPrefix(b.IconURL(), "/brand/icon/"); ok {
+				if data, ok := cfg.BrandIcon(hash); ok {
+					writeIcon(w, data, "no-store")
+					return
+				}
+			}
+		}
+		if webDir == "" {
+			http.NotFound(w, r)
+			return
+		}
+		data, err := os.ReadFile(filepath.Join(webDir, "icons", "apple-touch-icon.png"))
+		if errors.Is(err, fs.ErrNotExist) {
+			http.NotFound(w, r)
+			return
+		}
+		if err != nil {
+			http.Error(w, "internal error", http.StatusInternalServerError)
+			return
+		}
+		writeIcon(w, data, "no-store")
+	})
 	return mux
+}
+
+func writeIcon(w http.ResponseWriter, data []byte, cacheControl string) {
+	w.Header().Set("Content-Type", "image/png")
+	w.Header().Set("Cache-Control", cacheControl)
+	w.Header().Set("X-Content-Type-Options", "nosniff")
+	if _, err := w.Write(data); err != nil {
+		return
+	}
 }

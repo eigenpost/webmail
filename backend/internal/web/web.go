@@ -19,11 +19,12 @@ import (
 const PagePolicy = "default-src 'none'; script-src 'self'; connect-src 'self'; " +
 	"style-src 'self' 'unsafe-inline' https: http:; img-src 'self' data: https: http:; " +
 	"font-src 'self' data: https: http:; frame-src 'self' blob:; object-src 'none'; " +
-	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'"
+	"base-uri 'none'; form-action 'self'; frame-ancestors 'none'; worker-src 'self'; manifest-src 'self'"
 
 const (
 	immutable = "public, max-age=31536000, immutable"
 	noCache   = "no-cache"
+	noStore   = "no-store"
 )
 
 // Handler serves the files in dir: /assets/* as immutable (a missing one is a 404, never
@@ -58,7 +59,13 @@ func Handler(dir string) (http.Handler, error) {
 			}
 			return
 		}
-		w.Header().Set("Cache-Control", noCache)
+		cache := noCache
+		if name == "sw.js" {
+			// The browser checks the worker for updates on its own schedule, and a proxy that
+			// caches by file extension would turn no-cache into hours of an old worker.
+			cache = noStore
+		}
+		w.Header().Set("Cache-Control", cache)
 		if name != "" && serveFile(w, r, root, name) {
 			return
 		}

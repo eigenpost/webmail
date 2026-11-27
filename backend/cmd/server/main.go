@@ -490,10 +490,15 @@ func main() {
 	// The frontend, registered last as the catch-all so every API route above wins: the built files
 	// when IMAPIO_WEB_DIR names them (the production image), or the Vite dev server when
 	// IMAPIO_DEV_FRONTEND names it (the dev stack).
-	brandHandler := brand.Handler(operatorConfig)
+	// The manifest and app icons depend on the address, so they are the brand's and not files of
+	// the frontend; mounted here, neither the built files nor the dev proxy ever answers them.
+	webDir, devFrontend := os.Getenv("IMAPIO_WEB_DIR"), os.Getenv("IMAPIO_DEV_FRONTEND")
+	brandHandler := brand.Handler(operatorConfig, webDir)
 	mux.Handle("GET /brand.js", brandHandler)
 	mux.Handle("GET /brand/logo/{hash}", brandHandler)
-	webDir, devFrontend := os.Getenv("IMAPIO_WEB_DIR"), os.Getenv("IMAPIO_DEV_FRONTEND")
+	mux.Handle("GET /brand/icon/{hash}", brandHandler)
+	mux.Handle("GET /manifest.webmanifest", brandHandler)
+	mux.Handle("GET /apple-touch-icon.png", brandHandler)
 	switch {
 	case webDir != "" && devFrontend != "":
 		logger.Error("IMAPIO_WEB_DIR and IMAPIO_DEV_FRONTEND cannot both be set")
