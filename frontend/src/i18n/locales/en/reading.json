@@ -2,6 +2,7 @@
   "reading.folder.inbox": "Inbox",
   "reading.folder.sent": "Sent",
   "reading.folder.drafts": "Drafts",
+  "reading.folder.scheduled": "Scheduled",
   "reading.folder.trash": "Trash",
   "reading.folder.junk": "Spam",
   "reading.folder.archive": "Archive",

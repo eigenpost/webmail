@@ -10,6 +10,7 @@
   "common.messages_other": "{{count}} messages",
   "common.date.today": "Today {{time}}",
   "common.date.yesterday": "Yesterday {{time}}",
+  "common.date.tomorrow": "Tomorrow {{time}}",
   "common.date.weekdayTime": "{{weekday}} {{time}}",
   "common.accountsLoadFailed": "Couldn't load your accounts: {{message}}",
   "common.toggleSidebar": "Toggle sidebar"

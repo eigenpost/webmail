@@ -275,6 +275,7 @@ export type ApiErrorCode =
   | 'discovery_failed'
   | 'push_endpoint_refused'
   | 'push_disabled'
+  | 'schedule_busy'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -665,4 +666,40 @@ export type PushKey = { enabled: true; publicKey: string } | { enabled: false }
 export interface PushDevice {
   endpoint: string
   keys: { p256dh: string; auth: string }
+}
+
+/** `POST /api/v1/accounts/{id}/scheduled` 201: the message waiting in the Scheduled folder. */
+export interface ScheduledMessageResponse {
+  uid: number
+  uidValidity: number
+  /** RFC 3339. */
+  sendAt: string
+  /** `null` when the request had no `draftUid`. */
+  draftRemoved: boolean | null
+}
+
+export type ScheduledState = 'waiting' | 'sending' | 'failed'
+
+export type ScheduledFailure = 'rejected' | 'auth' | 'unreachable' | 'uncertain'
+
+/** One message waiting in the Scheduled folder. */
+export interface ScheduledItem {
+  uid: number
+  uidValidity: number
+  /** RFC 3339. */
+  sendAt: string
+  state: ScheduledState
+  failure: ScheduledFailure | null
+}
+
+/** `GET /api/v1/accounts/{id}/scheduled`: `folder` is `null` until the account has one; items
+ * earliest `sendAt` first. */
+export interface ScheduledList {
+  folder: string | null
+  items: ScheduledItem[]
+}
+
+/** `POST /api/v1/accounts/{id}/scheduled/{uid}/cancel` 200: the message is back in Drafts. */
+export interface CancelScheduledResponse {
+  draftUid: number
 }
