@@ -105,12 +105,31 @@ export interface MoveMessageResult {
  */
 export type SearchScope = 'folder' | 'all_folders'
 
+/** Narrowing filters on a search, ANDed with each other and with the words. An absent field is off. */
+export interface SearchFilters {
+  unread?: boolean
+  flagged?: boolean
+  attachments?: boolean
+  /** Sender text, 1–200 characters. */
+  from?: string
+  /** To or Cc text, 1–200 characters. */
+  to?: string
+  /** `YYYY-MM-DD`, inclusive. */
+  since?: string
+  /** `YYYY-MM-DD`, inclusive. */
+  until?: string
+  /** Whole MB, 1–1000. */
+  largerMb?: number
+}
+
 export interface SearchParams {
+  /** May be empty when `filters` has one on. */
   q: string
   scope?: SearchScope
   folder?: string
   limit?: number
   before?: number
+  filters?: SearchFilters
 }
 
 /** One entry of `GET .../search`'s `results` array — `message` reuses the existing
@@ -133,6 +152,8 @@ export interface MessageListResponse {
  * a valid response representing "no matches," not an error. */
 export interface SearchResponse {
   results: SearchResult[]
+  /** The filters' parameter names the server refused, which were dropped; present only then. */
+  skipped?: string[]
 }
 
 /**

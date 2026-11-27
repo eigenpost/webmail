@@ -96,6 +96,7 @@
   "shell.shortcuts.undo": "元に戻す",
   "shell.shortcuts.find": "検索",
   "shell.shortcuts.search": "検索",
+  "shell.shortcuts.filters": "フィルタ",
   "shell.paneToolbar.back": "戻る",
   "shell.paneToolbar.previous": "前のメッセージ",
   "shell.paneToolbar.next": "次のメッセージ",

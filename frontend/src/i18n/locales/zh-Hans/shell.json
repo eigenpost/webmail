@@ -96,6 +96,7 @@
   "shell.shortcuts.undo": "撤销",
   "shell.shortcuts.find": "查找",
   "shell.shortcuts.search": "搜索",
+  "shell.shortcuts.filters": "筛选",
   "shell.paneToolbar.back": "返回",
   "shell.paneToolbar.previous": "上一封邮件",
   "shell.paneToolbar.next": "下一封邮件",

@@ -23,7 +23,8 @@
 import type React from 'react'
 import { Fragment, useEffect, useEffectEvent, useLayoutEffect, useRef, useState, type DragEvent, type ReactNode } from 'react'
 import { loadFailureCode } from '@/lib/load-failure'
-import { t as translate, useT } from '@/i18n'
+import { getLanguage, t as translate, useT } from '@/i18n'
+import { formatMessages } from '@/lib/format-count'
 import type { MessageSummary, ScheduledItem, SearchScope, SpecialFolders } from '@/lib/api-types'
 import {
   ArchiveIcon,
@@ -102,6 +103,8 @@ export interface MessageListBodyProps {
   searchResultsList: ListRow[]
   searchScope: SearchScope
   trimmedSearchQuery: string
+  /** Filters the server couldn't apply, which the results ignore. */
+  searchSkipped?: string[]
 
   selection: MessageSelection
   activeRowKey: string | null
@@ -166,6 +169,7 @@ export function MessageListBody({
   searchResultsList,
   searchScope,
   trimmedSearchQuery,
+  searchSkipped = [],
   selection,
   activeRowKey,
   visibleKeys,
@@ -580,6 +584,13 @@ export function MessageListBody({
     )
   }
 
+  // Said once above the results (or the empty state) rather than failing the search, naming
+  // what the results ignore.
+  const skippedLine =
+    searchSkipped.length > 0 ? (
+      <p role="status">{t('list.body.filtersSkipped', { filters: skippedFilterNames(searchSkipped, t) })}</p>
+    ) : null
+
   let body: ReactNode
   if (folder === null) {
     body = <div className="p-3 text-sm text-muted-foreground">{t('list.body.selectFolder')}</div>
@@ -605,11 +616,23 @@ export function MessageListBody({
       )
     } else if (searchResultsList.length === 0) {
       body = (
-        <div className="p-3 text-sm text-muted-foreground">{t('list.body.noMatches', { query: trimmedSearchQuery })}</div>
+        <div className="flex flex-col items-start gap-2 p-3 text-sm text-muted-foreground">
+          {skippedLine}
+          {trimmedSearchQuery !== ''
+            ? t('list.body.noMatches', { query: trimmedSearchQuery })
+            : t('list.body.noMatchesFilters')}
+        </div>
       )
     } else {
       body = (
         <div className="flex flex-col">
+          {/* How many matched: what tells the person whether to narrow or widen. */}
+          <div className="flex flex-col gap-0.5 px-3 pt-1 pb-2 text-xs text-muted-foreground">
+            <p role="status" className="tabular-nums">
+              {formatMessages(searchResultsList.length)}
+            </p>
+            {skippedLine}
+          </div>
           <ul className="flex flex-col" aria-label={t('list.body.searchResults')}>
             {searchResultsList.map((result) =>
               renderMessageRow(
@@ -729,6 +752,8 @@ export function MessageListBody({
             menu through the menu's trigger, and without one Move to opened as a sibling menu,
             which closed this one the moment the pointer reached it. */}
         <DropdownMenuTrigger
+          // An anchor, not a control: it's never shown or reached, so it isn't a button.
+          nativeButton={false}
           render={
             <span
               aria-hidden="true"
@@ -819,4 +844,21 @@ function firstVisibleRow(viewport: HTMLElement): { key: string; top: number } | 
     }
   }
   return null
+}
+
+/** The filters the server refused, by the names the panel gives them, as the language lists them. */
+function skippedFilterNames(skipped: string[], t: ReturnType<typeof useT>): string {
+  const labels: Record<string, string> = {
+    unread: t('list.filters.unread'),
+    flagged: t('list.filters.flagged'),
+    attachments: t('list.filters.attachments'),
+    from: t('list.filters.from'),
+    to: t('list.filters.to'),
+    since: t('list.filters.date'),
+    until: t('list.filters.date'),
+    larger: t('list.filters.size'),
+  }
+  // Since and until are one date filter: named once.
+  const names = [...new Set(skipped.map((name) => labels[name] ?? name))]
+  return new Intl.ListFormat(getLanguage(), { style: 'long', type: 'conjunction' }).format(names)
 }

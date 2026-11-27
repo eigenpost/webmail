@@ -665,6 +665,50 @@ describe('api.ts', () => {
       )
     })
 
+    it('sends each filter as its contract parameter, and no q when there are no words', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+
+      await searchMessages(
+        'acct-1',
+        {
+          q: '',
+          scope: 'folder',
+          filters: {
+            unread: true,
+            flagged: true,
+            attachments: true,
+            from: 'alice',
+            to: 'bob@example.com',
+            since: '2026-11-20',
+            until: '2026-11-27',
+            largerMb: 5,
+          },
+        },
+        BASE_URL,
+      )
+
+      expect(fetch).toHaveBeenCalledWith(
+        `${BASE_URL}/api/v1/accounts/acct-1/search?unread=1&flagged=1&attachments=1&from=alice&to=bob%40example.com&since=2026-11-20&until=2026-11-27&larger=5&scope=folder`,
+        {},
+      )
+    })
+
+    it('sends only the filters that are on', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
+
+      await searchMessages('acct-1', { q: 'invoice', filters: { unread: false, from: '', largerMb: 0, flagged: true } }, BASE_URL)
+
+      expect(fetch).toHaveBeenCalledWith(`${BASE_URL}/api/v1/accounts/acct-1/search?q=invoice&flagged=1`, {})
+    })
+
+    it('passes skipped through', async () => {
+      vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results, skipped: ['attachments'] }))
+
+      const result = await searchMessages('acct-1', { q: '', filters: { attachments: true } }, BASE_URL)
+
+      expect(result).toEqual({ results, skipped: ['attachments'] })
+    })
+
     it('resolves with an empty results array on a 200 with no matches', async () => {
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { results: [] }))
 

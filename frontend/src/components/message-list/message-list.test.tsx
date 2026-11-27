@@ -3466,7 +3466,8 @@ describe('mail design pass (spec 019)', () => {
       await screen.findByText('In archive')
 
       selectAllVisible()
-      expect(screen.getByRole('status')).toHaveTextContent('2 selected')
+      // The results also carry their count in a status line; the selection's is its own.
+      expect(screen.getByText('2 selected')).toHaveAttribute('role', 'status')
 
       fireEvent.click(screen.getByRole('checkbox', { name: 'Deselect all visible messages' }))
       expect(rowBox('In archive')).not.toBeChecked()

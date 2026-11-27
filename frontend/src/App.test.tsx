@@ -158,6 +158,7 @@ vi.mock('@/components/message-list', () => ({
         failedListReloads += 1
       },
       focusSearch: () => listFocusSearch(),
+      openFilters: () => {},
       focusAfterRemoval: () => listFocusSearch(),
       focusList: () => false,
       rowAction: (action, target) => listRowAction(action, target),

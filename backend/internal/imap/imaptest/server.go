@@ -188,7 +188,11 @@ type Message struct {
 	RawTo string
 	// Subject is the envelope subject.
 	Subject string
-	// Date is the envelope date.
+	// ContentType is the Content-Type header's value, for HEADER searches;
+	// it is not otherwise reported.
+	ContentType string
+	// Date is the envelope date, also used as the internal date by the
+	// SINCE, BEFORE and ON search keys.
 	Date time.Time
 	// MessageID is the envelope Message-ID (without surrounding angle
 	// brackets; they are added when formatting the wire response).
@@ -1026,11 +1030,11 @@ func (s *Server) handleUID(cs *connState, w *bufio.Writer, tag, rest string) {
 // everything after the verb, e.g. `OR (SUBJECT "kw") (FROM "kw") OR (FROM
 // "kw") (BODY "kw")` -- the wire form go-imap/v2's imapclient encodes for an
 // imap.SearchCriteria built from Header{Subject,From}/Body fields combined
-// via Or (research.md §1, see search.go's searchCriteriaFor). Supports the
-// HEADER/SUBJECT/FROM/TO/BODY/TEXT/ALL search keys, "(" ")" grouping, and OR,
-// which is all Session.Search (search.go) and this package's tests need --
-// deliberately not a full IMAP search-key grammar (no SINCE/FLAG/sequence-set
-// keys; those are unused by this feature). Writes one untagged
+// via Or (see search.go's searchCriteriaFor). Supports the
+// HEADER/SUBJECT/FROM/TO/BODY/TEXT/ALL, flag and keyword, SINCE/BEFORE/ON,
+// LARGER/SMALLER and UID search keys, "(" ")" grouping, NOT and OR, which
+// is all Session.Search (search.go) and this package's tests need --
+// deliberately not a full IMAP search-key grammar. Writes one untagged
 // "* SEARCH <n1> <n2> ..." response (sequence numbers for plain SEARCH, UIDs
 // for UID SEARCH, per RFC 3501 §7.2.5), preserving the matched messages'
 // order within the currently-selected folder's Folder.Messages slice.
@@ -1288,6 +1292,57 @@ func parseSearchKey(tokens []searchToken, pos int) (searchPredicate, int, error)
 	case "UNSEEN", "UNANSWERED", "UNDELETED", "UNDRAFT", "UNFLAGGED":
 		flag := `\` + strings.ToUpper(tok.text[2:3]) + strings.ToLower(tok.text[3:])
 		return func(m Message) bool { return !hasFlag(m, flag) }, pos + 1, nil
+	case "NOT":
+		inner, next, err := parseSearchKey(tokens, pos+1)
+		if err != nil {
+			return nil, pos, err
+		}
+		return func(m Message) bool { return !inner(m) }, next, nil
+	case "KEYWORD", "UNKEYWORD":
+		flag, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		want := strings.EqualFold(tok.text, "KEYWORD")
+		return func(m Message) bool { return hasFlag(m, flag) == want }, next, nil
+	case "SINCE", "BEFORE", "ON":
+		value, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		day, err := time.Parse("2-Jan-2006", value)
+		if err != nil {
+			return nil, pos, fmt.Errorf("Server: SEARCH: %s: bad date %q", tok.text, value)
+		}
+		key := strings.ToUpper(tok.text)
+		return func(m Message) bool {
+			y, mo, d := m.Date.Date()
+			got := time.Date(y, mo, d, 0, 0, 0, 0, time.UTC)
+			switch key {
+			case "SINCE":
+				return !got.Before(day)
+			case "BEFORE":
+				return got.Before(day)
+			default:
+				return got.Equal(day)
+			}
+		}, next, nil
+	case "LARGER", "SMALLER":
+		value, next, err := searchKeyStringArg(tokens, pos)
+		if err != nil {
+			return nil, pos, err
+		}
+		n, err := strconv.ParseUint(value, 10, 32)
+		if err != nil {
+			return nil, pos, fmt.Errorf("Server: SEARCH: %s: bad size %q", tok.text, value)
+		}
+		larger := strings.EqualFold(tok.text, "LARGER")
+		return func(m Message) bool {
+			if larger {
+				return uint64(m.size()) > n
+			}
+			return uint64(m.size()) < n
+		}, next, nil
 	case "UID":
 		if pos+1 >= len(tokens) {
 			return nil, pos, fmt.Errorf("Server: SEARCH: UID needs a set")
@@ -1407,6 +1462,8 @@ func headerSearchPredicate(field, value string) searchPredicate {
 			return searchAddressListContainsFold(m.To, needle)
 		case "message-id":
 			return strings.Contains(strings.ToLower(m.MessageID), needle)
+		case "content-type":
+			return strings.Contains(strings.ToLower(m.ContentType), needle)
 		default:
 			return false
 		}

@@ -166,3 +166,35 @@ export function formatCalendarDay(day: string, locale?: string): string {
   const parsed = new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
   return formatter(locale, { day: 'numeric', month: 'short', year: 'numeric' }).format(parsed)
 }
+
+/** A local calendar day (`YYYY-MM-DD`) as a `Date` at its midnight, or `null` when it isn't one. */
+function localDay(day: string): Date | null {
+  const match = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day)
+  return match === null ? null : new Date(Number(match[1]), Number(match[2]) - 1, Number(match[3]))
+}
+
+/** Two calendar days (`YYYY-MM-DD`) as one short range in the local format, "20–27 Nov", with the
+ * year only when either day is outside this one. Equal days print once. Other input is returned
+ * joined unchanged. */
+export function formatDayRange(start: string, end: string, now: Date = new Date(), locale?: string): string {
+  const from = localDay(start)
+  const to = localDay(end)
+  if (from === null || to === null) return `${start} – ${end}`
+  const thisYear = from.getFullYear() === now.getFullYear() && to.getFullYear() === now.getFullYear()
+  const options: Intl.DateTimeFormatOptions = thisYear
+    ? { day: 'numeric', month: 'short' }
+    : { day: 'numeric', month: 'short', year: 'numeric' }
+  return formatter(locale, options).formatRange(from, to)
+}
+
+/** A calendar day (`YYYY-MM-DD`) as "20 Nov", with the year only outside this one. Other input is
+ * returned unchanged. */
+export function formatShortDay(day: string, now: Date = new Date(), locale?: string): string {
+  const parsed = localDay(day)
+  if (parsed === null) return day
+  const options: Intl.DateTimeFormatOptions =
+    parsed.getFullYear() === now.getFullYear()
+      ? { day: 'numeric', month: 'short' }
+      : { day: 'numeric', month: 'short', year: 'numeric' }
+  return formatter(locale, options).format(parsed)
+}

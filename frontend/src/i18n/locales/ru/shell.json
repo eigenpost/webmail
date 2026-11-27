@@ -117,6 +117,7 @@
   "shell.shortcuts.undo": "Отменить",
   "shell.shortcuts.find": "Найти",
   "shell.shortcuts.search": "Поиск",
+  "shell.shortcuts.filters": "Фильтры",
   "shell.paneToolbar.back": "Назад",
   "shell.paneToolbar.previous": "Предыдущее сообщение",
   "shell.paneToolbar.next": "Следующее сообщение",

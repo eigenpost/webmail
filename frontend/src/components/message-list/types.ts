@@ -111,6 +111,8 @@ export interface MessageListHandle {
   /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
    * is shown. */
   focusSearch: () => void
+  /** Opens the filters (Shift + F); nothing while no folder is shown or offline. */
+  openFilters: () => void
   /** After what had focus went away: Search mail, or on touch the list itself, so the on-screen
    * keyboard stays down. */
   focusAfterRemoval: () => void

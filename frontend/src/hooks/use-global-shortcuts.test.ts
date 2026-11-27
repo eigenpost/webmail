@@ -21,6 +21,7 @@ function handlers(): Handlers {
     onSpam: vi.fn(),
     onUndo: vi.fn(),
     onFocusSearch: vi.fn(),
+    onOpenFilters: vi.fn(),
     onShowShortcuts: vi.fn(),
     onNextMessage: vi.fn(),
     onPreviousMessage: vi.fn(),
@@ -97,6 +98,24 @@ describe('useGlobalShortcuts (spec 020 R13)', () => {
 
     expect(called(h)).toEqual([name])
     expect(event.defaultPrevented).toBe(true)
+  })
+
+  it('Shift + F opens the filters', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(document.body, { key: 'F', shiftKey: true })
+
+    expect(called(h)).toEqual(['onOpenFilters'])
+  })
+
+  it('F without Shift (Caps Lock) does nothing', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(document.body, { key: 'F' })
+
+    expect(called(h)).toEqual([])
   })
 
   it('J and K step next and previous, saying whether the key is held', () => {

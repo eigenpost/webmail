@@ -369,15 +369,15 @@ func (l *Lease) Move(ctx context.Context, folder string, uid, uidValidity uint32
 	return dest, err
 }
 
-func (l *Lease) Search(ctx context.Context, folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+func (l *Lease) Search(ctx context.Context, folder string, q imap.SearchQuery) ([]imap.SearchResult, []imap.SearchFilter, error) {
 	c, err := l.begin(ctx)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	v, err := c.s.Search(c.ctx, folder, q)
+	v, skipped, err := c.s.Search(c.ctx, folder, q)
 	err = c.end(err)
 	l.check(err)
-	return v, err
+	return v, skipped, err
 }
 
 func (l *Lease) CreateFolder(ctx context.Context, parent, name string) error {

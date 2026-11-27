@@ -704,7 +704,7 @@ func (h *harness) findIn(t *testing.T, cfg imap.SessionConfig, folder, subject s
 	defer s.Close(context.Background())
 
 	var candidates []imap.MessageSummary
-	results, err := s.Search(h.ctx, folder, imap.SearchQuery{
+	results, _, err := s.Search(h.ctx, folder, imap.SearchQuery{
 		Keyword: subject,
 		Scope:   imap.SearchScopeFolder,
 		Window:  imap.FetchWindow{Limit: 50},

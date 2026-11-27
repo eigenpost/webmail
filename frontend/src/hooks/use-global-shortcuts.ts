@@ -28,6 +28,8 @@ export interface GlobalShortcutHandlers {
   onUndo?: () => void
   /** `/` (Shift allowed where the layout needs it) */
   onFocusSearch?: () => void
+  /** Shift + `F` */
+  onOpenFilters?: () => void
   /** Shift + `/` */
   onShowShortcuts?: () => void
   /** `j`: the next message. `held` while the key repeats. */
@@ -135,6 +137,9 @@ function letterAction(handlers: GlobalShortcutHandlers, key: string, shift: bool
       return handlers.onReplyAll
     case 'f':
       return handlers.onForward
+    case 'F':
+      // Caps Lock alone makes `F` too; only Shift opens the filters.
+      return shift ? handlers.onOpenFilters : undefined
     case 'e':
       return handlers.onArchive
     case '#':

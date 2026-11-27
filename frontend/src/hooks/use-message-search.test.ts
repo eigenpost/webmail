@@ -1,7 +1,7 @@
 import { act, renderHook, waitFor } from '@testing-library/react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { useMessageSearch } from '@/hooks/use-message-search'
-import type { SearchResult } from '@/lib/api-types'
+import type { SearchFilters, SearchResult } from '@/lib/api-types'
 
 vi.mock('@/lib/api', async () => {
   const actual = await vi.importActual<typeof import('@/lib/api')>('@/lib/api')
@@ -186,5 +186,78 @@ describe('useMessageSearch', () => {
     await waitFor(() => expect(result.current.results).toEqual(fresh))
     expect(searchMessages).toHaveBeenCalledTimes(2)
     expect(searchMessages).toHaveBeenLastCalledWith('acct-1', { q: 'invoice', scope: 'folder', folder: 'INBOX' })
+  })
+
+  describe('filters', () => {
+    function mountWith(initial: SearchFilters | undefined, query = '', debounceMs = 0) {
+      return renderHook(
+        ({ filters }) => useMessageSearch('acct-1', query, 'folder', 'INBOX', debounceMs, filters),
+        { initialProps: { filters: initial } },
+      )
+    }
+
+    it('makes a search with no words', async () => {
+      vi.mocked(searchMessages).mockResolvedValueOnce({ results })
+
+      const { result } = mountWith({ unread: true })
+
+      await waitFor(() => expect(result.current.results).toEqual(results))
+      expect(result.current.hasActiveSearch).toBe(true)
+      expect(searchMessages).toHaveBeenCalledWith('acct-1', {
+        q: '',
+        scope: 'folder',
+        folder: 'INBOX',
+        filters: { unread: true },
+      })
+    })
+
+    it('searches again once a change has settled, not per change', async () => {
+      vi.mocked(searchMessages).mockResolvedValue({ results })
+      const { rerender } = mountWith({ unread: true }, 'invoice', 50)
+      await waitFor(() => expect(searchMessages).toHaveBeenCalledTimes(1))
+
+      rerender({ filters: { unread: true, flagged: true } })
+      rerender({ filters: { unread: true, flagged: true, largerMb: 5 } })
+      expect(searchMessages).toHaveBeenCalledTimes(1)
+
+      await waitFor(() => expect(searchMessages).toHaveBeenCalledTimes(2))
+      expect(searchMessages).toHaveBeenLastCalledWith('acct-1', {
+        q: 'invoice',
+        scope: 'folder',
+        folder: 'INBOX',
+        filters: { unread: true, flagged: true, largerMb: 5 },
+      })
+    })
+
+    it('does not search again for equal filters in a new object', async () => {
+      vi.mocked(searchMessages).mockResolvedValue({ results })
+      const { rerender } = mountWith({ from: 'alice' })
+      await waitFor(() => expect(searchMessages).toHaveBeenCalledTimes(1))
+
+      rerender({ filters: { from: 'alice' } })
+      await new Promise((resolve) => setTimeout(resolve, 20))
+
+      expect(searchMessages).toHaveBeenCalledTimes(1)
+    })
+
+    it('exposes skipped, and resets it with the next answer and when the search ends', async () => {
+      vi.mocked(searchMessages)
+        .mockResolvedValueOnce({ results, skipped: ['attachments'] })
+        .mockResolvedValueOnce({ results })
+      const { result, rerender } = mountWith({ attachments: true })
+      await waitFor(() => expect(result.current.skipped).toEqual(['attachments']))
+
+      rerender({ filters: { attachments: true, unread: true } })
+      await waitFor(() => expect(result.current.skipped).toEqual([]))
+      expect(searchMessages).toHaveBeenCalledTimes(2)
+
+      vi.mocked(searchMessages).mockResolvedValueOnce({ results, skipped: ['since', 'until'] })
+      rerender({ filters: { since: '2026-11-20', until: '2026-11-27' } })
+      await waitFor(() => expect(result.current.skipped).toEqual(['since', 'until']))
+
+      rerender({ filters: undefined })
+      await waitFor(() => expect(result.current.hasActiveSearch).toBe(false))
+      expect(result.current.skipped).toEqual([])
+    })
   })
 })

@@ -1071,15 +1071,16 @@ export async function fetchPreviews(
 }
 
 /**
- * GET /api/v1/accounts/{accountID}/search?q=&scope=&folder=&limit=&before=
+ * GET /api/v1/accounts/{accountID}/search?q=&scope=&folder=&limit=&before= plus the filters
+ * (`unread`, `flagged`, `attachments`, `from`, `to`, `since`, `until`, `larger`).
  *
- * Backed by `specs/005-search-and-folder-management`'s `Engine.Search`. `params.q` is
- * always sent (callers must never call this with an empty query — `useMessageSearch`
- * enforces that, mirroring the backend's own `400 bad_request` on empty `q`); `scope`/
- * `folder`/`limit`/`before` are included in the query string only when set. Resolves
- * with the parsed `SearchResponse` on `200 OK` — `results: []` is a valid "no matches"
- * response, not an error. Throws `ApiError` otherwise (same taxonomy as `listMessages`:
- * `502 imap_unavailable`, `409 reauth_required`, `404 unsupported_extension`).
+ * Backed by `specs/005-search-and-folder-management`'s `Engine.Search`. `params.q` is sent when
+ * non-empty; callers must give words, a filter or both (`useMessageSearch` enforces that,
+ * mirroring the backend's `400 bad_request` with neither). Every other parameter is sent only when
+ * set. Resolves with the parsed `SearchResponse` on `200 OK` — `results: []` is a valid "no matches"
+ * response, not an error, and `skipped` lists filters the server refused. Throws `ApiError`
+ * otherwise (same taxonomy as `listMessages`: `502 imap_unavailable`, `409 reauth_required`,
+ * `404 unsupported_extension`).
  */
 export async function searchMessages(
   accountId: string,
@@ -1087,7 +1088,18 @@ export async function searchMessages(
   baseUrl: string = DEFAULT_BASE_URL,
 ): Promise<SearchResponse> {
   const query = new URLSearchParams()
-  query.set('q', params.q)
+  if (params.q !== '') query.set('q', params.q)
+  const filters = params.filters
+  if (filters) {
+    if (filters.unread) query.set('unread', '1')
+    if (filters.flagged) query.set('flagged', '1')
+    if (filters.attachments) query.set('attachments', '1')
+    if (filters.from) query.set('from', filters.from)
+    if (filters.to) query.set('to', filters.to)
+    if (filters.since) query.set('since', filters.since)
+    if (filters.until) query.set('until', filters.until)
+    if (filters.largerMb) query.set('larger', String(filters.largerMb))
+  }
   if (params.scope !== undefined) {
     query.set('scope', params.scope)
   }
