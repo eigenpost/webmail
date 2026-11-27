@@ -72,27 +72,47 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 		return SendResult{}, err
 	}
 
+	accepted, rejected, err := c.deliver(ctx, cfg, msg.From, recipients, body)
+	if err != nil {
+		return SendResult{}, err
+	}
+
+	return SendResult{
+		Accepted:  accepted,
+		Rejected:  rejected,
+		MessageID: msg.MessageID,
+	}, nil
+}
+
+// deliver connects with cfg and relays body from the envelope sender from to
+// rcpts. Send and SendRaw share it so both dial, authenticate and classify
+// errors the same way. A recipient the server refuses is reported in
+// rejected; only when none is accepted, or MAIL FROM or DATA is refused, is
+// the result a *SendRejected error. Connect failures keep their
+// *ErrUnavailable / *ErrReauthRequired types and a cancellation stays a ctx
+// error.
+func (c *Client) deliver(ctx context.Context, cfg SMTPConfig, from string, rcpts []string, body io.Reader) (accepted []string, rejected map[string]string, err error) {
 	conn, err := connect(ctx, cfg)
 	if err != nil {
 		c.logger().Error("smtp: send: connect failed", "accountID", cfg.AccountID, "host", cfg.Host, "port", cfg.Port, "error", err)
-		return SendResult{}, err
+		return nil, nil, err
 	}
 	defer closeClient(conn)
 
 	if err := awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
-		return cl.Mail(msg.From, nil)
+		return cl.Mail(from, nil)
 	}); err != nil {
 		if isCtxErr(err) {
 			c.logger().Info("smtp: send: MAIL FROM canceled", "accountID", cfg.AccountID, "error", err)
-			return SendResult{}, err
+			return nil, nil, err
 		}
 		c.logger().Info("smtp: send: MAIL FROM rejected", "accountID", cfg.AccountID, "error", err)
-		return SendResult{}, &SendRejected{Err: err}
+		return nil, nil, &SendRejected{Err: err}
 	}
 
-	accepted := make([]string, 0, len(recipients))
-	rejected := make(map[string]string, len(recipients))
-	for _, rcpt := range recipients {
+	accepted = make([]string, 0, len(rcpts))
+	rejected = make(map[string]string, len(rcpts))
+	for _, rcpt := range rcpts {
 		addr := rcpt
 		rcptErr := awaitCancelable(ctx, conn, func(cl *gosmtp.Client) error {
 			return cl.Rcpt(addr, nil)
@@ -100,7 +120,7 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 		if rcptErr != nil {
 			if isCtxErr(rcptErr) {
 				c.logger().Info("smtp: send: RCPT TO canceled", "accountID", cfg.AccountID, "error", rcptErr)
-				return SendResult{}, rcptErr
+				return nil, nil, rcptErr
 			}
 			rejected[addr] = rcptErr.Error()
 			continue
@@ -110,25 +130,20 @@ func (c *Client) Send(ctx context.Context, cfg SMTPConfig, msg OutgoingMessage) 
 
 	if len(accepted) == 0 {
 		c.logger().Info("smtp: send: all recipients rejected", "accountID", cfg.AccountID, "rejectedCount", len(rejected))
-		return SendResult{}, &SendRejected{Rejected: rejected}
+		return nil, nil, &SendRejected{Rejected: rejected}
 	}
 
 	if err := sendData(ctx, conn, body); err != nil {
 		if isCtxErr(err) {
 			c.logger().Info("smtp: send: DATA canceled", "accountID", cfg.AccountID, "error", err)
-			return SendResult{}, err
+			return nil, nil, err
 		}
 		c.logger().Info("smtp: send: DATA rejected", "accountID", cfg.AccountID, "error", err)
-		return SendResult{}, &SendRejected{Rejected: rejected, Err: err}
+		return nil, nil, &SendRejected{Rejected: rejected, Err: err}
 	}
 
 	c.logger().Info("smtp: send: complete", "accountID", cfg.AccountID, "acceptedCount", len(accepted), "rejectedCount", len(rejected))
-
-	return SendResult{
-		Accepted:  accepted,
-		Rejected:  rejected,
-		MessageID: msg.MessageID,
-	}, nil
+	return accepted, rejected, nil
 }
 
 // Capabilities implements Sender by delegating to capabilities() (S015),

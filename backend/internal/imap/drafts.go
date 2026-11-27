@@ -149,7 +149,7 @@ func (s *Session) ReplaceDraft(ctx context.Context, oldUID uint32, raw []byte, m
 	// The new version is saved, so a removal failure (including ctx
 	// cancellation) is reported as oldRemoved=false, never as an error that
 	// would make the caller think the save itself failed.
-	if err := s.removeDraft(ctx, folder, oldUID, oldFlags); err != nil {
+	if err := s.removeMessage(ctx, folder, oldUID, oldFlags); err != nil {
 		s.logger().Warn("imap: replace draft: new version saved but previous copy not removed", "accountID", s.AccountID, "folder", folder, "oldUID", oldUID, "newUID", newUID, "error", err)
 		return folder, newUID, false, nil
 	}
@@ -174,7 +174,7 @@ func (s *Session) DeleteDraft(ctx context.Context, uid uint32) error {
 		return fmt.Errorf("imap: delete draft: %w", &ErrNotFound{Folder: folder, UID: uid})
 	}
 
-	if err := s.removeDraft(ctx, folder, uid, flags); err != nil {
+	if err := s.removeMessage(ctx, folder, uid, flags); err != nil {
 		return fmt.Errorf("imap: delete draft: uid %d in %q: %w", uid, folder, err)
 	}
 
@@ -233,12 +233,11 @@ func hasFlag(flags []imap.Flag, want imap.Flag) bool {
 	return false
 }
 
-// removeDraft permanently removes draft uid, whose current flags are flags,
-// from the selected Drafts folder. A starred draft is unstarred first:
-// Gmail leaves a \Flagged draft in Drafts after UID EXPUNGE while reporting
-// success (seen 2026-10-11), and the star means nothing on a message about
-// to be deleted.
-func (s *Session) removeDraft(ctx context.Context, folder string, uid uint32, flags []imap.Flag) error {
+// removeMessage permanently removes uid, whose current flags are flags, from
+// the selected folder. A starred message is unstarred first: Gmail leaves a
+// \Flagged draft in Drafts after UID EXPUNGE while reporting success (seen
+// 2026-10-11), and the star means nothing on a message about to be deleted.
+func (s *Session) removeMessage(ctx context.Context, folder string, uid uint32, flags []imap.Flag) error {
 	var uidSet imap.UIDSet
 	uidSet.AddNum(imap.UID(uid))
 	if hasFlag(flags, imap.FlagFlagged) {
