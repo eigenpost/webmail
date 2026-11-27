@@ -83,8 +83,10 @@ backend decodes while streaming. `parts/-` (the whole message) is only for "Down
 "View raw source" and drafts. HTML is safe in two layers: `lib/sanitize-mail.ts` moves every
 remote reference aside and removes anything executable, and the frame's CSP forbids remote loads
 until "Load images" (per message) or a trusted sender (`/api/v1/trusted-senders`, per user).
-Embedded images are `data:` URLs (the pane's sandboxed frame has an opaque origin; a conversation card's
-frame adds `allow-same-origin` to measure its height, and no mail frame ever gets `allow-scripts`). Attachments open in a
+Embedded images are `data:` URLs. Mail frames get `allow-same-origin` so the app can measure them, and never
+`allow-scripts`. Mail wider than its frame (a fixed-width newsletter table, often kept by a forward) is scaled
+down with CSS `zoom` to fit, as phone mail apps do: no `max-width` rule can shrink a table whose cells have pixel
+widths, so stop adding such rules for that case. Attachments open in a
 tab only for safe types; HTML, SVG and anything unknown are downloaded, never shown as Imapio.
 Text parts decode through `decodePartText` (`lib/mime.ts`), never a bare `TextDecoder` label:
 browsers read `iso-8859-1` as windows-1252.
