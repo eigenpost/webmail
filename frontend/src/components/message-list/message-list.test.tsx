@@ -1598,6 +1598,33 @@ describe('MessageList', () => {
       expect(screen.queryByText('Newest')).not.toBeInTheDocument()
     })
 
+    it('never shows the no-match state between loading and the results', async () => {
+      // Real timers, and the results land in waitFor, outside act: React then schedules its work
+      // as a browser would, so the DOM between two tasks is what a paint could show.
+      vi.useRealTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      let answer: (response: { results: SearchResult[] }) => void = () => {}
+      mockedSearchMessages.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+
+      const { container } = render(
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
+      )
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+      await waitFor(() => expect(mockedSearchMessages).toHaveBeenCalledTimes(1))
+
+      // The DOM after each change has settled, before anything could paint it.
+      const settled: string[] = []
+      const observer = new MutationObserver(() => settled.push(container.textContent ?? ''))
+      observer.observe(container, { childList: true, subtree: true, characterData: true })
+
+      answer({ results: [makeSearchResult(77, 'Found it', 'INBOX', true)] })
+      await waitFor(() => expect(screen.getByText('Found it')).toBeInTheDocument())
+      observer.disconnect()
+
+      expect(settled.length).toBeGreaterThan(0)
+      expect(settled.filter((text) => /no messages match/i.test(text))).toEqual([])
+    })
+
     it('clearing the search input returns to the normal unfiltered folder view', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSearchMessages.mockResolvedValueOnce({

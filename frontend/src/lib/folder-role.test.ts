@@ -4,6 +4,7 @@ import {
   folderDisplayName,
   folderGroupsConversations,
   folderIgnoresReadState,
+  folderListsRecipients,
   folderRole,
   ignoresReadState,
   sortFolders,
@@ -92,6 +93,17 @@ describe('the Scheduled folder', () => {
     expect(folderGroupsConversations('Scheduled', [folder('Scheduled')])).toBe(false)
     expect(folderGroupsConversations('INBOX/Scheduled', [folder('INBOX/Scheduled')])).toBe(true)
     expect(folderIgnoresReadState('Scheduled', null)).toBe(true)
+  })
+
+  it('names each message by its recipients, as Sent and the Inbox do not', () => {
+    expect(folderListsRecipients('Scheduled', [folder('Scheduled')])).toBe(true)
+    expect(folderListsRecipients('scheduled', null)).toBe(true)
+    expect(folderListsRecipients('INBOX/Scheduled', [folder('INBOX/Scheduled')])).toBe(false)
+    // A special-use attribute wins over the name.
+    expect(folderListsRecipients('Scheduled', [folder('Scheduled', ['\\Drafts'])])).toBe(false)
+    expect(folderListsRecipients('Sent', [folder('Sent', ['\\Sent'])])).toBe(false)
+    expect(folderListsRecipients('Sent Messages', null)).toBe(false)
+    expect(folderListsRecipients('INBOX', [folder('INBOX')])).toBe(false)
   })
 })
 
