@@ -33,5 +33,10 @@
   "mail.securityNotice.twoFactorOff.lead": "Two-factor authentication is now off.",
   "mail.securityNotice.recoveryCodesCreated.subject": "New recovery codes created",
   "mail.securityNotice.recoveryCodesCreated.lead": "New recovery codes were just created. The old ones no longer work.",
-  "mail.securityNotice.foot": "Not you? Contact your provider."
+  "mail.securityNotice.foot": "Not you? Contact your provider.",
+  "push.newMail": "New mail",
+  "push.newMessages_one": "{{count}} new message",
+  "push.newMessages_other": "{{count}} new messages",
+  "push.reauth.title": "Sign in again",
+  "push.reauth.body": "Sign in again to get mail notifications for {{address}}"
 }
