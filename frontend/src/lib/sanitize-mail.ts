@@ -561,8 +561,8 @@ function plainMailDocument(sanitizedHtml: string): Document | null {
 }
 
 /**
- * Whether sanitized mail sets a colour of its own. Mail that doesn't can follow the app's
- * theme; mail that does keeps its white page, so a sender's design is never recoloured.
+ * Whether sanitized mail sets a colour of its own. Mail that doesn't takes the app's theme
+ * as it is drawn; mail that does is recoloured colour by colour once it is in its frame.
  */
 export function setsColours(sanitizedHtml: string): boolean {
   return plainMailDocument(sanitizedHtml) === null
@@ -599,13 +599,16 @@ export interface MailAppearance {
   ownDark: boolean
   /** The frame is dark, which is what `prefers-color-scheme` inside it reports. */
   dark: boolean
+  /** Mail with colours of its own, in dark mode: the frame recolours it once loaded
+   * (`lib/mail-colours.ts`), keeping the document itself as sent for printing. */
+  adapt: MailTheme | null
 }
 
 export function mailAppearance(sanitizedHtml: string, appTheme: MailTheme | null): MailAppearance {
-  if (appTheme === null) return { theme: null, ownDark: false, dark: false }
-  if (hasDarkStyles(sanitizedHtml)) return { theme: null, ownDark: true, dark: true }
-  const theme = setsColours(sanitizedHtml) ? null : appTheme
-  return { theme, ownDark: false, dark: theme !== null }
+  if (appTheme === null) return { theme: null, ownDark: false, dark: false, adapt: null }
+  if (hasDarkStyles(sanitizedHtml)) return { theme: null, ownDark: true, dark: true, adapt: null }
+  if (setsColours(sanitizedHtml)) return { theme: null, ownDark: false, dark: true, adapt: appTheme }
+  return { theme: appTheme, ownDark: false, dark: true, adapt: null }
 }
 
 /** The frame's `srcdoc`: the CSP `<meta>` first in `<head>`, then the base style, and

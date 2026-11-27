@@ -175,7 +175,11 @@ take the members in the folder read (Sent copies stay), read and flag take all. 
 message view's pieces (`message-content.tsx`, `pane-toolbar.tsx`); a reply's trailing quote hides
 when its parent is a member (`lib/quoted-history.ts`). In dark mode, HTML whose only colours are a mail app's defaults
 (`setsColours`: black or grey text, white backgrounds, link colours) loses them and draws in the theme; mail with its own `prefers-color-scheme: dark` rules gets a dark frame and
-uses them; other designed mail keeps its white page. `make seed ONLY=022` adds
+uses them. Other designed mail is recoloured in its frame by `lib/mail-colours.ts`. It reads the browser's computed colours, so
+stylesheets, `bgcolor` and `<font color>` are all covered, maps each colour on its own as Gmail's app does, and checks every text
+colour for 4.5:1 contrast. The frame stays hidden until it is done; the document itself stays as sent, so printing keeps the sender's
+colours. Keeping designed mail on a white page, the earlier rule, looked broken on every Outlook and Gmail message that used one colour.
+`make seed ONLY=colours` adds Outlook, Gmail, newsletter and notice samples for checking it. `make seed ONLY=022` adds
 the test threads without reseeding everything.
 
 ## Everyday essentials (spec 023)

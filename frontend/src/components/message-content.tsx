@@ -12,7 +12,8 @@ import { ActionMenu } from '@/components/action-menu'
 import { UnavailableIf } from '@/components/unavailable'
 import { useT } from '@/i18n'
 import { formatBytes } from '@/lib/mime'
-import { buildMailDocument } from '@/lib/sanitize-mail'
+import { buildMailDocument, type MailTheme } from '@/lib/sanitize-mail'
+import { useMailColours } from '@/hooks/use-mail-colours'
 import { approxDecodedSize, attachmentName, viewableType } from '@/lib/message-parts'
 import { usePreference } from '@/hooks/use-preference'
 import type { MessageContent } from '@/hooks/use-message-content'
@@ -163,9 +164,10 @@ function useFitToWidth(frameRef: RefObject<HTMLIFrameElement | null>, srcDoc: st
  * inside. Its canvas is transparent: the mail's white sheet ends where the mail ends. The frame's
  * scheme matches its document's (light, or dark for mail drawn in the theme's colours); a mismatch
  * makes browsers paint an opaque canvas behind the frame. */
-function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
+function MailFrame({ srcDoc, dark, adapt }: { srcDoc: string; dark: boolean; adapt: MailTheme | null }) {
   const t = useT()
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const ready = useMailColours(frameRef, srcDoc, adapt)
   useFitToWidth(frameRef, srcDoc)
   return (
     <iframe
@@ -173,7 +175,7 @@ function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
       title={t('reading.content.frameTitle')}
       srcDoc={srcDoc}
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
-      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
+      className={cn('h-full w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light', !ready && 'invisible')}
     />
   )
 }
@@ -182,8 +184,9 @@ function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
  * scrolls as one. Like compose's quote it has the app's origin but no scripts
  * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and its height
  * can be read. */
-function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
+function FittedMailFrame({ srcDoc, dark, adapt }: { srcDoc: string; dark: boolean; adapt: MailTheme | null }) {
   const frameRef = useRef<HTMLIFrameElement>(null)
+  const ready = useMailColours(frameRef, srcDoc, adapt)
   const [height, setHeight] = useState(0)
   const t = useT()
   const followHeight = useCallback((doc: Document) => {
@@ -208,7 +211,7 @@ function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
       srcDoc={srcDoc}
       sandbox="allow-same-origin allow-popups allow-popups-to-escape-sandbox"
       style={{ height: height > 0 ? `${height}px` : '8rem' }}
-      className={cn('block w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light')}
+      className={cn('block w-full border-0 bg-transparent', dark ? 'scheme-dark' : 'scheme-light', !ready && 'invisible')}
     />
   )
 }
@@ -359,7 +362,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
             <div className={cn(state.body.kind === 'html' && sanitized !== null ? 'p-1' : 'p-3')}>
               {state.body.kind === 'html' && sanitized !== null && shownDocument !== null ? (
                 <>
-                  <FittedMailFrame srcDoc={shownDocument} dark={sanitized.dark} />
+                  <FittedMailFrame srcDoc={shownDocument} dark={sanitized.dark} adapt={sanitized.adapt} />
                   {htmlSplit !== null && (
                     <div className="px-2 pb-2">
                       <QuoteToggle shown={quoteShown} onToggle={() => setQuoteShown((shown) => !shown)} />
@@ -383,7 +386,7 @@ export function MessageBody({ content, frame = 'fill', foldQuote = false }: Mess
           ) : (
             <div className={cn('flex-1', state.body.kind === 'html' && sanitized !== null ? 'min-h-0 p-1' : 'p-3')}>
               {state.body.kind === 'html' && sanitized !== null ? (
-                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} />
+                <MailFrame srcDoc={sanitized.document} dark={sanitized.dark} adapt={sanitized.adapt} />
               ) : state.body.kind === 'text' ? (
                 <PlainTextBody text={state.body.text} />
               ) : attachments.length > 0 ? null : (

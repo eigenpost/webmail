@@ -400,10 +400,10 @@ func seedAllMessages(c *imapclient.Client, force bool) {
 // seedOnly appends the messages a later spec added to an already-seeded mailbox, so its
 // test mail can be added without reseeding (and duplicating) everything else.
 func seedOnly(c *imapclient.Client, spec string) {
-	sets := map[string]func(time.Time) []seededMessage{"022": messages022, "031": messages031, "035": messages035}
+	sets := map[string]func(time.Time) []seededMessage{"022": messages022, "031": messages031, "035": messages035, "colours": messagesColours}
 	set, ok := sets[spec]
 	if !ok {
-		log.Fatalf("-only %q: no such message set (have: 022, 023, 031, 035)", spec)
+		log.Fatalf("-only %q: no such message set (have: 022, 023, 031, 035, colours)", spec)
 	}
 	msgs := set(time.Now())
 	for _, m := range msgs {
