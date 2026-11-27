@@ -1,6 +1,7 @@
 /**
- * Holds "Filter mail like this" for one account's mail screen: whether the account has
- * filters at all, for the menus' reason, and the rule form, opened over the screen.
+ * Holds "Filter mail like this" for one account's mail screen: the rule form, opened over
+ * the screen. Whether the account has filters is asked only when the form opens, so a mail
+ * screen never sends a request (and never reports a connection problem) for a menu item.
  *
  * The form reads the rules afresh each time it opens and saves the new rule after them, so
  * a change made in Settings since the screen loaded is never overwritten.
@@ -16,13 +17,8 @@ import type { Rule } from '@/lib/api-types'
 import { MAX_RULES, ruleFromMessage } from '@/lib/filter-rules'
 
 export function FilterLikeThisProvider({ accountId, children }: { accountId: string; children: ReactNode }) {
-  const t = useT()
-  const offlineReason = useOfflineReason()
-  const { status } = useFilters(accountId)
+  const unavailableReason = useOfflineReason()
   const [rule, setRule] = useState<Rule | null>(null)
-
-  const noFilters = status === 'not-configured' || status === 'unsupported'
-  const unavailableReason = offlineReason ?? (noFilters ? t('notices.unavailable.noFilters') : undefined)
   const value = useMemo<FilterLikeThisValue>(
     () => ({ unavailableReason, open: (sender) => setRule(ruleFromMessage({ from: sender })) }),
     [unavailableReason],
@@ -42,6 +38,9 @@ function NewRuleDialog({ accountId, rule, onClose }: { accountId: string; rule: 
   const filters = useFilters(accountId)
 
   async function save(next: Rule) {
+    if (filters.status === 'not-configured' || filters.status === 'unsupported') {
+      throw new ApiError({ status: 0, code: undefined, message: t('notices.unavailable.noFilters') })
+    }
     const rules = filters.data?.rules
     if (filters.status !== 'ready' || rules === undefined) {
       throw new ApiError({
