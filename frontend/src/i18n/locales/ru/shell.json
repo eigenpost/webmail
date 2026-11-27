@@ -43,6 +43,7 @@
   "shell.folderList.empty": "Нет папок",
   "shell.folderList.label": "Папки",
   "shell.folderList.openInNewTab": "Открыть в новой вкладке",
+  "shell.folderList.moreActions": "Другие действия для папки «{{folder}}»",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} черновик",
   "shell.folderList.drafts_few": "{{folder}}, {{count}} черновика",
   "shell.folderList.drafts_many": "{{folder}}, {{count}} черновиков",

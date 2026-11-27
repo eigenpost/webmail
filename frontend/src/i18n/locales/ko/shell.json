@@ -40,6 +40,7 @@
   "shell.folderList.empty": "폴더 없음",
   "shell.folderList.label": "폴더",
   "shell.folderList.openInNewTab": "새 탭에서 열기",
+  "shell.folderList.moreActions": "{{folder}}에 대한 추가 작업",
   "shell.folderList.drafts_other": "{{folder}}, 임시 저장 {{count}}개",
   "shell.folderList.unread_other": "{{folder}}, 읽지 않음 {{count}}개",
   "shell.folderDialogs.markAllRead": "모두 읽음으로 표시",

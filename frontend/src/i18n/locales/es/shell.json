@@ -42,6 +42,7 @@
   "shell.folderList.empty": "Sin carpetas",
   "shell.folderList.label": "Carpetas",
   "shell.folderList.openInNewTab": "Abrir en una pestaña nueva",
+  "shell.folderList.moreActions": "Más acciones para {{folder}}",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} borrador",
   "shell.folderList.drafts_many": "{{folder}}, {{count}} de borradores",
   "shell.folderList.drafts_other": "{{folder}}, {{count}} borradores",

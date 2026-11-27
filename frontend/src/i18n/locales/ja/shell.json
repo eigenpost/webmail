@@ -40,6 +40,7 @@
   "shell.folderList.empty": "フォルダがありません",
   "shell.folderList.label": "フォルダ",
   "shell.folderList.openInNewTab": "新しいタブで開く",
+  "shell.folderList.moreActions": "{{folder}} のその他の操作",
   "shell.folderList.drafts_other": "{{folder}}、下書き{{count}}件",
   "shell.folderList.unread_other": "{{folder}}、未読{{count}}件",
   "shell.folderDialogs.markAllRead": "すべて既読にする",

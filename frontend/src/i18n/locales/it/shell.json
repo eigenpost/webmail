@@ -42,6 +42,7 @@
   "shell.folderList.empty": "Nessuna cartella",
   "shell.folderList.label": "Cartelle",
   "shell.folderList.openInNewTab": "Apri in una nuova scheda",
+  "shell.folderList.moreActions": "Altre azioni per {{folder}}",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} bozza",
   "shell.folderList.drafts_many": "{{folder}}, {{count}} di bozze",
   "shell.folderList.drafts_other": "{{folder}}, {{count}} bozze",

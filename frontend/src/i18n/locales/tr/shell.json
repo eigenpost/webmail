@@ -41,6 +41,7 @@
   "shell.folderList.empty": "Klasör yok",
   "shell.folderList.label": "Klasörler",
   "shell.folderList.openInNewTab": "Yeni sekmede aç",
+  "shell.folderList.moreActions": "{{folder}} için diğer işlemler",
   "shell.folderList.drafts_one": "{{folder}}, {{count}} taslak",
   "shell.folderList.drafts_other": "{{folder}}, {{count}} taslak",
   "shell.folderList.unread_one": "{{folder}}, {{count}} okunmamış",

@@ -45,6 +45,7 @@
   "shell.folderList.empty": "لا توجد مجلدات",
   "shell.folderList.label": "المجلدات",
   "shell.folderList.openInNewTab": "فتح في علامة تبويب جديدة",
+  "shell.folderList.moreActions": "المزيد من الإجراءات لـ {{folder}}",
   "shell.folderList.drafts_zero": "{{folder}}، لا مسودات",
   "shell.folderList.drafts_one": "{{folder}}، مسودة واحدة",
   "shell.folderList.drafts_two": "{{folder}}، مسودتان",
