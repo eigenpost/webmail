@@ -1,6 +1,6 @@
 /** One message row, shared by the normal folder list and search results. */
 import type React from 'react'
-import { useEffect, useRef, useState } from 'react'
+import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import {
   ArchiveIcon,
   CheckIcon,
@@ -31,6 +31,7 @@ import { useT, type Translate } from '@/i18n'
 import { formatMessages } from '@/lib/format-count'
 import { readsAsSending } from '@/lib/schedule-times'
 import type { ConversationInfo } from './list-state'
+import type { RowMotion } from './row-motion'
 import type { RowMenuAction } from './types'
 
 /** A touch held this long ticks the row. */
@@ -42,6 +43,10 @@ const LONG_PRESS_SLOP_PX = 10
 const SWIPE_LOCK_PX = 10
 /** A swipe past this share of the row's width runs its action on release. */
 const SWIPE_COMMIT_RATIO = 0.3
+/** A row carried off by a swipe whose action left it in the list comes back after this. */
+const CARRY_SETTLE_MS = 600
+/** A state icon that changes pops in. */
+const POP = 'animate-in zoom-in-85 duration-(--motion-fast) ease-motion'
 
 /** What a swipe to one side does: the preference's action and how to run it. */
 export interface RowSwipe {
@@ -94,6 +99,10 @@ export interface MessageRowProps {
   schedule?: ScheduledItem
   /** The row names who the message goes to rather than who it's from. */
   showsRecipients?: boolean
+  /** Leaving: drawn while it collapses, out of reach. Entering: opening up with a tint. */
+  motion?: RowMotion
+  /** A sideways swipe of this row started (`true`) or ended. */
+  onSwipeActive?: (active: boolean) => void
 }
 
 const HOVER_ACTIONS: RowMenuAction['id'][] = ['read', 'archive', 'delete']
@@ -128,6 +137,8 @@ export function MessageRow({
   onDragEnd,
   schedule,
   showsRecipients = false,
+  motion = null,
+  onSwipeActive,
 }: MessageRowProps) {
   const t = useT()
   const [hovered, setHovered] = useState(false)
@@ -163,6 +174,9 @@ export function MessageRow({
         ? formatCompactTimestamp(message.envelope.date, clock)
         : ''
   const subjectLabel = message.envelope.subject || t('list.row.noSubject')
+  // The unread dot pops when it changes, not when the row first shows.
+  const [unreadSeen, setUnreadSeen] = useState({ unread: isUnread, changes: 0 })
+  if (unreadSeen.unread !== isUnread) setUnreadSeen({ unread: isUnread, changes: unreadSeen.changes + 1 })
 
   // Long press to select on touch: a held touch ticks the row and the
   // click that follows it is dropped; while anything is ticked, a tap toggles instead
@@ -181,15 +195,56 @@ export function MessageRow({
   useEffect(() => cancelPress, [])
 
   // Swipes: touch only, never while rows are ticked. The row follows the
-  // finger by transform only and snaps back; the action's icon shows behind it.
+  // finger by transform only; the action's icon shows behind it. Archive and Delete carry the
+  // row off the way it was swiped, then it collapses; Read and Flag snap it back.
   const swipeEnabled = selectionSize === 0 && (swipeLeft !== null || swipeRight !== null)
   const liRef = useRef<HTMLLIElement>(null)
   const slideRef = useRef<HTMLDivElement>(null)
-  const swipe = useRef<{ x: number; y: number; width: number; horizontal: boolean; run: (() => void) | null } | null>(
-    null,
-  )
+  const swipe = useRef<{
+    x: number
+    y: number
+    width: number
+    horizontal: boolean
+    side: 'left' | 'right'
+    run: (() => void) | null
+    removes: boolean
+  } | null>(null)
   // Which swipe shows behind the row, and whether letting go now runs it.
   const [swipeShown, setSwipeShown] = useState<{ side: 'left' | 'right'; armed: boolean } | null>(null)
+  // The row was carried off by a swipe and waits to leave the list.
+  const [carried, setCarried] = useState(false)
+  // A row back from leaving (Undo while it collapsed) is no longer carried off.
+  const [motionBefore, setMotionBefore] = useState(motion)
+  if (motionBefore !== motion) {
+    setMotionBefore(motion)
+    if (motionBefore === 'leaving' && carried) {
+      setCarried(false)
+      setSwipeShown(null)
+    }
+  }
+  // When the action kept the row (it failed, or the row stays in this list), it comes back.
+  useEffect(() => {
+    if (!carried || motion === 'leaving') return
+    const timer = window.setTimeout(() => {
+      setCarried(false)
+      setSwipeShown(null)
+    }, CARRY_SETTLE_MS)
+    return () => window.clearTimeout(timer)
+  }, [carried, motion])
+  const wasCarried = useRef(false)
+  useLayoutEffect(() => {
+    const slide = slideRef.current
+    if (wasCarried.current && !carried && slide) {
+      slide.style.transition = ''
+      slide.style.transform = ''
+    }
+    wasCarried.current = carried
+  }, [carried])
+  // A leaving row can't keep focus: it goes to <body>, and the list moves it on to the next row.
+  useLayoutEffect(() => {
+    const active = document.activeElement
+    if (motion === 'leaving' && active instanceof HTMLElement && liRef.current?.contains(active)) active.blur()
+  }, [motion])
 
   function slideTo(px: number, animate: boolean) {
     const slide = slideRef.current
@@ -199,13 +254,27 @@ export function MessageRow({
     slide.style.transform = px === 0 ? '' : `translateX(${px}px)`
   }
 
+  function carryOff(side: 'left' | 'right') {
+    const slide = slideRef.current
+    if (!slide) return
+    slide.style.transition = 'transform var(--motion-fast) var(--motion-ease)'
+    slide.style.transform = `translateX(${side === 'left' ? '-100%' : '100%'})`
+    setCarried(true)
+  }
+
   function endSwipe(commit: boolean) {
     const current = swipe.current
     swipe.current = null
     if (!current?.horizontal) return
-    slideTo(0, true)
-    setSwipeShown(null)
-    if (commit) current.run?.()
+    onSwipeActive?.(false)
+    const run = commit ? current.run : null
+    if (run !== null && current.removes) {
+      carryOff(current.side)
+    } else {
+      slideTo(0, true)
+      setSwipeShown(null)
+    }
+    run?.()
   }
 
   function handleSwipeMove(event: React.PointerEvent<HTMLButtonElement>) {
@@ -223,11 +292,14 @@ export function MessageRow({
       current.horizontal = true
       cancelPress()
       suppressClick.current = true
+      onSwipeActive?.(true)
     }
     const side = dx < 0 ? 'left' : 'right'
     const target = side === 'left' ? swipeLeft : swipeRight
     const armed = target !== null && Math.abs(dx) >= current.width * SWIPE_COMMIT_RATIO
+    current.side = side
     current.run = armed ? target.run : null
+    current.removes = target !== null && (target.action === 'archive' || target.action === 'delete')
     slideTo(target === null ? 0 : dx, false)
     setSwipeShown((shown) =>
       target === null
@@ -247,7 +319,7 @@ export function MessageRow({
     swipe.current = null
     if (swipeEnabled && event.pointerType === 'touch' && event.isPrimary) {
       const width = liRef.current?.getBoundingClientRect().width ?? 0
-      swipe.current = { x: event.clientX, y: event.clientY, width, horizontal: false, run: null }
+      swipe.current = { x: event.clientX, y: event.clientY, width, horizontal: false, side: 'left', run: null, removes: false }
     }
     if (event.pointerType === 'mouse' || !event.isPrimary) return
     const cancelOnScroll = () => cancelPress()
@@ -305,7 +377,17 @@ export function MessageRow({
   return (
     <li
       ref={liRef}
-      className="group relative overflow-hidden pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]"
+      className={cn(
+        // The row's height eases between none and all of it through the grid row, so nothing
+        // is measured; without motion it simply changes.
+        'group grid grid-cols-1 overflow-hidden transition-[grid-template-rows] duration-(--motion-base) ease-motion pointer-coarse:select-none pointer-coarse:[-webkit-touch-callout:none]',
+        motion === 'leaving' ? 'grid-rows-[0fr]' : 'grid-rows-[1fr]',
+        motion === 'entering' && 'starting:grid-rows-[0fr]',
+        // A swiped row is carried off first, then collapses.
+        motion === 'leaving' && carried && 'delay-(--motion-fast) reduced-motion:delay-0',
+      )}
+      // Still drawn while it collapses, but no longer part of the list.
+      inert={motion === 'leaving'}
       data-row-key={rowKey}
       onDragStart={onDragStart}
       onDragEnd={onDragEnd}
@@ -321,6 +403,7 @@ export function MessageRow({
         onOpenMenu(event.clientX, event.clientY, offered)
       }}
     >
+      <div className="relative min-h-0">
       {swipeShown !== null && shownSwipe !== null && (
         <div
           aria-hidden="true"
@@ -341,6 +424,13 @@ export function MessageRow({
       )}
       {/* What a swipe moves: the card, on an opaque layer over the swipe's icon. */}
       <div ref={slideRef} className="relative bg-background transition-transform">
+      {motion === 'entering' && (
+        // A row back in the list, or new mail, is marked for a moment.
+        <span
+          aria-hidden="true"
+          className="pointer-events-none absolute inset-0 bg-selection opacity-0 motion-fade transition-opacity duration-600 ease-out starting:opacity-100"
+        />
+      )}
       {hoverActions.length > 0 && (
         <div className="absolute top-1.5 end-2 z-10 flex items-center gap-0.5 rounded-md bg-card p-0.5 shadow-sm ring-1 ring-border pointer-coarse:hidden">
           {hoverActions.map((action) =>
@@ -464,7 +554,7 @@ export function MessageRow({
         )}
         <button
           type="button"
-          ref={(el) => registerButton(rowKey, el)}
+          ref={(el) => registerButton(rowKey, motion === 'leaving' ? null : el)}
           // Roving tabindex (Alex/Sam personas: no keyboard list navigation existed
           // at all) — exactly one row is a normal Tab stop at a time; ArrowUp/Down/
           // Home/End move both `activeRowKey` and real focus together, see
@@ -504,9 +594,10 @@ export function MessageRow({
             <span className="flex w-full items-center gap-1.5">
               {isUnread && (
                 <span
+                  key={unreadSeen.changes}
                   role="img"
                   aria-label={t('list.row.unread')}
-                  className="inline-block size-2 shrink-0 rounded-full bg-brand-text"
+                  className={cn('inline-block size-2 shrink-0 rounded-full bg-brand-text', unreadSeen.changes > 0 && POP)}
                 />
               )}
               {/* The count sits right after the names: they truncate, it stays. */}
@@ -573,6 +664,7 @@ export function MessageRow({
             )}
           </span>
         </button>
+      </div>
       </div>
       </div>
     </li>

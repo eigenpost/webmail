@@ -14,7 +14,11 @@
  *   a data change.
  * - Scroll anchoring: rows inserted or removed above the first visible row keep the
  *   visible rows in place (done here rather than by the browser's `overflow-anchor`,
- *   which not every engine supports).
+ *   which not every engine supports). At the very top it holds too while the person holds
+ *   rows (a selection, a swipe), so nothing moves under the finger.
+ * - Row motion (`row-motion.ts`): rows leaving collapse and rows coming back open up, on
+ *   screen only. New mail that arrives while the list is scrolled away shows a pill instead
+ *   of moving the list; a tap goes to the top.
  * - The open row: when the open message (or J/K's held highlight) changes from outside
  *   the list (Prev/Next, a deep link), its row is scrolled fully into view once, as
  *   soon as it is rendered. The user scrolling first, or opening it from the list,
@@ -29,6 +33,7 @@ import type { MessageSummary, ScheduledItem, SearchScope, SpecialFolders } from 
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  ArrowUpIcon,
   CloudOffIcon,
   ExternalLinkIcon,
   FlagIcon,
@@ -72,6 +77,7 @@ import { UnavailableMenuItem } from '@/components/unavailable'
 import { describeSearchError } from './helpers'
 import { rowKey, type ConversationInfo, type ListRow } from './list-state'
 import { MessageRow, type RowSwipe } from './row'
+import { prefersLessMotion, useRowMotion, type RowMotion } from './row-motion'
 import type { MessageSelection, MoveKind, RowAction, RowMenuAction } from './types'
 
 export interface MessageListBodyProps {
@@ -251,10 +257,20 @@ export function MessageListBody({
   // taken after every scroll and every commit; a commit that moved it scrolls back.
   const anchor = useRef<{ key: string; top: number } | null>(null)
   const shownRows = hasActiveSearch ? searchResultsList : listRows
+  // A sideways swipe is under way on some row.
+  const swiping = useRef(false)
+  const selectionSize = selection.size
+  const rowMotion = useRowMotion({
+    rows: shownRows,
+    source: [folder ?? '', hasActiveSearch ? `search:${searchScope}:${trimmedSearchQuery}` : 'list'].join('\u0000'),
+    viewport,
+    held: () => selectionSize > 0 || swiping.current,
+  })
+  const { dismissNewMail } = rowMotion
   useLayoutEffect(() => {
     if (!viewport) return
     const previous = anchor.current
-    if (previous && viewport.scrollTop > 0) {
+    if (previous && (viewport.scrollTop > 0 || selectionSize > 0 || swiping.current)) {
       const now = findRow(viewport, previous.key)
       if (now) {
         const delta = rowTop(viewport, now) - previous.top
@@ -262,15 +278,32 @@ export function MessageListBody({
       }
     }
     anchor.current = firstVisibleRow(viewport)
-  }, [viewport, shownRows])
+  }, [viewport, shownRows, selectionSize])
   useEffect(() => {
     if (!viewport) return
     const onScroll = () => {
       anchor.current = firstVisibleRow(viewport)
+      // Back at the top, the new mail is in view.
+      if (viewport.scrollTop < 1) dismissNewMail()
     }
     viewport.addEventListener('scroll', onScroll, { passive: true })
     return () => viewport.removeEventListener('scroll', onScroll)
-  }, [viewport])
+  }, [viewport, dismissNewMail])
+
+  /** The pill: to the top of the list, where the new mail is, and focus on its first row. */
+  function showNewMail() {
+    dismissNewMail()
+    if (!viewport) return
+    if (typeof viewport.scrollTo === 'function') {
+      viewport.scrollTo({ top: 0, behavior: prefersLessMotion() ? 'auto' : 'smooth' })
+    } else {
+      viewport.scrollTop = 0
+    }
+    const first = visibleKeys[0]
+    if (first === undefined) return
+    setActiveRowKey(first)
+    rowButtons.current.get(first)?.focus({ preventScroll: true })
+  }
 
   // The open row, scrolled into view once per open message: `revealedKey` is the key
   // already dealt with (scrolled to, opened from the list, or given up on because the
@@ -553,13 +586,18 @@ export function MessageListBody({
     rowFolder: string,
     isSearchRow: boolean,
     folderLabel: string | undefined,
-    conversation?: ConversationInfo,
+    conversation: ConversationInfo | undefined,
+    motion: RowMotion,
   ) {
     const key = rowKey(rowFolder, message.uid)
     return (
       <MessageRow
         key={key}
         rowKey={key}
+        motion={motion}
+        onSwipeActive={(active) => {
+          swiping.current = active
+        }}
         message={message}
         conversation={conversation}
         ownAddresses={ownAddresses}
@@ -611,7 +649,7 @@ export function MessageListBody({
       )
     } else if (searchLoading && searchResultsList.length === 0) {
       body = (
-        <div className="flex flex-col gap-1 p-2" role="status">
+        <div className={cn('flex flex-col gap-1 p-2', FADE_IN)} role="status">
           <span className="sr-only">{t('list.body.searching')}</span>
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5">
@@ -633,7 +671,7 @@ export function MessageListBody({
       )
     } else {
       body = (
-        <div className="flex flex-col">
+        <div className={cn('flex flex-col', FADE_IN)}>
           {/* How many matched: what tells the person whether to narrow or widen. */}
           <div className="flex flex-col gap-0.5 px-3 pt-1 pb-2 text-xs text-muted-foreground">
             <p role="status" className="tabular-nums">
@@ -642,12 +680,14 @@ export function MessageListBody({
             {skippedLine}
           </div>
           <ul className="flex flex-col" aria-label={t('list.body.searchResults')}>
-            {searchResultsList.map((result) =>
+            {rowMotion.shown.map(({ row, motion }) =>
               renderMessageRow(
-                result.message,
-                result.folder,
+                row.message,
+                row.folder,
                 true,
-                searchScope === 'all_folders' ? result.folder : undefined,
+                searchScope === 'all_folders' ? row.folder : undefined,
+                undefined,
+                motion,
               ),
             )}
           </ul>
@@ -673,7 +713,7 @@ export function MessageListBody({
       )
     } else if (loading && !keptEmpty) {
       body = (
-        <div className="flex flex-col gap-1 p-2" role="status">
+        <div className={cn('flex flex-col gap-1 p-2', FADE_IN)} role="status">
           <span className="sr-only">{t('list.body.loadingMessages')}</span>
           {Array.from({ length: 8 }).map((_, i) => (
             <div key={i} className="flex flex-col gap-1.5 rounded-lg px-2.5 py-1.5">
@@ -721,9 +761,11 @@ export function MessageListBody({
       )
     }
     body = (
-      <div className="flex flex-col">
+      <div className={cn('flex flex-col', FADE_IN)}>
         <ul className="flex flex-col" aria-label={t('list.body.messages')}>
-          {listRows.map((row) => renderMessageRow(row.message, row.folder, false, undefined, row.conversation))}
+          {rowMotion.shown.map(({ row, motion }) =>
+            renderMessageRow(row.message, row.folder, false, undefined, row.conversation, motion),
+          )}
         </ul>
         {footer}
       </div>
@@ -732,6 +774,22 @@ export function MessageListBody({
 
   return (
     <>
+    {rowMotion.newMail && folder !== null && (
+      // Over the list's top edge, taking no room, so the rows under it stay where they are.
+      <div className="relative z-20 h-0">
+        <div className="pointer-events-none absolute inset-x-0 top-2 flex justify-center">
+          <Button
+            type="button"
+            size="sm"
+            className="pointer-events-auto rounded-full shadow-md motion-fade transition-[opacity,translate] duration-(--motion-base) ease-motion starting:translate-y-2 starting:opacity-0"
+            onClick={showNewMail}
+          >
+            <ArrowUpIcon data-icon="inline-start" />
+            {t('list.newMail')}
+          </Button>
+        </div>
+      </div>
+    )}
     {/* A plain scroller, so its scrollbar is the themed native one every other pane has.
         tabIndex -1 keeps it out of the Tab order: the rows carry focus, and Chrome would
         otherwise make an empty scroller a Tab stop of its own. The browser's own anchoring is
@@ -820,6 +878,9 @@ export function MessageListBody({
     </>
   )
 }
+
+/** Loading placeholders and the content that replaces them fade in. */
+const FADE_IN = 'motion-fade transition-opacity duration-150 starting:opacity-0'
 
 /** The row menu's flat list, split where its group changes: the sheet draws a separator
  * between groups as the dropdown does. */
