@@ -212,3 +212,35 @@ func TestPrepareForSending_NoBccLeft(t *testing.T) {
 		}
 	}
 }
+
+func TestPrepareSentCopy_KeepsBcc(t *testing.T) {
+	now := time.Date(2026, 11, 28, 8, 0, 0, 0, time.UTC)
+	raw := crlf("From: alice@example.com\nTo: bob@example.org\nBcc: carol@example.net\nDate: Mon, 02 Jan 2006 15:04:05 +0000\n\nHi\n")
+	want := crlf("From: alice@example.com\nTo: bob@example.org\nBcc: carol@example.net\nDate: Sat, 28 Nov 2026 08:00:00 +0000\n\nHi\n")
+	got, err := PrepareSentCopy([]byte(raw), now)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if string(got) != want {
+		t.Errorf("got\n%q\nwant\n%q", got, want)
+	}
+}
+
+func TestEnvelopeFrom(t *testing.T) {
+	tests := []struct {
+		raw     string
+		want    string
+		wantErr bool
+	}{
+		{raw: crlf("From: Alice <alice@example.com>\nTo: bob@example.org\n\nHi\n"), want: "alice@example.com"},
+		{raw: crlf("From: alice@example.com\n\nHi\n"), want: "alice@example.com"},
+		{raw: crlf("To: bob@example.org\n\nHi\n"), wantErr: true},
+		{raw: crlf("From: not an address\n\nHi\n"), wantErr: true},
+	}
+	for _, tt := range tests {
+		got, err := EnvelopeFrom([]byte(tt.raw))
+		if (err != nil) != tt.wantErr || got != tt.want {
+			t.Errorf("EnvelopeFrom(%q) = %q, %v; want %q (error %v)", tt.raw, got, err, tt.want, tt.wantErr)
+		}
+	}
+}

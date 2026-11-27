@@ -102,6 +102,36 @@ func Subject(raw []byte) (string, error) {
 // byte for byte: rebuilding the message could change a signed part or its
 // encoding. A message without a Date gets one at the end of its header.
 func PrepareForSending(raw []byte, now time.Time) ([]byte, error) {
+	return rewriteHeader(raw, now, true)
+}
+
+// PrepareSentCopy is PrepareForSending for the copy kept in Sent: the same
+// new Date, so the copy matches what went out, but Bcc is kept, as a normal
+// send keeps it in the sender's own copy.
+func PrepareSentCopy(raw []byte, now time.Time) ([]byte, error) {
+	return rewriteHeader(raw, now, false)
+}
+
+// EnvelopeFrom returns the address in a stored message's From field, the
+// envelope sender it goes out from.
+func EnvelopeFrom(raw []byte) (string, error) {
+	h, err := readHeader(raw)
+	if err != nil {
+		return "", err
+	}
+	from, err := h.AddressList("From")
+	if err != nil {
+		return "", fmt.Errorf("schedule: parse From: %w", err)
+	}
+	if len(from) == 0 {
+		return "", errors.New("schedule: the message has no From address")
+	}
+	return from[0].Address, nil
+}
+
+// rewriteHeader sets Date to now and, with dropBcc, drops every Bcc field,
+// keeping everything else byte for byte.
+func rewriteHeader(raw []byte, now time.Time, dropBcc bool) ([]byte, error) {
 	headerEnd, separatorEOL := splitHeader(raw)
 	header := raw[:headerEnd]
 
@@ -124,7 +154,7 @@ func PrepareForSending(raw []byte, now time.Time) ([]byte, error) {
 		}
 		name := string(bytes.TrimRight(field[:colon], " \t"))
 		switch {
-		case strings.EqualFold(name, "Bcc"):
+		case dropBcc && strings.EqualFold(name, "Bcc"):
 			continue
 		case strings.EqualFold(name, "Date"):
 			// A second Date would contradict the new one; keep only ours.
