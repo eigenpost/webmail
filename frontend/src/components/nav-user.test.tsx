@@ -23,9 +23,14 @@ vi.mock('@/lib/api', async () => {
   }
 })
 
+vi.mock('@/lib/push', () => ({
+  signOutDevice: vi.fn(() => Promise.resolve()),
+}))
+
 import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { logout } from '@/lib/api'
+import { signOutDevice } from '@/lib/push'
 
 const mockedUseAccounts = vi.mocked(useAccounts)
 const mockedUseSession = vi.mocked(useSession)
@@ -81,6 +86,7 @@ async function openSwitchAccountSubmenu() {
 describe('NavUser', () => {
   beforeEach(() => {
     vi.mocked(logout).mockReset()
+    vi.mocked(signOutDevice).mockReset().mockResolvedValue(undefined)
   })
 
   afterEach(() => {
@@ -241,5 +247,32 @@ describe('NavUser', () => {
 
     await waitFor(() => expect(setUnauthenticated).toHaveBeenCalled())
     expect(warn).toHaveBeenCalledWith(expect.any(String), failure)
+  })
+
+  it('ends push on this device before the session', async () => {
+    let finishPush = () => {}
+    vi.mocked(signOutDevice).mockReturnValueOnce(
+      new Promise<void>((resolve) => {
+        finishPush = resolve
+      }),
+    )
+    vi.mocked(logout).mockResolvedValueOnce(undefined)
+    const setUnauthenticated = vi.fn()
+    mockedUseAccounts.mockReturnValue(
+      makeAccountsResult({
+        data: [{ id: 'acct-1', imapUsername: 'alice@example.com', isPrimary: true, credentialStatus: 'ok' }],
+      }),
+    )
+    mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1', setUnauthenticated }))
+
+    renderNavUser()
+    openMenu()
+    fireEvent.click(screen.getByRole('menuitem', { name: /sign out/i }))
+
+    await waitFor(() => expect(signOutDevice).toHaveBeenCalledTimes(1))
+    expect(logout).not.toHaveBeenCalled()
+    finishPush()
+    await waitFor(() => expect(setUnauthenticated).toHaveBeenCalled())
+    expect(logout).toHaveBeenCalledTimes(1)
   })
 })

@@ -3,6 +3,7 @@ import { act, cleanup, fireEvent, render, screen, within } from '@testing-librar
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'
 import { NotificationSettingsSection } from '@/components/notification-settings-section'
 import { PreferencesContext, type PreferencesValue } from '@/context/preferences-context'
+import { ApiError } from '@/lib/api'
 import type { AccountListItem, Folder } from '@/lib/api-types'
 import { notifyFoldersKey, type Preferences } from '@/lib/preferences'
 
@@ -19,7 +20,25 @@ const foldersState = vi.hoisted(() => ({
 vi.mock('@/hooks/use-accounts', () => ({
   useAccounts: () => ({ data: accountsState.data, error: accountsState.error, loading: false, refetch: accountsState.refetch }),
 }))
-vi.mock('@/context/notify-context', () => ({ useNotify: () => vi.fn() }))
+const notify = vi.hoisted(() => vi.fn())
+const push = vi.hoisted(() => ({
+  state: 'off' as 'on' | 'off' | 'unavailable',
+  reason: undefined as string | undefined,
+  busy: false,
+  turnOn: vi.fn<() => Promise<void>>(),
+  turnOff: vi.fn<() => Promise<void>>(),
+}))
+
+vi.mock('@/context/notify-context', () => ({ useNotify: () => notify }))
+vi.mock('@/lib/push', () => ({
+  usePushDevice: () => ({
+    state: push.state,
+    reason: push.reason,
+    busy: push.busy,
+    turnOn: push.turnOn,
+    turnOff: push.turnOff,
+  }),
+}))
 vi.mock('@/hooks/use-folders', () => ({
   useFolders: (accountId: string) => {
     const entry = foldersState.byAccount[accountId]
@@ -93,10 +112,17 @@ describe('NotificationSettingsSection', () => {
     foldersState.byAccount = { a1: FOLDERS, a2: [folder('INBOX')] }
     foldersState.refetch = vi.fn()
     stubPermission('granted')
+    notify.mockReset()
+    push.state = 'off'
+    push.reason = undefined
+    push.busy = false
+    push.turnOn = vi.fn(() => Promise.resolve())
+    push.turnOff = vi.fn(() => Promise.resolve())
   })
 
   afterEach(() => {
     vi.unstubAllGlobals()
+    vi.restoreAllMocks()
   })
 
   it('shows only the master switch while off', () => {
@@ -231,5 +257,68 @@ describe('NotificationSettingsSection', () => {
     expect(alert).toHaveTextContent("Couldn't load accounts")
     fireEvent.click(within(alert).getByRole('button', { name: 'Retry' }))
     expect(accountsState.refetch).toHaveBeenCalledTimes(1)
+  })
+
+  describe('Notify on this device', () => {
+    function deviceSwitch() {
+      return screen.getByRole('switch', { name: 'Notify on this device' })
+    }
+
+    it('turns on from off', async () => {
+      renderSection({})
+      expect(deviceSwitch()).not.toBeChecked()
+      await act(async () => fireEvent.click(deviceSwitch()))
+      expect(push.turnOn).toHaveBeenCalledTimes(1)
+      expect(push.turnOff).not.toHaveBeenCalled()
+    })
+
+    it('turns off from on', async () => {
+      push.state = 'on'
+      renderSection({})
+      expect(deviceSwitch()).toBeChecked()
+      await act(async () => fireEvent.click(deviceSwitch()))
+      expect(push.turnOff).toHaveBeenCalledTimes(1)
+      expect(push.turnOn).not.toHaveBeenCalled()
+    })
+
+    it('is unavailable with the reason written under it', async () => {
+      push.state = 'unavailable'
+      push.reason = 'Add Imapio to your home screen first'
+      renderSection({})
+      expect(deviceSwitch()).toHaveAttribute('aria-disabled', 'true')
+      expect(screen.getByText('Add Imapio to your home screen first')).toBeInTheDocument()
+      await act(async () => fireEvent.click(deviceSwitch()))
+      expect(push.turnOn).not.toHaveBeenCalled()
+    })
+
+    it('waits, with no reason, while the first check runs and while busy', () => {
+      push.state = 'unavailable'
+      renderSection({})
+      expect(deviceSwitch()).toHaveAttribute('data-disabled')
+      cleanup()
+      push.state = 'off'
+      push.busy = true
+      renderSection({})
+      expect(deviceSwitch()).toHaveAttribute('data-disabled')
+    })
+
+    it("shows the server's message when turning on fails", async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      push.turnOn = vi.fn(() =>
+        Promise.reject(new ApiError({ status: 409, code: 'push_disabled', message: 'Push is turned off' })),
+      )
+      renderSection({})
+      await act(async () => fireEvent.click(deviceSwitch()))
+      expect(notify).toHaveBeenCalledWith({ tone: 'danger', text: 'Push is turned off' })
+    })
+
+    it('shows a fallback when turning off fails', async () => {
+      vi.spyOn(console, 'warn').mockImplementation(() => {})
+      push.state = 'on'
+      push.turnOff = vi.fn(() => Promise.reject(new Error('offline')))
+      renderSection({})
+      await act(async () => fireEvent.click(deviceSwitch()))
+      expect(notify).toHaveBeenCalledWith({ tone: 'danger', text: "Couldn't turn off notifications on this device" })
+    })
   })
 })
