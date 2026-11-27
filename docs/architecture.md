@@ -470,9 +470,11 @@ New-mail notifications with Imapio closed (`specs/038-web-push/contracts/push.md
 - **Resuming.** A notifier started with `NotifyChoices.Resume` reads what arrived since the saved
   UIDNEXT, at most the newest 200, so a restart loses nothing. The progress hook saves each folder's
   position (`push_folder_state`) at most once a minute, for watched users only.
-- **Delivery.** It's by hand: RFC 8291 `aes128gcm` (checked against the RFC's vector) and RFC 8292 VAPID,
-  with one key pair per install in `push_keys`, encrypted by the master key. It only POSTs to known push
-  services (`endpoint.go`). A 404 or 410 deletes the device.
+- **Delivery.** `webpush-go` encrypts (RFC 8291 `aes128gcm`) and signs (RFC 8292 VAPID), with one key pair
+  per install in `push_keys`, sealed by the keyset. Our own HTTP client sends it, and only to known push
+  services: `CheckEndpoint` runs before every send as well as at subscription. The library appends its
+  padding to the slice it's given, so the payload is passed with its capacity capped (one payload goes to
+  several devices). A 404 or 410 deletes the device.
 - **Devices.** A device belongs to the session that subscribed it (`push_devices.session_id` → `sessions.token_hash`,
   cascading), so every way a session ends removes it.
 - **The text.** It's built on the server in the person's language and `notifyDetail`. The worker has no
@@ -576,3 +578,23 @@ Traps:
 - `until` is inclusive: it's sent as `BEFORE` the next day. Dates are pinned to their calendar day in UTC,
   because go-imap writes the value's own time zone.
 
+## Stored secrets
+
+Mailbox passwords (IMAP, SMTP, Sieve), two-factor secrets and the push key are sealed by
+`internal/secrets`, a Tink AEAD keyset read from `IMAPIO_KEYSET_FILE`.
+
+- **Bound to their place.** Associated data is `<table>.<column>:<row id>`, so a value copied to another row
+  or column doesn't open. The password a verification grant holds uses `grant:<user id>`. Account ids are
+  made in Go before the insert, so they're known when sealing.
+- **Old values.** Keysets began with the old master key imported as a RAW key. A value that doesn't open with
+  its associated data is tried once more through the RAW keys alone with none, which is how values sealed
+  before keysets still open. Rotation re-seals them, and retiring the RAW key ends the fallback.
+- **Keys change while running.** `server keys add|rotate|retire` (docs/deploy.md, Keys). Rotation is
+  compare-and-set per value, so a password changed meanwhile is never overwritten.
+- **The master key** now only signs access tokens (`auth.TokenSigner`) and seeds `keys init`.
+
+Traps:
+
+- Each column has its own associated data, so the same password stored for IMAP and SMTP is sealed twice;
+  copying the bytes from one column to another makes them unreadable.
+- The running server keeps the keyset it loaded; after `keys add` or `keys retire`, restart it.
