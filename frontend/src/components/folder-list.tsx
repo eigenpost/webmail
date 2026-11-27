@@ -24,6 +24,7 @@ import {
   FolderIcon,
   FolderPlusIcon,
   InboxIcon,
+  MoreHorizontalIcon,
   SendIcon,
   ShieldAlertIcon,
   Trash2Icon,
@@ -36,10 +37,13 @@ import type { Folder, SpecialFolders } from '@/lib/api-types'
 import { folderDisplayName, folderRole, isOwnFolder, type FolderRole } from '@/lib/folder-role'
 import { carries, FOLDER_DRAG_TYPE, MESSAGES_DRAG_TYPE } from '@/lib/drag'
 import { whileDragging } from '@/lib/drag-cancel'
+import { ActionSheet } from '@/components/ui/action-sheet'
+import { Button } from '@/components/ui/button'
 import { Skeleton } from '@/components/ui/skeleton'
 import { SidebarMenu, SidebarMenuBadge, SidebarMenuButton, SidebarMenuItem } from '@/components/ui/sidebar'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { usePreference } from '@/hooks/use-preference'
+import { useTouch } from '@/hooks/use-touch'
 import { useT } from '@/i18n'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
 import { UnavailableMenuItem } from '@/components/unavailable'
@@ -50,6 +54,13 @@ import { useFolderActions } from '@/hooks/use-folder-actions'
 import { cn } from '@/lib/utils'
 
 function noop() {}
+
+/** The same test the row's own menu makes: two actions or more, and one that runs now or has
+ * a reason to read. */
+function hasMenu(groups: MenuAction[][]): boolean {
+  const all = groups.flat()
+  return all.length >= 2 && !all.every((action) => action.disabled && action.unavailableReason === undefined)
+}
 
 /** Folder menu items that need no server: a new tab reads the cache too, and the order is
  * the person's preference. */
@@ -119,6 +130,9 @@ export function FolderList({
 }: FolderListProps) {
   const t = useT()
   const iconOnly = useIconRail()
+  const touch = useTouch()
+  // The folder whose actions show in the sheet; kept while it closes so its rows don't empty mid-slide.
+  const [sheet, setSheet] = useState<{ folder: string; open: boolean } | null>(null)
   const offlineReason = useOfflineReason()
   // The folder a drag is over: messages land on it; a folder lands before or after it.
   const [over, setOver] = useState<{ name: string; edge?: 'before' | 'after' } | null>(null)
@@ -172,6 +186,20 @@ export function FolderList({
   const hidden = (folder: Folder) =>
     subscriptionKnown && !folder.attributes.includes(SUBSCRIBED_ATTRIBUTE) && !isSystemFolder(folder, menu?.specialFolders ?? null)
 
+  const groupsFor = (folder: Folder): MenuAction[][] =>
+    menu
+      ? [
+          folderHref
+            ? [{ id: 'tab', label: t('shell.folderList.openInNewTab'), icon: <ExternalLinkIcon />, run: () => window.open(folderHref(folder.name), '_blank', 'noopener') }]
+            : [],
+          ...folderMenuGroups(folder, menu.specialFolders, dialogs, pendingFolder === folder.name, {
+            markAllRead: menu.onMarkAllRead,
+            subscriptionKnown,
+          }),
+        ].map((group) => needingServer(group, offlineReason, LOCAL_FOLDER_ACTIONS))
+      : []
+  const sheetFolder = sheet === null ? undefined : data?.find((folder) => folder.name === sheet.folder)
+
   // The space around the folders answers a right-click with New folder. Rows have their
   // own menu, and the innermost one wins.
   const withSpaceMenu = (content: ReactElement) =>
@@ -193,6 +221,13 @@ export function FolderList({
           </ContextMenuContent>
         </ContextMenu>
         {dialogs.dialogs}
+        {/* Outside the space's menu trigger: a long press inside the sheet must not bubble to it. */}
+        <ActionSheet
+          open={sheet?.open === true && sheetFolder !== undefined}
+          onOpenChange={(open) => setSheet((current) => (current === null ? null : { ...current, open }))}
+          groups={sheetFolder ? groupsFor(sheetFolder) : []}
+          title={sheetFolder ? folderDisplayName(sheetFolder.name, folderRole(sheetFolder.name, sheetFolder.attributes)) : undefined}
+        />
       </>
     ) : (
       content
@@ -269,17 +304,10 @@ export function FolderList({
         const unread = unreadCounts ? (drafts ? folder.exists : showsUnreadCount(role) ? folder.unseen : 0) : 0
         const label = folderDisplayName(folder.name, role)
         const count = unread > 99 ? '99+' : String(unread)
-        const menuGroups: MenuAction[][] = menu
-          ? [
-              folderHref
-                ? [{ id: 'tab', label: t('shell.folderList.openInNewTab'), icon: <ExternalLinkIcon />, run: () => window.open(folderHref(folder.name), '_blank', 'noopener') }]
-                : [],
-              ...folderMenuGroups(folder, menu.specialFolders, dialogs, pendingFolder === folder.name, {
-                markAllRead: menu.onMarkAllRead,
-                subscriptionKnown,
-              }),
-            ].map((group) => needingServer(group, offlineReason, LOCAL_FOLDER_ACTIONS))
-          : []
+        const menuGroups = groupsFor(folder)
+        // A finger has no right-click and a long press is hard to discover, so touch gets a
+        // visible button for the same actions. Not on the icon rail: there is no room beside the icon.
+        const actionsButton = touch && !iconOnly && hasMenu(menuGroups)
         const sortable = menu !== undefined && isOwnFolder(folder)
         const overHere = over?.name === folder.name ? over : null
         return (
@@ -363,7 +391,8 @@ export function FolderList({
                 RAIL_BUTTON,
                 'aria-[current=true]:rounded-s-none aria-[current=true]:shadow-[inset_3px_0_0_var(--selection-bar)] aria-[current=true]:rtl:shadow-[inset_-3px_0_0_var(--selection-bar)]',
                 !iconOnly && 'compact:not-pointer-coarse:h-8',
-                !iconOnly && unread > 0 && 'pe-10',
+                !iconOnly && unread > 0 && (actionsButton ? 'pe-20' : 'pe-10'),
+                actionsButton && unread === 0 && 'pe-12',
                 overHere && overHere.edge === undefined && 'bg-sidebar-accent text-sidebar-accent-foreground',
                 hidden(folder) && 'text-muted-foreground',
               )}
@@ -375,12 +404,26 @@ export function FolderList({
               <SidebarMenuBadge
                 aria-hidden="true"
                 className={cn(
-                  'end-1.5 text-xs',
+                  actionsButton ? 'end-12' : 'end-1.5',
+                  'text-xs',
                   drafts && 'font-normal text-muted-foreground',
                 )}
               >
                 {count}
               </SidebarMenuBadge>
+            )}
+            {actionsButton && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon"
+                aria-label={t('shell.paneToolbar.more')}
+                aria-haspopup="dialog"
+                className="absolute end-0 top-1/2 -translate-y-1/2 text-muted-foreground"
+                onClick={() => setSheet({ folder: folder.name, open: true })}
+              >
+                <MoreHorizontalIcon />
+              </Button>
             )}
             {iconOnly && unread > 0 && (
               <span

@@ -140,17 +140,17 @@ export function SettingsView() {
     const title = tabs.find((item) => item.id === tab)?.label ?? 'settings.view.title'
     // One account's page belongs to Accounts; any other section belongs to the list.
     const back = accountId !== undefined ? '/settings/accounts' : '/settings'
+    // Back names where it goes; the section names itself in its own heading, so the title here is
+    // for screen readers only and isn't shown twice.
+    const backLabel = accountId !== undefined ? (tabs.find((item) => item.id === 'accounts')?.label ?? 'settings.view.title') : 'settings.view.title'
     return (
       <div className="flex h-app flex-col">
-        <header className="flex items-center gap-2 border-b px-2 py-2">
-          <Link
-            to={back}
-            aria-label={t('shell.paneToolbar.back')}
-            className={buttonVariants({ variant: 'ghost', size: 'icon' })}
-          >
+        <header className="flex items-center border-b px-2 py-2">
+          <Link to={back} className={buttonVariants({ variant: 'ghost', className: 'gap-1 px-2' })}>
             <ArrowLeftIcon className="rtl:-scale-x-100" />
+            {t(backLabel)}
           </Link>
-          <h1 className="min-w-0 truncate text-lg font-semibold">{t(title)}</h1>
+          <h1 className="sr-only">{t(title)}</h1>
         </header>
         {sections}
       </div>

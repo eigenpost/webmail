@@ -38,6 +38,9 @@ export function ActionSheet({
         side="bottom"
         showCloseButton={false}
         className="motion-fade max-h-[85svh] gap-0 rounded-t-xl pb-[env(safe-area-inset-bottom)]"
+        // React passes events up through the portal to whatever menu opened the sheet: a long press
+        // in here would open that menu (or the folder area's New folder menu) behind it.
+        onContextMenu={(event) => event.stopPropagation()}
       >
         {/* Mounted only while open, so every opening starts on the first page with an empty search. */}
         <Pages groups={groups} title={title} close={() => onOpenChange(false)} />
