@@ -73,6 +73,18 @@ describe('Offline storage', () => {
     expect(await screen.findByRole('button', { name: 'Empty' })).toBeInTheDocument()
   })
 
+  it('turning it off removes the offline sign-in record', async () => {
+    const user = userEvent.setup()
+    localStorage.setItem(
+      'imapio-offline-session',
+      JSON.stringify({ userId: 'u1', isAdministrator: false, twoFactorEnabled: false, lastAnswerAt: '2026-11-20T10:00:00.000Z' }),
+    )
+    renderSection()
+    await screen.findByText(/KB$/)
+    await user.click(keepSwitch())
+    expect(localStorage.getItem('imapio-offline-session')).toBeNull()
+  })
+
   it('opens off on a device that turned it off', () => {
     vi.mocked(keepsMail).mockReturnValue(false)
     renderSection()

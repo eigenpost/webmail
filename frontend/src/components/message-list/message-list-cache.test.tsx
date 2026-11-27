@@ -7,6 +7,7 @@ import { MemoryRouter } from 'react-router'
 import { beforeEach, describe, expect, it, vi } from 'vitest'
 import { MessageList } from '@/components/message-list'
 import { NotifyProvider } from '@/components/notice-host'
+import { AppConnectionContext, type AppConnectionValue } from '@/context/connection-context'
 import type { UseMessagesResult } from '@/hooks/use-messages'
 import type { Folder, MessageSummary } from '@/lib/api-types'
 
@@ -124,6 +125,52 @@ describe('MessageList from the local cache', () => {
     expect(view).toBe('messages')
     expect(uidValidity).toBe(7)
     expect(rows.map((r) => r.message.envelope.subject)).toEqual(['Fresh 2'])
+  })
+
+  describe('offline', () => {
+    const offline: AppConnectionValue = {
+      offline: true,
+      imapioDown: false,
+      mailDown: false,
+      setImapioDown: () => {},
+      setMailDown: () => {},
+    }
+    const noAnswer = (): UseMessagesResult => ({
+      data: null,
+      uidValidity: null,
+      error: new TypeError('Failed to fetch'),
+      dataFor: { accountId: 'test', folder: 'INBOX' },
+      loading: false,
+      refetch: vi.fn(),
+    })
+    const offlineList = () => <AppConnectionContext value={offline}>{list()}</AppConnectionContext>
+
+    it('a folder kept empty shows as empty', async () => {
+      vi.mocked(readFirstPage).mockResolvedValue({
+        accountId: 'test',
+        folder: 'INBOX',
+        view: 'messages',
+        uidValidity: 7,
+        rows: [],
+        size: 2,
+        savedAt: 1,
+      })
+      const { rerender } = render(offlineList())
+      await waitFor(() => expect(readFirstPage).toHaveBeenCalled())
+      mockedUseMessages.mockReturnValue(noAnswer())
+      rerender(offlineList())
+      expect(await screen.findByText('No messages in this folder')).toBeInTheDocument()
+      expect(screen.queryByText('Not available offline')).not.toBeInTheDocument()
+    })
+
+    it('a folder never kept is not available offline', async () => {
+      vi.mocked(readFirstPage).mockResolvedValue(null)
+      const { rerender } = render(offlineList())
+      await waitFor(() => expect(readFirstPage).toHaveBeenCalled())
+      mockedUseMessages.mockReturnValue(noAnswer())
+      rerender(offlineList())
+      expect(await screen.findByText('Not available offline')).toBeInTheDocument()
+    })
   })
 
   it('an empty cache paints nothing', async () => {
