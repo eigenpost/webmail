@@ -37,6 +37,10 @@ vi.mock('@/components/account-recovery-section', () => ({
 vi.mock('@/hooks/use-session', () => ({
   useSession: vi.fn(),
 }))
+// jsdom's matchMedia matches nothing, which reads as a phone; these tests are about the desktop page.
+vi.mock('@/hooks/use-layout-mode', () => ({
+  useLayoutMode: () => 'desktop',
+}))
 
 import { useSession } from '@/hooks/use-session'
 

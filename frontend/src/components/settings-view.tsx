@@ -16,11 +16,12 @@
  * one-click access without leaving the mailbox — this page is where "everything else"
  * lives, per that split. Appearance, Reading and Actions (`appearance-`, `reading-`,
  * `actions-settings-section.tsx`) are the first tabs. The URL names the section: an unknown one, or Recovery for someone who
- * isn't an administrator, goes to Appearance.
+ * isn't an administrator, goes to Appearance. On a phone `/settings` is the list of sections and
+ * each section page has Back to that list; wider screens send `/settings` to Appearance.
  */
 import { useEffect, useRef } from 'react'
 import { Link, Navigate, useParams } from 'react-router'
-import { ArrowLeftIcon } from 'lucide-react'
+import { ArrowLeftIcon, ChevronRightIcon } from 'lucide-react'
 import { AccountRecoverySection } from '@/components/account-recovery-section'
 import { InvitationsSection } from '@/components/invitations-section'
 import { ActionsSettingsSection } from '@/components/actions-settings-section'
@@ -36,6 +37,7 @@ import { TrustedSendersSection } from '@/components/trusted-senders-section'
 import { ContactsSettingsSection } from '@/components/contacts-settings-section'
 import { SecuritySettings } from '@/components/security-settings'
 import { buttonVariants } from '@/components/ui/button'
+import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { useSession } from '@/hooks/use-session'
 import { useT, type TranslationKey } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -52,6 +54,7 @@ export function SettingsView() {
   const { section, accountId } = useParams()
   const requested = accountId !== undefined ? 'accounts' : section
   const currentTabRef = useRef<HTMLAnchorElement>(null)
+  const phone = useLayoutMode() === 'phone'
 
   const t = useT()
 
@@ -82,7 +85,77 @@ export function SettingsView() {
     currentTabRef.current?.scrollIntoView({ block: 'nearest', inline: 'nearest' })
   }, [tab])
 
+  // A phone has no room for the section list beside a section, so `/settings` is the list.
+  if (phone && requested === undefined) {
+    return (
+      <div className="flex h-app flex-col">
+        <header className="flex items-center gap-3 border-b p-4">
+          <Link to="/" className={buttonVariants({ variant: 'ghost', size: 'sm' })}>
+            <ArrowLeftIcon className="rtl:-scale-x-100" />
+            {t('settings.view.back')}
+          </Link>
+          <h1 className="text-2xl font-semibold">{t('settings.view.title')}</h1>
+        </header>
+        <nav className="min-h-0 flex-1 overflow-y-auto py-2" aria-label={t('settings.view.sections')}>
+          <ul>
+            {tabs.map((item) => (
+              <li key={item.id}>
+                <Link
+                  to={`/settings/${item.id}`}
+                  className="flex h-12 w-full items-center gap-3 px-4 text-start text-base hover:bg-muted active:bg-muted"
+                >
+                  <span className="min-w-0 flex-1 truncate">{t(item.label)}</span>
+                  <ChevronRightIcon aria-hidden="true" className="size-4 shrink-0 text-muted-foreground rtl:-scale-x-100" />
+                </Link>
+              </li>
+            ))}
+          </ul>
+        </nav>
+      </div>
+    )
+  }
+
   if (tab === undefined) return <Navigate to="/settings/appearance" replace />
+
+  const sections = (
+    <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
+      {tab === 'appearance' && <AppearanceSettingsSection />}
+      {tab === 'reading' && <ReadingSettingsSection />}
+      {tab === 'actions' && <ActionsSettingsSection />}
+      {tab === 'accounts' && <AccountSettingsSection />}
+      {tab === 'signatures' && <SignaturesSettingsSection />}
+      {tab === 'auto-reply' && <AutoReplySettingsSection />}
+      {tab === 'filters' && <FilterSettingsSection />}
+      {tab === 'folders' && <FolderSettingsSection />}
+      {tab === 'notifications' && <NotificationSettingsSection />}
+      {tab === 'contacts' && <ContactsSettingsSection />}
+      {tab === 'trusted-senders' && <TrustedSendersSection />}
+      {tab === 'security' && <SecuritySettings />}
+      {tab === 'invitations' && isAdministrator && <InvitationsSection />}
+      {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
+    </main>
+  )
+
+  if (phone) {
+    const title = tabs.find((item) => item.id === tab)?.label ?? 'settings.view.title'
+    // One account's page belongs to Accounts; any other section belongs to the list.
+    const back = accountId !== undefined ? '/settings/accounts' : '/settings'
+    return (
+      <div className="flex h-app flex-col">
+        <header className="flex items-center gap-2 border-b px-2 py-2">
+          <Link
+            to={back}
+            aria-label={t('shell.paneToolbar.back')}
+            className={buttonVariants({ variant: 'ghost', size: 'icon' })}
+          >
+            <ArrowLeftIcon className="rtl:-scale-x-100" />
+          </Link>
+          <h1 className="min-w-0 truncate text-lg font-semibold">{t(title)}</h1>
+        </header>
+        {sections}
+      </div>
+    )
+  }
 
   return (
     <div className="flex h-app flex-col">
@@ -120,22 +193,7 @@ export function SettingsView() {
           </ul>
         </nav>
 
-        <main className="min-h-0 min-w-0 flex-1 overflow-y-auto p-4 sm:p-6">
-          {tab === 'appearance' && <AppearanceSettingsSection />}
-          {tab === 'reading' && <ReadingSettingsSection />}
-          {tab === 'actions' && <ActionsSettingsSection />}
-          {tab === 'accounts' && <AccountSettingsSection />}
-          {tab === 'signatures' && <SignaturesSettingsSection />}
-          {tab === 'auto-reply' && <AutoReplySettingsSection />}
-          {tab === 'filters' && <FilterSettingsSection />}
-          {tab === 'folders' && <FolderSettingsSection />}
-          {tab === 'notifications' && <NotificationSettingsSection />}
-          {tab === 'contacts' && <ContactsSettingsSection />}
-          {tab === 'trusted-senders' && <TrustedSendersSection />}
-          {tab === 'security' && <SecuritySettings />}
-          {tab === 'invitations' && isAdministrator && <InvitationsSection />}
-          {tab === 'recovery' && isAdministrator && <AccountRecoverySection />}
-        </main>
+        {sections}
       </div>
     </div>
   )
