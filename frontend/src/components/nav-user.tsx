@@ -31,7 +31,7 @@ import {
   ArrowLeftRightIcon,
   CheckIcon,
   ChevronRightIcon,
-  ChevronUpIcon,
+  ChevronsUpDownIcon,
   DownloadIcon,
   KeyboardIcon,
   LogOutIcon,
@@ -162,21 +162,20 @@ export function NavUser() {
           >
             <CollapsibleContent className="h-(--collapsible-panel-height) overflow-hidden transition-[height] duration-(--motion-base) ease-motion data-ending-style:h-0 data-starting-style:h-0">
               <div className="flex max-h-[50dvh] flex-col gap-1 overflow-y-auto overscroll-contain pb-2">
-                <ul className="flex flex-col gap-1">
-                  {accounts?.map((account) => (
-                    <TouchAccountRow
-                      key={account.id}
-                      account={account}
-                      current={account.id === activeAccountId}
-                      needsUpdateLabel={t('shell.navUser.needsUpdate')}
-                      onSelect={leave(() =>
-                        account.id === activeAccountId
-                          ? navigate(`/settings/accounts/${encodeURIComponent(account.id)}`)
-                          : requestAccountSwitch(account.id),
-                      )}
-                    />
-                  ))}
-                </ul>
+                {/* The other accounts only: the row below already names the one this is. */}
+                {otherAccounts.length > 0 && (
+                  <ul className="flex flex-col gap-1">
+                    {otherAccounts.map((account) => (
+                      <TouchAccountRow
+                        key={account.id}
+                        account={account}
+                        current={false}
+                        needsUpdateLabel={t('shell.navUser.needsUpdate')}
+                        onSelect={leave(() => requestAccountSwitch(account.id))}
+                      />
+                    ))}
+                  </ul>
+                )}
                 <SidebarMenuButton className="h-11" onClick={leave(() => setAddOpen(true))}>
                   <UserPlusIcon />
                   <span>{t('shell.navUser.addAccount')}</span>
@@ -204,7 +203,7 @@ export function NavUser() {
                   aria-label={activeName}
                   className={cn(
                     RAIL_BUTTON,
-                    'px-0.5 data-panel-open:bg-sidebar-accent data-panel-open:text-sidebar-accent-foreground',
+                    'px-0.5 data-panel-open:bg-sidebar-accent data-panel-open:text-sidebar-accent-foreground pointer-coarse:h-14',
                   )}
                 />
               }
@@ -212,10 +211,15 @@ export function NavUser() {
               <Avatar>
                 <AvatarFallback>{formatInitials(activeName)}</AvatarFallback>
               </Avatar>
-              {!iconOnly && <span className="min-w-0 flex-1 truncate">{activeName}</span>}
+              {/* Name and address, like the desktop menu's card: the row says whose mail this is. */}
               {!iconOnly && (
-                <ChevronUpIcon className="me-1.5 text-muted-foreground transition-transform duration-(--motion-base) ease-motion in-data-panel-open:rotate-180" />
+                <span className="grid min-w-0 flex-1 text-start leading-tight">
+                  <span className="truncate font-medium">{activeName}</span>
+                  <span className="truncate text-xs text-muted-foreground">{activeEmail}</span>
+                </span>
               )}
+              {/* Up and down: it opens in place above the row and closes back into it. */}
+              {!iconOnly && <ChevronsUpDownIcon className="me-1.5 shrink-0 text-muted-foreground" />}
             </CollapsibleTrigger>
           </Collapsible>
         </SidebarMenuItem>

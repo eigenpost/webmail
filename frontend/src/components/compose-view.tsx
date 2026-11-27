@@ -1061,7 +1061,7 @@ export function ComposeView({
       {/* Bottom toolbar: attachment and other message-actions, kept separate from the
           header's send/discard so it reads as a mail client's compose toolbar. */}
       {!fullySent && (
-        <div className="@container flex items-center gap-1 border-t bg-muted/20 p-2">
+        <div className="@container flex items-center gap-1 border-t bg-muted/20 p-2 pb-[max(0.5rem,env(safe-area-inset-bottom))]">
           {rich && <div ref={setToolbarHost} className="flex min-w-0 items-center" />}
           <div className="flex items-center gap-0.5 rounded-full border bg-background p-0.5">
             <Button
