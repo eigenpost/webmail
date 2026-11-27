@@ -198,7 +198,7 @@ describe('useSieveScripts', () => {
     expect(listScripts).toHaveBeenCalledTimes(2)
   })
 
-  describe('account scoping (F17)', () => {
+  describe('account scoping', () => {
     const scriptsA = [{ name: 'alice-filters', active: true }]
     const scriptsB = [{ name: 'bob-filters', active: true }]
 

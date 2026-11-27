@@ -1,6 +1,5 @@
 /**
- * Types mirroring the JSON shapes documented in
- * specs/002-existing-mailso-protocol-core/contracts/rest-api.md.
+ * Types mirroring the JSON shapes of the REST contract (rest-api.md and its amendments).
  * Do not add fields here that aren't in that contract.
  */
 import type { Brand } from '@/lib/brand'
@@ -12,8 +11,7 @@ export interface Folder {
   uidValidity: number
   exists: number
   unseen: number
-  /** The folder's UIDNEXT; 0 when the server didn't answer it (specs/023
-   * contracts/essentials.md §4). Bounds Delete all to what was there. */
+  /** The folder's UIDNEXT; 0 when the server didn't answer it. Bounds Delete all to what was there. */
   uidNext: number
 }
 
@@ -98,9 +96,7 @@ export interface MoveMessageResult {
 }
 
 /**
- * Mirrors `specs/005-search-and-folder-management/contracts/search-folder-api.md`'s
- * `GET .../search` query parameters (`006-search-and-folder-management-frontend`'s
- * `contracts/frontend-api.md`). `folder` is required server-side when `scope` is
+ * Mirrors the search contract's `GET .../search` query parameters. `folder` is required server-side when `scope` is
  * `'folder'` or omitted, ignored when `scope` is `'all_folders'`.
  */
 export type SearchScope = 'folder' | 'all_folders'
@@ -157,9 +153,8 @@ export interface SearchResponse {
 }
 
 /**
- * Mirrors `specs/005-search-and-folder-management/contracts/search-folder-api.md`'s
- * `POST .../folders/{folder}/messages/{uid}/copy`'s `200 OK` response body
- * (`006-search-and-folder-management-frontend`'s `contracts/frontend-api.md`).
+ * Mirrors the folder contract's `POST .../folders/{folder}/messages/{uid}/copy` `200 OK`
+ * response body.
  * `newUid` is the copy's UID in the destination folder — the same nullable-when-no-
  * UIDPLUS contract as `MoveMessageResult`. Permanent-delete and empty-trash have no
  * response body of their own (`204 No Content`), so no type is needed for those.
@@ -171,8 +166,7 @@ export interface CopyMessageResponse {
 }
 
 /**
- * Mirrors `specs/005-search-and-folder-management/contracts/search-folder-api.md`'s
- * `POST .../messages/bulk` request/response shapes
+ * Mirrors the folder contract's `POST .../messages/bulk` request/response shapes
  * (`006-search-and-folder-management-frontend`'s `contracts/frontend-api.md`, User
  * Story 5). One entry of a `BulkActionRequest`'s `targets` array — a message address
  * spanning both `folder` and `uid` since bulk targets (especially from an all-folders
@@ -247,7 +241,7 @@ export interface BulkActionResponse {
   results: BulkActionResultItem[]
 }
 
-/** Mirrors `specs/011-review-fixes/contracts/error-codes.md`. */
+/** Mirrors the contract's error code table. */
 export type ApiErrorCode =
   // Contacts
   | 'contact_exists'
@@ -341,7 +335,7 @@ export interface SendMessageRequest {
   keepAttachments?: string[]
 }
 
-/** One message by its 012 identity: its folder, UID and the folder's UIDVALIDITY. */
+/** One message by its identity: its folder, UID and the folder's UIDVALIDITY. */
 export interface MessageRef {
   folder: string
   uid: number
@@ -396,7 +390,7 @@ export interface SendMessageResponse {
   originMarked?: boolean
 }
 
-/** `specs/009-drafts-backend/contracts/drafts-api.md`'s `sentCopy` values. */
+/** The drafts contract's `sentCopy` values. */
 export type SentCopyOutcome = 'saved' | 'server' | 'failed'
 
 /** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts` list entries. */
@@ -466,8 +460,7 @@ export interface FiltersResponse {
 }
 
 /**
- * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s Auth
- * section — the response shape of `GET /api/v1/auth/session`.
+ * The response shape of `GET /api/v1/auth/session`.
  */
 export interface SessionResponse {
   userId: string
@@ -485,8 +478,7 @@ export interface SessionResponse {
 }
 
 /**
- * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s Auth
- * section — the request shape of `POST /api/v1/auth/login`. `imapPassword` is
+ * The request shape of `POST /api/v1/auth/login`. `imapPassword` is
  * write-only: it is never echoed back in any response type, and it is held only in
  * transient component-local form state, never persisted client-side.
  */
@@ -505,8 +497,7 @@ export type LoginResult =
   | { status: 'two_factor_required'; pendingLoginToken: string }
 
 /**
- * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
- * Accounts section / data-model.md's `AccountListItem` — one entry of
+ * One entry of
  * `GET /api/v1/accounts`'s list (and `POST /api/v1/accounts`'s `201` response). Never
  * carries a secret field, per data-model.md's cross-entity invariant.
  */
@@ -523,7 +514,7 @@ export interface AccountListItem {
   replySignatureId?: string | null
 }
 
-/** One of the person's named signatures (specs/021 contracts/compose-api.md "Signatures").
+/** One of the person's named signatures.
  * Pictures are `data:` URLs inside `html`. */
 export interface Signature {
   id: string
@@ -533,8 +524,7 @@ export interface Signature {
 }
 
 /**
- * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
- * Accounts section — the request shape of `POST /api/v1/accounts`,
+ * The request shape of `POST /api/v1/accounts`,
  * `DELETE /api/v1/accounts/{accountID}`'s counterpart add, and
  * `PUT /api/v1/accounts/{accountID}/credentials`. `secret` fields are write-only:
  * never echoed back in any response type, held only in transient component-local form
@@ -556,8 +546,7 @@ export interface AddAccountByEmailRequest {
 }
 
 /**
- * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
- * Two-factor section — the response shape of `POST /api/v1/auth/2fa/enroll`. The
+ * The response shape of `POST /api/v1/auth/2fa/enroll`. The
  * `otpauth://` URI is rendered client-side into a QR code — never
  * sent anywhere but this app's own backend.
  */
@@ -566,8 +555,7 @@ export interface TwoFactorEnrollResponse {
 }
 
 /**
- * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s
- * Two-factor section — the response shape of both `POST /api/v1/auth/2fa/verify` and
+ * The response shape of both `POST /api/v1/auth/2fa/verify` and
  * `POST /api/v1/auth/2fa/recovery-codes/regenerate`. Recovery codes are displayed
  * exactly once — never persisted client-side.
  */
@@ -576,8 +564,7 @@ export interface RecoveryCodesResponse {
 }
 
 /**
- * Mirrors `specs/004-account-management-frontend/contracts/frontend-api.md`'s Admin
- * section / data-model.md's `RecoveryActionRow` — one entry of
+ * One entry of
  * `GET /api/v1/admin/recovery-actions`'s list. Read-only from the interface's
  * perspective — no edit/delete UI exists or is needed for this type.
  */
@@ -626,7 +613,7 @@ export interface MessagePart {
 
 /** `GET .../messages/{uid}/structure`'s `200` body. */
 export interface MessageStructure {
-  /** The receiving server confirmed the sender's domain (specs/028); absent means no. */
+  /** The receiving server confirmed the sender's domain; absent means no. */
   senderVerified?: boolean
   headers: MessageStructureHeaders
   size: number
@@ -713,7 +700,7 @@ export type AutoReply =
       scheduled: boolean
     })
 
-/** One contact (specs/028 contracts/contacts.md). */
+/** One contact. */
 export interface Contact {
   id: string
   name: string
@@ -734,7 +721,7 @@ export interface ContactInput {
   note: string
 }
 
-/** `GET /api/v1/push/key` (specs/038 contracts/push.md): the server's VAPID key, unless the operator
+/** `GET /api/v1/push/key`: the server's VAPID key, unless the operator
  * turned push off. */
 export type PushKey = { enabled: true; publicKey: string } | { enabled: false }
 

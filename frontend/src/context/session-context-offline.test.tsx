@@ -77,6 +77,7 @@ describe('SessionProvider offline', () => {
     vi.mocked(getSession).mockRejectedValueOnce(new TypeError('Failed to fetch')).mockResolvedValueOnce(answer)
     renderSession()
     await screen.findByText('authenticated u1 admin=true offline')
+    await act(async () => {})
     act(() => {
       window.dispatchEvent(new Event('online'))
     })
@@ -91,6 +92,7 @@ describe('SessionProvider offline', () => {
       .mockRejectedValueOnce(new ApiError({ status: 503, code: undefined, message: 'unavailable' }))
     renderSession()
     await screen.findByText('authenticated u1 admin=true offline')
+    await act(async () => {})
     act(() => {
       window.dispatchEvent(new Event('online'))
     })
@@ -107,6 +109,9 @@ describe('SessionProvider offline', () => {
       .mockRejectedValueOnce(new ApiError({ status: 401, code: 'unauthenticated', message: 'no session' }))
     renderSession()
     await screen.findByText('authenticated u1 admin=true offline')
+    // The provider listens for `online` from an effect after that render; let it run first, or the
+    // event can fire before anyone listens.
+    await act(async () => {})
     act(() => {
       window.dispatchEvent(new Event('online'))
     })

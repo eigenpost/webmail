@@ -8,7 +8,7 @@ import (
 	"time"
 )
 
-// TestBulkSpam_KeywordsThenMoveToJunk is specs/023 T009's smoke check: a
+// TestBulkSpam_KeywordsThenMoveToJunk is the spam action's smoke check: a
 // spam target gets $Junk, loses $NotJunk, and lands in the junk folder
 // with its new UID reported.
 func TestBulkSpam_KeywordsThenMoveToJunk(t *testing.T) {
@@ -50,7 +50,7 @@ func spamFolders(inbox, junk, work []fakeMessage) []fakeFolder {
 	}
 }
 
-// TestBulkSpam covers specs/023 contracts/essentials.md §2: the keywords
+// TestBulkSpam covers the spam action: the keywords
 // where PERMANENTFLAGS allow them, then the move, with per-target results.
 func TestBulkSpam(t *testing.T) {
 	msg := func(uid uint32, flags ...string) fakeMessage {

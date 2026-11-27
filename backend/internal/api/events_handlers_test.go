@@ -12,9 +12,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/live"
 )
 
 // fakeLiveEvents hands out one subscription fed by events.
@@ -250,7 +250,7 @@ func TestEvents_Errors(t *testing.T) {
 }
 
 func TestEvents_TokenExpiry(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -267,10 +267,10 @@ func TestEvents_TokenExpiry(t *testing.T) {
 	}
 }
 
-// TestEvents_OtherUsersAccount is FR-019: user B can't open a stream on
+// TestEvents_OtherUsersAccount: user B can't open a stream on
 // user A's account, and no watch starts.
 func TestEvents_OtherUsersAccount(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}

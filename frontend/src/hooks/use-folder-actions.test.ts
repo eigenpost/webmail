@@ -5,7 +5,7 @@ import { ApiError } from '@/lib/api'
 import type { ApiErrorCode } from '@/lib/api-types'
 
 /**
- * `specs/005-search-and-folder-management/contracts/search-folder-api.md` defines
+ * The folder contract defines
  * `protected_folder`/`conflict` as real server error codes for the folder-mutation
  * endpoints, but `api-types.ts`'s `ApiErrorCode` union (out of scope for this feature
  * to extend) predates them. This narrow cast is test-only scaffolding to construct a

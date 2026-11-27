@@ -122,8 +122,8 @@ func (s *Session) SaveDraft(ctx context.Context, raw []byte, messageID string) (
 	return folder, uid, nil
 }
 
-// ReplaceDraft replaces draft oldUID with raw: check, append, then remove
-// (specs/009-drafts-backend research.md §4). The check comes first so a
+// ReplaceDraft replaces draft oldUID with raw: check, append, then remove.
+// The check comes first so a
 // stale UID never appends a duplicate; the append comes before the removal
 // so a failed save never destroys the previous copy. Implements
 // Engine.ReplaceDraft.

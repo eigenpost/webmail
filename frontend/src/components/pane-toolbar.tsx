@@ -3,7 +3,7 @@
  * "N of M", Next), action groups on the right, More and Close at the end. Actions are
  * defined once and fold into More from the right end as the pane narrows (container
  * queries on the pane's own width, never the viewport's). Shared by the single message
- * (`message-view.tsx`) and the conversation (`conversation-view.tsx`, specs/022).
+ * (`message-view.tsx`) and the conversation (`conversation-view.tsx`).
  */
 import { Fragment, useRef, useState, type Ref } from 'react'
 import { ArrowLeftIcon, ChevronLeftIcon, ChevronRightIcon, MoreVerticalIcon, XIcon } from 'lucide-react'

@@ -11,7 +11,7 @@ import (
 
 // TestSearch_FolderScope is a table-driven test for Session.Search against
 // the fake IMAP server harness (fake_server_test.go's SEARCH/UID SEARCH
-// support), per tasks.md T004. Covers subject/sender/body matching and the
+// support). Covers subject/sender/body matching and the
 // empty-results case, all scoped to a single folder (SearchScopeFolder).
 func TestSearch_FolderScope(t *testing.T) {
 	messages := []fakeMessage{

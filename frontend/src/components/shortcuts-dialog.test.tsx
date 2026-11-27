@@ -14,7 +14,7 @@ function rows(group: HTMLElement): string[] {
     })
 }
 
-describe('ShortcutsDialog (spec 020 R13)', () => {
+describe('ShortcutsDialog', () => {
   it('lists exactly the five groups, in order', () => {
     render(<ShortcutsDialog open onOpenChange={vi.fn()} />)
 

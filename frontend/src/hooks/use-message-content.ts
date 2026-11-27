@@ -1,6 +1,5 @@
 /**
- * One message's content, for the reading pane and a conversation card
- * (specs/022): reads `GET .../structure`, then only the part to show (the HTML body,
+ * One message's content, for the reading pane and a conversation card: reads `GET .../structure`, then only the part to show (the HTML body,
  * else the text body) and the embedded images that HTML references, each through the
  * local cache, and holds the per-message actions (reply, forward, download, print, raw source, attachments).
  * `components/message-content.tsx` renders it.
@@ -95,7 +94,7 @@ function openingView(uidValidity: number | undefined): ViewState {
 const OPEN_URL_LIFETIME_MS = 60_000
 
 /** Reads the part `structure` names to show (HTML, else text), decoded with its charset,
- * and for HTML the embedded images it references (research R2, R4), through the local cache.
+ * and for HTML the embedded images it references, through the local cache.
  * A missing or failing image stays blank. */
 async function loadBody(message: MessageIdentity, structure: MessageStructure, options: ReadOptions): Promise<MailBody> {
   const { signal } = options
@@ -121,7 +120,7 @@ async function loadBody(message: MessageIdentity, structure: MessageStructure, o
 }
 
 /** Plain text of an HTML body, for quoting when the message has no text part (lists,
- * links and quotes kept as text, specs/021 R2). */
+ * links and quotes kept as text). */
 function htmlToText(html: string): string {
   return formattedText(sanitizeMail(html).html)
 }
@@ -141,7 +140,7 @@ export interface MessageContentOptions {
   uidValidity?: number
   /** The envelope the list already has; preferred over the structure's headers. */
   envelope?: Envelope
-  /** Every connected mailbox's address, lower-cased (specs/018 research R3). */
+  /** Every connected mailbox's address, lower-cased. */
   ownAddresses: string[]
   /** Reply, Reply all, Forward and Forward as attachment open compose with these. */
   onReply?: (initialValues: ComposeInitialValues) => void
@@ -332,7 +331,7 @@ export function useMessageContent({
     return htmlToText(shown.html)
   }
 
-  /** The original's headers for `lib/reply.ts`: the 017 structure headers, with the
+  /** The original's headers for `lib/reply.ts`: the structure's headers, with the
    * list envelope filling what they lack. */
   function replyOriginal(): ReplyOriginal {
     const fromEnvelope: ReplyOriginal = envelope
@@ -352,7 +351,7 @@ export function useMessageContent({
     return merged
   }
 
-  /** The thread headers and the 012 identity of the open message, for `action`. Without
+  /** The thread headers and the identity of the open message, for `action`. Without
    * the folder's UIDVALIDITY the original isn't named (nothing to mark). */
   function threadValues(original: ReplyOriginal, action: OriginAction): ComposeInitialValues {
     return {
@@ -418,7 +417,7 @@ export function useMessageContent({
 
   /** Forward: the forward header block, the original text, and each
    * listed attachment fetched by its part path, repackaged as `File`s for
-   * `ComposeView`'s attachments (research R6). An attachment that fails to fetch is
+   * `ComposeView`'s attachments. An attachment that fails to fetch is
    * left out; one warning covers the forward. */
   async function forward() {
     if (state.status !== 'done' || folder === null || uid === null) return
@@ -512,7 +511,7 @@ export function useMessageContent({
   }
 
   /** Opens one attachment in a new tab when its type can't run as Imapio, else saves
-   * it (research R6b). The tab opens on the click (no pop-up block) and is pointed at
+   * it. The tab opens on the click (no pop-up block) and is pointed at
    * a `blob:` carrying the safe type, never the part's own. */
   async function openAttachment(part: MessagePart) {
     const type = viewableType(part.type)

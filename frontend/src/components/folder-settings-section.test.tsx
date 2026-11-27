@@ -10,7 +10,7 @@ import { ApiError } from '@/lib/api'
 import type { ApiErrorCode, Folder } from '@/lib/api-types'
 
 /**
- * `specs/005-search-and-folder-management/contracts/search-folder-api.md` defines
+ * The folder contract defines
  * `protected_folder`/`conflict` as real server error codes for the folder-mutation
  * endpoints, but `api-types.ts`'s `ApiErrorCode` union (out of scope for this feature
  * to extend — see `use-folder-actions.test.ts`'s matching note) predates them. This
@@ -146,7 +146,7 @@ describe('FolderSettingsSection', () => {
     expect(switches[1]).toBeChecked()
   })
 
-  describe('Delete all (specs/023)', () => {
+  describe('Delete all', () => {
     const rows: Folder[] = [
       { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 5, unseen: 0, uidNext: 6 },
       { name: 'Trash', delimiter: '/', attributes: ['\\Trash'], uidValidity: 2, exists: 3, unseen: 0, uidNext: 9 },
@@ -255,7 +255,7 @@ describe('FolderSettingsSection', () => {
     expect(screen.getByRole('status')).toBeInTheDocument()
   })
 
-  describe('loading skeleton (R14)', () => {
+  describe('loading skeleton', () => {
     function withAccount(id: string) {
       mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: id }))
       vi.mocked(useAccounts).mockReturnValue({
@@ -482,7 +482,7 @@ describe('FolderSettingsSection', () => {
       expect(within(trashRow).queryByRole('button', { name: 'Delete folder Trash' })).not.toBeInTheDocument()
     })
 
-    // R14: every special-use folder, by attribute or by name, is a system folder.
+    // Every special-use folder, by attribute or by name, is a system folder.
     it.each<[string, Folder[]]>([
       [
         'by attribute',
@@ -597,7 +597,7 @@ describe('FolderSettingsSection', () => {
   })
 })
 
-describe('FolderSettingsSection account picker and subscriptions (specs/020 R7)', () => {
+describe('FolderSettingsSection account picker and subscriptions', () => {
   beforeEach(() => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
     vi.mocked(useAccounts).mockReturnValue({

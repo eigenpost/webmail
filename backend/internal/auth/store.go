@@ -7,24 +7,24 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// User is one distinct logged-in identity (data-model.md "User").
+// User is one distinct logged-in identity.
 type User struct {
 	ID               string
 	PrimaryAccountID string
 	IsAdministrator  bool
 	CreatedAt        time.Time
 
-	// SignInAddress is the lower-cased address this User signs in with
-	// (spec 016, research R4), or nil for a User created before that spec
+	// SignInAddress is the lower-cased address this User signs in with,
+	// or nil for a User created before sign-in by address
 	// who hasn't signed in since. Unique among Users when set.
 	SignInAddress *string
 
 	// PrimaryIMAPUsername is the IMAP username of the primary Mail Account,
 	// loaded with the User so the sign-in lists can be checked for a User
-	// without a SignInAddress (spec 016, research R5) without a second
+	// without a SignInAddress without a second
 	// query. Empty if the User has no primary account.
 	PrimaryIMAPUsername string
 
@@ -40,7 +40,7 @@ type User struct {
 }
 
 // SignInSubject is what the sign-in lists are checked against for this
-// User (spec 016 data-model.md): the sign-in address, or for a User without
+// User: the sign-in address, or for a User without
 // one the primary IMAP username, which may not be an address.
 func (u User) SignInSubject() string {
 	if u.SignInAddress != nil {
@@ -49,8 +49,8 @@ func (u User) SignInSubject() string {
 	return u.PrimaryIMAPUsername
 }
 
-// MailAccount is one configured IMAP/SMTP/Sieve connection profile
-// (data-model.md "Mail Account"). Secret fields are always the encrypted
+// MailAccount is one configured IMAP/SMTP/Sieve connection profile.
+// Secret fields are always the encrypted
 // form -- Store implementations never decrypt on the caller's behalf;
 // encryption/decryption is Service's/crypto.go's responsibility, never
 // Store's, so a Store implementation can never accidentally leak plaintext.
@@ -77,8 +77,7 @@ type MailAccount struct {
 	SieveUsername        *string
 	SieveSecretEncrypted []byte
 
-	// CredentialStatus is "ok" or "needs_update" (data-model.md's
-	// CredentialStatus state machine). Use the CredentialStatus* constants
+	// CredentialStatus is "ok" or "needs_update". Use the CredentialStatus* constants
 	// below rather than string literals.
 	CredentialStatus string
 
@@ -92,15 +91,15 @@ type MailAccount struct {
 	UpdatedAt time.Time
 }
 
-// CredentialStatus values for MailAccount.CredentialStatus
-// (data-model.md "Mail Account" CredentialStatus state machine).
+// CredentialStatus values for MailAccount.CredentialStatus: "needs_update"
+// once the server refuses the stored password, "ok" once one works.
 const (
 	CredentialStatusOK          = "ok"
 	CredentialStatusNeedsUpdate = "needs_update"
 )
 
 // TwoFactorCredential is present only while a User has two-factor
-// authentication enabled (data-model.md "Two-Factor Credential"). Exactly
+// authentication enabled. Exactly
 // one of TOTPSecretEncrypted/PendingSecretEncrypted is expected to be
 // non-nil at a time per the entity's Pending/Active state machine, though
 // the type itself does not enforce that -- Service is responsible for the
@@ -113,9 +112,8 @@ type TwoFactorCredential struct {
 	UpdatedAt              time.Time
 }
 
-// RecoveryCode is one single-use recovery code's salted hash
-// (data-model.md "Two-Factor Credential" RecoveryCodeHashes, stored as a
-// child-table row per this package's chosen implementation).
+// RecoveryCode is one single-use recovery code's salted hash, stored as a
+// child-table row of the Two-Factor Credential.
 type RecoveryCode struct {
 	ID        string
 	UserID    string
@@ -124,8 +122,7 @@ type RecoveryCode struct {
 	CreatedAt time.Time
 }
 
-// Session is a bounded-lifetime authenticated login session
-// (data-model.md "Session").
+// Session is a bounded-lifetime authenticated login session.
 type Session struct {
 	Token     string
 	UserID    string
@@ -134,8 +131,7 @@ type Session struct {
 }
 
 // RecoveryActionRecord is a write-only audit entry for an administrator's
-// recovery action on another User's account (data-model.md "Recovery
-// Action Record", FR-020).
+// recovery action on another User's account.
 type RecoveryActionRecord struct {
 	ID                  string
 	AdministratorUserID string
@@ -145,7 +141,7 @@ type RecoveryActionRecord struct {
 }
 
 // TrustedSender is one sender whose mail a User shows with remote content
-// loaded (spec 017 data-model.md). Address is lower-cased; a User has each
+// loaded. Address is lower-cased; a User has each
 // address at most once.
 type TrustedSender struct {
 	Address   string
@@ -179,15 +175,15 @@ const (
 // internal/imap/internal/smtp/internal/sieve).
 type Store interface {
 	// CreateUserWithPrimaryAccount atomically creates a new User row and
-	// its primary Mail Account row (data-model.md's atomicity requirement,
-	// FR-002), returning both with their generated IDs and
+	// its primary Mail Account row (so no User exists without one),
+	// returning both with their generated IDs and
 	// User.PrimaryAccountID set.
 	CreateUserWithPrimaryAccount(ctx context.Context, account MailAccount) (User, MailAccount, error)
 
 	// CreateSignedInUser is CreateUserWithPrimaryAccount for a first
 	// sign-in: the User's sign-in address is recorded in the same
 	// transaction, so two first sign-ins for one address leave one User
-	// (specs/023 R6). When another User already holds the address it creates
+	// When another User already holds the address it creates
 	// nothing and returns an error wrapping ErrSignInAddressTaken.
 	CreateSignedInUser(ctx context.Context, account MailAccount, address string) (User, MailAccount, error)
 
@@ -204,7 +200,7 @@ type Store interface {
 	FindUserByPrimaryIMAP(ctx context.Context, imapHost, imapUsername string) (User, error)
 
 	// FindUserBySignInAddress returns the User whose SignInAddress equals
-	// address (spec 016, research R4). The caller passes the address
+	// address. The caller passes the address
 	// already normalised (lower-cased); the match is exact. Like
 	// FindUserByPrimaryIMAP it spans Users, because at login the caller
 	// doesn't yet know who they are. No match returns an error wrapping
@@ -218,8 +214,8 @@ type Store interface {
 	// an error wrapping ErrUserNotFound.
 	SetSignInAddress(ctx context.Context, userID string, address string) error
 
-	// ListMailAccounts returns every Mail Account owned by ownerUserID
-	// (research.md §7).
+	// ListMailAccounts returns every Mail Account owned by ownerUserID,
+	// scoped by owner in the query.
 	ListMailAccounts(ctx context.Context, ownerUserID string) ([]MailAccount, error)
 
 	// GetMailAccount returns the Mail Account identified by id, scoped to
@@ -239,13 +235,14 @@ type Store interface {
 	// connection secret(s) for accountID (scoped to ownerUserID) and sets
 	// its CredentialStatus. A nil SMTPSecretEncrypted or
 	// SieveSecretEncrypted keeps the stored secret for that protocol, so an
-	// update that leaves a protocol out doesn't wipe it (review finding
-	// B10). Only the secrets and CredentialStatus are written; host, port,
+	// update that leaves a protocol out doesn't wipe it. Only the secrets
+	// and CredentialStatus are written; host, port,
 	// TLS mode and username never change here.
 	UpdateMailAccountCredentials(ctx context.Context, ownerUserID string, accountID string, account MailAccount) error
 
 	// UpdateMailAccountServers replaces accountID's (scoped to ownerUserID)
-	// connection settings at sign-in (spec 016, research R4 and R7): the
+	// connection settings at sign-in, when the operator's settings for the
+	// domain have changed: the
 	// IMAP host, port, TLS mode and username are always written; the SMTP
 	// host, port, TLS mode, username and secret are written when
 	// account.SMTPHost is set (all five must then be set) and kept
@@ -290,8 +287,7 @@ type Store interface {
 	UpsertTwoFactorCredential(ctx context.Context, cred TwoFactorCredential) error
 
 	// DeleteTwoFactorCredential removes userID's Two-Factor Credential
-	// entirely, along with its recovery codes (FR-013, data-model.md's
-	// Active -> (no row) transition).
+	// entirely, along with its recovery codes (Active -> no row).
 	DeleteTwoFactorCredential(ctx context.Context, userID string) error
 
 	// ReplaceRecoveryCodes atomically replaces userID's existing recovery
@@ -320,8 +316,7 @@ type Store interface {
 	DeleteSession(ctx context.Context, token string) error
 
 	// DeleteSessionsForUser deletes every Session belonging to userID
-	// (used by AdminDisableTwoFactor's session-invalidation step,
-	// research.md §4).
+	// (used by AdminDisableTwoFactor's session-invalidation step).
 	DeleteSessionsForUser(ctx context.Context, userID string) error
 
 	// DeleteOtherSessions deletes all of a user's sessions except the one with token keep.
@@ -358,13 +353,12 @@ type Store interface {
 	// recovery confirmation link, or false.
 	PendingRecoveryAddress(ctx context.Context, userID string, now time.Time) (string, bool, error)
 
-	// InsertRecoveryActionRecord appends a new audit entry
-	// (data-model.md "Recovery Action Record" -- write-only, no
+	// InsertRecoveryActionRecord appends a new audit entry (write-only, no
 	// update/delete path).
 	InsertRecoveryActionRecord(ctx context.Context, record RecoveryActionRecord) (RecoveryActionRecord, error)
 
-	// ListRecoveryActionRecords returns the full audit trail (FR-020,
-	// restricted to administrators at the Service layer, not here --
+	// ListRecoveryActionRecords returns the full audit trail (restricted
+	// to administrators at the Service layer, not here --
 	// Store itself has no notion of "who is calling").
 	ListRecoveryActionRecords(ctx context.Context) ([]RecoveryActionRecord, error)
 

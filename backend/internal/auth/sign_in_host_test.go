@@ -6,7 +6,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 func TestLogin_OnlyAtTheDomainsOwnAddress(t *testing.T) {

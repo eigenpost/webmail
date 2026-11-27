@@ -1,15 +1,15 @@
 /**
- * `useMessageSearch` wraps `searchMessages` (`@/lib/api`) with debounced input
- * (research.md §4), following `use-folders.ts`'s
+ * `useMessageSearch` wraps `searchMessages` (`@/lib/api`) with debounced input,
+ * following `use-folders.ts`'s
  * data/loading/error shape. An empty (or whitespace-only) query with no filter on is
  * "no active search" — this hook never calls `searchMessages` in that case, matching
  * the backend's own `400 bad_request` with neither words nor filters. Filters alone are
  * a search.
  *
  * `hasActiveSearch` distinguishes "no results yet because there's no active search"
- * (the caller should render its normal unfiltered folder view, FR-003) from "no
+ * (the caller should render its normal unfiltered folder view) from "no
  * results for a real search" (the caller should render a distinct empty-results
- * state, FR-004) — both look like an empty `results` array from this hook's
+ * state) — both look like an empty `results` array from this hook's
  * perspective otherwise.
  */
 import { useCallback, useEffect, useState } from 'react'
@@ -18,7 +18,7 @@ import { ApiError } from '@/lib/api'
 import type { SearchFilters, SearchResult, SearchScope } from '@/lib/api-types'
 import { searchOf, withSearch } from '@/lib/mail-route'
 
-/** ~300ms, matching research.md §4's recommendation — long enough that ordinary
+/** ~300ms: long enough that ordinary
  * typing speed doesn't fire a request per keystroke, short enough to still
  * feel responsive. */
 const DEFAULT_DEBOUNCE_MS = 300

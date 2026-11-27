@@ -56,7 +56,7 @@ export interface PagesState {
   hasMore: boolean
   loading: boolean
   error: Error | null
-  /** The opaque cursor of a conversation page (specs/022 `nextBefore`); absent otherwise. */
+  /** The opaque cursor of a conversation page (the server's `nextBefore`); absent otherwise. */
   cursor?: string
 }
 
@@ -182,7 +182,7 @@ export function displayMessage(previews: ListState['previews'], row: ListRow): M
 /**
  * The row to open after `removed` leave `rows`, for the open row `key`: the next
  * remaining row, else the previous one, else `null`; with `direction` "previous" (the
- * "after archive/delete" preference, spec 020 R11) the previous one first. Also `null`
+ * "after archive/delete" preference) the previous one first. Also `null`
  * when `key` is not in `rows`.
  */
 export function nextAfterRemoval(

@@ -454,7 +454,7 @@ func connectWithin(ctx context.Context, t *testing.T, s *Session, cfg SessionCon
 	}
 }
 
-// TestSession_Connect_SilentServerTimesOut covers B17: a server that
+// TestSession_Connect_SilentServerTimesOut: a server that
 // accepts TCP and then goes silent (no greeting, or no answer to STARTTLS,
 // or no TLS handshake) must fail Connect with ErrUnavailable once the
 // handshake deadline passes, even when ctx has no deadline of its own.

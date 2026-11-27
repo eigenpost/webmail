@@ -68,7 +68,7 @@ func (e *ErrProtectedFolder) Error() string {
 // ErrDraftGone indicates a ReplaceDraft call targeted a draft UID that no
 // longer exists in the Drafts folder, or no longer carries \Draft --
 // typically because another tab already replaced, discarded, or sent it
-// (specs/009-drafts-backend research.md §4, FR-007). Nothing was appended.
+// Nothing was appended.
 // The API layer maps this to 409 draft_gone.
 type ErrDraftGone struct {
 	// UID is the stale draft UID the caller targeted.
@@ -81,8 +81,8 @@ func (e *ErrDraftGone) Error() string {
 
 // ErrUIDUnknown indicates an APPEND succeeded but the new message's UID
 // could not be determined: the server returned no APPENDUID (no UIDPLUS)
-// and the Message-ID search fallback did not find exactly one match
-// (specs/009-drafts-backend research.md §3). Callers must not guess a UID.
+// and the Message-ID search fallback did not find exactly one match.
+// Callers must not guess a UID.
 type ErrUIDUnknown struct {
 	// Folder is the mailbox the message was appended to.
 	Folder string
@@ -147,8 +147,8 @@ func (e *ErrNotFound) Unwrap() error {
 
 // ErrUIDValidityChanged indicates an action carried the UIDVALIDITY its
 // UIDs were read under and the selected folder now reports another one:
-// the UIDs may name different messages, so nothing was sent to the server
-// (specs/012 research.md R4). The API layer maps this to 409
+// the UIDs may name different messages, so nothing was sent to the server.
+// The API layer maps this to 409
 // uid_validity_changed.
 type ErrUIDValidityChanged struct {
 	// Folder is the mailbox the action targeted.
@@ -164,8 +164,8 @@ func (e *ErrUIDValidityChanged) Error() string {
 }
 
 // ErrAlreadyThere fails one bulk target that is already in the folder the
-// action moves it to, e.g. Spam on a message in the junk folder (specs/023
-// contracts/essentials.md §2). Nothing is sent for it. The API layer
+// action moves it to, e.g. Spam on a message in the junk folder.
+// Nothing is sent for it. The API layer
 // renders it as the target's error "already_there".
 type ErrAlreadyThere struct {
 	// Folder is the destination the target is already in.

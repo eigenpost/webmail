@@ -8,7 +8,7 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/live"
 )
 
 // NotificationEvents opens notification streams (live.Hub).

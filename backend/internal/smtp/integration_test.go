@@ -2,15 +2,14 @@
 
 package smtp
 
-// Integration test suite for tasks-smtp.md S021, exercising the real
+// Integration test suite exercising the real
 // Client.Send implementation (send.go, compose.go) against a real SMTP
 // catcher (Mailpit, started via backend/compose.test.yaml) rather than
 // the in-process fake server harness used by send_test.go/compose_test.go/
 // capabilities_test.go.
 //
 // This file is guarded by the `integration` build tag (mirroring
-// backend/internal/imap/integration_test.go's pattern; see quickstart.md
-// Amendment §6's `-tags integration` invocation) so it is excluded from the
+// backend/internal/imap/integration_test.go's pattern) so it is excluded from the
 // default `go test ./...` loop: running it requires a live Mailpit
 // container reachable at IMAPIO_TEST_SMTP_HOST/_PORT with its REST API at
 // IMAPIO_TEST_SMTP_API_PORT, which is not available in every dev/CI
@@ -25,7 +24,7 @@ package smtp
 // address" config knob reachable via its REST API or env vars as of the
 // image pinned here). The all-rejected/partial-rejection path is therefore
 // already covered by send_test.go's fake-server-backed
-// TestClient_Send_PartialRejection/TestClient_Send_AllRejected (S010) and is
+// TestClient_Send_PartialRejection/TestClient_Send_AllRejected and is
 // deliberately NOT re-attempted here against Mailpit — faking a rejection by,
 // say, sending to a malformed address would test address parsing, not
 // server-side rejection handling, which is not what this suite is for.
@@ -45,11 +44,11 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// integrationSMTPConfig reads the IMAPIO_TEST_SMTP_* env vars documented in
-// quickstart.md Amendment §6 and returns an SMTPConfig ready to pass to
+// integrationSMTPConfig reads the IMAPIO_TEST_SMTP_* env vars and returns
+// an SMTPConfig ready to pass to
 // Client.Send/Capabilities, plus the Mailpit REST API base URL. It skips the
 // calling test (rather than failing) when the required env vars aren't set,
 // matching backend/internal/imap/integration_test.go's
@@ -182,7 +181,7 @@ func fetchMailpitMessageDetail(ctx context.Context, t *testing.T, apiBase, id st
 // TestClient_Integration_FullSend sends a message with a small attachment
 // via a real Client.Send call against Mailpit, then polls Mailpit's REST API
 // to confirm the message actually arrived with the right subject, recipient,
-// and attachment, per quickstart.md Amendment §6's "full send" case.
+// and attachment.
 func TestClient_Integration_FullSend(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 30*time.Second)
 	defer cancel()

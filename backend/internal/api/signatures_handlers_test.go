@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
 // memSignatures is an in-memory SignatureStore with the Store contract's
@@ -156,8 +156,8 @@ func wantFieldError(t *testing.T, rec *httptest.ResponseRecorder, status int, co
 	}
 }
 
-// TestSignatures_Validation covers the POST /signatures vectors of
-// specs/021 contracts/compose-api.md, and the same rules on PUT.
+// TestSignatures_Validation covers the POST /signatures vectors of the
+// compose contract, and the same rules on PUT.
 func TestSignatures_Validation(t *testing.T) {
 	tests := []struct {
 		name   string

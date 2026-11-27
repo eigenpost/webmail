@@ -4,8 +4,8 @@ import type { ReactNode } from 'react'
 import type { MenuAction } from '@/components/action-menu'
 
 /** Which labels a toolbar button shows when the header has room: Reply's first, once
- * every toolbar action shows, plus the label's own room; then Archive's and Delete's
- * (019 R19), so as the header narrows they go before Reply's. Coarse pointers' 44px
+ * every toolbar action shows, plus the label's own room; then Archive's and Delete's,
+ * so as the header narrows they go before Reply's. Coarse pointers' 44px
  * buttons need more room. */
 export type LabelRoom = 'reply' | 'actions'
 
@@ -43,7 +43,7 @@ export function paneCommand(
   return { kind: 'command', id, label, icon, onSelect, ...options }
 }
 
-/** The pane width each folding action needs (spec 015: the header's own width, not the
+/** The pane width each folding action needs (the header's own width, not the
  * viewport's), so actions fold from the right end: Spam first, then Flag, Reply all last; Reply
  * never folds. Fine pointers use 28px buttons; coarse ones 44px, which need more room. */
 export const FOLDS: Record<FoldSlot, string> = {

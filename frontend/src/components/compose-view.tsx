@@ -1,5 +1,7 @@
+// Long on purpose: ComposeView is one form whose fields, draft saving and sending share their state;
+// the parts that need none of it are in ./compose/compose-helpers.
 /**
- * `ComposeView` is the compose form: formatted (specs/021, the lazily loaded
+ * `ComposeView` is the compose form: formatted (the lazily loaded
  * `compose/rich-editor`, sending HTML plus its `html-to-text` alternative) or plain text
  * when the person chose that (`composeFormat`), rendered as a full pane in the mailbox's main content area — the same slot
  * `MessageView` occupies when a message is open — rather than a modal dialog, so
@@ -19,21 +21,22 @@
  * App can ask before navigating away from it. The header's Close asks "Save draft?"
  * through App, whose Save calls this instance's `saveDraft` handle.
  */
-import { Suspense, lazy, useCallback, useEffect, useEffectEvent, useId, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import {
+  Suspense,
+  lazy,
+  useCallback,
+  useEffect,
+  useEffectEvent,
+  useId,
+  useImperativeHandle,
+  useMemo,
+  useRef,
+  useState,
+  type Ref,
+} from 'react'
 import type { Editor } from '@tiptap/react'
 import { useNavigate } from 'react-router'
-import {
-  FileArchiveIcon,
-  FileIcon,
-  FileTextIcon,
-  ImageIcon,
-  MailIcon,
-  PaperclipIcon,
-  SignatureIcon,
-  SaveIcon,
-  Trash2Icon,
-  XIcon,
-} from 'lucide-react'
+import { FileIcon, MailIcon, PaperclipIcon, SignatureIcon, SaveIcon, Trash2Icon, XIcon } from 'lucide-react'
 import { Button } from '@/components/ui/button'
 import { ActionMenu } from '@/components/action-menu'
 import {
@@ -50,7 +53,7 @@ import { Label } from '@/components/ui/label'
 import { Notice } from '@/components/ui/notice'
 import { Textarea } from '@/components/ui/textarea'
 import { useNotify } from '@/context/notify-context'
-import { getLanguage, useT, type Translate, type TranslationKey } from '@/i18n'
+import { useT } from '@/i18n'
 import { usePreference } from '@/hooks/use-preference'
 import { useSendMessage } from '@/hooks/use-send-message'
 import { useScheduleMessage } from '@/hooks/use-schedule-message'
@@ -67,15 +70,27 @@ import { cancelScheduled, deleteDraft, type ApiError, type OutgoingComposeMessag
 import type { MessageOrigin, MessageRef, Signature } from '@/lib/api-types'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 import { dataUrlBytes } from '@/lib/mime'
-import { plainToHtml } from '@/lib/plain-to-html'
 import { EditorBoundary } from '@/components/compose/editor-boundary'
-import { quoteForSending } from '@/lib/sanitize-mail'
+import { QuoteContext, type QuotedOriginal } from '@/components/compose/quote-context'
+
 import {
-  QUOTE_CLASS,
-  QUOTE_PLACEHOLDER_ATTR,
-  QuoteContext,
-  type QuotedOriginal,
-} from '@/components/compose/quote-context'
+  HEADER_LABEL,
+  HEADER_ROW,
+  NO_SIGNATURE,
+  SAVE_STATUS,
+  fileIcon,
+  formatFileSize,
+  hashText,
+  initialForm,
+  initialFormState,
+  initialHtml,
+  initialPlainBody,
+  notDeliveredText,
+  parseAddressList,
+  sendErrorText,
+  swapPlainSignature,
+  withQuote,
+} from '@/components/compose/compose-helpers'
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 
@@ -105,8 +120,7 @@ export interface ComposeInitialValues {
   /** Which button on `origin`'s message opened this compose: that message and button open
    * it only once. */
   openedAs?: 'reply' | 'replyAll' | 'forward' | 'forwardAttachment'
-  /** The original to quote in formatted compose, folded (specs/021 R3; a plain-text one
-   * since specs/022); `body` keeps the plain-text quote for plain compose. */
+  /** The original to quote in formatted compose, folded (HTML or plain text); `body` keeps the plain-text quote for plain compose. */
   quote?: ComposeQuote
   /** A reopened draft's formatted body, with the quote placeholder where its quote was. */
   html?: string
@@ -123,53 +137,18 @@ export interface ComposeQuote extends QuotedOriginal {
   inlineFiles: { file: File; contentId: string }[]
 }
 
-/** `html` with the editor's quote placeholder replaced by the original as it is sent;
- * null when the person removed the quote. */
-function withQuote(html: string, quote: ComposeQuote): string | null {
-  const doc = new DOMParser().parseFromString(html, 'text/html')
-  const placeholder = doc.body.querySelector(`[${QUOTE_PLACEHOLDER_ATTR}]`)
-  if (placeholder === null) return null
-  if (quote.text !== undefined) {
-    const holder = doc.createElement('div')
-    holder.innerHTML = plainToHtml(quote.text)
-    placeholder.replaceWith(...Array.from(holder.childNodes))
-    return doc.body.innerHTML
-  }
-  const blockquote = doc.createElement('blockquote')
-  blockquote.setAttribute('type', 'cite')
-  blockquote.className = QUOTE_CLASS
-  // The bar other mail apps draw for a quote, inline so every reader shows it.
-  blockquote.setAttribute('style', 'margin:0 0 0 .8ex;border-left:1px solid #ccc;padding-left:1ex')
-  blockquote.innerHTML = quoteForSending(quote.html)
-  placeholder.replaceWith(blockquote)
-  return doc.body.innerHTML
-}
-
 /** The original attached whole, as compose shows it. */
 export interface OriginalAttachment extends MessageRef {
   filename: string
 }
 
-/** An account compose can send from (specs/021: the From picker). */
+/** An account compose can send from (the From picker). */
 export interface FromAccount {
   id: string
   address: string
   /** Its default signatures, `null` for none. */
   newSignatureId?: string | null
   replySignatureId?: string | null
-}
-
-/** Value of the None choice in the signature picker. */
-const NO_SIGNATURE = 'none'
-
-/** FNV-1a of `text` as 8 hex digits: a picture's Content-ID, the same for the same picture. */
-function hashText(text: string): string {
-  let hash = 0x811c9dc5
-  for (let i = 0; i < text.length; i++) {
-    hash ^= text.charCodeAt(i)
-    hash = Math.imul(hash, 0x01000193)
-  }
-  return (hash >>> 0).toString(16).padStart(8, '0')
 }
 
 export interface ComposeViewProps {
@@ -215,144 +194,6 @@ export interface ComposeHandle {
   /** The account the saved draft is in, if any: From can move it to another. */
   draftAccount: () => string | undefined
 }
-
-const SAVE_STATUS: Partial<Record<string, TranslationKey>> = {
-  saving: 'compose.draft.saving',
-  saved: 'compose.draft.saved',
-  failed: 'compose.draft.notSaved',
-}
-
-/**
- * Splits a comma-or-newline-separated address field into a trimmed, non-empty list. A comma inside a
- * quoted name ("Doe, Alice" <alice@example.com>) or inside angle brackets doesn't split. Entries are
- * kept as typed, even unparseable ones, so the server refuses a bad recipient rather than it vanishing.
- */
-function parseAddressList(value: string): string[] {
-  const out: string[] = []
-  let current = ''
-  let quoted = false
-  let angled = false
-  for (let i = 0; i < value.length; i++) {
-    const char = value[i]!
-    if (quoted && char === '\\' && i + 1 < value.length) {
-      current += char + value[++i]
-      continue
-    }
-    if (char === '"') quoted = !quoted
-    else if (!quoted && char === '<') angled = true
-    else if (!quoted && char === '>') angled = false
-    if (!quoted && !angled && (char === ',' || char === '\n')) {
-      out.push(current)
-      current = ''
-      continue
-    }
-    current += char
-  }
-  out.push(current)
-  return out.map((address) => address.trim()).filter((address) => address.length > 0)
-}
-
-const initialFormState = {
-  to: '',
-  cc: '',
-  bcc: '',
-  subject: '',
-  body: '',
-}
-
-function formatFileSize(t: Translate, bytes: number): string {
-  // In the language's own digits, without grouping ("1000 B") and with one decimal always ("2.0 KB").
-  if (bytes < 1024) return t('compose.size.bytes', { size: new Intl.NumberFormat(getLanguage(), { useGrouping: false }).format(bytes) })
-  const oneDecimal = new Intl.NumberFormat(getLanguage(), { minimumFractionDigits: 1, maximumFractionDigits: 1 })
-  if (bytes < 1024 * 1024) return t('compose.size.kilobytes', { size: oneDecimal.format(bytes / 1024) })
-  return t('compose.size.megabytes', { size: oneDecimal.format(bytes / (1024 * 1024)) })
-}
-
-/** Picks a file-type icon from a `File`'s MIME type/extension for the staged-attachment
- * cards below — a quick visual sort (image vs archive vs document) beats the same flat
- * paperclip glyph repeated for every attachment. */
-function fileIcon(file: File) {
-  const type = file.type
-  const name = file.name.toLowerCase()
-  if (type.startsWith('image/')) return ImageIcon
-  if (type.includes('zip') || type.includes('tar') || type.includes('compressed') || /\.(zip|rar|7z|tar|gz)$/.test(name))
-    return FileArchiveIcon
-  if (type.startsWith('text/') || type === 'application/pdf' || /\.(pdf|doc|docx|txt|md)$/.test(name))
-    return FileTextIcon
-  return FileIcon
-}
-
-/** "Not delivered to {a}, {b}, {c} +{n}": the first three refused addresses, no reasons. */
-function notDeliveredText(t: Translate, rejected: Record<string, string>): string {
-  const addresses = Object.keys(rejected)
-  const rest = addresses.length - 3
-  const first = addresses.slice(0, 3).join(', ')
-  return rest > 0
-    ? t('compose.status.notDeliveredMore', { addresses: first, more: rest })
-    : t('compose.status.notDelivered', { addresses: first })
-}
-
-/** The bottom message for a send failure, or `null` when it stays inline in compose. */
-function sendErrorText(t: Translate, error: ApiError): string | null {
-  switch (error.code) {
-    case 'send_rejected':
-    case 'invalid_request':
-      return null
-    case 'imap_unavailable':
-      return t('compose.error.serverUnreachable')
-    case 'reauth_required':
-      return t('compose.error.passwordChanged')
-    case 'smtp_not_configured':
-      return t('compose.error.noOutgoingServer')
-    default:
-      return error.message
-  }
-}
-
-/** The starting formatted body: an empty line, the signature, then the quote (or the
- * reply's plain-text quote); a reopened draft starts from its own body. */
-function initialHtml(initialValues: ComposeInitialValues | undefined, body: string, signature: string): string {
-  if (initialValues?.html !== undefined) return initialValues.html
-  const sig = signature ? `<div class="${SIGNATURE_CLASS}">${signature}</div>` : ''
-  if (initialValues?.quote) {
-    return `<p></p>${sig}${plainToHtml(initialValues.quote.header)}<div ${QUOTE_PLACEHOLDER_ATTR}></div>`
-  }
-  if (!sig) return plainToHtml(body)
-  return body.trim() === '' ? `<p></p>${sig}` : `<p></p>${sig}${plainToHtml(body)}`
-}
-
-/** `body` with the plain-text signature `before` swapped for `after`, when it is there as
- * inserted (unedited); `force` adds `after` at the top when `before` isn't found. */
-function swapPlainSignature(body: string, before: string, after: string, force = false): string {
-  const text = (html: string) => (html ? htmlToText(`<div class="${SIGNATURE_CLASS}">${html}</div>`) : '')
-  const old = text(before)
-  if (old && body.includes(old)) return body.replace(old, text(after))
-  if ((!old || force) && text(after)) return `\n\n${text(after)}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
-  return body
-}
-
-/** The starting plain-text body: the signature after `-- `, above the quote. */
-function initialPlainBody(initialValues: ComposeInitialValues | undefined, signature: string): string {
-  const body = initialValues?.body ?? ''
-  if (!signature || initialValues?.draft) return body
-  const text = htmlToText(`<div class="${SIGNATURE_CLASS}">${signature}</div>`)
-  return `\n\n${text}${body.startsWith('\n') ? body : body ? `\n\n${body}` : ''}`
-}
-
-function initialForm(initialValues: ComposeInitialValues | undefined) {
-  return {
-    ...initialFormState,
-    to: initialValues?.to ?? initialFormState.to,
-    cc: initialValues?.cc ?? initialFormState.cc,
-    bcc: initialValues?.bcc ?? initialFormState.bcc,
-    subject: initialValues?.subject ?? initialFormState.subject,
-    body: initialValues?.body ?? initialFormState.body,
-  }
-}
-
-/** One header row: label, field, actions, and a hairline below. */
-const HEADER_ROW = 'flex min-h-10 items-center gap-3 border-b px-3 py-1 transition-colors focus-within:bg-muted/30'
-const HEADER_LABEL = 'w-14 shrink-0 text-xs text-muted-foreground'
 
 export function ComposeView({
   accountId,
@@ -543,7 +384,7 @@ export function ComposeView({
       if (result.sentCopy === 'failed' || result.sentCopyError !== undefined) {
         notify({ tone: 'warning', text: t('compose.status.sentNoCopy'), startedAt })
       } else if (result.draftRemoved === false) {
-        // specs/021: the send carried the saved draft, which is still in Drafts.
+        // The send carried the saved draft, which is still in Drafts.
         notify({ tone: 'warning', text: t('compose.status.sentDraftKept'), startedAt })
       } else {
         notify({ tone: 'success', text: t('compose.status.sent'), startedAt })
@@ -679,7 +520,7 @@ export function ComposeView({
     onClose()
   }
 
-  /** Discard: closes and removes the saved draft, if any (specs/021 US3-3). With
+  /** Discard: closes and removes the saved draft, if any. With
    * `onDiscard`, App deletes it only once its Undo has passed. */
   async function handleDiscard() {
     const saving = autosave.pending()

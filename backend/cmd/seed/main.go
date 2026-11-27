@@ -581,8 +581,8 @@ func msgRoadmapQuestion(now time.Time) []byte {
 	)
 }
 
-// msgDraftBudget is an unfinished draft (specs/009-drafts-backend
-// quickstart scenario 5), shaped like the drafts Imapio itself stores: a
+// msgDraftBudget is an unfinished draft, shaped like the drafts Imapio
+// itself stores: a
 // Bcc header and a Message-Id, flagged \Draft \Seen by the caller.
 func msgDraftBudget(now time.Time) []byte {
 	return []byte(

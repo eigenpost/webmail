@@ -11,9 +11,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
 type env struct {
@@ -249,7 +249,7 @@ func TestHub_InboxCountsWhileAnotherFolderIsOpen(t *testing.T) {
 	}
 }
 
-// --- US5: changes made elsewhere ---
+// --- Changes made elsewhere ---
 
 func TestHub_RemovedFromOutside(t *testing.T) {
 	e := newEnv(t)
@@ -358,7 +358,7 @@ func TestHub_FolderGone(t *testing.T) {
 	}
 }
 
-// --- US6: recovery ---
+// --- Recovery ---
 
 func TestHub_ReplaysMissedEvents(t *testing.T) {
 	e := newEnv(t)
@@ -474,7 +474,7 @@ func TestHub_DelayedIdleServerIsCheckedOften(t *testing.T) {
 	}
 }
 
-// --- specs/011 R7: watch capacity and lifecycle ---
+// --- Watch capacity and lifecycle ---
 
 // ended waits for sub's channel to close, skipping events.
 func ended(t *testing.T, sub *Subscription) {
@@ -621,7 +621,7 @@ func TestHub_QuickFolderSwitchesLeaveRoom(t *testing.T) {
 }
 
 // TestHub_LogoutStopsWatch: logout ends the user's watches and their
-// streams, and nothing reconnects (specs/011 B13).
+// streams, and nothing reconnects.
 func TestHub_LogoutStopsWatch(t *testing.T) {
 	e := newEnv(t)
 	sub := e.subscribe(t, "Work", "") // a non-inbox folder also runs the inbox poller
@@ -670,7 +670,7 @@ func TestHub_AccountRemovalStopsWatch(t *testing.T) {
 
 // TestHub_CredentialUpdateNeverUsesOldCredentials: after the password
 // changes, neither the closed watch nor a restarted one logs in with the
-// old one, so the account is never marked needs_update (specs/011 B13).
+// old one, so the account is never marked needs_update.
 func TestHub_CredentialUpdateNeverUsesOldCredentials(t *testing.T) {
 	var current atomic.Value
 	current.Store("p")
@@ -736,7 +736,7 @@ func waitUntil(cond func() bool) bool {
 	return true
 }
 
-// --- specs/013: server state ---
+// --- Server state ---
 
 // serverEvent waits for sub's next "server" event, skipping the others,
 // and checks it carries no id.

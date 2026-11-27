@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/live"
 )
 
 // LiveEvents opens live-update subscriptions (live.Hub).
@@ -42,8 +42,8 @@ type eventsHandler struct {
 	now       func() time.Time
 }
 
-// NewEventsHandler serves GET /api/v1/accounts/{accountID}/events?folder=
-// (specs/010 contracts/live-events.md): a text/event-stream of the open
+// NewEventsHandler serves GET /api/v1/accounts/{accountID}/events?folder=:
+// a text/event-stream of the open
 // folder's changes. events is nil when live updates are off
 // (IMAPIO_IMAP_POOL=off); the endpoint then answers 404
 // unsupported_extension and the client refreshes by hand.

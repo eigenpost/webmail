@@ -11,7 +11,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // testSieveConfig returns a SieveConfig pointed at addr ("host:port"),
@@ -225,7 +225,7 @@ func goroutineCountSettled(t *testing.T) int {
 	return last
 }
 
-// TestConnect_HostileGreeting proves the B1 fix: a server-supplied literal
+// TestConnect_HostileGreeting: a server-supplied literal
 // length or line length beyond the caps makes connect() return an error
 // instead of allocating the claimed size (which used to crash the whole
 // process with a makeslice panic or a fatal out-of-memory), while a literal

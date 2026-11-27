@@ -10,8 +10,8 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/live"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/live"
 )
 
 // fakeNotifications hands out one notification stream fed by events.
@@ -44,7 +44,7 @@ func (f *fakeNotifications) user() string {
 // lasts for ttl.
 func notificationsBehindToken(t *testing.T, events NotificationEvents, heartbeat, ttl time.Duration) (http.Handler, string) {
 	t.Helper()
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -82,7 +82,7 @@ func openNotifications(t *testing.T, h http.Handler, token string) (*http.Respon
 }
 
 func TestNotifications_Refused(t *testing.T) {
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
 		t.Fatal(err)
 	}

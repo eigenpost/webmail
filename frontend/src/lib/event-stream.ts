@@ -146,7 +146,7 @@ export interface LiveFolderConnectionOptions {
 }
 
 /** Reconnect delays: 1, 2, 4, 8 s, then 10 s (the server restarts watches within
- * 10 s too, so a recovery stays within SC-010's 30 s). */
+ * 10 s too, so a recovery stays within 30 s). */
 export const RECONNECT_DELAYS_MS = [1000, 2000, 4000, 8000, 10000]
 /** A tab hidden this long stops streaming until it is shown again. */
 export const HIDDEN_PAUSE_MS = 5 * 60 * 1000

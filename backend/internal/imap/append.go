@@ -10,8 +10,7 @@ import (
 )
 
 // appendMessage APPENDs raw (a complete RFC 5322 message) to folder with
-// flags, and returns the new message's UID (specs/009-drafts-backend
-// research.md §3):
+// flags, and returns the new message's UID:
 //
 //   - from the APPENDUID response code when the server supports UIDPLUS (or
 //     IMAP4rev2), otherwise

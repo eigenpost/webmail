@@ -1,5 +1,5 @@
 /**
- * A message's trailing quoted history (specs/022 research R5): the quote a reply carries
+ * A message's trailing quoted history: the quote a reply carries
  * of the conversation before it, so a card can hide it when that history is already in
  * the conversation. Found by structure, never by comparing text: in HTML the last
  * `div.gmail_quote`, Outlook's `#divRplyFwdMsg` and what follows it, or the last cited

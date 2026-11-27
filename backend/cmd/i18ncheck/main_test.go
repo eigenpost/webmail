@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/i18n"
+	"github.com/imapio/webmail/backend/internal/i18n"
 )
 
 // TestShippedLanguagesPass runs the same check as the command over the

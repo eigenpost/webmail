@@ -9,9 +9,10 @@ import (
 	"os"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/discovery"
-	"github.com/imapio/imapio/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 const inviteUsage = `usage:
@@ -47,7 +48,12 @@ func runInviteCommand(args []string, stdout, stderr io.Writer) int {
 	}
 	resolver := discovery.New(cfg, discovery.WithLogger(logger))
 	dialFor := dialPolicy(cfg, discovery.NewSafeDialer(nil).DialContext)
-	pool, service, _, _, _, ok := setupAuth(logger, resolver, accountAccessOptions(cfg, dialFor, logger)...)
+	keyring, err := secrets.FromEnv()
+	if err != nil {
+		fmt.Fprintf(stderr, "could not load the keyset: %v\n", err)
+		return 1
+	}
+	pool, service, _, _, _, ok := setupAuth(logger, keyring, resolver, accountAccessOptions(cfg, dialFor, logger)...)
 	if !ok {
 		fmt.Fprintln(stderr, "could not reach the database (IMAPIO_DATABASE_URL, IMAPIO_MASTER_KEY)")
 		return 1

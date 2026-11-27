@@ -1,5 +1,5 @@
 /**
- * The contacts button at the end of a To, Cc or Bcc row (specs/028): search, tick several, Add.
+ * The contacts button at the end of a To, Cc or Bcc row: search, tick several, Add.
  * People already in the field show ticked and can't be added twice.
  */
 import { useId, useMemo, useState } from 'react'

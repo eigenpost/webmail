@@ -8,10 +8,10 @@ import (
 	"net/netip"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/discovery"
-	"github.com/imapio/imapio/backend/internal/mailadmin"
-	"github.com/imapio/imapio/backend/internal/mailadmin/stalwarttest"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/mailadmin/stalwarttest"
 )
 
 // The whole path on a real server: the current password checked over IMAP, the

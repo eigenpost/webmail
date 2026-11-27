@@ -168,7 +168,7 @@ describe('AccountSettingsSection', () => {
     await waitFor(() => expect(setActiveAccountId).toHaveBeenCalledWith('acct-1'))
   })
 
-  it('Remove asks first (specs/023): "Remove <address>?", and Cancel removes nothing', async () => {
+  it('Remove asks first: "Remove <address>?", and Cancel removes nothing', async () => {
     mockedUseAccounts.mockReturnValue(makeAccountsResult({ data: twoAccounts }))
     mockedUseSession.mockReturnValue(makeSessionResult({ activeAccountId: 'acct-1' }))
 
@@ -282,7 +282,7 @@ function renderWithLocation(path: string) {
   )
 }
 
-describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
+describe('AccountSettingsSection rows in the URL', () => {
   beforeEach(() => {
     vi.mocked(removeAccount).mockReset()
     mockedUseAccounts.mockReturnValue(makeAccountsResult({ data: twoAccounts }))
@@ -360,7 +360,7 @@ describe('AccountSettingsSection rows in the URL (specs/020 R10)', () => {
   })
 })
 
-describe('AccountSettingsSection signature defaults (spec 021)', () => {
+describe('AccountSettingsSection signature defaults', () => {
   const signatures = [
     { id: 's-full', name: 'Full', html: '<p>Alice Example</p>', updatedAt: '2026-10-27T10:00:00Z' },
     { id: 's-short', name: 'Short', html: '<p>A.</p>', updatedAt: '2026-10-27T10:00:00Z' },

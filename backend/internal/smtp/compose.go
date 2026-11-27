@@ -15,7 +15,7 @@ import (
 
 // defaultMaxMessageBytes caps the composed message Send delivers and
 // ComposeStored stores. It is the same 35 MiB as the API's compose request
-// cap (internal/api maxComposeRequestBytes, specs/009 research.md §8); that
+// cap (internal/api maxComposeRequestBytes); that
 // constant is unexported and api imports this package, so the value is
 // repeated here.
 const defaultMaxMessageBytes = 35 << 20
@@ -98,14 +98,13 @@ func (b *boundedBuffer) relabelEightBit(start, end int) error {
 	return nil
 }
 
-// composeMIME turns msg into a complete RFC 5322/MIME message, per S013 and
-// research.md §10 / data-model.md's OutgoingMessage notes:
+// composeMIME turns msg into a complete RFC 5322/MIME message:
 //
 //   - The whole message is composed (attachment content read and encoded)
 //     before Send issues any SMTP command, so invalid input -- e.g. bad
 //     base64 behind an Attachment.Content reader -- fails the send before
-//     MAIL FROM instead of truncating a message mid-DATA (specs/011
-//     research.md R2, B6). Any compose failure is an *ErrInvalidMessage.
+//     MAIL FROM instead of truncating a message mid-DATA. Any compose
+//     failure is an *ErrInvalidMessage.
 //   - Principle I: holding the message in memory is acceptable here only
 //     because it is size-bounded by maxMessageBytes; exceeding it is an
 //     *ErrInvalidMessage too. Attachment content is still read in chunks.
@@ -116,8 +115,8 @@ func (b *boundedBuffer) relabelEightBit(start, end int) error {
 //   - Both TextBody and HTMLBody present composes a multipart/alternative
 //     message; only one present composes a single non-multipart part.
 //
-// composeMIME itself performs no OutgoingMessage validation (S016's concern,
-// enforced by Send before composeMIME is ever called) — an otherwise-odd but
+// composeMIME itself performs no OutgoingMessage validation (Send's
+// validate does that before composeMIME is ever called) — an otherwise-odd but
 // not-invalid message (e.g. no Subject) composes without error.
 func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 	rcpt, err := parseRecipients(msg)
@@ -148,7 +147,7 @@ func composeMIME(msg OutgoingMessage) (io.Reader, []string, error) {
 // than delivering it. It differs from composeMIME in three ways:
 //
 //   - the Bcc header IS written, so a resumed draft keeps its Bcc and the
-//     sender's Sent copy records who it went to (FR-014; delivered mail
+//     sender's Sent copy records who it went to (delivered mail
 //     never carries it);
 //   - messageID and date are fixed by the caller, so a Sent copy matches the
 //     delivered message exactly;
@@ -320,7 +319,7 @@ func writeMessage(w *boundedBuffer, header mail.Header, msg OutgoingMessage) err
 
 	switch {
 	case msg.TextBody == "" && msg.HTMLBody == "":
-		// Attachments only (a forward as attachment, specs/018 US4): no
+		// Attachments only (a forward as attachment): no
 		// empty body part, just the attachments in the multipart/mixed.
 	case hasBoth:
 		iw, err := mw.CreateInline()

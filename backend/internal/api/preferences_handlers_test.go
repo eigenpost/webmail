@@ -12,7 +12,7 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
 // memPreferences is an in-memory PreferencesStore with the Store
@@ -86,11 +86,11 @@ func (failingPreferences) PatchPreferences(ctx context.Context, userID string, p
 
 // preferencesServer mounts the routes as cmd/server/main.go does, behind
 // RequireAccessToken, and returns a request helper for a token.
-func preferencesServer(t *testing.T, store PreferencesStore) (*auth.Encryptor, func(token, method, body string) *httptest.ResponseRecorder) {
+func preferencesServer(t *testing.T, store PreferencesStore) (*auth.TokenSigner, func(token, method, body string) *httptest.ResponseRecorder) {
 	t.Helper()
-	enc, err := auth.NewEncryptor(middlewareTestKey(t))
+	enc, err := auth.NewTokenSigner(middlewareTestKey(t))
 	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
+		t.Fatalf("NewTokenSigner: %v", err)
 	}
 	h := RequireAccessToken(enc, AccessCheck{})(NewPreferencesHandlers(store))
 	mux := http.NewServeMux()
@@ -209,7 +209,7 @@ func TestPreferences_ContractVectors(t *testing.T) {
 		{name: "bad compose format", patch: `{"composeFormat":"html"}`, status: 400, wantField: "composeFormat"},
 		{name: "conversations", patch: `{"conversations":false}`, status: 200, want: `{"conversations":false}`},
 		{name: "bad conversations", patch: `{"conversations":"yes"}`, status: 400, wantField: "conversations"},
-		// The folder order rows (specs/031 contracts/quality-of-life.md §4).
+		// The folder order rows of the contract's vectors.
 		{name: "folder order", patch: `{"folderOrder:a1":["Work","Bills"]}`, status: 200, want: `{"folderOrder:a1":["Work","Bills"]}`},
 		{name: "folder order empty", patch: `{"folderOrder:a1":[]}`, status: 200, want: `{"folderOrder:a1":[]}`},
 		{name: "folder order removed", stored: `{"folderOrder:a1":["Work"]}`, patch: `{"folderOrder:a1":null}`, status: 200, want: `{}`},

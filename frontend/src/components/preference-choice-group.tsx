@@ -1,6 +1,6 @@
 /**
- * One option as a segmented set of toggle buttons (`aria-pressed`) inside a labelled group
- * (spec 020 R7, R11, R14). `PreferenceChoiceGroup` binds it to a preference: every change goes
+ * One option as a segmented set of toggle buttons (`aria-pressed`) inside a labelled group.
+ * `PreferenceChoiceGroup` binds it to a preference: every change goes
  * through `usePreferences()`, which applies it at once and saves it in the background.
  * Booleans use On · Off (`ON_OFF` in lib/preference-choices.ts). `ChoiceGroup` is the same
  * control unbound, for an option whose change needs more than a save (new-mail notifications ask

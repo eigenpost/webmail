@@ -7,8 +7,8 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // SieveRetryInterval is how often, at most, Sieve discovery runs for one
@@ -31,8 +31,8 @@ type SieveSettingsStore interface {
 	SetMailAccountSieve(ctx context.Context, ownerUserID, accountID string, account MailAccount) error
 }
 
-// SieveFinder fills in the Sieve settings of accounts that have none
-// (specs/023 R1): at sign-in, when an account is added, and on its first
+// SieveFinder fills in the Sieve settings of accounts that have none:
+// at sign-in, when an account is added, and on its first
 // Sieve request. Each account is tried at most once per SieveRetryInterval.
 // Found settings store no username or secret of their own: they log in with
 // the account's current IMAP login, so a password update covers both. It is
@@ -59,13 +59,14 @@ func HasSieve(a MailAccount) bool {
 	return a.SieveHost != nil
 }
 
-// SieveLogin returns the username and encrypted secret account's Sieve server
-// takes: its own when both are stored, else the IMAP login.
-func SieveLogin(a MailAccount) (string, []byte) {
+// SieveLogin returns the username and sealed secret account's Sieve server
+// takes, with the associated data that opens it: its own when both are
+// stored, else the IMAP login.
+func SieveLogin(a MailAccount) (username string, sealed, ad []byte) {
 	if a.SieveUsername != nil && a.SieveSecretEncrypted != nil {
-		return *a.SieveUsername, a.SieveSecretEncrypted
+		return *a.SieveUsername, a.SieveSecretEncrypted, SieveSecretColumn.AD(a.ID)
 	}
-	return a.IMAPUsername, a.IMAPSecretEncrypted
+	return a.IMAPUsername, a.IMAPSecretEncrypted, IMAPSecretColumn.AD(a.ID)
 }
 
 // Fill returns account with Sieve settings and true: as stored, or found

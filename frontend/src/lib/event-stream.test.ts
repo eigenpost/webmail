@@ -253,7 +253,7 @@ describe('connectLiveFolder', () => {
     expect(opened).toHaveLength(2)
     expect(opened[1]!.lastEventId).toBe('12')
   })
-  describe('Imapio health (013)', () => {
+  describe('Imapio health', () => {
     let down: boolean[]
     let onLine: ReturnType<typeof vi.spyOn>
 

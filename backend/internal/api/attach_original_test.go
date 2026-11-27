@@ -17,10 +17,10 @@ import (
 	"github.com/emersion/go-message/mail"
 	gosmtp "github.com/emersion/go-smtp"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // attachedOriginal is INBOX uid 42's stored message (UIDVALIDITY 7): CRLF
@@ -182,7 +182,7 @@ func (s *captureSession) Data(r io.Reader) error {
 func (s *captureSession) Reset()        {}
 func (s *captureSession) Logout() error { return nil }
 
-// TestSendMessage_AttachOriginal covers specs/018 T004 on send, through
+// TestSendMessage_AttachOriginal covers forward as attachment on send, through
 // imaptest and a real SMTP exchange: the delivered message and its Sent
 // copy carry the original byte for byte, and a stale or missing original
 // stops the send before any SMTP command.

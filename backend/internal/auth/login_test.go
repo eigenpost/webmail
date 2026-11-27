@@ -9,11 +9,11 @@ import (
 	"sync"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/discovery"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/sieve"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/discovery"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // fakeServers is what fakeResolver returns for a domain.
@@ -152,23 +152,30 @@ func newLoginService(t *testing.T, res *fakeResolver) (*service, *fakeStore, *re
 	return svc, fs, conn
 }
 
-// legacyUser stores a User created before spec 016: a primary account with
+// legacyUser stores a User created before sign-in by address: a primary account with
 // the given IMAP settings, optional SMTP, and no sign-in address unless addr
 // is set.
 func legacyUser(t *testing.T, svc *service, fs *fakeStore, imapHost, username, addr string, withSMTP bool) User {
 	t.Helper()
-	secret, err := svc.encryptor.Encrypt([]byte("hunter2"))
+	id, err := NewRowID()
 	if err != nil {
-		t.Fatalf("Encrypt: %v", err)
+		t.Fatal(err)
+	}
+	secret, err := svc.keys.Seal([]byte("hunter2"), IMAPSecretColumn.AD(id))
+	if err != nil {
+		t.Fatalf("Seal: %v", err)
 	}
 	account := MailAccount{
+		ID:       id,
 		IMAPHost: imapHost, IMAPPort: 993, IMAPTLSMode: imap.TLSModeTLS, IMAPUsername: username,
 		IMAPSecretEncrypted: secret,
 	}
 	if withSMTP {
 		host, port, mode, user := "out.example.org", 587, imap.TLSModeStartTLS, username
 		account.SMTPHost, account.SMTPPort, account.SMTPTLSMode, account.SMTPUsername = &host, &port, &mode, &user
-		account.SMTPSecretEncrypted = secret
+		if account.SMTPSecretEncrypted, err = svc.keys.Seal([]byte("hunter2"), SMTPSecretColumn.AD(id)); err != nil {
+			t.Fatalf("Seal: %v", err)
+		}
 	}
 	u, _, err := fs.CreateUserWithPrimaryAccount(context.Background(), account)
 	if err != nil {
@@ -239,7 +246,7 @@ func TestLogin_NewUserGetsIMAPAndSMTPAndAddress(t *testing.T) {
 	if s := smtpOf(primary); s != "smtp.example.com:465/tls as alice@example.com" {
 		t.Errorf("stored SMTP = %q, want the resolved SMTP server", s)
 	}
-	if got := decryptSecret(t, svc, primary.SMTPSecretEncrypted); got != "hunter2" {
+	if got := decryptSecret(t, svc, primary.SMTPSecretEncrypted, SMTPSecretColumn.AD(primary.ID)); got != "hunter2" {
 		t.Errorf("SMTP secret = %q, want the sign-in password", got)
 	}
 	if a := signInAddressOf(t, fs, result.Session.UserID); a != "alice@example.com" {
@@ -336,7 +343,7 @@ func TestLogin_ConfiguredEntryOverridesStoredSettings(t *testing.T) {
 			if s := smtpOf(primary); s != "mail.example.net:587/starttls as alice" {
 				t.Errorf("stored SMTP = %q, want the configured server", s)
 			}
-			if got := decryptSecret(t, svc, primary.SMTPSecretEncrypted); got != "hunter2" {
+			if got := decryptSecret(t, svc, primary.SMTPSecretEncrypted, SMTPSecretColumn.AD(primary.ID)); got != "hunter2" {
 				t.Errorf("SMTP secret = %q, want the sign-in password", got)
 			}
 			if a := signInAddressOf(t, fs, alice.ID); a != "alice@example.com" {
@@ -398,7 +405,7 @@ func TestLogin_DefaultServerDoesNotOverride(t *testing.T) {
 			if s := smtpOf(primary); s != tt.wantSMTP {
 				t.Errorf("stored SMTP = %q, want %q", s, tt.wantSMTP)
 			}
-			if got := decryptSecret(t, svc, primary.SMTPSecretEncrypted); got != "hunter2" {
+			if got := decryptSecret(t, svc, primary.SMTPSecretEncrypted, SMTPSecretColumn.AD(primary.ID)); got != "hunter2" {
 				t.Errorf("SMTP secret = %q", got)
 			}
 		})

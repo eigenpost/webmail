@@ -1,6 +1,5 @@
 /**
- * The Delete all / Empty confirm itself (specs/023 contracts/ui.md "Delete all and Empty",
- * contracts/notices.md). Its three entry points are tested where they live: the list header
+ * The Delete all / Empty confirm itself. Its three entry points are tested where they live: the list header
  * and the select-all prompt in `message-list.test.tsx`, Settings → Folders in
  * `folder-settings-section.test.tsx`.
  */

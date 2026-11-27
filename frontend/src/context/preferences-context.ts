@@ -1,5 +1,5 @@
 /**
- * The person's preferences (spec 020 FR-001, research R2). `PreferencesProvider`
+ * The person's preferences. `PreferencesProvider`
  * (preferences-provider.tsx) holds them: this device's copy at once, the server's
  * document after sign-in, changes saved in the background.
  */

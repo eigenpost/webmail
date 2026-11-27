@@ -1,7 +1,7 @@
 /**
- * The quoted original as one atomic editor block (specs/021 research R3): an HTML one shown
- * in a sandboxed frame with the reading pane's sanitizer and CSP, a plain-text one as text
- * (specs/022); either starts folded behind `•••` and is removed whole by its button or
+ * The quoted original as one atomic editor block: an HTML one shown
+ * in a sandboxed frame with the reading pane's sanitizer and CSP, a plain-text one as text;
+ * either starts folded behind `•••` and is removed whole by its button or
  * Backspace/Delete when selected. The frame has the editor's origin but no scripts
  * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and the editor can
  * measure it: it grows with its content up to half of the compose's scrolling body (60% of

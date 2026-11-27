@@ -18,8 +18,8 @@ import (
 
 	"github.com/emersion/go-message/mail"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // fullDraftJSON is a draft request body exercising every DraftInput field.
@@ -265,7 +265,7 @@ func TestDeleteDraftHandler(t *testing.T) {
 	}
 }
 
-// TestDraftRoundTrip covers User Story 3: a draft
+// TestDraftRoundTrip: a draft
 // saved through POST /drafts comes back through the existing whole-message
 // body-part route with every field intact, Bcc included.
 func TestDraftRoundTrip(t *testing.T) {

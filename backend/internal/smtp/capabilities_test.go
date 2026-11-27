@@ -7,20 +7,14 @@ import (
 	"time"
 )
 
-// This file targets the existing Sender.Capabilities method
-// (Client.Capabilities in backend/internal/smtp/send.go, currently a stub
-// per S015's task description), which S015 is expected to flesh out in
-// backend/internal/smtp/capabilities.go into a real implementation caching
-// the ESMTP extension set observed during EHLO, e.g.:
+// This file targets Sender.Capabilities (Client.Capabilities, implemented
+// in backend/internal/smtp/capabilities.go), which reports the ESMTP
+// extension set observed during EHLO, e.g.:
 //
 //	map[string]bool{"8BITMIME": true, "AUTH": true, ...}
 //
 // mirroring internal/imap.Engine.Capabilities (per sender.go's doc comment).
-// No new exported symbol is introduced by this test file — Capabilities is
-// already part of the Sender interface (sender.go) and already has a stub
-// method on *Client (send.go) that fails at runtime (not compile time) until
-// S015 lands, so this file's assertions are expected to fail via
-// t.Fatalf-on-error rather than a build error.
+// Capabilities is part of the Sender interface (sender.go).
 
 // TestCapabilities_ReportsESMTPExtensions proves that Capabilities reflects
 // the extension set the fake server actually advertises in its EHLO

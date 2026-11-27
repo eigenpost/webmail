@@ -8,8 +8,8 @@
  * creating a new account.
  *
  * On `422 invalid_account` or `404 not_found`, the dialog surfaces a clear error and
- * stays open (FR-015: "MUST leave the account flagged if the corrected details still
- * fail live verification") — it does not close, and the caller's flag remains until a
+ * stays open (the account stays flagged while the corrected details still fail live
+ * verification) — it does not close, and the caller's flag remains until a
  * successful submission. A successful update closes the dialog and reports
  * "Connection details saved" in the bottom message.
  *
@@ -146,7 +146,7 @@ export function CredentialUpdateDialog({
       notify({ tone: 'success', text: t('auth.credentials.saved'), startedAt })
     } catch (err) {
       if (err instanceof ApiError) {
-        // FR-015: a clear error, and the account remains flagged — this dialog stays
+        // A clear error, and the account remains flagged — this dialog stays
         // open (no handleOpenChange(false) call) regardless of error code.
         setErrorMessage(err.message || t('auth.credentials.notVerified'))
       } else {

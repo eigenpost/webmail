@@ -38,12 +38,12 @@ func one(field, op, value string, actions ...Action) Rule {
 // contract, line for line, CRLF-ended.
 func TestRulesBlock_Vectors(t *testing.T) {
 	anyOf := Rule{ID: "r5", On: true, Match: MatchAny, Conditions: []Condition{
-		{Field: FieldFrom, Op: OpIs, Value: "a@x.org"},
-		{Field: FieldFrom, Op: OpIs, Value: "b@x.org"},
+		{Field: FieldFrom, Op: OpIs, Value: "a@example.org"},
+		{Field: FieldFrom, Op: OpIs, Value: "b@example.org"},
 	}, Actions: []Action{{Type: ActionDelete}}}
 	anyOfOff := anyOf
 	anyOfOff.On = false
-	const anyOfIf = `if anyof (address :all :comparator "i;unicode-casemap" :is "from" "a@x.org", address :all :comparator "i;unicode-casemap" :is "from" "b@x.org") {`
+	const anyOfIf = `if anyof (address :all :comparator "i;unicode-casemap" :is "from" "a@example.org", address :all :comparator "i;unicode-casemap" :is "from" "b@example.org") {`
 
 	tests := []struct {
 		name string

@@ -8,8 +8,8 @@ import (
 	"time"
 )
 
-// TestPermanentFlags covers Engine.PermanentFlags (specs/018 research.md
-// R2): the list comes from a fresh SELECT, so a change on the server shows
+// TestPermanentFlags covers Engine.PermanentFlags: the list comes from a
+// fresh SELECT, so a change on the server shows
 // on the next call even with the folder still selected.
 func TestPermanentFlags(t *testing.T) {
 	folders := []fakeFolder{

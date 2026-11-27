@@ -9,12 +9,12 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // originalSource is the checked original of a forward as attachment
-// (specs/018 contracts/reply-forward.md "attachOriginal", research.md R5).
+// (the request's "attachOriginal").
 // Each attachment it hands out streams the message from IMAP
 // (FetchBodyPart "-") straight into the composed message, so the API layer
 // never holds it: a send composes it twice (delivery, then the Sent copy)

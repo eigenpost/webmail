@@ -5,11 +5,11 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // prober watches one account's mail server health while the account has at
-// least one watch (specs/013 research.md R2–R3, data-model.md "Prober"):
+// least one watch:
 //
 //   - every ProbeInterval it asks the pool to probe the account (a NOOP);
 //     the pool updates the account's health from the result;

@@ -1,6 +1,5 @@
 /**
- * Sanitizes a mail's HTML for the reading pane's sandboxed frame (spec 017, research
- * R3). Two layers: this sanitizer moves every remote reference aside and removes what
+ * Sanitizes a mail's HTML for the reading pane's sandboxed frame. Two layers: this sanitizer moves every remote reference aside and removes what
  * could run, submit or navigate; `buildCsp` then stops anything it missed from loading.
  *
  * Remote references (`http:`, `https:`, `//host`) in resource attributes, inline
@@ -601,8 +600,8 @@ export function buildMailDocument(
 }
 
 /**
- * A quoted original as it goes into a sent reply or forward (specs/021 research R3,
- * contracts/ui.md "Outgoing quote vectors"): sanitized like any mail, but with remote
+ * A quoted original as it goes into a sent reply or forward (the contract's outgoing
+ * quote vectors pin it): sanitized like any mail, but with remote
  * and `cid:` references kept, so the recipient sees what the sender sent, and only the
  * body's content: `<head>`, `<style>` and `<link>` are dropped so the original's CSS
  * can't restyle the reply around it. Inline `style` attributes stay.

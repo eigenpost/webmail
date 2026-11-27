@@ -1,6 +1,6 @@
 package main
 
-// Test mail for specs/017-safe-html-mail (research R7): HTML with remote
+// Test mail for safe HTML reading: HTML with remote
 // content, embedded cid: images, bodies in several character sets, hostile
 // HTML and a large attachment. Every remote URL points at example.com; the
 // app must never fetch any of them.

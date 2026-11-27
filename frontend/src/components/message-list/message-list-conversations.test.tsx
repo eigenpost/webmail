@@ -1,5 +1,4 @@
-/** The message list with conversations on (specs/022 contracts/ui.md "List",
- * contracts/conversations.md "Actions"). */
+/** The message list with conversations on: the rows, and actions on their members. */
 import { render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import type { ReactNode } from 'react'
 import { MemoryRouter } from 'react-router'
@@ -315,7 +314,7 @@ describe('MessageList with conversations', () => {
     expect(screen.getByText('3 messages moved')).toBeInTheDocument()
   })
 
-  describe('Spam (specs/023)', () => {
+  describe('Spam', () => {
     const withSpam: Folder[] = [
       ...folders,
       { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },

@@ -14,10 +14,12 @@ import { useOfflineReason } from '@/context/connection-context'
 import { useNotify } from '@/context/notify-context'
 import { useClock } from '@/hooks/use-clock'
 import { useScheduled } from '@/hooks/use-scheduled'
+import { useTimePassed } from '@/hooks/use-time-passed'
 import { useT, type TranslationKey } from '@/i18n'
 import { cancelScheduled, sendScheduledNow } from '@/lib/api'
 import type { Folder, ScheduledFailure, ScheduledItem } from '@/lib/api-types'
 import { formatSendTime } from '@/lib/format-date'
+import { readsAsSending } from '@/lib/schedule-times'
 import { loadCancelledDraft } from '@/lib/scheduled-draft'
 
 const FAILURE_TEXT: Record<ScheduledFailure, TranslationKey> = {
@@ -66,6 +68,7 @@ export function ScheduledBar({
     data?.folder === folder
       ? data.items.find((candidate) => candidate.uid === uid && (uidValidity === undefined || candidate.uidValidity === uidValidity))
       : undefined
+  const sendTimePassed = useTimePassed(item?.sendAt)
   // A message put in Scheduled by another mail app has no schedule; there is nothing to say.
   if (item === undefined) return null
 
@@ -74,7 +77,7 @@ export function ScheduledBar({
     ? item.failure === null
       ? t('reading.scheduled.notSent')
       : t('reading.scheduled.notSentReason', { reason: t(FAILURE_TEXT[item.failure]) })
-    : item.state === 'sending'
+    : readsAsSending(item.state, sendTimePassed)
       ? t('reading.scheduled.sending')
       : t('reading.scheduled.sends', { time: formatSendTime(item.sendAt, new Date(), undefined, clock) })
   // The server refuses all three while it is sending the message.

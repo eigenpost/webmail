@@ -1,8 +1,7 @@
 // Package pool keeps logged-in IMAP sessions open and lends them to
-// requests, so a request no longer pays for a connect and login
-// (specs/010-persistent-imap-connections).
+// requests, so a request no longer pays for a connect and login.
 //
-// Rules (research.md §2–§5, data-model.md "Pool"):
+// Rules:
 //
 //   - A Lease is one request's exclusive use of one session. Closing it
 //     returns the session to its account's slot, unless the session is no
@@ -17,7 +16,7 @@
 //     before it is lent, and replaced if the check fails. One stale idle
 //     session says nothing about the server; its replacement's connect
 //     decides.
-//   - Health (health.go, specs/013): each account is reachable or
+//   - Health (health.go): each account is reachable or
 //     unreachable. A connect or command the server did not answer marks it
 //     unreachable, which cancels its in-flight leases; any answer marks it
 //     reachable. While unreachable, Lease fails fast with a 502
@@ -48,7 +47,7 @@ import (
 	"sync"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // ErrClosed is returned by Lease after the pool was shut down.
@@ -694,7 +693,7 @@ func (p *Pool) debug(msg, accountID string, attrs ...any) {
 // account the pool hasn't lent a session for yet, or one already warming.
 // A request that would gain from several sessions (deferred previews) asks
 // for them here instead of opening them itself, so it never waits on a
-// login (specs/010 SC-003).
+// login.
 func (p *Pool) Warm(accountID string, n int) {
 	p.mu.Lock()
 	var sl *accountSlot

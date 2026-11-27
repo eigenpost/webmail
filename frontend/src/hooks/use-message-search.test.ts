@@ -144,7 +144,7 @@ describe('useMessageSearch', () => {
     expect(result.current.results).toEqual([])
     expect(searchMessages).toHaveBeenCalledTimes(1)
   })
-  // F24: the debounced query used to outlive a folder switch, so the old query ran
+  // The debounced query used to outlive a folder switch, so the old query ran
   // once in the new folder before the cleared input caught up.
   it('drops the debounced query when the folder changes, so it never runs in the new folder', async () => {
     vi.mocked(searchMessages).mockResolvedValue({ results })

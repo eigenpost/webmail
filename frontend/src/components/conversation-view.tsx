@@ -10,7 +10,7 @@
  *
  * An expanded card is one message as the single-message pane shows it (`message-content.tsx`):
  * its header, body and attachments, with Reply, Reply all, Forward and More of its own. A
- * card replying to another member hides its trailing quote behind `•••` (research R5). The
+ * card replying to another member hides its trailing quote behind `•••`. The
  * toolbar acts on the conversation (contracts/conversations.md "Actions"): Archive, Delete
  * and Move take the members in the folder read; read state and flags take them all.
  *
@@ -20,7 +20,6 @@
  * and actions wait for the members they apply to.
  */
 import {
-  Fragment,
   useCallback,
   useEffect,
   useEffectEvent,
@@ -33,21 +32,12 @@ import {
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
-  CopyIcon,
-  DownloadIcon,
   ExternalLinkIcon,
-  FileCodeIcon,
   FlagIcon,
   FlagOffIcon,
   FolderInputIcon,
-  ForwardIcon,
   MailIcon,
   MailOpenIcon,
-  MoreVerticalIcon,
-  PaperclipIcon,
-  PrinterIcon,
-  ReplyAllIcon,
-  ReplyIcon,
   ShieldAlertIcon,
   ShieldCheckIcon,
   Trash2Icon,
@@ -60,20 +50,13 @@ import {
   isUidValidityChangedResult,
   setMessageFlags,
 } from '@/lib/api'
-import type { ApiErrorCode, ConversationMember, Envelope, Folder, MessageRef, SpecialFolders } from '@/lib/api-types'
+import type { ApiErrorCode, ConversationMember, Envelope, Folder, SpecialFolders } from '@/lib/api-types'
 import type { ComposeInitialValues } from '@/components/compose-view'
-import { MessageHeader } from '@/components/message-header'
-import { MessageBody } from '@/components/message-content'
-import { ScheduledBar } from '@/components/scheduled-bar'
-import { useMessageContent } from '@/hooks/use-message-content'
 import type { MessageViewHandle } from '@/components/message-view'
-import { ActionItem, PaneToolbar, ToolbarIconButton } from '@/components/pane-toolbar'
+import { PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
-import { LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { LOCAL_MESSAGE_ACTIONS, paneCommand, type PaneAction } from '@/components/pane-action'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
-import { ActionMenu } from '@/components/action-menu'
-import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
-import { useCopyTo } from '@/hooks/use-copy-to'
 import type { ComposeMode } from '@/components/message-list/types'
 import { ConfirmDeleteDialog } from '@/components/message-list/bulk-actions'
 import {
@@ -90,137 +73,26 @@ import type { MoveKind } from '@/components/message-list/types'
 import { loadFailureCode } from '@/lib/load-failure'
 import { readConversation, saveConversation } from '@/lib/mail-cache/store'
 import { Button } from '@/components/ui/button'
-import {
-  DropdownMenu,
-  DropdownMenuContent,
-  DropdownMenuSeparator,
-  DropdownMenuTrigger,
-} from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
-import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { useNotify, useUndoKey, type NotifyInput } from '@/context/notify-context'
-import { useClock } from '@/hooks/use-clock'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
-import { useT, type Translate } from '@/i18n'
-import {
-  folderDisplayName,
-  folderIgnoresReadState,
-  folderRole,
-  inboxFolderName,
-  junkFolderName,
-} from '@/lib/folder-role'
-import { formatAddressName } from '@/lib/format-address'
-import { formatFullDate, formatMessageDate } from '@/lib/format-date'
+import { useT } from '@/i18n'
+import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
 import { decodeEncodedWords } from '@/lib/mime'
-import { snippetBeforeQuote } from '@/lib/quoted-history'
 import { baseSubject } from '@/lib/subject'
-import { formatAddress } from '@/lib/reply'
 import { cn } from '@/lib/utils'
+import { CollapsedCard, ExpandedCard, type CardHandle } from '@/components/conversation/cards'
+import {
+  CARDS_SHOWN,
+  foldMiddle,
+  memberKey,
+  normalizeId,
+  rowConversation,
+  type ConversationMove,
+  type OpenConversation,
+} from '@/components/conversation/helpers'
 
-/** Cards shown at first, and how many more "Show N earlier" adds. */
-const CARDS_SHOWN = 20
-/** Mark as read "after 3 seconds", per card. */
-/** More collapsed cards than this in a row, between the first card and the last two,
- * fold into one "N more". */
-const MIDDLE_FOLD_AFTER = 4
-
-/** A member's key: `rowKey(folder, uid)`. */
-function memberKey(member: { folder: string; uid: number }): string {
-  return rowKey(member.folder, member.uid)
-}
-
-/** A Message-ID without its angle brackets, lower-cased, for comparing. */
-function normalizeId(id: string | undefined): string {
-  return (id ?? '').trim().replace(/^<|>$/g, '').trim().toLowerCase()
-}
-
-/** The last id of a References header. */
-function lastReference(references: string | undefined): string {
-  if (!references) return ''
-  const ids = references.match(/<[^>]*>/g)
-  if (ids && ids.length > 0) return normalizeId(ids[ids.length - 1])
-  const words = references.trim().split(/\s+/)
-  return normalizeId(words[words.length - 1])
-}
-
-/** The open conversation: its members, which cards are expanded, which members it has
- * shown before (a refetch expands only new ones by the opening rule), how many of the
- * newest show, and the collapsed cards "N more" revealed. `key` is the message it was
- * opened for; `source` is where the members came from (`row`: only the anchor, from the
- * list's row). */
-interface OpenConversation {
-  key: string
-  source: 'row' | 'cache' | 'server'
-  members: ConversationMember[]
-  expanded: ReadonlySet<string>
-  known: ReadonlySet<string>
-  shown: number
-  revealed: ReadonlySet<string>
-}
-
-/** The conversation as far as the list's row knows it: the anchor alone. Its flags aren't
- * known here, so it counts as read until the members arrive. */
-function rowConversation(key: string, anchor: MessageRef, envelope: Envelope): OpenConversation {
-  const member: ConversationMember = {
-    ...anchor,
-    envelope,
-    flags: ['\\Seen'],
-    snippet: '',
-    hasAttachments: false,
-    messageId: '',
-    inReplyTo: '',
-  }
-  const only = new Set([memberKey(member)])
-  return { key, source: 'row', members: [member], expanded: only, known: only, shown: CARDS_SHOWN, revealed: new Set<string>() }
-}
-
-/** One entry of the card list: a card, or a run of collapsed cards folded into "N more". */
-type CardSlot = { kind: 'card'; member: ConversationMember } | { kind: 'fold'; members: ConversationMember[] }
-
-/** The shown cards with each run of more than 4 collapsed (and not revealed) cards between
- * the first card and the last two folded into one slot. */
-function foldMiddle(
-  visible: ConversationMember[],
-  expanded: ReadonlySet<string>,
-  revealed: ReadonlySet<string>,
-): CardSlot[] {
-  const slots: CardSlot[] = []
-  let run: ConversationMember[] = []
-  const flush = () => {
-    if (run.length > MIDDLE_FOLD_AFTER) slots.push({ kind: 'fold', members: run })
-    else for (const member of run) slots.push({ kind: 'card', member })
-    run = []
-  }
-  visible.forEach((member, index) => {
-    const key = memberKey(member)
-    const middle = index > 0 && index < visible.length - 2
-    if (middle && !expanded.has(key) && !revealed.has(key)) {
-      run.push(member)
-      return
-    }
-    flush()
-    slots.push({ kind: 'card', member })
-  })
-  flush()
-  return slots
-}
-
-/** A conversation move from the pane, kept only in its bottom message's Undo. */
-interface ConversationMove {
-  sourceFolder: string
-  destFolder: string
-  /** A Spam: Undo also removes `$Junk` from what it moves back. */
-  spam: boolean
-  moves: { newUid: number; destUidValidity?: number }[]
-}
-
-/** Reply, Reply all and Forward of one expanded card, for the R, A and F keys. */
-interface CardHandle {
-  reply: () => boolean
-  replyAll: () => boolean
-  forward: () => boolean
-}
 
 export interface ConversationViewProps {
   ref?: Ref<MessageViewHandle>
@@ -1130,306 +1002,5 @@ export function ConversationView({
         }}
       />
     </div>
-  )
-}
-
-/** The name a card shows for its sender: `me` for the person's own addresses. */
-function senderLabel(member: ConversationMember, ownAddresses: string[], t: Translate): string {
-  const sender = member.envelope.from[0]
-  if (!sender) return t('reading.message.unknownSender')
-  if (ownAddresses.includes(sender.email.trim().toLowerCase())) return t('reading.header.me')
-  return formatAddressName(sender).trim() || sender.email
-}
-
-/** A card's date as the expanded header shows it, and in full for its title. */
-function cardDate(date: string, clock: ReturnType<typeof useClock>): { label: string; full: string } {
-  if (!date) return { label: '', full: '' }
-  return { label: formatMessageDate(date, undefined, undefined, clock), full: formatFullDate(date, undefined, clock) }
-}
-
-/** A collapsed card: a button that expands it. One line (sender, preview, date) in a wide
- * pane; on a phone-width one the preview takes a second line. The preview stops where its
- * trailing quote starts. */
-function CollapsedCard({
-  member,
-  ownAddresses,
-  unread,
-  onExpand,
-}: {
-  member: ConversationMember
-  ownAddresses: string[]
-  unread: boolean
-  onExpand: () => void
-}) {
-  const clock = useClock()
-  const t = useT()
-  const date = member.envelope.date
-  const { label: dateLabel, full } = cardDate(date, clock)
-  const preview = snippetBeforeQuote(member.snippet)
-  return (
-    <button
-      type="button"
-      aria-expanded={false}
-      data-card-toggle=""
-      onClick={onExpand}
-      className="grid w-full min-w-0 grid-cols-[minmax(0,1fr)_auto] items-center gap-x-3 gap-y-0.5 rounded-xl px-3 py-2.5 text-start text-sm ring-1 ring-foreground/10 outline-none transition-colors hover:bg-muted/60 focus-visible:ring-2 focus-visible:ring-ring pointer-coarse:min-h-11 @sm:flex"
-    >
-      <span className="flex min-w-0 items-center gap-1.5 @sm:w-32 @sm:shrink-0 @min-[36rem]:w-44">
-        {unread && (
-          <span role="img" aria-label={t('reading.conversationView.unread')} className="inline-block size-2 shrink-0 rounded-full bg-brand-text" />
-        )}
-        <span dir="auto" className={cn('bidi-start min-w-0 truncate text-foreground', unread ? 'font-semibold' : 'font-medium')}>
-          {senderLabel(member, ownAddresses, t)}
-        </span>
-      </span>
-      <span dir="auto" className="bidi-start col-span-2 row-start-2 min-w-0 truncate text-muted-foreground @sm:flex-1">
-        {preview}
-      </span>
-      {dateLabel && (
-        <time
-          dateTime={date}
-          title={full}
-          className="col-start-2 row-start-1 shrink-0 text-xs whitespace-nowrap text-muted-foreground tabular-nums"
-        >
-          {dateLabel}
-        </time>
-      )}
-    </button>
-  )
-}
-
-/** An expanded card: the message's header, body and attachments with its own Reply,
- * Reply all, Forward and More. */
-function ExpandedCard({
-  flat,
-  accountId,
-  member,
-  folder,
-  folders,
-  ownAddresses,
-  messageIds,
-  compact,
-  onCollapse,
-  onReply,
-  report,
-  onLoaded,
-  onUidValidityChanged,
-  register,
-  composeOnLoad,
-  onComposeStarted,
-  onOpenInWindow,
-  onFoldersChanged,
-}: {
-  /** The only message shown: no card, since the pane already frames it. */
-  flat: boolean
-  accountId: string
-  member: ConversationMember
-  folder: string
-  folders: Folder[] | null
-  ownAddresses: string[]
-  /** Every member's normalized Message-ID. */
-  messageIds: ReadonlySet<string>
-  compact: boolean
-  onCollapse: () => void
-  onReply?: (initialValues: ComposeInitialValues) => void
-  report: (input: NotifyInput) => void
-  onLoaded: () => void
-  onUidValidityChanged?: (folder?: string) => void
-  register: (key: string, handle: CardHandle | null) => void
-  /** A reply chosen on the row, started here once this card has loaded. */
-  composeOnLoad?: ComposeMode
-  onComposeStarted?: () => void
-  onOpenInWindow?: () => void
-  onFoldersChanged?: () => void
-}) {
-  const key = memberKey(member)
-  const clock = useClock()
-  const t = useT()
-  const offlineReason = useOfflineReason()
-  const reportUidValidity = () => onUidValidityChanged?.(member.folder === folder ? undefined : member.folder)
-  const copyAction = useCopyTo({
-    accountId,
-    folder: member.folder,
-    uid: member.uid,
-    uidValidity: member.uidValidity,
-    folders,
-    icon: <CopyIcon />,
-    onUidValidityChanged: reportUidValidity,
-  })
-  const content = useMessageContent({
-    accountId,
-    folder: member.folder,
-    uid: member.uid,
-    uidValidity: member.uidValidity,
-    envelope: member.envelope,
-    ownAddresses,
-    onReply,
-    report,
-    onLoaded,
-    onUidValidityChanged: reportUidValidity,
-  })
-  // A member still waiting in Scheduled isn't received mail: its bar acts on it instead.
-  const isScheduled =
-    folderRole(member.folder, folders?.find((candidate) => candidate.name === member.folder)?.attributes ?? []) === 'scheduled'
-  const loaded = content.loaded
-  const answerable = loaded && !isScheduled
-  const filterLikeAction = useFilterLikeThisAction(content.headerFrom?.[0])
-
-  // R, A and F reach the newest expanded card through the conversation.
-  useEffect(() => {
-    register(key, {
-      reply: () => {
-        if (answerable) void content.reply('reply')
-        return answerable
-      },
-      replyAll: () => {
-        if (answerable) void content.reply('replyAll')
-        return answerable
-      },
-      forward: () => {
-        if (answerable) void content.forward()
-        return answerable
-      },
-    })
-  })
-  useEffect(() => () => register(key, null), [key, register])
-  const startCompose = useEffectEvent((mode: ComposeMode) => {
-    onComposeStarted?.()
-    if (mode === 'forward') void content.forward()
-    else void content.reply(mode)
-  })
-  useEffect(() => {
-    if (composeOnLoad !== undefined && answerable) startCompose(composeOnLoad)
-  }, [composeOnLoad, answerable])
-
-  // The card answers another message of the conversation: its repeat of that message's
-  // text (the trailing quote) folds away (research R5).
-  const ownId = normalizeId(member.messageId)
-  const parentId = normalizeId(member.inReplyTo) || lastReference(content.headers?.references)
-  const foldQuote = parentId !== '' && parentId !== ownId && messageIds.has(parentId)
-
-  const replyAction = paneCommand('reply', t('reading.actions.reply'), <ReplyIcon className="rtl:-scale-x-100" />, () => void content.reply('reply'), {
-    disabled: !loaded,
-    unavailableReason: offlineReason,
-  })
-  // Phones keep Reply beside the header; Reply all and Forward move into More.
-  const replyActions: PaneAction[] = isScheduled
-    ? []
-    : needingServer([
-        paneCommand('replyAll', t('reading.actions.replyAll'), <ReplyAllIcon className="rtl:-scale-x-100" />, () => void content.reply('replyAll'), { disabled: !loaded }),
-        paneCommand('forward', t('reading.actions.forward'), <ForwardIcon className="rtl:-scale-x-100" />, () => void content.forward(), { disabled: !loaded }),
-      ], offlineReason)
-  const menu: PaneAction[][] = ([
-    ...(compact && !isScheduled ? [replyActions] : []),
-    isScheduled
-      ? []
-      : [
-          paneCommand('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
-            disabled: !loaded,
-          }),
-          ...(copyAction ? [copyAction] : []),
-          ...(filterLikeAction ? [filterLikeAction] : []),
-        ],
-    [
-      ...(onOpenInWindow
-        ? [paneCommand('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
-        : []),
-      paneCommand('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
-      paneCommand('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
-      paneCommand('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
-    ],
-  ] satisfies PaneAction[][])
-    .filter((group) => group.length > 0)
-    .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
-
-  return (
-    <article
-      aria-label={[senderLabel(member, ownAddresses, t), cardDate(member.envelope.date, clock).label].filter(Boolean).join(', ')}
-      className={cn('flex flex-col overflow-hidden', !flat && 'rounded-xl ring-1 ring-foreground/10')}
-    >
-      <ActionMenu
-        groups={paneMenuGroups(
-          regroup([...(isScheduled ? [] : [replyAction]), ...replyActions, ...menu.slice(compact && !isScheduled ? 1 : 0).flat()], MESSAGE_MENU_GROUPS),
-        )}
-      >
-      {/* Alone, the line under the sender, as in the message view; a card's border does
-          that job when there are several. */}
-      <div className={cn('flex items-start gap-2 p-3', flat && 'border-b pb-4')}>
-        <MessageHeader
-          personMenu
-          onWrite={onReply ? (person) => onReply({ to: formatAddress(person) }) : undefined}
-          card
-          from={content.headerFrom}
-          to={content.headerTo}
-          cc={content.headerCc}
-          date={content.rawDate}
-          ownAddresses={ownAddresses}
-          compact={compact}
-          onCollapse={flat ? undefined : onCollapse}
-        />
-        <div role="toolbar" aria-label={t('reading.actions.messageActions')} className="flex shrink-0 items-center gap-0.5">
-          {!isScheduled && (
-            <ToolbarIconButton
-              label={t('reading.actions.reply')}
-              onClick={() => void content.reply('reply')}
-              disabled={!loaded}
-              unavailableReason={offlineReason}
-            >
-              <ReplyIcon className="rtl:-scale-x-100" />
-            </ToolbarIconButton>
-          )}
-          {!compact &&
-            replyActions.map((action) =>
-              action.kind === 'command' ? (
-                <ToolbarIconButton
-                  key={action.id}
-                  label={action.label}
-                  onClick={action.onSelect}
-                  disabled={action.disabled}
-                  unavailableReason={action.unavailableReason}
-                >
-                  {action.icon}
-                </ToolbarIconButton>
-              ) : null,
-            )}
-          <DropdownMenu>
-            <Tooltip>
-              <TooltipTrigger
-                render={
-                  <DropdownMenuTrigger render={<Button type="button" variant="ghost" size="icon-sm" aria-label={t('reading.actions.more')} />} />
-                }
-              >
-                <MoreVerticalIcon />
-              </TooltipTrigger>
-              <TooltipContent>{t('reading.actions.more')}</TooltipContent>
-            </Tooltip>
-            <DropdownMenuContent align="end" className="w-auto">
-              {menu.map((group, index) => (
-                <Fragment key={group[0]?.id ?? index}>
-                  {index > 0 && <DropdownMenuSeparator />}
-                  {group.map((action) => (
-                    <ActionItem key={action.id} action={action} />
-                  ))}
-                </Fragment>
-              ))}
-            </DropdownMenuContent>
-          </DropdownMenu>
-        </div>
-      </div>
-      </ActionMenu>
-      {isScheduled && (
-        <ScheduledBar
-          accountId={accountId}
-          folder={member.folder}
-          uid={member.uid}
-          uidValidity={member.uidValidity}
-          folders={folders}
-          onEdit={onReply}
-          onFoldersChanged={onFoldersChanged}
-          className="mx-3 mb-3 py-2"
-        />
-      )}
-      <MessageBody content={content} frame="fit" foldQuote={foldQuote} />
-    </article>
   )
 }

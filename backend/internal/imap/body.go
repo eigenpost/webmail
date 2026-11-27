@@ -34,7 +34,7 @@ import (
 // Peek throughout: never sets \Seen. A non-zero uidValidity is checked
 // like SetFlags' (ErrUIDValidityChanged).
 //
-// Locking discipline (see contracts/engine.go.md and research.md §2): the
+// Locking discipline (see contracts/engine.go.md): the
 // returned reader is still pulling bytes off the wire after this method
 // returns, and s.mu serializes commands onto the one connection, so the
 // streaming FETCH acquires s.mu and, on success, transfers the still-held
@@ -486,8 +486,8 @@ func (r *bodyPartReader) Read(p []byte) (int, error) {
 // the connection stays usable. After an early close (the caller stopped,
 // say a client disconnected mid-download) it does not drain the rest of
 // the literal, which on a stalled server could take forever: it aborts the
-// connection and marks the session unusable, so the pool discards it
-// (specs/011 research.md R5). Safe to call more than once; later calls are
+// connection and marks the session unusable, so the pool discards it.
+// Safe to call more than once; later calls are
 // no-ops returning nil.
 func (r *bodyPartReader) Close() error {
 	r.closeMu.Lock()

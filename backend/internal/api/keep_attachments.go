@@ -7,12 +7,12 @@ import (
 	"log/slog"
 	"net/http"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // keptSource is the attachments a draft keeps from the version it replaces
-// (specs/021 contracts/compose-api.md "keepAttachments", research.md R5):
+// (the request's "keepAttachments"):
 // each named part of that draft is streamed from IMAP into the new message,
 // so the browser uploads an attachment once and never downloads it to
 // reopen a draft.

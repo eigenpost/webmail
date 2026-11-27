@@ -181,7 +181,7 @@ describe('ComposeView, the outgoing quote', () => {
   })
 })
 
-describe('ComposeView, the folded quote (specs/022 R7)', () => {
+describe('ComposeView, the folded quote', () => {
   it('starts as the ••• button under the attribution line, without the frame', async () => {
     renderCompose({ initialValues: replyWithQuote() })
     await editor()
@@ -235,7 +235,7 @@ describe('ComposeView, the folded quote (specs/022 R7)', () => {
   })
 })
 
-describe('ComposeView, a plain-text original folded (specs/022)', () => {
+describe('ComposeView, a plain-text original folded', () => {
   const BODY = '\n\nOn Monday, Bob wrote:\n> Line one\n> \n> Line two'
   const plainReply = (): ComposeInitialValues => ({
     to: 'Bob <bob@example.org>',

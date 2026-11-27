@@ -4,6 +4,7 @@ import {
   folderDisplayName,
   folderGroupsConversations,
   folderIgnoresReadState,
+  folderListsRecipients,
   folderRole,
   ignoresReadState,
   sortFolders,
@@ -93,6 +94,17 @@ describe('the Scheduled folder', () => {
     expect(folderGroupsConversations('INBOX/Scheduled', [folder('INBOX/Scheduled')])).toBe(true)
     expect(folderIgnoresReadState('Scheduled', null)).toBe(true)
   })
+
+  it('names each message by its recipients, as Sent and the Inbox do not', () => {
+    expect(folderListsRecipients('Scheduled', [folder('Scheduled')])).toBe(true)
+    expect(folderListsRecipients('scheduled', null)).toBe(true)
+    expect(folderListsRecipients('INBOX/Scheduled', [folder('INBOX/Scheduled')])).toBe(false)
+    // A special-use attribute wins over the name.
+    expect(folderListsRecipients('Scheduled', [folder('Scheduled', ['\\Drafts'])])).toBe(false)
+    expect(folderListsRecipients('Sent', [folder('Sent', ['\\Sent'])])).toBe(false)
+    expect(folderListsRecipients('Sent Messages', null)).toBe(false)
+    expect(folderListsRecipients('INBOX', [folder('INBOX')])).toBe(false)
+  })
 })
 
 describe('ignoresReadState', () => {
@@ -114,7 +126,7 @@ describe('ignoresReadState', () => {
   })
 })
 
-describe('folderDisplayName (contract vectors, specs/019 contracts/ui.md)', () => {
+describe('folderDisplayName (contract vectors)', () => {
   it.each<[string, FolderRole | null, string]>([
     ['INBOX', 'inbox', 'Inbox'],
     ['Sent Items', 'sent', 'Sent'],
@@ -134,7 +146,7 @@ describe('folderDisplayName (contract vectors, specs/019 contracts/ui.md)', () =
   })
 })
 
-// The sort vectors in specs/031-quality-of-life/contracts/quality-of-life.md §5.
+// The folder sort vectors from the contract.
 describe('sortFolders (contract vectors)', () => {
   const names = (list: string[], order: string[] | null) =>
     sortFolders(

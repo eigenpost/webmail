@@ -2,7 +2,7 @@ package api
 
 import "testing"
 
-// The vectors from specs/028 contracts/contacts.md, for an account on mail.example.org.
+// The contract's sender-verdict vectors, for an account on mail.example.org.
 func TestSenderVerified(t *testing.T) {
 	const from = "Bob <bob@example.net>"
 	tests := []struct {

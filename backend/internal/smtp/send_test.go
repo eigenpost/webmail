@@ -15,7 +15,7 @@ import (
 	"testing/iotest"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // TestConnect_HappyPath proves connect() succeeds against a well-behaved
@@ -225,8 +225,7 @@ func TestSend_FullAccept(t *testing.T) {
 // TestSend_PartialRejection proves that when some (but not all) recipients
 // are rejected by the server (via withRecipientOutcome), Client.Send returns
 // a non-error SendResult with both a non-empty Accepted and a non-empty
-// Rejected — a partial failure is not itself a Go error (research.md §12,
-// data-model.md "Error types (SMTP addition)").
+// Rejected — a partial failure is not itself a Go error.
 func TestSend_PartialRejection(t *testing.T) {
 	const rejectReason = "550 no such user"
 	srv := newFakeSMTPServer(t, withRecipientOutcome(map[string]string{
@@ -269,7 +268,7 @@ func TestSend_PartialRejection(t *testing.T) {
 // TestSend_AllRejected proves that when every recipient is rejected,
 // Client.Send returns a *SendRejected error (verifiable via errors.As)
 // carrying the per-recipient rejection detail, rather than a non-error
-// SendResult (research.md §12, data-model.md "Error types (SMTP addition)").
+// SendResult.
 func TestSend_AllRejected(t *testing.T) {
 	srv := newFakeSMTPServer(t, withRecipientOutcome(map[string]string{
 		"bad1@example.com": "550 no such user",
@@ -527,7 +526,7 @@ func TestSendData_WriteFailureNeverEndsData(t *testing.T) {
 }
 
 // TestSend_RejectedRecipientLeavesNoGoroutine proves an early return after
-// RCPT TO leaves no goroutine behind (B7: the old pipe writer stayed blocked
+// RCPT TO leaves no goroutine behind (an earlier pipe writer stayed blocked
 // forever holding the composed message).
 func TestSend_RejectedRecipientLeavesNoGoroutine(t *testing.T) {
 	baseline := goroutineCountSettled(t)
@@ -567,7 +566,7 @@ func TestSend_RejectedRecipientLeavesNoGoroutine(t *testing.T) {
 	}
 }
 
-// silentServer accepts TCP connections and never writes a byte, the B17
+// silentServer accepts TCP connections and never writes a byte: the
 // "accepts and goes silent" server. Connections are closed at cleanup.
 func silentServer(t *testing.T) string {
 	t.Helper()
@@ -653,8 +652,7 @@ func TestSend_SilentServerFailsWithinHandshakeDeadline(t *testing.T) {
 
 // TestSend_SilentAuthFailsWithinHandshakeDeadline proves AUTH is inside the
 // handshake deadline: a server that answers EHLO but never answers AUTH
-// makes Send fail with *ErrUnavailable even when ctx has no deadline
-// (FR-006, B17).
+// makes Send fail with *ErrUnavailable even when ctx has no deadline.
 func TestSend_SilentAuthFailsWithinHandshakeDeadline(t *testing.T) {
 	old := handshakeTimeout
 	handshakeTimeout = 200 * time.Millisecond

@@ -1,6 +1,6 @@
 package main
 
-// Test mail for specs/022-conversation-view: a four-message thread across
+// Test mail for the conversation view: a four-message thread across
 // INBOX and Sent (Bob, Alice, our own reply, Bob again) linked by reply
 // headers, each reply quoting the one before as mail apps do; two unrelated
 // "Invoice" messages with no reply headers (they must stay apart); and a

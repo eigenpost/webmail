@@ -11,7 +11,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/mailadmin"
+	"github.com/imapio/webmail/backend/internal/secrets"
 )
 
 // ErrPasswordChangeUnsupported means the operator named no way to change passwords
@@ -134,11 +135,11 @@ func (s *service) ChangePassword(ctx context.Context, userID, keepSession string
 // IMAP first, which states the client's address; a wrong one sent to the
 // management API would count against Imapio's own.
 func (s *service) currentPassword(ctx context.Context, user User, account MailAccount, verified grant) (string, error) {
-	encrypted := verified.password
+	encrypted, ad := verified.password, grantAD(verified.userID)
 	if encrypted == nil {
-		encrypted = account.IMAPSecretEncrypted
+		encrypted, ad = account.IMAPSecretEncrypted, IMAPSecretColumn.AD(account.ID)
 	}
-	plain, err := s.encryptor.Decrypt(encrypted)
+	plain, err := s.keys.Open(encrypted, ad)
 	if err != nil {
 		return "", fmt.Errorf("auth: change password: decrypt: %w", err)
 	}
@@ -157,25 +158,37 @@ func (s *service) currentPassword(ctx context.Context, user User, account MailAc
 // ones where they were the same password. Someone may have set a separate one
 // for those on purpose, and this change didn't touch it.
 func (s *service) storeChangedPassword(ctx context.Context, account MailAccount, change PasswordChange) error {
-	secret, err := s.encryptor.Encrypt([]byte(change.New))
+	// Each column gets its own sealed copy: a sealed value names its column.
+	seal := func(column secrets.Column) ([]byte, error) {
+		secret, err := s.keys.Seal([]byte(change.New), column.AD(account.ID))
+		if err != nil {
+			return nil, fmt.Errorf("encrypt: %w", err)
+		}
+		return secret, nil
+	}
+	secret, err := seal(IMAPSecretColumn)
 	if err != nil {
-		return fmt.Errorf("encrypt: %w", err)
+		return err
 	}
 	update := MailAccount{IMAPSecretEncrypted: secret, CredentialStatus: CredentialStatusOK}
-	if s.holdsPassword(account.SMTPSecretEncrypted, change.Current) {
-		update.SMTPSecretEncrypted = secret
+	if s.holdsPassword(account.SMTPSecretEncrypted, SMTPSecretColumn.AD(account.ID), change.Current) {
+		if update.SMTPSecretEncrypted, err = seal(SMTPSecretColumn); err != nil {
+			return err
+		}
 	}
-	if s.holdsPassword(account.SieveSecretEncrypted, change.Current) {
-		update.SieveSecretEncrypted = secret
+	if s.holdsPassword(account.SieveSecretEncrypted, SieveSecretColumn.AD(account.ID), change.Current) {
+		if update.SieveSecretEncrypted, err = seal(SieveSecretColumn); err != nil {
+			return err
+		}
 	}
 	return s.store.UpdateMailAccountCredentials(ctx, account.OwnerUserID, account.ID, update)
 }
 
-func (s *service) holdsPassword(encrypted []byte, password string) bool {
+func (s *service) holdsPassword(encrypted, ad []byte, password string) bool {
 	if len(encrypted) == 0 {
 		return false
 	}
-	stored, err := s.encryptor.Decrypt(encrypted)
+	stored, err := s.keys.Open(encrypted, ad)
 	if err != nil {
 		slog.Default().Warn("auth: a stored secret could not be read, so it was left as it is", "error", err)
 		return false

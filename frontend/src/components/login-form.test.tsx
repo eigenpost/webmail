@@ -72,7 +72,7 @@ describe('LoginForm', () => {
     mockedGetSession.mockReset()
   })
 
-  // R14: the client's brand above the card, and nothing else to choose.
+  // The client's brand above the card, and nothing else to choose.
   it("shows the brand's name and no theme control", () => {
     stubSession()
     renderAt('/login')

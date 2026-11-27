@@ -3,7 +3,7 @@ package main
 import (
 	"log/slog"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 // loadOperatorConfig loads the operator configuration at path (IMAPIO_CONFIG;

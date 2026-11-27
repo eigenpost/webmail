@@ -1,5 +1,5 @@
 /**
- * Settings → Auto-reply (specs/023 US1, contracts/ui.md): one account's out-of-office reply,
+ * Settings → Auto-reply: one account's out-of-office reply,
  * kept by the mail server in the account's filter script, so it answers while Imapio is
  * closed. The account is picked as in Folders: the shown mailbox's account, else the primary.
  */

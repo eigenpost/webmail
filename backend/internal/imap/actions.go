@@ -150,8 +150,8 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 		return "", err
 	}
 
-	// Names and attributes only: one LIST, no per-folder STATUS (specs/009:
-	// draft autosave resolves Drafts on every save).
+	// Names and attributes only: one LIST, no per-folder STATUS (draft
+	// autosave resolves Drafts on every save).
 	folders, err := s.listFolderNames(ctx)
 	if err != nil {
 		return "", fmt.Errorf("imap: resolve special folder %q: %w", kind, err)
@@ -167,8 +167,7 @@ func (s *Session) ResolveSpecialFolder(ctx context.Context, kind SpecialFolder) 
 // folder list, by the same rules as ResolveSpecialFolder: a SPECIAL-USE
 // attribute first, then a case-insensitive name from the built-in
 // candidates. Returns ErrUnsupported when nothing matches. Callers that
-// already hold a LIST (GET folders) use it to avoid another round trip
-// (specs/011 B22).
+// already hold a LIST (GET folders) use it to avoid another round trip.
 func SpecialFolderIn(folders []Folder, kind SpecialFolder) (string, error) {
 	var specialUseAttr string
 	var candidates []string

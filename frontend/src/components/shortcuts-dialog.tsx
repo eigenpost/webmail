@@ -27,7 +27,7 @@ interface Shortcut {
 
 const MOD_KEY = typeof navigator !== 'undefined' && /Mac|iPhone|iPad/.test(navigator.platform) ? '⌘' : 'Ctrl'
 
-// Spec 020 R13: one small set, plus compose's own keys. Arrow keys, Delete and the compose dock's keys work but
+// One small set, plus compose's own keys. Arrow keys, Delete and the compose dock's keys work but
 // are not listed.
 const GROUPS: { id: string; title: TranslationKey; shortcuts: Shortcut[] }[] = [
   {

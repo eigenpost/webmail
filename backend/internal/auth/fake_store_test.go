@@ -14,9 +14,8 @@ import (
 // fakeStore is an in-memory Store implementation used by this package's
 // unit tests, mirroring the fake-server precedent from
 // internal/imap/internal/smtp/internal/sieve (there, an in-process fake
-// protocol server; here, an in-process fake of the storage interface --
-// research.md §10's explicit choice of an interface-level fake over a
-// SQL-mocking library). Every method reproduces the owner-scoping
+// protocol server; here, an in-process fake of the storage interface,
+// deliberately rather than a SQL-mocking library). Every method reproduces the owner-scoping
 // discipline the real postgres_store.go enforces at the query level, so
 // tests written against fakeStore genuinely exercise the same isolation
 // contract Service depends on.
@@ -217,7 +216,10 @@ func (f *fakeStore) createUser(ctx context.Context, account MailAccount, signInA
 	}
 
 	userID := fakeID()
-	accountID := fakeID()
+	accountID := account.ID
+	if accountID == "" {
+		accountID = fakeID()
+	}
 
 	account.ID = accountID
 	account.OwnerUserID = userID
@@ -361,7 +363,9 @@ func (f *fakeStore) InsertMailAccount(ctx context.Context, account MailAccount) 
 	f.mu.Lock()
 	defer f.mu.Unlock()
 
-	account.ID = fakeID()
+	if account.ID == "" {
+		account.ID = fakeID()
+	}
 	account.IsPrimary = false
 	if account.CredentialStatus == "" {
 		account.CredentialStatus = CredentialStatusOK

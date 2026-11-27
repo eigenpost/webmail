@@ -10,7 +10,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/imapio/imapio/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/config"
 )
 
 func testConfig(t *testing.T) *config.Config {

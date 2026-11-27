@@ -12,7 +12,7 @@
  *
  * On failure, `err.message` (the server's own rejection text, e.g. `protected_folder`/
  * `conflict`) is surfaced verbatim in `state.message` rather than a generic string —
- * FR-009/FR-012's "show the server's explanation, not a silent or generic failure."
+ * the person sees the server's explanation, not a silent or generic failure.
  * `createFolder` additionally best-effort subscribes the newly-created folder
  * afterward (see the function body for why) so it's visible immediately regardless of
  * whether the IMAP server auto-subscribes new mailboxes on `CREATE` by default.
@@ -81,8 +81,7 @@ export function useFolderActions(accountId: string, refetch: () => void): UseFol
         // Best-effort: not every IMAP server auto-subscribes a mailbox it just
         // created (RFC 3501 only "SHOULD"), and folder-list.tsx hides unsubscribed
         // folders from the default rail view whenever it can tell subscription
-        // state apart at all (research.md §3's sibling concern, applied to
-        // subscription rather than protection) — so a create on such a server
+        // state apart at all — so a create on such a server
         // could otherwise succeed but the new folder wouldn't appear anywhere.
         // A failure here must never surface as a failed *create* (the folder was
         // created); it's logged, not surfaced to `state`.

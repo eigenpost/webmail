@@ -6,8 +6,8 @@ import (
 	"errors"
 	"net/http"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
 // FiltersManager is what the filters routes need from ManageSieve: the

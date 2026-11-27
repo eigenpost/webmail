@@ -261,7 +261,7 @@ describe('notify()', () => {
   })
 })
 
-describe('Z and the Undo button (spec 020 R13)', () => {
+describe('Z and the Undo button', () => {
   let undoKey: UndoKey | null
 
   /** Takes the Z handle; with `handlesZ`, registers as a screen that handles Z, like the
@@ -406,7 +406,7 @@ describe('Z and the Undo button (spec 020 R13)', () => {
   })
 })
 
-describe('Undo that waits (spec 020 R14)', () => {
+describe('Undo that waits', () => {
   let undoKey: UndoKey | null
 
   function Screen() {

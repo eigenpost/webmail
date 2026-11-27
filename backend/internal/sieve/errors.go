@@ -3,12 +3,11 @@ package sieve
 import (
 	"fmt"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // ErrReauthRequired, ErrUnavailable, and ErrUnsupported are re-exported (via
-// type alias, not a new definition) from internal/imap's error taxonomy, per
-// research.md §17-§18 and data-model.md's "Error types (Sieve addition)":
+// type alias, not a new definition) from internal/imap's error taxonomy:
 // connection/auth/capability failures mean exactly the same thing on the
 // Sieve side as they do on the IMAP/SMTP side, so the REST layer's
 // errors.Is/errors.As branching (contracts/rest-api.md's shared error
@@ -29,8 +28,7 @@ type (
 // PUTSCRIPT/SETACTIVE/DELETESCRIPT request but refused it with a NO response
 // for a per-operation reason (bad Sieve syntax, quota exceeded, name
 // conflict, "cannot delete the active script" per RFC 5804 §2.10) — neither
-// an auth nor an availability failure, per research.md §18 and data-model.md
-// "Error types (Sieve addition)". Directly parallel to internal/smtp's
+// an auth nor an availability failure. Directly parallel to internal/smtp's
 // SendRejected.
 type ScriptRejected struct {
 	// Name is the script name the operation targeted (empty for the

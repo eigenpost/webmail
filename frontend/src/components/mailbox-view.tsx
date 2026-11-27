@@ -1,75 +1,55 @@
+// Long on purpose: MailboxView owns the state every pane shares (the address, the open message, its
+// tiles and the composes), and its handlers cross all of it. The parts that stand alone are in ./mailbox.
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
 import { PenSquareIcon } from 'lucide-react'
-import { useDirection } from '@base-ui/react/direction-provider'
 import { useLocation, useNavigate } from 'react-router'
 import { AutoReplyNotice } from '@/components/auto-reply-notice'
 import { FilterLikeThisProvider } from '@/components/filter-like-this-provider'
 import { NotificationOffer } from '@/components/notification-offer'
 import { AppSidebar } from '@/components/app-sidebar'
 import { ComposeView, type ComposeHandle, type ComposeInitialValues } from '@/components/compose-view'
-import { BAR_HEIGHT, BAR_WIDTH, ComposeWindow } from '@/components/compose/compose-window'
-import { useElementSize } from '@/hooks/use-element-size'
-import { useTileMotion } from '@/hooks/use-tile-motion'
+import { ComposeWindow } from '@/components/compose/compose-window'
 import {
   dropTile,
-  layout,
-  leaves,
-  MAX_TILES,
   removeTile,
   MIN_TILE,
-  reconcile,
   renameTile,
   setRatio,
-  zoneAt,
   type DropZone,
-  type Rect,
-  type TileNode,
 } from '@/lib/tiling'
 import { MessageList, type MessageListHandle } from '@/components/message-list'
-import type { ComposeMode, RowAction } from '@/components/message-list/types'
-import { keyOf, nextAfterRemoval, rowKey, type ListRow } from '@/components/message-list/list-state'
+import type { ComposeMode } from '@/components/message-list/types'
+import { keyOf, rowKey, type ListRow } from '@/components/message-list/list-state'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import { ConversationView } from '@/components/conversation-view'
 import { NoticeSlot } from '@/components/notice-host'
 import { Button } from '@/components/ui/button'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
 import { Unavailable } from '@/components/unavailable'
-import { ResizeHandle, type ResizeHandleProps } from '@/components/ui/resize-handle'
-import { SidebarInset, SidebarProvider, SidebarTrigger, useSidebar } from '@/components/ui/sidebar'
+import { ResizeHandle } from '@/components/ui/resize-handle'
+import { SidebarInset, SidebarProvider, SidebarTrigger } from '@/components/ui/sidebar'
 import { AccountSwitchContext } from '@/context/account-switch-context'
 import { useConnection, useMailConnection, useOfflineReason } from '@/context/connection-context'
-import { DEFAULT_NOTICE_MS, useNotify, useUndoKey } from '@/context/notify-context'
+import { useNotify } from '@/context/notify-context'
 import { MailConnectionProvider } from '@/context/connection-provider'
 import { usePreferences } from '@/context/preferences-context'
 import { usePreference } from '@/hooks/use-preference'
-import { useShowShortcuts } from '@/context/shortcuts-context'
 import { refreshAccounts } from '@/hooks/use-accounts'
 import { AccountPasswordCard } from '@/components/account-password-card'
 import { useFolders } from '@/hooks/use-folders'
-import { useGlobalShortcuts } from '@/hooks/use-global-shortcuts'
 import { RAIL_WIDTH } from '@/hooks/use-icon-rail'
 import { useLayoutMode, useSinglePane } from '@/hooks/use-layout-mode'
 import { useLiveFolder } from '@/hooks/use-live-folder'
 import { useSession } from '@/hooks/use-session'
 import { useSignatures } from '@/hooks/use-signatures'
 import { useWarmFolders } from '@/hooks/use-warm-folders'
-import {
-  ApiError,
-  deleteDraft,
-  isUidValidityChanged,
-  listMessagesByUid,
-  setConnectionReporter,
-  setMessageFlags,
-} from '@/lib/api'
+import { isUidValidityChanged, setConnectionReporter, setMessageFlags } from '@/lib/api'
 import { folderGroupsConversations, folderIgnoresReadState, folderRole } from '@/lib/folder-role'
-import { loadFailureCode } from '@/lib/load-failure'
 import { loadDraft } from '@/lib/draft-loader'
-import { loadCancelledDraft } from '@/lib/scheduled-draft'
 import { sidebarOpenFromCookie } from '@/lib/sidebar-state'
 import { sameOpener } from '@/lib/compose-opener'
 import { cn } from '@/lib/utils'
 import { carries, MESSAGES_DRAG_TYPE } from '@/lib/drag'
-import { whileDragging } from '@/lib/drag-cancel'
 import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
 import { storeLastMailUrl } from '@/lib/last-mail-url'
@@ -77,65 +57,31 @@ import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail
 import { mailPath, searchOf, withSearch, type MailRoute, type MailSearch } from '@/lib/mail-route'
 import { rememberAccount } from '@/lib/tab-account'
 import { takeReopenDrafts, useSaveBeforeUpdate } from '@/lib/update-drafts'
-import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
-import {
-  openDraftComposeWindow,
-  openMessageWindow,
-  openNewComposeWindow,
-  openPendingComposeWindow,
-} from '@/lib/read-window'
-import { readCachedRow } from '@/lib/mail-cache/store'
-import { DEFAULT_PREFERENCES, preferenceOf, WIDTH_BOUNDS, type AfterMove } from '@/lib/preferences'
+import { rememberUidValidity } from '@/lib/opened-uidvalidity'
+import { openDraftComposeWindow, openMessageWindow, openNewComposeWindow, openPendingComposeWindow } from '@/lib/read-window'
+import { preferenceOf } from '@/lib/preferences'
 import type { AccountListItem } from '@/lib/api-types'
 import { setInboxUnread } from '@/lib/tab-badge'
-import { t, useT } from '@/i18n'
-
-/** The message pane's floor next to the list (spec 020 contracts/ui.md). */
-const MESSAGE_PANE_MIN = 384
-/** From this width the list's default is `WIDE_LIST_DEFAULT` instead of 384 px. */
-const WIDE_LIST_FROM = 1440
-const WIDE_LIST_DEFAULT = 448
-/** Mark as read "after 3 seconds". */
-/** J/K held: the highlighted row opens once the key has repeated no more for this long. */
-const HOLD_SETTLE_MS = 150
-
-/** `px` within `min`–`max`; `min` wins when the range is empty. */
-function clampWidth(px: number, min: number, max: number): number {
-  return Math.max(min, Math.min(max, px))
-}
-
-/** The element's content width in px, kept current by a ResizeObserver; 0 until
- * measured (and where ResizeObserver is missing). */
-function useElementWidth<T extends HTMLElement>() {
-  const [element, setElement] = useState<T | null>(null)
-  const [width, setWidth] = useState(0)
-  useEffect(() => {
-    if (!element || typeof ResizeObserver === 'undefined') return
-    const observer = new ResizeObserver((entries) => {
-      const entry = entries[entries.length - 1]
-      if (entry) setWidth(entry.contentRect.width)
-    })
-    observer.observe(element)
-    return () => observer.disconnect()
-  }, [element])
-  return [setElement, width] as const
-}
-
-/** A live width during a drag or key sequence, tied to the saved value it started from:
- * once that changes (the commit, "Reset layout", another device) it no longer applies. */
-interface WidthOverride {
-  px: number
-  base: number | undefined
-}
-
-/** The folder sidebar's handle: only while the sidebar is expanded, never below 768 px. */
-function SidebarResizeHandle(props: Omit<ResizeHandleProps, 'aria-label'>) {
-  const { state } = useSidebar()
-  const layoutMode = useLayoutMode()
-  const t = useT()
-  if (state !== 'expanded' || layoutMode === 'phone') return null
-  return <ResizeHandle aria-label={t('shell.mailbox.resizeFolders')} {...props} />
-}
+import { useT } from '@/i18n'
+import {
+  draftNotSaved,
+  entryOf,
+  isReauthRequired,
+  messageNotFound,
+  nextStillListed,
+  positionLabel,
+  type HistoryEntry,
+} from '@/components/mailbox/helpers'
+import { MessageSlot } from '@/components/mailbox/message-slot'
+import { usePaneWidths } from '@/components/mailbox/pane-widths'
+import { SidebarResizeHandle } from '@/components/mailbox/sidebar-resize-handle'
+import { MAX_COMPOSE, TILE_GAP, type ComposeSession, type ComposeSummary, type MessageTile, type TileOwner } from '@/components/mailbox/tiles'
+import { useAddressMessage } from '@/components/mailbox/use-address-message'
+import { useDraftNotices } from '@/components/mailbox/use-draft-notices'
+import { useMailHistory, type MailHistory } from '@/components/mailbox/use-mail-history'
+import { useMailboxShortcuts } from '@/components/mailbox/use-mailbox-shortcuts'
+import { useMessageStepping } from '@/components/mailbox/use-message-stepping'
+import { useTileLayout } from '@/components/mailbox/use-tile-layout'
 
 /**
  * The mailbox at `/mail/:folder[/:uid]`. The address names the folder, the open message and the
@@ -190,7 +136,7 @@ function MailboxView({
   const { mailDown, setMailDown } = useMailConnection()
   const { setActiveAccountId } = useSession()
 
-  // Request outcomes for this account mark its mail server down or up (013); other
+  // Request outcomes for this account mark its mail server down or up; other
   // accounts' reports are ignored.
   useEffect(() => {
     setConnectionReporter((report) => {
@@ -201,8 +147,8 @@ function MailboxView({
     return () => setConnectionReporter(null)
   }, [accountId, setMailDown])
 
-  // The URL is the source of truth for the folder, the open message and the search
-  // (spec 020 R9); the state below follows it. A message URL names the message's own
+  // The URL is the source of truth for the folder, the open message and the search;
+  // the state below follows it. A message URL names the message's own
   // folder: opening an all-folders search result from another folder keeps the list on
   // the folder it was searched from.
   // Keyed by the address text, as the parsed filters are a new object on every render.
@@ -222,7 +168,7 @@ function MailboxView({
     storeLastFolder(accountId, selectedFolder)
   }, [accountId, selectedFolder])
   // The open message, the folder it lives in (not always the open folder: a search
-  // result can come from any folder, 012 US1, F1) and that folder's UIDVALIDITY, which
+  // result can come from any folder) and that folder's UIDVALIDITY, which
   // the reading pane's actions send.
   const [selectedMessage, setSelectedMessage] = useState<ListRow | null>(null)
   const selectedKey = selectedMessage ? keyOf(selectedMessage) : null
@@ -262,7 +208,7 @@ function MailboxView({
   // with its folder, via `onMessagesChanged`) so `message-view.tsx`'s Previous/Next
   // step through it.
   const [messageOrder, setMessageOrder] = useState<ListRow[]>([])
-  // Whether `messageOrder` holds search results (019 R19: their count is the total).
+  // Whether `messageOrder` holds search results (their count is the total).
   const [orderIsSearch, setOrderIsSearch] = useState(false)
   // The shown list's first rows haven't arrived yet (a folder just opened).
   const [orderLoading, setOrderLoading] = useState(false)
@@ -301,7 +247,7 @@ function MailboxView({
   const [listSelecting, setListSelecting] = useState(false)
   const handleSelectionSizeChanged = useCallback((size: number) => setListSelecting(size > 0), [])
   // The open message was deleted or moved elsewhere (a live update): the reading
-  // pane says so instead of showing it (specs/010 US5).
+  // pane says so instead of showing it.
   const [openMessageGone, setOpenMessageGone] = useState(false)
   // Shown above the list after the open folder was deleted or renamed elsewhere.
   const [folderNotice, setFolderNotice] = useState<string | null>(null)
@@ -331,73 +277,18 @@ function MailboxView({
     offlineRef.current = offlineReason !== undefined
   }, [offlineReason])
 
-  // The message the URL names. One opened here (a row, Previous/Next) is already the
-  // open one; any other (Back, Forward, a reload, a link) is looked up in the rows
-  // shown, else fetched by UID. No such message, or one under another UIDVALIDITY than
-  // this tab remembers for it (the folder was rebuilt), shows "Message not found" in the
-  // pane, over the folder. A message this tab never opened is taken as it is.
-  useEffect(() => {
-    setOpenMessageGone(false)
-    setMissingMessage(null)
-    if (urlUid === null) {
-      setSelectedMessage(null)
-      return
-    }
-    const key = rowKey(urlFolder, urlUid)
-    const remembered = rememberedUidValidity(accountId, urlFolder, urlUid)
-    const sameFolderState = (row: ListRow) => remembered === null || row.uidValidity === remembered
-    const open = selectedRef.current
-    if (open !== null && keyOf(open) === key && sameFolderState(open)) return
-    setSelectedMessage(null)
-    selectedRef.current = null
-    const listed = orderRef.current.find((row) => keyOf(row) === key && sameFolderState(row))
-    if (listed) {
-      rememberUidValidity(accountId, urlFolder, urlUid, listed.uidValidity)
-      setSelectedMessage(listed)
-      selectedRef.current = listed
-      return
-    }
-    let cancelled = false
-    let answered = false
-    let painted = false
-    // A reload opens the message from its cached row, without waiting for the reply below
-    // when this tab knows its UIDVALIDITY; the reply still decides whether it exists.
-    const cachedRow = remembered === null ? Promise.resolve(null) : readCachedRow(accountId, urlFolder, urlUid, remembered)
-    void cachedRow.then((cached) => {
-      if (cancelled || answered || cached === null) return
-      painted = true
-      setMissingMessage(null)
-      setSelectedMessage(cached)
-      selectedRef.current = cached
-    })
-    listMessagesByUid(accountId, urlFolder, [urlUid])
-      .then(({ messages, uidValidity }) => {
-        if (cancelled) return
-        answered = true
-        const message = messages.find((m) => m.uid === urlUid)
-        if ((remembered !== null && uidValidity !== remembered) || !message) {
-          setSelectedMessage(null)
-          selectedRef.current = null
-          setMissingMessage(messageNotFound())
-          return
-        }
-        const row: ListRow = { folder: urlFolder, message, uidValidity }
-        rememberUidValidity(accountId, urlFolder, urlUid, uidValidity)
-        setSelectedMessage(row)
-        selectedRef.current = row
-      })
-      .catch((err: unknown) => {
-        if (cancelled) return
-        console.warn('Opening the message in the URL failed', err)
-        // Not `answered`: offline the lookup fails before the cache is read, and the cached
-        // row should still paint over the error.
-        if (isReauthRequired(err)) setListRefused(true)
-        else if (!painted) setMissingMessage(openErrorText(err, offlineRef.current))
-      })
-    return () => {
-      cancelled = true
-    }
-  }, [accountId, urlFolder, urlUid])
+  useAddressMessage({
+    accountId,
+    urlFolder,
+    urlUid,
+    selectedRef,
+    orderRef,
+    offlineRef,
+    setSelectedMessage,
+    setMissingMessage,
+    setOpenMessageGone,
+    setListRefused,
+  })
 
   // Below 1024 px, or with the reading pane off, one pane fills the
   // content area: the list, the open message or compose. The open message is its URL, so Back and the
@@ -406,44 +297,14 @@ function MailboxView({
   const layoutMode = useLayoutMode()
   const singlePane = useSinglePane()
 
-  // Pane widths: the saved preference, or the live value while a handle
-  // is moved. What shows is clamped so the message pane keeps MESSAGE_PANE_MIN; the
-  // clamped value is never saved, only a handle's commit writes the preference.
   const { preferences, setPreference } = usePreferences()
-  const [appRef, appWidth] = useElementWidth<HTMLDivElement>()
-  const [mailRef, mailWidth] = useElementWidth<HTMLDivElement>()
-  const [sidebarOverride, setSidebarOverride] = useState<WidthOverride | null>(null)
-  const [listOverride, setListOverride] = useState<WidthOverride | null>(null)
-  const viewportWidth = appWidth > 0 ? appWidth : window.innerWidth
-  const sidebarBounds = WIDTH_BOUNDS.sidebarWidth
-  const listBounds = WIDTH_BOUNDS.listWidth
-  const sidebarDefault = DEFAULT_PREFERENCES.sidebarWidth
-  const listDefault = viewportWidth >= WIDE_LIST_FROM ? WIDE_LIST_DEFAULT : DEFAULT_PREFERENCES.listWidth
-  const sidebarWanted =
-    sidebarOverride && sidebarOverride.base === preferences.sidebarWidth
-      ? sidebarOverride.px
-      : preferenceOf(preferences, 'sidebarWidth')
-  const listWanted =
-    listOverride && listOverride.base === preferences.listWidth
-      ? listOverride.px
-      : (preferences.listWidth ?? listDefault)
-  // The sidebar leaves room for the message pane, and from 1024 px for the narrowest list.
-  const sidebarMax =
-    appWidth > 0
-      ? clampWidth(appWidth - MESSAGE_PANE_MIN - (singlePane ? 0 : listBounds.min), sidebarBounds.min, sidebarBounds.max)
-      : sidebarBounds.max
-  const sidebarWidth = clampWidth(sidebarWanted, sidebarBounds.min, sidebarMax)
-  // The list gets what the mail area (measured, so after the sidebar or its rail) has
-  // beyond the message pane's floor.
-  const listMax =
-    mailWidth > 0 ? clampWidth(mailWidth - MESSAGE_PANE_MIN, listBounds.min, listBounds.max) : listBounds.max
-  const listWidth = clampWidth(listWanted, listBounds.min, listMax)
+  const widths = usePaneWidths({ singlePane, preferences, setPreference })
 
   const location = useLocation()
   const navigate = useNavigate()
   // For handlers that run after later renders (a move's response), and for the entry
   // pushed or popped before the location catches up.
-  const historyRef = useRef({
+  const historyRef = useRef<MailHistory>({
     singlePane,
     entry: entryOf(location.state),
     path: location.pathname + location.search,
@@ -453,51 +314,17 @@ function MailboxView({
     composing,
     composeDirty,
   })
-  useEffect(() => {
-    historyRef.current = {
-      singlePane,
-      entry: entryOf(location.state),
-      path: location.pathname + location.search,
-      hasMessage: urlUid !== null,
-      folder: selectedFolder,
-      search,
-      composing,
-      composeDirty,
-    }
-  }, [singlePane, location.state, location.pathname, location.search, urlUid, selectedFolder, search, composing, composeDirty])
-
-  /** Goes to `to`: a new entry, or in place of this one with `replace`. A compose entry
-   * is always replaced, so it never stays behind compose. The same URL is replaced. */
-  function go(to: string, replace: boolean, state: HistoryEntry | null = null) {
-    const current = historyRef.current
-    const inPlace = replace || current.entry?.pane === 'compose' || to === current.path
-    current.entry = state
-    current.path = to
-    navigate(to, { replace: inPlace, state })
-  }
-
-  /** The list's URL: the open folder with the search. */
-  function listPath(): string {
-    const current = historyRef.current
-    return mailPath(current.folder, null, current.search)
-  }
-
-  /** Below 1024 px, gives compose its history entry on the current URL. */
-  function pushComposeEntry() {
-    const current = historyRef.current
-    if (!current.singlePane || current.entry?.pane === 'compose') return
-    const entry: HistoryEntry = current.entry?.listBelow ? { pane: 'compose', listBelow: true } : { pane: 'compose' }
-    current.entry = entry
-    navigate(current.path, { state: entry })
-  }
-
-  /** Pops the compose entry, if any. */
-  function popComposeEntry() {
-    const current = historyRef.current
-    if (current.entry?.pane !== 'compose') return
-    current.entry = null
-    navigate(-1)
-  }
+  const { go, listPath, pushComposeEntry, popComposeEntry } = useMailHistory({
+    historyRef,
+    location,
+    navigate,
+    singlePane,
+    urlUid,
+    selectedFolder,
+    search,
+    composing,
+    composeDirty,
+  })
 
   /** Mark as unread means "later": the message closes and its row, now unread, takes
    * focus once the list shows. */
@@ -701,7 +528,7 @@ function MailboxView({
   }
 
 
-  // The mail server came back (013), or the connection did: folder counts are stale, and a
+  // The mail server came back, or the connection did: folder counts are stale, and a
   // first page that failed during the outage shows no rows, or the local cache's.
   // Folders still missing are already being retried by `useFolders` (its success is what
   // cleared `mailDown`), so they aren't fetched twice. A list with the server's rows is left
@@ -720,7 +547,7 @@ function MailboxView({
     messageListRef.current?.reloadIfFailed()
   }, [mailDown, cutOff, folders, refetchFolders])
 
-  // Live updates for the open folder (specs/010 US4–US6): applied to the list in
+  // Live updates for the open folder: applied to the list in
   // place, so new mail appears without a refresh and the scroll position and the
   // open message stay put. Events name messages of `selectedFolder` only, so they touch
   // the open message only when it lives there (a search result may not).
@@ -942,7 +769,7 @@ function MailboxView({
 
   /** `MessageView` found the body of `folder:uid`: mark it read if it is still the open
    * message. Done here, after the body request succeeded, rather than on open, so a
-   * message that no longer exists (404) sends no flag request (012 edge case).
+   * message that no longer exists (404) sends no flag request.
    *
    * The backend fetches bodies with IMAP's Peek, so reading never sets \Seen on its
    * own. The "mark as read" preference picks when: now (`open`), after
@@ -1060,76 +887,12 @@ function MailboxView({
     updateSession(id, { z: top + 1, minimised: false })
   }
 
-  /** After a compose with a saved draft closes (not sent, not discarded): says it is in
-   * Drafts, so closing never feels like losing it, with Open to bring it back. */
-  function noteDraftKept(uid: number | undefined) {
-    if (uid === undefined) return
-    const drafts = folders?.find((folder) => folderRole(folder.name, folder.attributes) === 'drafts')
-    notify({
-      tone: 'neutral',
-      text: t('shell.mailbox.savedToDrafts'),
-      action:
-        drafts === undefined
-          ? undefined
-          : {
-              label: t('shell.mailbox.open'),
-              onAction: () => {
-                loadDraft(accountId, drafts.name, uid, undefined)
-                  .then((values) => openCompose(values))
-                  .catch((err: unknown) => {
-                    console.warn('Opening the draft failed', err)
-                    notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
-                  })
-              },
-            },
-    })
-  }
-
-  /** Discard of a saved draft: compose is already closed; the draft stays in Drafts while
-   * the message offers Undo, then is deleted. Undo reopens it (this account's only; one
-   * the From picker moved elsewhere is just kept). Leaving the page first keeps it. */
-  function discardDraft(draft: { accountId: string; uid: number }) {
-    let undone = false
-    const timer = window.setTimeout(() => {
-      if (undone) return
-      deleteDraft(draft.accountId, draft.uid)
-        .catch((err: unknown) => console.warn('discard: draft not deleted', err))
-        .finally(() => refetchFolders())
-    }, DEFAULT_NOTICE_MS)
-    const drafts = folders?.find((folder) => folderRole(folder.name, folder.attributes) === 'drafts')
-    notify({
-      tone: 'neutral',
-      text: t('shell.mailbox.draftDiscarded'),
-      duration: DEFAULT_NOTICE_MS,
-      action: {
-        label: t('notices.undo'),
-        onAction: () => {
-          undone = true
-          window.clearTimeout(timer)
-          if (draft.accountId !== accountId || drafts === undefined) return
-          loadDraft(accountId, drafts.name, draft.uid, undefined)
-            .then((values) => openCompose(values))
-            .catch((err: unknown) => {
-              console.warn('Opening the draft failed', err)
-              notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
-            })
-        },
-      },
-    })
-  }
-
-  /** A message taken back out of the schedule is in Drafts as `uid`: open it in compose. Only
-   * this account's; one sent from another account through From stays in that one's Drafts. */
-  function reopenScheduledDraft(draft: { accountId: string; uid: number }) {
-    refetchFolders()
-    if (draft.accountId !== accountId) return
-    loadCancelledDraft(accountId, draft.uid, folders)
-      .then((values) => openCompose(values))
-      .catch((err: unknown) => {
-        console.warn('Opening the draft failed', err)
-        notify({ tone: 'danger', text: t('shell.mailbox.draftNotOpened') })
-      })
-  }
+  const { noteDraftKept, discardDraft, reopenScheduledDraft } = useDraftNotices({
+    accountId,
+    folders,
+    openCompose,
+    refetchFolders,
+  })
 
   /** Close on compose `id`: closes once its unsaved changes are in Drafts. */
   function requestCloseSession(id: number) {
@@ -1308,103 +1071,18 @@ function MailboxView({
     handleSelectMessage(messageOrder[currentMessageIndex + 1], true)
   }
 
-  // J/K held: repeats move a highlight through the rows, and the row it
-  // stops on opens once the key has been quiet for `HOLD_SETTLE_MS`, so holding the key
-  // loads one message, not one per row. `openHeldRef` is this render's opener for the
-  // timer, so it sees the open message and draft as they are when it fires.
-  const [highlightKey, setHighlightKey] = useState<string | null>(null)
-  const highlightTimer = useRef<number | null>(null)
-  const openHeldRef = useRef<((key: string) => void) | null>(null)
-  useEffect(() => {
-    openHeldRef.current = (key) => {
-      setHighlightKey(null)
-      const row = orderRef.current.find((candidate) => keyOf(candidate) === key)
-      if (row) handleSelectMessage(row, selectedRef.current !== null)
-    }
+  const { highlightKey, stepMessage } = useMessageStepping({
+    messageOrder,
+    orderRef,
+    selectedRef,
+    pendingStep,
+    orderLoading,
+    orderIsSearch,
+    selectedFolder,
+    selectedKey,
+    openRowKey,
+    onSelectMessage: handleSelectMessage,
   })
-  useEffect(
-    () => () => {
-      if (highlightTimer.current !== null) window.clearTimeout(highlightTimer.current)
-    },
-    [],
-  )
-
-  // J/K pressed before the folder's rows arrived: taken once they do, in that
-  // folder. The rows shown are another folder's until the new ones load.
-  const orderStale = orderLoading || (!orderIsSearch && messageOrder.some((row) => row.folder !== selectedFolder))
-  useEffect(() => {
-    const pending = pendingStep.current
-    if (pending === null || orderStale || pending.folder !== selectedFolder) return
-    pendingStep.current = null
-    stepMessage(pending.direction, false)
-  })
-
-  /** J (`direction` 1) or K (-1): the next or previous row from the highlight, else the
-   * open message; with nothing open J starts at the first row. A single press opens it
-   * at once; `held` (the key repeating) only moves the highlight. Pressed while a folder's
-   * rows are still loading, it waits for them. */
-  function stepMessage(direction: 1 | -1, held: boolean) {
-    if (orderStale) {
-      if (!held) pendingStep.current = { folder: selectedFolder, direction }
-      return
-    }
-    const fromKey = highlightKey ?? openRowKey
-    const index = fromKey === null ? -1 : messageOrder.findIndex((row) => keyOf(row) === fromKey)
-    const target = index === -1 ? (direction === 1 ? messageOrder[0] : undefined) : messageOrder[index + direction]
-    if (highlightTimer.current !== null) {
-      window.clearTimeout(highlightTimer.current)
-      highlightTimer.current = null
-    }
-    if (!held) {
-      setHighlightKey(null)
-      // At the end of the list a press still opens a pending highlight.
-      const row = target ?? (highlightKey === null ? undefined : messageOrder[index])
-      if (row && keyOf(row) !== openRowKey) handleSelectMessage(row, selectedKey !== null)
-      return
-    }
-    const key = target ? keyOf(target) : highlightKey
-    if (key === null) return
-    setHighlightKey(key)
-    highlightTimer.current = window.setTimeout(() => {
-      highlightTimer.current = null
-      openHeldRef.current?.(key)
-    }, HOLD_SETTLE_MS)
-  }
-
-  /** E # U X: on the open message through the reading pane's toolbar
-   * handlers (X ticks its row), else on the list's focused row through the row's. */
-  function actOnMessage(action: RowAction) {
-    if (messageShown && selectedMessage !== null) {
-      const view = messageViewRef.current
-      // The open message's row: in a list of conversations, its conversation's.
-      const openRow = messageOrder.find((row) => keyOf(row) === openRowKey)
-      const target = openRow
-        ? { folder: openRow.folder, uid: openRow.message.uid }
-        : { folder: selectedMessage.folder, uid: selectedMessage.message.uid }
-      switch (action) {
-        case 'archive':
-          view?.archive()
-          return
-        case 'delete':
-          view?.delete()
-          return
-        case 'toggleRead':
-          // A read message is marked unread from the pane, which then goes back to the list.
-          // An unread one toggles through its row, which reads its current flags; a message
-          // not in the list can only be marked unread from the pane.
-          if (!openRow || openRow.message.flags.includes('\\Seen')) view?.markUnread()
-          else if (!messageListRef.current?.rowAction('toggleRead', target)) view?.markUnread()
-          return
-        case 'toggleSelect':
-          messageListRef.current?.rowAction('toggleSelect', target)
-          return
-        case 'spam':
-          view?.spam()
-          return
-      }
-    }
-    if (listShown) messageListRef.current?.rowAction(action)
-  }
 
   /** Escape: closes compose (saving the draft first), else the
    * open message. Open dialogs and menus close themselves first. */
@@ -1486,7 +1164,7 @@ function MailboxView({
   const fromAddress = activeAccount ? accountAddress(activeAccount) : ''
   // The person's signatures; each account's defaults are on `fromAccounts`.
   const { data: signatures } = useSignatures()
-  // Every account compose can send from (the From picker, specs/021).
+  // Every account compose can send from (the From picker).
   const fromAccounts = useMemo(
     () =>
       (accounts ?? []).map((account) => ({
@@ -1511,224 +1189,47 @@ function MailboxView({
   const hasOpenMessage = urlUid !== null && draftRow === null
   // Below 1024 px compose fills the content area; on desktop it floats in windows.
   const composeFillsPane = composing && singlePane
-  // Desktop: the open message and each open compose tile the pane (specs/021 R9, owner:
-  // "feels like Wayland"); minimised composes are bars along its bottom edge, and a
-  // maximised one takes the whole pane.
-  const [mainElement, setMainElement] = useState<HTMLElement | null>(null)
-  // The person's arrangement of tiles (splits, their shares), reconciled each render with
-  // the tiles there are.
-  const [tileTree, setTileTree] = useState<TileNode<TileOwner> | null>(null)
-  // While a split's handle is being dragged the tiles follow it at once, unanimated.
-  const [resizingTiles, setResizingTiles] = useState(false)
-  // The tile being carried (a compose by its title bar, a message by its bar's empty
-  // space): where it was grabbed, its size, and the pointer, in the pane's coordinates.
-  const [carry, setCarry] = useState<{
-    id: TileOwner
-    dx: number
-    dy: number
-    x: number
-    y: number
-    width: number
-    height: number
-  } | null>(null)
-  // Where a carried tile would land; the tiles show that layout while dragging.
-  const [dropTarget, setDropTarget] = useState<{ dragged: TileOwner; owner: TileOwner; zone: DropZone } | null>(
-    null,
-  )
-  const mainSize = useElementSize(mainElement)
-  // The tiles are laid out from the reading start: a rect's `left` is its distance from
-  // the pane's start edge, and the pointer is measured the same way. In right to left that
-  // edge is the pane's right one, so a rect is mirrored only when it is put on screen.
-  const rtl = useDirection() === 'rtl'
-  const onScreen = <R extends Rect | null>(rect: R): R =>
-    rect === null || !rtl ? rect : { ...rect, left: mainSize.width - rect.left - rect.width }
-  // Every tile counts toward the limit: the open message, the dropped ones and each
-  // compose, minimised or not, since a minimised one comes back as a tile.
-  const tileCount = (hasOpenMessage ? 1 : 0) + messageTiles.length + sessions.length
-  const tilesFull = tileCount >= MAX_TILES
-  // A dragged row already open stays where it is; a drop just makes it the one in use.
-  const rowOpenAt = rowDrag === null || singlePane ? null : openOwnerOf(rowDrag)
-  // What a dragged row would become: a new tile beside the open message, or the open
-  // message itself when there is none. Nothing at the limit or for a row already open.
-  const rowIncoming: TileOwner | null =
-    rowDrag === null || singlePane || tilesFull || rowOpenAt !== null ? null : hasOpenMessage ? INCOMING_TILE : 'message'
-  const rowHover = rowIncoming !== null ? rowTarget : null
-  const tiling = !singlePane && (composing || messageTiles.length > 0 || rowHover !== null)
-  const openComposes = sessions.filter((session) => !session.minimised)
-  const maximisedCompose = openComposes.find((session) => session.maximised) ?? null
-  const barCount = sessions.length - openComposes.length
-  const tileArea: Rect = {
-    left: TILE_GAP,
-    top: TILE_GAP,
-    width: Math.max(mainSize.width - 2 * TILE_GAP, 0),
-    height: Math.max(mainSize.height - 2 * TILE_GAP - (barCount > 0 ? BAR_HEIGHT + TILE_GAP : 0), 0),
-  }
-  // The tiles: the open message (or the empty pane, with nothing else open), each dropped
-  // message and each open compose, in the person's arrangement; a maximised compose takes
-  // the whole pane.
-  const treeTiles: TileOwner[] = [
-    ...(hasOpenMessage || (openComposes.length === 0 && messageTiles.length === 0) ? ['message' as const] : []),
-    ...messageTiles.map((tile) => tile.id),
-    ...openComposes.map((session) => session.id),
-  ]
-  // Laid out whenever the list is beside the pane, so a row dragged over the open
-  // message alone can already find where it would land.
-  const tree = singlePane ? null : reconcile(tileTree, treeTiles, tileArea, TILE_GAP, 'message')
-  // A carried tile leaves the layout: the others re-tile without it (and are what the
-  // pointer is tested against), and over a drop zone they show the drop's layout, with a
-  // dashed slot where the carried one would land. It follows the pointer as a ghost. A
-  // dragged row is new, so nothing leaves; over a zone the slot shows where it would open.
-  const settled = maximisedCompose
-    ? { tiles: new Map<TileOwner, Rect>([[maximisedCompose.id, tileArea]]), splits: [] }
-    : layout(tree, tileArea, TILE_GAP)
-  const carrying = carry !== null && tree !== null && maximisedCompose === null
-  const withoutCarried = carrying ? layout(removeTile(tree, carry.id), tileArea, TILE_GAP) : settled
-  let previewTree: TileNode<TileOwner> | null = null
-  if (tree !== null && maximisedCompose === null) {
-    if (carrying && dropTarget !== null) previewTree = dropTile(tree, carry.id, dropTarget.owner, dropTarget.zone)
-    else if (rowIncoming !== null && rowHover !== null) previewTree = placeTile(tree, rowIncoming, rowHover)
-  }
-  const laid = previewTree !== null ? layout(previewTree, tileArea, TILE_GAP) : withoutCarried
-  const slotOwner = carrying ? carry.id : rowIncoming
-  const carrySlot = previewTree !== null && slotOwner !== null ? (laid.tiles.get(slotOwner) ?? null) : null
-  const tileOf = (owner: TileOwner): Rect | null => laid.tiles.get(owner) ?? null
-  const ghostRect: Rect | null =
-    carry === null
-      ? null
-      : { left: carry.x - carry.dx, top: carry.y - carry.dy, width: carry.width, height: carry.height }
-
-  /** `base` with `owner` added on `target`'s `zone`. A new tile has nothing to swap
-   * with, so the middle splits the target along its longer side. */
-  function placeTile(
-    base: TileNode<TileOwner>,
-    owner: TileOwner,
-    target: { owner: TileOwner; zone: DropZone },
-  ): TileNode<TileOwner> {
-    const withOwner = leaves(base).includes(owner) ? base : appendTile(base, owner)
-    const rect = settled.tiles.get(target.owner)
-    const zone = target.zone !== 'center' ? target.zone : rect !== undefined && rect.height > rect.width ? 'bottom' : 'right'
-    return dropTile(withOwner, owner, target.owner, zone)
-  }
-
-  /** `base` with `owner` splitting the last tile, as a new compose does. */
-  function appendTile(base: TileNode<TileOwner>, owner: TileOwner): TileNode<TileOwner> {
-    return reconcile(base, [...leaves(base), owner], tileArea, TILE_GAP, 'message') ?? base
-  }
-
-  /** (`clientX`, `clientY`) in the pane's own coordinates. */
-  function inPane(clientX: number, clientY: number): { x: number; y: number } | null {
-    if (mainElement === null) return null
-    const box = mainElement.getBoundingClientRect()
-    return { x: rtl ? box.right - clientX : clientX - box.left, y: clientY - box.top }
-  }
-
-  /** The tile under a pointer at (`clientX`, `clientY`) and the zone of it, if any. */
-  function dropAt(clientX: number, clientY: number): { owner: TileOwner; zone: DropZone } | null {
-    const point = inPane(clientX, clientY)
-    if (point === null || maximisedCompose) return null
-    const { x, y } = point
-    for (const [owner, t] of withoutCarried.tiles) {
-      if (x >= t.left && x <= t.left + t.width && y >= t.top && y <= t.top + t.height) {
-        return { owner, zone: zoneAt(t, x, y) }
-      }
-    }
-    return null
-  }
-
-  /** The nearest tile from `owner`'s in `direction` on screen, by their centres. */
-  function tileToward(owner: TileOwner, onScreenDirection: 'left' | 'right' | 'up' | 'down'): TileOwner | null {
-    // Tiles are measured from the start edge, which is on the right in right to left.
-    const direction =
-      rtl && onScreenDirection === 'left' ? 'right' : rtl && onScreenDirection === 'right' ? 'left' : onScreenDirection
-    const from = tileOf(owner)
-    if (from === null) return null
-    const cx = from.left + from.width / 2
-    const cy = from.top + from.height / 2
-    let best: TileOwner | null = null
-    let bestDistance = Infinity
-    for (const [other, t] of laid.tiles) {
-      const dx = t.left + t.width / 2 - cx
-      const dy = t.top + t.height / 2 - cy
-      const ahead =
-        direction === 'left' ? dx < 0 : direction === 'right' ? dx > 0 : direction === 'up' ? dy < 0 : dy > 0
-      const distance = Math.hypot(dx, dy)
-      if (other !== owner && ahead && distance < bestDistance) {
-        best = other
-        bestDistance = distance
-      }
-    }
-    return best
-  }
-
-  /** Drops tile `dragged` on `target`'s `zone`: split there, or swap in the middle. */
-  function moveTile(dragged: TileOwner, target: TileOwner, zone: DropZone) {
-    if (tree === null) return
-    setTileTree(dropTile(tree, dragged, target, zone))
-  }
-
-  /** Carrying tile `owner` by its bar, the same for a compose and a message: it leaves the
-   * layout and follows the pointer, and lands where it is let go. Points are in viewport
-   * coordinates. Only the tree moves, so a message tile keeps its message and the address
-   * stays as it is. */
-  function carryHandlers(owner: TileOwner): TileCarry {
-    return {
-      onStart(startX, startY) {
-        const tile = settled.tiles.get(owner)
-        const start = inPane(startX, startY)
-        if (tile === undefined || start === null) return
-        setCarry({
-          id: owner,
-          dx: start.x - tile.left,
-          dy: start.y - tile.top,
-          x: start.x,
-          y: start.y,
-          width: tile.width,
-          height: tile.height,
-        })
-      },
-      onMove(x, y) {
-        const point = inPane(x, y)
-        if (point !== null) setCarry((prev) => (prev === null ? prev : { ...prev, ...point }))
-        const target = dropAt(x, y)
-        setDropTarget((prev) => {
-          const next = target === null || target.owner === owner ? null : { dragged: owner, ...target }
-          if (prev?.owner === next?.owner && prev?.zone === next?.zone) return prev
-          return next
-        })
-      },
-      onEnd(x, y) {
-        const target = dropAt(x, y)
-        setDropTarget(null)
-        setCarry(null)
-        if (target !== null && target.owner !== owner) moveTile(owner, target.owner, target.zone)
-      },
-      onCancel() {
-        // The tree was never changed while carrying, so clearing the carry puts the tile
-        // back where it was.
-        setDropTarget(null)
-        setCarry(null)
-      },
-    }
-  }
-  const messageTile = tiling ? tileOf('message') : null
-  // With no compose open on desktop the message fills the pane, square and borderless; the
-  // motion runs between that and its tile, so it rounds and gains its border as a compose
-  // opens beside it (owner, 2026-10-27: all tiles match).
-  const messageFill: Rect | null =
-    !singlePane && hasOpenMessage && mainSize.width > 0
-      ? { left: 0, top: 0, width: mainSize.width, height: mainSize.height }
-      : null
-  // The open message's slot is the dashed drop slot while a row would open there.
-  const addressIsSlot = rowIncoming === 'message' && carrySlot !== null
-  // The open message's tile is being carried by its bar.
-  const addressCarried = carry?.id === 'message'
-
-  /** Which tile shows `row` already: the open message's, a dropped one's, or none. */
-  function openOwnerOf(row: ListRow): TileOwner | null {
-    const key = keyOf(row)
-    if (hasOpenMessage && selectedMessage !== null && keyOf(selectedMessage) === key) return 'message'
-    return messageTiles.find((tile) => keyOf(tile.row) === key)?.id ?? null
-  }
+  const {
+    addressCarried,
+    addressIsSlot,
+    appendTile,
+    barOf,
+    carry,
+    carryHandlers,
+    carrySlot,
+    dropAt,
+    ghostRect,
+    laid,
+    mainSize,
+    maximisedCompose,
+    messageFill,
+    messageTile,
+    moveTile,
+    onScreen,
+    openOwnerOf,
+    placeTile,
+    resizingTiles,
+    rowHover,
+    rowIncoming,
+    rtl,
+    setMainElement,
+    setResizingTiles,
+    setTileTree,
+    tileOf,
+    tileToward,
+    tilesFull,
+    tiling,
+    tree,
+  } = useTileLayout({
+    hasOpenMessage,
+    selectedMessage,
+    messageTiles,
+    sessions,
+    singlePane,
+    composing,
+    rowDrag,
+    rowTarget,
+  })
 
   /** A row dropped on the reading area at (`clientX`, `clientY`): it opens as a tile
    * there, or as the open message when none is open. */
@@ -1989,16 +1490,6 @@ function MailboxView({
       />
     )
   }
-  const barOf = (id: number): Rect | null => {
-    const at = sessions.filter((session) => session.minimised).findIndex((session) => session.id === id)
-    if (at === -1) return null
-    return {
-      left: TILE_GAP + at * (BAR_WIDTH + TILE_GAP),
-      top: mainSize.height - TILE_GAP - BAR_HEIGHT,
-      width: BAR_WIDTH,
-      height: BAR_HEIGHT,
-    }
-  }
   // The one pane shown when single-pane; otherwise list and pane both show.
   // While the password card shows, it is the one pane: the reading pane stays empty.
   const pane: 'list' | 'message' | 'compose' = composeFillsPane
@@ -2013,34 +1504,21 @@ function MailboxView({
   // Phones have no rail: Compose floats over the list pane.
   const floatingCompose = layoutMode === 'phone' && pane === 'list'
 
-  // The keyboard shortcuts list (`?`, spec 020 R6); the dialog lives in the app shell's
-  // `ShortcutsProvider` so the user menu opens the same one.
-  const showShortcuts = useShowShortcuts()
   // The reading pane's reply group is reachable while its toolbar is on screen.
   const messageShown = selectedMessage !== null && mainShown && !composeFillsPane
-  // Z runs the bottom message's Undo; registered so Undo buttons show the key.
-  const undoKey = useUndoKey()
-  useEffect(() => undoKey?.registerUndoKey(), [undoKey])
   // Offline, the keys for what needs the server do nothing, as their buttons do.
   const online = offlineReason === undefined
-  useGlobalShortcuts({
-    onCompose: online ? () => handleCompose() : undefined,
-    onComposeInNewWindow: online ? () => handleCompose(true) : undefined,
-    onReply: online && messageShown ? () => messageViewRef.current?.reply() : undefined,
-    onReplyAll: online && messageShown ? () => messageViewRef.current?.replyAll() : undefined,
-    onForward: online && messageShown ? () => messageViewRef.current?.forward() : undefined,
-    onArchive: online ? () => actOnMessage('archive') : undefined,
-    onDelete: online ? () => actOnMessage('delete') : undefined,
-    onToggleRead: online ? () => actOnMessage('toggleRead') : undefined,
-    onToggleSelect: () => actOnMessage('toggleSelect'),
-    onSpam: online ? () => actOnMessage('spam') : undefined,
-    onUndo: online && undoKey ? () => void undoKey.undoCurrent() : undefined,
-    onFocusSearch: listShown ? () => messageListRef.current?.focusSearch() : undefined,
-    onOpenFilters: listShown ? () => messageListRef.current?.openFilters() : undefined,
-    onShowShortcuts: showShortcuts ?? undefined,
-    // J/K: next/previous from anywhere on the mail screen, like the pane's arrows.
-    onNextMessage: (held) => stepMessage(1, held),
-    onPreviousMessage: (held) => stepMessage(-1, held),
+  useMailboxShortcuts({
+    online,
+    messageShown,
+    listShown,
+    selectedMessage,
+    messageOrder,
+    openRowKey,
+    messageViewRef,
+    messageListRef,
+    onCompose: handleCompose,
+    stepMessage,
     onEscape: handleEscape,
   })
 
@@ -2062,10 +1540,10 @@ function MailboxView({
   return (
     <AccountSwitchContext value={requestAccountSwitch}>
       <SidebarProvider
-        ref={appRef}
+        ref={widths.appRef}
         defaultOpen={sidebarOpenFromCookie()}
         className={`h-app ${RAIL_WIDTH}`}
-        style={{ '--sidebar-width': `${sidebarWidth}px` } as React.CSSProperties}
+        style={{ '--sidebar-width': `${widths.sidebar.value}px` } as React.CSSProperties}
       >
         <AppSidebar
           folders={folders}
@@ -2097,17 +1575,7 @@ function MailboxView({
             drop: (folder) => messageListRef.current?.dropOn(folder.name),
           }}
         />
-        <SidebarResizeHandle
-          value={sidebarWidth}
-          min={sidebarBounds.min}
-          max={sidebarMax}
-          defaultValue={sidebarDefault}
-          onChange={(px) => setSidebarOverride({ px, base: preferences.sidebarWidth })}
-          onCommit={(px) => {
-            setSidebarOverride(null)
-            setPreference('sidebarWidth', px)
-          }}
-        />
+        <SidebarResizeHandle {...widths.sidebar} />
         {/* Below 1024 px compose fills the content area: the bottom message sits above
             its footer instead of over Attach files. */}
         <SidebarInset
@@ -2121,9 +1589,9 @@ function MailboxView({
               is made invisible and inert, not unmounted or `display: none`: the list
               keeps its live state and its scroll offset for Back. */}
           <div
-            ref={mailRef}
+            ref={widths.mailRef}
             className={cn('grid min-h-0 flex-1 grid-rows-[minmax(0,1fr)]', singlePane && 'grid-cols-1')}
-            style={singlePane ? undefined : { gridTemplateColumns: `${listWidth}px minmax(0, 1fr)` }}
+            style={singlePane ? undefined : { gridTemplateColumns: `${widths.list.value}px minmax(0, 1fr)` }}
           >
             <section
               inert={!listShown}
@@ -2185,15 +1653,7 @@ function MailboxView({
               {!singlePane && (
                 <ResizeHandle
                   aria-label={t('shell.mailbox.resizeList')}
-                  value={listWidth}
-                  min={listBounds.min}
-                  max={listMax}
-                  defaultValue={listDefault}
-                  onChange={(px) => setListOverride({ px, base: preferences.listWidth })}
-                  onCommit={(px) => {
-                    setListOverride(null)
-                    setPreference('listWidth', px)
-                  }}
+                  {...widths.list}
                   className="absolute inset-y-0 end-0 mx-0 translate-x-1/2 rtl:-translate-x-1/2"
                 />
               )}
@@ -2202,8 +1662,7 @@ function MailboxView({
               ref={setMainElement}
               inert={!mainShown}
               className={cn(
-                // Positions the tiles on desktop and the full-pane compose below 1024 px
-                // (specs/021 R9).
+                // Positions the tiles on desktop and the full-pane compose below 1024 px.
                 'relative flex min-h-0 min-w-0 flex-col',
                 singlePane && 'col-start-1 row-start-1',
                 !mainShown && 'invisible',
@@ -2401,7 +1860,7 @@ function MailboxView({
                 />
               )}
               {/* Every compose at one place in the tree, desktop window or full pane, so
-                  a draft survives the width crossing 1024 px (specs/021 R9). */}
+                  a draft survives the width crossing 1024 px. */}
               {sessions.map((session) => {
                 const summary = composeSummaries[session.id]
                 const title = summary?.title ?? t('shell.mailbox.newMessage')
@@ -2510,254 +1969,4 @@ function MailboxView({
       </SidebarProvider>
     </AccountSwitchContext>
   )
-}
-
-/** The header's position readout: "4 of 300" with the folder's message count
- * (or the search's result count), nothing while that count is unknown, because a lone
- * "4" means nothing to a reader (lists of conversations have no count). `index` is the
- * open message's place in the loaded order; a total behind the loaded rows (a count not
- * yet refreshed after new mail) is raised to them. */
-function positionLabel(index: number, total: number | undefined, loaded: number): string | undefined {
-  if (index === -1 || total === undefined) return undefined
-  return t('shell.mailbox.position', { index: index + 1, total: Math.max(total, loaded) })
-}
-
-
-/** At most this many compose windows on desktop. */
-const MAX_COMPOSE = 3
-
-/** A tile in the reading pane: the open message, a dropped message ("m:" and a number),
- * or a compose by its id. */
-type TileOwner = 'message' | number | `m:${string}`
-
-/** Where a row being dragged would open, while it is over the reading area. */
-const INCOMING_TILE: TileOwner = 'm:incoming'
-
-/** A message dropped beside the open one. */
-interface MessageTile {
-  id: `m:${string}`
-  /** Its view's React key, traded with the open message's when it is focused. */
-  slot: string
-  /** The message, its folder and the folder's UIDVALIDITY when it was opened. */
-  row: ListRow
-  /** Moved or deleted (here or elsewhere): the tile says so until closed. */
-  gone: boolean
-}
-
-/** What a tile's bar does with a drag: viewport points, as `carryHandlers` takes them. */
-interface TileCarry {
-  onStart: (x: number, y: number) => void
-  onMove: (x: number, y: number) => void
-  onEnd: (x: number, y: number) => void
-  /** Esc, the window losing focus or the pointer taken away: the tile goes back. */
-  onCancel: () => void
-}
-
-/** How far the pointer moves before a press on a tile's bar is a drag, not a click. */
-const DRAG_THRESHOLD = 4
-
-/** What in a bar is a control, not empty space to grab it by. */
-const BAR_CONTROL = 'button, a, input, [role="button"], [tabindex]'
-
-/** The bar of the message view in `slot`, if (`target`) is its empty space. The toolbar
- * marks itself; its parent is the whole bar, padding included, so that counts too. */
-function barHandleAt(slot: HTMLElement | null, target: EventTarget): HTMLElement | null {
-  if (slot === null || !(target instanceof Element)) return null
-  const bar = slot.querySelector('[data-pane-toolbar]')?.parentElement ?? null
-  if (bar === null || !bar.contains(target)) return null
-  const control = target.closest(BAR_CONTROL)
-  return control !== null && bar.contains(control) ? null : bar
-}
-
-/** A tile's bar shows it can be grabbed, on its empty space only: the controls keep the
- * plain cursor (a disabled one keeps its own). */
-const GRAB_BAR = [
-  '[&_:is([data-pane-toolbar],:has(>[data-pane-toolbar]))]:cursor-grab',
-  '[&_:is([data-pane-toolbar],:has(>[data-pane-toolbar]))]:active:cursor-grabbing',
-  '[&_:has(>[data-pane-toolbar])]:touch-none [&_:has(>[data-pane-toolbar])]:select-none',
-  '[&_[data-pane-toolbar]_:is(button,a,input,[role=button],[tabindex]):not([aria-disabled=true])]:cursor-default',
-].join(' ')
-
-/** One message view in the reading pane, laid out as a tile or filling the pane. */
-function MessageSlot({
-  rect,
-  tiled,
-  animate,
-  hidden,
-  inUse = false,
-  ghost = false,
-  carry,
-  owner,
-  onActivate,
-  children,
-}: {
-  rect: Rect | null
-  tiled: boolean
-  animate: boolean
-  hidden: boolean
-  /** The message the shortcuts act on, among several: marked like its row in the list. */
-  inUse?: boolean
-  /** Being carried: a translucent ghost following the pointer. */
-  ghost?: boolean
-  /** Set while it can be carried by its bar's empty space, as a compose by its title bar. */
-  carry?: TileCarry
-  owner?: TileOwner
-  /** Focus or a press inside: this tile becomes the one in use. */
-  onActivate?: (owner: TileOwner) => void
-  children: React.ReactNode
-}) {
-  const ref = useRef<HTMLDivElement>(null)
-  const drag = useRef<{
-    x: number
-    y: number
-    moved: boolean
-    bar: HTMLElement
-    pointerId: number
-    // Ends the drag's other exits once the press has become a drag.
-    stop: (() => void) | null
-  } | null>(null)
-  useTileMotion(ref, rect, animate, tiled)
-  const activate = onActivate === undefined || owner === undefined ? undefined : () => onActivate(owner)
-  return (
-    <div
-      ref={ref}
-      style={tiled && rect !== null ? { position: 'absolute', ...rect, zIndex: ghost ? 2000 : undefined } : undefined}
-      onPointerDownCapture={(event) => {
-        // A press on the bar's empty space may be a move, which leaves the address alone;
-        // it makes the tile the one in use only if it ends as a click.
-        if (carry === undefined || barHandleAt(ref.current, event.target) === null) activate?.()
-      }}
-      onFocusCapture={activate}
-      onPointerDown={(event) => {
-        if (carry === undefined || event.button !== 0) return
-        const bar = barHandleAt(ref.current, event.target)
-        if (bar === null) return
-        drag.current = { x: event.clientX, y: event.clientY, moved: false, bar, pointerId: event.pointerId, stop: null }
-        bar.setPointerCapture(event.pointerId)
-      }}
-      onPointerMove={(event) => {
-        const start = drag.current
-        if (start === null || carry === undefined) return
-        if (!start.moved && Math.hypot(event.clientX - start.x, event.clientY - start.y) < DRAG_THRESHOLD) return
-        if (!start.moved) {
-          start.moved = true
-          carry.onStart(start.x, start.y)
-          // The open HTML mail's frame would swallow the pointer once it is crossed.
-          document.body.classList.add('[&_iframe]:pointer-events-none')
-          const cancel = carry.onCancel
-          // Esc, the window losing focus or the pointer being taken away puts the tile back.
-          start.stop = whileDragging(() => {
-            if (drag.current !== start) return
-            drag.current = null
-            if (start.bar.hasPointerCapture(start.pointerId)) start.bar.releasePointerCapture(start.pointerId)
-            document.body.classList.remove('[&_iframe]:pointer-events-none')
-            cancel()
-          })
-        }
-        carry.onMove(event.clientX, event.clientY)
-      }}
-      onPointerUp={(event) => {
-        const start = drag.current
-        drag.current = null
-        if (start === null) return
-        // Before releasing the capture: losing it is one of the ways a drag is abandoned.
-        start.stop?.()
-        if (start.bar.hasPointerCapture(event.pointerId)) start.bar.releasePointerCapture(event.pointerId)
-        if (!start.moved) {
-          activate?.()
-          return
-        }
-        document.body.classList.remove('[&_iframe]:pointer-events-none')
-        carry?.onEnd(event.clientX, event.clientY)
-      }}
-      onPointerCancel={() => {
-        // Taken away before it became a drag: nothing to put back. A drag has its own exit.
-        if (drag.current !== null && !drag.current.moved) drag.current = null
-      }}
-      className={cn(
-        'min-h-0 flex-1',
-        hidden && 'hidden',
-        // Only a tile has a border: a clear one around the full pane would push its bar
-        // 1 px below the list's.
-        tiled && 'overflow-hidden rounded-lg border',
-        inUse && 'border-(--selection-bar)',
-        carry !== undefined && GRAB_BAR,
-        ghost && 'pointer-events-none border-ring opacity-60 shadow-2xl',
-      )}
-    >
-      {children}
-    </div>
-  )
-}
-
-/** The gap between tiles in the reading pane. */
-const TILE_GAP = 8
-
-/** One open compose: its starting values and, on desktop, its window. */
-interface ComposeSession {
-  id: number
-  initialValues?: ComposeInitialValues
-  minimised: boolean
-  maximised: boolean
-  /** Stacking order; the highest is in front. */
-  z: number
-}
-
-/** What a compose reports for its window title and minimised bar. */
-interface ComposeSummary {
-  title: string
-  status?: string
-}
-
-/** What a history entry carries besides its URL: shown compose below
- * 1024 px (`pane`), and whether the entry below is the list this message was opened
- * from (`listBelow`), so Back pops to it. */
-interface HistoryEntry {
-  pane?: 'compose'
-  listBelow?: boolean
-}
-
-function entryOf(state: unknown): HistoryEntry | null {
-  if (typeof state !== 'object' || state === null) return null
-  const entry: HistoryEntry = {}
-  if ('pane' in state && state.pane === 'compose') entry.pane = 'compose'
-  if ('listBelow' in state && state.listBelow === true) entry.listBelow = true
-  return entry.pane === undefined && entry.listBelow === undefined ? null : entry
-}
-
-// Outside the component, so effects can say these without depending on the component's `t`.
-function messageNotFound(): string {
-  return t('shell.mailbox.messageNotFound')
-}
-
-function draftNotSaved(): string {
-  return t('shell.mailbox.draftNotSaved')
-}
-
-/** What the pane says when the message in the URL couldn't be looked up. */
-function openErrorText(err: unknown, offline: boolean): string {
-  if (err instanceof ApiError && err.code === 'not_found') return messageNotFound()
-  if (offline && loadFailureCode(err) === 'imap_unavailable') return t('reading.message.notAvailableOffline')
-  if (err instanceof ApiError && err.code === 'imap_unavailable') return t('shell.mailbox.serverUnreachable')
-  return t('shell.mailbox.messageNotLoaded')
-}
-
-/** The row to open after `key` leaves the list: the first row after it in
- * `startOrder` that is still in `currentOrder`, else the nearest one before it; with
- * `afterMove` "previous" the nearest one before it first. */
-function nextStillListed(
-  startOrder: ListRow[],
-  key: string,
-  currentOrder: ListRow[],
-  afterMove: AfterMove,
-): ListRow | null {
-  const current = new Map(currentOrder.map((row) => [keyOf(row), row]))
-  const kept = startOrder.filter((row) => keyOf(row) === key || current.has(keyOf(row)))
-  const next = nextAfterRemoval(kept, new Set([key]), key, afterMove)
-  return next ? (current.get(keyOf(next)) ?? null) : null
-}
-
-/** The mail server refused the account's stored password. */
-function isReauthRequired(err: unknown): boolean {
-  return loadFailureCode(err) === 'reauth_required'
 }

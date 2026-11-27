@@ -1,7 +1,7 @@
 /**
  * `useRecoveryActions` fetches the administrator-only recovery-action audit trail via
  * `listRecoveryActions` from `@/lib/api`, mirroring `use-accounts.ts`'s fetch-on-mount
- * + `refetch()` shape exactly. Per SC-004, this hook never caches stale data
+ * + `refetch()` shape exactly. The audit trail must be current, so this hook never caches stale data
  * across renders — each mount/`refetch()` call issues a fresh live request.
  */
 import { useCallback, useEffect, useState } from 'react'

@@ -390,7 +390,7 @@ describe('api.ts', () => {
     })
   })
 
-  // specs/012 contracts/message-identity.md: actions carry the folder's uidValidity.
+  // Actions carry the folder's uidValidity.
   describe('uidValidity on message actions', () => {
     function sentBody(): unknown {
       const init = vi.mocked(fetch).mock.calls[0][1]
@@ -750,7 +750,7 @@ describe('api.ts', () => {
   })
 
   describe('bulkMessageAction', () => {
-    it('exports BULK_ACTION_MAX_TARGETS matching the backend cap (specs/005 FR-018)', () => {
+    it('exports BULK_ACTION_MAX_TARGETS matching the backend cap', () => {
       expect(BULK_ACTION_MAX_TARGETS).toBe(500)
     })
 
@@ -1009,7 +1009,7 @@ describe('api.ts', () => {
       expect(decodedBytes).toEqual(Array.from(attachmentBytes))
     })
 
-    it('sends the reply/forward fields of specs/018; a draft of the same leaves out origin', async () => {
+    it('sends the reply/forward fields; a draft of the same leaves out origin', async () => {
       const ref = { folder: 'INBOX', uid: 42, uidValidity: 7 }
       const message = {
         from: 'alice@example.com',
@@ -1777,7 +1777,7 @@ describe('api.ts', () => {
     })
   })
 
-  describe('trusted senders (017)', () => {
+  describe('trusted senders', () => {
     it('listTrustedSenders GETs and unwraps the senders', async () => {
       const senders = [{ address: 'alice@example.com', createdAt: '2026-01-01T00:00:00Z' }]
       vi.mocked(fetch).mockResolvedValueOnce(jsonResponse(200, { senders }))
@@ -1966,7 +1966,7 @@ describe('api.ts', () => {
       expect(getAccessToken()).toBe('valid-token')
     })
 
-    describe('single-flight refresh (F8)', () => {
+    describe('single-flight refresh', () => {
       const sessionUrl = `${BASE_URL}/api/v1/auth/session`
       const freshSession = {
         userId: 'user-1',
@@ -2084,7 +2084,7 @@ describe('api.ts', () => {
     })
   })
 
-  describe('connection reporter (013)', () => {
+  describe('connection reporter', () => {
     let reporter: ReturnType<typeof vi.fn<(report: ConnectionReport) => void>>
 
     beforeEach(() => {
@@ -2209,7 +2209,7 @@ describe('api.ts', () => {
     })
   })
 
-  describe('Imapio reporter (013)', () => {
+  describe('Imapio reporter', () => {
     let reporter: ReturnType<typeof vi.fn<(down: boolean) => void>>
     let onLine: ReturnType<typeof vi.spyOn>
 
@@ -2276,7 +2276,7 @@ describe('api.ts', () => {
       URL.revokeObjectURL = originalRevoke
     })
 
-    it('revokes the object URL only after a delay, not right after the click (F20)', async () => {
+    it('revokes the object URL only after a delay, not right after the click', async () => {
       vi.useFakeTimers()
       const createObjectURL = vi.fn(() => 'blob:http://localhost/one')
       const revokeObjectURL = vi.fn()

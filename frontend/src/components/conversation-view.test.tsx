@@ -1,4 +1,4 @@
-/** The conversation view (specs/022 contracts/ui.md "Reading pane", research R5 and R9). */
+/** The conversation view. */
 import { act, render, screen, fireEvent, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { createRef, type ComponentProps, type RefObject, type ReactNode } from 'react'
@@ -344,7 +344,7 @@ describe('ConversationView cards', () => {
   })
 })
 
-describe('ConversationView from the local cache (specs/024)', () => {
+describe('ConversationView from the local cache', () => {
   const envelope = member(3, 3).envelope
 
   it('shows the anchor card from its row before the lookup answers', async () => {
@@ -370,7 +370,7 @@ describe('ConversationView from the local cache (specs/024)', () => {
   })
 })
 
-describe('ConversationView repeated quotes (research R5)', () => {
+describe('ConversationView repeated quotes', () => {
   const REPLY = 'Sure, Thursday.\n\nOn Mon, Bob wrote:\n> Thursday works?'
 
   it("hides a reply's trailing quote when its parent is in the conversation", async () => {
@@ -401,7 +401,7 @@ describe('ConversationView repeated quotes (research R5)', () => {
   })
 })
 
-describe('ConversationView marking read (spec 020 R11 per card)', () => {
+describe('ConversationView marking read per card', () => {
   it('"When opened" marks each expanded unread card read as it loads, and the list follows', async () => {
     serve(thread())
     const onStateChanged = vi.fn()
@@ -548,7 +548,7 @@ describe('ConversationView keys and actions', () => {
   })
 })
 
-describe('ConversationView Spam / Not spam (specs/023)', () => {
+describe('ConversationView Spam / Not spam', () => {
   const withSpam: Folder[] = [
     ...folders,
     { name: 'Bulk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },

@@ -57,7 +57,7 @@ import { signOutDevice } from '@/lib/push'
 import { LogOutIcon } from 'lucide-react'
 
 /** Cosmetic-only display label derived from an email's local-part — not a real name
- * field (Imapio's `User` has none). "alice.smith@x.com" -> "Alice Smith". */
+ * field (Imapio's `User` has none). "alice.smith@example.com" -> "Alice Smith". */
 function nameFromEmail(email: string): string {
   const localPart = email.split('@')[0] ?? email
   const words = localPart.split(/[._-]+/).filter(Boolean)

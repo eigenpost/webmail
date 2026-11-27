@@ -32,7 +32,7 @@ function makeResult(overrides: Partial<UseSendMessageResult>): UseSendMessageRes
   }
 }
 
-/** These tests pin plain-text compose (spec 021 keeps it exactly as before); formatted
+/** These tests pin plain-text compose, which stays exactly as it was; formatted
  * compose, signatures, the quote and autosave are in compose-view-rich.test.tsx. */
 const PLAIN_COMPOSE: PreferencesValue = {
   preferences: { composeFormat: 'plain' },
@@ -346,7 +346,7 @@ describe('ComposeView', () => {
     renderCompose({ initialValues: { to: 'bob@example.com', subject: 'Hello', body: 'Body text' } })
 
     expectBottomMessage('alert', 'danger', 'Server unreachable')
-    // Addresses are chips since spec 021.
+    // Addresses are chips.
     expect(screen.getByRole('button', { name: 'Remove bob@example.com' })).toBeInTheDocument()
     expect(screen.getByLabelText('Subject')).toHaveValue('Hello')
     expect(screen.getByLabelText('Message')).toHaveValue('Body text')
@@ -609,7 +609,7 @@ describe('ComposeView', () => {
     })
   })
 
-  describe('reply and forward fields (spec 018)', () => {
+  describe('reply and forward fields', () => {
     const ref = { folder: 'INBOX', uid: 42, uidValidity: 7 }
     const reply: ComposeInitialValues = {
       to: 'bob@example.net',
@@ -683,7 +683,7 @@ describe('ComposeView', () => {
   })
 })
 
-describe('ComposeView focus on opening (spec 020 R13)', () => {
+describe('ComposeView focus on opening', () => {
   const origin = (action: 'reply' | 'forward') => ({ folder: 'INBOX', uid: 7, uidValidity: 3, action })
 
   beforeEach(() => {

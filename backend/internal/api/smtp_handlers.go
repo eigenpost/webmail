@@ -7,10 +7,10 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/schedule"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/schedule"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // SmtpConfigResolver maps an {accountID} to the smtp.SMTPConfig to send
@@ -22,10 +22,10 @@ type SmtpConfigResolver func(ctx context.Context, accountID string) (smtp.SMTPCo
 // contracts/rest-api.md's "Amendment (2026-07-25): send endpoint", backed by
 // the given Sender. resolveConfig maps the {accountID} path value to the
 // smtp.SMTPConfig Sender.Send should use, mirroring how NewImapHandlers
-// takes a live Engine (S019 wires a real per-account resolver in
-// cmd/server/main.go; at the handler layer this is just a closure).
+// takes a live Engine (cmd/server/main.go wires a real per-account
+// resolver; at the handler layer this is just a closure).
 //
-// resolveIMAP and locks serve specs/009-drafts-backend's additions to a
+// resolveIMAP and locks serve the steps after a
 // successful send: saving a copy to Sent and removing a resumed draft
 // (contracts/drafts-api.md). locks must be the instance NewDraftHandlers
 // uses.
@@ -46,7 +46,7 @@ const (
 )
 
 // sendMessageResponseBody mirrors the 200 OK JSON response shape
-// (SendResult), extended by specs/009 with the Sent-copy and draft-removal
+// (SendResult), extended with the Sent-copy and draft-removal
 // outcomes. DraftRemoved is a pointer so it encodes as null when the
 // request had no draftUid. OriginMarked is present only when the
 // request had an origin.
@@ -71,8 +71,8 @@ func handleSendMessage(sender smtp.Sender, resolveConfig SmtpConfigResolver, res
 
 		msg := toOutgoingMessage(req)
 		// Fixed up front so the Sent copy composed after delivery carries
-		// the same Message-Id and Date as the delivered message
-		// (research.md §7).
+		// the same Message-Id and Date as the delivered message, so the
+		// two are one message to every client.
 		msg.MessageID = smtp.GenerateMessageID(msg.From)
 		msg.Date = time.Now()
 
@@ -262,8 +262,8 @@ func markOrigin(ctx context.Context, engine imap.Engine, engineErr error, accoun
 	return false
 }
 
-// writeSmtpError maps the Sender's error taxonomy to the shared error body
-// (specs/011 contracts/error-codes.md): reauth 409, unavailable 502, a
+// writeSmtpError maps the Sender's error taxonomy to the shared error body:
+// reauth 409, unavailable 502, a
 // missing extension 404, a refused message 422, an invalid message 400 (413
 // when it is over the 35 MiB cap), anything else 500 internal_error.
 func writeSmtpError(w http.ResponseWriter, r *http.Request, err error) {

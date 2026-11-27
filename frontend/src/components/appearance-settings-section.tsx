@@ -1,5 +1,5 @@
 /**
- * Settings → Appearance (spec 020 US1, US2 AS3, research R7, R11, R14): the language select on top,
+ * Settings → Appearance: the language select on top,
  * then each option a `PreferenceChoiceGroup`, under two sub-headings: "Theme and text" (theme, clock, text size,
  * contrast, reduce motion) and "Message list" (density, sender pictures, preview line,
  * reading pane, and "Reset layout" for the pane widths).

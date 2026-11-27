@@ -88,10 +88,10 @@ func hasCapability(caps map[string]bool, name string) bool {
 }
 
 // condstoreAvailable reports whether the connected server advertised
-// CONDSTORE (RFC 7162) during capability discovery (T005's Session.Connect).
+// CONDSTORE (RFC 7162) during capability discovery (Session.Connect).
 // Any error here (most commonly: not connected) is treated the same as
-// "unavailable" by callers per research.md §6's degrade-gracefully-rather-
-// -than-fail instruction, so degradeOnUnsupported below never surfaces a
+// "unavailable" by callers, which degrade gracefully rather than fail,
+// so degradeOnUnsupported below never surfaces a
 // capability lookup failure as a hard error on its own.
 func (s *Session) condstoreAvailable(ctx context.Context) bool {
 	caps, err := s.Capabilities(ctx)
@@ -102,9 +102,9 @@ func (s *Session) condstoreAvailable(ctx context.Context) bool {
 }
 
 // selectOptionsFor returns the *imap.SelectOptions to use for a SELECT/
-// EXAMINE against folder, branching on CONDSTORE capability presence per
-// research.md §6 ("branch on capability presence and fall back to the
-// baseline IMAP4rev1 equivalent rather than failing the request"):
+// EXAMINE against folder, branching on CONDSTORE capability presence and
+// falling back to the baseline IMAP4rev1 equivalent rather than failing
+// the request:
 //
 //   - CONDSTORE present: request SelectOptions.CondStore so the server
 //     enables mod-sequence tracking for the mailbox and returns

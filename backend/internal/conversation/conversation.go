@@ -1,6 +1,5 @@
 // Package conversation links messages into conversations by their reply
-// headers and builds the conversation list's rows (specs/022 research.md
-// R1, contracts/conversations.md). It is pure: entries come in, rows go
+// headers and builds the conversation list's rows. It is pure: entries come in, rows go
 // out, nothing touches the network.
 //
 // Two messages are in one conversation when one names the other's

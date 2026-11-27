@@ -10,8 +10,8 @@ import (
 	"net/url"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/i18n"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/i18n"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // SystemMessage is one of Imapio's own emails, before it's rendered.

@@ -26,8 +26,11 @@ from there, not from the services' `env_file`. The `make ... PROD=1` targets do 
 5. `trustProxy` in `config/imapio.yaml` must cover the address the proxy reaches the backend from,
    so failed sign-ins are counted per real client. The example's `172.16.0.0/12` covers Docker's
    networks: the bundled Caddy, and a host proxy through the published loopback port.
-6. `docker compose -f compose.prod.yaml --env-file .env.prod up -d --build`.
-7. Check it: `curl -I https://mail.example.com` shows a `content-security-policy` header and a
+6. The keys that seal stored passwords: `mkdir -m 700 keys && sudo chown 65532:65532 keys` (the image's
+   user), build with `docker compose -f compose.prod.yaml --env-file .env.prod build`, then
+   `make keys-init PROD=1`. See [Keys](#keys).
+7. `docker compose -f compose.prod.yaml --env-file .env.prod up -d`.
+8. Check it: `curl -I https://mail.example.com` shows a `content-security-policy` header and a
    certificate your browser trusts; sign in, open a message, and send yourself one.
 
 ## Behind your own proxy
@@ -227,11 +230,36 @@ Each change restarts the backend; editing `config/imapio.yaml` by hand works too
 `docker compose -f compose.prod.yaml --env-file .env.prod restart backend`. An invalid file stops the backend from
 starting and the log says which line.
 
+## Keys
+
+Stored mailbox passwords, two-factor secrets and the push key are sealed by the keys in
+`keys/keyset.json`, each value bound to its own row. The newest key seals; the older ones still open.
+The backend refuses to start without the file.
+
+| Task | Command |
+|---|---|
+| Make the first keyset, from `IMAPIO_MASTER_KEY` (once) | `make keys-init PROD=1` (prints `raw <id>` and `primary <id>`) |
+| Add a new key that seals from now on | `make keys-add PROD=1`, then restart the backend |
+| Re-seal everything under the newest key | `make keys-rotate PROD=1` |
+| Remove an old key | `make keys-retire ID=<id> PROD=1`, then restart the backend |
+
+**Changing keys**, while Imapio runs:
+1. Add a key and restart, so new values use it.
+2. Rotate. It's safe to run again; a value changed meanwhile is counted, not overwritten.
+3. Retire the old key and restart.
+
+Retire refuses while any value still uses the key, and says where. A value no key opens is reported by
+rotate as unreadable; it stays until that person enters their password again.
+
+**Upgrading from before keysets:** stop the backend, `make keys-init PROD=1`, start the new image, then
+`make keys-rotate PROD=1`. After a day of normal use, `make keys-retire ID=<the raw id> PROD=1` and
+restart. Nobody needs to sign in again.
+
 ## Backups
 
-Back up **the database and `IMAPIO_MASTER_KEY` together**: the key decrypts the stored mailbox
-passwords, so a database backup without it means every user re-enters theirs. Keep `.env.prod`
-and `config/imapio.yaml` with them.
+Back up **the database and `keys/keyset.json` together**: the keys open the stored mailbox
+passwords, so a database backup without them means every user re-enters theirs. Keep `.env.prod`
+(with `IMAPIO_MASTER_KEY`) and `config/imapio.yaml` with them.
 
 ```sh
 docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres \
@@ -249,7 +277,7 @@ Mail itself lives on the mail server and is backed up there.
 
 **Restore:** start only Postgres, then
 `docker compose -f compose.prod.yaml --env-file .env.prod exec -T postgres pg_restore -U imapio -d imapio --clean < file.dump`,
-then start the rest with the same `IMAPIO_MASTER_KEY`.
+then start the rest with the same `keys/keyset.json` and `IMAPIO_MASTER_KEY`.
 
 ## Updates
 

@@ -36,8 +36,12 @@ services:
     environment:
       STALWART_DOMAIN: example.org
       STALWART_DEV_USER: alice:Alice-dev-pass-1
+      # Mail to other domains lands in Greenmail, so sending can be tried without the internet.
+      STALWART_DEV_RELAY: greenmail:3025
       # The invitations key, read by the dev backend; a new one on every start.
       STALWART_MAIL_ADMIN_KEY_FILE: /shared/mail-admin-key
+      # Its administrator password, for looking into it (`.dev` is gitignored).
+      STALWART_ADMIN_FILE: /shared/admin
     volumes:
       - ../docker/stalwart/start.sh:/start.sh:ro
       - ../.dev/stalwart:/shared

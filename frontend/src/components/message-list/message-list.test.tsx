@@ -98,7 +98,7 @@ vi.mock('@/lib/api', async () => {
     // Overridden to a small number (rather than the real 500) purely so the
     // batch-cap-guard test below can exceed it without rendering hundreds of real
     // rows — `api.test.ts` is the one place that asserts the real exported value
-    // (500, matching specs/005's backend cap) unmocked.
+    // (500, matching the backend's cap) unmocked.
     BULK_ACTION_MAX_TARGETS: 3,
   }
 })
@@ -338,7 +338,7 @@ describe('MessageList', () => {
     expect(button).toHaveAttribute('aria-current', 'true')
   })
 
-  it("never shows or acts on the previous folder's rows as the new folder's (FR-001)", () => {
+  it("never shows or acts on the previous folder's rows as the new folder's", () => {
     mockedUseMessages.mockImplementation((_accountId: string, renderFolder: string | null) =>
       renderFolder === 'INBOX' ? makeResult({ data: page1 }) : makeResult({ loading: true }),
     )
@@ -585,7 +585,7 @@ describe('MessageList', () => {
   })
 
   describe('row actions', () => {
-    it("keeps a row's own avatar-checkbox circular with visible initials by default, turning into a letter-free square only while the avatar itself is hovered (spec 020 R13)", () => {
+    it("keeps a row's own avatar-checkbox circular with visible initials by default, turning into a letter-free square only while the avatar itself is hovered", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />)
@@ -611,7 +611,7 @@ describe('MessageList', () => {
       expect(initials?.className).not.toContain('group-focus-within:opacity-0')
     })
 
-    it("leaves the currently open row's avatar-checkbox round with its initials: one open-row style (spec 020 R13)", () => {
+    it("leaves the currently open row's avatar-checkbox round with its initials: one open-row style", () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
 
       render(<MessageList accountId="test" folder="INBOX" selectedKey="INBOX:10" onSelectMessage={vi.fn()} />)
@@ -1218,7 +1218,7 @@ describe('MessageList', () => {
       expect(screen.queryByText('1 selected')).not.toBeInTheDocument()
     })
 
-    // F4: each move used to write back the list it captured before its await, so the
+    // Each move used to write back the list it captured before its await, so the
     // second response brought the first moved row back.
     it('two quick moves both stay gone', async () => {
       const rows = [summary(10, 'Newest', true), summary(9, 'Middle', false), summary(8, 'Oldest', true)]
@@ -1256,7 +1256,7 @@ describe('MessageList', () => {
     })
   })
 
-  describe('row redesign (US2)', () => {
+  describe('row redesign', () => {
     const NOW = new Date(2026, 6, 31, 14, 30, 0) // Jul 31 2026, 2:30 PM local
 
     beforeEach(() => {
@@ -1471,7 +1471,7 @@ describe('MessageList', () => {
     })
   })
 
-  describe('answered and forwarded marks (018 T007)', () => {
+  describe('answered and forwarded marks', () => {
     function rowFor(subject: string): HTMLElement {
       const row = screen.getByText(subject).closest('li')
       if (!row) throw new Error(`row ${subject} not found`)
@@ -1598,6 +1598,33 @@ describe('MessageList', () => {
       expect(screen.queryByText('Newest')).not.toBeInTheDocument()
     })
 
+    it('never shows the no-match state between loading and the results', async () => {
+      // Real timers, and the results land in waitFor, outside act: React then schedules its work
+      // as a browser would, so the DOM between two tasks is what a paint could show.
+      vi.useRealTimers()
+      mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
+      let answer: (response: { results: SearchResult[] }) => void = () => {}
+      mockedSearchMessages.mockReturnValueOnce(new Promise((resolve) => (answer = resolve)))
+
+      const { container } = render(
+        <MessageList accountId="test" folder="INBOX" selectedKey={null} onSelectMessage={vi.fn()} />,
+      )
+      fireEvent.change(screen.getByRole('searchbox', { name: /search mail/i }), { target: { value: 'found' } })
+      await waitFor(() => expect(mockedSearchMessages).toHaveBeenCalledTimes(1))
+
+      // The DOM after each change has settled, before anything could paint it.
+      const settled: string[] = []
+      const observer = new MutationObserver(() => settled.push(container.textContent ?? ''))
+      observer.observe(container, { childList: true, subtree: true, characterData: true })
+
+      answer({ results: [makeSearchResult(77, 'Found it', 'INBOX', true)] })
+      await waitFor(() => expect(screen.getByText('Found it')).toBeInTheDocument())
+      observer.disconnect()
+
+      expect(settled.length).toBeGreaterThan(0)
+      expect(settled.filter((text) => /no messages match/i.test(text))).toEqual([])
+    })
+
     it('clearing the search input returns to the normal unfiltered folder view', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSearchMessages.mockResolvedValueOnce({
@@ -1674,7 +1701,7 @@ describe('MessageList', () => {
       expect(screen.getByRole('status')).toHaveTextContent(/^Deleted/)
     })
 
-    it('moving the open search result calls onMessageRemoved with the next result (F16)', async () => {
+    it('moving the open search result calls onMessageRemoved with the next result', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       const next = makeSearchResult(76, 'Next hit', 'INBOX', true)
       mockedSearchMessages.mockResolvedValueOnce({
@@ -1705,7 +1732,7 @@ describe('MessageList', () => {
       expect(onMessageRemoved).toHaveBeenCalledWith(next)
     })
 
-    it('moving the open search result opens the next result in its own folder (F16, 012 US1)', async () => {
+    it('moving the open search result opens the next result in its own folder', async () => {
       mockedUseMessages.mockReturnValue(makeResult({ data: page1 }))
       mockedSearchMessages.mockResolvedValueOnce({
         results: [makeSearchResult(77, 'Found it', 'INBOX', false), makeSearchResult(76, 'Elsewhere', 'Projects', true)],
@@ -1735,7 +1762,7 @@ describe('MessageList', () => {
     })
   })
 
-  describe('message identity across folders (012 US1, F1)', () => {
+  describe('message identity across folders', () => {
     // Two all-folders results that share UID 17.
     const archived: SearchResult = { folder: 'Archive', uidValidity: 4, message: summary(17, 'In archive', false) }
     const inInbox: SearchResult = { folder: 'INBOX', uidValidity: 7, message: summary(17, 'In inbox', false) }
@@ -2027,7 +2054,7 @@ describe('MessageList', () => {
     })
   })
 
-  describe('bulk select (US5)', () => {
+  describe('bulk select', () => {
     function folder(name: string): Folder {
       return { name, delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 }
     }
@@ -2749,9 +2776,9 @@ describe('MessageList', () => {
     })
   })
 
-  // specs/012 US4: every action carries the folder's uidValidity, and a
+  // Every action carries the folder's uidValidity, and a
   // uid_validity_changed answer reloads the list once.
-  describe('uidValidity (012 US4)', () => {
+  describe('uidValidity', () => {
     const staleError = () =>
       new ApiError({ status: 409, code: 'uid_validity_changed', message: 'folder changed; reload' })
 
@@ -3116,7 +3143,7 @@ describe('MessageList', () => {
     })
   })
 
-  describe('selection bar More menu (015 T005)', () => {
+  describe('selection bar More menu', () => {
     const moveFolders: Folder[] = [
       { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
       { name: 'Projects', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
@@ -3215,7 +3242,7 @@ describe('MessageList', () => {
   })
 })
 
-describe('mail design pass (spec 019)', () => {
+describe('mail design pass', () => {
   const designFolders: Folder[] = [
     { name: 'INBOX', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
     { name: 'Archive', delimiter: '/', attributes: [], uidValidity: 1, exists: 0, unseen: 0, uidNext: 1 },
@@ -3482,7 +3509,7 @@ describe('mail design pass (spec 019)', () => {
     })
   })
 
-  describe('review follow-up (R12, R15, R16)', () => {
+  describe('review follow-up', () => {
     const oldest = summary(8, 'Oldest', true)
     const ROW_HEIGHT = 60
     const VIEW_HEIGHT = 100
@@ -3747,7 +3774,7 @@ describe('mail design pass (spec 019)', () => {
       expect(refetch).not.toHaveBeenCalled()
     })
   })
-  describe('spec 020: keys, options and swipes (T015)', () => {
+  describe('keys, options and swipes', () => {
     const three = () => [summary(10, 'Newest', true), summary(9, 'Middle', false), summary(8, 'Oldest', true)]
 
     afterEach(() => {
@@ -3916,7 +3943,7 @@ describe('mail design pass (spec 019)', () => {
       })
     })
 
-    describe('row styles (R13)', () => {
+    describe('row styles', () => {
       it('the open row has the one open style; others have hover and the focus outline', () => {
         mockedUseMessages.mockReturnValue(makeResult({ data: three() }))
         renderList({ selectedKey: 'INBOX:9' })
@@ -4093,7 +4120,7 @@ describe('mail design pass (spec 019)', () => {
       })
     })
 
-    describe('select-all delete wording (T023)', () => {
+    describe('select-all delete wording', () => {
       it('with more on the server: "Delete the N loaded messages?" and the placeholder link', async () => {
         mockedUseMessages.mockReturnValue(makeResult({ data: fullPage }))
         renderList()
@@ -4106,7 +4133,7 @@ describe('mail design pass (spec 019)', () => {
         expect(within(dialog).getByRole('button', { name: 'Delete all in Inbox' })).toBeInTheDocument()
       })
 
-      // specs/023: the link runs Delete all for the folder instead of opening Settings.
+      // The link runs Delete all for the folder instead of opening Settings.
       it('the link swaps the dialog for Delete all, without deleting the selection', async () => {
         mockedUseMessages.mockReturnValue(makeResult({ data: fullPage }))
         renderList()
@@ -4154,7 +4181,7 @@ describe('mail design pass (spec 019)', () => {
       })
     })
 
-    describe('swipes (coarse pointer, R11)', () => {
+    describe('swipes (coarse pointer)', () => {
       const WIDTH = 300
 
       /** jsdom has no layout: every row is `WIDTH` px wide. */
@@ -4265,7 +4292,7 @@ describe('mail design pass (spec 019)', () => {
       })
     })
 
-    describe('review follow-up (R14)', () => {
+    describe('review follow-up', () => {
       const search = () => screen.getByRole('searchbox', { name: 'Search mail' })
 
       it('Esc in the search field clears the query, then moves focus to the open row', async () => {
@@ -4388,7 +4415,7 @@ describe('mail design pass (spec 019)', () => {
   })
 })
 
-describe('everyday essentials (specs/023)', () => {
+describe('everyday essentials', () => {
   const box = (name: string, exists: number, uidNext: number, attributes: string[] = [], uidValidity = 1): Folder => ({
     name,
     delimiter: '/',
@@ -4764,7 +4791,7 @@ describe('everyday essentials (specs/023)', () => {
   })
 })
 
-describe('quality of life (spec 031)', () => {
+describe('quality of life', () => {
   const box = (name: string, extra: Partial<Folder> = {}): Folder => ({
     name,
     delimiter: '/',

@@ -11,29 +11,26 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/config"
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/sieve"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/config"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/smtp"
 	"github.com/pquerna/otp/totp"
 )
 
 // newTestService builds a *service directly (bypassing NewService) so
-// tests can inject connectIMAP and now, per research.md §6's "injectable
-// fake IMAP-connect function" requirement. Being in package
+// tests can inject a fake connectIMAP and now. Being in package
 // auth, this test file may construct the unexported service type directly.
 func newTestService(t *testing.T, connect imapConnectFunc) (*service, *fakeStore) {
 	t.Helper()
 
-	enc, err := NewEncryptor(testKey(t))
-	if err != nil {
-		t.Fatalf("NewEncryptor: %v", err)
-	}
 	fs := newFakeStore()
 
 	return &service{
 		store:           fs,
-		encryptor:       enc,
+		keys:            secretstest.Keyring(t),
+		tokens:          testTokens(t),
 		sessionDuration: time.Hour,
 		now:             time.Now,
 		connectIMAP:     connect,
@@ -81,7 +78,7 @@ func TestServiceLogin_NewUserCreatedOnFirstLogin(t *testing.T) {
 	if !primary.IsPrimary {
 		t.Fatalf("expected the newly created Mail Account to be IsPrimary")
 	}
-	if got := decryptSecret(t, svc, primary.IMAPSecretEncrypted); got != req.Password {
+	if got := decryptSecret(t, svc, primary.IMAPSecretEncrypted, IMAPSecretColumn.AD(primary.ID)); got != req.Password {
 		t.Fatalf("stored secret decrypts to %q, want %q", got, req.Password)
 	}
 	if string(primary.IMAPSecretEncrypted) == req.Password {
@@ -177,9 +174,8 @@ func TestServiceLogin_TwoFactorRequiredReturnsPendingTokenNoSession(t *testing.T
 }
 
 // TestServiceLogin_ConcurrentPendingLoginMap stress-tests the in-memory
-// pendingLogin map (pendingMu/pending, service.go) under concurrent access
-// (tasks.md T048's "specifically stress-test ... the in-memory pending-login
-// map" note) -- many goroutines each drive their own Login (2FA-required) ->
+// pendingLogin map (pendingMu/pending) under concurrent access
+// -- many goroutines each drive their own Login (2FA-required) ->
 // CompleteTwoFactorLogin round trip simultaneously, so `go test -race`
 // actually has concurrent readers/writers of the shared map to catch a data
 // race against, not just a single-goroutine happy path.
@@ -473,7 +469,7 @@ func TestServiceAddAccount_ValidatesLiveBeforeSaving(t *testing.T) {
 		if stored.SMTPHost == nil || *stored.SMTPHost != cfg.SMTP.Host {
 			t.Fatalf("stored SMTP host = %+v, want %q", stored.SMTPHost, cfg.SMTP.Host)
 		}
-		decrypted, err := svc.encryptor.Decrypt(stored.SMTPSecretEncrypted)
+		decrypted, err := svc.keys.Open(stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID))
 		if err != nil {
 			t.Fatalf("Decrypt stored SMTP secret: %v", err)
 		}
@@ -525,9 +521,8 @@ func TestServiceRemoveAccount(t *testing.T) {
 	}
 }
 
-// TestServiceUpdateCredentials_SuccessResetsCredentialStatusToOK covers
-// tasks.md T028's "successful update re-validates live and resets
-// CredentialStatus to ok" case.
+// TestServiceUpdateCredentials_SuccessResetsCredentialStatusToOK: a
+// successful update re-validates live and resets CredentialStatus to ok.
 func TestServiceUpdateCredentials_SuccessResetsCredentialStatusToOK(t *testing.T) {
 	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
 
@@ -543,7 +538,7 @@ func TestServiceUpdateCredentials_SuccessResetsCredentialStatusToOK(t *testing.T
 	}
 
 	// Simulate a prior live-connect failure marking the account stale
-	// (mirrors what T031's resolver wiring does in production).
+	// (mirrors what the IMAP resolver does in production).
 	if err := fs.SetMailAccountCredentialStatus(context.Background(), userID, added.ID, CredentialStatusNeedsUpdate); err != nil {
 		t.Fatalf("SetMailAccountCredentialStatus: %v", err)
 	}
@@ -572,7 +567,7 @@ func TestServiceUpdateCredentials_SuccessResetsCredentialStatusToOK(t *testing.T
 		t.Fatalf("stored.CredentialStatus = %q, want %q", stored.CredentialStatus, CredentialStatusOK)
 	}
 
-	decrypted, err := svc.encryptor.Decrypt(stored.IMAPSecretEncrypted)
+	decrypted, err := svc.keys.Open(stored.IMAPSecretEncrypted, IMAPSecretColumn.AD(stored.ID))
 	if err != nil {
 		t.Fatalf("Decrypt stored IMAP secret: %v", err)
 	}
@@ -581,9 +576,9 @@ func TestServiceUpdateCredentials_SuccessResetsCredentialStatusToOK(t *testing.T
 	}
 }
 
-// TestServiceUpdateCredentials_StillIncorrectRejectedNoPartialWrite covers
-// tasks.md T028's "an update with still-incorrect credentials is rejected
-// and the account remains needs_update (no partial write)" case.
+// TestServiceUpdateCredentials_StillIncorrectRejectedNoPartialWrite: an
+// update with still-incorrect credentials is rejected and the account
+// remains needs_update (no partial write).
 func TestServiceUpdateCredentials_StillIncorrectRejectedNoPartialWrite(t *testing.T) {
 	svc, fs := newTestService(t, func(ctx context.Context, cfg imap.SessionConfig) error { return nil })
 
@@ -654,18 +649,18 @@ func fullAccountConfig() AccountConfig {
 	return cfg
 }
 
-// decryptSecret decrypts one stored secret, failing the test on error.
-func decryptSecret(t *testing.T, svc *service, encrypted []byte) string {
+// decryptSecret opens one stored secret, failing the test on error.
+func decryptSecret(t *testing.T, svc *service, encrypted, ad []byte) string {
 	t.Helper()
-	plain, err := svc.encryptor.Decrypt(encrypted)
+	plain, err := svc.keys.Open(encrypted, ad)
 	if err != nil {
 		t.Fatalf("Decrypt: %v", err)
 	}
 	return string(plain)
 }
 
-// TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets covers
-// review finding B10: a request that only fixes the IMAP password (the
+// TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets: a
+// request that only fixes the IMAP password (the
 // frontend sends smtp: null and sieve: null when those toggles are off)
 // must leave the stored SMTP and Sieve secrets in place.
 func TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets(t *testing.T) {
@@ -705,25 +700,25 @@ func TestServiceUpdateCredentials_OmittedProtocolsKeepStoredSecrets(t *testing.T
 	if err != nil {
 		t.Fatalf("GetMailAccount: %v", err)
 	}
-	if got := decryptSecret(t, svc, stored.IMAPSecretEncrypted); got != "new-hunter4" {
+	if got := decryptSecret(t, svc, stored.IMAPSecretEncrypted, IMAPSecretColumn.AD(stored.ID)); got != "new-hunter4" {
 		t.Errorf("IMAP secret = %q, want %q", got, "new-hunter4")
 	}
 	if stored.SMTPSecretEncrypted == nil {
 		t.Fatalf("SMTP secret was wiped by an IMAP-only update")
 	}
-	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted); got != "smtp-hunter3" {
+	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID)); got != "smtp-hunter3" {
 		t.Errorf("SMTP secret = %q, want the original %q", got, "smtp-hunter3")
 	}
 	if stored.SieveSecretEncrypted == nil {
 		t.Fatalf("Sieve secret was wiped by an IMAP-only update")
 	}
-	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted); got != "sieve-hunter3" {
+	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted, SieveSecretColumn.AD(stored.ID)); got != "sieve-hunter3" {
 		t.Errorf("Sieve secret = %q, want the original %q", got, "sieve-hunter3")
 	}
 }
 
 // TestServiceUpdateCredentials_ChecksStoredConnectionDetails covers the
-// second half of B10: only the secret is stored, so the live check must
+// other half: only the secret is stored, so the live check must
 // dial the STORED host, port, TLS mode and username. A request pointing at
 // a server that accepts any password must not get a junk secret stored.
 func TestServiceUpdateCredentials_ChecksStoredConnectionDetails(t *testing.T) {
@@ -805,10 +800,10 @@ func TestServiceUpdateCredentials_ChecksStoredConnectionDetails(t *testing.T) {
 		t.Errorf("stored IMAP host/username = %q/%q, want unchanged %q/%q",
 			stored.IMAPHost, stored.IMAPUsername, original.IMAP.Host, original.IMAP.Username)
 	}
-	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted); got != "new-smtp" {
+	if got := decryptSecret(t, svc, stored.SMTPSecretEncrypted, SMTPSecretColumn.AD(stored.ID)); got != "new-smtp" {
 		t.Errorf("SMTP secret = %q, want %q", got, "new-smtp")
 	}
-	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted); got != "new-sieve" {
+	if got := decryptSecret(t, svc, stored.SieveSecretEncrypted, SieveSecretColumn.AD(stored.ID)); got != "new-sieve" {
 		t.Errorf("Sieve secret = %q, want %q", got, "new-sieve")
 	}
 }
@@ -864,13 +859,12 @@ func TestServiceUpdateCredentials_ProtocolNotConfiguredRejected(t *testing.T) {
 	}
 }
 
-// --- Phase 6 (User Story 4) tests: tasks.md T034 ---
+// --- Two-factor tests ---
 //
 // Covers Service.EnrollTwoFactor/VerifyTwoFactor/DisableTwoFactor/
 // RegenerateRecoveryCodes/CompleteTwoFactorLogin's Pending->Active
 // transition, wrong-code rejection, recovery-code single-use consumption,
-// and disable clearing the credential entirely (data-model.md's Two-Factor
-// Credential state machine).
+// and disable clearing the credential entirely.
 
 // currentTOTPCode decrypts secret's plaintext form is not needed here --
 // callers already have the plaintext secret extracted from the
@@ -928,9 +922,9 @@ func TestServiceEnrollTwoFactor_PendingDoesNotYetRequireCodeAtLogin(t *testing.T
 
 	userID, _ := loginAndEnrollTwoFactor(t, svc)
 
-	// A second Login for the same account must NOT require 2FA yet --
-	// data-model.md: "a row with only PendingSecretEncrypted set ... does
-	// NOT yet require a code at login".
+	// A second Login for the same account must NOT require 2FA yet: a
+	// row with only PendingSecretEncrypted set does not yet require a code
+	// at login.
 	result, err := svc.Login(context.Background(), sampleLoginRequest())
 	if err != nil {
 		t.Fatalf("Login while enrollment is pending: %v", err)
@@ -1108,7 +1102,7 @@ func TestServiceRegenerateRecoveryCodes_NotEnabled(t *testing.T) {
 
 // promoteToAdministrator directly flips a fakeStore User's IsAdministrator
 // field, standing in for the operator-driven bootstrap mechanism
-// (cmd/server/main.go, tasks.md T046) that is the only real way this ever
+// (cmd/server/main.go) that is the only real way this ever
 // happens outside of tests -- there is deliberately no self-service Service
 // method for it.
 func promoteToAdministrator(fs *fakeStore, userID string) {
@@ -1309,7 +1303,7 @@ func TestServiceCompleteTwoFactorLogin_RecoveryCodeSingleUseConsumption(t *testi
 	}
 
 	// Re-using the same recovery code on a fresh pending login must fail
-	// (single-use, data-model.md).
+	// (recovery codes are single-use).
 	_, err = svc.Login(context.Background(), sampleLoginRequest())
 	if !errors.As(err, &twoFactor) {
 		t.Fatalf("second Login error = %v, want *ErrTwoFactorRequired", err)

@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"sync"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
 )
 
 // ImapHandlersOption configures NewImapHandlers.
@@ -31,7 +31,7 @@ func WithAuthservID(for_ func(r *http.Request, accountID string) string) ImapHan
 
 // WithPreviewParallelism lets POST .../previews fetch with up to
 // n(accountID) engines at once, each from its own resolve call. Use it only
-// when resolve lends kept-open connections (the IMAP pool, specs/010): with
+// when resolve lends kept-open connections (the IMAP pool): with
 // a connection per request, each extra engine would pay for its own connect
 // and login. Results below 1 mean 1.
 func WithPreviewParallelism(n func(accountID string) int) ImapHandlersOption {
@@ -47,8 +47,8 @@ type previewsRequest struct {
 
 // handleFetchPreviews serves POST /api/v1/accounts/{accountID}/folders/
 // {folder}/previews: the preview text of up to imap.MaxPreviewUIDs messages,
-// the second half of a list fetched with previews=deferred (specs/010
-// research.md §9). Fetching previews of uncached mail is slow per message
+// the second half of a list fetched with previews=deferred. Fetching
+// previews of uncached mail is slow per message
 // on Gmail, not per connection, so the UIDs are split over up to
 // parallelism engines.
 func handleFetchPreviews(resolve ImapResolver, parallelism func(accountID string) int) http.HandlerFunc {
@@ -158,7 +158,7 @@ type PreviewPool interface {
 // minus one (a session stays free for a live-update watch). It never makes
 // the request wait on a login: it asks the pool to open more sessions in
 // the background for the next request instead. A cold pool so costs the
-// first page no more than a connection per request did (specs/010 SC-003),
+// first page no more than a connection per request did,
 // and later pages fetch in parallel.
 func PoolPreviewParallelism(p PreviewPool) func(accountID string) int {
 	return func(accountID string) int {

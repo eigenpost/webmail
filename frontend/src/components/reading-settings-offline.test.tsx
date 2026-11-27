@@ -1,4 +1,4 @@
-/** Settings → Reading → Offline storage (specs/024 contracts/cache.md "UI"). */
+/** Settings → Reading → Offline storage. */
 import { render, screen, waitFor } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { beforeEach, describe, expect, it, vi } from 'vitest'

@@ -1,5 +1,5 @@
 /**
- * Settings → Contacts: the person's address book (specs/028). It lives on their mail server
+ * Settings → Contacts: the person's address book. It lives on their mail server
  * where that has one, else in Imapio; the page says so only when it can't be reached.
  */
 import { useEffect, useId, useRef, useState, type FormEvent } from 'react'

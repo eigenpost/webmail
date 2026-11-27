@@ -27,7 +27,7 @@ function renderHeader(props: Partial<MessageHeaderProps> = {}) {
   )
 }
 
-describe('MessageHeader (spec 019 R6)', () => {
+describe('MessageHeader', () => {
   beforeEach(() => {
     vi.useFakeTimers({ toFake: ['Date'] })
     vi.setSystemTime(NOW)
@@ -127,13 +127,13 @@ describe('MessageHeader (spec 019 R6)', () => {
     expect(container.querySelector('time')).toBeNull()
   })
 
-  it('puts the date on the sender line, beside the name (019 R13)', () => {
+  it('puts the date on the sender line, beside the name', () => {
     renderHeader()
     const time = screen.getByText(formatMessageDate(SENT, NOW))
     expect(time.parentElement).toBe(screen.getByText('Alice').parentElement)
   })
 
-  it('on a phone clamps an 18 px subject to two lines and keeps the whole subject as its title (019 R15)', () => {
+  it('on a phone clamps an 18 px subject to two lines and keeps the whole subject as its title', () => {
     const subject = 'Quarterly numbers for every region, with the long appendix nobody reads'
     renderHeader({ subject, compact: true })
     const heading = screen.getByRole('heading', { level: 1, name: subject })
@@ -162,7 +162,7 @@ describe('MessageHeader (spec 019 R6)', () => {
   })
 })
 
-describe('MessageHeader recipients preference (spec 020 R11)', () => {
+describe('MessageHeader recipients preference', () => {
   function renderExpanded(recipientsExpanded: boolean) {
     return render(
       <PreferencesContext value={{ preferences: { recipientsExpanded }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>

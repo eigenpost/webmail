@@ -18,8 +18,9 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
@@ -78,19 +79,11 @@ func (f fixture) newSession(t *testing.T, userID string) (sessionID, token strin
 	return hex.EncodeToString(sum[:]), token
 }
 
-func testEncryptor(t *testing.T) *auth.Encryptor {
-	t.Helper()
-	enc, err := auth.NewEncryptor(bytes.Repeat([]byte{7}, 32))
-	if err != nil {
-		t.Fatal(err)
-	}
-	return enc
-}
-
 func TestStore_Integration_Keys(t *testing.T) {
 	f := integrationFixture(t)
 	ctx := context.Background()
-	enc := testEncryptor(t)
+	// The same key every run: the database can outlive a run.
+	enc := secretstest.Fixed(t)
 
 	// Every start races to create the pair; all must come away with the one stored.
 	var (

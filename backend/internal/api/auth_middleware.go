@@ -8,7 +8,7 @@ import (
 	"strings"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/auth"
 )
 
 // userContextKey is the unexported context key RequireAccessToken/
@@ -71,7 +71,7 @@ type AccessCheck struct {
 const bearerPrefix = "Bearer "
 
 // RequireAccessToken is HTTP middleware enforcing that a request carries a
-// valid `Authorization: Bearer <token>` access token (encryptor.
+// valid `Authorization: Bearer <token>` access token (tokens.
 // VerifyAccessToken), the two-tier auth design's second tier: this is now
 // the sole authorization mechanism for every protected resource endpoint
 // (folders/messages/sieve, accounts CRUD, 2FA management, admin) -- the
@@ -87,7 +87,7 @@ const bearerPrefix = "Bearer "
 // A valid token whose User the sign-in lists refuse (check.Lists) is also
 // 401 unauthenticated: every session of that User is deleted and the
 // session cookie expired, so the client can't refresh it either.
-func RequireAccessToken(encryptor *auth.Encryptor, check AccessCheck) func(http.Handler) http.Handler {
+func RequireAccessToken(tokens *auth.TokenSigner, check AccessCheck) func(http.Handler) http.Handler {
 	if check.Lists != nil && check.Service == nil {
 		panic("api: RequireAccessToken: AccessCheck.Lists is set without a Service to end refused sessions")
 	}
@@ -100,7 +100,7 @@ func RequireAccessToken(encryptor *auth.Encryptor, check AccessCheck) func(http.
 			}
 			token := strings.TrimPrefix(header, bearerPrefix)
 
-			claims, err := encryptor.VerifyAccessToken(token, time.Now())
+			claims, err := tokens.VerifyAccessToken(token, time.Now())
 			if err != nil {
 				writeJSON(w, http.StatusUnauthorized, map[string]any{"error": "unauthenticated"})
 				return
@@ -159,7 +159,7 @@ type AccountLookup func(ctx context.Context, ownerUserID string, accountID strin
 // RequireAccountOwnership is HTTP middleware rejecting a request with 404
 // not_found if the authenticated User (set by a preceding
 // RequireAccessToken) doesn't own the {accountID} path value --
-// research.md §9's deliberate choice of 404 over 403, so a mismatched
+// deliberately 404 rather than 403, so a mismatched
 // accountID never confirms to a non-owner whether that account exists at
 // all. lookup is supplied by the caller (cmd/server/main.go) and performs
 // an owner-scoped Store lookup; this middleware has no Store access

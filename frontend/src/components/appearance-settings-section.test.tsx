@@ -1,4 +1,4 @@
-/** Settings → Appearance (specs/020 R7, R11; contracts/ui.md "Settings copy"). */
+/** Settings → Appearance. */
 import { fireEvent, render, screen, waitFor, within } from '@testing-library/react'
 import userEvent from '@testing-library/user-event'
 import { afterEach, describe, expect, it, vi } from 'vitest'
@@ -119,7 +119,7 @@ describe('AppearanceSettingsSection', () => {
     expect(value.resetLayout).toHaveBeenCalledTimes(1)
   })
 
-  describe('grouping (R14)', () => {
+  describe('grouping', () => {
     afterEach(() => {
       vi.restoreAllMocks()
     })

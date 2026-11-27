@@ -14,9 +14,9 @@ import (
 
 	"github.com/emersion/go-message"
 
-	"github.com/imapio/imapio/backend/internal/imap/imaptest"
-	"github.com/imapio/imapio/backend/internal/imap/pool"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap/imaptest"
+	"github.com/imapio/webmail/backend/internal/imap/pool"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // planPDF is the attachment draft 812 carries as part 2.
@@ -162,8 +162,7 @@ func draftsHolding(t *testing.T, srv *imaptest.Server, want ...uint32) {
 }
 
 // TestReplaceDraft_KeepAttachments covers the PUT /drafts/{uid}
-// keepAttachments vectors of specs/021 contracts/compose-api.md against
-// imaptest.
+// keepAttachments vectors of the compose contract against imaptest.
 func TestReplaceDraft_KeepAttachments(t *testing.T) {
 	t.Run("kept part 2 is copied with the same bytes and listed", func(t *testing.T) {
 		srv := keepServer(t)

@@ -5,11 +5,10 @@ import (
 	"errors"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
-// Account health (specs/013 research.md R1, data-model.md "Account
-// health"): one state per account, reachable (the default) or unreachable.
+// Account health: one state per account, reachable (the default) or unreachable.
 //
 //   - A connect, or a command on a leased or watching session, that fails
 //     because the server did not answer (refused or dropped connection, a

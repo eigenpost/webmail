@@ -1,13 +1,12 @@
 /**
- * Connection state for the one app-level banner (spec 013 FR-006, research R4,
- * data-model.md "Connection state"). `ConnectionProvider` holds all three inputs:
+ * Connection state for the one app-level banner. `ConnectionProvider` holds all three inputs:
  *
  * - `offline`: `navigator.onLine` and the window `online`/`offline` events, or a session
  *   opened from the offline record: `navigator.onLine` can say online on a network that
  *   reaches nothing, and the app is then just as cut off.
  * - `imapioDown`: reported by the api layer and the event stream (`setImapioReporter`).
  * - `mailDown`: belongs to the shown account. Only the account-keyed
- *   `MailConnectionProvider` sets it (`useMailConnection().setMailDown`, T006); it
+ *   `MailConnectionProvider` sets it (`useMailConnection().setMailDown`); it
  *   resets to false when that provider unmounts (account switch, leaving the mailbox),
  *   and a setter from an unmounted mailbox is ignored.
  */

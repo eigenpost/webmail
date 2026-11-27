@@ -7,9 +7,9 @@ import (
 	"net/http"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/imap"
-	"github.com/imapio/imapio/backend/internal/schedule"
-	"github.com/imapio/imapio/backend/internal/smtp"
+	"github.com/imapio/webmail/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/schedule"
+	"github.com/imapio/webmail/backend/internal/smtp"
 )
 
 // scheduledFolder is the folder scheduled messages wait in, found by name:

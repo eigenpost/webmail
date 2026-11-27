@@ -10,9 +10,9 @@ import (
 )
 
 // fakeSieveServer is a hand-rolled in-process ManageSieve (RFC 5804) server
-// used by this package's unit tests (research.md §19: no existing library
-// provides a server-side fake to reuse, unlike internal/imap's go-imap
-// server helper or internal/smtp's go-smtp server helper). It speaks enough
+// used by this package's unit tests (no existing library provides a
+// server-side fake to reuse, unlike internal/smtp's go-smtp server
+// helper). It speaks enough
 // of the protocol to drive the capability greeting, AUTHENTICATE,
 // LISTSCRIPTS, GETSCRIPT, PUTSCRIPT, DELETESCRIPT, and SETACTIVE, plus two
 // test-injectable failure modes: a malformed/absent-ManageSieve greeting
@@ -61,7 +61,7 @@ func withSieveAuthReject() fakeSieveOption {
 // withNoManageSieveGreeting makes the server send a malformed (non-OK-
 // terminated) greeting and close the connection, simulating "the server
 // reachable at this address has no ManageSieve support at all" (the
-// ErrUnsupported path, research.md §17).
+// ErrUnsupported path).
 func withNoManageSieveGreeting() fakeSieveOption {
 	return func(s *fakeSieveServer) { s.noManageSieve = true }
 }

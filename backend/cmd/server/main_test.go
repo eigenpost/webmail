@@ -10,22 +10,24 @@ import (
 	"testing"
 	"time"
 
-	"github.com/imapio/imapio/backend/internal/api"
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/sieve"
+	"github.com/imapio/webmail/backend/internal/api"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/secrets/secretstest"
+	"github.com/imapio/webmail/backend/internal/sieve"
 )
 
-func testEncryptor(t *testing.T) *auth.Encryptor {
+// testTokens is an access-token signer with a fresh test-only key.
+func testTokens(t *testing.T) *auth.TokenSigner {
 	t.Helper()
 	key := make([]byte, 32)
 	if _, err := rand.Read(key); err != nil {
 		t.Fatal(err)
 	}
-	enc, err := auth.NewEncryptor(key)
+	tokens, err := auth.NewTokenSigner(key)
 	if err != nil {
 		t.Fatal(err)
 	}
-	return enc
+	return tokens
 }
 
 // listOnlyManager answers ListScripts and records the configs it was given.
@@ -42,12 +44,13 @@ func (m *listOnlyManager) ListScripts(ctx context.Context, cfg sieve.SieveConfig
 	return nil, nil
 }
 
-// TestSieveResolver_ConcurrentRequests is B14 against the production
+// TestSieveResolver_ConcurrentRequests is the concurrency check against the production
 // resolver: two Sieve requests on one account, both past the ownership
 // check before either resolves, both get the account's Sieve settings.
 func TestSieveResolver_ConcurrentRequests(t *testing.T) {
-	enc := testEncryptor(t)
-	secret, err := enc.Encrypt([]byte("secret"))
+	enc := testTokens(t)
+	keyring := secretstest.Keyring(t)
+	secret, err := keyring.Seal([]byte("secret"), auth.SieveSecretColumn.AD("acct1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -76,7 +79,7 @@ func TestSieveResolver_ConcurrentRequests(t *testing.T) {
 	}
 
 	manager := &listOnlyManager{}
-	h := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(enc, directDial, sieveSources{}))))
+	h := api.RequireAccessToken(enc, api.AccessCheck{})(api.RequireAccountOwnership(lookup)(api.NewSieveHandlers(manager, sieveConfigResolver(keyring, directDial, sieveSources{}))))
 	token, err := enc.MintAccessToken(auth.AccessTokenClaims{UserID: "user-a", ExpiresAt: time.Now().Add(time.Hour)})
 	if err != nil {
 		t.Fatal(err)
@@ -114,16 +117,17 @@ func TestSieveResolver_ConcurrentRequests(t *testing.T) {
 // fall back to shared state; without the middleware's account (or for a
 // different account ID) they fail.
 func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
-	enc := testEncryptor(t)
-	if _, err := sieveConfigResolver(enc, directDial, sieveSources{})(context.Background(), "acct1"); err == nil {
+	enc := testTokens(t)
+	keyring := secretstest.Keyring(t)
+	if _, err := sieveConfigResolver(keyring, directDial, sieveSources{})(context.Background(), "acct1"); err == nil {
 		t.Error("Sieve resolver without a request account: want an error")
 	}
-	if _, err := smtpConfigResolver(enc, directDial)(context.Background(), "acct1"); err == nil {
+	if _, err := smtpConfigResolver(keyring, directDial)(context.Background(), "acct1"); err == nil {
 		t.Error("SMTP resolver without a request account: want an error")
 	}
 
 	host, user := "sieve.example.com", "alice@example.com"
-	secret, err := enc.Encrypt([]byte("secret"))
+	secret, err := keyring.Seal([]byte("secret"), auth.SieveSecretColumn.AD("acct2"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -142,10 +146,10 @@ func TestResolvers_WithoutOwnershipCheck(t *testing.T) {
 	if ctx == nil {
 		t.Fatal("handler did not run")
 	}
-	if _, err := sieveConfigResolver(enc, directDial, sieveSources{})(ctx, "acct1"); err == nil {
+	if _, err := sieveConfigResolver(keyring, directDial, sieveSources{})(ctx, "acct1"); err == nil {
 		t.Error("Sieve resolver for an account other than the request's: want an error")
 	}
-	if _, err := sieveConfigResolver(enc, directDial, sieveSources{})(ctx, "acct2"); err != nil {
+	if _, err := sieveConfigResolver(keyring, directDial, sieveSources{})(ctx, "acct2"); err != nil {
 		t.Errorf("Sieve resolver for the request's account: %v", err)
 	}
 }
@@ -169,7 +173,7 @@ func (r *recordingCloser) CloseUser(ctx context.Context, userID string) error {
 
 // TestConnectionCloser_EndsWatchesBeforeSessions: logout, removal and a
 // credential update end the live watches before the pool closes the
-// sessions, and a hub failure still closes the pool (specs/011 B13).
+// sessions, and a hub failure still closes the pool.
 func TestConnectionCloser_EndsWatchesBeforeSessions(t *testing.T) {
 	var log []string
 	hubErr := errors.New("hub: timed out")
@@ -207,8 +211,8 @@ func TestConnectionCloser_EndsWatchesBeforeSessions(t *testing.T) {
 // TestLiveWatchResolver_ReadsCurrentCredentials: a restarting watch gets
 // the stored account's current secret, and an error when it is gone.
 func TestLiveWatchResolver_ReadsCurrentCredentials(t *testing.T) {
-	enc := testEncryptor(t)
-	stored, err := enc.Encrypt([]byte("new-secret"))
+	keyring := secretstest.Keyring(t)
+	stored, err := keyring.Seal([]byte("new-secret"), auth.IMAPSecretColumn.AD("acct1"))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -223,7 +227,7 @@ func TestLiveWatchResolver_ReadsCurrentCredentials(t *testing.T) {
 			IMAPSecretEncrypted: stored,
 		}, nil
 	}
-	resolve := liveWatchResolver(lookup, enc, directDial)
+	resolve := liveWatchResolver(lookup, keyring, directDial)
 
 	cfg, err := resolve(context.Background(), "user-a", "acct1")
 	if err != nil {

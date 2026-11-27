@@ -10,17 +10,7 @@ import (
 
 // TestListFolders_Mapping is a table-driven test for Session.ListFolders
 // against the fake IMAP server harness (fake_server_test.go's withFolders
-// option), per tasks.md T009.
-//
-// NOTE (2026-07-24): ListFolders is not implemented yet — it lands in T014
-// (backend/internal/imap/folders.go). Per tasks.md's TDD instruction ("Write
-// these first; they should fail until the corresponding implementation task
-// lands"), this file is written now against the contract
-// (contracts/engine.go.md: `ListFolders(ctx context.Context) ([]Folder,
-// error)`) even though `(*Session).ListFolders` does not exist yet. Because
-// Go compiles a package as a whole, this causes the entire internal/imap
-// package to fail to build/vet/test (not just this file) until T014 lands —
-// that is expected and is the intended "red" state of this test.
+// option).
 func TestListFolders_Mapping(t *testing.T) {
 	tests := []struct {
 		name    string
@@ -266,16 +256,14 @@ func stringSlicesEqual(a, b []string) bool {
 // TestIsProtectedFolder is a table-driven test for the pure IsProtectedFolder
 // helper.
 //
-// research.md §5 is explicit that the no-SPECIAL-USE name-fallback list
-// *does* apply to IsProtectedFolder (unlike a stricter "SPECIAL-USE
-// attributes only" design that was explicitly considered and rejected --
-// research.md §5's "Alternatives considered" -- specifically because this
-// project's own dev seed data, backend/scripts/seed-dev-folders.py, creates
-// plain "Trash"/"Sent"/etc. folders with no SPECIAL-USE attribute at all, so
-// relying on SPECIAL-USE alone would make FR-008's protection silently inert
-// in local dev). So a plainly-named "Trash" folder with no SPECIAL-USE
-// attribute at all IS expected to be reported as protected here, per the
-// fallback list data-model.md spells out: Trash ("Trash", "Deleted Items"),
+// The no-SPECIAL-USE name-fallback list *does* apply to IsProtectedFolder
+// (a stricter "SPECIAL-USE attributes only" design was rejected because
+// this project's own dev seed data creates plain "Trash"/"Sent"/etc.
+// folders with no SPECIAL-USE attribute at all, so relying on SPECIAL-USE
+// alone would make the protection silently inert in local dev). So a
+// plainly-named "Trash" folder with no SPECIAL-USE attribute at all IS
+// expected to be reported as protected here, per the fallback list:
+// Trash ("Trash", "Deleted Items"),
 // Archive ("Archive", "All Mail"), Sent ("Sent", "Sent Items"), Drafts
 // ("Drafts"), Junk ("Junk", "Spam").
 func TestIsProtectedFolder(t *testing.T) {
@@ -325,7 +313,7 @@ func TestIsProtectedFolder(t *testing.T) {
 			want: true,
 		},
 		{
-			name: "plain-named Trash folder with NO SPECIAL-USE attribute is still protected (name-fallback list, research.md §5)",
+			name: "plain-named Trash folder with NO SPECIAL-USE attribute is still protected (name-fallback list)",
 			f:    Folder{Name: "Trash", Attributes: []string{`\HasNoChildren`}},
 			want: true,
 		},
@@ -726,7 +714,7 @@ func TestSubscribeUnsubscribeFolder(t *testing.T) {
 
 // TestListFolders_NoListExtended_OmitsSubscribedAttribute reproduces (in
 // this package's hermetic fake-server suite) a regression found only by
-// live quickstart.md validation against Greenmail: Greenmail's real
+// live validation against Greenmail: Greenmail's real
 // CAPABILITY response (IMAP4rev1 LITERAL+ UIDPLUS SORT IDLE MOVE QUOTA) has
 // no LIST-EXTENDED, and go-imap/v2's Client.List rejects any non-nil
 // *imap.ListOptions on such a connection at the wire level (RFC 5258).
@@ -823,7 +811,7 @@ func TestResolveSpecialFolder_NoStatusRoundTrips(t *testing.T) {
 
 // TestFolderMutations_NoStatusWithoutListStatus: rename, delete and create
 // under a parent check the folder name with one LIST, never a STATUS per
-// folder, on a server without LIST-STATUS (specs/011 B22).
+// folder, on a server without LIST-STATUS.
 func TestFolderMutations_NoStatusWithoutListStatus(t *testing.T) {
 	folders := func() []fakeFolder {
 		return []fakeFolder{
@@ -869,8 +857,8 @@ func TestFolderMutations_NoStatusWithoutListStatus(t *testing.T) {
 	}
 }
 
-// TestListFolders_SubscriptionKnown pins specs/020 contracts/preferences.md
-// "Folders reply": ListFolders reports subscriptionKnown=true (and the
+// TestListFolders_SubscriptionKnown pins the folders reply: ListFolders
+// reports subscriptionKnown=true (and the
 // server's "\Subscribed") exactly when it asked LIST RETURN (SUBSCRIBED),
 // i.e. when the server advertises LIST-EXTENDED; otherwise false with no
 // "\Subscribed" anywhere (Greenmail's case).

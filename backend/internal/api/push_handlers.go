@@ -9,8 +9,8 @@ import (
 	"net/http"
 	"strings"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/push"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/push"
 )
 
 // PushDeviceStore is the part of push.Store the device routes use.
@@ -46,7 +46,7 @@ type PushConfig struct {
 }
 
 // NewPushHandlers serves GET /api/v1/push/key and PUT and DELETE
-// /api/v1/push/devices (specs/038-web-push/contracts/push.md). Mount it behind
+// /api/v1/push/devices. Mount it behind
 // RequireAccessToken: the user always comes from the request context.
 func NewPushHandlers(cfg PushConfig) http.Handler {
 	if cfg.Origin == nil {

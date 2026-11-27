@@ -1,5 +1,6 @@
 import { afterAll, beforeAll, describe, expect, it } from 'vitest'
-import { isSchedulable, mondayMorning, tomorrowMorning } from '@/lib/schedule-times'
+import type { ScheduledState } from '@/lib/api-types'
+import { isSchedulable, mondayMorning, readsAsSending, tomorrowMorning } from '@/lib/schedule-times'
 
 /** A local date and time. */
 const local = (year: number, month: number, day: number, hour = 0, minute = 0, second = 0) =>
@@ -71,6 +72,19 @@ describe('isSchedulable', () => {
   it('takes the quick times', () => {
     expect(isSchedulable(tomorrowMorning(now), now)).toBe(true)
     expect(isSchedulable(mondayMorning(now), now)).toBe(true)
+  })
+})
+
+describe('readsAsSending', () => {
+  it.each<[ScheduledState, boolean, boolean]>([
+    ['waiting', false, false],
+    ['waiting', true, true],
+    ['sending', false, true],
+    ['sending', true, true],
+    ['failed', false, false],
+    ['failed', true, false],
+  ])('%s, time passed %s: %s', (state, passed, expected) => {
+    expect(readsAsSending(state, passed)).toBe(expected)
   })
 })
 

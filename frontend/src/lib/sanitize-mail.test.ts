@@ -525,7 +525,7 @@ describe('buildMailDocument', () => {
   })
 })
 
-describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
+describe('setsColours (contract test vectors)', () => {
   const coloured = (html: string) => setsColours(sanitizeMail(html).html)
 
   it.each([
@@ -560,7 +560,7 @@ describe('setsColours (specs/022 contracts/ui.md test vectors)', () => {
   })
 })
 
-describe('buildMailDocument with a theme (specs/022 R6)', () => {
+describe('buildMailDocument with a theme', () => {
   const theme = { background: 'oklch(0.145 0 0)', foreground: 'oklch(0.985 0 0)' }
 
   it("draws uncoloured mail in the theme's background, text and link colours", () => {
@@ -590,7 +590,7 @@ describe('buildMailDocument with a theme (specs/022 R6)', () => {
   })
 })
 
-describe('frame base style (spec 019 R3/R4)', () => {
+describe('frame base style', () => {
   /** The base `<style>` right after the CSP `<meta>`, as its rules (`selector{body}`). */
   function baseRules(): { selector: string; body: string }[] {
     const style = parse(buildMailDocument('<p>x</p>', { remote: false })).head.children[1]
@@ -632,7 +632,7 @@ describe('frame base style (spec 019 R3/R4)', () => {
   })
 })
 
-describe("a mail's own max-width in the frame (specs/023)", () => {
+describe("a mail's own max-width in the frame", () => {
   const FRAME = 'calc(100vw - 16px)'
   const styleOf = (html: string, selector: string) => parse(sanitizeMail(html).html).querySelector(selector)?.getAttribute('style')
 
@@ -678,7 +678,7 @@ describe("a mail's own max-width in the frame (specs/023)", () => {
   })
 })
 
-// specs/021-rich-compose/contracts/ui.md "Outgoing quote vectors". `restoreRemote` was not
+// The contract's outgoing quote vectors. `restoreRemote` was not
 // built: `quoteForSending` sanitizes again with remote and `cid:` references kept.
 describe('quoteForSending (contract vectors)', () => {
   it.each([

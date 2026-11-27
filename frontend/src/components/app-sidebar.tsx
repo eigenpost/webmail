@@ -6,8 +6,8 @@
  * tooltips. Either way it pushes the main area over rather than covering it, and the
  * primitive remembers the state in its cookie (`lib/sidebar-state.ts` reads it back).
  * Below 768 px it is the primitive's sheet with labels, opened by the menu button in the
- * list and message headers and closed again by choosing a folder or compose (spec 015;
- * Settings and the account menu leave or remount the mailbox). Filters live in Settings.
+ * list and message headers and closed again by choosing a folder or compose
+ * (Settings and the account menu leave or remount the mailbox). Filters live in Settings.
  */
 import * as React from 'react'
 import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-react'

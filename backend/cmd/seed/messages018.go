@@ -1,6 +1,6 @@
 package main
 
-// Test mail for specs/018-reply-forward: a Reply-To with two addresses, a
+// Test mail for reply and forward: a Reply-To with two addresses, a
 // message of ours in Sent (Reply All must drop our own address), a long
 // References chain, a message without a Message-ID, and subjects with the
 // "AW:" and "Re[2]:" prefixes. The replies quote what they answer, as mail apps

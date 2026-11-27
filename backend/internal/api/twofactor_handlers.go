@@ -5,8 +5,8 @@ import (
 	"net/http"
 	"net/netip"
 
-	"github.com/imapio/imapio/backend/internal/auth"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/auth"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // NewTwoFactorHandlers builds an http.Handler serving the caller's own
@@ -14,7 +14,7 @@ import (
 // POST /api/v1/auth/2fa/enroll, /verify, /disable, and
 // /recovery-codes/regenerate. Every handler here requires an authenticated
 // caller (UserFromContext, set by RequireAccessToken -- see
-// cmd/server/main.go's wiring, tasks.md T040); userID scoping is enforced
+// cmd/server/main.go's wiring); userID scoping is enforced
 // by auth.Service itself, not re-derived here. Unlike
 // these, POST /api/v1/auth/login/2fa authenticates via the pending-login
 // token instead of a session cookie, so it is registered in

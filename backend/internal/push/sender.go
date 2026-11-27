@@ -1,8 +1,8 @@
 package push
 
 import (
-	"bytes"
 	"context"
+	"encoding/base64"
 	"errors"
 	"fmt"
 	"io"
@@ -11,6 +11,8 @@ import (
 	"net/url"
 	"strconv"
 	"time"
+
+	"github.com/SherClockHolmes/webpush-go"
 )
 
 // ErrGone means the push service no longer knows the device (404 or 410):
@@ -20,22 +22,49 @@ var ErrGone = errors.New("push: device gone")
 
 const (
 	sendTimeout = 10 * time.Second
-	// ttl is how long the push service holds a message for a device that's
-	// offline: a day, after which news of new mail is stale.
-	ttl           = "86400"
+	// ttl is how long, in seconds, the push service holds a message for a
+	// device that's offline: a day, after which news of new mail is stale.
+	ttl           = 86400
 	maxRetryAfter = 30 * time.Second
+
+	// paddedSize is the length every message's plaintext is padded to,
+	// delimiter included, so the size of the encrypted body says nothing
+	// about how long a subject or sender name was.
+	paddedSize = 1024
+	// MaxPayload is the largest payload Send accepts: the padded size less
+	// the one-byte delimiter.
+	MaxPayload = paddedSize - 1
+	// headerSize is the aes128gcm header in front of the record: salt (16),
+	// record size (4), key length (1) and the sender's public key (65).
+	headerSize = 16 + 4 + 1 + p256dhLen
+	// recordSize is the record size the library pads to, header included;
+	// this one leaves exactly paddedSize bytes of plaintext before the tag.
+	recordSize = paddedSize + tagLen + headerSize
+
+	p256dhLen = 65
+	authLen   = 16
+	tagLen    = 16
+)
+
+var (
+	ErrKeyLength       = errors.New("push: subscription key has the wrong length")
+	ErrPayloadTooLarge = errors.New("push: payload too large")
 )
 
 // retryDelays are the waits before the second and third attempts when the
 // push service is busy or failing.
 var retryDelays = []time.Duration{time.Second, 4 * time.Second}
 
-// Sender delivers encrypted pushes to browser push services.
+// Sender delivers encrypted pushes to browser push services. Encryption
+// and the VAPID signature come from webpush-go.
 type Sender struct {
 	client *http.Client
 	logger *slog.Logger
 	now    func() time.Time
 	sleep  func(ctx context.Context, d time.Duration) error
+	// check refuses endpoints that aren't on a push service; CheckEndpoint,
+	// unless a test points the sender at its own server.
+	check func(endpoint string) error
 }
 
 // NewSender returns a Sender with its own HTTP client.
@@ -55,6 +84,7 @@ func NewSender(logger *slog.Logger) *Sender {
 		logger: logger,
 		now:    time.Now,
 		sleep:  sleepCtx,
+		check:  CheckEndpoint,
 	}
 }
 
@@ -70,28 +100,45 @@ func sleepCtx(ctx context.Context, d time.Duration) error {
 }
 
 // Send encrypts payload to the device and posts it to the device's push
-// service. The endpoint is used as given: endpoints are checked when a
-// device is registered.
+// service. The endpoint is checked against the push services again before
+// every send, so a bad row in the database can't point the server elsewhere.
 //
 // The endpoint's path identifies the device, so neither logs nor returned
 // errors include it; they name the host only.
 func (s *Sender) Send(ctx context.Context, d Device, keys *Keys, payload []byte) error {
+	if err := s.check(d.Endpoint); err != nil {
+		return err
+	}
 	u, err := url.Parse(d.Endpoint)
 	if err != nil {
 		return errors.New("push: device endpoint doesn't parse")
 	}
 	host := u.Host
-	body, err := Encrypt(payload, d.P256dh, d.Auth)
-	if err != nil {
-		return err
+	if len(d.P256dh) != p256dhLen || len(d.Auth) != authLen {
+		return ErrKeyLength
 	}
-	authz, err := keys.Authorization(d.Endpoint, d.Origin, s.now())
-	if err != nil {
-		return err
+	if len(payload) > MaxPayload {
+		return ErrPayloadTooLarge
+	}
+	sub := &webpush.Subscription{
+		Endpoint: d.Endpoint,
+		Keys: webpush.Keys{
+			P256dh: base64.RawURLEncoding.EncodeToString(d.P256dh),
+			Auth:   base64.RawURLEncoding.EncodeToString(d.Auth),
+		},
+	}
+	opts := &webpush.Options{
+		HTTPClient:      s.client,
+		RecordSize:      recordSize,
+		Subscriber:      d.Origin,
+		TTL:             ttl,
+		Urgency:         webpush.UrgencyHigh,
+		VAPIDPublicKey:  keys.vapidPublic,
+		VAPIDPrivateKey: keys.vapidPrivate,
 	}
 
 	for attempt := 0; ; attempt++ {
-		status, retryAfter, err := s.post(ctx, d.Endpoint, host, authz, body)
+		status, retryAfter, err := s.post(ctx, sub, opts, host, payload)
 		if err != nil {
 			return err
 		}
@@ -119,18 +166,12 @@ func (s *Sender) Send(ctx context.Context, d Device, keys *Keys, payload []byte)
 }
 
 // post makes one attempt and returns the status and any Retry-After wait.
-func (s *Sender) post(ctx context.Context, endpoint, host, authz string, body []byte) (int, time.Duration, error) {
-	req, err := http.NewRequestWithContext(ctx, http.MethodPost, endpoint, bytes.NewReader(body))
-	if err != nil {
-		return 0, 0, fmt.Errorf("push: request to %s: %w", host, unwrapURLError(err))
-	}
-	req.Header.Set("Content-Encoding", "aes128gcm")
-	req.Header.Set("Content-Type", "application/octet-stream")
-	req.Header.Set("TTL", ttl)
-	req.Header.Set("Urgency", "high")
-	req.Header.Set("Authorization", authz)
-
-	resp, err := s.client.Do(req)
+// Each attempt is encrypted afresh, with a new sender key and salt.
+func (s *Sender) post(ctx context.Context, sub *webpush.Subscription, opts *webpush.Options, host string, payload []byte) (int, time.Duration, error) {
+	// The library appends the padding to the slice it is given; capping its
+	// capacity makes it copy, so the caller's payload, which is sent to
+	// several devices at once, is never written to.
+	resp, err := webpush.SendNotificationWithContext(ctx, payload[:len(payload):len(payload)], sub, opts)
 	if err != nil {
 		return 0, 0, fmt.Errorf("push: post to %s: %w", host, unwrapURLError(err))
 	}

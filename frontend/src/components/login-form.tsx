@@ -1,5 +1,5 @@
 /**
- * `LoginForm` signs in with email and password only (specs/016-client-sign-in US1); the
+ * `LoginForm` signs in with email and password only; the
  * backend finds the mail servers. Errors stay inline: `invalid_credentials` is one
  * generic message, `too_many_attempts` says when to retry (from `Retry-After`).
  * `initialError` carries a message from a cancelled 2FA step (`LoginScreen`).

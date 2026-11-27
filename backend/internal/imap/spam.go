@@ -18,8 +18,7 @@ const (
 
 // BulkSpam marks every target as spam (spam true: +$Junk -$NotJunk) or as
 // not spam (+$NotJunk -$Junk), then moves it to destFolder: the junk-role
-// folder or INBOX, resolved by the caller (specs/023 contracts/
-// essentials.md §2). Implements Engine.BulkSpam.
+// folder or INBOX, resolved by the caller. Implements Engine.BulkSpam.
 //
 // Targets are grouped by source folder as in BulkMove: one fresh SELECT per
 // folder (its PERMANENTFLAGS decide which keywords are stored, FlagPermitted),

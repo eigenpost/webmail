@@ -460,7 +460,7 @@ func assertNeverSent(t *testing.T, srv *fakeIMAPServer, verbs ...string) {
 
 // TestMove_NoMove_CopyRejected_SourceUntouched: without MOVE, a COPY the
 // server rejects must leave the source message in place and unflagged, and
-// the error must reach the caller (B8: go-imap's Client.Move pipelined
+// the error must reach the caller (go-imap's Client.Move once pipelined
 // STORE \Deleted and EXPUNGE behind the failed COPY).
 func TestMove_NoMove_CopyRejected_SourceUntouched(t *testing.T) {
 	ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)

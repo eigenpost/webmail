@@ -149,7 +149,7 @@ func TestVerify_StaleStoredCopyAsksForThePassword(t *testing.T) {
 	f := newResetFixture(t)
 	ctx := context.Background()
 	user, _ := f.store.GetUserByID(ctx, f.userID)
-	stale, err := f.svc.encryptor.Encrypt([]byte("changed-elsewhere"))
+	stale, err := f.svc.keys.Seal([]byte("changed-elsewhere"), IMAPSecretColumn.AD(user.PrimaryAccountID))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -179,7 +179,7 @@ func TestVerify_TurningTwoFactorOffTakesTheAuthenticator(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	encrypted, err := f.svc.encryptor.Encrypt([]byte(secret))
+	encrypted, err := f.svc.keys.Seal([]byte(secret), TOTPSecretColumn.AD(f.userID))
 	if err != nil {
 		t.Fatal(err)
 	}

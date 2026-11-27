@@ -8,7 +8,8 @@ import (
 	"time"
 )
 
-// Server timeouts (research R5). There is deliberately no WriteTimeout:
+// Server timeouts, so a slow or idle client can't hold a connection open.
+// There is deliberately no WriteTimeout:
 // message downloads and the live-events stream are long-lived responses.
 const (
 	// ServerReadHeaderTimeout bounds how long a client may take to send

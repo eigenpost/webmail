@@ -50,7 +50,7 @@ describe('sidebarOpenFromCookie', () => {
   })
 })
 
-describe('sidebarOpenFromCookie by width (spec 019 R17)', () => {
+describe('sidebarOpenFromCookie by width', () => {
   let media: MatchMediaControl | null = null
 
   afterEach(() => {

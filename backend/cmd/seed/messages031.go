@@ -1,6 +1,6 @@
 package main
 
-// Layout test mail for specs/031-quality-of-life: the lengths that break rows and
+// Layout test mail: the lengths that break rows and
 // headers. A long display name with a long address, a long address with no name, a
 // long recipient list, a long subject, an unbroken word and a long link. Appended with
 // -only=031 (make seed ONLY=031, ACCOUNT=alice for the dev Stalwart).

@@ -6,8 +6,8 @@ import (
 	"io"
 	"sync"
 
-	"github.com/imapio/imapio/backend/internal/conversation"
-	"github.com/imapio/imapio/backend/internal/imap"
+	"github.com/imapio/webmail/backend/internal/conversation"
+	"github.com/imapio/webmail/backend/internal/imap"
 )
 
 // errLeaseClosed is returned by every method of a Lease after Close.
@@ -694,7 +694,7 @@ func (l *Lease) FetchPreviews(ctx context.Context, folder string, uids []uint32)
 }
 
 // FolderStatus is Session.FolderStatus: a folder's message and unseen
-// counts (the live-update inbox poller, specs/010 research.md §10).
+// counts (the live-update inbox poller).
 func (l *Lease) FolderStatus(ctx context.Context, folder string) (messages, unseen uint32, err error) {
 	c, err := l.begin(ctx)
 	if err != nil {

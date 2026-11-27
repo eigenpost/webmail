@@ -1,6 +1,6 @@
 /**
  * `SettingsView` is the account settings page, routed at `/settings/:section` (and
- * `/settings/accounts/:accountId`, that account's row expanded; spec 020 R9/R10) behind
+ * `/settings/accounts/:accountId`, that account's row expanded) behind
  * `protected-route.tsx`'s `ProtectedRoute` (any authenticated person — the Recovery
  * tab below is what's administrator-gated, not the route). It's the one destination
  * everything that used to be its own rail icon/`Sheet` now lives behind: full account
@@ -9,13 +9,13 @@
  * hover-menu placement, see that file's doc comment), two-factor authentication
  * (`security-settings.tsx`), new-mail notifications
  * (`notification-settings-section.tsx`), trusted senders
- * (`trusted-senders-section.tsx`, spec 017), and — for administrators only — account recovery
+ * (`trusted-senders-section.tsx`), and — for administrators only — account recovery
  * (`account-recovery-section.tsx`), gated inline on `session.isAdministrator` (real
- * enforcement stays server-side; this is UX, matching the former `/admin` route's
- * FR-019 comment). Quick account switching stays in `nav-user.tsx`'s account menu for
+ * enforcement stays server-side; this is UX, as the former `/admin` route
+ * was). Quick account switching stays in `nav-user.tsx`'s account menu for
  * one-click access without leaving the mailbox — this page is where "everything else"
  * lives, per that split. Appearance, Reading and Actions (`appearance-`, `reading-`,
- * `actions-settings-section.tsx`, spec 020) are the first tabs. The URL names the section: an unknown one, or Recovery for someone who
+ * `actions-settings-section.tsx`) are the first tabs. The URL names the section: an unknown one, or Recovery for someone who
  * isn't an administrator, goes to Appearance.
  */
 import { useEffect, useRef } from 'react'

@@ -7,7 +7,7 @@ import (
 	"time"
 )
 
-// Config tunes the live-update Hub (data-model.md "Watch", "Configuration").
+// Config tunes the live-update Hub.
 type Config struct {
 	// PollInterval is how often a folder is checked for changes on a
 	// server without IDLE.
@@ -19,7 +19,7 @@ type Config struct {
 	ProbeInterval time.Duration
 }
 
-// Default values (data-model.md "Configuration").
+// Default values.
 const (
 	DefaultPollInterval   = 60 * time.Second
 	DefaultRecoveryWindow = 10 * time.Minute

@@ -138,6 +138,35 @@ describe('ScheduledBar', () => {
     }
   })
 
+  it('reads as sending once its time has passed, its actions still on', async () => {
+    serve(item({ sendAt: new Date(NOW.getTime() - 60_000).toISOString() }))
+    renderBar()
+    const bar = await findBar()
+    expect(bar).toHaveTextContent('Sending…')
+    expect(bar).not.toHaveTextContent('Sends')
+    for (const name of ['Send now', 'Edit', 'Cancel schedule']) {
+      expect(screen.getByRole('button', { name })).toBeEnabled()
+    }
+  })
+
+  it('turns to sending when its time comes, without a reload', async () => {
+    serve(item({ sendAt: new Date(NOW.getTime() + 60_000).toISOString() }))
+    vi.useFakeTimers({ toFake: ['Date', 'setTimeout', 'clearTimeout'] })
+    vi.setSystemTime(NOW)
+    renderBar()
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(0)
+    })
+    const bar = screen.getByRole('button', { name: 'Send now' }).closest('[data-slot="notice"]')
+    expect(bar).toHaveTextContent('Sends Today 14:31')
+
+    await act(async () => {
+      await vi.advanceTimersByTimeAsync(60_000)
+    })
+    expect(bar).toHaveTextContent('Sending…')
+    expect(mockedList).toHaveBeenCalledTimes(1)
+  })
+
   it('shows nothing for a message the schedule does not have', async () => {
     serve(item({ uid: 99 }))
     const { container } = renderBar()

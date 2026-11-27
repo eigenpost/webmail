@@ -145,8 +145,8 @@ func checkInline(t *testing.T, n mimeNode) {
 	}
 }
 
-// TestCompose_InlinePartVectors covers specs/021 contracts/compose-api.md's
-// inline-part test vectors, parsed back with go-message.
+// TestCompose_InlinePartVectors covers the compose contract's inline-part
+// test vectors, parsed back with go-message.
 func TestCompose_InlinePartVectors(t *testing.T) {
 	for _, c := range composers {
 		t.Run(c.name, func(t *testing.T) {
