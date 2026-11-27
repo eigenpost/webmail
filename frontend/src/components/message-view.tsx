@@ -39,7 +39,7 @@ import { MessageHeader } from '@/components/message-header'
 import { MessageBody } from '@/components/message-content'
 import { ScheduledBar } from '@/components/scheduled-bar'
 import { useMessageContent } from '@/hooks/use-message-content'
-import { PaneToolbar } from '@/components/pane-toolbar'
+import { PaneBottomBar, PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { FOLDS, LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
@@ -785,7 +785,8 @@ export function MessageView({
         : []),
     ],
     [
-      ...(onOpenInWindow
+      // A phone has no windows to open.
+      ...(onOpenInWindow && !compact
         ? [command('openWindow', t('reading.actions.openInWindow'), <ExternalLinkIcon className="rtl:-scale-x-100" />, onOpenInWindow)]
         : []),
       command('download', t('reading.actions.download'), <DownloadIcon />, () => void content.download(), { disabled: !loaded }),
@@ -795,6 +796,18 @@ export function MessageView({
   ] satisfies PaneAction[][])
     .filter((group) => group.length > 0)
     .map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
+
+  // On a phone the actions move to a bar at the bottom, within the thumb's reach: Archive (or
+  // Restore) and Delete, Reply with Reply all and Forward in its own menu, and the rest in More.
+  // The top bar keeps Back, Previous and Next.
+  const toolbarActions = toolbarGroups.flat()
+  const bottomActions = toolbarActions.filter((action) => ['archive', 'restore', 'delete'].includes(action.id))
+  const bottomReply = toolbarActions.find((action) => action.id === 'reply')
+  const bottomReplyMenu = toolbarActions.filter((action) => action.id === 'replyAll' || action.id === 'forward')
+  const bottomRest = toolbarActions.filter(
+    (action) => !bottomActions.includes(action) && action !== bottomReply && !bottomReplyMenu.includes(action),
+  )
+  const bottomMenu = [bottomRest, ...menuGroups].filter((group) => group.length > 0)
 
   return (
     <div className="flex h-full min-w-0 flex-col">
@@ -812,10 +825,10 @@ export function MessageView({
           positionLabel={positionLabel}
           listSelecting={listSelecting}
           label={t('reading.actions.messageActions')}
-          groups={toolbarGroups}
+          groups={compact ? [] : toolbarGroups}
           // Before More: the line shows while the whole reply group does.
-          menuGroups={listSelecting ? null : menuGroups}
-          moreDivider={FOLDS.forward}
+          menuGroups={listSelecting || compact ? null : menuGroups}
+          moreDivider={compact ? undefined : FOLDS.forward}
           onClose={onClose}
         />
       </div>
@@ -857,6 +870,15 @@ export function MessageView({
           <MessageBody content={content} />
         </div>
       </div>
+      {compact && (
+        <PaneBottomBar
+          label={t('reading.actions.messageActions')}
+          actions={bottomActions}
+          reply={bottomReply}
+          replyMenu={bottomReplyMenu}
+          menuGroups={listSelecting || bottomMenu.length === 0 ? null : bottomMenu}
+        />
+      )}
 
 
       <ConfirmDeleteDialog
