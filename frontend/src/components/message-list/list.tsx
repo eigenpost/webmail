@@ -28,6 +28,7 @@ import type { MessageSummary, SearchScope, SpecialFolders } from '@/lib/api-type
 import {
   ArchiveIcon,
   ArchiveRestoreIcon,
+  CloudOffIcon,
   ExternalLinkIcon,
   FlagIcon,
   FlagOffIcon,
@@ -44,6 +45,7 @@ import {
   Trash2Icon,
   Undo2Icon,
 } from 'lucide-react'
+import { LOCAL_MESSAGE_ACTIONS } from '@/components/pane-action'
 import { Button } from '@/components/ui/button'
 import {
   DropdownMenu,
@@ -56,6 +58,7 @@ import {
   DropdownMenuTrigger,
 } from '@/components/ui/dropdown-menu'
 import { Skeleton } from '@/components/ui/skeleton'
+import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useLayoutMode } from '@/hooks/use-layout-mode'
 import { usePreference } from '@/hooks/use-preference'
 import type { SwipeAction } from '@/lib/preferences'
@@ -84,6 +87,8 @@ export interface MessageListBodyProps {
   loading: boolean
   /** The last page request failed; loaded rows stay. */
   error: Error | null
+  /** The rows are the local cache's, not yet the server's. */
+  fromCache?: boolean
   /** Requests the next page; ignored while one is in flight. */
   onLoadMore: () => void
   /** Repeats the failed page request. */
@@ -148,6 +153,7 @@ export function MessageListBody({
   hasMore,
   loading,
   error,
+  fromCache = false,
   onLoadMore,
   onRetry,
   hasActiveSearch,
@@ -174,6 +180,8 @@ export function MessageListBody({
   onMove,
 }: MessageListBodyProps) {
   const t = useT()
+  // Offline, rows can still be opened and ticked, but nothing that asks the server runs.
+  const offlineReason = useOfflineReason()
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; actions: RowMenuAction[] } | null>(null)
   const layoutMode = useLayoutMode()
   // The row drawn as open: J/K's held highlight, else the open message.
@@ -187,7 +195,9 @@ export function MessageListBody({
   const [viewport, setViewport] = useState<HTMLDivElement | null>(null)
   const [sentinel, setSentinel] = useState<HTMLDivElement | null>(null)
 
-  const loadMore = useEffectEvent(() => onLoadMore())
+  const loadMore = useEffectEvent(() => {
+    if (offlineReason === undefined) onLoadMore()
+  })
   useEffect(() => {
     if (!viewport || !sentinel) return
     const observer = new IntersectionObserver(
@@ -365,7 +375,7 @@ export function MessageListBody({
       return
     }
 
-    if (shortcuts && event.key === 'Delete' && !event.shiftKey) {
+    if (shortcuts && event.key === 'Delete' && !event.shiftKey && offlineReason === undefined) {
       event.preventDefault()
       onRowAction(message, rowFolder, isSearchRow, 'delete')
     }
@@ -380,6 +390,8 @@ export function MessageListBody({
     rowFolder: string,
     isSearchRow: boolean,
   ): RowSwipe | null {
+    // Every swipe changes the message on the server.
+    if (offlineReason !== undefined) return null
     const archive = specialFolders?.archive
     const trash = specialFolders?.trash
     switch (action) {
@@ -505,7 +517,7 @@ export function MessageListBody({
       })
     }
     actions.push({ id: 'select', group: 5, label: t('list.actions.select'), icon: <SquareCheckIcon />, run: act('toggleSelect') })
-    return actions
+    return needingServer(actions, offlineReason, LOCAL_MESSAGE_ACTIONS)
   }
 
   function renderMessageRow(
@@ -594,13 +606,23 @@ export function MessageListBody({
       )
     }
   } else if (listRows.length === 0) {
-    if (error) {
+    // Offline, a folder the cache kept as empty is just empty.
+    const keptEmpty = fromCache && offlineReason !== undefined
+    if (error && !keptEmpty && offlineReason !== undefined && loadFailureCode(error) === 'imap_unavailable') {
+      // Offline with nothing kept for this folder: a state, not an error.
+      body = (
+        <div className="flex h-full flex-col items-center justify-center gap-2 p-6 text-sm text-muted-foreground" role="status">
+          <CloudOffIcon className="size-6" aria-hidden="true" />
+          {t('reading.message.notAvailableOffline')}
+        </div>
+      )
+    } else if (error && !keptEmpty) {
       body = (
         <div className="p-3 text-sm text-destructive" role="alert">
           {describeLoadError(error)}
         </div>
       )
-    } else if (loading) {
+    } else if (loading && !keptEmpty) {
       body = (
         <div className="flex flex-col gap-1 p-2" role="status">
           <span className="sr-only">{t('list.body.loadingMessages')}</span>
@@ -623,7 +645,10 @@ export function MessageListBody({
     }
   } else {
     let footer: ReactNode = null
-    if (error && !loading) {
+    if (offlineReason !== undefined) {
+      // Older mail comes from the server, so the list stops at what is kept.
+      footer = hasMore ? <div className="p-3 text-center text-sm text-muted-foreground">{offlineReason}</div> : null
+    } else if (error && !loading) {
       footer = (
         <div className="flex items-center justify-between gap-2 px-3 py-2 text-sm text-destructive" role="alert">
           <span>{t('list.body.loadMoreFailed')}</span>

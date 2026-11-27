@@ -31,5 +31,8 @@
   "notices.errors.uid_validity_changed": "Ordner hat sich geändert; neu laden",
   "notices.errors.verification_required": "Bestätigen Sie erneut, um fortzufahren.",
   "notices.errors.wrong_address": "Dieses Postfach meldet sich mit seiner eigenen Adresse an.",
-  "notices.unavailable.noInbox": "Dieses Konto hat keinen Posteingang"
+  "notices.unavailable.noInbox": "Dieses Konto hat keinen Posteingang",
+  "notices.unavailable.offline": "Offline",
+  "notices.update.available": "Update verfügbar",
+  "notices.update.reload": "Neu laden"
 }

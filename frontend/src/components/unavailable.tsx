@@ -61,6 +61,11 @@ export function Unavailable({ reason, children }: { reason: string; children: Re
   )
 }
 
+/** `children` as it is without a `reason`, else shown unavailable for it. */
+export function UnavailableIf({ reason, children }: { reason: string | undefined; children: ReactElement<ControlProps> }) {
+  return reason === undefined ? children : <Unavailable reason={reason}>{children}</Unavailable>
+}
+
 /**
  * A menu item (context menu or dropdown) shown disabled, the reason as a muted line under
  * its label. Menus keep disabled items focusable, so arrow keys still reach it.

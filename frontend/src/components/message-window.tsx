@@ -12,6 +12,7 @@ import { ConversationView } from '@/components/conversation-view'
 import { MessageView, type MessageViewHandle } from '@/components/message-view'
 import type { ListRow } from '@/components/message-list/list-state'
 import { NoticeSlot } from '@/components/notice-host'
+import { useOfflineReason } from '@/context/connection-context'
 import { useNotify, useUndoKey } from '@/context/notify-context'
 import { useShowShortcuts } from '@/context/shortcuts-context'
 import { useFolders } from '@/hooks/use-folders'
@@ -24,6 +25,8 @@ import { ApiError, isUidValidityChanged, listMessagesByUid, setMessageFlags } fr
 import type { AccountListItem } from '@/lib/api-types'
 import { brand } from '@/lib/brand'
 import { folderGroupsConversations, folderIgnoresReadState } from '@/lib/folder-role'
+import { loadFailureCode } from '@/lib/load-failure'
+import { readCachedRow } from '@/lib/mail-cache/store'
 import { mailPath } from '@/lib/mail-route'
 import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
 import { cn } from '@/lib/utils'
@@ -57,30 +60,49 @@ function MessageWindowView({ accounts, accountId, folder, uid }: MessageWindowPr
   // The message as the folder lists it (envelope, flags, the folder's UIDVALIDITY), or why it can't be.
   const [row, setRow] = useState<ListRow | null>(null)
   const [missing, setMissing] = useState<string | null>(null)
+  // Going offline or coming back looks again: offline the cache is all there is, and back
+  // online the server has the answer.
+  const offline = useOfflineReason() !== undefined
   useEffect(() => {
     let cancelled = false
+    let answered = false
+    let painted = false
     const remembered = rememberedUidValidity(accountId, folder, uid)
+    // The cached row paints the message at once, and is all there is offline; the reply
+    // below still decides whether it exists.
+    const cachedRow = remembered === null ? Promise.resolve(null) : readCachedRow(accountId, folder, uid, remembered)
+    void cachedRow.then((cached) => {
+      if (cancelled || answered || cached === null) return
+      painted = true
+      setMissing(null)
+      setRow(cached)
+    })
     listMessagesByUid(accountId, folder, [uid])
       .then(({ messages, uidValidity }) => {
         if (cancelled) return
+        answered = true
         const message = messages.find((m) => m.uid === uid)
         // The folder was renumbered since the tab saw it: this UID is another message, or none.
         if (message === undefined || (remembered !== null && uidValidity !== remembered)) {
+          setRow(null)
           setMissing(t('shell.mailbox.messageNotFound'))
           return
         }
         rememberUidValidity(accountId, folder, uid, uidValidity)
+        setMissing(null)
         setRow({ folder, message, uidValidity })
       })
       .catch((err: unknown) => {
         if (cancelled) return
         console.warn('Opening the message window failed', err)
-        setMissing(openErrorText(err, t))
+        // Not `answered`: offline the lookup fails before the cache is read, and the cached
+        // row should still paint over the error.
+        if (!painted) setMissing(openErrorText(err, t, offline))
       })
     return () => {
       cancelled = true
     }
-  }, [accountId, folder, uid, t])
+  }, [accountId, folder, uid, t, offline])
 
   const subject = row === null ? null : row.message.envelope.subject.trim() || t('reading.message.noSubject')
   useEffect(() => {
@@ -311,8 +333,9 @@ function MessageWindowView({ accounts, accountId, folder, uid }: MessageWindowPr
 }
 
 /** What shows when the message couldn't be looked up. */
-function openErrorText(err: unknown, t: Translate): string {
+function openErrorText(err: unknown, t: Translate, offline: boolean): string {
   if (err instanceof ApiError && err.code === 'not_found') return t('shell.mailbox.messageNotFound')
+  if (offline && loadFailureCode(err) === 'imap_unavailable') return t('reading.message.notAvailableOffline')
   if (err instanceof ApiError && err.code === 'imap_unavailable') return t('shell.mailbox.serverUnreachable')
   if (isUidValidityChanged(err)) return t('shell.mailbox.messageNotFound')
   return t('shell.mailbox.messageNotLoaded')

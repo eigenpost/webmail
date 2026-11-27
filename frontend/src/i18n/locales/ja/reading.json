@@ -20,6 +20,7 @@
   "reading.message.noneSelected": "メッセージが選択されていません",
   "reading.message.loading": "メッセージを読み込み中…",
   "reading.message.serverUnreachable": "サーバーに接続できません",
+  "reading.message.notAvailableOffline": "オフラインでは利用できません",
   "reading.message.passwordChanged": "パスワードが変更されました",
   "reading.message.notFound": "メッセージが見つかりません",
   "reading.message.loadFailed": "このメッセージの読み込み中に問題が発生しました。",

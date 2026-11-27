@@ -20,6 +20,8 @@ import { ApiError, saveAutoReply } from '@/lib/api'
 import type { AutoReply, AutoReplyInput } from '@/lib/api-types'
 import { formatCalendarDay } from '@/lib/format-date'
 import { useT } from '@/i18n'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 const SUBJECT_MAX = 200
 const BODY_MAX = 4000
@@ -101,6 +103,7 @@ interface AutoReplyFormProps {
 
 function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const notify = useNotify()
   const id = useId()
   const [on, setOn] = useState(initial.on)
@@ -258,9 +261,11 @@ function AutoReplyForm({ accountId, initial, onSaved }: AutoReplyFormProps) {
       )}
 
       <div>
-        <Button type="submit" disabled={pending !== null} focusableWhenDisabled>
-          {pending === 'save' ? t('settings.shared.saving') : t('common.save')}
-        </Button>
+        <UnavailableIf reason={offlineReason}>
+          <Button type="submit" disabled={pending !== null} focusableWhenDisabled>
+            {pending === 'save' ? t('settings.shared.saving') : t('common.save')}
+          </Button>
+        </UnavailableIf>
       </div>
     </form>
   )

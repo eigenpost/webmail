@@ -14,6 +14,7 @@ import { PanelLeftCloseIcon, PanelLeftOpenIcon, PenSquareIcon } from 'lucide-rea
 import { BrandLogo } from '@/components/brand-logo'
 import { FolderList, type FolderListProps } from '@/components/folder-list'
 import { NavUser } from '@/components/nav-user'
+import { Unavailable } from '@/components/unavailable'
 import {
   Sidebar,
   SidebarContent,
@@ -26,6 +27,7 @@ import {
   SidebarMenuItem,
   useSidebar,
 } from '@/components/ui/sidebar'
+import { useOfflineReason } from '@/context/connection-context'
 import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { useT } from '@/i18n'
 import { cn } from '@/lib/utils'
@@ -61,6 +63,8 @@ export function AppSidebar({
   const t = useT()
   const { setOpenMobile } = useSidebar()
   const iconOnly = useIconRail()
+  // Compose saves to the server as it goes, so it waits for the connection.
+  const offlineReason = useOfflineReason()
 
   return (
     <Sidebar collapsible="icon" {...props}>
@@ -77,21 +81,34 @@ export function AppSidebar({
           <SidebarGroupContent>
             <SidebarMenu>
               <SidebarMenuItem>
-                <SidebarMenuButton
-                  onClick={(event) => {
-                    setOpenMobile(false)
-                    onCompose(event.shiftKey)
-                  }}
-                  aria-label={t('shell.sidebar.compose')}
-                  tooltip={{ children: t('shell.sidebar.compose'), hidden: !iconOnly }}
-                  className={cn(
-                    RAIL_BUTTON,
-                    'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
-                  )}
-                >
-                  <PenSquareIcon />
-                  {!iconOnly && <span>{t('shell.sidebar.compose')}</span>}
-                </SidebarMenuButton>
+                {offlineReason !== undefined ? (
+                  // The reason takes the name's tooltip place; the label stays its name.
+                  <Unavailable reason={offlineReason}>
+                    <SidebarMenuButton
+                      aria-label={t('shell.sidebar.compose')}
+                      className={cn(RAIL_BUTTON, 'bg-primary text-primary-foreground hover:bg-primary hover:text-primary-foreground')}
+                    >
+                      <PenSquareIcon />
+                      {!iconOnly && <span>{t('shell.sidebar.compose')}</span>}
+                    </SidebarMenuButton>
+                  </Unavailable>
+                ) : (
+                  <SidebarMenuButton
+                    onClick={(event) => {
+                      setOpenMobile(false)
+                      onCompose(event.shiftKey)
+                    }}
+                    aria-label={t('shell.sidebar.compose')}
+                    tooltip={{ children: t('shell.sidebar.compose'), hidden: !iconOnly }}
+                    className={cn(
+                      RAIL_BUTTON,
+                      'bg-primary text-primary-foreground hover:bg-primary/90 hover:text-primary-foreground',
+                    )}
+                  >
+                    <PenSquareIcon />
+                    {!iconOnly && <span>{t('shell.sidebar.compose')}</span>}
+                  </SidebarMenuButton>
+                )}
               </SidebarMenuItem>
             </SidebarMenu>
           </SidebarGroupContent>

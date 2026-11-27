@@ -41,12 +41,18 @@ import { RAIL_BUTTON, useIconRail } from '@/hooks/use-icon-rail'
 import { usePreference } from '@/hooks/use-preference'
 import { useT } from '@/i18n'
 import { ActionMenu, type MenuAction } from '@/components/action-menu'
+import { UnavailableMenuItem } from '@/components/unavailable'
+import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { ContextMenu, ContextMenuContent, ContextMenuItem, ContextMenuTrigger } from '@/components/ui/context-menu'
 import { folderMenuGroups, isSystemFolder, SUBSCRIBED_ATTRIBUTE, useFolderDialogs } from '@/components/folder-dialogs'
 import { useFolderActions } from '@/hooks/use-folder-actions'
 import { cn } from '@/lib/utils'
 
 function noop() {}
+
+/** Folder menu items that need no server: a new tab reads the cache too, and the order is
+ * the person's preference. */
+const LOCAL_FOLDER_ACTIONS = ['tab', 'moveUp', 'moveDown']
 
 export interface FolderListProps {
   folders: Folder[] | null
@@ -111,6 +117,7 @@ export function FolderList({
 }: FolderListProps) {
   const t = useT()
   const iconOnly = useIconRail()
+  const offlineReason = useOfflineReason()
   // The folder a drag is over: messages land on it; a folder lands before or after it.
   const [over, setOver] = useState<{ name: string; edge?: 'before' | 'after' } | null>(null)
   const draggingFolder = useRef<string | null>(null)
@@ -171,10 +178,16 @@ export function FolderList({
         <ContextMenu>
           <ContextMenuTrigger render={<div className="flex min-h-full flex-col" />}>{content}</ContextMenuTrigger>
           <ContextMenuContent>
-            <ContextMenuItem onClick={dialogs.create}>
-              <FolderPlusIcon />
-              {t('shell.folderDialogs.newFolderMenu')}
-            </ContextMenuItem>
+            {offlineReason !== undefined ? (
+              <UnavailableMenuItem reason={offlineReason} icon={<FolderPlusIcon />}>
+                {t('shell.folderDialogs.newFolderMenu')}
+              </UnavailableMenuItem>
+            ) : (
+              <ContextMenuItem onClick={dialogs.create}>
+                <FolderPlusIcon />
+                {t('shell.folderDialogs.newFolderMenu')}
+              </ContextMenuItem>
+            )}
           </ContextMenuContent>
         </ContextMenu>
         {dialogs.dialogs}
@@ -263,7 +276,7 @@ export function FolderList({
                 markAllRead: menu.onMarkAllRead,
                 subscriptionKnown,
               }),
-            ]
+            ].map((group) => needingServer(group, offlineReason, LOCAL_FOLDER_ACTIONS))
           : []
         const sortable = menu !== undefined && isOwnFolder(folder)
         const overHere = over?.name === folder.name ? over : null

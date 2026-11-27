@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "De nouveau en ligne",
   "shell.connectionBanner.offline": "Vous êtes hors ligne",
+  "shell.connectionBanner.offlineUpdated": "Vous êtes hors ligne · Mis à jour {{time}}",
   "shell.connectionBanner.serverDown": "Le serveur ne répond pas",
   "shell.notificationOffer.allowHere": "Autoriser les notifications ici",
   "shell.notificationOffer.offer": "Être notifié des nouveaux messages",
@@ -27,6 +28,7 @@
   "shell.navUser.addAccount": "Ajouter un autre compte…",
   "shell.navUser.settings": "Paramètres",
   "shell.navUser.shortcuts": "Raccourcis clavier",
+  "shell.navUser.installApp": "Installer l’application",
   "shell.navUser.signingOut": "Déconnexion…",
   "shell.navUser.signOut": "Se déconnecter",
   "shell.personMenu.newMessage": "Nouveau message",

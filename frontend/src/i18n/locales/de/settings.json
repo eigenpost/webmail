@@ -100,6 +100,7 @@
   "settings.reading.offline.description": "E-Mails auf diesem Gerät, damit sie schneller öffnen. Wird bei der Abmeldung entfernt.",
   "settings.reading.offline.keep": "E-Mails auf diesem Gerät behalten",
   "settings.reading.offline.empty": "Leeren",
+  "settings.reading.mailLinks.open": "Mail-Links mit {{brand}} öffnen",
   "settings.actions.confirmDelete.label": "Vor dem Löschen bestätigen",
   "settings.actions.confirmDelete.description": "Vor dem Verschieben in den Papierkorb nachfragen. Mehrere Nachrichten: mehr als 20.",
   "settings.actions.confirmDelete.always": "Immer",

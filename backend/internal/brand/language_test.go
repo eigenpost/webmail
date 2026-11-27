@@ -46,7 +46,7 @@ servers:
 }
 
 func TestBrandScriptHostLanguage(t *testing.T) {
-	h := Handler(languageConfig(t))
+	h := Handler(languageConfig(t), "")
 	for _, tc := range []struct{ host, want string }{
 		{"mail.example.org", `window.imapioHostLanguage="ar";`},
 		{"mail.example.net", "window.imapioHostLanguage=null;"},
@@ -136,7 +136,7 @@ func runLanguageScript(t *testing.T, h http.Handler, host, prefs string, browser
 // copy of the person's choice (unsaved over saved), then the address's, then
 // the browser's list by the same aliases as the server, then English.
 func TestBrandScriptLanguageVectors(t *testing.T) {
-	h := Handler(languageConfig(t))
+	h := Handler(languageConfig(t), "")
 	const arabic, plain = "mail.example.org", "mail.example.com"
 	for _, tc := range []struct {
 		name, host, prefs string

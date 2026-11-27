@@ -5,6 +5,7 @@ import (
 	"net/http/httptest"
 	"os"
 	"path/filepath"
+	"strings"
 	"testing"
 )
 
@@ -14,6 +15,8 @@ func site(t *testing.T) http.Handler {
 	files := map[string]string{
 		"index.html":         "<!doctype html>app",
 		"theme-init.js":      "theme",
+		"sw.js":              "worker",
+		"sw.js.gz":           "gzipped worker",
 		"assets/app-1.js":    "plain script",
 		"assets/app-1.js.gz": "gzipped script",
 		"assets/pic-1.png":   "png",
@@ -54,6 +57,8 @@ func TestHandler(t *testing.T) {
 		{name: "root is the app", target: "/", status: 200, body: "<!doctype html>app", cache: noCache, csp: PagePolicy},
 		{name: "an app route is the app", target: "/mail/a/INBOX/3", status: 200, body: "<!doctype html>app", cache: noCache, csp: PagePolicy},
 		{name: "a root file is itself", target: "/theme-init.js", status: 200, body: "theme", cache: noCache, csp: PagePolicy},
+		{name: "the worker is never stored", target: "/sw.js", status: 200, body: "worker", cache: noStore, csp: PagePolicy},
+		{name: "the gzipped worker is never stored", target: "/sw.js", encoding: "gzip", status: 200, body: "gzipped worker", cache: noStore, csp: PagePolicy, gzip: true},
 		{name: "an asset is kept for a year", target: "/assets/app-1.js", status: 200, body: "plain script", cache: immutable, csp: PagePolicy},
 		{name: "gzip when taken", target: "/assets/app-1.js", encoding: "br, gzip", status: 200, body: "gzipped script", cache: immutable, csp: PagePolicy, gzip: true},
 		{name: "not gzip when refused", target: "/assets/app-1.js", encoding: "gzip;q=0", status: 200, body: "plain script", cache: immutable, csp: PagePolicy},
@@ -136,6 +141,16 @@ func TestSecurityHeaders(t *testing.T) {
 	for name, value := range want {
 		if got := w.Header().Get(name); got != value {
 			t.Errorf("%s = %q, want %q", name, got, value)
+		}
+	}
+}
+
+// TestPagePolicyAllowsInstalling: default-src 'none' would otherwise block the worker and the
+// manifest.
+func TestPagePolicyAllowsInstalling(t *testing.T) {
+	for _, directive := range []string{"worker-src 'self'", "manifest-src 'self'"} {
+		if !strings.Contains(PagePolicy, directive+";") && !strings.HasSuffix(PagePolicy, directive) {
+			t.Errorf("PagePolicy has no %q", directive)
 		}
 	}
 }

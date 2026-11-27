@@ -99,6 +99,7 @@
   "settings.reading.offline.description": "더 빠르게 열 수 있도록 이 기기에 보관한 메일입니다. 로그아웃하면 삭제됩니다.",
   "settings.reading.offline.keep": "이 기기에 메일 보관",
   "settings.reading.offline.empty": "비우기",
+  "settings.reading.mailLinks.open": "메일 링크를 {{brand}}에서 열기",
   "settings.actions.confirmDelete.label": "삭제 전 확인",
   "settings.actions.confirmDelete.description": "메시지를 휴지통으로 옮기기 전에 묻습니다. 여러 메시지: 20개 초과.",
   "settings.actions.confirmDelete.always": "항상",

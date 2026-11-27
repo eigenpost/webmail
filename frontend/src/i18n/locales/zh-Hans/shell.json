@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "已恢复连接",
   "shell.connectionBanner.offline": "您已离线",
+  "shell.connectionBanner.offlineUpdated": "您已离线 · 更新于 {{time}}",
   "shell.connectionBanner.serverDown": "服务器无响应",
   "shell.notificationOffer.allowHere": "在此允许通知",
   "shell.notificationOffer.offer": "接收新邮件通知",
@@ -25,6 +26,7 @@
   "shell.navUser.addAccount": "添加其他账户…",
   "shell.navUser.settings": "设置",
   "shell.navUser.shortcuts": "键盘快捷键",
+  "shell.navUser.installApp": "安装应用",
   "shell.navUser.signingOut": "正在退出…",
   "shell.navUser.signOut": "退出登录",
   "shell.personMenu.newMessage": "写邮件",

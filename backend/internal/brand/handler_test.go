@@ -48,7 +48,7 @@ func get(h http.Handler, host, path string) *httptest.ResponseRecorder {
 }
 
 func TestBrandScript(t *testing.T) {
-	h := Handler(testConfig(t))
+	h := Handler(testConfig(t), "")
 	w := get(h, "mail.example.org", "/brand.js")
 	body := w.Body.String()
 	if !strings.Contains(body, `"logoUrl":"/brand/logo/`) || !strings.Contains(body, `"brand":"#0a66c2"`) {
@@ -68,7 +68,7 @@ func TestBrandScript(t *testing.T) {
 
 func TestLogo(t *testing.T) {
 	cfg := testConfig(t)
-	h := Handler(cfg)
+	h := Handler(cfg, "")
 	w := get(h, "mail.example.net", cfg.BrandFor("example.org").LogoURL)
 	if w.Code != http.StatusOK || w.Header().Get("Content-Type") != "image/svg+xml" {
 		t.Fatalf("code %d, type %q", w.Code, w.Header().Get("Content-Type"))
@@ -163,7 +163,7 @@ func runBrandScript(t *testing.T, h http.Handler, host, stored string) pageResul
 // TestBrandScriptPrefersTheHost: the script consults the brand stored by an
 // earlier sign-in only when the address has no brand of its own.
 func TestBrandScriptPrefersTheHost(t *testing.T) {
-	body := get(Handler(testConfig(t)), "mail.example.org", "/brand.js").Body.String()
+	body := get(Handler(testConfig(t), ""), "mail.example.org", "/brand.js").Body.String()
 	if !strings.Contains(body, "if(b==null)try{var k=localStorage.getItem('imapio-brand')") {
 		t.Errorf("the stored brand is read even when the address has one:\n%s", body)
 	}
@@ -176,7 +176,7 @@ func TestBrandScriptPrefersTheHost(t *testing.T) {
 // signed in yet: the address's brand wins, and only an unbranded address shows
 // what an earlier sign-in stored. The script never changes what is stored.
 func TestBrandScriptVectors(t *testing.T) {
-	h := Handler(testConfig(t))
+	h := Handler(testConfig(t), "")
 	const other = `{"name":"Other Co"}`
 	for _, tc := range []struct {
 		name, host, stored string

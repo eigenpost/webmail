@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "Back online",
   "shell.connectionBanner.offline": "You're offline",
+  "shell.connectionBanner.offlineUpdated": "You're offline · Updated {{time}}",
   "shell.connectionBanner.serverDown": "Server not responding",
   "shell.notificationOffer.allowHere": "Allow notifications here",
   "shell.notificationOffer.offer": "Get notified of new mail",
@@ -26,6 +27,7 @@
   "shell.navUser.addAccount": "Add another account…",
   "shell.navUser.settings": "Settings",
   "shell.navUser.shortcuts": "Keyboard shortcuts",
+  "shell.navUser.installApp": "Install app",
   "shell.navUser.signingOut": "Signing out…",
   "shell.navUser.signOut": "Sign out",
   "shell.personMenu.newMessage": "New message",

@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "Соединение восстановлено",
   "shell.connectionBanner.offline": "Нет подключения к сети",
+  "shell.connectionBanner.offlineUpdated": "Нет подключения к сети · Обновлено {{time}}",
   "shell.connectionBanner.serverDown": "Сервер не отвечает",
   "shell.notificationOffer.allowHere": "Разрешить уведомления здесь",
   "shell.notificationOffer.offer": "Получать уведомления о новой почте",
@@ -28,6 +29,7 @@
   "shell.navUser.addAccount": "Добавить учётную запись…",
   "shell.navUser.settings": "Настройки",
   "shell.navUser.shortcuts": "Сочетания клавиш",
+  "shell.navUser.installApp": "Установить приложение",
   "shell.navUser.signingOut": "Выход…",
   "shell.navUser.signOut": "Выйти",
   "shell.personMenu.newMessage": "Новое сообщение",

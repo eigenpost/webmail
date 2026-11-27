@@ -101,6 +101,7 @@
   "settings.reading.offline.description": "E-mails guardados neste dispositivo para abrir mais rápido. Removidos quando você sai.",
   "settings.reading.offline.keep": "Manter e-mails neste dispositivo",
   "settings.reading.offline.empty": "Esvaziar",
+  "settings.reading.mailLinks.open": "Abrir links de e-mail com {{brand}}",
   "settings.actions.confirmDelete.label": "Confirmar antes de excluir",
   "settings.actions.confirmDelete.description": "Pergunta antes de mover mensagens para a Lixeira. Várias mensagens: mais de 20.",
   "settings.actions.confirmDelete.always": "Sempre",

@@ -20,6 +20,7 @@
   "reading.message.noneSelected": "İleti seçilmedi",
   "reading.message.loading": "İleti yükleniyor…",
   "reading.message.serverUnreachable": "Sunucuya ulaşılamıyor",
+  "reading.message.notAvailableOffline": "Çevrim dışıyken kullanılamaz",
   "reading.message.passwordChanged": "Parola değiştirildi",
   "reading.message.notFound": "İleti bulunamadı",
   "reading.message.loadFailed": "Bu ileti yüklenirken bir sorun oluştu.",

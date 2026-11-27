@@ -157,6 +157,7 @@ servers:
     brand:
       name: "Example Co"            # required
       logo: "brands/example.svg"    # optional, relative to this file; PNG, JPEG, WebP or SVG, 512 KB at most
+      icon: "brands/example-app.png" # optional app icon for installing: a square PNG, 512×512 or more, 512 KB at most
       accent: "#0a66c2"             # optional
       radius: "0.375rem"            # optional, corner radius
       language: "de"                # optional, default language at this address (see docs/translating.md for codes)

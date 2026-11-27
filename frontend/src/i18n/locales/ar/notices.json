@@ -35,5 +35,8 @@
   "notices.errors.uid_validity_changed": "تغيّر المجلد؛ أعد التحميل",
   "notices.errors.verification_required": "تحقّق مرة أخرى للمتابعة.",
   "notices.errors.wrong_address": "يسجَّل الدخول إلى صندوق البريد هذا من عنوانه الخاص.",
-  "notices.unavailable.noInbox": "لا يحتوي هذا الحساب على صندوق وارد"
+  "notices.unavailable.noInbox": "لا يحتوي هذا الحساب على صندوق وارد",
+  "notices.unavailable.offline": "غير متصل",
+  "notices.update.available": "تحديث متاح",
+  "notices.update.reload": "إعادة التحميل"
 }

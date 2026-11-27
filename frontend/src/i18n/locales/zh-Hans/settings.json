@@ -99,6 +99,7 @@
   "settings.reading.offline.description": "邮件保存在此设备上，以便更快打开。退出登录时会移除。",
   "settings.reading.offline.keep": "在此设备上保留邮件",
   "settings.reading.offline.empty": "清空",
+  "settings.reading.mailLinks.open": "使用 {{brand}} 打开邮件链接",
   "settings.actions.confirmDelete.label": "删除前确认",
   "settings.actions.confirmDelete.description": "将邮件移至已删除邮件前询问。多封邮件：超过 20 封。",
   "settings.actions.confirmDelete.always": "始终",

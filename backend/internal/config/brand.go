@@ -3,6 +3,7 @@ package config
 import (
 	"bytes"
 	"crypto/sha256"
+	"encoding/binary"
 	"encoding/hex"
 	"fmt"
 	"log/slog"
@@ -21,6 +22,9 @@ import (
 const (
 	maxBrandName = 60
 	maxBrandLogo = 512 << 10
+	maxBrandIcon = 512 << 10
+	// Home screens and install dialogs want a square icon of at least this many pixels a side.
+	minBrandIcon = 512
 
 	lightPage       = "#ffffff"
 	darkPage        = "#0a0a0a"
@@ -47,6 +51,16 @@ type Brand struct {
 	// one, or "". The page learns it from the brand script, so the brand JSON leaves it out.
 	Language string `json:"-"`
 	logo     *brandLogo
+	icon     *brandIcon
+}
+
+// IconURL is where the brand's app icon is served, or "" without one. Only the manifest and the
+// home-screen icon use it, so the page's brand JSON leaves it out.
+func (b *Brand) IconURL() string {
+	if b == nil || b.icon == nil || b.icon.url == "" {
+		return ""
+	}
+	return b.icon.url
 }
 
 // BrandPair is an accent and the text colour that reads on it. A nil pair means the
@@ -79,9 +93,21 @@ type brandLogo struct {
 	data        []byte
 }
 
+// brandIcon is a brand's square PNG for home screens. Unlike the logo it carries its field and
+// line, so a bad file is reported where the operator wrote it.
+type brandIcon struct {
+	path   string
+	field  string
+	line   int
+	domain string
+	url    string
+	data   []byte
+}
+
 type rawBrand struct {
 	Name     yString      `yaml:"name"`
 	Logo     yString      `yaml:"logo"`
+	Icon     yString      `yaml:"icon"`
 	Accent   yString      `yaml:"accent"`
 	Radius   yString      `yaml:"radius"`
 	Surfaces *rawSurfaces `yaml:"surfaces"`
@@ -159,6 +185,9 @@ func buildBrand(key, domain string, r *rawBrand) (*Brand, error) {
 	}
 	if r.Logo.set && r.Logo.val != "" {
 		b.logo = &brandLogo{path: r.Logo.val, domain: domain}
+	}
+	if r.Icon.set && r.Icon.val != "" {
+		b.icon = &brandIcon{path: r.Icon.val, field: key + ".icon", line: r.Icon.line, domain: domain}
 	}
 	return b, nil
 }
@@ -273,27 +302,91 @@ func luminance(colour string) float64 {
 	return 0.2126*linear(1) + 0.7152*linear(3) + 0.0722*linear(5)
 }
 
-// loadBrandLogos reads each brand's logo, relative to dir, so a bad file stops the start.
-func (c *Config) loadBrandLogos(dir string) error {
+// loadBrandFiles reads each brand's logo and icon, relative to dir, so a bad file stops the start.
+func (c *Config) loadBrandFiles(dir string) error {
 	c.brandLogos = make(map[string]*brandLogo)
+	c.brandIcons = make(map[string]*brandIcon)
+	resolve := func(path string) string {
+		if filepath.IsAbs(path) {
+			return path
+		}
+		return filepath.Join(dir, path)
+	}
 	for _, e := range c.servers {
 		b := e.server.Brand
-		if b == nil || b.logo == nil {
+		if b == nil {
 			continue
 		}
-		path := b.logo.path
-		if !filepath.IsAbs(path) {
-			path = filepath.Join(dir, path)
+		if b.logo != nil {
+			if err := b.logo.read(resolve(b.logo.path)); err != nil {
+				return fmt.Errorf("brand logo for %s: %w", b.logo.domain, err)
+			}
+			hash := contentHash(b.logo.data)
+			b.LogoURL = "/brand/logo/" + hash
+			c.brandLogos[hash] = b.logo
 		}
-		if err := b.logo.read(path); err != nil {
-			return fmt.Errorf("brand logo for %s: %w", b.logo.domain, err)
+		if b.icon != nil {
+			if err := b.icon.read(resolve(b.icon.path)); err != nil {
+				return fieldErr(b.icon.field, b.icon.line, "for %s: %v", b.icon.domain, err)
+			}
+			hash := contentHash(b.icon.data)
+			b.icon.url = "/brand/icon/" + hash
+			c.brandIcons[hash] = b.icon
 		}
-		sum := sha256.Sum256(b.logo.data)
-		hash := hex.EncodeToString(sum[:16])
-		b.LogoURL = "/brand/logo/" + hash
-		c.brandLogos[hash] = b.logo
 	}
 	return nil
+}
+
+// contentHash names a file by what's in it, so its URL can be cached for good and changes with it.
+func contentHash(data []byte) string {
+	sum := sha256.Sum256(data)
+	return hex.EncodeToString(sum[:16])
+}
+
+// pngSignature opens every PNG file.
+var pngSignature = []byte("\x89PNG\r\n\x1a\n")
+
+func (i *brandIcon) read(path string) error {
+	info, err := os.Stat(path)
+	if err != nil {
+		return err
+	}
+	if info.Size() > maxBrandIcon {
+		return fmt.Errorf("%s is larger than %d KB", path, maxBrandIcon>>10)
+	}
+	data, err := os.ReadFile(path)
+	if err != nil {
+		return err
+	}
+	width, height, ok := pngSize(data)
+	if !ok {
+		return fmt.Errorf("%s must be a PNG image", path)
+	}
+	if width != height {
+		return fmt.Errorf("%s must be square, not %dx%d", path, width, height)
+	}
+	if width < minBrandIcon {
+		return fmt.Errorf("%s must be at least %dx%d, not %dx%d", path, minBrandIcon, minBrandIcon, width, height)
+	}
+	i.data = data
+	return nil
+}
+
+// pngSize reads a PNG's width and height from its header chunk, which the format requires to
+// come first, so the image itself is never decoded.
+func pngSize(data []byte) (width, height uint32, ok bool) {
+	const header = 8 + 4 + 4 + 13
+	if len(data) < header || !bytes.Equal(data[:8], pngSignature) {
+		return 0, 0, false
+	}
+	if binary.BigEndian.Uint32(data[8:12]) != 13 || string(data[12:16]) != "IHDR" {
+		return 0, 0, false
+	}
+	width, height = binary.BigEndian.Uint32(data[16:20]), binary.BigEndian.Uint32(data[20:24])
+	if width == 0 || height == 0 {
+		return 0, 0, false
+	}
+	return width, height, true
 }
 
 func (l *brandLogo) read(path string) error {
@@ -359,4 +452,13 @@ func (c *Config) BrandLogo(hash string) (data []byte, contentType string, ok boo
 		return nil, "", false
 	}
 	return logo.data, logo.contentType, true
+}
+
+// BrandIcon returns a brand's app icon, a PNG, by its content hash.
+func (c *Config) BrandIcon(hash string) ([]byte, bool) {
+	icon, ok := c.brandIcons[hash]
+	if !ok {
+		return nil, false
+	}
+	return icon.data, true
 }

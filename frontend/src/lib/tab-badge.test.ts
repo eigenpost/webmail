@@ -122,6 +122,47 @@ describe('tab badge', () => {
     expect(icon().getAttribute('href')).toBe('/favicon.svg')
   })
 
+  describe('app badge', () => {
+    afterEach(() => {
+      Reflect.deleteProperty(navigator, 'setAppBadge')
+      Reflect.deleteProperty(navigator, 'clearAppBadge')
+    })
+
+    function stubBadgeApi() {
+      const setAppBadge = vi.fn(() => Promise.resolve())
+      const clearAppBadge = vi.fn(() => Promise.resolve())
+      Object.defineProperty(navigator, 'setAppBadge', { value: setAppBadge, configurable: true })
+      Object.defineProperty(navigator, 'clearAppBadge', { value: clearAppBadge, configurable: true })
+      return { setAppBadge, clearAppBadge }
+    }
+
+    it('sets the count, and clears it at 0', () => {
+      const { setAppBadge, clearAppBadge } = stubBadgeApi()
+      showTabTotal(3)
+      expect(setAppBadge).toHaveBeenCalledWith(3)
+      expect(clearAppBadge).not.toHaveBeenCalled()
+      showTabTotal(0)
+      expect(clearAppBadge).toHaveBeenCalledTimes(1)
+      expect(setAppBadge).toHaveBeenCalledTimes(1)
+    })
+
+    it('warns when the system refuses the badge', async () => {
+      const { setAppBadge } = stubBadgeApi()
+      setAppBadge.mockImplementation(() => Promise.reject(new DOMException('denied', 'NotAllowedError')))
+      const warn = vi.spyOn(console, 'warn').mockImplementation(() => {})
+      showTabTotal(2)
+      await vi.waitFor(() => expect(warn).toHaveBeenCalledWith('App badge skipped', expect.any(DOMException)))
+    })
+
+    it('still titles the tab where the API is absent', () => {
+      expect('setAppBadge' in navigator).toBe(false)
+      showTabTotal(4)
+      expect(document.title).toBe('(4) Imapio')
+      showTabTotal(0)
+      expect(document.title).toBe('Imapio')
+    })
+  })
+
   it('keeps the Inbox unread for when notifications are off, telling listeners of changes', () => {
     const listener = vi.fn()
     const unsubscribe = subscribeInboxUnread(listener)

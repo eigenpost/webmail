@@ -1,6 +1,10 @@
 package config
 
 import (
+	"bytes"
+	"encoding/json"
+	"image"
+	"image/png"
 	"os"
 	"path/filepath"
 	"strings"
@@ -168,5 +172,79 @@ func TestContactsSource(t *testing.T) {
 		if _, err := Parse([]byte(brandConfig(`    contacts: ` + bad))); err == nil {
 			t.Errorf("%s was accepted", bad)
 		}
+	}
+}
+
+// testPNG is a w by h PNG.
+func testPNG(t *testing.T, w, h int) []byte {
+	t.Helper()
+	var buf bytes.Buffer
+	if err := png.Encode(&buf, image.NewNRGBA(image.Rect(0, 0, w, h))); err != nil {
+		t.Fatal(err)
+	}
+	return buf.Bytes()
+}
+
+func TestBrandIcon(t *testing.T) {
+	valid := testPNG(t, 512, 512)
+	tests := []struct {
+		name string
+		data []byte // nil leaves the file missing
+		want string // part of the error, "" for none
+	}{
+		{"valid", valid, ""},
+		{"not a PNG", []byte("not an image"), "must be a PNG"},
+		{"not square", testPNG(t, 1024, 512), "must be square"},
+		{"too small", testPNG(t, 256, 256), "at least 512x512"},
+		{"too large", append(append([]byte{}, valid...), make([]byte, 512<<10)...), "larger than 512 KB"},
+		{"missing", nil, "icon.png"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			dir := t.TempDir()
+			if tt.data != nil {
+				if err := os.WriteFile(filepath.Join(dir, "icon.png"), tt.data, 0o600); err != nil {
+					t.Fatal(err)
+				}
+			}
+			path := filepath.Join(dir, "imapio.yaml")
+			yaml := brandConfig(`    brand: {name: "Example Co", icon: "icon.png"}`)
+			if err := os.WriteFile(path, []byte(yaml), 0o600); err != nil {
+				t.Fatal(err)
+			}
+			cfg, err := Load(path)
+			if tt.want != "" {
+				if err == nil {
+					t.Fatal("loaded")
+				}
+				for _, part := range []string{"servers[0].brand.icon", "(line 7)", "example.org", tt.want} {
+					if !strings.Contains(err.Error(), part) {
+						t.Errorf("err = %v, want it to say %q", err, part)
+					}
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			b := cfg.BrandFor("example.org")
+			hash, ok := strings.CutPrefix(b.IconURL(), "/brand/icon/")
+			if !ok {
+				t.Fatalf("IconURL = %q", b.IconURL())
+			}
+			if data, ok := cfg.BrandIcon(hash); !ok || !bytes.Equal(data, valid) {
+				t.Errorf("BrandIcon(%q) = %d bytes, %v", hash, len(data), ok)
+			}
+			if _, ok := cfg.BrandIcon("0000"); ok {
+				t.Error("an unknown hash has an icon")
+			}
+			page, err := json.Marshal(b)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if bytes.Contains(page, []byte("/brand/icon/")) {
+				t.Errorf("the page's brand carries the icon: %s", page)
+			}
+		})
 	}
 }

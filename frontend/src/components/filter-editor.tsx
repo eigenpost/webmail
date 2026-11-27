@@ -18,6 +18,8 @@ import { Button } from '@/components/ui/button'
 import { Textarea } from '@/components/ui/textarea'
 import { ApiError, getScript } from '@/lib/api'
 import { useT } from '@/i18n'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 export interface FilterEditorProps {
   accountId: string
@@ -50,6 +52,7 @@ export function FilterEditor({
   onDelete,
 }: FilterEditorProps) {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const [content, setContent] = useState('')
   const [loadStatus, setLoadStatus] = useState<LoadStatus>(isNew ? 'loaded' : 'loading')
   const [loadError, setLoadError] = useState<ApiError | null>(null)
@@ -136,13 +139,15 @@ export function FilterEditor({
       </div>
 
       <div className="flex flex-wrap gap-2">
-        <Button
-          type="button"
-          disabled={saving || loadStatus !== 'loaded'}
-          onClick={() => runOperation('save', () => onSave(name, content))}
-        >
-          {saving ? t('settings.shared.saving') : t('common.save')}
-        </Button>
+        <UnavailableIf reason={offlineReason}>
+          <Button
+            type="button"
+            disabled={saving || loadStatus !== 'loaded'}
+            onClick={() => runOperation('save', () => onSave(name, content))}
+          >
+            {saving ? t('settings.shared.saving') : t('common.save')}
+          </Button>
+        </UnavailableIf>
         <Button
           type="button"
           variant="secondary"

@@ -34,11 +34,12 @@ import { Input } from '@/components/ui/input'
 import { Label } from '@/components/ui/label'
 import { Switch } from '@/components/ui/switch'
 import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip'
+import { useOfflineReason } from '@/context/connection-context'
 import { useT } from '@/i18n'
 import { formatCount, formatMessages } from '@/lib/format-count'
 import { displayFolderName } from './helpers'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
-import { Unavailable, UnavailableMenuItem } from '@/components/unavailable'
+import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@/components/unavailable'
 import type { BulkActionKind } from './types'
 
 /** Read, flag, spam and move stay out while the bar is narrow, and at 28rem rather than 22rem on
@@ -111,6 +112,8 @@ export function SelectionBar({
   onDeleteForever,
 }: SelectionBarProps) {
   const t = useT()
+  // Every bulk action changes mail on the server.
+  const offlineReason = useOfflineReason()
   // Read/unread and flag/unflag are one toggle each; the direction follows the selection.
   const readAction: FoldableAction | null = showReadToggle
     ? {
@@ -135,7 +138,9 @@ export function SelectionBar({
         unavailableReason: spam.unavailableReason,
       }
     : null
-  const folding = [readAction, flagAction, spamAction].filter((action) => action !== null)
+  const folding = [readAction, flagAction, spamAction]
+    .filter((action) => action !== null)
+    .map((action) => (action.unavailableReason === undefined && offlineReason !== undefined ? { ...action, unavailableReason: offlineReason } : action))
 
   function moveTo(value: string) {
     requestBulkAction('move', value)
@@ -178,7 +183,12 @@ export function SelectionBar({
             </ToolbarIconButton>
           ),
         )}
-        {moveDestinations.length > 0 && (
+        {moveDestinations.length > 0 && offlineReason !== undefined && (
+          <ToolbarIconButton label={t('list.actions.moveTo')} unavailableReason={offlineReason} className={SHOWN_WHEN_ROOMY}>
+            <FolderInputIcon />
+          </ToolbarIconButton>
+        )}
+        {moveDestinations.length > 0 && offlineReason === undefined && (
           <DropdownMenu>
             <Tooltip>
               <TooltipTrigger
@@ -211,7 +221,12 @@ export function SelectionBar({
           </DropdownMenu>
         )}
         {specialFolders && !isViewingTrash && (
-          <ToolbarIconButton label={isViewingArchive ? t('list.actions.unarchive') : t('list.actions.archive')} disabled={bulkPending} onClick={onArchive}>
+          <ToolbarIconButton
+            label={isViewingArchive ? t('list.actions.unarchive') : t('list.actions.archive')}
+            disabled={bulkPending}
+            onClick={onArchive}
+            unavailableReason={offlineReason}
+          >
             {isViewingArchive ? <ArchiveRestoreIcon /> : <ArchiveIcon />}
           </ToolbarIconButton>
         )}
@@ -219,7 +234,12 @@ export function SelectionBar({
             take its place. */}
         {isViewingTrash ? (
           <>
-            <ToolbarIconButton label={t('list.actions.restore')} disabled={bulkPending} onClick={() => requestBulkAction('move', 'INBOX')}>
+            <ToolbarIconButton
+              label={t('list.actions.restore')}
+              disabled={bulkPending}
+              onClick={() => requestBulkAction('move', 'INBOX')}
+              unavailableReason={offlineReason}
+            >
               <Undo2Icon className="rtl:-scale-x-100" />
             </ToolbarIconButton>
             <ToolbarIconButton
@@ -227,6 +247,7 @@ export function SelectionBar({
               className="text-destructive hover:text-destructive"
               disabled={bulkPending}
               onClick={onDeleteForever}
+              unavailableReason={offlineReason}
             >
               <Trash2Icon />
             </ToolbarIconButton>
@@ -238,6 +259,7 @@ export function SelectionBar({
               className="text-muted-foreground"
               disabled={bulkPending}
               onClick={() => requestBulkAction('delete')}
+              unavailableReason={offlineReason}
             >
               <Trash2Icon />
             </ToolbarIconButton>
@@ -277,7 +299,12 @@ export function SelectionBar({
                 </DropdownMenuItem>
               ),
             )}
-            {moveDestinations.length > 0 && (
+            {moveDestinations.length > 0 && offlineReason !== undefined && (
+              <UnavailableMenuItem reason={offlineReason} icon={<FolderInputIcon />}>
+                {t('list.actions.moveTo')}
+              </UnavailableMenuItem>
+            )}
+            {moveDestinations.length > 0 && offlineReason === undefined && (
               <DropdownMenuSub>
                 <DropdownMenuSubTrigger disabled={bulkPending}>
                   <FolderInputIcon />
@@ -354,6 +381,8 @@ export function MessageListHeader({
   notices,
 }: MessageListHeaderProps) {
   const t = useT()
+  // Search, Mark all as read and Empty all ask the server.
+  const offlineReason = useOfflineReason()
   return (
     <div className="flex shrink-0 flex-col">
       {/* The pane bar: fixed height, so swapping title and selection bar never moves the list
@@ -386,29 +415,33 @@ export function MessageListHeader({
               )}
             </h2>
             {onMarkAllRead && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="shrink-0 text-muted-foreground hover:text-foreground"
-                onClick={onMarkAllRead}
-              >
-                <CheckCheckIcon />
-                {t('list.toolbar.markAllRead')}
-              </Button>
+              <UnavailableIf reason={offlineReason}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="shrink-0 text-muted-foreground hover:text-foreground"
+                  onClick={onMarkAllRead}
+                >
+                  <CheckCheckIcon />
+                  {t('list.toolbar.markAllRead')}
+                </Button>
+              </UnavailableIf>
             )}
             {onEmpty && (
-              <Button
-                type="button"
-                variant="ghost"
-                size="xs"
-                className="shrink-0 text-muted-foreground hover:text-destructive"
-                disabled={emptyDisabled}
-                onClick={onEmpty}
-              >
-                <Trash2Icon />
-                {t('list.toolbar.empty', { folder: folderLabel })}
-              </Button>
+              <UnavailableIf reason={emptyDisabled ? undefined : offlineReason}>
+                <Button
+                  type="button"
+                  variant="ghost"
+                  size="xs"
+                  className="shrink-0 text-muted-foreground hover:text-destructive"
+                  disabled={emptyDisabled}
+                  onClick={onEmpty}
+                >
+                  <Trash2Icon />
+                  {t('list.toolbar.empty', { folder: folderLabel })}
+                </Button>
+              </UnavailableIf>
             )}
           </>
         )}
@@ -418,22 +451,27 @@ export function MessageListHeader({
       <div className="flex flex-col gap-2 px-3 pt-3 pb-2 compact:gap-1.5 compact:pb-1.5">
         <div className="relative">
           <SearchIcon className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          <Input
-            ref={searchInputRef}
-            type="search"
-            placeholder={t('list.toolbar.search')}
-            value={searchQuery}
-            onChange={(event) => setSearchQuery(event.target.value)}
-            onKeyDown={(event) => {
-              if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
-              // Instead of the browser's own clearing of a search field.
-              event.preventDefault()
-              onSearchEscape()
-            }}
-            // Only our clear button: hide the browser's own.
-            className="pe-8 ps-8 pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:appearance-none"
-            aria-label={t('list.toolbar.search')}
-          />
+          {/* Offline it can't search, but stays reachable so focus finds the reason; a search
+              already shown can still be cleared. */}
+          <UnavailableIf reason={offlineReason}>
+            <Input
+              ref={searchInputRef}
+              type="search"
+              placeholder={t('list.toolbar.search')}
+              value={searchQuery}
+              readOnly={offlineReason !== undefined}
+              onChange={(event) => setSearchQuery(event.target.value)}
+              onKeyDown={(event) => {
+                if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
+                // Instead of the browser's own clearing of a search field.
+                event.preventDefault()
+                onSearchEscape()
+              }}
+              // Only our clear button: hide the browser's own.
+              className="pe-8 ps-8 pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:appearance-none"
+              aria-label={t('list.toolbar.search')}
+            />
+          </UnavailableIf>
           {searchQuery !== '' && (
             <Button
               type="button"
@@ -464,3 +502,4 @@ export function MessageListHeader({
     </div>
   )
 }
+

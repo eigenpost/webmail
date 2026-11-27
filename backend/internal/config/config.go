@@ -130,6 +130,7 @@ type serverEntry struct {
 // accessor returns a copy.
 type Config struct {
 	brandLogos map[string]*brandLogo
+	brandIcons map[string]*brandIcon
 	signIn     AccessList
 	addAccount AccessList
 	servers    []serverEntry
@@ -155,7 +156,7 @@ func Load(path string) (*Config, error) {
 	if err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
-	if err := cfg.loadBrandLogos(filepath.Dir(path)); err != nil {
+	if err := cfg.loadBrandFiles(filepath.Dir(path)); err != nil {
 		return nil, fmt.Errorf("config: %s: %w", path, err)
 	}
 	return cfg, nil

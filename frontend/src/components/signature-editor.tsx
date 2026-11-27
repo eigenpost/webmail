@@ -12,6 +12,8 @@ import { useNotify } from '@/context/notify-context'
 import { useT } from '@/i18n'
 import { ApiError, createSignature, updateSignature } from '@/lib/api'
 import type { Signature } from '@/lib/api-types'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 const RichEditor = lazy(() => import('@/components/compose/rich-editor'))
 
@@ -31,6 +33,7 @@ export interface SignatureEditorProps {
 export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: SignatureEditorProps) {
   const notify = useNotify()
   const t = useT()
+  const offlineReason = useOfflineReason()
   const id = useId()
   const [saved, setSaved] = useState({ name: signature?.name ?? '', html: signature?.html ?? '' })
   const [name, setName] = useState(saved.name)
@@ -105,15 +108,17 @@ export function SignatureEditor({ signature, onSaved, onDelete, onRemoved }: Sig
         </div>
         <div className="@container flex items-center gap-1 border-t p-1.5">
           <div ref={setToolbarHost} className="flex min-w-0 items-center" />
-          <Button
-            type="button"
-            size="sm"
-            className="ms-auto"
-            disabled={!changed || busy || trimmed === ''}
-            onClick={() => void save()}
-          >
-            {t('common.save')}
-          </Button>
+          <UnavailableIf reason={offlineReason}>
+            <Button
+              type="button"
+              size="sm"
+              className="ms-auto"
+              disabled={!changed || busy || trimmed === ''}
+              onClick={() => void save()}
+            >
+              {t('common.save')}
+            </Button>
+          </UnavailableIf>
         </div>
       </div>
       {error && (

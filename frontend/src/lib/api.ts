@@ -11,6 +11,7 @@ import { SOURCE_LANGUAGE } from '@/i18n/languages'
 import { setSignedInBrand } from '@/lib/brand'
 import { compareText } from '@/lib/locale-text'
 import { beginAsking } from '@/lib/mail-cache/request-activity'
+import { noteAnswer } from '@/lib/offline-session'
 import type {
   AccountConfigRequest,
   AccountListItem,
@@ -200,6 +201,7 @@ export async function authorizedFetch(
 /** `authorizedFetch` for a request nobody is waiting on, which nothing gives way to. */
 async function backgroundFetch(url: string, init: RequestInit, baseUrl: string): Promise<Response> {
   const response = await fetchWithRefresh(url, init, baseUrl)
+  noteAnswer()
   reportConnection(url, response)
   return response
 }

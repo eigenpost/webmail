@@ -58,7 +58,7 @@ async function warmFolder(accountId: string, folder: string, view: RowsView, sig
   if ((await readFirstPage(accountId, folder, view)) !== null) return
   const { uidValidity, rows } = await readPage(accountId, folder, view, signal)
   await dropFolderIfRenumbered(accountId, folder, uidValidity)
-  if (rows.length > 0) await saveFirstPage(accountId, folder, view, uidValidity, rows)
+  await saveFirstPage(accountId, folder, view, uidValidity, rows)
 }
 
 async function run(accountId: string, folders: Folder[], conversations: boolean, signal: AbortSignal): Promise<void> {

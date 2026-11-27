@@ -17,6 +17,7 @@ import { createContext, useCallback, useEffect, useMemo, useState, type ReactNod
 import { ApiError, getSession, setAccessToken, setSessionRefreshHandlers } from '@/lib/api'
 import { clearSignedInBrand } from '@/lib/brand'
 import { setCacheUser, wipeCaches } from '@/lib/mail-cache/db'
+import { clearOfflineSession, readOfflineSession, writeOfflineSession } from '@/lib/offline-session'
 import { rememberAccount, resolveAccount, setTabAccount } from '@/lib/tab-account'
 
 export type SessionState =
@@ -26,7 +27,15 @@ export type SessionState =
   | { status: 'unreachable'; retry: () => void }
   | { status: 'unauthenticated' }
   | { status: 'two-factor-pending'; pendingLoginToken: string }
-  | { status: 'authenticated'; userId: string; isAdministrator: boolean; twoFactorEnabled: boolean }
+  | {
+      status: 'authenticated'
+      userId: string
+      isAdministrator: boolean
+      twoFactorEnabled: boolean
+      /** Opened from the last check's record because Imapio didn't answer: mail paints
+       * from the local cache until a check succeeds. */
+      offline?: true
+    }
 
 export interface SessionContextValue {
   session: SessionState
@@ -61,6 +70,7 @@ export const SessionContext = createContext<SessionContextValue | undefined>(und
  * SC-006). Without IndexedDB there is nothing to wait for. */
 function endSession(setSession: (update: (previous: SessionState) => SessionState) => void) {
   clearSignedInBrand()
+  clearOfflineSession()
   if (typeof indexedDB === 'undefined') {
     setCacheUser(null)
     setSession(() => ({ status: 'unauthenticated' }))
@@ -117,6 +127,11 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         if (cancelled) return
         setAccessToken(response.accessToken)
         setCacheUser(response.userId)
+        writeOfflineSession({
+          userId: response.userId,
+          isAdministrator: response.isAdministrator,
+          twoFactorEnabled: response.twoFactorEnabled,
+        })
         setSession({
           status: 'authenticated',
           userId: response.userId,
@@ -131,22 +146,57 @@ export function SessionProvider({ children }: { children: ReactNode }) {
           endSession(setSession)
           return
         }
-        // Any other failure (offline, 5xx) says nothing about the session: protected
-        // content stays closed, but the person is offered a retry instead of
-        // being sent to sign in.
-        setSession({
-          status: 'unreachable',
-          retry: () => {
-            setSession({ status: 'loading' })
-            setBootstrapAttempt((n) => n + 1)
-          },
-        })
+        // No answer at all (offline): the last check's record opens the app on the cached mail.
+        const record = err instanceof TypeError ? readOfflineSession() : null
+        if (record !== null) {
+          setCacheUser(record.userId)
+          setSession({
+            status: 'authenticated',
+            userId: record.userId,
+            isAdministrator: record.isAdministrator,
+            twoFactorEnabled: record.twoFactorEnabled,
+            offline: true,
+          })
+          return
+        }
+        // Any other failure (5xx) says nothing about the session: protected content stays
+        // closed, but the person is offered a retry instead of being sent to sign in. An app
+        // already open on cached mail stays so: the network is back but Imapio isn't yet.
+        setSession((previous) =>
+          previous.status === 'authenticated' && previous.offline === true
+            ? previous
+            : {
+                status: 'unreachable',
+                retry: () => {
+                  setSession({ status: 'loading' })
+                  setBootstrapAttempt((n) => n + 1)
+                },
+              },
+        )
       })
 
     return () => {
       cancelled = true
     }
   }, [bootstrapAttempt])
+
+  // Opened offline: once the network is back, the real check decides (a 401 ends the session).
+  const offline = session.status === 'authenticated' && session.offline === true
+  useEffect(() => {
+    if (!offline) return
+    const recheck = () => setBootstrapAttempt((n) => n + 1)
+    // Coming back into view checks too: after a server error the network is already online,
+    // so no further `online` event comes.
+    const onVisible = () => {
+      if (document.visibilityState === 'visible') recheck()
+    }
+    window.addEventListener('online', recheck)
+    document.addEventListener('visibilitychange', onVisible)
+    return () => {
+      window.removeEventListener('online', recheck)
+      document.removeEventListener('visibilitychange', onVisible)
+    }
+  }, [offline])
 
   // Stable, so effects that switch account don't run again just because the session changed.
   const setActiveAccountId = useCallback((id: string | null) => {
@@ -173,6 +223,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       activeAccountId,
       setAuthenticated: (userId, isAdministrator, twoFactorEnabled) => {
         setCacheUser(userId)
+        writeOfflineSession({ userId, isAdministrator, twoFactorEnabled })
         setSession({ status: 'authenticated', userId, isAdministrator, twoFactorEnabled })
       },
       setTwoFactorPending: (pendingLoginToken) => {

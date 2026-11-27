@@ -40,7 +40,7 @@ import { MessageBody } from '@/components/message-content'
 import { useMessageContent } from '@/hooks/use-message-content'
 import { PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
-import { FOLDS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
+import { FOLDS, LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
 import {
   AlertDialog,
@@ -56,6 +56,7 @@ import { Button } from '@/components/ui/button'
 import { formatAddress } from '@/lib/reply'
 import { cn } from '@/lib/utils'
 import { useCopyTo } from '@/hooks/use-copy-to'
+import { needingServer, useOfflineReason } from '@/context/connection-context'
 import { useT } from '@/i18n'
 import type { ComposeInitialValues } from '@/components/compose-view'
 import type { Envelope, Folder, SpecialFolders } from '@/lib/api-types'
@@ -276,6 +277,7 @@ export function MessageView({
   // Undo, close when the pane unmounts (the mailbox remounts per account).
   const notify = useNotify()
   const t = useT()
+  const offlineReason = useOfflineReason()
   // Z pressed while a move is in flight undoes it once its reply arrives.
   const undoKey = useUndoKey()
   const ensureFolder = useEnsureFolder(accountId, onFoldersChanged)
@@ -755,11 +757,11 @@ export function MessageView({
         )
       : null,
   ].filter((action) => action !== null)
-  const toolbarGroups: PaneAction[][] = listSelecting
-    ? [replyGroup.map((action) => ({ ...action, fold: undefined }))]
-    : [replyGroup, messageGroup]
+  const toolbarGroups: PaneAction[][] = (
+    listSelecting ? [replyGroup.map((action) => ({ ...action, fold: undefined }))] : [replyGroup, messageGroup]
+  ).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
   // Always in More; Move to and Copy to first, side by side.
-  const menuGroups: PaneAction[][] = [
+  const menuGroups: PaneAction[][] = ([
     [moveAction, copyAction].filter((action) => action !== null),
     [
       command('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
@@ -777,7 +779,7 @@ export function MessageView({
       command('print', t('reading.actions.print'), <PrinterIcon />, content.print, { disabled: !loaded }),
       command('raw', t('reading.actions.viewSource'), <FileCodeIcon />, () => void content.viewRaw()),
     ],
-  ]
+  ] satisfies PaneAction[][]).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
 
   return (
     <div className="flex h-full min-w-0 flex-col">

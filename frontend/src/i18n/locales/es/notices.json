@@ -32,5 +32,8 @@
   "notices.errors.uid_validity_changed": "la carpeta cambió; vuelve a cargar",
   "notices.errors.verification_required": "Verifica de nuevo para continuar.",
   "notices.errors.wrong_address": "Este buzón inicia sesión con su propia dirección.",
-  "notices.unavailable.noInbox": "Esta cuenta no tiene Recibidos"
+  "notices.unavailable.noInbox": "Esta cuenta no tiene Recibidos",
+  "notices.unavailable.offline": "Sin conexión",
+  "notices.update.available": "Actualización disponible",
+  "notices.update.reload": "Recargar"
 }

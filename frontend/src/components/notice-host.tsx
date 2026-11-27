@@ -120,6 +120,7 @@ export function NotifyProvider({ children }: { children: ReactNode }) {
         text: input.text,
         action: input.action,
         duration: input.duration ?? DEFAULT_NOTICE_MS,
+        persistent: input.persistent ?? false,
         startedAt: input.startedAt ?? Date.now(),
       }
       setShown((current) => (replaces(current, next) ? next : current))
@@ -198,7 +199,7 @@ function NoticeHost({
   const shortcuts = usePreference('shortcuts')
   const translate = useT()
   const showsKey = undoKeyShown && shortcuts && action?.label === translate('notices.undo')
-  const timed = !isPersistent(tone)
+  const timed = !isPersistent(tone) && !message.persistent
   const paused = hovered || focused || busy
 
   useEffect(() => {
@@ -211,10 +212,12 @@ function NoticeHost({
     }
   }, [timed, paused, onClose, id])
 
+  // Above the reading area's tiles (z 40 and up) and their split handles (900), so an open compose
+  // never hides a message; below a tile being carried (2000).
   return (
     <div
       className={cn(
-        'pointer-events-none inset-x-0 bottom-[calc(var(--notice-bottom,0px)+1rem)] z-40 flex justify-center px-4',
+        'pointer-events-none inset-x-0 bottom-[calc(var(--notice-bottom,0px)+1rem)] z-[1500] flex justify-center px-4',
         fixed ? 'fixed' : 'absolute',
       )}
     >

@@ -30,5 +30,8 @@
   "notices.errors.uid_validity_changed": "폴더가 변경되었습니다. 새로고침하세요",
   "notices.errors.verification_required": "계속하려면 다시 확인하세요.",
   "notices.errors.wrong_address": "이 메일함은 자체 주소로 로그인합니다.",
-  "notices.unavailable.noInbox": "이 계정에는 받은편지함이 없습니다"
+  "notices.unavailable.noInbox": "이 계정에는 받은편지함이 없습니다",
+  "notices.unavailable.offline": "오프라인",
+  "notices.update.available": "업데이트 사용 가능",
+  "notices.update.reload": "새로고침"
 }

@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "Połączenie przywrócone",
   "shell.connectionBanner.offline": "Jesteś offline",
+  "shell.connectionBanner.offlineUpdated": "Jesteś offline · Zaktualizowano {{time}}",
   "shell.connectionBanner.serverDown": "Serwer nie odpowiada",
   "shell.notificationOffer.allowHere": "Zezwól na powiadomienia tutaj",
   "shell.notificationOffer.offer": "Otrzymuj powiadomienia o nowej poczcie",
@@ -28,6 +29,7 @@
   "shell.navUser.addAccount": "Dodaj kolejne konto…",
   "shell.navUser.settings": "Ustawienia",
   "shell.navUser.shortcuts": "Skróty klawiszowe",
+  "shell.navUser.installApp": "Zainstaluj aplikację",
   "shell.navUser.signingOut": "Wylogowywanie…",
   "shell.navUser.signOut": "Wyloguj się",
   "shell.personMenu.newMessage": "Nowa wiadomość",

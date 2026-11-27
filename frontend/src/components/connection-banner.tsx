@@ -1,13 +1,24 @@
 import { useEffect, useLayoutEffect, useRef, useState } from 'react'
 import { Notice } from '@/components/ui/notice'
 import { useConnection } from '@/context/connection-context'
-import { useT } from '@/i18n'
+import { useClock } from '@/hooks/use-clock'
+import { useT, type Translate } from '@/i18n'
+import { formatCompactTimestamp, type Clock } from '@/lib/format-date'
+import { readOfflineSession } from '@/lib/offline-session'
 
 const OFFSET = '--app-top-offset'
 const BACK_ONLINE_MS = 3000
 
 function setOffset(px: number) {
   document.documentElement.style.setProperty(OFFSET, `${px}px`)
+}
+
+/** Offline, with when Imapio last answered when this device kept that, since mail shown
+ * from the cache is only as fresh as that answer. */
+function offlineText(t: Translate, clock: Clock | undefined): string {
+  const lastAnswerAt = readOfflineSession()?.lastAnswerAt
+  if (lastAnswerAt === undefined) return t('shell.connectionBanner.offline')
+  return t('shell.connectionBanner.offlineUpdated', { time: formatCompactTimestamp(lastAnswerAt, clock) })
 }
 
 /**
@@ -20,6 +31,7 @@ function setOffset(px: number) {
 export function ConnectionBanner() {
   const t = useT()
   const { banner } = useConnection()
+  const clock = useClock()
   const ref = useRef<HTMLDivElement>(null)
   const [previous, setPrevious] = useState(banner)
   const [recovered, setRecovered] = useState(false)
@@ -43,7 +55,7 @@ export function ConnectionBanner() {
       : state === 'Back online'
         ? t('shell.connectionBanner.backOnline')
         : state === "You're offline"
-          ? t('shell.connectionBanner.offline')
+          ? offlineText(t, clock)
           : t('shell.connectionBanner.serverDown')
 
   useLayoutEffect(() => {

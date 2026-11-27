@@ -23,7 +23,7 @@
  */
 import { useState } from 'react'
 import { useNavigate } from 'react-router'
-import { ArrowLeftRightIcon, ChevronRightIcon, KeyboardIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
+import { ArrowLeftRightIcon, ChevronRightIcon, DownloadIcon, KeyboardIcon, SettingsIcon, UserPlusIcon } from 'lucide-react'
 import { AddAccountDialog } from '@/components/add-account-dialog'
 import { Avatar, AvatarFallback } from '@/components/ui/avatar'
 import {
@@ -49,6 +49,7 @@ import { useAccounts } from '@/hooks/use-accounts'
 import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
 import { formatInitials } from '@/lib/format-address'
+import { useInstallPrompt } from '@/lib/install-prompt'
 import { accountAddress } from '@/lib/account-address'
 import { cn } from '@/lib/utils'
 import { logout } from '@/lib/api'
@@ -74,6 +75,7 @@ export function NavUser() {
   useTabAccount(accounts)
   const navigate = useNavigate()
   const showShortcuts = useShowShortcuts()
+  const { canInstall, install } = useInstallPrompt()
 
   const [signingOut, setSigningOut] = useState(false)
   const [addOpen, setAddOpen] = useState(false)
@@ -200,6 +202,12 @@ export function NavUser() {
               <DropdownMenuItem onClick={showShortcuts}>
                 <KeyboardIcon />
                 {t('shell.navUser.shortcuts')}
+              </DropdownMenuItem>
+            )}
+            {canInstall && (
+              <DropdownMenuItem onClick={install}>
+                <DownloadIcon />
+                {t('shell.navUser.installApp')}
               </DropdownMenuItem>
             )}
             <DropdownMenuSeparator />

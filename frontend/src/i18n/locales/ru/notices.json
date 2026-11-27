@@ -33,5 +33,8 @@
   "notices.errors.uid_validity_changed": "папка изменилась; обновите",
   "notices.errors.verification_required": "Подтвердите снова, чтобы продолжить.",
   "notices.errors.wrong_address": "Вход в этот ящик выполняется по его собственному адресу.",
-  "notices.unavailable.noInbox": "В этой учётной записи нет папки «Входящие»"
+  "notices.unavailable.noInbox": "В этой учётной записи нет папки «Входящие»",
+  "notices.unavailable.offline": "Не в сети",
+  "notices.update.available": "Доступно обновление",
+  "notices.update.reload": "Перезагрузить"
 }

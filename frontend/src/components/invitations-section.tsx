@@ -16,6 +16,8 @@ import {
 } from '@/lib/api'
 import { formatFullDate } from '@/lib/format-date'
 import { t as translate, useT, type TranslationKey } from '@/i18n'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 // A dot-atom local part: the characters an address may carry unquoted, dots only between them.
 const LOCAL_PART = /^[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+(\.[A-Za-z0-9!#$%&'*+/=?^_`{|}~-]+)*$/
@@ -36,6 +38,7 @@ const stateLabel: Record<Invitation['state'], TranslationKey> = {
  */
 export function InvitationsSection() {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const [invitations, setInvitations] = useState<Invitation[] | null>(null)
   const [domains, setDomains] = useState<string[] | null>(null)
   const [unsupportedCode, setUnsupportedCode] = useState(false)
@@ -189,9 +192,11 @@ export function InvitationsSection() {
               </p>
             )}
           </div>
-          <Button type="submit" disabled={busy} className="self-start">
-            {t('settings.invitations.send')}
-          </Button>
+          <UnavailableIf reason={offlineReason}>
+            <Button type="submit" disabled={busy} className="self-start">
+              {t('settings.invitations.send')}
+            </Button>
+          </UnavailableIf>
         </form>
       </fieldset>
 

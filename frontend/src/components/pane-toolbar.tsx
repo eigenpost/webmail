@@ -47,6 +47,7 @@ export function ToolbarIconButton({
   className,
   buttonRef,
   labelled,
+  unavailableReason,
   children,
 }: {
   label: string
@@ -56,8 +57,27 @@ export function ToolbarIconButton({
   buttonRef?: Ref<HTMLButtonElement>
   /** Shows `label` beside the icon when the header has this much room. */
   labelled?: LabelRoom
+  /** Shown disabled with this reason in the tooltip's place; the label stays its name. */
+  unavailableReason?: string
   children: React.ReactNode
 }) {
+  if (unavailableReason !== undefined) {
+    return (
+      <Unavailable reason={unavailableReason}>
+        <Button
+          ref={buttonRef}
+          type="button"
+          variant="ghost"
+          size="icon-sm"
+          aria-label={label}
+          className={cn(labelled && LABELLED[labelled].button, className)}
+        >
+          {children}
+          {labelled && <span className={LABELLED[labelled].text}>{label}</span>}
+        </Button>
+      </Unavailable>
+    )
+  }
   return (
     <Tooltip>
       <TooltipTrigger

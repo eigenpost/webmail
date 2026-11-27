@@ -101,6 +101,7 @@
   "settings.reading.offline.description": "Messages conservés sur cet appareil pour s’ouvrir plus vite. Supprimés à la déconnexion.",
   "settings.reading.offline.keep": "Conserver les messages sur cet appareil",
   "settings.reading.offline.empty": "Vider",
+  "settings.reading.mailLinks.open": "Ouvrir les liens e-mail avec {{brand}}",
   "settings.actions.confirmDelete.label": "Confirmer avant de supprimer",
   "settings.actions.confirmDelete.description": "Demande confirmation avant de déplacer des messages vers la corbeille. Plusieurs messages : plus de 20.",
   "settings.actions.confirmDelete.always": "Toujours",

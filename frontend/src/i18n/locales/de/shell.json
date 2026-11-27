@@ -1,6 +1,7 @@
 {
   "shell.connectionBanner.backOnline": "Wieder online",
   "shell.connectionBanner.offline": "Sie sind offline",
+  "shell.connectionBanner.offlineUpdated": "Sie sind offline · Aktualisiert {{time}}",
   "shell.connectionBanner.serverDown": "Server antwortet nicht",
   "shell.notificationOffer.allowHere": "Benachrichtigungen hier erlauben",
   "shell.notificationOffer.offer": "Bei neuen E-Mails benachrichtigen",
@@ -26,6 +27,7 @@
   "shell.navUser.addAccount": "Weiteres Konto hinzufügen…",
   "shell.navUser.settings": "Einstellungen",
   "shell.navUser.shortcuts": "Tastenkürzel",
+  "shell.navUser.installApp": "App installieren",
   "shell.navUser.signingOut": "Abmeldung läuft…",
   "shell.navUser.signOut": "Abmelden",
   "shell.personMenu.newMessage": "Neue Nachricht",

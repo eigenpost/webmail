@@ -36,6 +36,8 @@ import {
 import type { Contact, ContactsSource } from '@/lib/api-types'
 import { lowerText } from '@/lib/locale-text'
 import { t as translate, useT } from '@/i18n'
+import { UnavailableIf } from '@/components/unavailable'
+import { useOfflineReason } from '@/context/connection-context'
 
 export type Editing = { contact: Contact | null } | null
 
@@ -265,6 +267,7 @@ export function ContactDialog({
   onSaved: () => void
 }) {
   const t = useT()
+  const offlineReason = useOfflineReason()
   const id = useId()
   const contact = editing?.contact ?? null
   const [name, setName] = useState('')
@@ -362,9 +365,11 @@ export function ContactDialog({
               {t('settings.shared.deleteEllipsis')}
             </Button>
           )}
-          <Button type="submit" form={`${id}-form`} disabled={pending}>
-            {pending ? t('settings.shared.saving') : t('common.save')}
-          </Button>
+          <UnavailableIf reason={offlineReason}>
+            <Button type="submit" form={`${id}-form`} disabled={pending}>
+              {pending ? t('settings.shared.saving') : t('common.save')}
+            </Button>
+          </UnavailableIf>
         </DialogFooter>
       </DialogContent>
       <AlertDialog open={confirmDelete} onOpenChange={setConfirmDelete}>

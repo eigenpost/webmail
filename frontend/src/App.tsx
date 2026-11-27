@@ -20,6 +20,7 @@ import { ResetPasswordScreen } from '@/components/reset-password-screen'
 import { ProtectedRoute } from '@/components/protected-route'
 import { SettingsView } from '@/components/settings-view'
 import { ShortcutsProvider } from '@/components/shortcuts-dialog'
+import { UpdateNotice } from '@/components/update-notice'
 import { useTabAccount } from '@/context/account-switch-context'
 import { ConnectionProvider } from '@/context/connection-provider'
 import { usePreference } from '@/hooks/use-preference'
@@ -103,8 +104,9 @@ function MailRedirect() {
   )
 
   if (returnTo !== null) return <Navigate to={returnTo} replace />
-  if (error) return <AccountsError error={error} />
-  if (accounts !== null && accounts.length === 0) return <NoAccounts />
+  // Accounts from the cache still open the mail screen when the request failed (offline).
+  if (accounts === null) return error ? <AccountsError error={error} /> : <Loading />
+  if (accounts.length === 0) return <NoAccounts />
   if (accountId === null) return <Loading />
   if (remembered !== null && folders === null && foldersError === null) return <Loading />
   const folder = remembered !== null && folders?.some((f) => f.name === remembered) ? remembered : 'INBOX'
@@ -243,6 +245,7 @@ function App() {
             <BrowserRouter useTransitions={false}>
               <NotifyProvider>
                 <TabNotifier />
+                <UpdateNotice />
                 <UserTrustedSenders>
                   <ShortcutsProvider>
                     <Routes>

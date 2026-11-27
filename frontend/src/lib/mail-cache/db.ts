@@ -6,7 +6,7 @@
  * failure is logged once.
  */
 import { deleteDB, openDB, type DBSchema, type IDBPDatabase } from 'idb'
-import type { ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
+import type { AccountListItem, ConversationResponse, FoldersResponse, MessageStructure } from '@/lib/api-types'
 import type { ListRow } from '@/components/message-list/list-state'
 
 /** The two kinds of first page a folder has. */
@@ -62,6 +62,13 @@ export interface PartEntry {
   readAt: number
 }
 
+/** Whole replies that aren't per account, by name. */
+export interface MetaEntry {
+  key: 'accounts'
+  reply: AccountListItem[]
+  savedAt: number
+}
+
 export interface CacheSchema extends DBSchema {
   folders: { key: string; value: FoldersEntry; indexes: { size: number } }
   rows: { key: [string, string, RowsView]; value: RowsEntry; indexes: { size: number } }
@@ -72,12 +79,13 @@ export interface CacheSchema extends DBSchema {
     indexes: { size: number; readAt: number }
   }
   parts: { key: [string, string, number, number, string]; value: PartEntry; indexes: { size: number } }
+  meta: { key: string; value: MetaEntry }
 }
 
 export type CacheDatabase = IDBPDatabase<CacheSchema>
 
 const DATABASE_PREFIX = 'imapio-cache-'
-const DATABASE_VERSION = 1
+const DATABASE_VERSION = 2
 /** Per device, not a synced preference: a shared computer's choice stays on that computer. */
 const KEEP_MAIL_KEY = 'imapio.keepMail'
 /** A read slower than this counts as a miss, so a stuck database can't hold up mail. */
@@ -119,20 +127,10 @@ export function keepsMail(): boolean {
 function connect(): Promise<CacheDatabase | null> {
   if (userId === null || broken || typeof indexedDB === 'undefined' || !keepsMail()) return Promise.resolve(null)
   connection ??= openDB<CacheSchema>(`${DATABASE_PREFIX}${userId}`, DATABASE_VERSION, {
-    upgrade(db) {
-      db.createObjectStore('folders', { keyPath: 'accountId' }).createIndex('size', 'size')
-      db.createObjectStore('rows', { keyPath: ['accountId', 'folder', 'view'] }).createIndex('size', 'size')
-      db.createObjectStore('conversations', { keyPath: ['accountId', 'folder', 'uid', 'uidValidity'] }).createIndex(
-        'size',
-        'size',
-      )
-      const structures = db.createObjectStore('structures', { keyPath: ['accountId', 'folder', 'uidValidity', 'uid'] })
-      structures.createIndex('size', 'size')
-      structures.createIndex('readAt', 'readAt')
-      db.createObjectStore('parts', { keyPath: ['accountId', 'folder', 'uidValidity', 'uid', 'path'] }).createIndex(
-        'size',
-        'size',
-      )
+    // Each step adds only what its version brought, so an older database keeps what it holds.
+    upgrade(db, oldVersion) {
+      if (oldVersion < 1) createFirstStores(db)
+      if (oldVersion < 2) db.createObjectStore('meta', { keyPath: 'key' })
     },
     // Another tab is deleting the database (sign-out) or upgrading it: let it.
     blocking: forgetConnection,
@@ -143,6 +141,22 @@ function connect(): Promise<CacheDatabase | null> {
     return null
   })
   return connection
+}
+
+function createFirstStores(db: CacheDatabase) {
+  db.createObjectStore('folders', { keyPath: 'accountId' }).createIndex('size', 'size')
+  db.createObjectStore('rows', { keyPath: ['accountId', 'folder', 'view'] }).createIndex('size', 'size')
+  db.createObjectStore('conversations', { keyPath: ['accountId', 'folder', 'uid', 'uidValidity'] }).createIndex(
+    'size',
+    'size',
+  )
+  const structures = db.createObjectStore('structures', { keyPath: ['accountId', 'folder', 'uidValidity', 'uid'] })
+  structures.createIndex('size', 'size')
+  structures.createIndex('readAt', 'readAt')
+  db.createObjectStore('parts', { keyPath: ['accountId', 'folder', 'uidValidity', 'uid', 'path'] }).createIndex(
+    'size',
+    'size',
+  )
 }
 
 /** Whose cache is in use; `null` on sign-out, which makes every access a miss or no-op. */

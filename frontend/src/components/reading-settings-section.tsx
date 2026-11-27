@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import { usePreferences } from '@/context/preferences-context'
 import { keepsMail, setKeepsMail } from '@/lib/mail-cache/db'
 import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
+import { clearOfflineSession } from '@/lib/offline-session'
 import { formatBytes } from '@/lib/mime'
 import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
@@ -163,6 +164,8 @@ function OfflineStorageSetting() {
 
   async function changeKeep(on: boolean) {
     setKeep(on)
+    // Nothing kept means nothing to open offline with, so the signed-in record goes too.
+    if (!on) clearOfflineSession()
     await setKeepsMail(on)
     setSize(await cacheSize())
   }
@@ -189,6 +192,29 @@ function OfflineStorageSetting() {
           </>
         )}
       </div>
+    </div>
+  )
+}
+
+/** Makes this address the browser's handler for `mailto:` links. Only where the browser offers it;
+ * the browser then asks the person itself. */
+function MailLinksSetting() {
+  const t = useT()
+  if (!('registerProtocolHandler' in navigator)) return null
+
+  function register() {
+    try {
+      navigator.registerProtocolHandler('mailto', `${window.location.origin}/compose?mailto=%s`)
+    } catch (err) {
+      console.warn('The browser refused to take this address for mail links', err)
+    }
+  }
+
+  return (
+    <div className="flex min-h-8 items-center pointer-coarse:min-h-11">
+      <Button type="button" variant="outline" size="sm" onClick={register}>
+        {t('settings.reading.mailLinks.open', { brand: brand.name })}
+      </Button>
     </div>
   )
 }
@@ -245,6 +271,7 @@ export function ReadingSettingsSection() {
         choices={ON_OFF}
       />
       <OfflineStorageSetting />
+      <MailLinksSetting />
     </div>
   )
 }

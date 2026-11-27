@@ -31,5 +31,8 @@
   "notices.errors.uid_validity_changed": "klasör değişti; yeniden yükleyin",
   "notices.errors.verification_required": "Devam etmek için yeniden doğrulayın.",
   "notices.errors.wrong_address": "Bu posta kutusunda kendi adresiyle oturum açılır.",
-  "notices.unavailable.noInbox": "Bu hesapta Gelen kutusu yok"
+  "notices.unavailable.noInbox": "Bu hesapta Gelen kutusu yok",
+  "notices.unavailable.offline": "Çevrim dışı",
+  "notices.update.available": "Güncelleme mevcut",
+  "notices.update.reload": "Yeniden yükle"
 }
