@@ -33,5 +33,11 @@
   "mail.securityNotice.twoFactorOff.lead": "L’authentification à deux facteurs est maintenant désactivée.",
   "mail.securityNotice.recoveryCodesCreated.subject": "Nouveaux codes de récupération créés",
   "mail.securityNotice.recoveryCodesCreated.lead": "De nouveaux codes de récupération viennent d’être créés. Les anciens ne fonctionnent plus.",
-  "mail.securityNotice.foot": "Ce n’était pas vous ? Contactez votre fournisseur."
+  "mail.securityNotice.foot": "Ce n’était pas vous ? Contactez votre fournisseur.",
+  "push.newMail": "Nouveau message",
+  "push.newMessages_one": "{{count}} nouveau message",
+  "push.newMessages_many": "{{count}} nouveaux messages",
+  "push.newMessages_other": "{{count}} nouveaux messages",
+  "push.reauth.title": "Reconnectez-vous",
+  "push.reauth.body": "Reconnectez-vous pour recevoir les notifications de {{address}}"
 }

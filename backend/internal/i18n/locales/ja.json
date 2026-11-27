@@ -33,5 +33,9 @@
   "mail.securityNotice.twoFactorOff.lead": "2段階認証がオフになりました。",
   "mail.securityNotice.recoveryCodesCreated.subject": "新しいリカバリーコードが作成されました",
   "mail.securityNotice.recoveryCodesCreated.lead": "新しいリカバリーコードが作成されました。古いコードは使用できなくなりました。",
-  "mail.securityNotice.foot": "心当たりがない場合は、プロバイダーにお問い合わせください。"
+  "mail.securityNotice.foot": "心当たりがない場合は、プロバイダーにお問い合わせください。",
+  "push.newMail": "新着メール",
+  "push.newMessages_other": "新着メッセージ{{count}}件",
+  "push.reauth.title": "もう一度サインインしてください",
+  "push.reauth.body": "{{address}}のメール通知を受け取るには、もう一度サインインしてください"
 }

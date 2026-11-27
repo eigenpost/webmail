@@ -321,5 +321,12 @@
   "settings.invitations.send": "Отправить приглашение",
   "settings.invitations.loading": "Загрузка приглашений…",
   "settings.invitations.resend": "Отправить повторно",
-  "settings.invitations.cancel": "Отменить"
+  "settings.invitations.cancel": "Отменить",
+  "settings.notifications.device.label": "Уведомлять на этом устройстве",
+  "settings.notifications.device.notTurnedOn": "Не удалось включить уведомления на этом устройстве",
+  "settings.notifications.device.notTurnedOff": "Не удалось отключить уведомления на этом устройстве",
+  "settings.notifications.device.homeScreen": "Сначала добавьте {{brand}} на главный экран",
+  "settings.notifications.device.unsupported": "Не поддерживается этим браузером",
+  "settings.notifications.device.blocked": "Заблокированы в настройках браузера",
+  "settings.notifications.device.notOffered": "Здесь недоступно"
 }

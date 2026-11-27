@@ -33,5 +33,10 @@
   "mail.securityNotice.twoFactorOff.lead": "İki adımlı doğrulama artık kapalı.",
   "mail.securityNotice.recoveryCodesCreated.subject": "Yeni kurtarma kodları oluşturuldu",
   "mail.securityNotice.recoveryCodesCreated.lead": "Yeni kurtarma kodları az önce oluşturuldu. Eskileri artık çalışmaz.",
-  "mail.securityNotice.foot": "Siz yapmadıysanız sağlayıcınızla iletişime geçin."
+  "mail.securityNotice.foot": "Siz yapmadıysanız sağlayıcınızla iletişime geçin.",
+  "push.newMail": "Yeni posta",
+  "push.newMessages_one": "{{count}} yeni ileti",
+  "push.newMessages_other": "{{count}} yeni ileti",
+  "push.reauth.title": "Yeniden oturum açın",
+  "push.reauth.body": "{{address}} için posta bildirimleri almak üzere yeniden oturum açın"
 }

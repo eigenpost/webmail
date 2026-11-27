@@ -312,5 +312,12 @@
   "settings.invitations.send": "发送邀请",
   "settings.invitations.loading": "正在加载邀请…",
   "settings.invitations.resend": "重新发送",
-  "settings.invitations.cancel": "取消"
+  "settings.invitations.cancel": "取消",
+  "settings.notifications.device.label": "在此设备上通知",
+  "settings.notifications.device.notTurnedOn": "无法在此设备上开启通知",
+  "settings.notifications.device.notTurnedOff": "无法在此设备上关闭通知",
+  "settings.notifications.device.homeScreen": "请先将 {{brand}} 添加到主屏幕",
+  "settings.notifications.device.unsupported": "此浏览器不支持",
+  "settings.notifications.device.blocked": "已在浏览器设置中屏蔽",
+  "settings.notifications.device.notOffered": "此处不可用"
 }

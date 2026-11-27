@@ -33,5 +33,9 @@
   "mail.securityNotice.twoFactorOff.lead": "两步验证现已关闭。",
   "mail.securityNotice.recoveryCodesCreated.subject": "已生成新的恢复码",
   "mail.securityNotice.recoveryCodesCreated.lead": "刚刚生成了新的恢复码。旧的恢复码已失效。",
-  "mail.securityNotice.foot": "不是您本人操作？请联系您的服务提供商。"
+  "mail.securityNotice.foot": "不是您本人操作？请联系您的服务提供商。",
+  "push.newMail": "新邮件",
+  "push.newMessages_other": "{{count}} 封新邮件",
+  "push.reauth.title": "请重新登录",
+  "push.reauth.body": "请重新登录以接收 {{address}} 的邮件通知"
 }

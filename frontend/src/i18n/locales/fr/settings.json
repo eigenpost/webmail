@@ -318,5 +318,12 @@
   "settings.invitations.send": "Envoyer l’invitation",
   "settings.invitations.loading": "Chargement des invitations…",
   "settings.invitations.resend": "Renvoyer",
-  "settings.invitations.cancel": "Annuler"
+  "settings.invitations.cancel": "Annuler",
+  "settings.notifications.device.label": "Notifier sur cet appareil",
+  "settings.notifications.device.notTurnedOn": "Impossible d’activer les notifications sur cet appareil",
+  "settings.notifications.device.notTurnedOff": "Impossible de désactiver les notifications sur cet appareil",
+  "settings.notifications.device.homeScreen": "Ajoutez d’abord {{brand}} à l’écran d’accueil",
+  "settings.notifications.device.unsupported": "Non pris en charge par ce navigateur",
+  "settings.notifications.device.blocked": "Bloquées dans les paramètres du navigateur",
+  "settings.notifications.device.notOffered": "Non proposées ici"
 }

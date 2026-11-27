@@ -315,5 +315,12 @@
   "settings.invitations.send": "Einladung senden",
   "settings.invitations.loading": "Einladungen werden geladen…",
   "settings.invitations.resend": "Erneut senden",
-  "settings.invitations.cancel": "Zurückziehen"
+  "settings.invitations.cancel": "Zurückziehen",
+  "settings.notifications.device.label": "Auf diesem Gerät benachrichtigen",
+  "settings.notifications.device.notTurnedOn": "Benachrichtigungen auf diesem Gerät konnten nicht aktiviert werden",
+  "settings.notifications.device.notTurnedOff": "Benachrichtigungen auf diesem Gerät konnten nicht deaktiviert werden",
+  "settings.notifications.device.homeScreen": "Fügen Sie {{brand}} zuerst zum Home-Bildschirm hinzu",
+  "settings.notifications.device.unsupported": "Von diesem Browser nicht unterstützt",
+  "settings.notifications.device.blocked": "In den Browsereinstellungen blockiert",
+  "settings.notifications.device.notOffered": "Hier nicht verfügbar"
 }

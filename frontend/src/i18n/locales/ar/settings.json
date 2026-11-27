@@ -327,5 +327,12 @@
   "settings.invitations.send": "إرسال الدعوة",
   "settings.invitations.loading": "جارٍ تحميل الدعوات…",
   "settings.invitations.resend": "إعادة الإرسال",
-  "settings.invitations.cancel": "إلغاء"
+  "settings.invitations.cancel": "إلغاء",
+  "settings.notifications.device.label": "الإشعارات على هذا الجهاز",
+  "settings.notifications.device.notTurnedOn": "تعذّر تشغيل الإشعارات على هذا الجهاز",
+  "settings.notifications.device.notTurnedOff": "تعذّر إيقاف الإشعارات على هذا الجهاز",
+  "settings.notifications.device.homeScreen": "أضف {{brand}} إلى الشاشة الرئيسية أولًا",
+  "settings.notifications.device.unsupported": "غير مدعوم في هذا المتصفح",
+  "settings.notifications.device.blocked": "محظورة في إعدادات المتصفح",
+  "settings.notifications.device.notOffered": "غير متاحة هنا"
 }

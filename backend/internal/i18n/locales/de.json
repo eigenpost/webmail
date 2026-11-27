@@ -33,5 +33,10 @@
   "mail.securityNotice.twoFactorOff.lead": "Die Zwei-Faktor-Authentifizierung ist jetzt ausgeschaltet.",
   "mail.securityNotice.recoveryCodesCreated.subject": "Neue Wiederherstellungscodes erstellt",
   "mail.securityNotice.recoveryCodesCreated.lead": "Soeben wurden neue Wiederherstellungscodes erstellt. Die alten funktionieren nicht mehr.",
-  "mail.securityNotice.foot": "Nicht Sie? Wenden Sie sich an Ihren Anbieter."
+  "mail.securityNotice.foot": "Nicht Sie? Wenden Sie sich an Ihren Anbieter.",
+  "push.newMail": "Neue E-Mail",
+  "push.newMessages_one": "{{count}} neue Nachricht",
+  "push.newMessages_other": "{{count}} neue Nachrichten",
+  "push.reauth.title": "Erneut anmelden",
+  "push.reauth.body": "Melden Sie sich erneut an, um Benachrichtigungen für {{address}} zu erhalten"
 }

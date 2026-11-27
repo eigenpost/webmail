@@ -33,5 +33,12 @@
   "mail.securityNotice.twoFactorOff.lead": "Uwierzytelnianie dwuskładnikowe jest teraz wyłączone.",
   "mail.securityNotice.recoveryCodesCreated.subject": "Utworzono nowe kody odzyskiwania",
   "mail.securityNotice.recoveryCodesCreated.lead": "Właśnie utworzono nowe kody odzyskiwania. Stare już nie działają.",
-  "mail.securityNotice.foot": "To nie Ty? Skontaktuj się z dostawcą."
+  "mail.securityNotice.foot": "To nie Ty? Skontaktuj się z dostawcą.",
+  "push.newMail": "Nowa poczta",
+  "push.newMessages_one": "{{count}} nowa wiadomość",
+  "push.newMessages_few": "{{count}} nowe wiadomości",
+  "push.newMessages_many": "{{count}} nowych wiadomości",
+  "push.newMessages_other": "{{count}} nowej wiadomości",
+  "push.reauth.title": "Zaloguj się ponownie",
+  "push.reauth.body": "Zaloguj się ponownie, aby otrzymywać powiadomienia o poczcie dla {{address}}"
 }
