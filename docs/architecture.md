@@ -208,7 +208,8 @@ is 3–4 times slower.
 
 Production's page has a CSP (`internal/web`, set by the backend): scripts and requests only to Imapio, so no inline
 script (the pre-paint script is `public/theme-init.js`). The dev server sends none, so check new
-third-party scripts, workers or request hosts against it. Mail frames inherit it, which is why `img-src`,
+third-party scripts, workers or request hosts against it. It allows a worker and a manifest from Imapio
+only (spec 037). Mail frames inherit it, which is why `img-src`,
 `style-src` and `font-src` stay open for "Load images"; the frame's own CSP blocks them until then.
 Playwright's `wait_for_function` needs `eval` and fails under it; poll with `evaluate`.
 
@@ -426,3 +427,34 @@ Traps:
   a scroll area. Mail content keeps its own.
 - **Tiles.** Messages dropped from the list on the reading area become tiles beside compose tiles, at most
   `MAX_TILES` (4) of any kind (`lib/tiling.ts`). The address names the focused message tile.
+
+## Installable app (spec 037)
+
+The app installs from the browser and opens offline (`specs/037-installable-app/contracts/installable.md`).
+
+- **The worker** (`src/sw/sw.ts`, rules in `sw/routes.ts`) keeps only the app's own files, never mail:
+  - page loads go to the network first, and fall back to the stored `index.html`;
+  - `/assets/*` come from the store first, and so do icons and logos;
+  - `/brand.js` goes to the network first and keeps its last answer;
+  - `/api` and the manifest are never touched.
+- **Built and registered only in production.** A Vite plugin builds the worker into `dist/sw.js`, with
+  the built file list and a version made from it. It's registered only in production builds
+  (`lib/sw-register.ts`), so dev has no worker; check it on the production image.
+- **Updates wait for the person.** A new version installs and waits. "Update available" saves open
+  drafts, then lets it take over and reloads. Old stores go when it takes over, and until then an old
+  tab still loads its lazy chunks from them.
+- **Per-address manifest and icons.** The manifest, `/brand/icon/{hash}` and `/apple-touch-icon.png`
+  come from `internal/brand`, chosen by host like `/brand.js`. A brand's optional `icon` is a square PNG;
+  without one, the icons are Imapio's from `public/icons/`.
+- **Opening offline.** A successful session check writes `imapio-offline-session` (ids and flags, only
+  while "Keep mail on this device" is on). When the check gets no answer, that record opens the app
+  `authenticated` with `offline: true`, painting from the mail cache, which now also keeps the account
+  list in its `meta` store. Going online, or the tab coming into view, checks again. Signing out or
+  turning keep-mail off removes the record.
+
+Traps:
+
+- `sw.js` and the manifest are `no-store`: a proxy that caches by file extension would otherwise keep an
+  old worker or another address's manifest.
+- The worker's update check also runs when a tab comes back into view, at most once an hour, because an
+  installed app can stay open for days.
