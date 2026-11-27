@@ -532,6 +532,13 @@ func main() {
 		autoReplyHandler := requireAuth(api.NewAutoReplyHandlers(manager, resolveSieveConfig, authService))
 		mux.Handle("GET /api/v1/accounts/{accountID}/auto-reply", autoReplyHandler)
 		mux.Handle("PUT /api/v1/accounts/{accountID}/auto-reply", autoReplyHandler)
+
+		// Filter rules, a block Imapio owns in its own script, behind the
+		// same checks as the script routes; Trash comes from the IMAP roles.
+		filtersHandler := requireAuth(api.NewFiltersHandlers(manager, resolveSieveConfig, resolveIMAPEngine))
+		mux.Handle("GET /api/v1/accounts/{accountID}/filters", filtersHandler)
+		mux.Handle("PUT /api/v1/accounts/{accountID}/filters", filtersHandler)
+		mux.Handle("POST /api/v1/accounts/{accountID}/filters/activate", filtersHandler)
 	}
 
 	addr := os.Getenv("IMAPIO_ADDR")
