@@ -26,8 +26,9 @@ function serviceWorker(): Plugin {
       const built = Object.keys(bundle)
         .filter((name) => !path.basename(name).startsWith('locale-'))
         .map((name) => `/${name}`)
+      // /brand.js is stored at install too, so the first offline open has this address's look and language.
       shellFiles = [
-        ...new Set([...built, '/', '/index.html', '/theme-init.js', '/favicon.svg', ...iconFiles(publicDir)]),
+        ...new Set([...built, '/', '/index.html', '/brand.js', '/theme-init.js', '/favicon.svg', ...iconFiles(publicDir)]),
       ].sort()
     },
     async closeBundle() {
