@@ -35,5 +35,6 @@
   "notices.unavailable.noInbox": "Esta cuenta no tiene Recibidos",
   "notices.unavailable.offline": "Sin conexión",
   "notices.update.available": "Actualización disponible",
-  "notices.update.reload": "Recargar"
+  "notices.update.reload": "Recargar",
+  "notices.errors.schedule_busy": "Se está enviando ahora"
 }

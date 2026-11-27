@@ -39,5 +39,6 @@
   "push.newMessages_many": "{{count}} mensajes nuevos",
   "push.newMessages_other": "{{count}} mensajes nuevos",
   "push.reauth.title": "Inicia sesión de nuevo",
-  "push.reauth.body": "Inicia sesión de nuevo para recibir notificaciones de correo de {{address}}"
+  "push.reauth.body": "Inicia sesión de nuevo para recibir notificaciones de correo de {{address}}",
+  "push.scheduled.notSent": "No enviado"
 }

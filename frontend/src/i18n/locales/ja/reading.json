@@ -93,5 +93,18 @@
   "reading.conversationView.notRestored_other": "{{count}}件は元に戻されませんでした",
   "reading.conversationView.unread": "未読",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "新しいウィンドウで開く"
+  "reading.actions.openInWindow": "新しいウィンドウで開く",
+  "reading.folder.scheduled": "送信予約済み",
+  "reading.scheduled.sends": "{{time}}に送信",
+  "reading.scheduled.sending": "送信中…",
+  "reading.scheduled.notSent": "未送信",
+  "reading.scheduled.notSentReason": "未送信: {{reason}}",
+  "reading.scheduled.failure.rejected": "メールサーバーに拒否されました",
+  "reading.scheduled.failure.auth": "送信するには再度サインインしてください",
+  "reading.scheduled.failure.unreachable": "メールサーバーに接続できませんでした",
+  "reading.scheduled.failure.uncertain": "送信された可能性があります。送信済みを確認してください",
+  "reading.scheduled.sendNow": "今すぐ送信",
+  "reading.scheduled.edit": "編集",
+  "reading.scheduled.cancel": "予約を取り消す",
+  "reading.scheduled.movedToDrafts": "下書きに移動しました"
 }

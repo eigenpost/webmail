@@ -108,5 +108,18 @@
   "reading.conversationView.notRestored_other": "Не восстановлено: {{count}}",
   "reading.conversationView.unread": "Не прочитано",
   "reading.print.label": "{{label}}: ",
-  "reading.actions.openInWindow": "Открыть в новом окне"
+  "reading.actions.openInWindow": "Открыть в новом окне",
+  "reading.folder.scheduled": "Запланированные",
+  "reading.scheduled.sends": "Отправка {{time}}",
+  "reading.scheduled.sending": "Отправка…",
+  "reading.scheduled.notSent": "Не отправлено",
+  "reading.scheduled.notSentReason": "Не отправлено: {{reason}}",
+  "reading.scheduled.failure.rejected": "Почтовый сервер отклонил письмо",
+  "reading.scheduled.failure.auth": "Войдите снова, чтобы отправить",
+  "reading.scheduled.failure.unreachable": "Не удалось связаться с почтовым сервером",
+  "reading.scheduled.failure.uncertain": "Возможно, письмо отправлено; проверьте Отправленные",
+  "reading.scheduled.sendNow": "Отправить сейчас",
+  "reading.scheduled.edit": "Изменить",
+  "reading.scheduled.cancel": "Отменить отправку",
+  "reading.scheduled.movedToDrafts": "Перемещено в Черновики"
 }

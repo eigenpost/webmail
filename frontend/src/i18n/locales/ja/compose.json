@@ -87,5 +87,19 @@
   "compose.link.text": "テキスト",
   "compose.link.invalid": "リンクが正しくありません",
   "compose.link.remove": "リンクを削除",
-  "compose.link.apply": "適用"
+  "compose.link.apply": "適用",
+  "compose.schedule.menu": "送信予約",
+  "compose.schedule.title": "送信を予約",
+  "compose.schedule.tomorrow": "明日の朝",
+  "compose.schedule.monday": "月曜の朝",
+  "compose.schedule.pick": "日時を選択…",
+  "compose.schedule.date": "日付",
+  "compose.schedule.time": "時刻",
+  "compose.schedule.hour": "時",
+  "compose.schedule.minute": "分",
+  "compose.schedule.period": "午前/午後",
+  "compose.schedule.confirm": "予約",
+  "compose.schedule.scheduling": "予約中…",
+  "compose.schedule.scheduled": "{{time}}に送信予約済み",
+  "compose.schedule.scheduledDraftKept": "{{time}}に送信予約済みですが、下書きは下書きフォルダに残っています"
 }

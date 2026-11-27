@@ -36,5 +36,6 @@
   "notices.unavailable.noInbox": "To konto nie ma folderu Odebrane",
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Dostępna aktualizacja",
-  "notices.update.reload": "Odśwież"
+  "notices.update.reload": "Odśwież",
+  "notices.errors.schedule_busy": "Trwa wysyłanie"
 }

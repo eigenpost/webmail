@@ -35,5 +35,6 @@
   "notices.unavailable.noInbox": "Esta conta não tem Caixa de entrada",
   "notices.unavailable.offline": "Offline",
   "notices.update.available": "Atualização disponível",
-  "notices.update.reload": "Recarregar"
+  "notices.update.reload": "Recarregar",
+  "notices.errors.schedule_busy": "Está sendo enviado agora"
 }

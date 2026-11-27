@@ -40,5 +40,6 @@
   "push.newMessages_many": "{{count}} nowych wiadomości",
   "push.newMessages_other": "{{count}} nowej wiadomości",
   "push.reauth.title": "Zaloguj się ponownie",
-  "push.reauth.body": "Zaloguj się ponownie, aby otrzymywać powiadomienia o poczcie dla {{address}}"
+  "push.reauth.body": "Zaloguj się ponownie, aby otrzymywać powiadomienia o poczcie dla {{address}}",
+  "push.scheduled.notSent": "Nie wysłano"
 }

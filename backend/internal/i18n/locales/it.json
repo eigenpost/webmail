@@ -39,5 +39,6 @@
   "push.newMessages_many": "{{count}} nuovi messaggi",
   "push.newMessages_other": "{{count}} nuovi messaggi",
   "push.reauth.title": "Accedi di nuovo",
-  "push.reauth.body": "Accedi di nuovo per ricevere le notifiche di posta per {{address}}"
+  "push.reauth.body": "Accedi di nuovo per ricevere le notifiche di posta per {{address}}",
+  "push.scheduled.notSent": "Non inviato"
 }

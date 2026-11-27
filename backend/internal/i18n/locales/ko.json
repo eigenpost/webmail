@@ -37,5 +37,6 @@
   "push.newMail": "새 메일",
   "push.newMessages_other": "새 메시지 {{count}}개",
   "push.reauth.title": "다시 로그인하세요",
-  "push.reauth.body": "{{address}}의 메일 알림을 받으려면 다시 로그인하세요"
+  "push.reauth.body": "{{address}}의 메일 알림을 받으려면 다시 로그인하세요",
+  "push.scheduled.notSent": "발송 안 됨"
 }

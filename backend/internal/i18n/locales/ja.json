@@ -37,5 +37,6 @@
   "push.newMail": "新着メール",
   "push.newMessages_other": "新着メッセージ{{count}}件",
   "push.reauth.title": "もう一度サインインしてください",
-  "push.reauth.body": "{{address}}のメール通知を受け取るには、もう一度サインインしてください"
+  "push.reauth.body": "{{address}}のメール通知を受け取るには、もう一度サインインしてください",
+  "push.scheduled.notSent": "未送信"
 }
