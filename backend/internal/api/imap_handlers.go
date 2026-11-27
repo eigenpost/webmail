@@ -751,8 +751,19 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 	return func(w http.ResponseWriter, r *http.Request) {
 		q := r.URL.Query()
 
+		filters, bad := parseSearchFilters(q)
+		if bad != nil {
+			writeJSON(w, http.StatusBadRequest, map[string]any{
+				"error":   "bad_request",
+				"message": bad.message,
+				"field":   bad.field,
+			})
+			return
+		}
+
+		// The words are optional once a filter narrows the search.
 		keyword := q.Get("q")
-		if keyword == "" {
+		if keyword == "" && filters.IsZero() {
 			writeJSON(w, http.StatusBadRequest, map[string]any{
 				"error":   "bad_request",
 				"message": "missing required query parameter: q",
@@ -813,8 +824,9 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 		}
 
 		withEngine(w, r, resolve, writeImapError, func(engine imap.Engine) {
-			results, err := engine.Search(r.Context(), folder, imap.SearchQuery{
+			results, skipped, err := engine.Search(r.Context(), folder, imap.SearchQuery{
 				Keyword: keyword,
+				Filters: filters,
 				Scope:   scope,
 				Window:  window,
 				After:   after,
@@ -846,7 +858,11 @@ func handleSearch(resolve ImapResolver) http.HandlerFunc {
 				})
 			}
 
-			writeJSON(w, http.StatusOK, map[string]any{"results": out})
+			body := map[string]any{"results": out}
+			if len(skipped) > 0 {
+				body["skipped"] = skipped
+			}
+			writeJSON(w, http.StatusOK, body)
 		})
 	}
 }

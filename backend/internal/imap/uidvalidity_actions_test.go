@@ -227,7 +227,7 @@ func TestSearch_ResultsCarryUIDValidity(t *testing.T) {
 
 	want := map[string]uint32{"INBOX": 8, "Archive": 3}
 
-	all, err := s.Search(ctx, "", SearchQuery{Keyword: "match", Scope: SearchScopeAllFolders})
+	all, _, err := s.Search(ctx, "", SearchQuery{Keyword: "match", Scope: SearchScopeAllFolders})
 	if err != nil {
 		t.Fatalf("Search(all folders) error = %v", err)
 	}
@@ -243,7 +243,7 @@ func TestSearch_ResultsCarryUIDValidity(t *testing.T) {
 	// The second search finds Archive already selected: the recorded value
 	// must still be reported.
 	for i := 0; i < 2; i++ {
-		one, err := s.Search(ctx, "Archive", SearchQuery{Keyword: "match", Scope: SearchScopeFolder})
+		one, _, err := s.Search(ctx, "Archive", SearchQuery{Keyword: "match", Scope: SearchScopeFolder})
 		if err != nil {
 			t.Fatalf("Search(Archive) #%d error = %v", i+1, err)
 		}

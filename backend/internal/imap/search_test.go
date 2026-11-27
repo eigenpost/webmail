@@ -75,7 +75,7 @@ func TestSearch_FolderScope(t *testing.T) {
 			}
 			defer s.Close(context.Background())
 
-			got, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: tt.keyword, Scope: SearchScopeFolder})
+			got, _, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: tt.keyword, Scope: SearchScopeFolder})
 			if err != nil {
 				t.Fatalf("Search() error = %v, want nil", err)
 			}
@@ -146,7 +146,7 @@ func TestSearch_AllFoldersScope(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	got, err := s.Search(ctx, "", SearchQuery{Keyword: "project", Scope: SearchScopeAllFolders})
+	got, _, err := s.Search(ctx, "", SearchQuery{Keyword: "project", Scope: SearchScopeAllFolders})
 	if err != nil {
 		t.Fatalf("Search() error = %v, want nil", err)
 	}
@@ -206,7 +206,7 @@ func TestSearch_WindowAppliedBeforeFetch(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	got, err := s.Search(ctx, "INBOX", SearchQuery{
+	got, _, err := s.Search(ctx, "INBOX", SearchQuery{
 		Keyword: "shared-keyword",
 		Scope:   SearchScopeFolder,
 		Window:  FetchWindow{Limit: 2},
@@ -259,7 +259,7 @@ func TestSearch_WindowBeforeCursor(t *testing.T) {
 	}
 	defer s.Close(context.Background())
 
-	got, err := s.Search(ctx, "INBOX", SearchQuery{
+	got, _, err := s.Search(ctx, "INBOX", SearchQuery{
 		Keyword: "shared",
 		Scope:   SearchScopeFolder,
 		Window:  FetchWindow{Limit: 2, Before: 4},
@@ -306,7 +306,7 @@ func TestSearch_FallsBackToPerFieldOnBAD(t *testing.T) {
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
 
-	results, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice march", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}})
+	results, _, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice march", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}})
 	if err != nil {
 		t.Fatalf("Search() error = %v, want results from the subject/body fields", err)
 	}
@@ -329,7 +329,7 @@ func TestSearch_SingleWordUnaffectedByFallback(t *testing.T) {
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
 
-	if _, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}}); err != nil {
+	if _, _, err := s.Search(ctx, "INBOX", SearchQuery{Keyword: "invoice", Scope: SearchScopeFolder, Window: FetchWindow{Limit: 10}}); err != nil {
 		t.Fatalf("Search() error = %v", err)
 	}
 	searches := 0
@@ -374,7 +374,7 @@ func TestSearch_AllFolders_LimitAppliesToTotal(t *testing.T) {
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
 
-	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}})
+	got, _, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}})
 	if err != nil {
 		t.Fatalf("Search() error = %v", err)
 	}
@@ -397,7 +397,7 @@ func TestSearch_AllFolders_SkipsUnselectableFolder(t *testing.T) {
 	defer srv.Close()
 	s, ctx := connectFake(t, srv)
 
-	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 6}})
+	got, _, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 6}})
 	if err != nil {
 		t.Fatalf("Search() error = %v, want the unselectable folder skipped", err)
 	}
@@ -423,7 +423,7 @@ func TestSearch_AllFolders_CursorPages(t *testing.T) {
 	var all []string
 	var after *SearchCursor
 	for page := 0; page < 10; page++ {
-		got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}, After: after})
+		got, _, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 5}, After: after})
 		if err != nil {
 			t.Fatalf("page %d: Search() error = %v", page, err)
 		}
@@ -442,7 +442,7 @@ func TestSearch_AllFolders_CursorPages(t *testing.T) {
 	}
 
 	// A cursor in a folder that no longer exists resumes at the next name.
-	got, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 2}, After: &SearchCursor{Folder: "Gone", UID: 7}})
+	got, _, err := s.Search(ctx, "", SearchQuery{Keyword: "shared", Scope: SearchScopeAllFolders, Window: FetchWindow{Limit: 2}, After: &SearchCursor{Folder: "Gone", UID: 7}})
 	if err != nil {
 		t.Fatalf("Search() error = %v", err)
 	}

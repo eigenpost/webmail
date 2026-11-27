@@ -79,7 +79,9 @@ type fakeEngine struct {
 	// specs/005-search-and-folder-management additions (contracts/
 	// search-folder-engine.go.md). Story-specific tests set the *Func field
 	// they need; an unset field panics on call, same convention as above.
-	SearchFunc              func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error)
+	SearchFunc func(folder string, q imap.SearchQuery) ([]imap.SearchResult, error)
+	// SearchSkipped is what Search reports as refused filters.
+	SearchSkipped           []imap.SearchFilter
 	CreateFolderFunc        func(parent, name string) error
 	RenameFolderFunc        func(folder, newName string) error
 	DeleteFolderFunc        func(folder string) error
@@ -277,11 +279,12 @@ func (f *fakeEngine) Move(ctx context.Context, folder string, uid, uidValidity u
 
 // specs/005-search-and-folder-management additions.
 
-func (f *fakeEngine) Search(ctx context.Context, folder string, q imap.SearchQuery) ([]imap.SearchResult, error) {
+func (f *fakeEngine) Search(ctx context.Context, folder string, q imap.SearchQuery) ([]imap.SearchResult, []imap.SearchFilter, error) {
 	f.gotFolder = folder
 	f.gotSearchQuery = q
 	if f.SearchFunc != nil {
-		return f.SearchFunc(folder, q)
+		results, err := f.SearchFunc(folder, q)
+		return results, f.SearchSkipped, err
 	}
 	panic("fakeEngine: SearchFunc not set")
 }

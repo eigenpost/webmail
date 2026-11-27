@@ -327,6 +327,7 @@ func (s *Session) fetchBodyLocked(ctx context.Context, folder string, uid uint32
 		}
 		s.selectedFolder = folder
 		s.selectedUIDValidity = data.UIDValidity
+		s.selectedFlags = selectionFlags(data)
 	}
 
 	// awaitLocked closes and clears s.conn on ctx cancellation; re-check
@@ -548,6 +549,7 @@ func (r *bodyPartReader) abort() {
 	}
 	s.selectedFolder = ""
 	s.selectedUIDValidity = 0
+	s.selectedFlags = nil
 	s.broken = true
 	s.lastUsed = time.Now()
 }

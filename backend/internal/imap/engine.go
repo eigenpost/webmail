@@ -124,8 +124,10 @@ type Engine interface {
 	// q.Scope == SearchScopeFolder; for SearchScopeAllFolders, folder is
 	// ignored (every selectable folder is searched) -- research.md §1-§3.
 	// Windowing (q.Window) is applied to the cheap UID-search result before
-	// the expensive envelope FETCH, not after.
-	Search(ctx context.Context, folder string, q SearchQuery) ([]SearchResult, error)
+	// the expensive envelope FETCH, not after. skipped lists the filters
+	// the server refused: they were dropped, and the results match the
+	// rest of q.
+	Search(ctx context.Context, folder string, q SearchQuery) (results []SearchResult, skipped []SearchFilter, err error)
 
 	// CreateFolder creates a new mailbox, optionally nested under parent
 	// (empty parent = top-level). Minimal validation only (non-empty name,
@@ -307,9 +309,12 @@ const (
 	SearchScopeAllFolders SearchScope = "all_folders"
 )
 
-// SearchQuery.
+// SearchQuery is what a Search looks for: the messages matching Keyword
+// (subject, sender or body) and every filter in Filters. Either may be
+// empty, but not both.
 type SearchQuery struct {
 	Keyword string
+	Filters SearchFilters
 	Scope   SearchScope
 	// Window: with SearchScopeFolder, Before (a UID) and Limit page the one
 	// folder. With SearchScopeAllFolders only Limit is used, and it caps the
@@ -321,6 +326,47 @@ type SearchQuery struct {
 	// folders that follow it in search order). Nil starts from the top.
 	After *SearchCursor
 }
+
+// SearchFilters narrow a search; each one set must match. The zero value
+// filters nothing.
+type SearchFilters struct {
+	Unread  bool
+	Flagged bool
+	// Attachments is approximate: there is no standard attachment search,
+	// so it matches multipart/mixed mail, plus mail carrying the
+	// $HasAttachment keyword where the folder lists it.
+	Attachments bool
+	// From matches the From header; To matches To or Cc.
+	From string
+	To   string
+	// Since and Until are whole days, both inclusive, by the date the
+	// server received the message; only their year, month and day count.
+	// Zero leaves that end open.
+	Since time.Time
+	Until time.Time
+	// LargerBytes keeps messages larger than this many bytes; zero is unset.
+	LargerBytes int64
+}
+
+// IsZero reports whether f filters nothing.
+func (f SearchFilters) IsZero() bool {
+	return f == SearchFilters{}
+}
+
+// SearchFilter names one of SearchFilters' filters, for reporting which
+// ones a server refused. The names are the API's query parameter names.
+type SearchFilter string
+
+const (
+	SearchFilterUnread      SearchFilter = "unread"
+	SearchFilterFlagged     SearchFilter = "flagged"
+	SearchFilterAttachments SearchFilter = "attachments"
+	SearchFilterFrom        SearchFilter = "from"
+	SearchFilterTo          SearchFilter = "to"
+	SearchFilterSince       SearchFilter = "since"
+	SearchFilterUntil       SearchFilter = "until"
+	SearchFilterLarger      SearchFilter = "larger"
+)
 
 // SearchCursor is a position in an all-folders search: a folder and a UID
 // in it (the API's "folder:uid" cursor). UID is non-zero.

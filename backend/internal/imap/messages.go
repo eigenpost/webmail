@@ -565,9 +565,24 @@ func (s *Session) selectFolderValidity(ctx context.Context, folder string) (*ima
 	s.mu.Lock()
 	s.selectedFolder = folder
 	s.selectedUIDValidity = data.UIDValidity
+	s.selectedFlags = selectionFlags(data)
 	s.mu.Unlock()
 
 	return data, data.UIDValidity, nil
+}
+
+// selectionFlags lists the flags a SELECT reported in FLAGS and
+// PERMANENTFLAGS together: the keywords the folder says its messages can
+// carry.
+func selectionFlags(data *imap.SelectData) []string {
+	flags := make([]string, 0, len(data.Flags)+len(data.PermanentFlags))
+	for _, f := range data.Flags {
+		flags = append(flags, string(f))
+	}
+	for _, f := range data.PermanentFlags {
+		flags = append(flags, string(f))
+	}
+	return flags
 }
 
 // checkUIDValidity reports whether want, the UIDVALIDITY a caller read its
