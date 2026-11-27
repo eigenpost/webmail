@@ -192,7 +192,7 @@
   "settings.folders.deleteFolderNamed": "Supprimer le dossier {{folder}}",
   "settings.folders.deleteFolder": "Supprimer le dossier…",
   "settings.notifications.newMail.label": "Notifications de nouveaux messages",
-  "settings.notifications.newMail.description": "Tous les comptes, tant que {{brand}} est ouvert.",
+  "settings.notifications.newMail.description": "Tous les comptes.",
   "settings.notifications.allAccounts": "Tous les comptes",
   "settings.notifications.system.label": "Notifications système",
   "settings.notifications.system.description": "Depuis votre appareil, quand {{brand}} n’est pas au premier plan.",

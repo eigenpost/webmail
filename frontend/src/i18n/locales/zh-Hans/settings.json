@@ -186,7 +186,7 @@
   "settings.folders.deleteFolderNamed": "删除文件夹{{folder}}",
   "settings.folders.deleteFolder": "删除文件夹…",
   "settings.notifications.newMail.label": "新邮件通知",
-  "settings.notifications.newMail.description": "{{brand}} 打开时，适用于所有账户。",
+  "settings.notifications.newMail.description": "适用于所有账户。",
   "settings.notifications.allAccounts": "所有账户",
   "settings.notifications.system.label": "系统通知",
   "settings.notifications.system.description": "{{brand}} 不在前台时，由设备发出。",

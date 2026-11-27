@@ -186,7 +186,7 @@
   "settings.folders.deleteFolderNamed": "フォルダ{{folder}}を削除",
   "settings.folders.deleteFolder": "フォルダを削除…",
   "settings.notifications.newMail.label": "新着メールの通知",
-  "settings.notifications.newMail.description": "{{brand}}を開いている間、すべてのアカウントが対象です。",
+  "settings.notifications.newMail.description": "すべてのアカウントが対象です。",
   "settings.notifications.allAccounts": "すべてのアカウント",
   "settings.notifications.system.label": "システム通知",
   "settings.notifications.system.description": "{{brand}}が前面にないときに、デバイスから通知します。",

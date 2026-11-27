@@ -195,7 +195,7 @@
   "settings.folders.deleteFolderNamed": "Usuń folder {{folder}}",
   "settings.folders.deleteFolder": "Usuń folder…",
   "settings.notifications.newMail.label": "Powiadomienia o nowej poczcie",
-  "settings.notifications.newMail.description": "Każde konto, gdy {{brand}} jest otwarty.",
+  "settings.notifications.newMail.description": "Każde konto.",
   "settings.notifications.allAccounts": "Wszystkie konta",
   "settings.notifications.system.label": "Powiadomienia systemowe",
   "settings.notifications.system.description": "Z urządzenia, gdy {{brand}} nie jest na pierwszym planie.",

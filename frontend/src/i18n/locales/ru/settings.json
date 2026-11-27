@@ -195,7 +195,7 @@
   "settings.folders.deleteFolderNamed": "Удалить папку «{{folder}}»",
   "settings.folders.deleteFolder": "Удалить папку…",
   "settings.notifications.newMail.label": "Уведомления о новой почте",
-  "settings.notifications.newMail.description": "Для всех учётных записей, пока {{brand}} открыт.",
+  "settings.notifications.newMail.description": "Для всех учётных записей.",
   "settings.notifications.allAccounts": "Все учётные записи",
   "settings.notifications.system.label": "Системные уведомления",
   "settings.notifications.system.description": "От устройства, пока {{brand}} не на переднем плане.",

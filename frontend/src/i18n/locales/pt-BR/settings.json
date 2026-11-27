@@ -192,7 +192,7 @@
   "settings.folders.deleteFolderNamed": "Excluir pasta {{folder}}",
   "settings.folders.deleteFolder": "Excluir pasta…",
   "settings.notifications.newMail.label": "Notificações de novos e-mails",
-  "settings.notifications.newMail.description": "Todas as contas, enquanto o {{brand}} está aberto.",
+  "settings.notifications.newMail.description": "Todas as contas.",
   "settings.notifications.allAccounts": "Todas as contas",
   "settings.notifications.system.label": "Notificações do sistema",
   "settings.notifications.system.description": "Do seu dispositivo, enquanto o {{brand}} não está em primeiro plano.",

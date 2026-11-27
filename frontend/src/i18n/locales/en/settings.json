@@ -189,7 +189,7 @@
   "settings.folders.deleteFolderNamed": "Delete folder {{folder}}",
   "settings.folders.deleteFolder": "Delete folder…",
   "settings.notifications.newMail.label": "New mail notifications",
-  "settings.notifications.newMail.description": "Every account, while {{brand}} is open.",
+  "settings.notifications.newMail.description": "Every account.",
   "settings.notifications.allAccounts": "All accounts",
   "settings.notifications.system.label": "System notifications",
   "settings.notifications.system.description": "From your device, while {{brand}} isn't in front.",

@@ -192,7 +192,7 @@
   "settings.folders.deleteFolderNamed": "Elimina la cartella {{folder}}",
   "settings.folders.deleteFolder": "Elimina cartella…",
   "settings.notifications.newMail.label": "Notifiche di nuova posta",
-  "settings.notifications.newMail.description": "Ogni account, mentre {{brand}} è aperto.",
+  "settings.notifications.newMail.description": "Ogni account.",
   "settings.notifications.allAccounts": "Tutti gli account",
   "settings.notifications.system.label": "Notifiche di sistema",
   "settings.notifications.system.description": "Dal dispositivo, mentre {{brand}} non è in primo piano.",

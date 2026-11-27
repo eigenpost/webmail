@@ -201,7 +201,7 @@
   "settings.folders.deleteFolderNamed": "حذف المجلد {{folder}}",
   "settings.folders.deleteFolder": "حذف المجلد…",
   "settings.notifications.newMail.label": "إشعارات البريد الجديد",
-  "settings.notifications.newMail.description": "لكل الحسابات، أثناء فتح {{brand}}.",
+  "settings.notifications.newMail.description": "لكل الحسابات.",
   "settings.notifications.allAccounts": "كل الحسابات",
   "settings.notifications.system.label": "إشعارات النظام",
   "settings.notifications.system.description": "من جهازك، أثناء وجود {{brand}} في الخلفية.",

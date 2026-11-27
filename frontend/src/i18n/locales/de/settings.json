@@ -189,7 +189,7 @@
   "settings.folders.deleteFolderNamed": "Ordner {{folder}} löschen",
   "settings.folders.deleteFolder": "Ordner löschen…",
   "settings.notifications.newMail.label": "Benachrichtigungen bei neuen E-Mails",
-  "settings.notifications.newMail.description": "Alle Konten, solange {{brand}} geöffnet ist.",
+  "settings.notifications.newMail.description": "Alle Konten.",
   "settings.notifications.allAccounts": "Alle Konten",
   "settings.notifications.system.label": "Systembenachrichtigungen",
   "settings.notifications.system.description": "Von Ihrem Gerät, solange {{brand}} nicht im Vordergrund ist.",
