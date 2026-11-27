@@ -46,6 +46,7 @@
   "list.body.loadMoreFailed": "Weitere konnten nicht geladen werden",
   "list.body.retry": "Erneut versuchen",
   "list.body.messages": "Nachrichten",
+  "list.newMail": "Neue E-Mails",
   "list.bulkActions.deleteLoaded_one": "Die geladene Nachricht löschen?",
   "list.bulkActions.deleteLoaded_other": "Die {{count}} geladenen Nachrichten löschen?",
   "list.bulkActions.deleteCount_one": "{{count}} Nachricht löschen?",

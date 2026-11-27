@@ -48,6 +48,7 @@
   "list.body.loadMoreFailed": "Impossible de charger la suite",
   "list.body.retry": "Réessayer",
   "list.body.messages": "Messages",
+  "list.newMail": "Nouveaux messages",
   "list.bulkActions.deleteLoaded_one": "Supprimer {{count}} message chargé ?",
   "list.bulkActions.deleteLoaded_many": "Supprimer {{count}} de messages chargés ?",
   "list.bulkActions.deleteLoaded_other": "Supprimer {{count}} messages chargés ?",

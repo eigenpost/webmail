@@ -50,6 +50,7 @@
   "list.body.loadMoreFailed": "Nie udało się wczytać więcej",
   "list.body.retry": "Ponów",
   "list.body.messages": "Wiadomości",
+  "list.newMail": "Nowa poczta",
   "list.bulkActions.deleteLoaded_one": "Usunąć wczytaną wiadomość?",
   "list.bulkActions.deleteLoaded_few": "Usunąć {{count}} wczytane wiadomości?",
   "list.bulkActions.deleteLoaded_many": "Usunąć {{count}} wczytanych wiadomości?",

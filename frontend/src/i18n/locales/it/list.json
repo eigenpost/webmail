@@ -48,6 +48,7 @@
   "list.body.loadMoreFailed": "Impossibile caricarne altri",
   "list.body.retry": "Riprova",
   "list.body.messages": "Messaggi",
+  "list.newMail": "Nuova posta",
   "list.bulkActions.deleteLoaded_one": "Eliminare il messaggio caricato ({{count}})?",
   "list.bulkActions.deleteLoaded_many": "Eliminare i {{count}} di messaggi caricati?",
   "list.bulkActions.deleteLoaded_other": "Eliminare i {{count}} messaggi caricati?",

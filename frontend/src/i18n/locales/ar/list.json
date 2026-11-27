@@ -54,6 +54,7 @@
   "list.body.loadMoreFailed": "تعذّر تحميل المزيد",
   "list.body.retry": "إعادة المحاولة",
   "list.body.messages": "الرسائل",
+  "list.newMail": "بريد جديد",
   "list.bulkActions.deleteLoaded_zero": "حذف الرسائل المحمّلة؟",
   "list.bulkActions.deleteLoaded_one": "حذف الرسالة المحمّلة؟",
   "list.bulkActions.deleteLoaded_two": "حذف الرسالتين المحمّلتين؟",

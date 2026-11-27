@@ -48,6 +48,7 @@
   "list.body.loadMoreFailed": "No se pudo cargar más",
   "list.body.retry": "Reintentar",
   "list.body.messages": "Mensajes",
+  "list.newMail": "Correo nuevo",
   "list.bulkActions.deleteLoaded_one": "¿Eliminar el mensaje cargado ({{count}})?",
   "list.bulkActions.deleteLoaded_many": "¿Eliminar los {{count}} de mensajes cargados?",
   "list.bulkActions.deleteLoaded_other": "¿Eliminar los {{count}} mensajes cargados?",
