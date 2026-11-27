@@ -212,10 +212,12 @@ function NoticeHost({
     }
   }, [timed, paused, onClose, id])
 
+  // Above the reading area's tiles (z 40 and up) and their split handles (900), so an open compose
+  // never hides a message; below a tile being carried (2000).
   return (
     <div
       className={cn(
-        'pointer-events-none inset-x-0 bottom-[calc(var(--notice-bottom,0px)+1rem)] z-40 flex justify-center px-4',
+        'pointer-events-none inset-x-0 bottom-[calc(var(--notice-bottom,0px)+1rem)] z-[1500] flex justify-center px-4',
         fixed ? 'fixed' : 'absolute',
       )}
     >
