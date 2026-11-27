@@ -125,11 +125,13 @@ function ComposeOnlyWindowView({ accounts, accountId, draftUid }: ComposeOnlyWin
   }
 
   // An update reload saves the message first. The address names its draft, so the window reloads
-  // into it; nothing is left for the mail screen to reopen.
+  // into it; nothing is left for the mail screen to reopen. A message filled from a mail link is saved
+  // even untouched: the link has already left the address.
   useSaveBeforeUpdate(async () => {
     const handle = composeHandle.current
     if (handle === null) return { saved: true, reopen: [] }
-    if (!(await handle.flush())) return { saved: false }
+    const untouched = mailtoValues !== undefined && handle.draftUid() === undefined
+    if (!(await handle.flush({ untouched }))) return { saved: false }
     followDraft()
     return { saved: true, reopen: [] }
   })

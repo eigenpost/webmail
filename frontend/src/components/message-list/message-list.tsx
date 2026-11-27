@@ -353,7 +353,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     const generation = listGeneration.current
     let cancelled = false
     void readFirstPage(accountId, folder, conversations ? 'conversations' : 'messages').then((cached) => {
-      if (cancelled || cached === null || cached.rows.length === 0) return
+      if (cancelled || cached === null) return
       listDispatch({ type: 'cachedPage', generation, rows: cached.rows, uidValidity: cached.uidValidity })
     })
     return () => {
@@ -2098,6 +2098,7 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         hasMore={list.pages.hasMore}
         loading={(grouped ? convLoading : loading) || list.pages.loading}
         error={list.pages.error}
+        fromCache={list.fromCache}
         onLoadMore={handleLoadMore}
         onRetry={handleRetry}
         hasActiveSearch={hasActiveSearch}
