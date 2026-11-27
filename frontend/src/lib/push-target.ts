@@ -2,12 +2,12 @@
 // IndexedDB because the worker may open a new window that can't receive a message yet. Only APIs that
 // workers and pages share are used here, so both builds check this one file.
 
-/** A message to open, as the push carries it. */
+/** What a tapped notification opens: one message, or a folder when several arrived at once. */
 export interface PushTarget {
   accountId: string
   folder: string
-  uid: number
-  uidValidity: number
+  uid?: number
+  uidValidity?: number
 }
 
 const DATABASE = 'imapio-push'
@@ -32,8 +32,8 @@ export function isPushTarget(value: unknown): value is PushTarget {
   return (
     typeof target.accountId === 'string' &&
     typeof target.folder === 'string' &&
-    typeof target.uid === 'number' &&
-    typeof target.uidValidity === 'number'
+    (target.uid === undefined || typeof target.uid === 'number') &&
+    (target.uidValidity === undefined || typeof target.uidValidity === 'number')
   )
 }
 

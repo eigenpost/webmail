@@ -19,6 +19,7 @@ const foldersState = vi.hoisted(() => ({
 vi.mock('@/hooks/use-accounts', () => ({
   useAccounts: () => ({ data: accountsState.data, error: accountsState.error, loading: false, refetch: accountsState.refetch }),
 }))
+vi.mock('@/context/notify-context', () => ({ useNotify: () => vi.fn() }))
 vi.mock('@/hooks/use-folders', () => ({
   useFolders: (accountId: string) => {
     const entry = foldersState.byAccount[accountId]

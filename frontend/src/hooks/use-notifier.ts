@@ -32,6 +32,7 @@ import { folderDisplayName, folderRole } from '@/lib/folder-role'
 import { readFolders } from '@/lib/mail-cache/store'
 import { currentMailOpener, type MailTarget } from '@/lib/mail-opener'
 import { mailPath } from '@/lib/mail-route'
+import { usePushDevice } from '@/lib/push'
 import { decodeEncodedWords } from '@/lib/mime'
 import { rememberAccount } from '@/lib/tab-account'
 import { notificationPermission, takeLegacySetting } from '@/lib/notification-permission'
@@ -204,6 +205,9 @@ export function useNotifier(userId: string): void {
   // The browser's permission only gates system notifications: banners and the count need none.
   const active = enabled
   const notify = useNotify()
+  // With push on, the device's notifications come from the server; showing them here as well would
+  // double each one.
+  const pushOn = usePushDevice().state === 'on'
   const { data: accounts, refetch: refetchAccounts } = useAccounts()
   const [tab] = useState(newTabId)
   const [lockHeld, setLockHeld] = useState(false)
@@ -256,6 +260,7 @@ export function useNotifier(userId: string): void {
     refetchAccounts,
     preferences,
     notify,
+    pushOn,
   })
   useEffect(() => {
     latest.current = {
@@ -268,6 +273,7 @@ export function useNotifier(userId: string): void {
       refetchAccounts,
       preferences,
       notify,
+      pushOn,
     }
   })
 
@@ -409,12 +415,29 @@ export function useNotifier(userId: string): void {
 
   /** A system notification; false when the browser wouldn't show it. */
   const showSystem = useCallback(
-    ({ title, body, tag, target }: Shown): boolean => {
+    async ({ title, body, tag, target }: Shown): Promise<boolean> => {
+      // Through the worker when there is one: some browsers (Chrome on Android) show nothing else. Its
+      // click then goes through the worker, which hands `open` back to the app.
+      const registration =
+        'serviceWorker' in navigator
+          ? await navigator.serviceWorker.getRegistration().catch((err: unknown) => {
+              console.warn('Finding the service worker failed', err)
+              return undefined
+            })
+          : undefined
+      if (registration) {
+        try {
+          await registration.showNotification(title, { body: body || undefined, tag, data: { open: target } })
+          return true
+        } catch (err) {
+          console.warn('Showing a new-mail notification failed', err)
+          return false
+        }
+      }
       let notification: Notification
       try {
         notification = new Notification(title, { body: body || undefined, tag })
       } catch (err) {
-        // Some browsers (Chrome on Android) only show notifications from a service worker.
         console.warn('Showing a new-mail notification failed', err)
         return false
       }
@@ -430,7 +453,7 @@ export function useNotifier(userId: string): void {
 
   const showArrived = useCallback(
     (arrived: Arrived) => {
-      const { accounts: known, refetchAccounts: refetch, preferences: prefs } = latest.current
+      const { accounts: known, refetchAccounts: refetch, preferences: prefs, pushOn: pushed } = latest.current
       const wantSystem = preferenceOf(prefs, 'notifySystem')
       const wantBanner = preferenceOf(prefs, 'notifyBanner')
       // Neither: only the tab's count, which the counts already keep.
@@ -439,19 +462,18 @@ export function useNotifier(userId: string): void {
       if (arrived.messages.some((m) => !known?.some((a) => a.id === m.accountId))) refetch()
       // Judged now, as the mail arrives; a banner goes wherever the person is once it's ready.
       const looking = document.hasFocus() || focusedElsewhere.current.size > 0
-      const system = !looking && notificationPermission() === 'granted'
-      void notificationFor(arrived, detail, known).then(
-        (shown) => {
+      const system = !looking && !pushed && notificationPermission() === 'granted'
+      notificationFor(arrived, detail, known)
+        .then(async (shown) => {
           let shownAny = false
           if (wantBanner) {
             routeBanners([bannerFor(shown)])
             shownAny = true
           }
-          if (wantSystem && system && showSystem(shown)) shownAny = true
+          if (wantSystem && system && (await showSystem(shown))) shownAny = true
           if (shownAny && latest.current.sound) playChime()
-        },
-        (err: unknown) => console.warn('Showing new mail failed', err),
-      )
+        })
+        .catch((err: unknown) => console.warn('Showing new mail failed', err))
     },
     [routeBanners, showSystem],
   )

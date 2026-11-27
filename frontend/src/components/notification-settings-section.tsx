@@ -1,5 +1,6 @@
 /**
- * Settings → Notifications. On or off, then, for every account alike, how new mail shows, what it
+ * Settings → Notifications. First whether this device gets pushes from the server while Imapio is
+ * closed; then on or off, then, for every account alike, how new mail shows, what it
  * names and the sound; then each account's folders whose new mail notifies. All of it follows the
  * person to every device.
  *
@@ -20,13 +21,18 @@ import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import { Label } from '@/components/ui/label'
 import { Skeleton } from '@/components/ui/skeleton'
+import { Switch } from '@/components/ui/switch'
+import { UnavailableIf } from '@/components/unavailable'
+import { useNotify } from '@/context/notify-context'
 import { usePreferences } from '@/context/preferences-context'
 import { useAccounts } from '@/hooks/use-accounts'
 import { useFolders } from '@/hooks/use-folders'
+import { ApiError } from '@/lib/api'
 import type { AccountListItem, Folder } from '@/lib/api-types'
 import { folderDisplayName, folderRole, sortFolders } from '@/lib/folder-role'
 import { requestNotificationPermission, useNotificationPermission } from '@/lib/notification-permission'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
+import { usePushDevice } from '@/lib/push'
 import { useT } from '@/i18n'
 import { folderOrderOf, notifyFoldersOf, preferenceOf } from '@/lib/preferences'
 
@@ -84,6 +90,7 @@ export function NotificationSettingsSection() {
   return (
     <div className="flex max-w-xl flex-col gap-8">
       <h2 className="text-lg font-semibold">{t('settings.section.notifications')}</h2>
+      <DevicePush />
       <ChoiceGroup
         label={t('settings.notifications.newMail.label')}
         description={t('settings.notifications.newMail.description', { brand: brand.name })}
@@ -161,6 +168,49 @@ export function NotificationSettingsSection() {
           ))}
         </section>
       )}
+    </div>
+  )
+}
+
+/** "Notify on this device": push from the server, which also reaches a closed app. */
+function DevicePush() {
+  const t = useT()
+  const id = useId()
+  const notify = useNotify()
+  const { state, reason, busy, turnOn, turnOff } = usePushDevice()
+  const unavailable = state === 'unavailable'
+
+  function change(on: boolean) {
+    // A refused permission needs no message: the switch turns unavailable with the reason.
+    const work = on ? turnOn() : turnOff()
+    work.catch((err: unknown) => {
+      console.warn('Changing push on this device failed', err)
+      const fallback = on ? t('settings.notifications.device.notTurnedOn') : t('settings.notifications.device.notTurnedOff')
+      notify({ tone: 'danger', text: err instanceof ApiError && err.message ? err.message : fallback })
+    })
+  }
+
+  return (
+    <div className="flex flex-col gap-1">
+      <div className="flex min-h-8 items-center gap-2 text-sm pointer-coarse:min-h-11">
+        <UnavailableIf reason={unavailable ? reason : undefined}>
+          <Switch
+            id={`${id}-device`}
+            checked={state === 'on'}
+            // Without a reason the first check is still running.
+            disabled={busy || (unavailable && reason === undefined)}
+            onCheckedChange={(on) => {
+              if (!unavailable) change(on)
+            }}
+          />
+        </UnavailableIf>
+        <Label htmlFor={`${id}-device`} className="font-normal">
+          {t('settings.notifications.device.label')}
+        </Label>
+      </div>
+      {/* Written out as well as in the tooltip: touch screens, where this matters most (an iPhone
+          before installing), never show tooltips. */}
+      {unavailable && reason !== undefined && <p className="text-xs text-muted-foreground">{reason}</p>}
     </div>
   )
 }

@@ -44,5 +44,7 @@ export function mustAlwaysShow(userAgent: string): boolean {
 
 /** The page a tap opens when no window is open: the message, or the mail when several arrived. */
 export function openPath(target: PushTarget | null): string {
-  return target ? `/mail/${encodeURIComponent(target.folder)}/${target.uid}` : '/mail'
+  if (!target) return '/mail'
+  const folder = `/mail/${encodeURIComponent(target.folder)}`
+  return target.uid === undefined ? folder : `${folder}/${target.uid}`
 }
