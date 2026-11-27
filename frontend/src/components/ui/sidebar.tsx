@@ -178,12 +178,15 @@ function Sidebar({
   if (isMobile) {
     return (
       <Sheet open={openMobile} onOpenChange={setOpenMobile} {...props}>
+        {/* Its height is spelled out rather than `h-app`: class merging doesn't know `h-app` is a height,
+            so the sheet's own `h-full` stayed and, pushed down by the connection banner, the sidebar's
+            foot ran off the screen. */}
         <SheetContent
           dir={dir}
           data-sidebar="sidebar"
           data-slot="sidebar"
           data-mobile="true"
-          className="bg-sidebar p-0 text-sidebar-foreground data-[side=start]:top-(--app-top-offset) data-[side=start]:h-app data-[side=start]:w-(--sidebar-width) data-[side=start]:sm:max-w-none data-[side=end]:top-(--app-top-offset) data-[side=end]:h-app data-[side=end]:w-(--sidebar-width) data-[side=end]:sm:max-w-none [&>button]:hidden"
+          className="bg-sidebar p-0 text-sidebar-foreground data-[side=start]:top-(--app-top-offset) data-[side=start]:h-[calc(100svh-var(--app-top-offset))] data-[side=start]:w-(--sidebar-width) data-[side=start]:sm:max-w-none data-[side=end]:top-(--app-top-offset) data-[side=end]:h-[calc(100svh-var(--app-top-offset))] data-[side=end]:w-(--sidebar-width) data-[side=end]:sm:max-w-none [&>button]:hidden"
           style={
             {
               "--sidebar-width": SIDEBAR_WIDTH_MOBILE,
