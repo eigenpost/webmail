@@ -70,8 +70,16 @@ function drawBadge(image: HTMLImageElement, total: number): string | null {
 // Only the latest call may set the icon: an older one's image can load after it.
 let generation = 0
 
+/** The installed app's icon carries the same number, where the system shows badges. */
+function showAppBadge(total: number): void {
+  if (!('setAppBadge' in navigator) || !('clearAppBadge' in navigator)) return
+  const done = total > 0 ? navigator.setAppBadge(total) : navigator.clearAppBadge()
+  done.catch((err: unknown) => console.warn('App badge skipped', err))
+}
+
 export function showTabTotal(total: number): void {
   document.title = tabTitle(total)
+  showAppBadge(total)
   const link = iconLink()
   if (!link) return
   const base = baseIcon()
