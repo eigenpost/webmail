@@ -1,13 +1,14 @@
 /**
  * `useAccounts` fetches the caller's own Mail Account list via `listAccounts` from
- * `@/lib/api`, mirroring `use-folders.ts`'s fetch-on-mount + `refetch()` shape exactly.
- * Per SC-004, this hook never caches stale data across renders — each
- * mount/`refetch()` call issues a fresh live request.
+ * `@/lib/api`, mirroring `use-folders.ts`'s fetch-on-mount + `refetch()` shape.
+ * Each mount/`refetch()` call issues a fresh live request. Until a list has loaded, the
+ * local cache's copy paints first, so the account list shows while Imapio can't answer.
  */
-import { useCallback, useEffect, useState } from 'react'
+import { useCallback, useEffect, useRef, useState } from 'react'
 import { listAccounts } from '@/lib/api'
 import type { AccountListItem } from '@/lib/api-types'
 import { ApiError } from '@/lib/api'
+import { readAccounts, saveAccounts } from '@/lib/mail-cache/store'
 
 export interface UseAccountsResult {
   data: AccountListItem[] | null
@@ -30,6 +31,8 @@ export function useAccounts(): UseAccountsResult {
   const [error, setError] = useState<ApiError | Error | null>(null)
   const [loading, setLoading] = useState<boolean>(true)
   const [version, setVersion] = useState<number>(0)
+  // Something (live or cached) is on screen: a later failure keeps it, and the cache isn't read again.
+  const loadedRef = useRef(false)
 
   const refetch = useCallback(() => {
     setVersion((v) => v + 1)
@@ -44,19 +47,33 @@ export function useAccounts(): UseAccountsResult {
 
   useEffect(() => {
     let cancelled = false
+    let answered = false
     setLoading(true)
     setError(null)
+
+    if (!loadedRef.current) {
+      void readAccounts().then((cached) => {
+        if (cancelled || answered || cached === null) return
+        loadedRef.current = true
+        setData(cached)
+        setLoading(false)
+      })
+    }
 
     listAccounts()
       .then((accounts) => {
         if (cancelled) return
+        answered = true
+        loadedRef.current = true
+        void saveAccounts(accounts)
         setData(accounts)
         setError(null)
         setLoading(false)
       })
       .catch((err: unknown) => {
         if (cancelled) return
-        setData(null)
+        answered = true
+        if (!loadedRef.current) setData(null)
         setError(err instanceof Error ? err : new Error(String(err)))
         setLoading(false)
       })

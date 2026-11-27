@@ -11,6 +11,7 @@ import { Switch } from '@/components/ui/switch'
 import { usePreferences } from '@/context/preferences-context'
 import { keepsMail, setKeepsMail } from '@/lib/mail-cache/db'
 import { cacheSize, emptyCache } from '@/lib/mail-cache/store'
+import { clearOfflineSession } from '@/lib/offline-session'
 import { formatBytes } from '@/lib/mime'
 import { MARK_READ_SECONDS, preferenceOf } from '@/lib/preferences'
 import { choice, ON_OFF, type Choice } from '@/lib/preference-choices'
@@ -163,6 +164,8 @@ function OfflineStorageSetting() {
 
   async function changeKeep(on: boolean) {
     setKeep(on)
+    // Nothing kept means nothing to open offline with, so the signed-in record goes too.
+    if (!on) clearOfflineSession()
     await setKeepsMail(on)
     setSize(await cacheSize())
   }
