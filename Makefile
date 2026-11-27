@@ -1,7 +1,7 @@
 GO_CACHES = docker volume create imapio-go-mod >/dev/null && docker volume create imapio-go-build >/dev/null
 
 .PHONY: hooks up down db-down logs seed new-mail dev-backend dev-frontend build build-backend build-frontend \
-        test test-backend test-frontend test-integration test-providers check-refs scan-history lint lint-backend lint-frontend \
+        test test-backend test-frontend test-integration test-providers check-refs scan-history keys-init keys-add keys-rotate keys-retire lint lint-backend lint-frontend \
         access domain-add domain-remove allow block unlist invite invites invite-resend invite-cancel setup-stalwart
 
 DB       = docker compose -f database/compose.yaml
@@ -64,10 +64,14 @@ ifeq ($(PROD),1)
 PROD_COMPOSE = docker compose -f compose.prod.yaml --env-file .env.prod
 CONFIG_CMD = $(PROD_COMPOSE) run --rm config
 INVITE_CMD = $(PROD_COMPOSE) run --rm invite
+KEYS_CMD   = $(PROD_COMPOSE) run --rm keys
+KEYSET     = /etc/imapio-keys/keyset.json
 RESTART    = $(PROD_COMPOSE) restart backend
 else
 CONFIG_CMD = $(BACKEND) exec -T backend go run ./cmd/server config
 INVITE_CMD = $(BACKEND) exec -T backend go run ./cmd/server
+KEYS_CMD   = $(BACKEND) exec -T backend go run ./cmd/server keys
+KEYSET     = /run/imapio-keys/keyset.json
 RESTART    = $(BACKEND) restart backend
 endif
 
@@ -113,6 +117,19 @@ invites:
 invite-resend invite-cancel:
 	$(call need,ID,the id from make invites)
 	$(INVITE_CMD) $@ '$(ID)'
+
+# --- Keys that seal stored passwords (docs/deploy.md, Keys). PROD=1 for production ---
+# make keys-init    make keys-add    make keys-rotate    make keys-retire ID=...
+
+keys-init:
+	$(KEYS_CMD) init --out $(KEYSET)
+
+keys-add keys-rotate:
+	$(KEYS_CMD) $(subst keys-,,$@)
+
+keys-retire:
+	$(call need,ID,the old key's id from make keys-init or keys-add)
+	$(KEYS_CMD) retire '$(ID)'
 
 # --- Without Docker (needs Go, Node, Postgres; backend reads backend/.env) ---
 

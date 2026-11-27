@@ -29,6 +29,8 @@ frontend/.vite/
 /config/
 # Secrets the dev stacks hand each other, such as the dev Stalwart's key.
 /.dev/
+# Production's keyset: the keys that seal stored passwords (docs/deploy.md, Keys).
+/keys/
 
 # --- Editor / OS ---
 .vscode/*
