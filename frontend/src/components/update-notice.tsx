@@ -2,7 +2,7 @@
  * Offers a newer version once it has installed. It never reloads by itself: the person picks the
  * moment, and Reload saves every open compose first so nothing being written is lost.
  */
-import { useEffect } from 'react'
+import { useEffect, useState } from 'react'
 import { useNotify } from '@/context/notify-context'
 import { useT } from '@/i18n'
 import { applyUpdate, useWaitingUpdate } from '@/lib/sw-register'
@@ -12,6 +12,17 @@ export function UpdateNotice() {
   const waiting = useWaitingUpdate()
   const notify = useNotify()
   const t = useT()
+  // Another bottom message can replace the offer; coming back to the tab offers it again.
+  const [round, setRound] = useState(0)
+
+  useEffect(() => {
+    if (!waiting) return
+    const again = () => {
+      if (document.visibilityState === 'visible') setRound((n) => n + 1)
+    }
+    document.addEventListener('visibilitychange', again)
+    return () => document.removeEventListener('visibilitychange', again)
+  }, [waiting])
 
   useEffect(() => {
     if (!waiting) return
@@ -27,7 +38,7 @@ export function UpdateNotice() {
       applyUpdate()
     }
     return notify({ tone: 'neutral', text: t('notices.update.available'), persistent: true, action: reloadAction })
-  }, [waiting, notify, t])
+  }, [waiting, notify, t, round])
 
   return null
 }
