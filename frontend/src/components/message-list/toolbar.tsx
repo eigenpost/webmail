@@ -18,7 +18,7 @@ import {
   Undo2Icon,
   XIcon,
 } from 'lucide-react'
-import type { Folder, SearchScope, SpecialFolders } from '@/lib/api-types'
+import type { Folder, SearchFilters, SearchScope, SpecialFolders } from '@/lib/api-types'
 import { Button } from '@/components/ui/button'
 import { Checkbox } from '@/components/ui/checkbox'
 import {
@@ -37,6 +37,9 @@ import { Tooltip, TooltipContent, TooltipTrigger } from '@/components/ui/tooltip
 import { useOfflineReason } from '@/context/connection-context'
 import { useT } from '@/i18n'
 import { formatCount, formatMessages } from '@/lib/format-count'
+import { hasFilters } from '@/lib/mail-route'
+import { FilterChips } from './filter-chips'
+import { FilterPanel } from './filter-panel'
 import { displayFolderName } from './helpers'
 import { ToolbarIconButton } from '@/components/pane-toolbar'
 import { Unavailable, UnavailableIf, UnavailableMenuItem } from '@/components/unavailable'
@@ -357,6 +360,9 @@ export interface MessageListHeaderProps {
   trimmedSearchQuery: string
   searchScope: SearchScope
   setSearchScope: (scope: SearchScope) => void
+  /** The filters on, from the address; `undefined` when none. */
+  searchFilters?: SearchFilters
+  setSearchFilters: (next: SearchFilters | undefined) => void
   /** Banners about this folder or account, between the bar and the search. */
   notices?: ReactNode
 }
@@ -378,6 +384,8 @@ export function MessageListHeader({
   trimmedSearchQuery,
   searchScope,
   setSearchScope,
+  searchFilters,
+  setSearchFilters,
   notices,
 }: MessageListHeaderProps) {
   const t = useT()
@@ -449,43 +457,47 @@ export function MessageListHeader({
       {notices}
       {/* Below the bar, at the same height as the open message's subject. */}
       <div className="flex flex-col gap-2 px-3 pt-3 pb-2 compact:gap-1.5 compact:pb-1.5">
-        <div className="relative">
-          <SearchIcon className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
-          {/* Offline it can't search, but stays reachable so focus finds the reason; a search
-              already shown can still be cleared. */}
-          <UnavailableIf reason={offlineReason}>
-            <Input
-              ref={searchInputRef}
-              type="search"
-              placeholder={t('list.toolbar.search')}
-              value={searchQuery}
-              readOnly={offlineReason !== undefined}
-              onChange={(event) => setSearchQuery(event.target.value)}
-              onKeyDown={(event) => {
-                if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
-                // Instead of the browser's own clearing of a search field.
-                event.preventDefault()
-                onSearchEscape()
-              }}
-              // Only our clear button: hide the browser's own.
-              className="pe-8 ps-8 pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:appearance-none"
-              aria-label={t('list.toolbar.search')}
-            />
-          </UnavailableIf>
-          {searchQuery !== '' && (
-            <Button
-              type="button"
-              variant="ghost"
-              size="icon-xs"
-              aria-label={t('list.toolbar.clearSearch')}
-              onClick={() => setSearchQuery('')}
-              className="absolute top-1/2 end-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:end-0"
-            >
-              <XIcon />
-            </Button>
-          )}
+        <div className="flex items-center gap-1">
+          <div className="relative min-w-0 flex-1">
+            <SearchIcon className="pointer-events-none absolute top-1/2 start-2.5 size-4 -translate-y-1/2 text-muted-foreground" />
+            {/* Offline it can't search, but stays reachable so focus finds the reason; a search
+                already shown can still be cleared. */}
+            <UnavailableIf reason={offlineReason}>
+              <Input
+                ref={searchInputRef}
+                type="search"
+                placeholder={t('list.toolbar.search')}
+                value={searchQuery}
+                readOnly={offlineReason !== undefined}
+                onChange={(event) => setSearchQuery(event.target.value)}
+                onKeyDown={(event) => {
+                  if (event.key !== 'Escape' || event.nativeEvent.isComposing || !onSearchEscape) return
+                  // Instead of the browser's own clearing of a search field.
+                  event.preventDefault()
+                  onSearchEscape()
+                }}
+                // Only our clear button: hide the browser's own.
+                className="pe-8 ps-8 pointer-coarse:pe-12 [&::-webkit-search-cancel-button]:appearance-none"
+                aria-label={t('list.toolbar.search')}
+              />
+            </UnavailableIf>
+            {searchQuery !== '' && (
+              <Button
+                type="button"
+                variant="ghost"
+                size="icon-xs"
+                aria-label={t('list.toolbar.clearSearch')}
+                onClick={() => setSearchQuery('')}
+                className="absolute top-1/2 end-1 -translate-y-1/2 text-muted-foreground hover:text-foreground pointer-coarse:end-0"
+              >
+                <XIcon />
+              </Button>
+            )}
+          </div>
+          <FilterPanel filters={searchFilters} onChange={setSearchFilters} unavailableReason={offlineReason} />
         </div>
-        {trimmedSearchQuery !== '' && (
+        <FilterChips filters={searchFilters} onChange={setSearchFilters} />
+        {(trimmedSearchQuery !== '' || hasFilters(searchFilters)) && (
           <div className="flex items-center gap-2">
             <Switch
               id="search-scope-toggle"

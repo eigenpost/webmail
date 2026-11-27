@@ -102,6 +102,11 @@ export interface MessageListBodyProps {
   searchResultsList: ListRow[]
   searchScope: SearchScope
   trimmedSearchQuery: string
+  /** Filters narrow the search: no results offer Clear. */
+  filtersActive?: boolean
+  onClearFilters?: () => void
+  /** Filters the server couldn't apply, which the results ignore. */
+  searchSkipped?: string[]
 
   selection: MessageSelection
   activeRowKey: string | null
@@ -166,6 +171,9 @@ export function MessageListBody({
   searchResultsList,
   searchScope,
   trimmedSearchQuery,
+  filtersActive = false,
+  onClearFilters,
+  searchSkipped = [],
   selection,
   activeRowKey,
   visibleKeys,
@@ -580,6 +588,9 @@ export function MessageListBody({
     )
   }
 
+  // Said once above the results (or the empty state) rather than failing the search.
+  const skippedLine = searchSkipped.length > 0 ? <p role="status">{t('list.body.filtersSkipped')}</p> : null
+
   let body: ReactNode
   if (folder === null) {
     body = <div className="p-3 text-sm text-muted-foreground">{t('list.body.selectFolder')}</div>
@@ -605,11 +616,22 @@ export function MessageListBody({
       )
     } else if (searchResultsList.length === 0) {
       body = (
-        <div className="p-3 text-sm text-muted-foreground">{t('list.body.noMatches', { query: trimmedSearchQuery })}</div>
+        <div className="flex flex-col items-start gap-2 p-3 text-sm text-muted-foreground">
+          {skippedLine}
+          {trimmedSearchQuery !== ''
+            ? t('list.body.noMatches', { query: trimmedSearchQuery })
+            : t('list.body.noMatchesFilters')}
+          {filtersActive && onClearFilters && (
+            <Button type="button" variant="outline" size="sm" aria-label={t('list.filters.clearAll')} onClick={onClearFilters}>
+              {t('list.filters.clear')}
+            </Button>
+          )}
+        </div>
       )
     } else {
       body = (
         <div className="flex flex-col">
+          {skippedLine && <div className="px-3 pt-1 pb-2 text-xs text-muted-foreground">{skippedLine}</div>}
           <ul className="flex flex-col" aria-label={t('list.body.searchResults')}>
             {searchResultsList.map((result) =>
               renderMessageRow(

@@ -74,7 +74,7 @@ import { accountAddress } from '@/lib/account-address'
 import { storeLastFolder } from '@/lib/last-folder'
 import { storeLastMailUrl } from '@/lib/last-mail-url'
 import { registerMailOpener, type MailOpener, type MailTarget } from '@/lib/mail-opener'
-import { mailPath, type MailRoute } from '@/lib/mail-route'
+import { mailPath, searchOf, withSearch, type MailRoute, type MailSearch } from '@/lib/mail-route'
 import { rememberAccount } from '@/lib/tab-account'
 import { takeReopenDrafts, useSaveBeforeUpdate } from '@/lib/update-drafts'
 import { rememberedUidValidity, rememberUidValidity } from '@/lib/opened-uidvalidity'
@@ -205,10 +205,16 @@ function MailboxView({
   // (spec 020 R9); the state below follows it. A message URL names the message's own
   // folder: opening an all-folders search result from another folder keeps the list on
   // the folder it was searched from.
-  const search = useMemo(() => ({ query: route.query, scope: route.scope }), [route.query, route.scope])
+  // Keyed by the address text, as the parsed filters are a new object on every render.
+  const filtersKey = withSearch('', { query: '', scope: 'folder', filters: route.filters })
+  const search = useMemo<MailSearch>(
+    () => ({ query: route.query, scope: route.scope, filters: searchOf(filtersKey).filters }),
+    [route.query, route.scope, filtersKey],
+  )
   const urlFolder = route.folder
   const urlUid = route.uid
-  const keepsListFolder = urlUid !== null && route.query.trim() !== '' && route.scope === 'all_folders'
+  const searching = route.query.trim() !== '' || filtersKey !== ''
+  const keepsListFolder = urlUid !== null && searching && route.scope === 'all_folders'
   const [selectedFolder, setSelectedFolder] = useState(urlFolder)
   if (selectedFolder !== urlFolder && !keepsListFolder) setSelectedFolder(urlFolder)
   // The start folder "last" opens this on the next visit, on this device.
@@ -638,7 +644,7 @@ function MailboxView({
   useWarmFolders(accountId, folders, conversationsOn)
   const listGroups =conversationsOn && folderGroupsConversations(selectedFolder, folders)
   const conversationPane =
-    route.query.trim() === ''
+    !searching
       ? listGroups
       : conversationsOn && folderGroupsConversations(selectedMessage?.folder ?? selectedFolder, folders)
   // Bumped on live changes to the open folder: the open conversation fetches its members again.

@@ -51,6 +51,7 @@ import type {
   MessageRef,
   MessageSummary,
   ScheduledItem,
+  SearchFilters,
   SearchScope,
 } from '@/lib/api-types'
 import { needingServer, useOfflineReason } from '@/context/connection-context'
@@ -64,7 +65,7 @@ import { useT } from '@/i18n'
 import { ConfirmDeleteDialog, ConfirmPermanentDeleteDialog, LargeBulkActionDialog } from './bulk-actions'
 import { DeleteAllDialog } from '@/components/delete-all-dialog'
 import { folderDisplayName, folderIgnoresReadState, folderRole, inboxFolderName, junkFolderName } from '@/lib/folder-role'
-import { searchOf, withSearch } from '@/lib/mail-route'
+import { hasFilters, searchOf, withSearch } from '@/lib/mail-route'
 import { openMessageWindow } from '@/lib/read-window'
 import { cancelPrefetch, prefetchFirstPage } from '@/lib/mail-cache/prefetch'
 import { dropFolderIfRenumbered, readFirstPage, saveFirstPage } from '@/lib/mail-cache/store'
@@ -283,11 +284,12 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   // an entry, editing or clearing it replaces the current one.
   const location = useLocation()
   const navigate = useNavigate()
-  const { query: searchQuery, scope: searchScope } = searchOf(location.search)
-  function setSearch(query: string, scope: SearchScope) {
-    const replace = searchQuery !== '' || query === ''
+  const { query: searchQuery, scope: searchScope, filters: searchFilters } = searchOf(location.search)
+  function setSearch(query: string, scope: SearchScope, filters: SearchFilters | undefined) {
+    const wasSearching = searchQuery !== '' || hasFilters(searchFilters)
+    const replace = wasSearching || (query === '' && !hasFilters(filters))
     navigate(
-      { pathname: location.pathname, search: withSearch(location.search, { query, scope }) },
+      { pathname: location.pathname, search: withSearch(location.search, { query, scope, filters }) },
       { replace, state: replace ? location.state : undefined },
     )
   }
@@ -381,10 +383,11 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
   const {
     hasActiveSearch,
     results: searchResultsData,
+    skipped: searchSkipped,
     error: searchError,
     loading: searchLoading,
     refetch: refetchSearch,
-  } = useMessageSearch(accountId, searchQuery, searchScope, folder)
+  } = useMessageSearch(accountId, searchQuery, searchScope, folder, undefined, searchFilters)
 
   // Each new set of search results is a fresh list: rows, selection and all.
   useEffect(() => {
@@ -400,11 +403,15 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
     setLastToggledKey(null)
   }
   function changeSearchQuery(value: string) {
-    setSearch(value, searchScope)
+    setSearch(value, searchScope, searchFilters)
     clearSelections()
   }
   function changeSearchScope(scope: SearchScope) {
-    setSearch(searchQuery, scope)
+    setSearch(searchQuery, scope, searchFilters)
+    clearSelections()
+  }
+  function changeSearchFilters(filters: SearchFilters | undefined) {
+    setSearch(searchQuery, searchScope, filters)
     clearSelections()
   }
 
@@ -2116,6 +2123,8 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
           trimmedSearchQuery={trimmedSearchQuery}
           searchScope={searchScope}
           setSearchScope={changeSearchScope}
+          searchFilters={searchFilters}
+          setSearchFilters={changeSearchFilters}
           notices={notices}
         />
       )}
@@ -2139,6 +2148,9 @@ export const MessageList = forwardRef<MessageListHandle, MessageListProps>(funct
         searchResultsList={searchResultsList}
         searchScope={searchScope}
         trimmedSearchQuery={trimmedSearchQuery}
+        filtersActive={hasFilters(searchFilters)}
+        onClearFilters={() => changeSearchFilters(undefined)}
+        searchSkipped={searchSkipped}
         selection={selection}
         activeRowKey={activeRowKey}
         visibleKeys={visibleKeys}
