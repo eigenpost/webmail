@@ -427,7 +427,9 @@ export function MessageView({
 
   if (uid === null || folder === null) {
     return (
-      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground">
+      // A phone never shows an empty reading pane: this only ever flashed behind the list while the
+      // message slid away on Back.
+      <div className="flex h-full flex-col items-center justify-center gap-3 p-6 text-muted-foreground max-md:hidden">
         <MailIcon aria-hidden className="size-9" strokeWidth={1.5} />
         <p className="text-sm">{t('reading.message.noneSelected')}</p>
       </div>
