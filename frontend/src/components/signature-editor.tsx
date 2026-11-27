@@ -1,5 +1,5 @@
 /**
- * One signature in Settings → Signatures (specs/021 US4, research R7): a name and the
+ * One signature in Settings → Signatures: a name and the
  * compose editor's formatting plus pictures, saved with Save. At most 512 KiB of HTML,
  * pictures included (bytes, as the backend counts them).
  */

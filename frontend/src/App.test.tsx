@@ -464,7 +464,7 @@ function makeSession(): SessionContextValue {
   }
 }
 
-/** The current URL's path and query (spec 020 R9: the mailbox state lives in it). */
+/** The current URL's path and query (the mailbox state lives in it). */
 const currentUrl = () => window.location.pathname + window.location.search
 
 // The viewport: desktop (1280 px) unless a test sets another width.
@@ -487,7 +487,7 @@ beforeEach(() => {
   listRowAction = vi.fn<MessageListHandle['rowAction']>(() => false)
   listUndo = vi.fn()
   viewHandle = makeViewHandle()
-  // Plain-text compose, as before spec 021; formatted compose is tested after approval.
+  // Plain-text compose; formatted compose is tested after approval.
   window.localStorage.removeItem('imapio-preferences')
   savePreferences({ composeFormat: 'plain' })
   window.localStorage.removeItem('imapio-last-folder')
@@ -566,7 +566,7 @@ describe('App connection banner', () => {
   }
   const liveHandlers = () => vi.mocked(useLiveFolder).mock.calls.filter(([id]) => id === 'acct-1').at(-1)?.[2]
 
-  it('a live count in the open folder updates its total (specs/023)', async () => {
+  it('a live count in the open folder updates its total', async () => {
     const setFolderCounts = vi.fn()
     vi.mocked(useFolders).mockReturnValue({ ...vi.mocked(useFolders)(''), setFolderCounts })
     window.history.pushState({}, '', '/mail/Work')
@@ -743,7 +743,7 @@ describe('App compose draft guard', () => {
   })
 })
 
-describe('App account addresses (018 T010)', () => {
+describe('App account addresses', () => {
   beforeEach(() => {
     vi.mocked(useAccounts).mockReturnValue({
       data: [
@@ -818,7 +818,7 @@ describe('App reading-pane actions', () => {
   })
 })
 
-describe('App position label (019 R19)', () => {
+describe('App position label', () => {
   function foldersWith(data: Folder[] | null) {
     return { ...vi.mocked(useFolders)(''), data }
   }
@@ -1083,7 +1083,7 @@ describe('App account switch', () => {
   })
 })
 
-describe('App opens search results in their own folder (012 US1, F1)', () => {
+describe('App opens search results in their own folder', () => {
   function unread(uid: number, subject: string): MessageSummary {
     return { ...makeMessage(uid), flags: [], envelope: { ...makeMessage(uid).envelope, subject } }
   }
@@ -1190,7 +1190,7 @@ describe('App opens search results in their own folder (012 US1, F1)', () => {
   })
 })
 
-describe('App sends the open message\'s uidValidity (012 US4)', () => {
+describe('App sends the open message\'s uidValidity', () => {
   function unread(uid: number): MessageSummary {
     return { ...makeMessage(uid), flags: [] }
   }
@@ -1264,7 +1264,7 @@ describe('App sends the open message\'s uidValidity (012 US4)', () => {
   })
 })
 
-describe('App one pane below 1024 (015 US1)', () => {
+describe('App one pane below 1024', () => {
   /** The router's state in the current history entry. */
   const paneState = () => (window.history.state as { usr?: unknown } | null)?.usr ?? null
   const listPane = (folder = 'INBOX') => screen.getByRole('list', { name: `List ${folder}` }).closest('section')
@@ -1417,7 +1417,7 @@ describe('App one pane below 1024 (015 US1)', () => {
 
 })
 
-describe('App tablet, 768 to 1023 (015 US3)', () => {
+describe('App tablet, 768 to 1023', () => {
   const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
   const mainPane = () => document.querySelector('main main')
 
@@ -1475,7 +1475,7 @@ describe('App tablet, 768 to 1023 (015 US3)', () => {
   })
 })
 
-describe('App floating Compose (spec 019 R8)', () => {
+describe('App floating Compose', () => {
   const fab = () => screen.queryByRole('button', { name: 'Compose' })
 
   it('floats over the phone list and opens compose', async () => {
@@ -1507,7 +1507,7 @@ describe('App floating Compose (spec 019 R8)', () => {
   })
 })
 
-describe('App auto-reply line (specs/023)', () => {
+describe('App auto-reply line', () => {
   it('Dismiss moves focus to Search mail', async () => {
     prefs.autoReply = { available: true, dates: true, on: true, ended: false, scheduled: false, subject: 'Away', body: 'Back', days: 7 }
     try {
@@ -1523,7 +1523,7 @@ describe('App auto-reply line (specs/023)', () => {
   })
 })
 
-describe('App review follow-up (spec 019 R12, R13, R15)', () => {
+describe('App review follow-up', () => {
   const listPane = () => screen.getByRole('list', { name: 'List INBOX' }).closest('section')
 
   it('a ticked row in the list hides the open message’s actions; unticking brings them back', async () => {
@@ -1573,7 +1573,7 @@ function press(key: string, init: Partial<KeyboardEventInit> = {}) {
   fireEvent.keyDown(document.body, { key, ...init })
 }
 
-describe('App shortcuts (spec 020 R13)', () => {
+describe('App shortcuts', () => {
   const openArticle = () => screen.queryByRole('article')
 
   it('J with nothing open opens the first message and pushes its URL', async () => {
@@ -1697,7 +1697,7 @@ describe('App shortcuts (spec 020 R13)', () => {
     expect(listRowAction).toHaveBeenCalledWith('toggleSelect', { folder: 'INBOX', uid: 2 })
   })
 
-  it('! acts on the open message, else the focused row (specs/023)', async () => {
+  it('! acts on the open message, else the focused row', async () => {
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
 
@@ -1885,7 +1885,7 @@ describe('App shortcuts (spec 020 R13)', () => {
   })
 })
 
-describe('App URLs (spec 020 R9)', () => {
+describe('App URLs', () => {
   it('/ goes to the active account’s INBOX', async () => {
     render(<App />)
     await screen.findByRole('list', { name: 'List INBOX' })
@@ -2150,7 +2150,7 @@ describe('App tab account', () => {
   })
 })
 
-describe('App options (spec 020 R11)', () => {
+describe('App options', () => {
   function unreadInbox() {
     vi.mocked(setMessageFlags).mockReset().mockResolvedValue(undefined)
     messages.forEach((message) => {
@@ -2374,7 +2374,7 @@ describe('App options (spec 020 R11)', () => {
   })
 })
 
-describe('App review follow-up (spec 020 R14)', () => {
+describe('App review follow-up', () => {
   describe('J and K before the rows arrive', () => {
     it.each(['loading', 'stale'] as const)(
       'J pressed while a new folder is %s waits and opens its first message once',
@@ -2598,7 +2598,7 @@ describe('App review follow-up (spec 020 R14)', () => {
   })
 })
 
-describe('App compose tiles (spec 021 R9)', () => {
+describe('App compose tiles', () => {
   async function openNew(subject: string) {
     fireEvent.click(screen.getByRole('button', { name: 'New message' }))
     const subjects = screen.getAllByLabelText('Subject')
@@ -2688,7 +2688,7 @@ describe('App compose tiles (spec 021 R9)', () => {
   })
 })
 
-describe('App conversations (specs/022)', () => {
+describe('App conversations', () => {
   const folder = (name: string, attributes: string[] = []): Folder => ({
     name,
     delimiter: '/',

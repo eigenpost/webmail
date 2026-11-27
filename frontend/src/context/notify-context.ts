@@ -1,6 +1,5 @@
 /**
- * The one bottom message (spec 014 FR-001..FR-004, contracts/notices.md "API",
- * data-model.md "Notice slot"). `NotifyProvider` (components/notice-host.tsx) holds the
+ * The one bottom message. `NotifyProvider` (components/notice-host.tsx) holds the
  * slot; components report a result with `useNotify()`.
  */
 import { createContext, useContext } from 'react'

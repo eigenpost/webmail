@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { htmlToText, SIGNATURE_CLASS } from '@/lib/html-to-text'
 
-// specs/021-rich-compose/contracts/ui.md "HTML → plain text vectors", verbatim.
+// The contract's HTML → plain text vectors, verbatim.
 describe('htmlToText (contract vectors)', () => {
   it.each([
     ['<p>Hi</p><p>Bye</p>', 'Hi\n\nBye'],

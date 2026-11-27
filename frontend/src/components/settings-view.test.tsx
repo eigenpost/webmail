@@ -141,7 +141,7 @@ describe('SettingsView', () => {
   })
 })
 
-describe('SettingsView section tabs below 768 px (R14)', () => {
+describe('SettingsView section tabs below 768 px', () => {
   beforeEach(() => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
   })
@@ -196,7 +196,7 @@ function renderAt(path: string) {
   )
 }
 
-describe('SettingsView routes (specs/020 R9, contracts/ui.md "Routes")', () => {
+describe('SettingsView routes', () => {
   beforeEach(() => {
     mockedUseSession.mockReturnValue(makeSessionResult({}))
   })

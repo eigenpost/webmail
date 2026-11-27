@@ -9,7 +9,7 @@ export interface MessageListProps {
   /** The open message's row key (`rowKey(folder, uid)`), or `null`. */
   selectedKey: string | null
   /** The row opened: its `folder` is the one the message lives in (a search result's
-   * own, else the open folder, 012 US1), with that folder's `uidValidity`. */
+   * own, else the open folder), with that folder's `uidValidity`. */
   onSelectMessage: (row: ListRow) => void
   /** Reply, Reply all or Forward from a row's menu: the row has just been opened, and
    * compose starts once its message has loaded. */
@@ -46,7 +46,7 @@ export interface MessageListProps {
   onReadStateChanged?: (folder: string, uid: number, read: boolean) => void
   /** Live updates have been disconnected for a while: say the list may be stale. */
   liveReconnecting?: boolean
-  /** Shown first in the header (the phone's menu button, spec 015). */
+  /** Shown first in the header (the phone's menu button). */
   menuButton?: ReactNode
   /** Banners about this folder or account, shown under the list's bar. */
   notices?: ReactNode
@@ -106,9 +106,9 @@ export interface MessageListHandle {
     opened?: MessageSummary,
   ) => void
   /** Reloads the folder from its first page if that page failed and no rows are
-   * shown (the mail server came back, spec 013); otherwise does nothing. */
+   * shown (the mail server came back); otherwise does nothing. */
   reloadIfFailed: () => void
-  /** Focuses the search field (the `/` shortcut, spec 020 R6); nothing while no folder
+  /** Focuses the search field (the `/` shortcut); nothing while no folder
    * is shown. */
   focusSearch: () => void
   /** Opens the filters (Shift + F); nothing while no folder is shown or offline. */
@@ -169,7 +169,7 @@ export const LARGE_BULK_ACTION_THRESHOLD = 20
  * "select all visible" actually iterates. */
 export type MessageSelection = Map<string, BulkTarget>
 
-/** User Story 5's five bulk actions — each maps to one `BulkActionRequest` shape
+/** The five bulk actions — each maps to one `BulkActionRequest` shape
  * (`buildBulkRequest` in `helpers.ts`). `mark_read`/`mark_unread` and `flag`/`unflag`
  * are two pairs of `set_flags` requests rather than a single context-dependent toggle
  * (like the per-row Mark read/unread button uses) because a multi-message selection
@@ -259,7 +259,7 @@ export interface BulkUndoItem {
   inSearch: boolean
 }
 
-/** Undo state for a bulk move/delete (User Story 5) — a plural sibling of
+/** Undo state for a bulk move/delete — a plural sibling of
  * `PendingUndo` rather than a shared shape, since a bulk action can move messages that
  * span multiple source folders and multiple locally-rendered lists at once, none of
  * which the single-message case ever has to handle. */

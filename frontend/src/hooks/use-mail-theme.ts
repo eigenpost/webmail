@@ -1,6 +1,5 @@
 /**
- * The app's colours for HTML mail that sets none of its own, in dark mode (specs/022
- * research R6); `null` in light mode, where mail keeps its white page. The mail frame is
+ * The app's colours for HTML mail that sets none of its own, in dark mode; `null` in light mode, where mail keeps its white page. The mail frame is
  * sandboxed and can't read the app's CSS variables, so their values are passed in.
  */
 import { useMemo } from 'react'

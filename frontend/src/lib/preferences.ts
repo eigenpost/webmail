@@ -1,6 +1,6 @@
 /**
  * The person's preferences and this
- * device's copy of them (research R2). Pure rules plus the `localStorage` copy; the
+ * device's copy of them. Pure rules plus the `localStorage` copy; the
  * server sync lives in `context/preferences-provider.tsx`.
  */
 
@@ -289,7 +289,7 @@ export function languageOf(prefs: Preferences): string | null {
 
 /** Keep in sync with the pre-paint script, `frontend/public/theme-init.js`. */
 export const LOCAL_KEY = 'imapio-preferences'
-/** Before 020 the theme lived alone here. Read once into the copy, then removed. */
+/** Before preferences, the theme lived alone here. Read once into the copy, then removed. */
 export const LEGACY_THEME_KEY = 'imapio-theme'
 /** Fired in this tab after the copy is written (other tabs get `storage`). */
 export const PREFERENCES_EVENT = 'imapio:preferences-change'

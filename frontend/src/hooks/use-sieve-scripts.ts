@@ -3,8 +3,8 @@
  * status tracking. `sieve_not_configured` and `unsupported_extension` are surfaced as
  * their own distinct statuses (not a generic `'error'`) so a caller can distinguish
  * "this account has no Sieve" from "this account has Sieve but something failed" — per
- * plan.md's amendment constraint that `sieve_not_configured` is an entry-point-level
- * affordance, not a panel-level error.
+ * the rule that `sieve_not_configured` is an entry-point-level affordance, not a
+ * panel-level error.
  *
  * `save`/`activate`/`remove` each `refresh()` the list on success. On failure — notably
  * `script_rejected` — they reject with the `ApiError` for the caller to render inline,

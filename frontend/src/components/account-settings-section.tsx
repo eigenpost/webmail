@@ -1,14 +1,14 @@
 /**
  * `AccountSettingsSection` is the Accounts section of Settings (`settings-view.tsx`):
  * every account with its primary/active/needs-update badges, and Add account.
- * A row expands in place at `/settings/accounts/:accountId` (spec 020 R10; the sidebar's
+ * A row expands in place at `/settings/accounts/:accountId` (the sidebar's
  * account card links there, and the old `/accounts/:id` redirects there) to Switch to,
  * Change password, Connection details, Remove and the account's default signatures.
  *
  * Connection details only corrects what Imapio has saved for the account; it never touches the
  * mail server. Change password does, and only on the primary account, so it lives in Security.
  *
- * Removal: never for the primary account (FR-012; the backend also refuses with
+ * Removal: never for the primary account (the backend also refuses with
  * `primary_account_immutable`), and removing the active account switches to the
  * primary one. A failed removal goes to the bottom message.
  */

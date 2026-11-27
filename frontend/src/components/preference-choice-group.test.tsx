@@ -75,7 +75,7 @@ describe('PreferenceChoiceGroup', () => {
   })
 })
 
-describe('ChoiceGroup (R14)', () => {
+describe('ChoiceGroup', () => {
   afterEach(() => {
     vi.restoreAllMocks()
   })

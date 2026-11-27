@@ -1,7 +1,7 @@
 /**
- * Reply and forward rules (spec 018, research R3/R4, contracts/reply-forward.md): who a
+ * Reply and forward rules: who a
  * reply goes to, the Re:/Fwd: subject, the attribution line, the thread headers and the
- * forward header block. Pure functions over the 017 structure headers, which arrive
+ * forward header block. Pure functions over the structure's headers, which arrive
  * RFC 2047 decoded.
  */
 
@@ -133,7 +133,7 @@ function segmentAddress(segment: Segment): Address | null {
 
 /**
  * The mailboxes of an RFC 5322 address list (From, To, Cc, Reply-To). Quoted names may
- * contain commas; a group contributes its members. The 017 headers are already decoded,
+ * contain commas; a group contributes its members. The structure's headers are already decoded,
  * so an encoded name with a comma arrives unquoted ("Doe, Alice <alice@example.com>"):
  * a piece with no address is joined to the next one instead of dropped.
  */
@@ -192,7 +192,7 @@ function dedupe(addresses: Address[], exclude: Set<string>): Address[] {
 }
 
 /**
- * To and Cc for Reply or Reply All (research R3). Reply goes to every Reply-To address,
+ * To and Cc for Reply or Reply All. Reply goes to every Reply-To address,
  * else From; a reply to the user's own mail (From is one of `ownAddresses`) goes to the
  * original To. Reply All adds the original To + Cc (only Cc for the user's own mail) as
  * Cc. Own addresses never appear, and nobody appears twice (case-insensitive), except
@@ -221,7 +221,7 @@ export function replyRecipients(
 }
 
 // ---------------------------------------------------------------------------
-// Subjects (R4, contract vectors)
+// Subjects (contract vectors)
 
 // A prefix: the word, an optional bracketed counter ("Re[2]"), the colon.
 const prefix = (words: string) => new RegExp(`^(?:${words})\\s*(?:\\[\\d+\\])?\\s*:`, 'i')

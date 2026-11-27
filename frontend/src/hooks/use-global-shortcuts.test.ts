@@ -58,8 +58,8 @@ function called(h: Handlers): string[] {
     .map(([name]) => name)
 }
 
-describe('useGlobalShortcuts (spec 020 R13)', () => {
-  it('! is typed with Shift on most layouts and still runs onSpam (specs/023)', () => {
+describe('useGlobalShortcuts', () => {
+  it('! is typed with Shift on most layouts and still runs onSpam', () => {
     const h = handlers()
     mount(h)
 

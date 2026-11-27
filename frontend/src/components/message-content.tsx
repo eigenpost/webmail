@@ -137,7 +137,7 @@ function MailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {
 }
 
 /** The frame of a conversation card, as tall as its mail: a stack of cards
- * scrolls as one. Like 021's compose quote it has the app's origin but no scripts
+ * scrolls as one. Like compose's quote it has the app's origin but no scripts
  * (`allow-same-origin` without `allow-scripts`), so nothing in it runs and its height
  * can be read. */
 function FittedMailFrame({ srcDoc, dark }: { srcDoc: string; dark: boolean }) {

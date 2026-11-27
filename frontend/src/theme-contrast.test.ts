@@ -1,5 +1,5 @@
 /**
- * The contrast table of specs/019 contracts/ui.md, computed from the token values in
+ * The design's contrast table, computed from the token values in
  * index.css (both themes): WCAG 2 contrast from each oklch value's relative luminance.
  */
 import { describe, expect, it } from 'vitest'
@@ -65,7 +65,7 @@ function contrast(theme: Theme, foreground: string, background: string): number 
 const bothThemes: Theme[] = ['light', 'dark']
 const surfaces = ['--background', '--card', '--popover', '--muted', '--secondary', '--accent', '--sidebar']
 
-describe('theme contrast (specs/019 contracts/ui.md)', () => {
+describe('theme contrast', () => {
   describe.each(bothThemes)('%s', (theme) => {
     it.each(['--background', '--muted', '--sidebar'])('--muted-foreground on %s ≥ 4.5:1', (surface) => {
       expect(contrast(theme, '--muted-foreground', surface)).toBeGreaterThanOrEqual(4.5)
@@ -121,7 +121,7 @@ describe('theme contrast (specs/019 contracts/ui.md)', () => {
   })
 })
 
-describe('high contrast (specs/020 contracts/ui.md "High contrast")', () => {
+describe('high contrast', () => {
   it('raises only the muted text and border tokens', () => {
     expect(resolve('light-high', '--muted-foreground')).toBe('oklch(0.42 0 0)')
     expect(resolve('dark-high', '--muted-foreground')).toBe('oklch(0.8 0 0)')
@@ -135,7 +135,7 @@ describe('high contrast (specs/020 contracts/ui.md "High contrast")', () => {
     }
   })
 
-  // The table in contracts/ui.md (measured in T021).
+  // The high-contrast table, as measured.
   it.each<[Theme, string, string, number]>([
     ['light-high', '--muted-foreground', '--background', 8.46],
     ['light-high', '--muted-foreground', '--muted', 7.76],
@@ -172,7 +172,7 @@ describe('high contrast (specs/020 contracts/ui.md "High contrast")', () => {
   })
 })
 
-describe('reduced motion (specs/019 R16, 020 R11)', () => {
+describe('reduced motion', () => {
   it('turns every transition and animation off when the system or the preference asks for less motion', () => {
     const variantStart = css.indexOf('@custom-variant reduced-motion {')
     expect(variantStart).toBeGreaterThan(-1)

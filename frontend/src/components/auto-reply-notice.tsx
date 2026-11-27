@@ -1,7 +1,7 @@
 /**
- * The mail screen's "Auto-reply on" line (specs/023 FR-003, contracts/ui.md): shown at the top
+ * The mail screen's "Auto-reply on" line: shown at the top
  * of the list pane while the open account's auto-reply is on and not ended, with a way to its
- * settings. It is a setting the person chose, not a 014 condition, so it never goes in the top
+ * settings. It is a setting the person chose, not a connection condition, so it never goes in the top
  * banner.
  */
 import { useState } from 'react'

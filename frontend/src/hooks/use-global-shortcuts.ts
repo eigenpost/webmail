@@ -44,7 +44,7 @@ export interface GlobalShortcutHandlers {
 const TEXT_FIELD = 'input, textarea, select, [contenteditable]:not([contenteditable="false"]), [role="textbox"], [role="combobox"]'
 // Only overlays that are open: one animating closed (`data-closed`, `data-ending-style`)
 // or kept mounted while hidden no longer takes keys.
-// A desktop compose window (`aria-modal="false"`, specs/021) is not one: the mail behind
+// A desktop compose window (`aria-modal="false"`) is not one: the mail behind
 // it keeps its keys.
 const OPEN_OVERLAY = ['dialog', 'alertdialog', 'menu', 'listbox']
   .map((role) => `[role="${role}"]:not([aria-modal="false"]):not([data-closed]):not([data-ending-style]):not([hidden])`)

@@ -1,5 +1,5 @@
 /**
- * The formatted message editor (specs/021 research R1, contracts/ui.md "Editor"). Loaded
+ * The formatted message editor. Loaded
  * lazily with compose, so TipTap stays out of the main bundle. The schema is the safety
  * boundary: paste and drafts are parsed into paragraphs, line breaks, bold, italic,
  * underline, lists, quotes, http/https/mailto links and `data:` PNG/JPEG/GIF pictures, and
@@ -101,7 +101,7 @@ const PICTURE_MAX_WIDTH = 320
 /** A picture over this many bytes is refused. */
 const PICTURE_MAX_BYTES = 200 * 1024
 
-/** An embedded picture (specs/021 R7: signature logos). `cid` is the Content-ID a reopened
+/** An embedded picture (signature logos). `cid` is the Content-ID a reopened
  * draft sent it under, kept so the next save reuses that part. */
 const ImageNode = Node.create({
   name: 'image',
@@ -351,7 +351,7 @@ interface ToolbarProps {
 }
 
 /** Bold, italic and underline always; lists, quote, link and clear fold into More when
- * the compose is narrow (its own width, `@container`, 015). */
+ * the compose is narrow (its own width, `@container`). */
 function Toolbar({ editor, onLink, onPicture }: ToolbarProps) {
   const t = useT()
   // The modifier as the platform names it: the Mac's symbol, else the language's word for Ctrl.

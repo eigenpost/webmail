@@ -5,8 +5,7 @@
  * in session state. On success, transitions to `authenticated` (fetching the full
  * `SessionResponse` first, for the same reason documented in `login-form.tsx`'s
  * module doc comment — `LoginResult`'s `ok` case only carries `userId`). On failure,
- * shows one generic rejection message (FR-015 applies to the second factor too, per
- * auth-api.md) — never distinguishing "wrong code" from "expired token." An expired/
+ * shows one generic rejection message, as the password step does — never distinguishing "wrong code" from "expired token." An expired/
  * rejected pending token does not itself force a return to the login form (the
  * person may simply retry the code); `data-model.md`'s `two-factor-pending ->
  * unauthenticated` transition is left to `ProtectedRoute`'s "treat two-factor-pending
@@ -67,7 +66,7 @@ export function TwoFactorChallenge({ pendingLoginToken, onSignInCancelled }: Two
         setUnauthenticated()
         return
       }
-      // FR-015 (generic rejection): never distinguish a wrong code from an
+      // One generic rejection: never distinguish a wrong code from an
       // expired/invalid pending token.
       setErrorMessage(t('auth.twoFactor.rejected'))
     } finally {

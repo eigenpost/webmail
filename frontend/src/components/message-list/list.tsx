@@ -199,7 +199,7 @@ export function MessageListBody({
   const layoutMode = useLayoutMode()
   // The row drawn as open: J/K's held highlight, else the open message.
   const shownOpenKey = highlightKey ?? selectedKey
-  // Spec 020 R11: the Delete key follows the single-key shortcuts setting, and what a
+  // The Delete key follows the single-key shortcuts setting, and what a
   // row swipe does each way.
   const shortcuts = usePreference('shortcuts')
   const swipeLeftAction = usePreference('swipeLeft')
@@ -355,8 +355,8 @@ export function MessageListBody({
   }, [viewport])
 
   /** Roving navigation and the row's own keys, scoped to whichever row's open-message
-   * button has focus (`MessageRow`'s `onKeyDown`). ↑/↓/Home/End move focus only (spec
-   * 020 R13: Enter or a click opens); Shift + ↑/↓ ticks a range like Shift-click;
+   * button has focus (`MessageRow`'s `onKeyDown`). ↑/↓/Home/End move focus only
+   * (Enter or a click opens); Shift + ↑/↓ ticks a range like Shift-click;
    * Delete deletes the row. The single letters are global shortcuts (`App.tsx`), so
    * each key is handled once. A modifier (Ctrl/Alt/Meta) always falls through, so a
    * browser or OS shortcut is never shadowed. */

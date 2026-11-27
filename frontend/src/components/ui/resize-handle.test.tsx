@@ -1,4 +1,4 @@
-/** `ResizeHandle` (specs/020 R5, contracts/ui.md "Resize handles"): the WAI-ARIA window splitter. */
+/** `ResizeHandle`: the WAI-ARIA window splitter. */
 import { act, fireEvent, render, screen } from '@testing-library/react'
 import { useState } from 'react'
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest'

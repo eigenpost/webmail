@@ -1,11 +1,11 @@
 /**
  * `/login` route: renders `TwoFactorChallenge` while `session-context.tsx`'s state is
- * `two-factor-pending` (FR-006's second step), `LoginForm` otherwise — including
+ * `two-factor-pending` (sign-in's second step), `LoginForm` otherwise — including
  * while `authenticated` (a person navigating back to `/login` mid-session sees the
  * form rather than a blank screen; `ProtectedRoute` is what actually keeps them out
  * of protected content, not this screen).
  *
- * When the second step is cancelled server-side (429 `too_many_attempts`, spec 016),
+ * When the second step is cancelled server-side (429 `too_many_attempts`),
  * its message is carried back to the password step.
  */
 import { useState } from 'react'

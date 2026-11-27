@@ -15,7 +15,7 @@ import { useSession } from '@/hooks/use-session'
 import { useT } from '@/i18n'
 
 /** Neutral loading state shown while the session bootstrap call is in flight, per
- * research.md §2's "avoids a flash of unauthenticated content on page refresh." Kept
+ * so a refreshed page never flashes unauthenticated content. Kept
  * to a single centered mark rather than a layout-shaped skeleton: at this point the
  * destination (login, mailbox, settings) isn't known yet, so there's no real shape to
  * mimic. */

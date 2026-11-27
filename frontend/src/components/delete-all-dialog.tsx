@@ -1,6 +1,5 @@
 /**
- * `DeleteAllDialog` confirms and runs Delete all for one folder (specs/023 contracts/ui.md
- * "Delete all and Empty"): Empty in Trash and Spam (permanent), Delete all elsewhere (to
+ * `DeleteAllDialog` confirms and runs Delete all for one folder: Empty in Trash and Spam (permanent), Delete all elsewhere (to
  * Trash, or permanent when the account has none). The count is the folder's `exists`; the
  * request carries its `uidValidity` and `uidNext`, so only the messages there when the
  * person confirmed are touched. A move to Trash has Undo, which moves the same messages

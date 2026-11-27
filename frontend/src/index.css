@@ -4,10 +4,10 @@
 @import "@fontsource-variable/geist";
 
 @custom-variant dark (&:is(.dark *));
-/* Density (spec 020 R3): `data-density` on <html>, set by the preferences provider and
+/* Density: `data-density` on <html>, set by the preferences provider and
    public/theme-init.js, the pre-paint script. Spacing only. */
 @custom-variant compact (:where([data-density=compact]) &);
-/* Less motion (spec 019 R16, 020 R11): the system setting, or `data-motion=always` on
+/* Less motion: the system setting, or `data-motion=always` on
    <html> (set like `data-density`). */
 @custom-variant reduced-motion {
     @media (prefers-reduced-motion: reduce) {
@@ -159,7 +159,7 @@
     --sidebar-ring: var(--ring);
 }
 
-/* High contrast (spec 020 R11): `data-contrast` on <html>. Darker secondary text and borders
+/* High contrast: `data-contrast` on <html>. Darker secondary text and borders
    that reach 3:1 against the surfaces they sit on. */
 :root[data-contrast=high] {
     --muted-foreground: oklch(0.42 0 0);
@@ -227,7 +227,7 @@
   html {
     @apply font-sans;
     }
-  /* Text size (spec 020 R11): `data-text-size` on <html> scales every rem. */
+  /* Text size: `data-text-size` on <html> scales every rem. */
   html[data-text-size=small] {
     font-size: 87.5%;
     }
@@ -265,7 +265,7 @@
   }
 }
 
-/* Full height below the connection banner (spec 013 FR-006). */
+/* Full height below the connection banner. */
 /* Mail text keeps its own reading direction (dir="auto") but lines up with the interface, so an
    English subject in an Arabic list sits on the right like the rest of the row. Chrome and Safari
    only know the prefixed value; each browser keeps the declaration it understands. */

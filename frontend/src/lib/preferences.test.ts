@@ -313,7 +313,7 @@ describe('attributes on <html>', () => {
   })
 })
 
-// The folder order rows in specs/031-quality-of-life/contracts/quality-of-life.md §4.
+// The folder order rows from the contract.
 describe('folder order (contract vectors)', () => {
   it.each([
     [['Work', 'Bills'], true],
@@ -336,7 +336,7 @@ describe('folder order (contract vectors)', () => {
   })
 })
 
-// specs/033-new-mail-notifications/contracts/notifications.md §2.
+// The notification preference rows from the contract.
 describe('notification preferences (contract vectors)', () => {
   it('absent: off, no sound, system on, no banner, full detail, the Inbox', () => {
     expect(preferenceOf({}, 'notifications')).toBe(false)

@@ -76,7 +76,7 @@ const DISPLAY_NAMES: Record<FolderRole, TranslationKey> = {
   drafts: 'reading.folder.drafts',
   scheduled: 'reading.folder.scheduled',
   trash: 'reading.folder.trash',
-  // Shown as Spam everywhere (specs/023 contracts/ui.md; amends 019's table).
+  // Shown as Spam everywhere, the name people know.
   junk: 'reading.folder.junk',
   archive: 'reading.folder.archive',
   all: 'reading.folder.all',
@@ -131,8 +131,7 @@ export function inboxFolderName(folders: Folder[] | null | undefined): string | 
   return folders?.find((folder) => folder.name.toUpperCase() === 'INBOX')?.name ?? null
 }
 
-/** Trash and Spam are emptied by Delete all (permanently), never moved to Trash
- * (specs/023 contracts/essentials.md §3). */
+/** Trash and Spam are emptied by Delete all (permanently), never moved to Trash. */
 export function folderEmpties(folder: Folder, specialFolders: SpecialFolders | null | undefined): boolean {
   const role = folderRole(folder.name, folder.attributes)
   return role === 'trash' || role === 'junk' || folder.name === specialFolders?.trash

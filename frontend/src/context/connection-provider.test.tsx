@@ -146,7 +146,7 @@ describe('MailConnectionProvider', () => {
   })
 })
 
-describe('Imapio down and catch-up (013 US3)', () => {
+describe('Imapio down and catch-up', () => {
   type Opened = OpenEventStreamOptions & { closed: boolean }
   let opened: Opened[]
   let stops: (() => void)[]

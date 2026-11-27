@@ -1,5 +1,5 @@
 /**
- * `AddAccountDialog` adds a mailbox (specs/016-client-sign-in US3). By default it sends
+ * `AddAccountDialog` adds a mailbox. By default it sends
  * `{email, password}` and the backend finds the servers. The collapsed Advanced section
  * holds the server fields; once the incoming host is set the dialog sends the full
  * `{imap, smtp?}` shape instead, with the same password for both servers and the email

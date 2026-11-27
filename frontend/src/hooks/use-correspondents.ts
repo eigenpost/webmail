@@ -1,6 +1,5 @@
 /**
- * The people in an account's recent mail, for address suggestions (specs/021 research
- * R8). Fetched once per account and kept for this page's life (the backend keeps its
+ * The people in an account's recent mail, for address suggestions. Fetched once per account and kept for this page's life (the backend keeps its
  * own list 10 minutes); filtered locally as the person types, so typing stays instant.
  */
 import { useEffect, useState } from 'react'

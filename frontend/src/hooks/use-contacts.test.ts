@@ -2,7 +2,7 @@ import { describe, expect, it } from 'vitest'
 import { withContactsFirst } from '@/hooks/use-contacts'
 
 describe('withContactsFirst', () => {
-  // The suggestion vector from specs/028 contracts/contacts.md.
+  // The suggestion vector from the contacts contract.
   it('lists contacts first, one entry per address, a contact name winning', () => {
     const merged = withContactsFirst(
       [{ id: '1', name: 'Alice Doe', addresses: ['alice@example.org'], note: '' }],

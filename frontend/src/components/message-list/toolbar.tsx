@@ -343,8 +343,7 @@ export interface MessageListHeaderProps {
   menuButton?: ReactNode
   /** The selection bar while rows are ticked; it replaces the title row in place. */
   selectionBar: ReactNode
-  /** Set while viewing Trash or Spam: Empty, a whole-folder action, sits by the title
-   * (specs/023). */
+  /** Set while viewing Trash or Spam: Empty, a whole-folder action, sits by the title. */
   onEmpty?: () => void
   /** The folder holds nothing: Empty is not offered. */
   emptyDisabled?: boolean

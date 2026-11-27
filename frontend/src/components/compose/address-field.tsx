@@ -1,5 +1,5 @@
 /**
- * To, Cc or Bcc as chips with suggestions (specs/021 US5, research R8, contracts/ui.md):
+ * To, Cc or Bcc as chips with suggestions:
  * base-ui's Combobox in multiple mode. From two typed characters, up to 8 people from the
  * account's recent mail are suggested; ↑/↓ move, Enter or Tab picks, Esc closes. A typed
  * or pasted address becomes a chip at a comma, semicolon, Enter or on leaving the field;

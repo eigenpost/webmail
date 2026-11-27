@@ -1,6 +1,5 @@
 /**
- * Saves the open compose to the account's Drafts folder while the person writes
- * (specs/021 research R5, contracts/ui.md "Autosave states"). A change starts a 3 s
+ * Saves the open compose to the account's Drafts folder while the person writes. A change starts a 3 s
  * timer, and the first unsaved change starts a 30 s cap; one save runs at a time, and
  * changes made meanwhile save after it. The first save POSTs, later saves PUT the latest
  * UID, and a 409 `draft_gone` (another tab replaced it) saves as new. Attachments upload
@@ -22,7 +21,7 @@ import type { DraftAttachment } from '@/lib/api-types'
 export type DraftSaveState = 'clean' | 'dirty' | 'saving' | 'saved' | 'failed'
 
 /** One attachment of the compose: a file in the browser, or a part already in the saved
- * draft (a reopened draft's, specs/021 R6). Compose keeps each item object stable while
+ * draft (a reopened draft's). Compose keeps each item object stable while
  * it stays attached; the hook keys what it knows by that identity. */
 export interface DraftAttachmentItem {
   filename: string
@@ -103,7 +102,7 @@ export function useDraftAutosave({
   const stateRef = useRef(state)
   const uid = useRef(initialDraftUid)
   const pastUids = useRef(new Set(initialDraftUid === undefined ? [] : [initialDraftUid]))
-  // Where the saved draft is: its account and folder (From can change, specs/021).
+  // Where the saved draft is: its account and folder (From can change).
   const uidAccount = useRef<string | undefined>(initialDraftUid === undefined ? undefined : accountId)
   const uidFolder = useRef<string | undefined>(initialDraftFolder)
   // Item → its part path in the draft `uid` names.

@@ -1,5 +1,5 @@
 /**
- * Link addresses compose accepts (specs/021 contracts/ui.md "Link dialog"): `http:`,
+ * Link addresses compose accepts: `http:`,
  * `https:` and `mailto:`; a bare `example.com` becomes `https://example.com`.
  */
 

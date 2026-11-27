@@ -77,7 +77,7 @@ describe('FolderList', () => {
     expect(screen.queryByText('4')).not.toBeInTheDocument()
   })
 
-  it('marks Junk with the ban icon, not a warning (spec 019 R17)', () => {
+  it('marks Junk with the ban icon, not a warning', () => {
     renderFolderList({
       folders: [{ name: 'Junk', delimiter: '/', attributes: ['\\Junk'], uidValidity: 1, exists: 1, unseen: 0, uidNext: 1 }],
     })
@@ -175,7 +175,7 @@ describe('FolderList', () => {
   })
 })
 
-describe('FolderList unread counts preference (spec 020 R11)', () => {
+describe('FolderList unread counts preference', () => {
   function renderWithCounts(unreadCounts: boolean) {
     return render(
       <PreferencesContext value={{ preferences: { unreadCounts }, setPreference: vi.fn(), resetLayout: vi.fn(), setFolderOrder: vi.fn(), setNotifyFolders: vi.fn() }}>

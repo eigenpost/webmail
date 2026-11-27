@@ -4,11 +4,10 @@
  * exact list-with-actions-and-dialogs pattern `account-settings-section.tsx` already
  * established for this page: a header, loading skeletons, an error banner, a `<ul>` of
  * rows, an "Add X" button, and dialogs for the create/rename flows. A failed
- * subscribe/unsubscribe has no dialog to sit in, so it goes to the bottom message
- * (spec 014); create/rename/delete failures stay in their dialogs.
+ * subscribe/unsubscribe has no dialog to sit in, so it goes to the bottom message;
+ * create/rename/delete failures stay in their dialogs.
  *
- * User Story 3 originally put these
- * controls into the icon-only sidebar rail (`folder-list.tsx`) via a hover-revealed
+ * These controls were first put into the icon-only sidebar rail (`folder-list.tsx`) via a hover-revealed
  * per-folder context menu — that placement was rejected as too confusing for a rail
  * meant only for folder *selection*, and `folder-list.tsx` has been reverted back to
  * read-only. Management lives here instead: folder names as readable text, actions as
@@ -40,7 +39,7 @@
  * parent, so a parent picker can be added here later without any hook/API change.
  *
  * Every folder, system ones included, shows its message count and offers "Delete all…"
- * ("Empty…" in Trash and Spam; specs/023), disabled while it holds no messages; it opens
+ * ("Empty…" in Trash and Spam), disabled while it holds no messages; it opens
  * `DeleteAllDialog`.
  *
  * Rows show `folderDisplayName` ("INBOX" → "Inbox"); the server name stays the key, the

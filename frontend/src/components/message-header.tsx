@@ -3,7 +3,7 @@
  * and name (address on hover), recipients on one line ("to me", "to Alice, +2") and the
  * friendly date beside the name. Each part does one thing: the name opens the person menu,
  * the recipients line reveals the full From/To/Cc, and in a conversation of several a
- * chevron collapses the card. `compact` (phones, R15) clamps the subject to two lines and uses a smaller
+ * chevron collapses the card. `compact` (phones) clamps the subject to two lines and uses a smaller
  * avatar, so the mail keeps most of the screen. In a conversation card the person's own
  * messages are from `me`.
  */

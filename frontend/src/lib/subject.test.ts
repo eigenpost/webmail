@@ -1,7 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import { baseSubject } from '@/lib/subject'
 
-describe('baseSubject (specs/022 contracts/ui.md test vectors)', () => {
+describe('baseSubject (contract test vectors)', () => {
   it.each(['Re: Re: Plan', 'Fwd: Plan', 'AW: Plan'])('%s reads Plan', (subject) => {
     expect(baseSubject(subject)).toBe('Plan')
   })

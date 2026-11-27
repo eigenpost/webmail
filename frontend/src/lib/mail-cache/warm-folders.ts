@@ -1,5 +1,5 @@
 /**
- * Main folders' first pages in the background (specs/024 FR-009), so a folder's first visit
+ * Main folders' first pages in the background, so a folder's first visit
  * paints at once instead of waiting for a server that hasn't read it yet. One folder at a time,
  * once per session, after fetching ahead has finished and while the person isn't waiting on
  * anything. Only rows: bodies wait until the folder is visited. A folder with a first page kept

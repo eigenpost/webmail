@@ -306,7 +306,7 @@ describe('MessageView', () => {
     })
   })
 
-  describe('opening (017)', () => {
+  describe('opening', () => {
     it('fetches the structure, then only the body part, with uidValidity', async () => {
       serve({
         ...textMessage('Hello world.', { subject: 'Hi' }, [attachment('2', 'application/pdf', 'report.pdf')]),
@@ -395,7 +395,7 @@ describe('MessageView', () => {
     })
   })
 
-  describe('body (017)', () => {
+  describe('body', () => {
     it('decodes a UTF-8 HTML body with its charset, em dash included', async () => {
       serve(htmlMessage('<p>Café — résumé</p>'))
 
@@ -504,7 +504,7 @@ describe('MessageView', () => {
     })
   })
 
-  describe('embedded images (017)', () => {
+  describe('embedded images', () => {
     it('substitutes cid: images as data: URLs and leaves them out of the attachment list', async () => {
       serve(
         htmlMessage('<p><img src="cid:logo@example.com" width="48" height="16"></p>', [
@@ -608,7 +608,7 @@ describe('MessageView', () => {
     })
   })
 
-  describe('remote content (017)', () => {
+  describe('remote content', () => {
     const newsletter =
       '<p>News</p><img src="https://example.com/img/logo.png" width="120" height="32" alt="Example Weekly" style="width:120px;height:32px">'
 
@@ -655,7 +655,7 @@ describe('MessageView', () => {
     })
   })
 
-  describe('trusted senders (017)', () => {
+  describe('trusted senders', () => {
     const newsletter = '<p>News</p><img src="https://example.com/img/logo.png" alt="Example Weekly">'
     const fromAlice = { from: 'Alice Example <Alice@Example.com>' }
 
@@ -712,7 +712,7 @@ describe('MessageView', () => {
     })
   })
 
-  describe('attachments (017)', () => {
+  describe('attachments', () => {
     it('saving an attachment fetches exactly its part through downloadAuthorizedFile', async () => {
       serve(textMessage('See attached.', {}, [attachment('2', 'application/pdf', 'report.pdf')]))
       mockedDownloadAuthorizedFile.mockResolvedValueOnce(undefined)
@@ -916,7 +916,7 @@ describe('MessageView', () => {
     expect(screen.queryByRole('alert')).not.toBeInTheDocument()
   })
 
-  it('does not show a late body for the same UID in the previous folder (012 R5)', async () => {
+  it('does not show a late body for the same UID in the previous folder', async () => {
     let resolveOld: (response: Response) => void = () => {}
     vi.mocked(fetch)
       .mockReturnValueOnce(
@@ -1226,7 +1226,7 @@ describe('MessageView', () => {
     })
   })
 
-  describe('bottom message (014)', () => {
+  describe('bottom message', () => {
     async function openArchived(props: Partial<ComponentProps<typeof MessageView>> = {}) {
       serve(textMessage('Body.', { subject: 'Hi' }))
       render(
@@ -1316,7 +1316,7 @@ describe('MessageView', () => {
       expect(onMessageRestored).not.toHaveBeenCalled()
     })
 
-    describe('Z while the move is in flight (R14)', () => {
+    describe('Z while the move is in flight', () => {
       let undoKey: UndoKey | null = null
       function UndoKeyCapture() {
         undoKey = useUndoKey()
@@ -2001,7 +2001,7 @@ describe('MessageView', () => {
   })
 })
 
-describe('MessageView toolbar by pane width (015)', () => {
+describe('MessageView toolbar by pane width', () => {
   const envelope = {
     from: [{ name: '', mailbox: 'alice', host: 'example.com', email: 'alice@example.com' }],
     to: [
@@ -2185,7 +2185,7 @@ describe('MessageView gone state', () => {
   })
 })
 
-describe('reply and forward (spec 018)', () => {
+describe('reply and forward', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())
   })
@@ -2365,7 +2365,7 @@ describe('reply and forward (spec 018)', () => {
   })
 })
 
-describe('MessageView one toolbar (spec 019 R7)', () => {
+describe('MessageView one toolbar', () => {
   let foldStyle: HTMLStyleElement | null = null
 
   beforeEach(() => {
@@ -2474,7 +2474,7 @@ describe('MessageView one toolbar (spec 019 R7)', () => {
   })
 })
 
-describe('MessageView review follow-up (spec 019 R12–R16)', () => {
+describe('MessageView review follow-up', () => {
   let media: ReturnType<typeof installMatchMedia> | null = null
 
   beforeEach(() => {
@@ -2522,7 +2522,7 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
       element.getAttribute('aria-hidden') === 'true' ? '|' : element.getAttribute('aria-label'),
     )
 
-  describe('toolbar (R14)', () => {
+  describe('toolbar', () => {
     it('reads Reply · Reply all · Forward | Archive · Delete · Flag · Report spam | More, in three groups', async () => {
       await renderView()
       expect(toolbarSequence()).toEqual([
@@ -2570,7 +2570,7 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
     })
   })
 
-  describe('while rows are ticked in the list (R12)', () => {
+  describe('while rows are ticked in the list', () => {
     it('keeps only Back, Previous/Next and the reply group', async () => {
       media = installMatchMedia(820)
       await renderView({ listSelecting: true, onBack: vi.fn() })
@@ -2610,7 +2610,7 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
     })
   })
 
-  describe('reading column (R13, R16)', () => {
+  describe('reading column', () => {
     it('lets toolbar, header and an HTML frame span the pane, with no max-width column', async () => {
       media = installMatchMedia(1920)
       serve(htmlMessage('<p>Newsletter</p>', [], { subject: 'Hello' }))
@@ -2658,7 +2658,7 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
     })
   })
 
-  describe('phone (R15)', () => {
+  describe('phone', () => {
     it('uses the compact header: an 18 px subject in two lines with the full subject as its title', async () => {
       media = installMatchMedia(390)
       await renderView({ onBack: vi.fn() })
@@ -2678,7 +2678,7 @@ describe('MessageView review follow-up (spec 019 R12–R16)', () => {
   })
 })
 
-describe('MessageView preferences (spec 020 R11)', () => {
+describe('MessageView preferences', () => {
   beforeEach(() => {
     vi.stubGlobal('fetch', vi.fn())
     mockedMoveMessage.mockReset()
@@ -2821,7 +2821,7 @@ describe('MessageView preferences (spec 020 R11)', () => {
   })
 })
 
-describe('MessageView Spam / Not spam (specs/023)', () => {
+describe('MessageView Spam / Not spam', () => {
   const spamFolders: Folder[] = [folder('INBOX'), folder('Trash'), { ...folder('Bulk'), attributes: ['\\Junk'] }]
 
   beforeEach(() => {

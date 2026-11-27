@@ -1,5 +1,5 @@
 /**
- * Settings → Signatures (specs/021 US4, research R7): the person's named signatures. Each
+ * Settings → Signatures: the person's named signatures. Each
  * account picks its defaults in Settings → Accounts; compose swaps between them.
  */
 import { useState } from 'react'

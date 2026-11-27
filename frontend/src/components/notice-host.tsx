@@ -19,7 +19,7 @@ import { t, useT } from '@/i18n'
 import { cn } from '@/lib/utils'
 
 /**
- * Holds the one bottom message (spec 014 FR-001..FR-004) and draws it. Mount once above
+ * Holds the one bottom message and draws it. Mount once above
  * the routes.
  *
  * Where it draws: a layout that wants the message centred on its own main area renders

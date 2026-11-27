@@ -218,7 +218,7 @@ describe('useLiveFolder', () => {
     expect(result.current.reconnecting).toBe(false)
   })
 
-  describe('the folder total (specs/023 contracts/essentials.md §4)', () => {
+  describe('the folder total', () => {
     function mountWithExists() {
       vi.mocked(listMessagesByUid).mockResolvedValue({ messages: [], uidValidity: 7 })
       const onExists = vi.fn<(exists: number) => void>()

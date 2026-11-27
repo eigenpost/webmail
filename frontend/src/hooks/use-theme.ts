@@ -1,6 +1,5 @@
 /**
- * Light/dark/system theme, read and written through the person's preferences (spec 020,
- * research R2): inside `PreferencesProvider` (the whole app, auth screens included) it is
+ * Light/dark/system theme, read and written through the person's preferences: inside `PreferencesProvider` (the whole app, auth screens included) it is
  * `preferences.theme`, saved to the server when signed in and applied to `<html>` by the
  * provider.
  *

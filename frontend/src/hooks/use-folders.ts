@@ -54,8 +54,8 @@ export interface UseFoldersResult {
   error: ApiError | Error | null
   loading: boolean
   refetch: () => void
-  /** Sets one folder's counts in place, for live updates (specs/010's `inbox` event;
-   * the open folder's `exists` from `new`/`removed`, specs/023) — no request. INBOX
+  /** Sets one folder's counts in place, for live updates (the `inbox` event; the open
+   * folder's `exists` from `new`/`removed`) — no request. INBOX
    * matches in any case; other names exactly. */
   setFolderCounts: (name: string, counts: { exists: number; unseen?: number }) => void
 }

@@ -264,7 +264,7 @@ describe('listReducer', () => {
     })
   })
 
-  describe('interleaving (F4)', () => {
+  describe('interleaving', () => {
     // Each action dispatches against the state current when its request resolves.
     it('two quick moves both stay gone', () => {
       const start = loaded()
@@ -305,7 +305,7 @@ describe('listReducer', () => {
   })
 })
 
-// specs/012 data-model "List state": the folder's UIDVALIDITY from the first page.
+// The list holds the folder's UIDVALIDITY from the first page.
 describe('uidValidity', () => {
   const at = (uidValidity: number, ...rows: ListRow[]): ListRow[] => rows.map((r) => ({ ...r, uidValidity }))
 
@@ -388,7 +388,7 @@ describe('nextAfterRemoval', () => {
   })
 })
 
-describe('conversation rows (specs/022)', () => {
+describe('conversation rows', () => {
   const ref = (folder: string, uid: number) => ({ folder, uid, uidValidity: 7 })
 
   /** A conversation row led by its latest member `folder:uid`, with `members` oldest first. */
@@ -551,7 +551,7 @@ describe('conversation rows (specs/022)', () => {
   })
 })
 
-describe('cached first page (specs/024)', () => {
+describe('cached first page', () => {
   const started = () => apply(initialListState(), { type: 'reset', generation: 1 })
   const cached = (): ListEvent => ({
     type: 'cachedPage',

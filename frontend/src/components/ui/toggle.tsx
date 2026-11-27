@@ -2,7 +2,7 @@ import { Toggle as TogglePrimitive } from "@base-ui/react/toggle"
 
 import { cn } from "@/lib/utils"
 
-/** A pressable on/off button (specs/021 compose toolbar), styled like the ghost icon
+/** A pressable on/off button (the compose toolbar's), styled like the ghost icon
  * button; pressed shows the muted fill. 44 px on coarse pointers, full focus ring. */
 function Toggle({ className, ...props }: TogglePrimitive.Props) {
   return (

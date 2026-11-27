@@ -61,7 +61,7 @@ describe('Notice', () => {
   })
 })
 
-describe('Notice in a narrow container (spec 019 R8)', () => {
+describe('Notice in a narrow container', () => {
   it('is its own container and puts the action on a row below the text until it is wide', () => {
     render(
       <Notice tone="neutral" onClose={vi.fn()} action={<button type="button">Undo</button>}>

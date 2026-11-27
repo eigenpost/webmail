@@ -1,5 +1,5 @@
 /**
- * Reopens a draft from the Drafts folder for compose (specs/021 research R6). Reads the
+ * Reopens a draft from the Drafts folder for compose. Reads the
  * structure and only the parts it needs (never the whole message): the HTML or text body
  * and the `cid:` pictures it shows, as `data:` URLs for display. Attachments are not
  * downloaded: they are listed from the structure and kept by part path when the draft

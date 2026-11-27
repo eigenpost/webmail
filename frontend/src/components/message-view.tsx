@@ -107,8 +107,8 @@ export interface MessageViewProps {
    * differ from the folder open in the list). */
   folder: string | null
   uid: number | null
-  /** `folder`'s UIDVALIDITY when `uid` was listed: sent with every action here
-   * (specs/012). */
+  /** `folder`'s UIDVALIDITY when `uid` was listed: sent with every action here, so the
+   * server refuses one meant for a renumbered folder. */
   uidValidity?: number
   /** An action was refused with `uid_validity_changed` (the folder's numbering
    * changed): `App.tsx` reloads the list. Called once per refused action, with the
@@ -125,7 +125,7 @@ export interface MessageViewProps {
    * `App.tsx`'s one shared `useFolders` call) — Archive/Delete only render when the
    * corresponding entry is non-null (hidden, not disabled). Also used to determine
    * whether `folder` *is* Trash, gating "Permanently delete"
-   * (FR-015 — never offered outside Trash). */
+   * (never offered outside Trash). */
   specialFolders?: SpecialFolders | null
   /**
    * The full account-wide folder list (the Move to and Copy to pickers) — the same
@@ -139,8 +139,7 @@ export interface MessageViewProps {
    * real destinations in the running app.
    */
   folders?: Folder[] | null
-  /** Every connected mailbox's address, lower-cased: a reply never goes to these
-   * (specs/018 research R3). */
+  /** Every connected mailbox's address, lower-cased: a reply never goes to these. */
   ownAddresses?: string[]
   /** Called with the compose's initial values when Reply, Reply all, Forward or
    * Forward as attachment is chosen — `App.tsx` passes them to `ComposeView`. */
@@ -181,7 +180,7 @@ export interface MessageViewProps {
    * learn about. */
   onFoldersChanged?: () => void
   /** The open message was deleted or moved elsewhere while it was shown (a live
-   * update, specs/010 US5): show that instead of the message. */
+   * update): show that instead of the message. */
   gone?: boolean
   /** The message a URL names couldn't be opened (not found, or the folder's numbering
    * changed): this text shows instead, with "Back to the list". */
@@ -199,7 +198,7 @@ export interface MessageViewProps {
    * the position/total, this component just renders whatever string it's given). */
   positionLabel?: string
   /** Back to the list, shown in the header when the message fills the content area
-   * (below 1024 px, spec 015). */
+   * (below 1024 px). */
   onBack?: () => void
   /** Closes the message, shown at the toolbar's end while the list is beside it (owner,
    * 2026-10-27: Esc was the only way to close it). */
@@ -216,7 +215,7 @@ export interface MessageViewProps {
   showNavigation?: boolean
 }
 
-/** The message fills the pane (019 R13, as Gmail): toolbar, header, body and attachments
+/** The message fills the pane (as Gmail): toolbar, header, body and attachments
  * span its width; an HTML mail centres itself on its own background, plain text keeps 72ch. */
 const READING_COLUMN = 'flex w-full flex-1 flex-col'
 
@@ -313,15 +312,14 @@ export function MessageView({
   const undoSeconds = usePreference('undoSeconds')
   const [actionPending, setActionPending] = useState(false)
   const [permanentDeleteOpen, setPermanentDeleteOpen] = useState(false)
-  // Delete waiting on "Delete message?" (confirm delete "always", spec 020 R11).
+  // Delete waiting on "Delete message?" (confirm delete "always").
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false)
   const [permanentDeletePending, setPermanentDeletePending] = useState(false)
   const [permanentDeleteError, setPermanentDeleteError] = useState<string | null>(null)
   // The message whose archive/delete is in flight: its own move answers a live
   // "removed" for it, so `gone` is not shown meanwhile.
   const [movingKey, setMovingKey] = useState<string | null>(null)
-  // Back is for the one-pane layout only (below 1024 px, spec 015; or the reading pane
-  // off, spec 020 R11).
+  // Back is for the one-pane layout only (below 1024 px, or the reading pane off).
   const layoutMode = useLayoutMode()
   const singlePane = useSinglePane()
   const showBack = onBack !== undefined && (singlePane || backLabel !== undefined)
@@ -448,10 +446,10 @@ export function MessageView({
   // Sent and Drafts: no "Mark unread".
   const showsReadState = !folderIgnoresReadState(currentFolder, folders)
 
-  // FR-015: "Permanently delete" is only ever offered for a message in Trash itself —
+  // "Permanently delete" is only ever offered for a message in Trash itself —
   // determined by comparing its folder against specialFolders.trash, same
   // resolved-name source every other Archive/Delete affordance in this component
-  // already reads from (research.md §3's "derive from the server, don't guess").
+  // already reads from: derived from the server, never guessed.
   const isViewingTrash = specialFolders?.trash != null && currentFolder === specialFolders.trash
 
   // Spam / Not spam: only with a Spam folder; in Spam it is Not spam, back

@@ -1,7 +1,7 @@
 /**
- * The last folder opened per account on this device (spec 020 R11, start folder
+ * The last folder opened per account on this device (for the start folder
  * "last"): `localStorage["imapio-last-folder"]` maps account id → folder name. Storage
- * is guarded (011): blocked or malformed storage reads as nothing remembered.
+ * is guarded: blocked or malformed storage reads as nothing remembered.
  */
 const STORAGE_KEY = 'imapio-last-folder'
 

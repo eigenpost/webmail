@@ -114,7 +114,7 @@ describe('ignoresReadState', () => {
   })
 })
 
-describe('folderDisplayName (contract vectors, specs/019 contracts/ui.md)', () => {
+describe('folderDisplayName (contract vectors)', () => {
   it.each<[string, FolderRole | null, string]>([
     ['INBOX', 'inbox', 'Inbox'],
     ['Sent Items', 'sent', 'Sent'],
@@ -134,7 +134,7 @@ describe('folderDisplayName (contract vectors, specs/019 contracts/ui.md)', () =
   })
 })
 
-// The sort vectors in specs/031-quality-of-life/contracts/quality-of-life.md §5.
+// The folder sort vectors from the contract.
 describe('sortFolders (contract vectors)', () => {
   const names = (list: string[], order: string[] | null) =>
     sortFolders(

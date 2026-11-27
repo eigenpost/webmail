@@ -233,7 +233,7 @@ function LoginRoute() {
   return <LoginScreen />
 }
 
-/** `/accounts/:accountId` (before spec 020): the account's row in Settings. */
+/** `/accounts/:accountId`, the old address: the account's row in Settings. */
 function AccountRedirect() {
   const { accountId = '' } = useParams()
   return <Navigate to={`/settings/accounts/${encodeURIComponent(accountId)}`} replace />

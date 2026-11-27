@@ -1,5 +1,5 @@
 /**
- * One account's auto-reply (specs/023 US1), fetched when the account changes; `refetch()`
+ * One account's auto-reply, fetched when the account changes; `refetch()`
  * after a change made elsewhere. The data carries the account it was read for, so a
  * switch of account never shows the previous account's state.
  */

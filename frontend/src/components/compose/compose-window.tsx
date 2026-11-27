@@ -1,5 +1,5 @@
 /**
- * One compose session's frame (specs/021 research R9, contracts/ui.md "Windows").
+ * One compose session's frame.
  *
  * On desktop (`mode: 'window'`) composes are tiles in the reading pane, laid out with the
  * open message by `lib/tiling.ts` (App gives each its `tile`): nothing floats or is
@@ -83,7 +83,7 @@ const ARROWS: Record<string, 'left' | 'right' | 'up' | 'down'> = {
 }
 
 /** A minimised compose's bar: its width and height in the pane. 44 px tall, so its
- * restore button's 44 px touch target (015) fits inside it. */
+ * restore button's 44 px touch target fits inside it. */
 export const BAR_WIDTH = 240
 export const BAR_HEIGHT = 44
 

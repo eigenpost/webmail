@@ -400,7 +400,7 @@ export function MessageRow({
             the initials fade, so moving the mouse down the list changes nothing and no
             row flickers. Ticked rows, and every row while any are ticked (selection
             mode), show the checkbox square: a check, or empty. On touch the square keeps
-            the initials (spec 019 R8); a tap on it ticks. */}
+            the initials; a tap on it ticks. */}
         {senderPictures ? (
           <CheckboxPrimitive.Root
             checked={isChecked}
@@ -414,7 +414,7 @@ export function MessageRow({
             // row's own selection without ever needing to reach the checkbox directly.
             tabIndex={-1}
             // `size-8` never changes. On a coarse pointer an invisible `before:` square
-            // 10px out on every side makes the tap target 52px, spec 015 FR-007.
+            // 10px out on every side makes the tap target 52px.
             className={cn(
               'group/avatar relative z-10 flex size-8 shrink-0 items-center justify-center text-sm font-medium outline-none transition-[border-radius,background-color,color] pointer-coarse:before:absolute pointer-coarse:before:-inset-2.5 after:absolute after:inset-0 after:border after:transition-[border-radius] after:mix-blend-darken focus-visible:ring-2 focus-visible:ring-ring dark:after:mix-blend-lighten',
               isChecked || selectionSize > 0
@@ -432,7 +432,7 @@ export function MessageRow({
                 className={cn(
                   'transition-opacity',
                   // In selection mode unticked rows show the empty checkbox square (the
-                  // open row keeps its initials, spec 019); otherwise only hovering the
+                  // open row keeps its initials); otherwise only hovering the
                   // avatar itself does.
                   selectionSize > 0 && !isSelected ? 'opacity-0' : 'pointer-fine:group-hover/avatar:opacity-0',
                 )}
@@ -563,7 +563,7 @@ export function MessageRow({
               {subjectLabel}
             </span>
             {!previewLine ? null : message.previewPending ? (
-              // The preview is on its way (deferred previews, specs/010): hold its
+              // The preview is on its way (previews come after the rows): hold its
               // line so the row does not grow when it arrives.
               <span aria-hidden="true" data-testid="preview-pending" className="my-0.5 h-3 w-2/3 rounded-sm bg-muted" />
             ) : (

@@ -1,8 +1,6 @@
 /**
- * `SessionProvider` owns the app-wide "am I logged in" state, per
- * specs/004-account-management-frontend/data-model.md's `SessionState` union and
- * transition table. It bootstraps by calling `getSession` once on mount (research.md
- * §2), again only when an `unreachable` session's `retry` is used, and exposes setters that later phases' login-form/two-factor-
+ * `SessionProvider` owns the app-wide "am I logged in" state: the `SessionState` union and
+ * its transitions. It bootstraps by calling `getSession` once on mount, again only when an `unreachable` session's `retry` is used, and exposes setters that later phases' login-form/two-factor-
  * challenge/account-switcher components call to drive the remaining transitions
  * (`unauthenticated -> two-factor-pending`, `-> authenticated`, `authenticated ->
  * unauthenticated`, etc.) — this module itself only performs the bootstrap call.
@@ -66,8 +64,8 @@ export interface SessionContextValue {
 
 export const SessionContext = createContext<SessionContextValue | undefined>(undefined)
 
-/** Nobody is signed in: the local mail cache goes before the sign-in screen shows (specs/024
- * SC-006). Without IndexedDB there is nothing to wait for. */
+/** Nobody is signed in: the local mail cache goes before the sign-in screen shows, so
+ * nobody's mail stays on the device. Without IndexedDB there is nothing to wait for. */
 function endSession(setSession: (update: (previous: SessionState) => SessionState) => void) {
   clearSignedInBrand()
   clearOfflineSession()

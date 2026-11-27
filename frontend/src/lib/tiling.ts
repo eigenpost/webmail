@@ -1,5 +1,5 @@
 /**
- * Tiling for the reading pane (specs/021 R9, owner 2026-10-26: "feels like Wayland"):
+ * Tiling for the reading pane (the owner: "feels like Wayland"):
  * the open message and each compose are tiles in a tree of splits, as in Sway or
  * Hyprland. A new tile splits the last one along its longer side (dwindle); closing one
  * gives its space to its sibling. Dropping a tile on another's edge zone splits that one

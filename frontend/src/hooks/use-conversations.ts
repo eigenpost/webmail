@@ -1,6 +1,6 @@
 /**
- * `useConversations` fetches one page of a folder's conversation rows (specs/022,
- * `GET .../conversations`), the sibling of `useMessages` for a list that groups replies.
+ * `useConversations` fetches one page of a folder's conversation rows
+ * (`GET .../conversations`), the sibling of `useMessages` for a list that groups replies.
  * `folder` `null` makes no request and reports an idle, empty state. Only the latest page
  * is held; the list's reducer keeps the pages loaded so far. Rows come without preview
  * text (`previewPending`), as in `useMessages`; the caller fills them in.

@@ -145,7 +145,7 @@ function retryDelay(failures: number): number {
 }
 
 /**
- * One signed-in user's server sync (research R2). Renders nothing; keyed by user, so
+ * One signed-in user's server sync. Renders nothing; keyed by user, so
  * signing out or in as someone else unmounts it with its timers.
  *
  * First load: the server's document replaces `prefs`. What happens to `pending` depends
