@@ -335,7 +335,7 @@ func writeScheduleError(w http.ResponseWriter, r *http.Request, err error) {
 	case errors.Is(err, schedule.ErrBusy):
 		writeJSON(w, http.StatusConflict, map[string]any{
 			"error":   "schedule_busy",
-			"message": "It's being sent right now",
+			"message": "It's being sent now",
 		})
 	default:
 		writeInternalError(w, r, err)
