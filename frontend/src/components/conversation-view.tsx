@@ -698,12 +698,15 @@ export function ConversationView({
     })
   }
 
-  // A card just toggled (or revealed): its new toggle takes the focus the old one had.
+  // A card just toggled (or revealed): its new toggle takes the focus the old one had. Kept until the
+  // card is there: a render can come before a revealed card mounts, and focus would land nowhere.
   useEffect(() => {
     const key = focusCard.current
     if (key === null) return
+    const toggle = cardItems.current.get(key)?.querySelector<HTMLElement>('[data-card-toggle]')
+    if (!toggle) return
     focusCard.current = null
-    cardItems.current.get(key)?.querySelector<HTMLElement>('[data-card-toggle]')?.focus()
+    toggle.focus()
   })
 
   // Once per conversation opened, not on refreshes: the first unread card, else the newest
