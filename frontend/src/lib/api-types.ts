@@ -273,6 +273,8 @@ export type ApiErrorCode =
   | 'too_many_attempts'
   | 'account_not_allowed'
   | 'discovery_failed'
+  | 'push_endpoint_refused'
+  | 'push_disabled'
 
 export interface ApiErrorBody {
   error: ApiErrorCode
@@ -653,4 +655,14 @@ export interface ContactInput {
   name: string
   addresses: string[]
   note: string
+}
+
+/** `GET /api/v1/push/key` (specs/038 contracts/push.md): the server's VAPID key, unless the operator
+ * turned push off. */
+export type PushKey = { enabled: true; publicKey: string } | { enabled: false }
+
+/** `PUT /api/v1/push/devices`: one browser's push subscription, keys in base64url. */
+export interface PushDevice {
+  endpoint: string
+  keys: { p256dh: string; auth: string }
 }
