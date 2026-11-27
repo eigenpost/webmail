@@ -3,6 +3,7 @@
   "list.actions.replyAll": "Reply all",
   "list.actions.forward": "Forward",
   "list.actions.openInWindow": "Open in new window",
+  "list.actions.filterLike": "Filter mail like this",
   "list.actions.markRead": "Mark as read",
   "list.actions.markUnread": "Mark as unread",
   "list.actions.flag": "Flag",

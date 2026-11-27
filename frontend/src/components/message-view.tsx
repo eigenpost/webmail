@@ -42,6 +42,7 @@ import { PaneToolbar } from '@/components/pane-toolbar'
 import { useEnsureFolder, type EnsurableRole } from '@/hooks/use-ensure-folder'
 import { FOLDS, LOCAL_MESSAGE_ACTIONS, MESSAGE_MENU_GROUPS, paneCommand, paneMenuGroups, regroup, type PaneAction } from '@/components/pane-action'
 import { ActionMenu } from '@/components/action-menu'
+import { useFilterLikeThisAction } from '@/components/filter-like-this-action'
 import {
   AlertDialog,
   AlertDialogAction,
@@ -391,6 +392,8 @@ export function MessageView({
     icon: <CopyIcon />,
     onUidValidityChanged,
   })
+
+  const filterLikeAction = useFilterLikeThisAction(content.headerFrom?.[0])
 
   if (gone && movingKey !== openKey) {
     return (
@@ -762,7 +765,7 @@ export function MessageView({
   ).map((group) => needingServer(group, offlineReason, LOCAL_MESSAGE_ACTIONS))
   // Always in More; Move to and Copy to first, side by side.
   const menuGroups: PaneAction[][] = ([
-    [moveAction, copyAction].filter((action) => action !== null),
+    [moveAction, copyAction, filterLikeAction].filter((action) => action !== null),
     [
       command('forwardAttachment', t('reading.actions.forwardAttachment'), <PaperclipIcon />, content.forwardAsAttachment, {
         disabled: !loaded || uidValidity === undefined,

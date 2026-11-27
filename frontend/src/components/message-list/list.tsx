@@ -35,6 +35,7 @@ import {
   FolderInputIcon,
   ForwardIcon,
   InboxIcon,
+  ListFilterIcon,
   MailIcon,
   MailOpenIcon,
   ReplyAllIcon,
@@ -45,6 +46,7 @@ import {
   Trash2Icon,
   Undo2Icon,
 } from 'lucide-react'
+import { useFilterLikeThis } from '@/context/filter-like-this-context'
 import { LOCAL_MESSAGE_ACTIONS } from '@/components/pane-action'
 import { Button } from '@/components/ui/button'
 import {
@@ -182,6 +184,7 @@ export function MessageListBody({
   const t = useT()
   // Offline, rows can still be opened and ticked, but nothing that asks the server runs.
   const offlineReason = useOfflineReason()
+  const filterLikeThis = useFilterLikeThis()
   const [rowMenu, setRowMenu] = useState<{ x: number; y: number; actions: RowMenuAction[] } | null>(null)
   const layoutMode = useLayoutMode()
   // The row drawn as open: J/K's held highlight, else the open message.
@@ -503,6 +506,17 @@ export function MessageListBody({
         label: spam === 'not_spam' ? t('list.actions.notSpam') : t('list.actions.reportSpam'),
         icon: spam === 'not_spam' ? <ShieldCheckIcon /> : <ShieldAlertIcon />,
         run: act('spam'),
+      })
+    }
+    const sender = message.envelope.from[0]?.email.trim() ?? ''
+    if (filterLikeThis !== null && sender !== '') {
+      actions.push({
+        id: 'filterLike',
+        group: 3,
+        label: t('list.actions.filterLike'),
+        icon: <ListFilterIcon />,
+        run: () => filterLikeThis.open({ email: sender }),
+        unavailableReason: filterLikeThis.unavailableReason,
       })
     }
     if (specialFolders) {

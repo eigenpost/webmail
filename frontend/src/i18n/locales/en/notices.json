@@ -34,6 +34,7 @@
   "notices.errors.wrong_address": "This mailbox signs in at its own address.",
   "notices.unavailable.noInbox": "This account has no Inbox",
   "notices.unavailable.offline": "Offline",
+  "notices.unavailable.noFilters": "This account has no filters",
   "notices.update.available": "Update available",
   "notices.update.reload": "Reload"
 }

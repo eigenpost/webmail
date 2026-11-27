@@ -381,6 +381,8 @@ export type SentCopyOutcome = 'saved' | 'server' | 'failed'
 export interface ScriptSummary {
   name: string
   active: boolean
+  /** Imapio's own script, which holds its rules: shown as the rules, not as a script. */
+  imapio?: boolean
 }
 
 /** Mirrors `contracts/rest-api.md`'s Sieve Amendment `GET .../sieve/scripts/{name}` response. */
