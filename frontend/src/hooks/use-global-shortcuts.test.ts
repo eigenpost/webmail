@@ -100,6 +100,24 @@ describe('useGlobalShortcuts (spec 020 R13)', () => {
     expect(event.defaultPrevented).toBe(true)
   })
 
+  it('Shift + F opens the filters', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(document.body, { key: 'F', shiftKey: true })
+
+    expect(called(h)).toEqual(['onOpenFilters'])
+  })
+
+  it('F without Shift (Caps Lock) does nothing', () => {
+    const h = handlers()
+    mount(h)
+
+    fireEvent.keyDown(document.body, { key: 'F' })
+
+    expect(called(h)).toEqual([])
+  })
+
   it('J and K step next and previous, saying whether the key is held', () => {
     const h = handlers()
     mount(h)

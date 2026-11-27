@@ -1,6 +1,6 @@
 /** The mailbox addresses: no account in the path, old addresses with one rewritten. */
 import { describe, expect, it } from 'vitest'
-import { mailPath, NO_SEARCH, parseMailRoute, searchOf, withSearch } from '@/lib/mail-route'
+import { filterCount, filterText, mailPath, NO_SEARCH, parseMailRoute, searchOf, withSearch } from '@/lib/mail-route'
 import { safeReturnTo } from '@/lib/mail-route'
 
 const A = '6f1c2a9e-0d4b-4a57-9c1e-2b7f3d8a1c01'
@@ -166,6 +166,105 @@ describe('searchOf / withSearch', () => {
     expect(withSearch('?x=7&q=old&scope=all', { query: 'new', scope: 'folder' })).toBe('?x=7&q=new')
     expect(withSearch('?x=7&q=old', NO_SEARCH)).toBe('?x=7')
     expect(withSearch('?q=old', NO_SEARCH)).toBe('')
+  })
+})
+
+describe('filters in the address', () => {
+  describe('contract vectors', () => {
+    it.each([
+      ['?unread=1', { query: '', scope: 'folder', filters: { unread: true } }],
+      ['?flagged=1&att=1', { query: '', scope: 'folder', filters: { flagged: true, attachments: true } }],
+      [
+        '?from=alice&since=2026-11-20&until=2026-11-27',
+        { query: '', scope: 'folder', filters: { from: 'alice', since: '2026-11-20', until: '2026-11-27' } },
+      ],
+      ['?larger=5&scope=all&q=invoice', { query: 'invoice', scope: 'all_folders', filters: { largerMb: 5 } }],
+      ['?unread=0', NO_SEARCH],
+      ['?since=2026-13-01', NO_SEARCH],
+    ] as const)('%s', (address, search) => {
+      expect(searchOf(address)).toEqual(search)
+    })
+
+    it('writes every filter back in order', () => {
+      const address = '?q=invoice&scope=all&unread=1&flagged=1&att=1&from=alice&to=bob&since=2026-11-20&until=2026-11-27&larger=5'
+      const search = searchOf(address)
+      expect(search).toEqual({
+        query: 'invoice',
+        scope: 'all_folders',
+        filters: {
+          unread: true,
+          flagged: true,
+          attachments: true,
+          from: 'alice',
+          to: 'bob',
+          since: '2026-11-20',
+          until: '2026-11-27',
+          largerMb: 5,
+        },
+      })
+      expect(withSearch('', search)).toBe(address)
+    })
+  })
+
+  it('keeps the scope with filters alone', () => {
+    expect(withSearch('', { query: '', scope: 'all_folders', filters: { flagged: true } })).toBe('?scope=all&flagged=1')
+  })
+
+  it('drops a range that ends before it starts, and a size out of range', () => {
+    expect(searchOf('?since=2026-11-27&until=2026-11-20').filters).toBeUndefined()
+    expect(searchOf('?larger=1001').filters).toBeUndefined()
+    expect(searchOf('?larger=0').filters).toBeUndefined()
+    expect(searchOf('?larger=1000').filters).toEqual({ largerMb: 1000 })
+  })
+
+  it('replaces old filters and keeps other parameters', () => {
+    expect(withSearch('?x=7&unread=1&from=alice', { query: '', scope: 'folder', filters: { flagged: true } })).toBe(
+      '?x=7&flagged=1',
+    )
+    expect(withSearch('?x=7&unread=1&larger=5', NO_SEARCH)).toBe('?x=7')
+  })
+
+  it('leaves filters behind on a folder change', () => {
+    const [, search] = split(mailPath('Archive'))
+    expect(search).toBe('')
+    expect(mailPath('INBOX', null, { query: '', scope: 'folder', filters: { unread: true } })).toBe('/mail/INBOX?unread=1')
+  })
+
+  it('keeps filters when an old address is rewritten', () => {
+    expect(parseMailRoute(`/mail/${A}/INBOX`, '?unread=1&from=alice', ACCOUNTS)?.rewriteTo).toBe(
+      '/mail/INBOX?unread=1&from=alice',
+    )
+  })
+})
+
+describe('filterCount', () => {
+  it('counts each filter on, a date range once', () => {
+    expect(filterCount(undefined)).toBe(0)
+    expect(filterCount({})).toBe(0)
+    expect(filterCount({ unread: false, from: '', largerMb: 0 })).toBe(0)
+    expect(filterCount({ since: '2026-11-20', until: '2026-11-27' })).toBe(1)
+    expect(filterCount({ until: '2026-11-27' })).toBe(1)
+    expect(
+      filterCount({ unread: true, flagged: true, attachments: true, from: 'a', to: 'b', since: '2026-11-20', largerMb: 1 }),
+    ).toBe(7)
+  })
+})
+
+describe('filterText', () => {
+  it('trims, and is undefined when nothing is left', () => {
+    expect(filterText('  alice  ')).toBe('alice')
+    expect(filterText('   ')).toBeUndefined()
+    expect(filterText('')).toBeUndefined()
+    expect(filterText(null)).toBeUndefined()
+  })
+
+  it('removes control characters, which the server refuses', () => {
+    expect(filterText('ali\u0000ce\t\u007f')).toBe('alice')
+  })
+
+  it('cuts at 200 characters, counting a surrogate pair as one', () => {
+    expect(filterText('a'.repeat(250))).toBe('a'.repeat(200))
+    expect(filterText('\u{1F600}'.repeat(201))).toBe('\u{1F600}'.repeat(200))
   })
 })
 
