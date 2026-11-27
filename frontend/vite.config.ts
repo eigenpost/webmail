@@ -18,7 +18,9 @@ function serviceWorker(): Plugin {
       outDir = path.resolve(config.root, config.build.outDir)
       publicDir = config.publicDir
     },
-    generateBundle(_options, bundle) {
+    // After writing, not while generating: Vite drops chunks that only carried CSS (a font's
+    // stylesheet) late in the build, and listing one of those would fail the worker's install.
+    writeBundle(_options, bundle) {
       // Other languages' chunks are left out: each one is kept the first time someone picks it, rather
       // than every install downloading every language.
       const built = Object.keys(bundle)
